@@ -23,7 +23,9 @@ Before starting any agent, check the budget as the rules say.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
    Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors.
    Then lock them, and note the commit the task started from:
-   - Small: commit them, "[nnn] T[nn] tests: title". That commit is the lock.
+   - Small: commit them, "[nnn] T[nn] tests: title". That commit is the lock. Before it, run
+     `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit --tests`: `--tests` says this is a tests
+     commit, the only kind that may change a test an earlier tests commit locked (a fix task extending a test file).
    - Full: the tests stay uncommitted, so record them:
      `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/tests-lock.json`.
 4. **Code.**

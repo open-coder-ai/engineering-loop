@@ -160,6 +160,13 @@ class LoopGate(RepoCase):
         self.finish()
         self.assertEqual(self.gate("merge")[0], 0)
 
+    def test_the_check_lets_a_tests_commit_change_a_locked_test_when_told_it_is_one(self):
+        self.small_task()
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        self.assertEqual(self.gate("commit")[0], 1)
+        code, out, err = run_script("loop_gate.py", "check", "commit", "--tests", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+
     def test_the_hook_lets_a_tests_commit_change_a_locked_test(self):
         self.small_task()
         write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
