@@ -1,0 +1,287 @@
+"""Tests that what the skills and agent files tell the orchestrator agent to run or start exists and accepts it."""
+import functools
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
+SCRIPTS = os.path.join(PLUGIN, "scripts")
+SKILLS = os.path.join(PLUGIN, "skills")
+HELPERS = {"loop_md.py"}
+PLACEHOLDER = "§"
+SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
+SCRIPT_IN_SPAN = re.compile(r"(\w+\.py)\"?\s*(.*)$")
+OPTION_LINE = re.compile(r"^ {2}(?:-\w, )?(--[\w-]+)(?: (\S+))?")
+CHOICES_LINE = re.compile(r"^\s+\{([^}]+)\}")
+
+
+def read(path):
+    """Return a file's text."""
+    with open(path, encoding="utf-8") as handle:
+        return handle.read()
+
+
+def relative(path):
+    """Return a path as written from the plugin folder, for messages."""
+    return os.path.relpath(path, PLUGIN).replace(os.sep, "/")
+
+
+def instruction_files():
+    """Return every stage skill and agent file: the files that tell an agent what to run or start."""
+    files = glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
+    return sorted(files)
+
+
+def shipped_scripts():
+    """Return the names of the Python files in scripts/."""
+    return sorted(name for name in os.listdir(SCRIPTS) if name.endswith(".py"))
+
+
+@functools.lru_cache(maxsize=None)
+def interface(script, subcommand=None):
+    """Return what a script (or one of its subcommands) accepts, read from its own --help."""
+    command = [sys.executable, os.path.join(SCRIPTS, script), *([subcommand] if subcommand else []), "--help"]
+    result = subprocess.run(
+        command, capture_output=True, text=True, check=False, env={**os.environ, "COLUMNS": "200"}
+    )
+    flags, positionals, section = {}, [], None
+    for line in result.stdout.splitlines():
+        if line and not line.startswith(" "):
+            section = line.rstrip(":")
+            continue
+        option = OPTION_LINE.match(line)
+        if section == "options" and option:
+            metavar = option.group(2)
+            choices = set(metavar.strip("{}").split(",")) if metavar and metavar.startswith("{") else None
+            flags[option.group(1)] = {"value": metavar is not None, "choices": choices}
+        choice = CHOICES_LINE.match(line)
+        if section == "positional arguments" and choice:
+            positionals.append(set(choice.group(1).split(",")))
+    return {"exit": result.returncode, "usage": result.stdout.startswith("usage:"), "flags": flags,
+            "positionals": positionals}
+
+
+def subcommands(script):
+    """Return the subcommands a script has, or an empty set when it takes its arguments directly."""
+    choices = interface(script)["positionals"]
+    return choices[0] if choices else set()
+
+
+def tokens(arguments):
+    """Return the words of an invocation, with every [placeholder] and <placeholder> reduced to one marker."""
+    text = re.sub(r"\[[^\]]*\]|<[^>]*>", PLACEHOLDER, arguments.replace('"', " "))
+    return [word for word in text.split() if word != "..."]
+
+
+def invocations():
+    """Return (file, script, words) for every script invocation written in a skill or agent file."""
+    found = []
+    for path in instruction_files():
+        previous = None
+        for span in SPAN.findall(read(path)):
+            text = " ".join(span.split())
+            named = SCRIPT_IN_SPAN.search(text)
+            if named:
+                previous = named.group(1)
+                found.append((relative(path), previous, tokens(named.group(2))))
+                continue
+            words = tokens(text)
+            if previous in shipped_scripts() and words and words[0] in subcommands(previous):
+                found.append((relative(path), previous, words))
+    return found
+
+
+def problems(script, words):
+    """Return what is wrong with one invocation's subcommand, flags and fixed words; nothing when it would parse."""
+    wrong, subs, accepted = [], subcommands(script), interface(script)
+    if subs:
+        if not words:
+            return wrong
+        if words[0] not in subs:
+            return [f"{words[0]!r} is not a subcommand ({', '.join(sorted(subs))})"]
+        accepted, words = interface(script, words[0]), words[1:]
+    allowed = set().union(*accepted["positionals"]) if accepted["positionals"] else None
+    position = 0
+    while position < len(words):
+        word = words[position]
+        position += 1
+        if word.startswith("--"):
+            flag = accepted["flags"].get(word)
+            if flag is None:
+                wrong.append(f"{word} is not accepted ({', '.join(sorted(accepted['flags']))})")
+            elif flag["value"]:
+                value = words[position] if position < len(words) else None
+                position += 1
+                if value is None or value.startswith("--"):
+                    wrong.append(f"{word} needs a value")
+                elif flag["choices"] and PLACEHOLDER not in value and value not in flag["choices"]:
+                    wrong.append(f"{word} {value}: not one of {', '.join(sorted(flag['choices']))}")
+        elif allowed is not None and PLACEHOLDER not in word and "/" not in word and word not in allowed:
+            wrong.append(f"{word!r} is not one of {', '.join(sorted(allowed))}")
+    return wrong
+
+
+def frontmatter(path):
+    """Return the keys and values of a file's frontmatter block."""
+    parts = read(path).split("---\n", 2)
+    if len(parts) < 3 or parts[0].strip():
+        return {}
+    return dict(line.split(":", 1) for line in parts[1].splitlines() if re.match(r"^[\w-]+:", line))
+
+
+class ScriptInvocations(unittest.TestCase):
+    """Every script a skill or agent file names, and every argument it passes."""
+
+    def setUp(self):
+        """Read every invocation once."""
+        self.found = invocations()
+
+    def test_every_script_named_exists(self):
+        missing = sorted({f"{path}: {script}" for path, script, _ in self.found if script not in shipped_scripts()})
+        self.assertEqual(missing, [])
+
+    def test_the_extractor_finds_invocations_of_every_runnable_script(self):
+        invoked = {script for _, script, words in self.found if words}
+        self.assertEqual(invoked, set(shipped_scripts()) - HELPERS)
+        self.assertGreater(len(self.found), 25)
+
+    def test_every_subcommand_flag_and_fixed_word_is_accepted_by_the_script(self):
+        wrong = []
+        for path, script, words in self.found:
+            if script in shipped_scripts():
+                wrong += [f"{path}: {script} {' '.join(words)}: {problem}" for problem in problems(script, words)]
+        self.assertEqual(wrong, [])
+
+    def test_the_check_would_catch_an_invented_flag_subcommand_and_value(self):
+        self.assertTrue(problems("check_sizing.py", tokens("[spec-folder]/plan.md T[nn] --dry-run")))
+        self.assertTrue(problems("loop_paths.py", tokens("install --specs [folder]")))
+        self.assertTrue(problems("loop_gate.py", tokens("check deploy")))
+        self.assertTrue(problems("check_coverage.py", tokens("[spec-folder] --stage ship")))
+        self.assertTrue(problems("check_tests_locked.py", tokens("check --manifest")))
+        self.assertEqual(problems("select_checks.py", tokens("diff --base [c] --plan [x]/plan.md --task T[nn]")), [])
+
+    def test_every_runnable_script_answers_help(self):
+        for script in sorted(set(shipped_scripts()) - HELPERS):
+            answer = interface(script)
+            self.assertEqual((script, answer["exit"], answer["usage"]), (script, 0, True))
+            for subcommand in sorted(subcommands(script)):
+                self.assertEqual((script, subcommand, interface(script, subcommand)["exit"]), (script, subcommand, 0))
+
+    def test_the_run_log_kinds_the_rules_list_are_the_kinds_the_script_records(self):
+        rules = read(os.path.join(SKILLS, "rules", "SKILL.md"))
+        bullet = rules.split("**Run log.**", 1)[1].split("\n\n", 1)[0]
+        record = interface("collect_run_summary.py", "record")
+        kinds = set().union(*record["positionals"])
+        words = [" ".join(span.split()) for span in SPAN.findall(bullet)]
+        single = [word for word in words if " " not in word and ".py" not in word]
+        self.assertEqual({word for word in single if not word.startswith("--")}, kinds)
+        self.assertEqual([word for word in single if word.startswith("--") and word not in record["flags"]], [])
+
+
+class AgentsTemplatesAndPacks(unittest.TestCase):
+    """Every agent a skill starts, every template and every check pack it names."""
+
+    def setUp(self):
+        """Read the skills, the agent files and the manifest."""
+        self.skills = {relative(path): read(path) for path in glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))}
+        self.instructions = {relative(path): read(path) for path in instruction_files()}
+        manifest = json.loads(read(os.path.join(PLUGIN, ".claude-plugin", "plugin.json")))
+        self.listed = {os.path.basename(path)[: -len(".md")] for path in manifest["agents"]}
+
+    def named(self, pattern, texts):
+        """Return {name: a file that names it} for a pattern over the given files."""
+        found = {}
+        for path, text in sorted(texts.items()):
+            for name in re.findall(pattern, text):
+                found.setdefault(name, path)
+        return found
+
+    def test_every_agent_a_skill_starts_is_listed_and_every_listed_agent_is_started(self):
+        started = self.named(r"engineering-loop:([a-z-]+-agent)\b", self.skills)
+        self.assertEqual({name: path for name, path in started.items() if name not in self.listed}, {})
+        self.assertEqual(self.listed - set(started), set())
+
+    def test_every_skill_another_skill_points_to_exists(self):
+        pointed = self.named(r"engineering-loop:([a-z-]+)\b", self.skills)
+        skills = {os.path.dirname(path).split("/")[-1] for path in self.skills}
+        missing = {name: path for name, path in pointed.items() if not name.endswith("-agent") and name not in skills}
+        self.assertEqual(missing, {})
+        self.assertIn("rules", pointed)
+
+    def test_every_template_named_exists(self):
+        templates = self.named(r"templates/([\w.-]+\.md)", self.instructions)
+        self.assertGreaterEqual(len(templates), 4)
+        folder = os.path.join(SKILLS, "rules", "templates")
+        self.assertEqual({name: path for name, path in templates.items()
+                          if not os.path.exists(os.path.join(folder, name))}, {})
+
+    def test_every_check_pack_named_exists(self):
+        packs = {name[: -len(".md")] for name in os.listdir(os.path.join(SKILLS, "rules", "checks"))}
+        named = self.named(r"\bthe (\w+) (?:check )?pack\b", self.instructions)
+        named.pop("check", None)
+        named.update(self.named(r"checks/(\w+)\.md", self.instructions))
+        self.assertTrue({"security", "dependencies"} <= set(named), named)
+        self.assertEqual({name: path for name, path in named.items() if name not in packs}, {})
+        lists = 0
+        for path, text in sorted(self.instructions.items()):
+            for listed in re.findall(r"\b[a-z]+(?:, [a-z]+){3,}\b", " ".join(text.replace("*", "").split())):
+                areas = listed.split(", ")
+                if len(packs & set(areas)) >= 3:
+                    lists += 1
+                    self.assertEqual((path, sorted(set(areas) - packs)), (path, []))
+        self.assertGreaterEqual(lists, 3)
+
+
+class NothingStale(unittest.TestCase):
+    """No instruction still points at a path or a line the loop no longer has."""
+
+    def lines(self):
+        """Return (file, line) for every line of every Markdown file under skills/."""
+        found = []
+        for path in sorted(glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True)):
+            found += [(relative(path), line) for line in read(path).splitlines()]
+        return found
+
+    def test_no_spec_folder_inside_the_production_repo(self):
+        stale = [f"{path}: {line.strip()}" for path, line in self.lines() if re.search(r"specs/(\[nnn\]|<|\*/)", line)]
+        self.assertEqual(stale, [])
+
+    def test_no_settings_file_in_the_production_repo(self):
+        stale = [f"{path}: {line.strip()}" for path, line in self.lines()
+                 if ".engineering-loop.md" in line and "refus" not in line.lower()]
+        self.assertEqual(stale, [])
+
+    def test_no_security_check_switch(self):
+        stale = [f"{path}: {line.strip()}" for path, line in self.lines() if re.search(r"security check: ?on", line)]
+        self.assertEqual(stale, [])
+
+
+class Frontmatter(unittest.TestCase):
+    """Every skill and agent file is named what its folder or file says."""
+
+    def test_every_skill_has_a_name_equal_to_its_folder_and_a_description(self):
+        skills = glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))
+        self.assertGreaterEqual(len(skills), 9)
+        for path in sorted(skills):
+            fields = frontmatter(path)
+            self.assertEqual((relative(path), fields.get("name", "").strip()),
+                             (relative(path), os.path.basename(os.path.dirname(path))))
+            self.assertTrue(fields.get("description", "").strip(), relative(path))
+
+    def test_every_agent_file_has_a_name_equal_to_its_file_and_a_description(self):
+        agents = glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
+        self.assertGreaterEqual(len(agents), 10)
+        for path in sorted(agents):
+            fields = frontmatter(path)
+            self.assertEqual((relative(path), fields.get("name", "").strip()),
+                             (relative(path), os.path.basename(path)[: -len(".md")]))
+            self.assertTrue(fields.get("description", "").strip(), relative(path))
+
+
+if __name__ == "__main__":
+    unittest.main()
