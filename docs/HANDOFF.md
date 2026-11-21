@@ -13,19 +13,21 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 `hausclerk` project, but keep that out of this repo's work for now.
 
 ## State of the repo
-- `main`: agents live in each stage's skill folder and are listed in `plugin.json` (`agents-inside-stages`, merged
-  2026-11-21).
-- Also on `main` (merged 2026-11-21): the four check scripts, their unit tests and the CI workflow (item 2), and
-  the Cursor, Codex and Devin manifests (item 3).
-- Also on `main` (merged 2026-11-21): Chock offered at two levels, repo and agent, and never pushed; and
-  `scripts/loop_gate.py` with its Claude Code hook, which enforces the loop's own four rules.
-- Branch `readme-figure`: the picture of how the loop works, in both READMEs.
-- Branch `specs-repo`, on top of `readme-figure`: specs and settings move out of the production repo into a
-  separate specs repo (`scripts/loop_paths.py`).
-- Branch `check-packs`, on top of `figure-loops` and `more-agents` (the picture with both loops; packaging for the
-  eleven agents): seven check packs chosen by what a change touches (`skills/rules/checks/`,
-  `scripts/select_checks.py`), the security reviewer agent as a tenth agent, sharper wording in the other nine,
-  and a budget per run (`collect_run_summary.py budget`). Plugin version 0.9.0.
+Everything below is on `main` (all merged 2026-11-21). No branch is waiting. Plugin version 0.9.0.
+- **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
+  loop. Ten agents, listed in `plugin.json`.
+- **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow.
+- **The loop's own four rules**, enforced by `scripts/loop_gate.py`: a hook in Claude Code, a script the
+  orchestrator agent runs in every agent.
+- **Check packs** chosen by what a change touches (`skills/rules/checks/`, `scripts/select_checks.py`), the
+  security reviewer agent, and a budget per run (`collect_run_summary.py budget`).
+- **Two repos:** specs, plans, records and settings go to a separate specs repo (`scripts/loop_paths.py`); nothing
+  of the loop is written into the production repo.
+- **Chock** offered at two levels, repo and agent, and never pushed.
+- **Packaging** for the eleven agents Chock covers (`tools/build_packaging.py`, `tools/vendors.json`).
+- **The picture** in both READMEs, showing the outer loop and the inner loops.
+- **Regression tests:** `tests/test_e2e_run.py` simulates a whole run with no model, plus twelve wrong moves;
+  `tests/test_skill_commands.py` checks every command a skill names against the scripts.
 - `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
@@ -36,6 +38,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - None of the ten agents besides Claude Code has had the plugin installed. Their manifests and install lines come
   from Chock's records of each agent's format, not from a run. The plugin README lists the known gaps.
 - The loop has never been run on a real repo. Expect the skill and agent wording to need tuning after the first run.
+  `tests/test_e2e_run.py` simulates a run by playing the agents itself: it proves the scripts, the gate and the
+  file layout hold together, and says nothing about whether a real agent follows the skills.
 - `guardrails/setup_guardrails.py`: only `--dry-run` was exercised. The real run must be done by a person (see below).
 - `chock sync --committed` from an agent's shell is allowed according to Chock's docs and source; it was not run.
 - `loop_gate.py` as a hook: seen in Claude Code 2.1.330 refusing `git commit` on a `loop/` branch with no spec,
@@ -71,6 +75,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 | Agents decide and log; the user is asked only for ambiguous intent or architectural impact, once, in a batch | No babysitting |
 | Small or full path per task from a sizing block of facts (five files, one module, no public interface, data or config) ; escalate upward only | Agents only when the work needs them |
 | Fully automated: every test really run, CI watched and fixed, auto-merge by default (`pr-only` available) | His requirement for personal work |
+| Research and discovery go into `open-coder-ai/org-plan` as dated records under `discovery/`, without being asked, so later work can refer to them. This repo holds the decisions; org-plan holds the research behind them | Jothi, 2026-11-21: store any research and discovery items in org-plan for future reference |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
 | Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no loop files in the production repo, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
 | Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
@@ -123,6 +128,18 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
    - consider language rule packs for the reviewer agent, and a second review lens beside the security reviewer
      agent, only where a run shows a gap.
 
+## Research behind the decisions
+Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable
+once committed (supersede with a newer dated file). Write a new one whenever you look something up that a decision
+rests on, and name it in the decision's row here. The records behind the decisions above:
+- `discovery/2026-11-21-role-based-agent-models.md`: how frontier companies and the known frameworks model
+  role-based agents, and the evidence on which splits help. Behind: no role-named agents, check packs, the security
+  reviewer agent.
+- `discovery/2026-11-21-market-engineering-skills-review.md`: a review of public role-skill collections. Behind:
+  the checks added to the agents and the check packs.
+- `discovery/2026-11-21-agent-plugin-and-subagent-formats.md`: vendor documentation for each tool's plugin, skill
+  and sub-agent format. Behind: `tools/vendors.json`.
+
 ## How to check your work
 ```
 claude plugin validate .
@@ -142,6 +159,9 @@ names an agent or script the plugin does not ship, or misses one it does. The im
 CI: a PNG renders differently from one machine to the next.
 
 ## Things that will trip you
+- org-plan's rules let a new `discovery/` file go to its `main` as a direct commit, but a session's permission
+  layer may refuse a push to `main`. Then commit on the session's own branch and open a pull request; do not look
+  for another way onto `main`.
 - From an agent's shell, Chock allows only `status`, `check`, `doctor`, `sync --check` and `sync --committed`.
 - `protect-agent-config` refuses agent writes to `AGENTS.md`, `.claude/`, `.agents/`, `.chock/`, `.mcp.json`. The loop
   writes none of its own files into the production repo; they go to the specs repo.
