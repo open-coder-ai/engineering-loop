@@ -10,6 +10,8 @@ Built for Claude Code; the same skills and agent files are packaged for Cursor, 
 **spec → plan → build → verify → ship**, run by an orchestrator agent (your main session) that starts independent
 sub-agents, each in its own fresh session, so no session checks its own work.
 
+<p><img src="../../docs/assets/engineering-loop.png" alt="How the engineering loop works. You give the orchestrator agent, your main session, an idea or an issue number. It creates a branch and runs five stages in order: spec, plan, build, verify and ship. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself and commits spec.md, plan.md, one commit per task and verify.md, then opens the pull request, which merges when CI is green. A failed verify goes back to build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
+
 | Stage | Command | Agents the orchestrator agent starts | Output |
 | --- | --- | --- | --- |
 | Setup (once per repo) | `/engineering-loop:setup` | none | `.engineering-loop.md`, guardrails found or offered once |

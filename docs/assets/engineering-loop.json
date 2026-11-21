@@ -1,0 +1,87 @@
+{
+  "_": "Every word of the README figure (engineering-loop.png). engineering-loop.mjs draws it; tests/test_figure.py checks that the agents, scripts and rules named here are the ones the plugin ships.",
+  "title": "From an idea to a merged pull request: how the engineering loop works.",
+  "frame": "The loop, on one branch per piece of work: loop/[nnn]-[slug]",
+  "repo_frame": "Your repository",
+  "columns": {"agents": "Agents the stage starts", "stages": "Stages"},
+  "branch": {"name": "a branch", "line": "cut from the default branch"},
+  "you": {"name": "You", "line": "an idea in a sentence, or an issue number: /engineering-loop:run #42"},
+  "orchestrator": {"name": "Orchestrator agent", "line": "your main session. Runs every stage, starts the agents, checks every result itself, commits."},
+  "arrows": {
+    "ask": "asks",
+    "branch": "creates",
+    "run": "runs the stages in order",
+    "start": "starts",
+    "commit": "commits",
+    "open": "opens",
+    "back": "a fail: fix tasks, at most twice"
+  },
+  "stages": [
+    {
+      "id": "spec", "name": "1 Spec",
+      "line": "Writes the requirements, each with an ID and a way to test it. No design.",
+      "groups": [{"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]}],
+      "checks": [],
+      "repo": {"name": "spec.md", "line": "what to build"}
+    },
+    {
+      "id": "plan", "name": "2 Plan",
+      "line": "The approach, every decision logged, each requirement mapped to tests, tasks sized.",
+      "groups": [{"agents": [
+        {"label": "explorer agent", "file": "skills/plan/agents/explorer-agent.md"},
+        {"label": "planner agent", "file": "skills/plan/agents/planner-agent.md"},
+        {"label": "plan challenger agent", "file": "skills/plan/agents/plan-challenger-agent.md"}
+      ]}],
+      "checks": [{"label": "coverage check", "script": "check_coverage.py"}],
+      "repo": {"name": "plan.md", "line": "how, in tasks"}
+    },
+    {
+      "id": "build", "name": "3 Build, task by task",
+      "line": "Tests first, then code, then review. The agent that writes code cannot change the tests. At most three fix rounds.",
+      "groups": [
+        {"caption": "full task", "agents": [
+          {"label": "test author agent", "file": "skills/build/agents/test-author-agent.md"},
+          {"label": "implementer agent", "file": "skills/build/agents/implementer-agent.md"},
+          {"label": "reviewer agent", "file": "skills/build/agents/reviewer-agent.md"}
+        ]},
+        {"caption": "small task", "agents": [
+          {"label": "builder agent", "file": "skills/build/agents/builder-agent.md"},
+          {"label": "reviewer agent", "file": "skills/build/agents/reviewer-agent.md"}
+        ]}
+      ],
+      "checks": [
+        {"label": "tests-locked check", "script": "check_tests_locked.py"},
+        {"label": "sizing check", "script": "check_sizing.py"},
+        {"label": "gate: before each commit", "script": "loop_gate.py", "gate": true}
+      ],
+      "repo": {"name": "commits", "line": "one per task"}
+    },
+    {
+      "id": "verify", "name": "4 Verify",
+      "line": "Every requirement proven against the spec, by an agent that took no part in the build. Every test really run.",
+      "groups": [{"agents": [{"label": "verifier agent", "file": "skills/verify/agents/verifier-agent.md"}]}],
+      "checks": [{"label": "coverage check", "script": "check_coverage.py"}],
+      "repo": {"name": "verify.md", "line": "pass or fail, per requirement"}
+    },
+    {
+      "id": "ship", "name": "5 Ship",
+      "line": "Opens the pull request, watches CI, fixes failures, merges when green.",
+      "groups": [{"caption": "for CI fixes", "agents": [{"label": "implementer agent", "file": "skills/build/agents/implementer-agent.md"}]}],
+      "checks": [
+        {"label": "run summary", "script": "collect_run_summary.py"},
+        {"label": "gate: before the pull request", "script": "loop_gate.py", "gate": true},
+        {"label": "gate: before the merge", "script": "loop_gate.py", "gate": true}
+      ],
+      "repo": {"name": "pull request", "line": "CI green, then merged into the default branch"}
+    }
+  ],
+  "key": {
+    "gate": "the plugin's own gate refuses here: the loop's four rules, checked by a script, no model",
+    "script": "a check script the orchestrator agent runs, before checking again by reading",
+    "agent": "an agent in its own fresh session: it gets files, never the conversation"
+  },
+  "rules_title": "The loop's own rules",
+  "rules": ["tests locked once committed", "no working files on the default branch", "no code without a spec", "verified before merge"],
+  "optional": {"label": "+ Chock, optional", "line": "general safety"},
+  "footer": "No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests itself."
+}

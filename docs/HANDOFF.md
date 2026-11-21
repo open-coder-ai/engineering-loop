@@ -17,8 +17,9 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
   2026-11-21).
 - Also on `main` (merged 2026-11-21): the four check scripts, their unit tests and the CI workflow (item 2), and
   the Cursor, Codex and Devin manifests (item 3).
-- Branch `guardrail-levels`: Chock offered at two levels, repo and agent, and never pushed.
-- Branch `loop-rules`, on top of `guardrail-levels`: `scripts/loop_gate.py` and its Claude Code hook.
+- Also on `main` (merged 2026-11-21): Chock offered at two levels, repo and agent, and never pushed; and
+  `scripts/loop_gate.py` with its Claude Code hook, which enforces the loop's own four rules.
+- Branch `readme-figure`: the picture of how the loop works, in both READMEs.
 - `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
@@ -107,6 +108,14 @@ python tools/build_packaging.py --check
 python guardrails/setup_guardrails.py --dry-run     # in any git repo
 ```
 Try the plugin without installing: `claude --plugin-dir plugins/engineering-loop`.
+
+## The README picture
+`docs/assets/engineering-loop.png` is drawn by `docs/assets/engineering-loop.mjs` from the words in
+`docs/assets/engineering-loop.json`, the same way Chock's README figures are made. After changing a stage, an agent,
+a script or a rule, edit the JSON and run `node docs/assets/engineering-loop.mjs` (needs Playwright and network
+access for the two fonts), then look at the image before committing it. `tests/test_figure.py` fails when the JSON
+names an agent or script the plugin does not ship, or misses one it does. The image itself is not regenerated in
+CI: a PNG renders differently from one machine to the next.
 
 ## Things that will trip you
 - From an agent's shell, Chock allows only `status`, `check`, `doctor`, `sync --check` and `sync --committed`.

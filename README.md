@@ -4,6 +4,8 @@ The engineering loop is a development lifecycle for coding agents. It takes an i
 pull request on its own: **spec → plan → build → verify → ship**, run by an orchestrator agent with independent
 sub-agents.
 
+<p><img src="docs/assets/engineering-loop.png" alt="How the engineering loop works. You give the orchestrator agent, your main session, an idea or an issue number. It creates a branch and runs five stages in order: spec, plan, build, verify and ship. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself and commits spec.md, plan.md, one commit per task and verify.md, then opens the pull request, which merges when CI is green. A failed verify goes back to build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
+
 The loop is the lifecycle; tools plug into it. [Chock](https://github.com/open-coder-ai/chock) is the first: it
 supplies the guardrails that every stage runs under.
 
@@ -28,6 +30,7 @@ Then, in any project:
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `tests/` | unit tests for the scripts and the manifests: `python -m unittest discover -s tests` |
 | `.claude-plugin/`, `.cursor-plugin/` | the marketplace files (Copilot and Codex read the Claude one) |
+| `docs/assets/engineering-loop.*` | the picture above: its text (`.json`), the script that draws it (`.mjs`) and the image |
 | `tools/build_packaging.py` | generates every other agent's manifest from the Claude Code one; `--check` in CI |
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
