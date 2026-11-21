@@ -12,7 +12,6 @@ PLUGIN_MANIFESTS = (
     ".cursor-plugin/plugin.json",
     ".codex-plugin/plugin.json",
     ".devin-plugin/plugin.json",
-    "plugin.json",
 )
 MARKETPLACES = (".claude-plugin/marketplace.json", ".cursor-plugin/marketplace.json")
 
@@ -30,15 +29,6 @@ class Manifests(unittest.TestCase):
         script = os.path.join(ROOT, "tools", "build_packaging.py")
         result = subprocess.run([sys.executable, script, "--check"], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stdout)
-
-    def test_copilot_has_a_copy_of_every_agent_without_claude_only_fields(self):
-        for path in load(PLUGIN, ".claude-plugin/plugin.json")["agents"]:
-            name = os.path.basename(path)[: -len(".md")]
-            with open(os.path.join(PLUGIN, "com.github.copilot", "agents", f"{name}.agent.md"), encoding="utf-8") as handle:
-                frontmatter = handle.read().split("---\n")[1]
-            self.assertIn(f"name: {name}\n", frontmatter)
-            self.assertNotIn("tools:", frontmatter)
-            self.assertNotIn("model:", frontmatter)
 
     def test_every_plugin_manifest_has_the_same_name_version_and_description(self):
         first = load(PLUGIN, PLUGIN_MANIFESTS[0])

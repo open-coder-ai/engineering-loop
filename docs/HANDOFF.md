@@ -67,7 +67,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
    and a CI workflow that runs them plus `claude plugin validate`. Pin GitHub Actions to commit SHAs.
 3. **Manifests done on branch `other-agents`; nothing tested in the four tools.** They are generated from the
    Claude Code manifest by `tools/build_packaging.py` (Chock's model: one hand-written source, generated copies,
-   `--check` in CI). After changing `plugin.json`, the marketplace or an agent file, run it. Open questions for
+   `--check` in CI). Copilot has no files of its own: it reads the Claude Code package. After changing `plugin.json`, the marketplace or an agent file, run it. Open questions for
    Jothi: Devin loads sub-agents only from a root `agents/` folder and Codex only as TOML outside the plugin, so
    both use the fresh-session fallback; Cursor shows `/run` and `/plan` without the plugin name. The original item:
    **Support for the other four agents** (Cursor, Copilot, Codex, Devin) in this same repo: one shared set of skills
