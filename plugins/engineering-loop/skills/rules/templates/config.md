@@ -20,3 +20,4 @@
 - Paths the loop must not change: [list or "none"]
 - Models: mechanical agents [haiku]; judgement agents [inherit]
 - Small-task line: [5] files
+- Budget per run: [80] agent runs · [none] tokens   <!-- the run stops and reports when either is reached; "none" sets no limit -->

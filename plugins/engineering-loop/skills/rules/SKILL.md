@@ -51,8 +51,9 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 
 ## Check scripts
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
-`SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, and `check_coverage.py`,
-`check_sizing.py`, `check_tests_locked.py`, `collect_run_summary.py` and `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
+`SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, `select_checks.py` picks the check
+packs for a task, and `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `collect_run_summary.py` and
+`loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
 folder of the `SKILL.md` you are reading.
 - **Both, not one instead of the other.** Run the script, read its output, then do your own check as the stage says.
@@ -70,9 +71,13 @@ folder of the `SKILL.md` you are reading.
 Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).
 - **Small task**: five files or fewer, one module, and "no" to public interface, data or migration, and config or CI.
   One builder agent writes tests then code; one reviewer agent.
-- **Full task**: anything else. Separate test author agent and implementer agent; reviewer agent.
-- Escalate small → full, never back, when the real diff exceeds the block, when your own check catches two wrong
-  reports, or when the reviewer agent says a test does not test its requirement.
+- **Full task**: anything else, and every task the plan marks "Risk: high". Separate test author agent and
+  implementer agent; reviewer agent.
+- On either path the security reviewer agent also runs, in its own session, when the selection of check packs says
+  so (see Check packs).
+- Escalate small → full, never back, when the real diff exceeds the block, when the diff touches an area the plan
+  did not declare, when your own check catches two wrong reports, or when the reviewer agent says a test does not
+  test its requirement.
 - **Quick work**: a spec with three requirements or fewer and a single small task skips the plan challenger agent.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
@@ -80,6 +85,11 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - Fix rounds: three per task in build; two in spec and plan; three for CI failures in ship; two build↔verify cycles.
 - A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks
   that depend on it. If any task is failed at the end, do not ship: stop and report.
+- **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
+  tool reports them, tokens. Before starting each agent, run
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`. On exit 1 ("budget:
+  REACHED") start no more agents: update progress.md, commit the specs repo, and report to the user what was used
+  and what is left to do. Never raise the limit yourself, and never stop recording agent runs to stay under it.
 
 ## Hard stops (the only things automation never does on its own)
 - Push or commit directly to the production repo's default branch; force-push; rewrite published history.
@@ -102,6 +112,40 @@ commit, `check pr` before opening the pull request and `check merge` before merg
 runs it as a hook on `git commit`, `gh pr create` and `gh pr merge`, and refuses the command. A refusal names its
 fix: handle it like any guardrail refusal below, by fixing the work, never by leaving the branch, renaming it,
 committing another way or editing the plugin. These four are not Chock policies and need no Chock.
+
+## Check packs: checks chosen by what the change touches
+A check pack is a file of specific checks for one kind of change. There are seven, in `checks/` beside this file,
+named after the area a change touches: **api**, **ui**, **data**, **security**, **infra**, **dependencies**,
+**docs**. A pack is picked by what the task touches, from its plan and from its real diff; never by a role name,
+and never all of them by default. A task that touches none of the areas gets none.
+
+Each pack has five sections, and each agent applies its own:
+| Section | Applied by |
+| --- | --- |
+| Plan | planner agent, plan challenger agent |
+| Tests | test author agent, builder agent |
+| Code | implementer agent, builder agent |
+| Review | reviewer agent |
+| Verify | verifier agent |
+
+- **Select twice.** After the plan, `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan
+  [spec-folder]/plan.md` prints the areas each task declares, the pack files and whether the security reviewer
+  agent runs. On each task's diff, `... select_checks.py" diff --base [commit the task started from] --plan
+  [spec-folder]/plan.md --task T[nn]` prints the areas the diff really touches, with the file or line that picked
+  each one.
+- **Hand over files.** Give each agent the pack files for its task, by full path, with its other inputs. An agent
+  told only the area's name has not been given the pack.
+- **An undeclared area is a finding.** When the diff selection exits 1 ("UNDECLARED by the plan"), the diff touches
+  an area the plan did not declare. Read the line it printed: if it is real, the task escalates small → full, the
+  agents get the added packs, and the plan's task gains the area; if the line is not what it looks like (a word in a
+  comment, a test fixture), log why and carry on. It never passes unread.
+- **The security reviewer agent** (`engineering-loop:security-reviewer-agent`) is the one check that gets its own
+  session. It runs when a selection says "security reviewer agent: yes" (the security or dependencies area is
+  touched), at the same time as the reviewer agent, and is given only the diff, the spec's requirements and
+  constraints, the security pack, and the dependencies pack when a dependency changed. A blocking security finding
+  is fixed like any other blocking finding, inside the fix rounds. You never waive one, downgrade it or decide it
+  is acceptable; if it cannot be fixed within the task, the task is failed or goes to the user.
+- The selection sees paths and added lines only. A pack that plainly applies and was not picked is yours to add.
 
 ## Guardrails (Chock)
 The rules above are instructions; an agent can ignore an instruction. Chock is what enforces: deterministic checks in

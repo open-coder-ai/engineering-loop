@@ -1,0 +1,46 @@
+{
+  "api": {
+    "sizing": "public_interface",
+    "paths": ["openapi*.yaml", "openapi*.yml", "openapi*.json", "swagger*.yaml", "swagger*.yml", "swagger*.json",
+              "*.proto", "*.graphql", "*.graphqls", "*.d.ts", "routes/*", "api/*", "handlers/*", "controllers/*",
+              "endpoints/*"],
+    "signals": []
+  },
+  "ui": {
+    "paths": ["*.tsx", "*.jsx", "*.vue", "*.svelte", "*.html", "*.css", "*.scss", "templates/*", "components/*",
+              "views/*", "pages/*"],
+    "signals": []
+  },
+  "data": {
+    "sizing": "data_or_migration",
+    "paths": ["migrations/*", "migrate/*", "alembic/*", "*.sql", "schema.prisma", "db/schema.rb"],
+    "signals": ["\\b(CREATE|ALTER|DROP)\\s+TABLE\\b", "\\bDELETE\\s+FROM\\b", "\\bTRUNCATE\\b"]
+  },
+  "security": {
+    "paths": ["auth/*", "security/*", "auth.*", "auth_*", "*_auth.*", "authn*", "authz*", "login*", "oauth*", "jwt*",
+              "*password*", "*permission*", "*secret*", "*credential*", "*crypto*"],
+    "signals": ["passw(or)?d", "api[_-]?key", "secret[_-]?key", "private[_-]?key", "\\bjwt\\b", "\\boauth", "bcrypt",
+                "argon2", "\\bhmac\\b", "\\bcsrf\\b", "set-cookie", "\\bauthoriz", "\\bauthentic", "os\\.system\\(",
+                "shell\\s*=\\s*True", "\\beval\\(", "\\bexec\\(", "pickle\\.loads?\\(", "yaml\\.load\\(",
+                "innerHTML", "dangerouslySetInnerHTML", "verify\\s*=\\s*False", "execute\\(\\s*f[\"']"]
+  },
+  "infra": {
+    "sizing": "config_or_ci",
+    "paths": [".github/workflows/*", ".github/actions/*", ".gitlab-ci.yml", ".circleci/*", "Jenkinsfile",
+              "azure-pipelines.yml", "Dockerfile", "Dockerfile.*", "docker-compose*.yml", "docker-compose*.yaml",
+              "compose.yml", "compose.yaml", "Makefile", "*.tf", "*.tfvars", "k8s/*", "helm/*", "deploy/*",
+              ".pre-commit-config.yaml", "tox.ini", "setup.cfg"],
+    "signals": []
+  },
+  "dependencies": {
+    "paths": ["requirements*.txt", "pyproject.toml", "Pipfile", "Pipfile.lock", "poetry.lock", "uv.lock",
+              "package.json", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "Cargo.toml",
+              "Cargo.lock", "go.mod", "go.sum", "Gemfile", "Gemfile.lock", "pom.xml", "build.gradle",
+              "build.gradle.kts", "composer.json", "composer.lock"],
+    "signals": []
+  },
+  "docs": {
+    "paths": ["README*", "CHANGELOG*", "*.md", "*.rst", "docs/*"],
+    "signals": []
+  }
+}

@@ -6,15 +6,18 @@ argument-hint: "[spec number]"
 
 # Engineering loop: build
 
-**Inner loop of this stage.** You, the orchestrator agent, run it. Its agents are in `agents/` beside this file: test author agent, implementer agent, builder agent, reviewer agent.
+**Inner loop of this stage.** You, the orchestrator agent, run it. Its agents are in `agents/` beside this file: test author agent, implementer agent, builder agent, reviewer agent, security reviewer agent.
 
 Load `engineering-loop:rules` first. You are the orchestrator agent. Here you never write or fix code or tests: you start
 agents, run things, check, route and commit.
 
 ## For each task whose "After" tasks are done
+Before starting any agent, check the budget as the rules say.
 1. **Check the task against the plan.** Read the task, its approach sections and coverage rows. Where they differ,
    the plan's approach and coverage rows win; correct the hand-off and note it.
-2. **Choose the path** from the sizing block (rules: small or full).
+2. **Choose the path** from the sizing block and the task's risk (rules: small or full). **Pick the check packs:**
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn]`. Every
+   agent you start for this task gets the pack files it printed, by full path.
 3. **Tests first.**
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
@@ -27,22 +30,28 @@ agents, run things, check, route and commit.
    - Full: start a fresh `engineering-loop:implementer-agent`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
-   task touches them), lint and type checks; read the real output. Then run both scripts and read their output:
+   task touches them), lint and type checks; read the real output. Then run the three scripts and read their output:
    - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" check --commit [tests commit]` (small) or
      `... check --manifest [spec-folder]/.run/handoff/T[nn]/tests-lock.json` (full). A changed test file is a
      wrong report: it goes back to the same agent to restore, as a fix round.
    - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" [spec-folder]/plan.md T[nn] --base [commit the task
      started from]`. "EXCEEDED" means escalate small → full. It sees only what paths show; a changed public
      interface inside an ordinary source file is yours to find.
+   - `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [commit the task started from] --plan
+     [spec-folder]/plan.md --task T[nn]`. It prints the areas the diff really touches. Exit 1 ("UNDECLARED by the
+     plan") is a finding: handle it as the rules say, and use the packs it printed, not the plan's, from here on.
 
    Then confirm by reading the diff that test files are unchanged since they were handed over and that the diff
    stays inside the task and its sizing block; escalate if it does not. Confirm new dependencies resolve and install.
 6. **Review.** Start `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
-   and two lines: "security check: on/off" (on when the diff touches input handling, auth, secrets, file or network
-   access, or dependencies) and "tests and code by: one agent / separate agents". Confirm each finding's file and
-   line exist.
-7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings file or the real
-   output of a failed check. Re-run step 5; re-review only what changed.
+   the pack files for the areas the diff touches, and one line: "tests and code by: one agent / separate agents".
+   When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
+   the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
+   pack, and the dependencies pack when a dependency changed → `.run/handoff/T[nn]/findings-security.md`. Give
+   neither reviewer the other's findings. Confirm each finding's file and line exist, in both files.
+7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings files or the real
+   output of a failed check. A security finding is routed exactly like the reviewer's; you never waive one. Re-run
+   step 5; each reviewer re-reviews only what changed, from its own earlier findings.
 8. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read its output; a refusal goes to
    the same agent as a fix round. **Commit** "[nnn] T[nn]: title", update progress.md, and record the task in the run log (`collect_run_summary.py
    record ... task`, with the declared and actual file counts `check_sizing.py` printed) beside the agents,
@@ -65,4 +74,7 @@ Write a short diagnosis in `.run/handoff/T[nn]/diagnosis.md`, then route once:
 ## After the last task
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.
+  Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
+  branch]`) and give them to it; when that selection says "security reviewer agent: yes", start
+  `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
 - Run the full suite once more on the finished branch. Continue to verify. If any task is failed, stop and report.
