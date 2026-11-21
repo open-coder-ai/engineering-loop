@@ -1,0 +1,93 @@
+# Handoff: Open Coder Engineering Loop
+
+For the coding agent taking this over. Written 2026-11-21. Read this, then `README.md`,
+`plugins/engineering-loop/README.md` and `docs/chock-integration.md`.
+
+## What this is
+A coding-agent plugin that takes an idea or a GitHub issue to a merged pull request:
+**setup → spec → plan → build → verify → ship**, plus **retro**. The orchestrator agent is the main session. Each
+stage is one skill holding its own inner loop and its own agents (`skills/<stage>/agents/`). Chock supplies the
+guardrails. The loop is the lifecycle; Chock is one tool inside it, not the parent.
+
+Owner: Jothi (open-coder-ai). Private now; will go public after he has used it himself. First real use will be the
+`hausclerk` project, but keep that out of this repo's work for now.
+
+## State of the repo
+- `main` (84d2320): first version. Agents in one root `agents/` folder.
+- Branch `agents-inside-stages`: agents moved into each stage's skill folder and listed in `plugin.json`.
+  **Not merged.** Open the pull request and merge it first:
+  https://github.com/open-coder-ai/engineering-loop/compare/main...agents-inside-stages
+- `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass on the branch.
+
+## What has NOT been verified
+- The loop has never been run on a real repo. Expect the skill and agent wording to need tuning after the first run.
+- `guardrails/setup_guardrails.py`: only `--dry-run` was exercised. The real run must be done by a person (see below).
+- `chock sync --committed` from an agent's shell is allowed according to Chock's docs and source; it was not run.
+- Whether Chock's in-agent hooks fire on sub-agent tool calls in Claude Code was not tested. The commit and CI gates
+  apply regardless.
+- Agent frontmatter uses `model: haiku` for the explorer agent and `inherit` elsewhere; untested in practice.
+
+## Decisions already made (do not reopen without asking Jothi)
+| Decision | Reason |
+| --- | --- |
+| Name: repo `engineering-loop`, full name "Open Coder Engineering Loop" | Descriptive, because it is a process; uniqueness comes from the org. Do not call it "agent first delivery loop" (that name belongs to his employer's internal plugin) |
+| One repo is the plugin and its own marketplace, for every supported agent | No separate plugin repo per agent, unlike the chock-*-plugins repos |
+| Target agents: Claude Code, Cursor, Copilot, Codex, Devin | The same five Chock starts with. Only Claude Code is built |
+| Everything is called an agent; the main session is the "orchestrator agent"; every other name ends in "agent" | The name people recognise |
+| An agent gets its own session only when it must not know something | Separate context is the point; otherwise it is just a skill |
+| The orchestrator agent never accepts a report: it runs tests, reads diffs, counts requirements itself | A sub-agent's return is its own summary |
+| A wrong report goes back to the same agent, inside the existing fix rounds | Token cost |
+| Agents decide and log; the user is asked only for ambiguous intent or architectural impact, once, in a batch | No babysitting |
+| Small or full path per task from a sizing block of facts (five files, one module, no public interface, data or config) ; escalate upward only | Agents only when the work needs them |
+| Fully automated: every test really run, CI watched and fixed, auto-merge by default (`pr-only` available) | His requirement for personal work |
+| Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
+| Chock is the enforcement layer; the plugin ships no hooks of its own | A rule that must always hold belongs in a Chock policy |
+| Only a person changes what Chock enforces | Chock refuses `init`, `add`, `remove`, `enable`, `disable` and plain `sync` from an agent's shell. Never work around this (do not unset the agent marker, do not hand-write `.chock/`, `.agents/` or hooks) |
+| Scripts are allowed where they earn their place, in Python | Exact and cost no tokens; Python because Chock needs it and it runs on Windows |
+| Working files (`specs/<id>/.run/`) are removed before the pull request; spec, plan, verify and run summary are kept | Logs pollute a repo over time |
+| Licence Apache-2.0 | Matches the other open-coder-ai repos |
+
+## Work to do, in order
+1. **Merge `agents-inside-stages`.**
+2. **Four check scripts (Python, standard library only)** under `plugins/engineering-loop/scripts/`. The script does
+   the check; the orchestrator agent still reads the result and acts on it (both, not one instead of the other):
+   - `check_coverage.py`: every requirement ID in `spec.md` appears in `plan.md`'s coverage table (wording identical)
+     and in `verify.md`.
+   - `check_sizing.py`: the real diff of a task against its sizing block (file count, modules, public interface,
+     data or migration, config or CI); exit non-zero when exceeded.
+   - `check_tests_locked.py`: test files unchanged since the tests commit or hand-over.
+   - `collect_run_summary.py`: fix rounds, findings per agent, guardrail refusals, spend, into `run-summary.md`.
+   Reference them from the stage skills where the orchestrator agent currently checks by reading. Add unit tests
+   and a CI workflow that runs them plus `claude plugin validate`. Pin GitHub Actions to commit SHAs.
+3. **Support for the other four agents** (Cursor, Copilot, Codex, Devin) in this same repo: one shared set of skills
+   and agent files, plus the manifest each tool needs. Check each tool's current plugin and sub-agent format before
+   writing; the chock-cursor-plugins, chock-copilot-plugins, chock-codex-plugins and chock-devin-plugins repos show
+   what worked for Chock. Where a tool cannot start a fresh sub-agent, use the fallback already in the rules skill
+   (a new session with the agent's file). Say plainly in the README which agents are tested and which are not.
+4. **A template repo with Chock committed**, so `/engineering-loop:setup --new <name> --template <owner/template>`
+   gives a new project guardrails with no manual step. Jothi must run `python guardrails/setup_guardrails.py` in it
+   himself; prepare everything else.
+5. **First real run** on a small modernization-style item, then tune. Watch: fix rounds per task, wrong reports the
+   orchestrator agent caught, token cost per task, times it stopped to ask, guardrail refusals per policy.
+6. **Candidate Chock policies** listed at the end of `docs/chock-integration.md` (tests locked once committed,
+   `.run/` never on the default branch, no code without a spec, verified before merge). These belong in
+   chock-catalog, not here; raise them with Jothi before building.
+7. Before going public: README pass, an install line per agent, contribution and security files, an icon.
+
+## How to check your work
+```
+claude plugin validate .
+claude plugin validate plugins/engineering-loop
+python guardrails/setup_guardrails.py --dry-run     # in any git repo
+```
+Try the plugin without installing: `claude --plugin-dir plugins/engineering-loop`.
+
+## Things that will trip you
+- From an agent's shell, Chock allows only `status`, `check`, `doctor`, `sync --check` and `sync --committed`.
+- `protect-agent-config` refuses agent writes to `AGENTS.md`, `.claude/`, `.agents/`, `.chock/`, `.mcp.json`. The loop
+  keeps its files in `specs/` and `.engineering-loop.md` for that reason.
+- `protect-test-integrity` and `block-test-skips` are draft in the catalog.
+- `verify-dependency-exists` needs an allowlist only a person can write; it is in the strict set, not the core set.
+- The session that created this repo could push branches but could not open pull requests through the API.
+- Related but separate: Jothi's "quality pipeline" product idea, and the employer version of this loop. Do not mix
+  either into this repo.
