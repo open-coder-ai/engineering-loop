@@ -50,9 +50,9 @@ output, read the diff, count the requirements, open the cited file and line. Whe
 output back to the **same agent** to fix; it counts as one of the fix rounds.
 
 ## Check scripts
-Four Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
-`SKILL.md`, do the checks that are exact: `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py` and
-`collect_run_summary.py`. Each stage names the one to run and when; `--help` lists the arguments. The stages write
+Five Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
+`SKILL.md`, do the checks that are exact: `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`,
+`collect_run_summary.py` and `loop_gate.py`. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
 folder of the `SKILL.md` you are reading.
 - **Both, not one instead of the other.** Run the script, read its output, then do your own check as the stage says.
@@ -88,6 +88,19 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - Publish a package or a release, deploy to production, or spend money, unless the repo's config says the loop may.
 - Weaken or delete an existing test to make the suite pass; disable a CI check; bypass a guardrail. If a guardrail
   tool or hook blocks an action, do not work around it (see Guardrails).
+
+## The loop's own rules (enforced by the plugin)
+Four rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and nowhere else:
+1. **Tests are locked once committed.** A file from a "[nnn] T[nn] tests: …" commit changes only in another tests commit.
+2. **Working files never reach the default branch.** No `specs/*/.run/` in a pull request.
+3. **No code without a spec.** Project files change only when `spec.md` and `plan.md` exist.
+4. **Verified before merge.** `verify.md` has a row for every requirement and none is "fail".
+
+`loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
+commit, `check pr` before opening the pull request and `check merge` before merging. In Claude Code the plugin also
+runs it as a hook on `git commit`, `gh pr create` and `gh pr merge`, and refuses the command. A refusal names its
+fix: handle it like any guardrail refusal below, by fixing the work, never by leaving the branch, renaming it,
+committing another way or editing the plugin. These four are not Chock policies and need no Chock.
 
 ## Guardrails (Chock)
 The rules above are instructions; an agent can ignore an instruction. Chock is what enforces: deterministic checks in
