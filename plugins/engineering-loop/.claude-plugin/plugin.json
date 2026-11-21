@@ -1,7 +1,7 @@
 {
   "name": "engineering-loop",
   "description": "An autonomous spec → plan → build → verify → ship loop for coding agents: an orchestrator agent with independent sub-agents, running under Chock guardrails.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "author": {
     "name": "Jothi Mani Rajendran"
   },

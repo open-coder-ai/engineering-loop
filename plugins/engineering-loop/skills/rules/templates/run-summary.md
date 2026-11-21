@@ -14,7 +14,7 @@
 | Task | Path (small / full / escalated: why) | Files declared / actual | Rounds | Commit(s) |
 | --- | --- | --- | --- | --- |
 
-- Guardrails: [Chock policies armed, or "none (instructions only)"]
+- Guardrails: [repo: policies armed · agent: plugins found, or "none (instructions only)"]
 
 | Policy | Refusals | Agent | Where (pre-tool / commit / CI) | Fixed in rounds | Needed a person |
 | --- | --- | --- | --- | --- | --- |

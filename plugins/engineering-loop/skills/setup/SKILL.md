@@ -1,6 +1,6 @@
 ---
 name: setup
-description: One-time setup of a repo for the engineering loop. Detects the toolchain, writes .engineering-loop.md, arms the Chock guardrails that are committed, and says exactly what is missing. Use when starting a new project or bringing an existing repo into the loop.
+description: One-time setup of a repo for the engineering loop. Detects the toolchain, writes .engineering-loop.md, finds Chock guardrails at the repo level and the agent level, and offers them once only if neither is there. Use when starting a new project or bringing an existing repo into the loop.
 argument-hint: "[--new <repo-name> --template <owner/template>]"
 ---
 
@@ -13,7 +13,7 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. No sub-agen
 ## 1. The repo
 - `--new <name> --template <owner/template>`: create the repo from the template with
   `gh repo create <name> --template <owner/template> --private --clone`, and work in it. A template that already has
-  Chock committed gives a new project its guardrails with no manual step.
+  Chock committed gives a new project repo-level guardrails with no manual step.
 - Otherwise work in the current repo. Confirm `git` and `gh auth status` work and find the default branch.
 
 ## 2. Settings
@@ -28,24 +28,45 @@ refused. Do not try to get round that (do not unset the agent marker, do not wri
 files by hand). What you may run: `chock status`, `chock check`, `chock doctor`, `chock sync --check`, and
 `chock sync --committed`, which arms a clone from what is already committed.
 
-1. If the `chock` command is missing, install it: `pipx install chock` (or `pip install chock`).
-2. **Chock is committed in the repo** (`.chock/` and `chock.lock` exist):
-   - arm this clone: `chock sync --committed`; then `chock doctor`, `chock check`, `chock status`;
-   - write the installed policies and their tiers into `.engineering-loop.md` under "Guardrails";
-   - compare with the recommended set below for the
-     stack you found, and list what is missing as a suggestion with the exact `chock add` lines for the person.
-3. **Chock is not in the repo:** write "Guardrails: none (instructions only)" in `.engineering-loop.md`, and give
-   the person ONE block to paste in their own terminal, built for this repo's stack:
-   ```
-   pipx install chock
-   chock init . --agents claude
-   chock add <each policy id> --skip-compile
-   chock sync --repo . --ci
-   git add -A && git commit -m "Add Chock guardrails"
-   ```
-   The loop can run before they do; it then relies on its own rules, and the run summary says so.
+Chock can sit at two levels, and they are offered as two separate choices. Neither is required, and the repo is
+never the default.
+- **Repo level:** `.chock/` and `chock.lock` committed in the repo. Guards every agent and every person who works in
+  the repo: the agent's hook, the commit gate and the CI gate.
+- **Agent level:** Chock plugins installed in the coding agent itself. Guards this person's agent in every repo, and
+  writes nothing into the repo; there is no commit gate and no CI gate.
+
+1. **Check both levels.** Install nothing in order to check.
+   - Repo: `.chock/` and `chock.lock` exist in the repo.
+   - Agent: the tool's own plugin list shows a Chock plugin (Claude Code: `claude plugin list`, a plugin from the
+     `chock` marketplace or `chock-guardrails`); where the `chock` command is present, `chock bundle status` too.
+2. **Chock is at the repo level:** arm this clone with `chock sync --committed`; then `chock doctor`, `chock check`,
+   `chock status`. Record the policies and their tiers.
+3. **Chock is at the agent level:** record the plugins the list shows. There is nothing to arm.
+4. **Chock is at either level, or both:** that is the person's setup. Write what you found into
+   `.engineering-loop.md` under "Guardrails" and carry on. Do not offer the level that is absent, and do not list
+   missing policies, unless the person asks.
+5. **Chock is at neither level:** ask once, as one question with four answers, and honor the answer:
+   **repo**, **agent**, **both**, or **none**. With `--no-questions` do not ask; record "not asked".
+   - *repo*: give the person ONE block to paste in their own terminal, built for this repo's stack:
+     ```
+     pipx install chock
+     chock init . --agents claude
+     chock add <each policy id> --skip-compile
+     chock sync --repo . --ci
+     git add -A && git commit -m "Add Chock guardrails"
+     ```
+   - *agent*: give the person the lines for their tool, one per policy they want from the set below (Claude Code:
+     `/plugin marketplace add open-coder-ai/chock-claude-plugins`, then `/plugin install <policy id>@chock`), or
+     point them to the builder at https://chock.sh/coding/builder/, which makes one plugin from a selection.
+   - *both*: both blocks. Tell them to use one route per policy: a policy installed twice runs twice.
+   - *none*: give no block and do not raise it again.
+   Record the answer in `.engineering-loop.md` ("Guardrail offer"). The person runs the block when they choose; the
+   loop does not wait for it and never runs it for them.
+6. Whatever the answer, the loop runs. With no Chock at either level it relies on its own rules, and the run
+   summary says "guardrails: none (instructions only)".
 
 ### Recommended set
+Used only to build the block the person asked for in step 5, or when they ask what to add.
 - **Core (every repo):** protect-main-branch, block-no-verify, protect-agent-config, scan-secrets,
   block-destructive-commands, protect-test-integrity, block-test-skips, block-invisible-unicode, block-curl-pipe-sh,
   block-unguarded-agent-spawn, protect-ci-workflows, pin-github-actions, block-hook-bypass-in-files,
@@ -61,4 +82,5 @@ files by hand). What you may run: `chock status`, `chock check`, `chock doctor`,
 
 ## 4. Commit and report
 Commit `.engineering-loop.md` on a branch `loop/000-setup`, open a pull request and merge it by the merge policy.
-Report: the commands found, guardrails armed (policy and tier), and the paste block if one is needed.
+Report: the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
+they were asked, and the block for the level they chose.

@@ -22,8 +22,8 @@ Load `engineering-loop:rules` first. You are the orchestrator agent.
    link to the spec folder. Link the issue with "Closes #n" when the work came from one.
 4. **Watch CI** with `gh pr checks --watch`. On a failure: read the failing job's log, give the real output to an
    implementer agent for the task it belongs to, re-run the affected tests locally yourself, push. At most three
-   rounds. Never disable or skip a check. The Chock CI gate is one
-   of the checks: a refusal there is fixed like any other failure, by changing the code, never the policy.
+   rounds. Never disable or skip a check. Where Chock is at the
+   repo level its CI gate is one of the checks: a refusal there is fixed like any other failure, by changing the code, never the policy.
 5. **Merge by policy** (`.engineering-loop.md`, overridden by `--pr-only`):
    - `auto`: when every check is green and verify passed with no "fail", squash-merge with `gh pr merge --squash
      --delete-branch`. If branch protection requires a review, enable auto-merge and report that it waits on review.
