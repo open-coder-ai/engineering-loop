@@ -52,6 +52,13 @@ class Manifests(unittest.TestCase):
             if skills is not None:
                 self.assertTrue(os.path.isdir(os.path.join(PLUGIN, skills)), name)
 
+    def test_the_claude_hooks_file_exists_and_runs_the_gate(self):
+        hooks = load(PLUGIN, load(PLUGIN, ".claude-plugin/plugin.json")["hooks"])
+        commands = [hook["command"] for entry in hooks["hooks"]["PreToolUse"] for hook in entry["hooks"]]
+        self.assertEqual(len(commands), 1)
+        self.assertIn("scripts/loop_gate.py", commands[0])
+        self.assertTrue(os.path.exists(os.path.join(PLUGIN, "scripts", "loop_gate.py")))
+
     def test_every_marketplace_points_at_the_plugin(self):
         for name in MARKETPLACES:
             plugins = load(ROOT, name)["plugins"]

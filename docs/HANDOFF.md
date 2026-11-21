@@ -18,6 +18,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - Also on `main` (merged 2026-11-21): the four check scripts, their unit tests and the CI workflow (item 2), and
   the Cursor, Codex and Devin manifests (item 3).
 - Branch `guardrail-levels`: Chock offered at two levels, repo and agent, and never pushed.
+- Branch `loop-rules`, on top of `guardrail-levels`: `scripts/loop_gate.py` and its Claude Code hook.
 - `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
@@ -30,6 +31,9 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - The loop has never been run on a real repo. Expect the skill and agent wording to need tuning after the first run.
 - `guardrails/setup_guardrails.py`: only `--dry-run` was exercised. The real run must be done by a person (see below).
 - `chock sync --committed` from an agent's shell is allowed according to Chock's docs and source; it was not run.
+- `loop_gate.py` as a hook: seen in Claude Code 2.1.330 refusing `git commit` on a `loop/` branch with no spec,
+  and letting a commit through on another branch. Not seen: `gh pr create` and `gh pr merge` in a real session
+  (unit tests only), the hook on a sub-agent's tool calls, Copilot, Windows.
 - Finding Chock at the agent level relies on the tool's plugin list; it has been written for Claude Code
   (`claude plugin list`) and not tried against an agent with Chock plugins installed.
 - Whether Chock's in-agent hooks fire on sub-agent tool calls in Claude Code was not tested. The commit and CI gates
@@ -50,7 +54,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 | Small or full path per task from a sizing block of facts (five files, one module, no public interface, data or config) ; escalate upward only | Agents only when the work needs them |
 | Fully automated: every test really run, CI watched and fixed, auto-merge by default (`pr-only` available) | His requirement for personal work |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
-| Chock is the enforcement layer; the plugin ships no hooks of its own | A rule that must always hold belongs in a Chock policy |
+| Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no `.run/` on the default branch, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
 | Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
 | Copilot uses the Claude Code package as it is; no Copilot-specific manifest or agent copies | Jothi, 2026-11-21: Copilot can use the same skills |
 | Only a person changes what Chock enforces | Chock refuses `init`, `add`, `remove`, `enable`, `disable` and plain `sync` from an agent's shell. Never work around this (do not unset the agent marker, do not hand-write `.chock/`, `.agents/` or hooks) |
@@ -86,7 +90,10 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
    himself; prepare everything else.
 5. **First real run** on a small modernization-style item, then tune. Watch: fix rounds per task, wrong reports the
    orchestrator agent caught, token cost per task, times it stopped to ask, guardrail refusals per policy.
-6. **Candidate Chock policies** listed at the end of `docs/chock-integration.md` (tests locked once committed,
+6. **Changed: the four rules are now enforced by the plugin (`scripts/loop_gate.py`), not waiting on Chock.**
+   Chock policies for them would add a commit gate and a CI gate; raise that with Jothi only if the first real run
+   shows the agent hook is not enough. The original item:
+   **Candidate Chock policies** listed at the end of `docs/chock-integration.md` (tests locked once committed,
    `.run/` never on the default branch, no code without a spec, verified before merge). These belong in
    chock-catalog, not here; raise them with Jothi before building.
 7. Before going public: README pass, an install line per agent, contribution and security files, an icon.

@@ -17,7 +17,8 @@ Load `engineering-loop:rules` first. You are the orchestrator agent.
    the log and write again if a count is wrong, and fill in the fields left in brackets. Then remove `.run/` and commit.
 2. **Rebase check.** Bring the branch up to date with the default branch; if there are conflicts, resolve them
    through an implementer agent and re-run the full suite yourself.
-3. **Open the pull request** with `gh pr create`: title "[nnn] [title]"; body: goal, requirements with pass/fail,
+3. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses. **Open the pull
+   request** with `gh pr create`: title "[nnn] [title]"; body: goal, requirements with pass/fail,
    decisions made (low-confidence ones first), assumed items, "Not proven by the loop", tests run with counts, and a
    link to the spec folder. Link the issue with "Closes #n" when the work came from one.
 4. **Watch CI** with `gh pr checks --watch`. On a failure: read the failing job's log, give the real output to an
@@ -25,7 +26,8 @@ Load `engineering-loop:rules` first. You are the orchestrator agent.
    rounds. Never disable or skip a check. Where Chock is at the
    repo level its CI gate is one of the checks: a refusal there is fixed like any other failure, by changing the code, never the policy.
 5. **Merge by policy** (`.engineering-loop.md`, overridden by `--pr-only`):
-   - `auto`: when every check is green and verify passed with no "fail", squash-merge with `gh pr merge --squash
+   - `auto`: run `... loop_gate.py" check merge` first; when it passes, every check is green and verify passed
+     with no "fail", squash-merge with `gh pr merge --squash
      --delete-branch`. If branch protection requires a review, enable auto-merge and report that it waits on review.
    - `pr-only`: leave the pull request open and green.
 6. **After merge.** Pull the default branch, confirm the suite passes there, close the issue if it did not close

@@ -35,7 +35,8 @@ skills/
   verify/   SKILL.md  agents/ verifier-agent.md
   ship/     SKILL.md                      borrows the implementer agent from build
   retro/    SKILL.md
-scripts/    check_coverage.py  check_sizing.py  check_tests_locked.py  collect_run_summary.py
+scripts/    check_coverage.py  check_sizing.py  check_tests_locked.py  collect_run_summary.py  loop_gate.py
+hooks/      claude-hooks.json             runs loop_gate.py before git commit, gh pr create and gh pr merge
 ```
 `plugin.json` lists the agent files so Claude Code registers them as sub-agents.
 
@@ -49,11 +50,31 @@ the result and does its own check: both, not one instead of the other.
 | `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
 | `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task) | build |
 | `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md` | every stage, ship |
+| `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
 
 Each exits 0 when the check passes, 1 when it fails and 2 when it could not check. `check_sizing.py` judges public
 interface, data and config changes by file path only (patterns in `scripts/sizing_patterns.json`); a change inside
 an ordinary source file is left to the orchestrator agent's reading of the diff. Spend is the token count the tool
 reports for each agent run; where it reports none the summary says "unmeasured".
+
+## Rules the loop enforces itself
+Four rules exist only because of the loop, so they ship with the plugin and need nothing else installed. They apply
+on `loop/` branches only; on any other branch the plugin says and does nothing.
+
+| Rule | Refused |
+| --- | --- |
+| Tests are locked once committed | a commit, pull request or merge where a file from a "[nnn] T[nn] tests: …" commit no longer matches it |
+| Working files never reach the default branch | a pull request or merge that still carries `specs/*/.run/` |
+| No code without a spec | a commit, pull request or merge that changes project files with no `spec.md` and `plan.md` |
+| Verified before merge | a merge where `verify.md` is missing, lacks a requirement, or has a "fail" |
+
+`scripts/loop_gate.py` does the checking. The orchestrator agent runs it before each commit, pull request and merge
+in every tool. In Claude Code it also runs as a plugin hook on `git commit`, `gh pr create` and `gh pr merge` and
+refuses the command (seen refusing a commit, and staying silent on a non-loop branch, in Claude Code 2.1.330).
+It is a hook in the agent, not a commit or CI gate: it judges the shell commands the agent runs, in the repo the
+agent is working in, and a commit made outside the agent is not checked.
+
+Everything else, general safety such as secrets, destructive commands and force-pushes, is Chock's, and optional.
 
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
@@ -122,6 +143,9 @@ Known gaps in the four untested tools:
   (`/run`, `/plan`), which may clash with its own commands; Codex lists them under `/skills`.
 - **Script paths.** The stage skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the rules skill tells
   other tools what it stands for.
+- **The loop's own rules.** The hook is wired for Claude Code only. Copilot reads the same package, so it may run
+  the hook too; that has not been seen. In Cursor, Codex and Devin the rules are checked only when the orchestrator
+  agent runs `loop_gate.py`, as the skills tell it to.
 - **Guardrails.** `guardrails/setup_guardrails.py` arms Chock for Claude Code only (`--agents claude`).
 
 ## Install

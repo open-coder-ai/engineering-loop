@@ -43,7 +43,8 @@ agents, run things, check, route and commit.
    line exist.
 7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings file or the real
    output of a failed check. Re-run step 5; re-review only what changed.
-8. **Commit** "[nnn] T[nn]: title", update progress.md, and record the task in the run log (`collect_run_summary.py
+8. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read its output; a refusal goes to
+   the same agent as a fix round. **Commit** "[nnn] T[nn]: title", update progress.md, and record the task in the run log (`collect_run_summary.py
    record ... task`, with the declared and actual file counts `check_sizing.py` printed) beside the agents,
    findings, wrong reports caught and rounds already recorded.
 

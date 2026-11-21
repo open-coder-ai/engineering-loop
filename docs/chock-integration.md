@@ -7,8 +7,10 @@ Reviewed against Chock 1.2.0 and the `chock-catalog` at the same tag.
   instructions to agents.
 - **Chock** refuses wrong actions: deterministic scripts in the agent's pre-tool hook (best effort, fails open), at
   commit (enforced where the hook is installed) and in CI (the guarantee). No model, no tokens when a check passes.
-- The loop does not ship hooks of its own. A rule that must hold every time belongs in a Chock policy, where it is
-  compiled for every agent and replayed against evals.
+- The plugin ships one hook, for the four rules that exist only because of the loop (tests locked once committed,
+  no working files on the default branch, no code without a spec, verified before merge). They are checked by
+  `scripts/loop_gate.py` on `loop/` branches and need no Chock. Every other rule that must hold every time belongs
+  in a Chock policy, where it is compiled for every agent and replayed against evals.
 
 ## What an agent may and may not do with Chock
 Found by running Chock 1.2.0 from an agent's shell:
@@ -89,12 +91,17 @@ run summary.
   will stop for a person on a repo with this policy.
 - In-agent hooks are best effort and fail open; the commit gate and the CI gate are what hold.
 
-## Candidates for new Chock policies (not built)
-Rules the loop currently holds only by instruction:
-1. **Tests are locked once committed.** On a `loop/` branch, a commit titled "[nnn] T[nn]: …" may not change files
-   that the preceding "[nnn] T[nn] tests: …" commit added.
-2. **Working files never reach the default branch.** A CI gate that refuses a pull request containing `specs/*/.run/`.
-3. **No code without a spec.** On a `loop/` branch, refuse a commit that changes source files when
-   `specs/[nnn]-*/spec.md` and `plan.md` are absent.
-4. **Verified before merge.** A CI gate that requires `specs/[nnn]-*/verify.md` with no "fail" row; `chock review
-   emit` / `require` may already be the right carrier for this evidence.
+## The loop's own rules and Chock
+The four rules below were candidates for Chock policies. They are now enforced by the plugin itself
+(`scripts/loop_gate.py`, a hook in Claude Code and a script the orchestrator agent runs in every tool), because
+they mean nothing outside the loop and so cannot already be installed anywhere:
+1. **Tests are locked once committed.** A file from a "[nnn] T[nn] tests: …" commit changes only in another tests
+   commit on the branch.
+2. **Working files never reach the default branch.** No `specs/*/.run/` in a pull request.
+3. **No code without a spec.** On a `loop/` branch, project files change only when `specs/[nnn]-*/spec.md` and
+   `plan.md` exist.
+4. **Verified before merge.** `specs/[nnn]-*/verify.md` has a row for every requirement and no "fail" row.
+
+What the plugin's gate is not: a commit gate or a CI gate. It judges commands the agent runs. If these rules are
+ever wanted at commit and in CI, for people as well as agents, that is a Chock policy in chock-catalog; when one
+exists, the plugin's hook for that rule must stand down where the policy is installed, or the rule fires twice.
