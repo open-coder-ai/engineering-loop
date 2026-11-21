@@ -6,6 +6,8 @@ argument-hint: "[spec number]"
 
 # Engineering loop: build
 
+**Inner loop of this stage.** You, the orchestrator agent, run it. Its agents are in `agents/` beside this file: test author agent, implementer agent, builder agent, reviewer agent.
+
 Load `engineering-loop:rules` first. You are the orchestrator agent. Here you never write or fix code or tests: you start
 agents, run things, check, route and commit.
 

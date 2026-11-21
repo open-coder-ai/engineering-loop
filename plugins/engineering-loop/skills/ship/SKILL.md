@@ -6,6 +6,8 @@ argument-hint: "[spec number] [--pr-only]"
 
 # Engineering loop: ship
 
+**Inner loop of this stage.** You, the orchestrator agent, run it. It has no agents of its own; for fixes it borrows the implementer agent from the build stage (`../build/agents/implementer-agent.md`).
+
 Load `engineering-loop:rules` first. You are the orchestrator agent.
 
 1. **Finish the files.** Update the README, docs and changelog the change calls for (start
