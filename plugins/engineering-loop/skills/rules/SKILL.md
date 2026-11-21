@@ -12,7 +12,10 @@ The loop takes an idea or a GitHub issue to a merged pull request with no manual
 ## Who does what
 - The **orchestrator agent** is this main session. It runs the stages, starts sub-agents, checks their work, commits,
   and keeps the files. It does not write production code or tests in the build stage, and it never reviews its own writing.
-- Every other agent is a plugin sub-agent (`engineering-loop:<name>`), started with a fresh context. Give it only the inputs
+- Each stage is a skill with its own **inner loop**: the orchestrator agent runs the stage, and the stage's agents
+  live in an `agents/` folder inside that stage's skill folder.
+- Every other agent is a plugin sub-agent (`engineering-loop:<name>`), started with a fresh context. If the tool
+  cannot start a sub-agent by name, start a fresh session and give it that agent's file as its instructions. Give it only the inputs
   its file lists. Agents exchange **files**, never conversation; one agent never sees another's reasoning.
 - An agent gets its own session when it must *not know* something (the test author agent must not see the
   implementation; a reviewer must not see the reasoning behind the code). If nothing needs hiding, do not start an agent.

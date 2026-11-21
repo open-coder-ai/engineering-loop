@@ -21,7 +21,7 @@ Then, in any project:
 
 | Path | What it is |
 | --- | --- |
-| `plugins/engineering-loop/` | the plugin: skills (setup, run, spec, plan, build, verify, ship, retro, rules) and agents |
+| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), each stage holding its own agents |
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
 | `docs/chock-integration.md` | how the loop and Chock fit together |

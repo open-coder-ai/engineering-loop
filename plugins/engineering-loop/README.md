@@ -18,6 +18,24 @@ sub-agents, each in its own fresh session, so no session checks its own work.
 | Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | pull request, merged when green |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
 
+## Layout
+Each stage is one skill folder holding its own inner loop: the stage's instructions for the orchestrator agent, and
+the agents that stage starts.
+
+```
+skills/
+  run/      SKILL.md                      the outer loop: runs the stages in order
+  rules/    SKILL.md  templates/          rules and file templates shared by every stage
+  setup/    SKILL.md
+  spec/     SKILL.md  agents/ spec-critic-agent.md
+  plan/     SKILL.md  agents/ explorer-agent.md  planner-agent.md  plan-challenger-agent.md
+  build/    SKILL.md  agents/ test-author-agent.md  implementer-agent.md  builder-agent.md  reviewer-agent.md
+  verify/   SKILL.md  agents/ verifier-agent.md
+  ship/     SKILL.md                      borrows the implementer agent from build
+  retro/    SKILL.md
+```
+`plugin.json` lists the agent files so Claude Code registers them as sub-agents.
+
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
 plugs in as the enforcement: deterministic checks in the agent's hook, at commit and in CI.

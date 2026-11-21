@@ -6,6 +6,8 @@ argument-hint: "[spec number]"
 
 # Engineering loop: plan
 
+**Inner loop of this stage.** You, the orchestrator agent, run it. Its agents are in `agents/` beside this file: explorer agent, planner agent, plan challenger agent.
+
 Load `engineering-loop:rules` first. You are the orchestrator agent. You do not write the plan and you do not choose between
 options; the planner agent does both and logs every decision.
 

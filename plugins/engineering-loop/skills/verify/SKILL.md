@@ -6,6 +6,8 @@ argument-hint: "[spec number]"
 
 # Engineering loop: verify
 
+**Inner loop of this stage.** You, the orchestrator agent, run it. Its agent is in `agents/` beside this file: verifier agent.
+
 Load `engineering-loop:rules` first. You are the orchestrator agent. The agents that built the code take no part here.
 
 1. Start `engineering-loop:verifier-agent` with spec.md, plan.md's coverage table, the branch, and `.engineering-loop.md`.

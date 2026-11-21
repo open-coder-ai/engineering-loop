@@ -6,6 +6,8 @@ argument-hint: "[idea | #issue-number]"
 
 # Engineering loop: spec
 
+**Inner loop of this stage.** You, the orchestrator agent, run it. Its agent is in `agents/` beside this file: spec critic agent.
+
 Load `engineering-loop:rules` first. You are the orchestrator agent; in this stage you write the spec yourself, because you
 hold the user's request. Independence comes from the critic agent.
 
