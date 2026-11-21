@@ -1,0 +1,5 @@
+{
+  "name": "engineering-loop",
+  "version": "0.8.0",
+  "description": "An autonomous spec → plan → build → verify → ship loop for coding agents: an orchestrator agent with independent sub-agents, running under Chock guardrails."
+}

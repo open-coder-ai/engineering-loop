@@ -10,7 +10,8 @@ The loop is the lifecycle; tools plug into it. [Chock](https://github.com/open-c
 supplies the guardrails that every stage runs under.
 
 This repo is the plugin and its own marketplace, for every supported agent: Claude Code (built and validated), and
-Cursor, Copilot, Codex and Devin (packaged, not yet tested; see the plugin README). Nothing to pip-install for the loop itself: it is skills and agent
+ten more (Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity:
+packaged, not yet tested; see the plugin README). Nothing to pip-install for the loop itself: it is skills and agent
 definitions.
 
 In Claude Code:
@@ -29,9 +30,9 @@ Then, in any project:
 | `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), each stage holding its own agents |
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `tests/` | unit tests for the scripts and the manifests: `python -m unittest discover -s tests` |
-| `.claude-plugin/`, `.cursor-plugin/` | the marketplace files (Copilot and Codex read the Claude one) |
+| `.claude-plugin/`, `.cursor-plugin/`, `.factory-plugin/` | the marketplace files (Copilot and Codex read the Claude one) |
 | `docs/assets/engineering-loop.*` | the picture above: its text (`.json`), the script that draws it (`.mjs`) and the image |
-| `tools/build_packaging.py` | generates every other agent's manifest from the Claude Code one; `--check` in CI |
+| `tools/build_packaging.py` | generates the other agents' manifests from the Claude Code one (`--check` in CI), and builds the folder for Antigravity or Goose (`--build`) |
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
 | `docs/chock-integration.md` | how the loop and Chock fit together |

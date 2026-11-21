@@ -21,5 +21,51 @@
       "skills": "skills"
     },
     "basis": "agentseam packaging.json (vendor docs read 2026-09-21) and chock-devin-plugins; sub-agents load only from a root agents/ folder, which this layout does not have; not installed"
+  },
+  "antigravity": {
+    "build_only": true,
+    "manifest": "plugin.json",
+    "manifest_keys": [
+      "name",
+      "description"
+    ],
+    "copies": [
+      "skills",
+      "scripts"
+    ],
+    "basis": "agentseam vendors/antigravity.json and Chock's plugin store for Antigravity (antigravity.google/docs/cli/plugins, read 2026-10-12): a root plugin.json allowing only name and description, skills at skills/<name>/SKILL.md, installed from a local folder with agy plugin install; it does not load Claude plugins; not installed"
+  },
+  "droid": {
+    "manifest": ".factory-plugin/plugin.json",
+    "keys": [
+      "name",
+      "version",
+      "description"
+    ],
+    "fields": {},
+    "marketplace": ".factory-plugin/marketplace.json",
+    "marketplace_style": "claude",
+    "basis": "Chock's plugin store for Factory Droid (docs.factory.com/harness/plugins, read 2026-10-12): a .factory-plugin/ folder, a marketplace file read first at .factory-plugin/marketplace.json, skills at skills/<name>/SKILL.md; Droid reads no field of plugin.json; not installed"
+  },
+  "kimi": {
+    "manifest": "kimi.plugin.json",
+    "keys": [
+      "name",
+      "version",
+      "description"
+    ],
+    "fields": {
+      "skills": "./skills/"
+    },
+    "basis": "Chock's plugin store for Kimi Code (kimi.com/code/docs, plugins page read 2026-10-12): kimi.plugin.json at the plugin root with name, version, description and skills; installed from a local folder in its TUI; not installed"
+  },
+  "goose": {
+    "build_only": true,
+    "manifest": null,
+    "copies": [
+      "skills",
+      "scripts"
+    ],
+    "basis": "Chock's plugin store and install record for goose (goose-docs.ai, read 2026-10-12): no manifest needed, skills at skills/<name>/SKILL.md, a folder under ~/.agents/plugins/ is discovered as a user plugin; goose plugin install takes a git URL only; not installed"
   }
 }
