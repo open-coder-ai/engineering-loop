@@ -1,0 +1,21 @@
+---
+name: spec
+description: Stage 1 of the engineering loop. Turn an idea or issue into a short, testable spec.md, checked by an independent spec critic agent. Use on its own to write or repair a spec.
+argument-hint: "[idea | #issue-number]"
+---
+
+# Engineering loop: spec
+
+Load `engineering-loop:rules` first. You are the orchestrator agent; in this stage you write the spec yourself, because you
+hold the user's request. Independence comes from the critic agent.
+
+1. **Read first.** The request or issue, the README, the code areas it touches, open issues and recent pull requests
+   on the same area, existing specs under `specs/`. Create `.engineering-loop.md` if it is missing.
+2. **Draft `spec.md`** from `templates/spec.md`: goal, requirements with IDs (trigger, behaviour, number or pass/fail,
+   how each is tested), not doing, constraints, size. No design in the spec.
+3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed".
+4. **Critic.** Start `engineering-loop:spec-critic-agent` with spec.md and the repo (not your notes or the conversation).
+5. **Check it yourself.** Every claim about current behaviour names a file you opened; every requirement has a way to
+   test it that this repo can actually run; each finding points at a real line of the spec.
+6. **Fix** from the findings file, at most two rounds, re-running the critic only on what changed.
+7. Commit spec.md and progress.md. Record agents, findings and rounds for the run summary. Continue to plan.

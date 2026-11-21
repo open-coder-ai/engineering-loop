@@ -1,0 +1,98 @@
+---
+name: rules
+description: The shared rules of the engineering-loop plugin (orchestrator agent, sub-agents, autonomy, checking, sizing, hard stops, files). Load this first whenever any engineering-loop skill runs.
+user-invocable: false
+---
+
+# Engineering loop: rules every stage follows
+
+The loop takes an idea or a GitHub issue to a merged pull request with no manual hand-off:
+**spec → plan → build → verify → ship**. Templates are in `templates/` beside this file.
+
+## Who does what
+- The **orchestrator agent** is this main session. It runs the stages, starts sub-agents, checks their work, commits,
+  and keeps the files. It does not write production code or tests in the build stage, and it never reviews its own writing.
+- Every other agent is a plugin sub-agent (`engineering-loop:<name>`), started with a fresh context. Give it only the inputs
+  its file lists. Agents exchange **files**, never conversation; one agent never sees another's reasoning.
+- An agent gets its own session when it must *not know* something (the test author agent must not see the
+  implementation; a reviewer must not see the reasoning behind the code). If nothing needs hiding, do not start an agent.
+
+## Full automation
+- Use every tool available: the shell, git, the `gh` CLI, package managers, test runners, linters, type checkers,
+  local servers, containers, browsers for end-to-end tests, MCP tools. Install what is missing.
+- **Run everything for real.** Unit, integration and end-to-end tests are executed, not just read. A check that can
+  be run is never replaced by reasoning about it.
+- Do not hand work to the user ("please run…", "please paste…", "please check…"). If something is needed, do it.
+- Carry on through the stages without waiting for approval between them.
+
+## Autonomy: decide and log
+- Decide every choice yourself and record it in the plan's decision log: decision, options rejected, why, confidence.
+- Ask the user **only** when (a) the intent of the request is ambiguous in a way that changes what gets built, or
+  (b) a choice has architectural impact: a public API or data format others depend on, a new runtime dependency
+  family or service, a change of project structure or licence. Ask once, in one batch, at the spec or plan stage,
+  with your recommendation. If the run was started with `--no-questions`, do not ask: take your recommendation, mark
+  it "assumed" at the top of the spec, and continue.
+- Present once, at the end: the pull request, with the run summary.
+
+## Never accept a report
+What a sub-agent returns is its own summary. Before acting on it, check the thing itself: run the tests and read the
+output, read the diff, count the requirements, open the cited file and line. When a report is wrong, give the real
+output back to the **same agent** to fix; it counts as one of the fix rounds.
+
+## Sizing: agents only when the work needs them
+Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).
+- **Small task**: five files or fewer, one module, and "no" to public interface, data or migration, and config or CI.
+  One builder agent writes tests then code; one reviewer agent.
+- **Full task**: anything else. Separate test author agent and implementer agent; reviewer agent.
+- Escalate small → full, never back, when the real diff exceeds the block, when your own check catches two wrong
+  reports, or when the reviewer agent says a test does not test its requirement.
+- **Quick work**: a spec with three requirements or fewer and a single small task skips the plan challenger agent.
+- Start an agent on a trigger, not by default. After a fix, re-review only what changed.
+
+## Limits
+- Fix rounds: three per task in build; two in spec and plan; three for CI failures in ship; two build↔verify cycles.
+- A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks
+  that depend on it. If any task is failed at the end, do not ship: stop and report.
+
+## Hard stops (the only things automation never does on its own)
+- Push or commit directly to the default branch; force-push; rewrite published history.
+- Delete data, drop tables, remove branches other than the loop's own feature branch.
+- Read, print, commit or change secrets and credentials.
+- Publish a package or a release, deploy to production, or spend money, unless the repo's config says the loop may.
+- Weaken or delete an existing test to make the suite pass; disable a CI check; bypass a guardrail. If a guardrail
+  tool or hook blocks an action, do not work around it (see Guardrails).
+
+## Guardrails (Chock)
+The rules above are instructions; an agent can ignore an instruction. Chock is what enforces: deterministic checks in
+the agent's pre-tool hook, at commit, and in CI. When the repo has Chock (`.chock/` committed), these hold:
+- **Start of every run:** `chock sync --committed` (arms this clone from what is committed; silent if already armed),
+  then `chock doctor` and `chock status`. Record the installed policies in the run summary. If Chock is absent, record
+  "guardrails: none (instructions only)" and carry on.
+- **Only a person changes enforcement.** Never run `chock init`, `add`, `remove`, `enable`, `disable` or plain
+  `sync`; never edit `.chock/`, `.agents/`, `AGENTS.md`, agent settings, `.mcp.json` or git hooks; never set
+  `rollout: observe`; never use `--no-verify` or any other way round a hook. If the work truly needs one of these,
+  it goes in the batch of questions for the user.
+- **A refusal is a finding, and it names the fix.** When a hook, a commit gate or the CI gate refuses something, give
+  the refusal text to the **same agent** as a fix round. Do not retry a reworded version of the refused action.
+- **A refusal that asks for a person** (for example a change to CI workflows, a removed test, a scanner suppression):
+  park the task, put it in the batch of questions, carry on with tasks that do not depend on it.
+- **Plan for the gates.** The planner agent marks every task that will meet a guardrail: new dependencies (checked
+  against `.chock/dependency-allowlist.txt` when `verify-dependency-exists` is installed), CI workflow changes,
+  removed or rewritten tests, agent or MCP configuration, deletes, large diffs. Anything only a person can clear is
+  asked once, at the plan stage, not discovered mid-build.
+- **Sub-agents get no extra permissions.** Never start an agent with permissions bypassed or wildcard tool grants.
+- The loop's own files (`specs/`, `.engineering-loop.md`) are deliberately outside the paths Chock protects.
+- Count refusals per policy in the run summary: which policy, which agent, fixed in how many rounds.
+
+## Files
+All in the repo being built, under `specs/[nnn]-[slug]/` (next free number, short slug):
+- `spec.md`, `plan.md`, `verify.md`, `run-summary.md`: kept, and merged with the pull request.
+- `.run/`: working files (`progress.md`, `handoff/`). Commit them to the feature branch as you go so a new session can
+  resume; remove `.run/` in the last commit before the pull request.
+- Repo settings: `.engineering-loop.md` at the repo root (template: `templates/config.md`). If it is missing, create it in
+  the spec stage by reading the repo (test commands, default branch, CI, merge policy `auto`), and commit it.
+- One feature branch per spec: `loop/[nnn]-[slug]`. One commit per task ("[nnn] T[nn]: title"); small tasks have a
+  tests commit first.
+
+## Resume
+If `specs/[nnn]-[slug]/.run/progress.md` exists on a `loop/` branch, continue from it instead of starting again.

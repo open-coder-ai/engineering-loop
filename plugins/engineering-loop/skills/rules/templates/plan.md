@@ -1,0 +1,32 @@
+# Plan [nnn]: [title]
+
+## How it works today
+[Short: the parts of the code this touches, with file paths.]
+
+## Approach
+[How it will be built. Sections numbered so tasks can point to them.]
+
+## Decisions
+| # | Decision | Options rejected | Why | Confidence | Architectural impact |
+| --- | --- | --- | --- | --- | --- |
+| D1 | | | | high / medium / low | no / yes: asked |
+
+## Requirement coverage
+| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- | --- |
+| R1 | | | unit: normal case …; unit: boundary …; e2e: … |
+
+## Risks and failure cases
+- [What could go wrong, and what the code does about it]
+
+## Guardrail forecast
+| Task | What it will meet (policy) | Cleared by | Asked at plan stage |
+| --- | --- | --- | --- |
+| T03 | new dependency `x` (verify-dependency-exists) | a person adds it to the allowlist | yes |
+
+## Tasks
+### T01: [title]
+- Requirements: R1, R2 · Approach sections: [2.1] · After: [none | T..]
+- Do: [what to build]
+- Done when: [tests that must pass; command to run]
+- Sizing: files [n: list] · module [name] · public interface [yes/no] · data or migration [yes/no] · config or CI [yes/no] → [small | full]
