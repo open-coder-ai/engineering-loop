@@ -1,6 +1,8 @@
 # Open Coder Engineering Loop
 
-A Claude Code plugin for personal projects: one command takes an idea or a GitHub issue to a merged pull request.
+A coding-agent plugin for personal projects: one command takes an idea or a GitHub issue to a merged pull request.
+Built for Claude Code; the same skills and agent files are packaged for Cursor, Copilot, Codex and Devin (see
+"Supported agents" for what has and has not been tested).
 
     /engineering-loop:run add rate limiting to the public API
     /engineering-loop:run #42 --pr-only
@@ -84,7 +86,38 @@ The loop never pushes to the default branch directly, force-pushes, deletes data
 disables CI checks, bypasses a guardrail tool such as Chock, or publishes, releases or deploys unless
 `.engineering-loop.md` allows it.
 
+## Supported agents
+One set of skills, agent files and scripts. The Claude Code manifest is written by hand; every other tool's manifest
+is generated from it by `tools/build_packaging.py`, using the layout each tool reads as recorded in `tools/vendors.json`
+(taken from Chock's own plugin packaging, `agentseam`, and each vendor's documentation as read on 2026-11-21). CI
+fails when a generated file is out of date. **Only Claude Code has been installed and validated. The loop has not
+yet completed a run in any tool. The other four have never been installed.**
+
+| Agent | Manifest | Sub-agents | Install | Tested |
+| --- | --- | --- | --- | --- |
+| Claude Code | `.claude-plugin/plugin.json`, repo `.claude-plugin/marketplace.json` | named sub-agents, from the files `plugin.json` lists | `/plugin marketplace add open-coder-ai/engineering-loop` then `/plugin install engineering-loop@engineering-loop` | `claude plugin validate` passes; loop not yet run |
+| Cursor | `.cursor-plugin/plugin.json`, repo `.cursor-plugin/marketplace.json` | named sub-agents, from the same files | Customize → From GitHub Repository → `open-coder-ai/engineering-loop` | not tested |
+| Copilot (CLI, VS Code) | `plugin.json` (Agent Plugins format); reads the repo's `.claude-plugin/marketplace.json` | named sub-agents, from generated copies in `com.github.copilot/agents/` | `copilot plugin marketplace add open-coder-ai/engineering-loop` then `copilot plugin install engineering-loop@engineering-loop` | not tested |
+| Codex | `plugin.json`, `.codex-plugin/plugin.json`; reads the repo's `.claude-plugin/marketplace.json` | fallback: a fresh session with the agent's file | `codex plugin marketplace add open-coder-ai/engineering-loop` then `codex plugin add engineering-loop@engineering-loop` | not tested |
+| Devin (CLI, Desktop) | `.devin-plugin/plugin.json` | fallback: a fresh session with the agent's file | `devin plugins install open-coder-ai/engineering-loop#plugins/engineering-loop` | not tested |
+
+Known gaps in the four untested tools:
+- **Sub-agents.** Copilot loads plugin agents only from `com.github.copilot/agents/<name>.agent.md`, so the
+  generator writes a copy of each agent file there; other tools ignore that folder. Devin loads them only from a
+  root `agents/` folder and Codex takes them as TOML outside any plugin, so in those two the orchestrator agent
+  starts a fresh session with the agent's file, as the rules skill says. How well each tool does that is not tested.
+- **Agent frontmatter.** The files use Claude Code's `tools` and `model` fields (`inherit`, `haiku`). The Copilot
+  copies drop both, so a Copilot sub-agent is not limited to read-only tools. Cursor reads the files as they are;
+  it has no `tools` field, and it has not been seen to accept these model names.
+- **Command names.** Commands are written `/engineering-loop:run`. Cursor shows skills without the plugin name
+  (`/run`, `/plan`), which may clash with its own commands; Codex lists them under `/skills`.
+- **Script paths.** The stage skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the rules skill tells
+  other tools what it stands for.
+- **Guardrails.** `guardrails/setup_guardrails.py` arms Chock for Claude Code only (`--agents claude`).
+
 ## Install
+Claude Code (the other agents: see the table above):
+
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 

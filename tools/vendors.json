@@ -1,0 +1,26 @@
+{
+  "cursor": {
+    "manifest": ".cursor-plugin/plugin.json",
+    "fields": {"skills": "./skills/"},
+    "lists_agents": true,
+    "marketplace": ".cursor-plugin/marketplace.json",
+    "basis": "manifest path and skills declaration: agentseam packaging.json (verified 2026-08-29) and chock-cursor-plugins; agents field: cursor.com/docs/reference/plugins, read 2026-11-21; not installed"
+  },
+  "codex": {
+    "manifest": ".codex-plugin/plugin.json",
+    "fields": {"skills": "./skills"},
+    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-codex-plugins; no sub-agent part in a plugin; not installed"
+  },
+  "devin": {
+    "manifest": ".devin-plugin/plugin.json",
+    "fields": {"skills": "skills"},
+    "basis": "agentseam packaging.json (vendor docs read 2026-09-21) and chock-devin-plugins; sub-agents load only from a root agents/ folder, which this layout does not have; not installed"
+  },
+  "copilot": {
+    "manifest": "plugin.json",
+    "fields": {"$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"},
+    "agent_copies": "com.github.copilot/agents/__NAME__.agent.md",
+    "drop_frontmatter": ["tools", "model"],
+    "basis": "agentseam packaging.json (vendor source read, 2026-08-29) and chock-copilot-plugins; tools and model are dropped because the agent files use Claude Code's names for them; not installed"
+  }
+}
