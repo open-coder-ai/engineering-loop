@@ -1,0 +1,462 @@
+"""End-to-end regression test: one whole run of the loop simulated without a model, and the wrong moves it must stop."""
+import json
+import os
+import re
+import shutil
+import tempfile
+import unittest
+
+from helpers import RepoCase, run_script, write
+
+LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
+SETTINGS = """# engineering-loop.md: settings for the project
+
+- Production repo: the project
+- Default branch: [main]
+- Unit tests: `python -m unittest`
+- Merge policy: [auto]
+- Guardrails: [none (instructions only)]
+- Small-task line: [5] files
+- Budget per run: [__RUNS__] agent runs · [none] tokens
+"""
+SPEC = """# Spec 001: Report export
+
+- Source: the user's request · Date: 2026-11-21
+- Production repo: the project · Branch: loop/001-export
+
+## Goal
+A signed-in caller can export a report as CSV.
+
+## Requirements
+| ID | Requirement | How it is tested (unit / integration / end-to-end) |
+| --- | --- | --- |
+| R1 | When a report has rows, export returns a header line and one line per row | unit |
+| R2 | When a report is empty, export returns the header line only | unit |
+| R3 | When the caller's token does not match, export is refused | unit |
+
+## Not doing
+- Other formats
+
+## Size
+normal · two tasks
+"""
+PLAN = """# Plan 001: Report export
+
+## Approach
+2.1 Write rows with the csv module. 2.2 Compare the caller's token before exporting.
+
+## Decisions
+| # | Decision | Options rejected | Why | Confidence | Architectural impact |
+| --- | --- | --- | --- | --- | --- |
+| D1 | the csv module | joining strings | quoting | high | no |
+| D2 | constant-time comparison | plain equality | timing | low | no |
+
+## Requirement coverage
+| ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
+| --- | --- | --- | --- |
+| R1 | When a report has rows, export returns a header line and one line per row | src/reports/export.py | unit: two rows |
+| R2 | When a report is empty, export returns the header line only | src/reports/export.py | unit: no rows |
+| R3 | When the caller's token does not match, export is refused | src/auth/login.py | unit: wrong token |
+
+## Tasks
+### T01: export rows
+- Requirements: R1, R2 · Approach sections: 2.1 · After: none
+- Do: export a report's rows as CSV text
+- Done when: python -m unittest tests.test_export
+- Sizing: files [2: src/reports/export.py, tests/test_export.py] · module [src/reports] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+- Risk: normal · Checks: none
+
+### T02: sign-in check
+- Requirements: R3 · Approach sections: 2.2 · After: T01
+- Do: refuse a caller whose token does not match
+- Done when: python -m unittest tests.test_login
+- Sizing: files [2: src/auth/login.py, tests/test_login.py] · module [src/auth] · public interface [no] · data or migration [no] · config or CI [no] → [full]
+- Risk: high · Checks: security
+"""
+VERIFY = """# Verify 001: Report export
+
+- Commit verified: head · Verified by a fresh agent that took no part in the build
+- Requirements: 3 · Pass: 3 · Fail: 0 · Cannot tell: 0
+
+## Every requirement
+| ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+| R1 | When a report has rows, export returns a header line and one line per row | tests/test_export.py | yes | src/reports/export.py | pass | |
+| R2 | When a report is empty, export returns the header line only | tests/test_export.py | yes | src/reports/export.py | pass | |
+| R3 | When the caller's token does not match, export is refused | tests/test_login.py | yes | src/auth/login.py | pass | |
+"""
+T01_TESTS = "from src.reports.export import export\n\nassert export([]) == 'id,name\\n'\n"
+T01_CODE = "def export(rows):\n    return 'id,name\\n' + ''.join(f'{a},{b}\\n' for a, b in rows)\n"
+T02_TESTS = "from src.auth.login import allowed\n\nassert not allowed('wrong', 'right')\n"
+T02_CODE = "import hmac\n\n\ndef allowed(token, expected):\n    return hmac.compare_digest(token, expected)\n"
+STAGES = ("setup", "spec", "plan", "t01", "t02", "verify", "ship")
+
+
+class Run:
+    """The orchestrator agent and its sub-agents for one run: writes what an agent would, runs what the skills run."""
+
+    def __init__(self, case, checked=True, budget="80"):
+        """Create the specs repo and the person's own settings folder; checked=False skips the passing checks."""
+        self.case, self.checked, self.budget = case, checked, budget
+        self.repo = case.repo
+        self.specs, self.project = case.specs_repo()
+        home = tempfile.TemporaryDirectory()
+        case.addCleanup(home.cleanup)
+        self.env = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": ""}
+        self.folder = os.path.join(self.project, "001-export")
+        self.plan_path = os.path.join(self.folder, "plan.md")
+        self.manifest = os.path.join(self.folder, ".run", "handoff", "T02", "tests-lock.json")
+
+    def script(self, name, *args, stdin=None):
+        """Run a script from the production repo, as the skills do, and return (exit code, its output)."""
+        code, out, err = run_script(name, *args, cwd=self.repo, env=self.env, stdin=stdin)
+        return code, out + err
+
+    def ok(self, name, *args):
+        """Run a script that must pass and return its output."""
+        code, out = self.script(name, *args)
+        self.case.assertEqual(code, 0, f"{name} {' '.join(args)}\n{out}")
+        return out
+
+    def check(self, name, *args):
+        """Run one of the run's passing checks; skipped when the run is only being brought to a later point."""
+        return self.ok(name, *args) if self.checked else ""
+
+    def record(self, kind, *args):
+        """Record one event in the run log."""
+        self.check("collect_run_summary.py", "record", self.folder, kind, *args)
+
+    def hook(self, command):
+        """Send the gate a pre-tool hook event for a shell command; return its answer, or None when it is silent."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": self.repo}
+        code, out = self.script("loop_gate.py", "hook", stdin=json.dumps(payload))
+        self.case.assertEqual(code, 0, out)
+        return json.loads(out) if out.strip() else None
+
+    def silent(self, command):
+        """Require the gate's hook to let a command through."""
+        if self.checked:
+            self.case.assertIsNone(self.hook(command), command)
+
+    def commit_specs(self, message):
+        """Commit this project's folder in the specs repo, directly on its default branch."""
+        self.case.git("add", os.path.basename(self.project), repo=self.specs)
+        self.case.git("commit", "-q", "-m", message, repo=self.specs)
+
+    def progress(self, text):
+        """Update the run's progress file."""
+        write(self.folder, ".run/progress.md", f"# Progress 001\n\n- {text}\n")
+
+    def through(self, stage):
+        """Run every stage up to and including the named one."""
+        for name in STAGES[: STAGES.index(stage) + 1]:
+            getattr(self, name)()
+        return self
+
+    def setup(self):
+        """Setup skill: say where the specs go, write the settings file there, commit the specs repo."""
+        write(self.repo, "src/reports/__init__.py", "")
+        write(self.repo, "tests/test_rows.py", "assert True\n")
+        self.case.commit("existing code")
+        self.ok("loop_paths.py", "set", "--specs", self.specs)
+        shown = dict(line.split(": ", 1) for line in self.ok("loop_paths.py", "show").splitlines())
+        self.case.assertEqual(shown["project folder"], self.project)
+        self.case.assertEqual(shown["next spec number"], "001")
+        self.settings = shown["settings file"]
+        write(self.project, os.path.basename(self.settings), SETTINGS.replace("__RUNS__", self.budget))
+        self.commit_specs("settings")
+
+    def spec(self):
+        """Spec stage: branch in the production repo, spec.md in the specs repo, the spec critic agent's run."""
+        self.case.git("checkout", "-q", "-b", "loop/001-export")
+        write(self.folder, "spec.md", SPEC)
+        self.progress("Stage: spec")
+        self.record("guardrails", "--policies", "none (instructions only)")
+        self.ok("collect_run_summary.py", "record", self.folder, "agent", "--stage", "spec", "--agent",
+                "spec-critic-agent", "--blocking", "0", "--non-blocking", "1")
+        self.commit_specs("001: spec")
+
+    def plan(self, text=PLAN):
+        """Plan stage: plan.md, the coverage check, the check packs each task declares."""
+        write(self.folder, "plan.md", text)
+        self.check("check_coverage.py", self.folder, "--stage", "plan")
+        picked = self.check("select_checks.py", "plan", self.plan_path)
+        if self.checked:
+            self.case.assertIn("checks T01 (plan): none\nsecurity reviewer agent: no", picked)
+            self.case.assertIn("checks T02 (plan): security", picked)
+            self.case.assertIn("security reviewer agent: yes (security)", picked)
+        self.record("skip", "--stage", "plan", "--agent", "explorer-agent", "--why", "the spec names the files")
+        self.record("agent", "--stage", "plan", "--agent", "planner-agent", "--tokens", "900")
+        self.record("agent", "--stage", "plan", "--agent", "plan-challenger-agent", "--blocking", "0")
+        self.progress("Stage: plan")
+        self.commit_specs("001: plan")
+
+    def sizing(self, task, base):
+        """Run the sizing check for a task and return (exit code, output)."""
+        return self.script("check_sizing.py", self.plan_path, task, "--base", base)
+
+    def counts(self, task, base):
+        """Return the declared and actual file counts the sizing check printed."""
+        code, out = self.sizing(task, base)
+        self.case.assertEqual(code, 0, out)
+        return re.search(r"declared (\d+), actual (\d+)", out).groups()
+
+    def t01_tests(self):
+        """Build, small path, tests first: the builder agent's tests, committed as the lock."""
+        self.check("collect_run_summary.py", "budget", self.folder)
+        self.check("select_checks.py", "plan", self.plan_path, "--task", "T01")
+        self.t01_base = self.case.git("rev-parse", "HEAD")
+        write(self.repo, "tests/test_export.py", T01_TESTS)
+        self.check("loop_gate.py", "check", "commit")
+        self.silent('git add -A && git commit -m "[001] T01 tests: export rows"')
+        self.t01_lock = self.case.commit("[001] T01 tests: export rows")
+
+    def t01_code(self, text=T01_CODE):
+        """Build, small path, code: what the builder agent writes once its tests are committed."""
+        write(self.repo, "src/reports/export.py", text)
+
+    def t01_commit(self):
+        """Build, small path: the orchestrator agent's own checks, then the task's commit and its record."""
+        self.check("check_tests_locked.py", "check", "--commit", self.t01_lock)
+        declared, actual = self.counts("T01", self.t01_base) if self.checked else ("2", "2")
+        self.check("select_checks.py", "diff", "--base", self.t01_base, "--plan", self.plan_path, "--task", "T01")
+        self.check("loop_gate.py", "check", "commit")
+        self.silent('git add -A && git commit -m "[001] T01: export rows"')
+        commit = self.case.commit("[001] T01: export rows")
+        self.record("agent", "--stage", "build", "--agent", "builder-agent", "--task", "T01", "--tokens", "1500")
+        self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "0",
+                    "--non-blocking", "1")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", declared, "--actual", actual,
+                    "--commit", self.t01_lock[:7], "--commit", commit[:7])
+        self.progress("Stage: build · T01 done")
+        self.commit_specs("001: T01")
+
+    def t01(self):
+        """Build the small task."""
+        self.t01_tests()
+        self.t01_code()
+        self.t01_commit()
+
+    def t02_tests(self):
+        """Build, full path, tests first: the test author agent's tests, handed over and recorded."""
+        self.check("collect_run_summary.py", "budget", self.folder)
+        picked = self.check("select_checks.py", "plan", self.plan_path, "--task", "T02")
+        if self.checked:
+            self.case.assertIn("security reviewer agent: yes", picked)
+        self.t02_base = self.case.git("rev-parse", "HEAD")
+        write(self.repo, "tests/test_login.py", T02_TESTS)
+        recorded = self.ok("check_tests_locked.py", "record", "--manifest", self.manifest)
+        self.case.assertIn("recorded 1 file(s)", recorded)
+
+    def t02_code(self):
+        """Build, full path, code: what a fresh implementer agent writes."""
+        write(self.repo, "src/auth/login.py", T02_CODE)
+
+    def t02_commit(self):
+        """Build, full path: the checks, both reviews, a fix round, a refusal, then the task's one commit."""
+        self.check("check_tests_locked.py", "check", "--manifest", self.manifest)
+        declared, actual = self.counts("T02", self.t02_base) if self.checked else ("2", "2")
+        touched = self.check("select_checks.py", "diff", "--base", self.t02_base, "--plan", self.plan_path,
+                             "--task", "T02")
+        if self.checked:
+            self.case.assertIn("checks (diff): security", touched)
+            self.case.assertIn("security reviewer agent: yes (security)", touched)
+        self.check("loop_gate.py", "check", "commit")
+        self.silent('git add -A && git commit -m "[001] T02: sign-in check"')
+        commit = self.case.commit("[001] T02: sign-in check")
+        for agent, extra in (("test-author-agent", ()), ("implementer-agent", ("--tokens", "2000")),
+                             ("reviewer-agent", ("--blocking", "1")), ("security-reviewer-agent", ("--blocking", "0"))):
+            self.record("agent", "--stage", "build", "--agent", agent, "--task", "T02", *extra)
+        self.record("fix-round", "--stage", "build", "--task", "T02")
+        self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
+                    "--rounds", "1")
+        self.record("task", "--task", "T02", "--path", "full", "--declared", declared, "--actual", actual,
+                    "--commit", commit[:7])
+        self.progress("Stage: build · T02 done")
+        self.commit_specs("001: T02")
+
+    def t02(self):
+        """Build the full task."""
+        self.t02_tests()
+        self.t02_code()
+        self.t02_commit()
+
+    def verify(self, text=VERIFY):
+        """Verify stage: the packs for the whole branch, verify.md from a fresh verifier agent, the coverage check."""
+        base = self.case.git("merge-base", "HEAD", "main")
+        touched = self.check("select_checks.py", "diff", "--base", base)
+        if self.checked:
+            self.case.assertIn("checks (diff): security", touched)
+        write(self.folder, "verify.md", text)
+        self.check("check_coverage.py", self.folder)
+        self.record("agent", "--stage", "verify", "--agent", "verifier-agent")
+        self.progress("Stage: verify")
+        self.commit_specs("001: verify")
+
+    def ship(self, remove_run=True, commit=True):
+        """Ship stage: the run summary, the working files removed, the specs repo committed, then the gates."""
+        self.used = self.check("collect_run_summary.py", "budget", self.folder)
+        self.ok("collect_run_summary.py", "write", self.folder)
+        if remove_run:
+            shutil.rmtree(os.path.join(self.folder, ".run"))
+        if commit:
+            self.commit_specs("001: run summary")
+        self.check("loop_gate.py", "check", "pr")
+        self.silent('gh pr create --title "[001] Report export"')
+        self.check("loop_gate.py", "check", "merge")
+        self.silent("gh pr merge --squash --delete-branch")
+
+    def after_merge(self):
+        """Ship stage, after the merge: the result goes into the run summary and the specs repo is committed."""
+        path = os.path.join(self.folder, "run-summary.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        write(self.folder, "run-summary.md", text.replace("[merged #PR | PR open #PR | stopped: reason]", "merged #7"))
+        self.commit_specs("001: merged")
+        return text
+
+
+class WholeRun(RepoCase):
+    """The run the skills describe, from setup to after the merge."""
+
+    def test_a_whole_run_passes_every_check_and_leaves_both_repos_as_they_should_be(self):
+        run = Run(self).through("ship")
+        summary = run.after_merge()
+
+        tracked = self.git("ls-files").splitlines()
+        self.assertEqual(sorted(tracked), ["README.md", "src/auth/login.py", "src/reports/__init__.py",
+                                           "src/reports/export.py", "tests/test_export.py", "tests/test_login.py",
+                                           "tests/test_rows.py"])
+        self.assertEqual([name for name in tracked if LOOP_FILE.match(name)], [])
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+        project = os.path.basename(run.project)
+        kept = self.git("ls-files", project, repo=run.specs).splitlines()
+        self.assertEqual(sorted(kept), [f"{project}/001-export/{name}" for name in
+                                        ("plan.md", "run-summary.md", "spec.md", "verify.md")]
+                         + [f"{project}/engineering-loop.md"])
+        self.assertFalse(os.path.exists(os.path.join(run.folder, ".run")))
+        self.assertEqual(self.git("status", "--porcelain", repo=run.specs), "")
+
+        self.assertIn("# Run summary 001: Report export", summary)
+        self.assertIn("Decisions made: 2 (1 low confidence: D2)", summary)
+        plan = next(line for line in summary.splitlines() if line.startswith("| plan |"))
+        self.assertIn("| planner-agent ×1, plan-challenger-agent ×1 |", plan)
+        self.assertIn("| explorer-agent (the spec names the files) |", plan)
+        build = next(line for line in summary.splitlines() if line.startswith("| build |"))
+        for agent in ("builder-agent ×1", "reviewer-agent ×2", "test-author-agent ×1", "implementer-agent ×1",
+                      "security-reviewer-agent ×1"):
+            self.assertIn(agent, build)
+        self.assertIn("| 1 | 3,500 tokens (2 of 6 agent runs measured) |", build)
+        self.assertRegex(summary, r"\| T01 \| small \| 2 / 2 \| 0 \| \w{7}, \w{7} \|")
+        self.assertRegex(summary, r"\| T02 \| full \| 2 / 2 \| 1 \| \w{7} \|")
+        self.assertIn("| scan-secrets | 1 | implementer-agent | commit | 1 | no |", summary)
+        self.assertIn("- Guardrails: none (instructions only)", summary)
+        self.assertIn("budget: ok (10 of 80 agent runs", run.used)
+
+
+class WrongMoves(RepoCase):
+    """One wrong move at a time, and the check that must stop it."""
+
+    def run_to(self, stage, **options):
+        """Bring a run to the end of a stage without repeating the passing checks."""
+        return Run(self, checked=False, **options).through(stage)
+
+    def refused(self, run, name, *args, says):
+        """Require a script to exit 1 and name the problem."""
+        code, out = run.script(name, *args)
+        self.assertEqual(code, 1, out)
+        self.assertIn(says, out)
+
+    def test_code_with_no_spec_in_the_specs_repo_is_refused_at_commit(self):
+        run = self.run_to("setup")
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        run.t01_code()
+        answer = run.hook('git add -A && git commit -m "[001] T01: export rows"')
+        self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("spec first", answer["permissionDecisionReason"])
+
+    def test_a_plan_that_drops_a_requirement_or_changes_its_wording_fails_coverage(self):
+        run = self.run_to("spec")
+        dropped = "\n".join(line for line in PLAN.splitlines() if not line.startswith("| R2 "))
+        for text, says in ((dropped, "plan.md: R2 is missing"),
+                           (PLAN.replace("the header line only", "only the header"), "plan.md: R2 wording differs")):
+            write(run.folder, "plan.md", text)
+            self.refused(run, "check_coverage.py", run.folder, "--stage", "plan", says=says)
+
+    def test_a_committed_test_edited_while_writing_code_is_caught_and_refused_at_commit(self):
+        run = self.run_to("plan")
+        run.t01_tests()
+        run.t01_code()
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.refused(run, "check_tests_locked.py", "check", "--commit", run.t01_lock, says="- tests/test_export.py")
+        self.refused(run, "loop_gate.py", "check", "commit", says="tests locked: tests/test_export.py")
+        self.assertIn("tests locked", run.hook('git commit -am "[001] T01: export rows"')["permissionDecisionReason"])
+
+    def test_a_handed_over_test_edited_while_writing_code_is_caught(self):
+        run = self.run_to("t01")
+        run.t02_tests()
+        run.t02_code()
+        write(self.repo, "tests/test_login.py", "assert True\n")
+        self.refused(run, "check_tests_locked.py", "check", "--manifest", run.manifest, says="- tests/test_login.py")
+
+    def test_a_small_task_that_changes_more_files_than_it_declared_exceeds_its_sizing(self):
+        run = self.run_to("plan")
+        run.t01_tests()
+        run.t01_code()
+        write(self.repo, "src/reports/extra.py", "x = 1\n")
+        code, out = run.sizing("T01", run.t01_base)
+        self.assertEqual(code, 1, out)
+        self.assertIn("files: 3 changed, 2 declared", out)
+
+    def test_a_sign_in_check_in_a_task_that_declared_no_security_area_is_reported(self):
+        run = self.run_to("plan")
+        run.t01_tests()
+        run.t01_code("def export(rows, password, expected):\n    if password != expected:\n        return ''\n")
+        self.refused(run, "select_checks.py", "diff", "--base", run.t01_base, "--plan", run.plan_path, "--task",
+                     "T01", says="UNDECLARED by the plan for T01: security")
+
+    def test_a_loop_file_written_into_the_production_repo_is_refused(self):
+        run = self.run_to("plan")
+        for name in ("specs/001-export/spec.md", ".engineering-loop.md"):
+            path = write(self.repo, name, "in the wrong repo\n")
+            self.refused(run, "loop_gate.py", "check", "commit", says=f"loop files: {name}")
+            os.remove(path)
+
+    def test_a_failed_requirement_is_refused_at_merge(self):
+        run = self.run_to("t02")
+        run.verify(VERIFY.replace("src/auth/login.py | pass |", "src/auth/login.py | fail |"))
+        run.ship()
+        self.assertEqual(run.script("check_coverage.py", run.folder)[0], 0)
+        self.assertEqual(run.script("loop_gate.py", "check", "pr")[0], 0)
+        self.refused(run, "loop_gate.py", "check", "merge", says="verified: R3 is 'fail'")
+        self.assertIn("R3 is 'fail'", run.hook("gh pr merge --squash")["permissionDecisionReason"])
+
+    def test_a_requirement_missing_from_verify_fails_coverage_and_is_refused_at_merge(self):
+        run = self.run_to("t02")
+        run.verify("\n".join(line for line in VERIFY.splitlines() if not line.startswith("| R3 ")))
+        self.refused(run, "check_coverage.py", run.folder, says="verify.md: R3 is missing")
+        run.ship()
+        self.refused(run, "loop_gate.py", "check", "merge", says="verified: R3 has no row")
+
+    def test_working_files_left_in_the_spec_folder_are_refused_at_merge(self):
+        run = self.run_to("verify")
+        run.ship(remove_run=False)
+        self.refused(run, "loop_gate.py", "check", "merge", says="working files:")
+
+    def test_a_record_left_uncommitted_in_the_specs_repo_is_refused_at_merge(self):
+        run = self.run_to("verify")
+        run.ship(commit=False)
+        self.refused(run, "loop_gate.py", "check", "merge", says="not committed")
+
+    def test_a_run_that_has_used_its_agent_runs_is_stopped_by_the_budget(self):
+        run = self.run_to("spec", budget="2")
+        self.assertEqual(run.script("collect_run_summary.py", "budget", run.folder)[0], 0)
+        run.ok("collect_run_summary.py", "record", run.folder, "agent", "--stage", "plan", "--agent", "planner-agent")
+        self.refused(run, "collect_run_summary.py", "budget", run.folder,
+                     says="budget: REACHED (2 agent runs, limit 2)")
+
+
+if __name__ == "__main__":
+    unittest.main()

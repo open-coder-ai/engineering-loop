@@ -51,7 +51,7 @@ def check(spec_dir, stage):
 def main(argv=None):
     """Run the check; exit 0 when covered, 1 when not, 2 when the files cannot be read."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("spec_dir", help="the specs/[nnn]-[slug] folder")
+    parser.add_argument("spec_dir", help="the spec folder in the specs repo")
     parser.add_argument(
         "--stage",
         choices=("plan", "verify"),

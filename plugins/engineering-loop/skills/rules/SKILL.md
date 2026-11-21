@@ -189,12 +189,15 @@ Two repos, never mixed:
 `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show`, run in the production repo, prints the specs repo,
 the project folder, the settings file and the next spec number. If it says no specs repo is set, follow the setup
 skill. In the specs repo:
+- `[project]` is the production repo's name: the last part of its `origin` address, or its folder name when it
+  has no remote. `loop_paths.py set --specs [folder] --name [name]` chooses another.
 - `[project]/engineering-loop.md`: the **settings file** for this project (template: `templates/config.md`).
 - `[project]/[nnn]-[slug]/`: the **spec folder**, written `[spec-folder]` in the stage skills (next free number,
   short slug, the same as the branch):
   - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`: kept.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Commit them as you go so a new session can
-    resume; remove `.run/` in the last specs commit before the merge. A path an agent file writes as `.run/…` is
+    resume; remove `.run/` in the last specs commit before the merge. `progress.md` has no script: write it from
+    `templates/progress.md` and keep it current yourself. A path an agent file writes as `.run/…` is
     inside the spec folder: give each agent the full path.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once:

@@ -162,7 +162,7 @@ def rule_specs_recorded(paths, folder):
     return findings
 
 
-def check(repo, event, command=""):
+def check(repo, event, command="", tests_commit=False):
     """Return the findings for an event on this repo; none when it is not on a loop branch."""
     number = loop_branch(repo)
     if number is None:
@@ -174,7 +174,7 @@ def check(repo, event, command=""):
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
         findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
-        if not re.search(r"\[\d+\] T\d+ tests:", command):
+        if not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
@@ -223,11 +223,13 @@ def main(argv=None):
     chk = commands.add_parser("check", help="check the repo before a commit, a pull request or a merge")
     chk.add_argument("event", choices=("commit", "pr", "merge"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
+    chk.add_argument("--tests", action="store_true",
+                     help="with commit: this is a '[nnn] T[nn] tests: ...' commit, which may change a locked test")
     args = parser.parse_args(argv)
     if args.mode == "hook":
         return hook()
     try:
-        findings = check(args.repo, args.event)
+        findings = check(args.repo, args.event, tests_commit=args.tests)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
