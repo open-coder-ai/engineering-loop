@@ -33,8 +33,25 @@ skills/
   verify/   SKILL.md  agents/ verifier-agent.md
   ship/     SKILL.md                      borrows the implementer agent from build
   retro/    SKILL.md
+scripts/    check_coverage.py  check_sizing.py  check_tests_locked.py  collect_run_summary.py
 ```
 `plugin.json` lists the agent files so Claude Code registers them as sub-agents.
+
+## Check scripts
+Checks that are exact are done by a script (Python, standard library only), and the orchestrator agent still reads
+the result and does its own check: both, not one instead of the other.
+
+| Script | What it checks | Run in |
+| --- | --- | --- |
+| `check_coverage.py` | every requirement ID in `spec.md` is in `plan.md`'s coverage table with identical wording, and in `verify.md` | plan, verify |
+| `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
+| `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task) | build |
+| `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md` | every stage, ship |
+
+Each exits 0 when the check passes, 1 when it fails and 2 when it could not check. `check_sizing.py` judges public
+interface, data and config changes by file path only (patterns in `scripts/sizing_patterns.json`); a change inside
+an ordinary source file is left to the orchestrator agent's reading of the diff. Spend is the token count the tool
+reports for each agent run; where it reports none the summary says "unmeasured".
 
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
@@ -71,4 +88,5 @@ disables CI checks, bypasses a guardrail tool such as Chock, or publishes, relea
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 
-Needs: `git`, the GitHub CLI (`gh`) signed in, the repo's own toolchain, and `chock` for guardrails.
+Needs: `git`, the GitHub CLI (`gh`) signed in, Python 3.9 or later, the repo's own toolchain, and `chock` for
+guardrails.

@@ -13,13 +13,16 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 `hausclerk` project, but keep that out of this repo's work for now.
 
 ## State of the repo
-- `main` (84d2320): first version. Agents in one root `agents/` folder.
-- Branch `agents-inside-stages`: agents moved into each stage's skill folder and listed in `plugin.json`.
-  **Not merged.** Open the pull request and merge it first:
-  https://github.com/open-coder-ai/engineering-loop/compare/main...agents-inside-stages
-- `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass on the branch.
+- `main`: agents live in each stage's skill folder and are listed in `plugin.json` (`agents-inside-stages`, merged
+  2026-11-21).
+- Branch `check-scripts`: the four check scripts, their unit tests and the CI workflow (item 2 below).
+- `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
+- The check scripts have unit tests but have never run inside a real loop run, and never on Windows (the CI job
+  for Windows runs only when started by hand).
+- No tool has yet been seen to report a token count the orchestrator agent can pass to `--tokens`; until one does,
+  spend in the run summary reads "unmeasured".
 - The loop has never been run on a real repo. Expect the skill and agent wording to need tuning after the first run.
 - `guardrails/setup_guardrails.py`: only `--dry-run` was exercised. The real run must be done by a person (see below).
 - `chock sync --committed` from an agent's shell is allowed according to Chock's docs and source; it was not run.
@@ -48,8 +51,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 | Licence Apache-2.0 | Matches the other open-coder-ai repos |
 
 ## Work to do, in order
-1. **Merge `agents-inside-stages`.**
-2. **Four check scripts (Python, standard library only)** under `plugins/engineering-loop/scripts/`. The script does
+1. **Merge `agents-inside-stages`.** Done.
+2. **Done on branch `check-scripts`.** Four check scripts (Python, standard library only)** under `plugins/engineering-loop/scripts/`. The script does
    the check; the orchestrator agent still reads the result and acts on it (both, not one instead of the other):
    - `check_coverage.py`: every requirement ID in `spec.md` appears in `plan.md`'s coverage table (wording identical)
      and in `verify.md`.
@@ -78,6 +81,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 ```
 claude plugin validate .
 claude plugin validate plugins/engineering-loop
+python -m unittest discover -s tests
 python guardrails/setup_guardrails.py --dry-run     # in any git repo
 ```
 Try the plugin without installing: `claude --plugin-dir plugins/engineering-loop`.

@@ -1,0 +1,57 @@
+name: CI
+
+# Linux on every pull request. Windows only when started by hand: this is a private repo and
+# Windows minutes bill double. Run it after changing path handling or how a script calls git.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: "Also run the script tests on Windows"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  script-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Unit tests for the check scripts
+        run: python3 -m unittest discover -s tests
+
+  script-tests-windows:
+    if: github.event_name == 'workflow_dispatch' && inputs.windows
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Unit tests for the check scripts
+        run: python -m unittest discover -s tests
+
+  plugin-validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Install Claude Code from the lockfile
+        run: npm ci --prefix .github/ci
+      - name: Validate the marketplace
+        run: .github/ci/node_modules/.bin/claude plugin validate .
+      - name: Validate the plugin
+        run: .github/ci/node_modules/.bin/claude plugin validate plugins/engineering-loop
