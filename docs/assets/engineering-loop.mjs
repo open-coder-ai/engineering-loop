@@ -22,11 +22,19 @@ body{margin:0;background:${P.paper};color:${P.ink};font-family:"Instrument Sans"
 .mono{font-family:"JetBrains Mono",ui-monospace,monospace}
 .figure{width:880px;padding:20px;background:${P.paper}}
 h1{margin:0 0 56px;font-size:20px;line-height:1.35;font-weight:600}
-.grid{position:relative;display:grid;grid-template-columns:16px 250px 70px 270px 74px 24px 16px 104px 16px;row-gap:44px;align-items:start}
+.grid{position:relative;display:grid;grid-template-columns:16px 250px 70px 270px 74px 24px 16px 104px 16px;row-gap:52px;align-items:start}
 .frame{border:2px dashed ${P.line};border-radius:18px;align-self:stretch;position:relative;margin:-30px 0 -18px}
 .frame b{position:absolute;left:16px;top:-12px;padding:0 8px;background:${P.paper};font-size:14px;font-weight:700;line-height:18px;white-space:nowrap}
 .frame.repo b{left:6px;padding:0 5px}
-.head{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${P.soft};align-self:end;margin-bottom:-28px}
+.band{align-self:stretch;margin:-16px -10px -12px;border:1.5px dashed ${P.grey};border-radius:16px;background:rgba(43,42,53,.035);position:relative}
+.tag{display:inline-flex;align-items:center;gap:6px;padding:1px 8px;border-radius:999px;font-size:11px;line-height:14px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap;background:${P.paper};color:${P.soft};border:1.5px solid ${P.grey}}
+.tag .mono{font-size:11px;font-weight:500;letter-spacing:0;text-transform:none}
+.band .tag{position:absolute;left:14px;top:-10px}
+.tag.outer{color:${P.accent};border-color:${P.accent};position:absolute;z-index:2}
+.cycle{display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:12px;line-height:15px;font-weight:600;color:${P.ink}}
+.cycle i{flex:none;font-style:normal;font-size:14px;line-height:15px}
+.swatch.loop{border-style:dashed;border-color:${P.grey};background:rgba(43,42,53,.035)}
+.stroke{flex:none;width:14px;height:0;border-top:3px solid ${P.accent}}
 .card{position:relative;z-index:1;border:1.5px solid ${P.line};border-radius:12px;padding:10px 10px 8px}
 .card .name{font-size:14px;font-weight:700;line-height:18px}
 .card .line{font-size:12.5px;line-height:16px;color:${P.soft};margin-top:4px}
@@ -63,8 +71,11 @@ const agents = (s, row) => `<div class="card" id="agents-${s.id}" style="grid-ro
   .join('')}</div>`;
 
 const FIRST = 3, last = FIRST + F.stages.length - 1;
+const tag = (t, skill, cls = '') => `<span class="tag ${cls}">${esc(t.tag)}<span class="mono">${esc(skill)}</span></span>`;
+const cycle = (s) => `<div class="cycle"><i>↻</i><span>${esc(s.loop)}</span></div>`;
 const rows = F.stages
-  .map((s, i) => agents(s, FIRST + i) + card(`stage-${s.id}`, P.fill[s.id], s.name, s.line, FIRST + i, 4, s.checks.map(badge).join(''))
+  .map((s, i) => `<div class="band" style="grid-row:${FIRST + i};grid-column:2/5">${tag(F.inner, F.inner.skill + s.id)}</div>`
+    + agents(s, FIRST + i) + card(`stage-${s.id}`, P.fill[s.id], s.name, s.line, FIRST + i, 4, cycle(s) + s.checks.map(badge).join(''))
     + lands(`repo-${s.id}`, s.repo, FIRST + i))
   .join('');
 
@@ -74,20 +85,23 @@ const DRAW = `(() => {
   const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
   const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left - g0.left, y: r.top - g0.top, w: r.width, h: r.height, r: r.right - g0.left, b: r.bottom - g0.top }; };
   svg.setAttribute('width', g0.width); svg.setAttribute('height', g0.height);
-  const line = (d, both) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', '${P.line}'); p.setAttribute('stroke-width', '1.8'); p.setAttribute('marker-end', 'url(#end)'); if (both) p.setAttribute('marker-start', 'url(#start)'); svg.appendChild(p); };
+  const line = (d, outer) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', outer ? '${P.accent}' : '${P.line}'); p.setAttribute('stroke-width', outer ? '2.6' : '1.8'); p.setAttribute('marker-end', outer ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
   const label = (text, x, y, anchor) => { const e = document.createElement('div'); e.className = 'label'; e.textContent = text; grid.appendChild(e); const w = e.getBoundingClientRect().width; e.style.left = (anchor === 'center' ? x - w / 2 : anchor === 'right' ? x - w : x) + 'px'; e.style.top = (y - 7) + 'px'; };
   const you = box('you'), orch = box('orchestrator'), first = box('stage-' + F.ids[0]);
   line('M' + you.r + ' ' + (you.y + 26) + ' H' + orch.x); label(F.arrows.ask, (you.r + orch.x) / 2, you.y + 10, 'center');
-  line('M' + (orch.x + 24) + ' ' + orch.b + ' V' + first.y); label(F.arrows.run, orch.x + 36, orch.b + 22, 'left');
+  line('M' + (orch.x + 24) + ' ' + orch.b + ' V' + first.y, true);
+  const outer = document.getElementById('outer'); outer.style.left = (orch.x + 38) + 'px'; outer.style.top = (orch.b + 12) + 'px';
+  label(F.arrows.run, orch.x + 38, orch.b + 44, 'left');
   const branch = box('branch'); line('M' + orch.r + ' ' + (orch.y + 26) + ' H' + branch.x); label(F.arrows.branch, orch.r + 37, orch.y + 10, 'center');
   F.ids.forEach((id, i) => {
     const s = box('stage-' + id), a = box('agents-' + id), r = box('repo-' + id), y = s.y + 26;
-    line('M' + s.x + ' ' + y + ' H' + a.r, true); label(F.arrows.start, (s.x + a.r) / 2, y - 16, 'center');
+    line('M' + s.x + ' ' + (s.y + 16) + ' H' + a.r); label(F.arrows.start, (s.x + a.r) / 2, s.y + 3, 'center');
+    line('M' + a.r + ' ' + (s.y + 34) + ' H' + s.x); label(F.arrows.back_files, (s.x + a.r) / 2, s.y + 47, 'center');
     line('M' + s.r + ' ' + y + ' H' + r.x); label(i === F.ids.length - 1 ? F.arrows.open : F.arrows.commit, s.r + 37, y - 16, 'center');
     if (i === 0) return;
     const up = box('stage-' + F.ids[i - 1]);
-    line('M' + (s.x + 24) + ' ' + up.b + ' V' + s.y);
-    if (id === 'verify') { line('M' + (s.r - 30) + ' ' + s.y + ' V' + up.b); label(F.arrows.back, s.r - 42, (up.b + s.y) / 2, 'right'); }
+    line('M' + (s.x + 24) + ' ' + up.b + ' V' + s.y, true);
+    if (id === 'verify') { line('M' + (s.r - 30) + ' ' + s.y + ' V' + up.b, true); label(F.arrows.back, s.r - 42, (up.b + s.y) / 2, 'right'); }
   });
 })()`;
 
@@ -98,17 +112,19 @@ const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <div class="grid">
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
 <marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
-<marker id="start" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto"><path d="M9 1 L1 5 L9 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
+<marker id="outer-end" markerWidth="8" markerHeight="8" refX="6.4" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="${P.accent}" stroke-width="1.4"/></marker>
 </defs></svg>
 <div class="frame" style="grid-row:1/${last + 1};grid-column:1/6"><b>${esc(F.frame)}</b></div>
 <div class="frame repo" style="grid-row:1/${last + 1};grid-column:7/10"><b>${esc(F.repo_frame)}</b></div>
 ${card('you', P.fill.you, F.you.name, F.you.line, 1, 2)}${lands('branch', F.branch, 1)}${card('orchestrator', P.fill.orchestrator, F.orchestrator.name, F.orchestrator.line, 1, 4)}
-<div class="head" style="grid-row:2;grid-column:2">${esc(F.columns.agents)}</div><div class="head" style="grid-row:2;grid-column:4/6;padding-left:44px">${esc(F.columns.stages)}</div>
+<span id="outer" class="tag outer">${esc(F.outer.tag)}<span class="mono">${esc(F.outer.skill)}</span></span>
 ${rows}
 </div>
 <div style="margin-top:44px">
 <div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
 <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
+<div class="key"><span class="stroke"></span>${esc(F.key.outer)}</div>
+<div class="key"><span class="swatch loop"></span>${esc(F.key.inner)}</div>
 <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>

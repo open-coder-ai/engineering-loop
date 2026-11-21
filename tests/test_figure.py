@@ -27,6 +27,13 @@ class Figure(unittest.TestCase):
         for stage in self.stages:
             self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", stage["id"], "SKILL.md")), stage["id"])
 
+    def test_the_outer_loop_is_the_run_skill_and_every_stage_names_its_inner_loop(self):
+        self.assertEqual(self.figure["outer"]["skill"], "/engineering-loop:run")
+        self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", "run", "SKILL.md")))
+        self.assertEqual(self.figure["inner"]["skill"], "/engineering-loop:")
+        for stage in self.stages:
+            self.assertTrue(stage["loop"], stage["id"])
+
     def test_agents_are_exactly_the_agents_the_plugin_lists(self):
         drawn = {agent["file"] for stage in self.stages for group in stage["groups"] for agent in group["agents"]}
         listed = {path[2:] for path in load(PLUGIN, ".claude-plugin", "plugin.json")["agents"]}
