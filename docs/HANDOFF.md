@@ -22,6 +22,10 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - Branch `readme-figure`: the picture of how the loop works, in both READMEs.
 - Branch `specs-repo`, on top of `readme-figure`: specs and settings move out of the production repo into a
   separate specs repo (`scripts/loop_paths.py`).
+- Branch `check-packs`, on top of `figure-loops` and `more-agents` (the picture with both loops; packaging for the
+  eleven agents): seven check packs chosen by what a change touches (`skills/rules/checks/`,
+  `scripts/select_checks.py`), the security reviewer agent as a tenth agent, sharper wording in the other nine,
+  and a budget per run (`collect_run_summary.py budget`). Plugin version 0.9.0.
 - `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
@@ -40,6 +44,11 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - The specs repo: `loop_paths.py` and the gate have unit tests; no run has yet written to a real specs repo,
   pushed to one, or cloned one from `owner/name`. A cloud session loses `~/.engineering-loop/repos.json` when it
   ends, so it needs `--specs` or `ENGINEERING_LOOP_SPECS` each time; that path is untested.
+- The check packs have never been used in a run. `select_checks.py` has unit tests only.
+- How often the security signals in `scripts/check_areas.json` pick a harmless change is unmeasured. Two such
+  cases are unit-tested (a `next_token` function, an `authors.py` file), no more.
+- The budget default of 80 agent runs is a starting number, not a measurement.
+- No language-specific rule packs for the reviewer agent were built.
 - Finding Chock at the agent level relies on the tool's plugin list; it has been written for Claude Code
   (`claude plugin list`) and not tried against an agent with Chock plugins installed.
 - Whether Chock's in-agent hooks fire on sub-agent tool calls in Claude Code was not tested. The commit and CI gates
@@ -54,6 +63,9 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 | Target agents: the eleven Chock packages plugins for (Claude Code, Copilot, Cursor, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity) | Jothi, 2026-11-21: add Antigravity and the other agents Chock already covers. Only Claude Code is built and tried. Each agent's layout is taken from Chock's record of it (`tools/vendors.json` gives the basis); Antigravity and Goose are built into a folder by `tools/build_packaging.py --build`, never committed |
 | Everything is called an agent; the main session is the "orchestrator agent"; every other name ends in "agent" | The name people recognise |
 | An agent gets its own session only when it must not know something | Separate context is the point; otherwise it is just a skill |
+| No agents named after job titles, and no role names anywhere. Expertise is delivered as check packs: files of specific checks named by the area a change touches (api, ui, data, security, infra, dependencies, docs), loaded into the existing agents | A role name does not improve the work; a check does. Jothi, 2026-11-21 |
+| A security reviewer agent is the tenth agent and the only added session: read-only, started only when the security or dependencies area is touched. Further review lenses only if a real run shows the gap | It must not know the plan's reasoning or the other review, so it fits the rule above. Jothi, 2026-11-21 |
+| A budget per run now (agent runs, optionally tokens; the run stops and reports when reached). The self-improving retro, where retro opens a pull request against the plugin, only after the first real run | A ceiling is needed before a run can be left alone; retro has no runs to learn from yet. Jothi, 2026-11-21 |
 | The orchestrator agent never accepts a report: it runs tests, reads diffs, counts requirements itself | A sub-agent's return is its own summary |
 | A wrong report goes back to the same agent, inside the existing fix rounds | Token cost |
 | Agents decide and log; the user is asked only for ambiguous intent or architectural impact, once, in a batch | No babysitting |
@@ -104,6 +116,12 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
    `.run/` never on the default branch, no code without a spec, verified before merge). These belong in
    chock-catalog, not here; raise them with Jothi before building.
 7. Before going public: README pass, an install line per agent, contribution and security files, an icon.
+8. **After the first real run**, from its run summaries:
+   - tune `Budget per run` and the area patterns and signals in `scripts/check_areas.json` (which packs were
+     picked, which findings they led to, which signals picked harmless changes);
+   - let retro open a pull request against the plugin with its proposed edits, for Jothi to merge;
+   - consider language rule packs for the reviewer agent, and a second review lens beside the security reviewer
+     agent, only where a run shows a gap.
 
 ## How to check your work
 ```

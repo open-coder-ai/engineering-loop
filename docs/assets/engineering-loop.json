@@ -34,7 +34,10 @@
         {"label": "planner agent", "file": "skills/plan/agents/planner-agent.md"},
         {"label": "plan challenger agent", "file": "skills/plan/agents/plan-challenger-agent.md"}
       ]}],
-      "checks": [{"label": "coverage check", "script": "check_coverage.py"}],
+      "checks": [
+        {"label": "coverage check", "script": "check_coverage.py"},
+        {"label": "checks picked by what it touches", "script": "select_checks.py"}
+      ],
       "repo": {"name": "plan.md", "line": "how, in tasks", "where": "specs repo"}
     },
     {
@@ -49,11 +52,15 @@
         {"caption": "small task", "agents": [
           {"label": "builder agent", "file": "skills/build/agents/builder-agent.md"},
           {"label": "reviewer agent", "file": "skills/build/agents/reviewer-agent.md"}
+        ]},
+        {"caption": "when security or dependencies are touched", "agents": [
+          {"label": "security reviewer agent", "file": "skills/build/agents/security-reviewer-agent.md"}
         ]}
       ],
       "checks": [
         {"label": "tests-locked check", "script": "check_tests_locked.py"},
         {"label": "sizing check", "script": "check_sizing.py"},
+        {"label": "checks picked by what it touches", "script": "select_checks.py"},
         {"label": "gate: before each commit", "script": "loop_gate.py", "gate": true}
       ],
       "repo": {"name": "commits", "line": "code and tests, one per task", "where": "production repo"}
