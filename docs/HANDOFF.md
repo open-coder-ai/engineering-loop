@@ -29,8 +29,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
   for Windows runs only when started by hand).
 - No tool has yet been seen to report a token count the orchestrator agent can pass to `--tokens`; until one does,
   spend in the run summary reads "unmeasured".
-- The Cursor, Copilot, Codex and Devin manifests were written from vendor docs read on 2026-11-21 and have never
-  been installed in those tools. The plugin README lists the known gaps.
+- None of the ten agents besides Claude Code has had the plugin installed. Their manifests and install lines come
+  from Chock's records of each agent's format, not from a run. The plugin README lists the known gaps.
 - The loop has never been run on a real repo. Expect the skill and agent wording to need tuning after the first run.
 - `guardrails/setup_guardrails.py`: only `--dry-run` was exercised. The real run must be done by a person (see below).
 - `chock sync --committed` from an agent's shell is allowed according to Chock's docs and source; it was not run.
@@ -51,7 +51,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 | --- | --- |
 | Name: repo `engineering-loop`, full name "Open Coder Engineering Loop" | Descriptive, because it is a process; uniqueness comes from the org. Do not call it "agent first delivery loop" (that name belongs to his employer's internal plugin) |
 | One repo is the plugin and its own marketplace, for every supported agent | No separate plugin repo per agent, unlike the chock-*-plugins repos |
-| Target agents: Claude Code, Cursor, Copilot, Codex, Devin | The same five Chock starts with. Only Claude Code is built |
+| Target agents: the eleven Chock packages plugins for (Claude Code, Copilot, Cursor, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity) | Jothi, 2026-11-21: add Antigravity and the other agents Chock already covers. Only Claude Code is built and tried. Each agent's layout is taken from Chock's record of it (`tools/vendors.json` gives the basis); Antigravity and Goose are built into a folder by `tools/build_packaging.py --build`, never committed |
 | Everything is called an agent; the main session is the "orchestrator agent"; every other name ends in "agent" | The name people recognise |
 | An agent gets its own session only when it must not know something | Separate context is the point; otherwise it is just a skill |
 | The orchestrator agent never accepts a report: it runs tests, reads diffs, counts requirements itself | A sub-agent's return is its own summary |

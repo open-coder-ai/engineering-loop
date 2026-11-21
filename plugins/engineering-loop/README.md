@@ -1,7 +1,8 @@
 # Open Coder Engineering Loop
 
 A coding-agent plugin for personal projects: one command takes an idea or a GitHub issue to a merged pull request.
-Built for Claude Code; the same skills and agent files are packaged for Cursor, Copilot, Codex and Devin (see
+Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
+Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity (see
 "Supported agents" for what has and has not been tested).
 
     /engineering-loop:run add rate limiting to the public API
@@ -146,11 +147,18 @@ disables CI checks, bypasses a guardrail tool such as Chock, or publishes, relea
 the settings file allows it.
 
 ## Supported agents
-One set of skills, agent files and scripts, with no per-tool copies. The Claude Code manifest is written by hand;
-Copilot reads it directly; the Cursor, Codex and Devin manifests are generated from it by `tools/build_packaging.py`, using the layout each tool reads as recorded in `tools/vendors.json`
-(taken from Chock's own plugin packaging, `agentseam`, and each vendor's documentation as read on 2026-11-21). CI
-fails when a generated file is out of date. **Only Claude Code has been installed and validated. The loop has not
-yet completed a run in any tool. The other four have never been installed.**
+One set of skills, agent files and scripts, with no per-tool copies in the repo. The Claude Code manifest is written
+by hand. The same eleven agents Chock packages plugins for are covered, in one of three ways, each taken from
+Chock's own record of that agent's plugin format (`agentseam` and Chock's plugin stores) and listed with its basis in
+`tools/vendors.json`:
+- **Reads the Claude Code package as it is:** Copilot, OpenHands, Grok.
+- **A manifest generated beside it** by `tools/build_packaging.py`, checked in CI: Cursor, Codex, Devin, Factory
+  Droid, Kimi Code.
+- **A folder built on your machine**, because the agent installs only from a local folder in its own layout:
+  Antigravity, Goose.
+
+**Only Claude Code has been installed and tried. The loop has not yet completed a run in any agent. The other ten
+have never been installed.**
 
 | Agent | Manifest | Sub-agents | Install | Tested |
 | --- | --- | --- | --- | --- |
@@ -159,8 +167,14 @@ yet completed a run in any tool. The other four have never been installed.**
 | Copilot (CLI, VS Code) | none of its own: it reads the Claude Code manifest and marketplace, as it does for Chock's plugins | whatever Copilot registers from the Claude Code manifest; otherwise the fallback | `copilot plugin marketplace add open-coder-ai/engineering-loop` then `copilot plugin install engineering-loop@engineering-loop` | not tested |
 | Codex | `.codex-plugin/plugin.json`; reads the repo's `.claude-plugin/marketplace.json` | fallback: a fresh session with the agent's file | `codex plugin marketplace add open-coder-ai/engineering-loop` then `codex plugin add engineering-loop@engineering-loop` | not tested |
 | Devin (CLI, Desktop) | `.devin-plugin/plugin.json` | fallback: a fresh session with the agent's file | `devin plugins install open-coder-ai/engineering-loop#plugins/engineering-loop` | not tested |
+| Factory Droid | `.factory-plugin/plugin.json`, repo `.factory-plugin/marketplace.json` | fallback: a fresh session with the agent's file | in a clone of this repo: `droid plugin marketplace add <clone>`, then `droid plugin install engineering-loop@engineering-loop --scope project` | not tested |
+| Kimi Code | `kimi.plugin.json` | fallback: a fresh session with the agent's file | in Kimi Code: `/plugins install <clone>/plugins/engineering-loop`, then `/reload`; install again after an update | not tested |
+| OpenHands | none of its own: it reads the Claude Code manifest | fallback: a fresh session with the agent's file | `openhands --plugin <clone>/plugins/engineering-loop` | not tested |
+| Grok | none of its own: it finds `skills/` in the plugin folder | fallback: a fresh session with the agent's file | `grok plugin install <clone>/plugins/engineering-loop --trust`, then `grok plugin enable <the name grok plugin list shows>` | not tested |
+| Goose | none: a folder with the skills and scripts, built on your machine where Goose looks for user plugins | fallback: a fresh session with the agent's file | in a clone of this repo: `python tools/build_packaging.py --build goose --out ~/.agents/plugins/engineering-loop`, then start a new Goose session | not tested |
+| Antigravity | its own `plugin.json` (name and description only), built into a folder on your machine with the skills and scripts | fallback: a fresh session with the agent's file | in a clone of this repo: `python tools/build_packaging.py --build antigravity --out <folder>`, then `agy plugin install <folder>` | not tested |
 
-Known gaps in the four untested tools:
+Known gaps in the ten untested agents:
 - **Sub-agents.** Copilot uses the Claude Code package as it is, skills and agent files alike; whether it registers
   agents that the manifest lists as files inside the stage folders has not been seen. Devin loads them only from a
   root `agents/` folder and Codex takes them as TOML outside any plugin. Wherever a named sub-agent is not
@@ -172,8 +186,16 @@ Known gaps in the four untested tools:
   (`/run`, `/plan`), which may clash with its own commands; Codex lists them under `/skills`.
 - **Script paths.** The stage skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the rules skill tells
   other tools what it stands for.
-- **The loop's own rules.** The hook is wired for Claude Code only. Copilot reads the same package, so it may run
-  the hook too; that has not been seen. In Cursor, Codex and Devin the rules are checked only when the orchestrator
+- **Antigravity and Goose are built, not read in place.** Antigravity reads only a root `plugin.json` in its own
+  format and does not load Claude Code plugins, and that file would be picked up by Copilot ahead of the Claude Code
+  manifest. Goose discovers a local plugin only as a folder under `~/.agents/plugins/`. So the repo carries no files
+  for either: the build command copies the skills and scripts into a folder in the layout the agent wants. Build
+  again after updating the plugin.
+- **Sub-agents in the six newer agents.** None of Factory Droid, Kimi Code, OpenHands, Grok, Goose or Antigravity
+  has been checked for a way to register the plugin's agent files as named sub-agents, so all six use the fallback.
+- **The loop's own rules.** The hook is wired for Claude Code only. Each of the other agents has its own hook
+  format and its own way of refusing a call, which the gate does not speak. Copilot reads the same package, so it may run
+  the hook too; that has not been seen. In every other agent the rules are checked only when the orchestrator
   agent runs `loop_gate.py`, as the skills tell it to.
 - **Guardrails.** `guardrails/setup_guardrails.py` arms Chock for Claude Code only (`--agents claude`).
 

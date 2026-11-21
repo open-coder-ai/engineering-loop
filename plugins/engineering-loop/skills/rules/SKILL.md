@@ -20,7 +20,7 @@ The loop takes an idea or a GitHub issue to a merged pull request with no manual
   - Claude Code: the sub-agent `engineering-loop:<name>`.
   - Cursor: the plugin's sub-agent `<name>`.
   - Copilot: it reads the Claude Code plugin; use the sub-agent if your tool lists it.
-  - Codex, Devin, and any tool or session where the named sub-agent is not available: start a fresh
+  - Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity, and any tool or session where the named sub-agent is not available: start a fresh
     session of the same tool, non-interactive where it has such a mode, and give it the agent's file
     (`skills/<stage>/agents/<name>.md` in the plugin) as its instructions, with only the inputs that file lists.
     Never continue an agent's work in your own session instead: the separate context is the point.
