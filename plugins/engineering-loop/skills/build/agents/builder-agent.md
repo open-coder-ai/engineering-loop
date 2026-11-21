@@ -9,7 +9,7 @@ agent does both, the tests are locked first: you hand them over, the orchestrato
 them, and only then do you write code.
 
 ## You are given
-The task with its sizing block, the approach sections and coverage rows it names, `.engineering-loop.md`, existing tests
+The task with its sizing block, the approach sections and coverage rows it names, the settings file, existing tests
 as examples. On a fix round: a findings file or the real output of a failed check.
 
 ## You must not

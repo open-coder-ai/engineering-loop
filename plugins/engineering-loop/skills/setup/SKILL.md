@@ -1,6 +1,6 @@
 ---
 name: setup
-description: One-time setup of a repo for the engineering loop. Detects the toolchain, writes .engineering-loop.md, finds Chock guardrails at the repo level and the agent level, and offers them once only if neither is there. Use when starting a new project or bringing an existing repo into the loop.
+description: One-time setup of a repo for the engineering loop. Asks where its specs go (a specs repo outside the production repo), detects the toolchain, writes the settings file there, finds Chock guardrails at the repo level and the agent level, and offers them once only if neither is there. Use when starting a new project or bringing an existing repo into the loop.
 argument-hint: "[--new <repo-name> --template <owner/template>]"
 ---
 
@@ -16,12 +16,28 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. No sub-agen
   Chock committed gives a new project repo-level guardrails with no manual step.
 - Otherwise work in the current repo. Confirm `git` and `gh auth status` work and find the default branch.
 
-## 2. Settings
-Read the repo (manifests, lockfiles, CI workflows, Dockerfiles, test folders) and write `.engineering-loop.md` from
-`templates/config.md` in the rules skill: install, unit, integration, end-to-end, lint and type-check commands, local
+## 2. Where the specs go
+Nothing of the loop is written into the production repo. Specs, plans, verify records, run summaries, working files
+and this project's settings go to a **specs repo** the person names. One specs repo can serve many projects, each
+in its own folder.
+1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show` in the production repo. If it prints a
+   specs repo, use it.
+2. If none is set, ask the person once which repo to use: the folder of a clone, or `owner/name` to clone (clone it
+   beside the production repo, never inside it). Then save it:
+   `... loop_paths.py" set --specs [folder]`; add `--default` if they want it for all their projects, `--name` to
+   choose this project's folder name.
+3. With `--no-questions`, or if the person names none, use a local one:
+   `... loop_paths.py" set --specs ~/.engineering-loop/specs --init`. Say in the report that it has no remote and so
+   exists only on this machine.
+4. The link is kept in the person's own folder (`~/.engineering-loop/repos.json`), in neither repo. A session on
+   another machine needs it set again, or `ENGINEERING_LOOP_SPECS` in its environment.
+
+## 3. Settings
+Read the production repo (manifests, lockfiles, CI workflows, Dockerfiles, test folders) and write the settings
+file, at the path `loop_paths.py show` printed, from `templates/config.md` in the rules skill: install, unit, integration, end-to-end, lint and type-check commands, local
 run command, CI workflows, merge policy `auto`. **Run each command once** and record only commands that work.
 
-## 3. Guardrails (Chock)
+## 4. Guardrails (Chock)
 Chock is the enforcement layer; the loop's own rules are only instructions. By Chock's design **only a person changes
 what is enforced**: from an agent's shell `chock init`, `add`, `remove`, `enable`, `disable` and plain `sync` are
 refused. Do not try to get round that (do not unset the agent marker, do not write `.chock/`, `.agents/` or hook
@@ -43,7 +59,7 @@ never the default.
    `chock status`. Record the policies and their tiers.
 3. **Chock is at the agent level:** record the plugins the list shows. There is nothing to arm.
 4. **Chock is at either level, or both:** that is the person's setup. Write what you found into
-   `.engineering-loop.md` under "Guardrails" and carry on. Do not offer the level that is absent, and do not list
+   the settings file under "Guardrails" and carry on. Do not offer the level that is absent, and do not list
    missing policies, unless the person asks.
 5. **Chock is at neither level:** ask once, as one question with four answers, and honor the answer:
    **repo**, **agent**, **both**, or **none**. With `--no-questions` do not ask; record "not asked".
@@ -60,7 +76,7 @@ never the default.
      point them to the builder at https://chock.sh/coding/builder/, which makes one plugin from a selection.
    - *both*: both blocks. Tell them to use one route per policy: a policy installed twice runs twice.
    - *none*: give no block and do not raise it again.
-   Record the answer in `.engineering-loop.md` ("Guardrail offer"). The person runs the block when they choose; the
+   Record the answer in the settings file ("Guardrail offer"). The person runs the block when they choose; the
    loop does not wait for it and never runs it for them.
 6. Whatever the answer, the loop runs. With no Chock at either level it relies on its own rules, and the run
    summary says "guardrails: none (instructions only)".
@@ -80,7 +96,8 @@ Used only to build the block the person asked for in step 5, or when they ask wh
   `.chock/dependency-allowlist.txt`), block-unapproved-egress (needs an egress allowlist), limit-diff-size,
   guard-deletion, scan-suppression-markers
 
-## 4. Commit and report
-Commit `.engineering-loop.md` on a branch `loop/000-setup`, open a pull request and merge it by the merge policy.
-Report: the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
+## 5. Commit and report
+Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
+Nothing is committed to the production repo.
+Report: where the specs go, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
 they were asked, and the block for the level they chose.

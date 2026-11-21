@@ -1,7 +1,9 @@
-# .engineering-loop.md: settings for this repo
+# engineering-loop.md: settings for [project]
 
-<!-- Created by the loop on first run from what it finds in the repo. Edit freely. -->
+<!-- Created by the loop on first run from what it finds in the production repo. Kept in the specs repo, in this
+     project's folder; never in the production repo. Edit freely. -->
 
+- Production repo: [owner/name, or its folder]
 - Default branch: [main]
 - Install: `[command]`
 - Unit tests: `[command]`

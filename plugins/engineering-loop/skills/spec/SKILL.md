@@ -12,7 +12,8 @@ Load `engineering-loop:rules` first. You are the orchestrator agent; in this sta
 hold the user's request. Independence comes from the critic agent.
 
 1. **Read first.** The request or issue, the README, the code areas it touches, open issues and recent pull requests
-   on the same area, existing specs under `specs/`. Create `.engineering-loop.md` if it is missing.
+   on the same area, existing specs in the project folder of the specs repo. If the settings file is missing,
+   follow the setup skill.
 2. **Draft `spec.md`** from `templates/spec.md`: goal, requirements with IDs (trigger, behaviour, number or pass/fail,
    how each is tested), not doing, constraints, size. No design in the spec.
 3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed".

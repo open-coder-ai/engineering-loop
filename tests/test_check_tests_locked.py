@@ -54,15 +54,16 @@ class TestsLockedByManifest(RepoCase):
         self.commit("existing test")
         write(self.repo, "tests/test_old.py", "assert old() == 2\n")
         write(self.repo, "tests/test_new.py", "assert new() == 1\n")
-        write(self.repo, "specs/001-x/.run/handoff/T01/test-notes.md", "notes\n")
-        self.manifest = os.path.join(self.repo, "specs/001-x/.run/handoff/T01/tests-lock.json")
+        self.specs, self.project = self.specs_repo()
+        write(self.project, "001-x/.run/handoff/T01/test-notes.md", "notes\n")
+        self.manifest = os.path.join(self.project, "001-x/.run/handoff/T01/tests-lock.json")
         self.recorded = run_script("check_tests_locked.py", "record", "--manifest", self.manifest, "--repo", self.repo)
 
     def locked(self):
         """Run the check against the manifest."""
         return run_script("check_tests_locked.py", "check", "--manifest", self.manifest, "--repo", self.repo)
 
-    def test_record_takes_the_handed_over_files_and_not_the_loop_files(self):
+    def test_record_takes_the_handed_over_files(self):
         code, out, _ = self.recorded
         self.assertEqual(code, 0, out)
         self.assertIn("recorded 2 file(s)", out)
@@ -93,7 +94,7 @@ class TestsLockedByManifest(RepoCase):
         self.assertIn("no test files", err)
 
     def test_broken_manifest_is_an_input_error(self):
-        write(self.repo, "specs/001-x/.run/handoff/T01/tests-lock.json", "[]")
+        write(self.project, "001-x/.run/handoff/T01/tests-lock.json", "[]")
         self.assertEqual(self.locked()[0], 2)
 
 

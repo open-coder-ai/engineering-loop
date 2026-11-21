@@ -7,6 +7,7 @@ import posixpath
 import re
 import sys
 
+import loop_paths
 from loop_md import git, read_text, stop
 
 FLAGS = (
@@ -14,7 +15,6 @@ FLAGS = (
     ("data or migration", "data_or_migration"),
     ("config or CI", "config_or_ci"),
 )
-LOOP_FILES = ("specs/", ".engineering-loop.md")
 PATTERNS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sizing_patterns.json")
 
 
@@ -60,7 +60,7 @@ def changed_files(repo, base, head):
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions))
     if not head:
         files.update(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-    return sorted(name for name in files if not name.startswith(LOOP_FILES))
+    return sorted(files)
 
 
 def matches(path, patterns):
@@ -89,11 +89,15 @@ def outside_module(repo, block, files):
     ]
 
 
-def small_line(repo):
-    """Return the repo's small-task line from .engineering-loop.md, or 5."""
-    path = os.path.join(repo, ".engineering-loop.md")
-    if os.path.exists(path):
-        found = re.search(r"Small-task line:\s*\[?(\d+)", read_text(path))
+def small_line(repo, settings):
+    """Return the small-task line from the project's settings file in the specs repo, or 5."""
+    if settings is None:
+        try:
+            settings = loop_paths.resolve(repo)["settings"]
+        except loop_paths.NotSet:
+            return 5
+    if os.path.exists(settings):
+        found = re.search(r"Small-task line:\s*\[?(\d+)", read_text(settings))
         if found:
             return int(found.group(1))
     return 5
@@ -131,6 +135,7 @@ def main(argv=None):
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the repository (default: current directory)")
     parser.add_argument("--patterns", default=PATTERNS_FILE, help="JSON file of path patterns per flag")
+    parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
     args = parser.parse_args(argv)
     block = parse_block(sizing_line(read_text(args.plan), args.task))
     try:
@@ -138,7 +143,7 @@ def main(argv=None):
     except ValueError as error:
         stop(f"{args.patterns} is not valid JSON: {error}")
     files = changed_files(args.repo, args.base, args.head)
-    findings, notes = check(args.repo, block, files, patterns, small_line(args.repo))
+    findings, notes = check(args.repo, block, files, patterns, small_line(args.repo, args.settings))
     verdict = "EXCEEDED" if findings else "ok"
     print(f"sizing {args.task}: {verdict} (files declared {block['count']}, actual {len(files)})")
     for finding in findings:

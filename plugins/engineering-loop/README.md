@@ -10,17 +10,36 @@ Built for Claude Code; the same skills and agent files are packaged for Cursor, 
 **spec → plan → build → verify → ship**, run by an orchestrator agent (your main session) that starts independent
 sub-agents, each in its own fresh session, so no session checks its own work.
 
-<p><img src="../../docs/assets/engineering-loop.png" alt="How the engineering loop works. You give the orchestrator agent, your main session, an idea or an issue number. It creates a branch and runs five stages in order: spec, plan, build, verify and ship. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself and commits spec.md, plan.md, one commit per task and verify.md, then opens the pull request, which merges when CI is green. A failed verify goes back to build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
+<p><img src="../../docs/assets/engineering-loop.png" alt="How the engineering loop works. You give the orchestrator agent, your main session, an idea or an issue number. It creates a branch and runs five stages in order: spec, plan, build, verify and ship. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself. It commits spec.md, plan.md and verify.md to a separate specs repo, and code and tests, one commit per task, to the production repo, where it then opens the pull request, which merges when CI is green. A failed verify goes back to build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
 
 | Stage | Command | Agents the orchestrator agent starts | Output |
 | --- | --- | --- | --- |
-| Setup (once per repo) | `/engineering-loop:setup` | none | `.engineering-loop.md`, guardrails found or offered once |
-| Spec | `/engineering-loop:spec` | spec critic agent | `specs/[nnn]-[slug]/spec.md` |
+| Setup (once per repo) | `/engineering-loop:setup` | none | where the specs go, the settings file, guardrails found or offered once |
+| Spec | `/engineering-loop:spec` | spec critic agent | `spec.md`, in the specs repo |
 | Plan | `/engineering-loop:plan` | explorer agent, planner agent, plan challenger agent | `plan.md` |
 | Build | `/engineering-loop:build` | small task: builder agent, reviewer agent. Full task: test author agent, implementer agent, reviewer agent | one commit per task |
 | Verify | `/engineering-loop:verify` | verifier agent | `verify.md` |
 | Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | pull request, merged when green |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
+
+## Two repos: nothing of the loop goes into the production repo
+The loop writes to two places and never mixes them.
+
+| Repo | What goes there |
+| --- | --- |
+| **Production repo**, the one being built | code and tests only, on the branch `loop/[nnn]-[slug]`, then a pull request |
+| **Specs repo**, the one you point the loop at | every spec, plan, verify record and run summary, the working files of a run, and the project's settings file |
+
+- One specs repo can serve many projects. Each gets a folder named after its production repo:
+  `[specs repo]/[project]/engineering-loop.md` for the settings and `[specs repo]/[project]/[nnn]-[slug]/` per spec.
+- Setup asks once which repo to use (a clone's folder, or `owner/name` to clone). You can also pass
+  `--specs <folder>` to `/engineering-loop:run`, or set `ENGINEERING_LOOP_SPECS`. If you name none, the loop uses a
+  local one at `~/.engineering-loop/specs`, which has no remote and exists only on that machine.
+- The link from a production repo to its specs repo is kept in your own folder (`~/.engineering-loop/repos.json`),
+  in neither repo.
+- The loop commits to the specs repo directly on its default branch as it goes, and pushes. The production repo is
+  only ever changed through a pull request.
+- The pull request links to its spec folder; a spec, plan or settings file found in the production repo is refused.
 
 ## Layout
 Each stage is one skill folder holding its own inner loop: the stage's instructions for the orchestrator agent, and
@@ -37,7 +56,7 @@ skills/
   verify/   SKILL.md  agents/ verifier-agent.md
   ship/     SKILL.md                      borrows the implementer agent from build
   retro/    SKILL.md
-scripts/    check_coverage.py  check_sizing.py  check_tests_locked.py  collect_run_summary.py  loop_gate.py
+scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  collect_run_summary.py  loop_gate.py
 hooks/      claude-hooks.json             runs loop_gate.py before git commit, gh pr create and gh pr merge
 ```
 `plugin.json` lists the agent files so Claude Code registers them as sub-agents.
@@ -52,6 +71,7 @@ the result and does its own check: both, not one instead of the other.
 | `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
 | `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task) | build |
 | `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md` | every stage, ship |
+| `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, next spec number) and saves the link | setup, start of every run |
 | `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
 
 Each exits 0 when the check passes, 1 when it fails and 2 when it could not check. `check_sizing.py` judges public
@@ -66,8 +86,8 @@ on `loop/` branches only; on any other branch the plugin says and does nothing.
 | Rule | Refused |
 | --- | --- |
 | Tests are locked once committed | a commit, pull request or merge where a file from a "[nnn] T[nn] tests: …" commit no longer matches it |
-| Working files never reach the default branch | a pull request or merge that still carries `specs/*/.run/` |
-| No code without a spec | a commit, pull request or merge that changes project files with no `spec.md` and `plan.md` |
+| Loop files never enter the production repo | a commit, pull request or merge that puts a spec, plan, verify record, run summary, settings file or working file in the production repo; and a merge while the working files are still in the specs repo or its record is not committed |
+| No code without a spec | a commit, pull request or merge that changes the production repo with no `spec.md` and `plan.md` in the specs repo |
 | Verified before merge | a merge where `verify.md` is missing, lacks a requirement, or has a "fail" |
 
 `scripts/loop_gate.py` does the checking. The orchestrator agent runs it before each commit, pull request and merge
@@ -90,7 +110,7 @@ Chock can sit at two levels, and you choose which, if any:
 
 `/engineering-loop:setup` checks both. If Chock is at either level it uses what is there and offers nothing more.
 If it is at neither, it asks once (repo, agent, both or none), gives you the lines to run for your answer, and
-records it in `.engineering-loop.md`; later runs honor that answer and do not ask again. Only a person changes
+records it in the settings file; later runs honor that answer and do not ask again. Only a person changes
 what Chock enforces, so the loop never installs it for you: repo level is one command in your own terminal
 (`python guardrails/setup_guardrails.py` from this repo), agent level is a plugin install in your agent. With no
 Chock the loop still runs on its own rules. See `docs/chock-integration.md`.
@@ -109,14 +129,15 @@ hand-over, estimates as commitments, Jira, Artifactory, a second human approver,
 Here every test is really run, CI is watched and fixed, and the pull request merges on green.
 
 ## Settings
-The first run writes `.engineering-loop.md` at the repo root from what it finds (test commands, default branch, CI).
+The first run writes the project's settings file, `engineering-loop.md`, in its folder in the specs repo, from what
+it finds in the production repo (test commands, default branch, CI).
 Set `Merge policy: pr-only` there, or pass `--pr-only`, to stop at an open pull request.
 Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
 
 ## Hard stops
-The loop never pushes to the default branch directly, force-pushes, deletes data, touches secrets, weakens tests,
+The loop never pushes to the production repo's default branch directly, force-pushes, deletes data, touches secrets, weakens tests,
 disables CI checks, bypasses a guardrail tool such as Chock, or publishes, releases or deploys unless
-`.engineering-loop.md` allows it.
+the settings file allows it.
 
 ## Supported agents
 One set of skills, agent files and scripts, with no per-tool copies. The Claude Code manifest is written by hand;

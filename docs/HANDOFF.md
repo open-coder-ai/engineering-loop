@@ -20,6 +20,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - Also on `main` (merged 2026-11-21): Chock offered at two levels, repo and agent, and never pushed; and
   `scripts/loop_gate.py` with its Claude Code hook, which enforces the loop's own four rules.
 - Branch `readme-figure`: the picture of how the loop works, in both READMEs.
+- Branch `specs-repo`, on top of `readme-figure`: specs and settings move out of the production repo into a
+  separate specs repo (`scripts/loop_paths.py`).
 - `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
@@ -35,6 +37,9 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - `loop_gate.py` as a hook: seen in Claude Code 2.1.330 refusing `git commit` on a `loop/` branch with no spec,
   and letting a commit through on another branch. Not seen: `gh pr create` and `gh pr merge` in a real session
   (unit tests only), the hook on a sub-agent's tool calls, Copilot, Windows.
+- The specs repo: `loop_paths.py` and the gate have unit tests; no run has yet written to a real specs repo,
+  pushed to one, or cloned one from `owner/name`. A cloud session loses `~/.engineering-loop/repos.json` when it
+  ends, so it needs `--specs` or `ENGINEERING_LOOP_SPECS` each time; that path is untested.
 - Finding Chock at the agent level relies on the tool's plugin list; it has been written for Claude Code
   (`claude plugin list`) and not tried against an agent with Chock plugins installed.
 - Whether Chock's in-agent hooks fire on sub-agent tool calls in Claude Code was not tested. The commit and CI gates
@@ -55,12 +60,13 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 | Small or full path per task from a sizing block of facts (five files, one module, no public interface, data or config) ; escalate upward only | Agents only when the work needs them |
 | Fully automated: every test really run, CI watched and fixed, auto-merge by default (`pr-only` available) | His requirement for personal work |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
-| Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no `.run/` on the default branch, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
+| Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no loop files in the production repo, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
 | Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
 | Copilot uses the Claude Code package as it is; no Copilot-specific manifest or agent copies | Jothi, 2026-11-21: Copilot can use the same skills |
 | Only a person changes what Chock enforces | Chock refuses `init`, `add`, `remove`, `enable`, `disable` and plain `sync` from an agent's shell. Never work around this (do not unset the agent marker, do not hand-write `.chock/`, `.agents/` or hooks) |
 | Scripts are allowed where they earn their place, in Python | Exact and cost no tokens; Python because Chock needs it and it runs on Windows |
-| Working files (`specs/<id>/.run/`) are removed before the pull request; spec, plan, verify and run summary are kept | Logs pollute a repo over time |
+| Nothing of the loop goes into the production repo. Specs, plans, verify records, run summaries, working files and the settings file live in a separate specs repo the person points the loop at: one specs repo for many projects (`[project]/[nnn]-[slug]/`), committed to directly on its default branch. The link is kept in the person's own folder, in neither repo | Jothi, 2026-11-21: no specs or details in the production repo |
+| Working files (`.run/`) are removed from the spec folder before the merge; spec, plan, verify and run summary are kept | Logs pollute a repo over time |
 | Licence Apache-2.0 | Matches the other open-coder-ai repos |
 
 ## Work to do, in order
@@ -120,7 +126,7 @@ CI: a PNG renders differently from one machine to the next.
 ## Things that will trip you
 - From an agent's shell, Chock allows only `status`, `check`, `doctor`, `sync --check` and `sync --committed`.
 - `protect-agent-config` refuses agent writes to `AGENTS.md`, `.claude/`, `.agents/`, `.chock/`, `.mcp.json`. The loop
-  keeps its files in `specs/` and `.engineering-loop.md` for that reason.
+  writes none of its own files into the production repo; they go to the specs repo.
 - `protect-test-integrity` and `block-test-skips` are draft in the catalog.
 - `verify-dependency-exists` needs an allowlist only a person can write; it is in the strict set, not the core set.
 - The session that created this repo could push branches but could not open pull requests through the API.

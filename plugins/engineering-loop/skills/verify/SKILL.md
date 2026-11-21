@@ -10,10 +10,10 @@ argument-hint: "[spec number]"
 
 Load `engineering-loop:rules` first. You are the orchestrator agent. The agents that built the code take no part here.
 
-1. Start `engineering-loop:verifier-agent` with spec.md, plan.md's coverage table, the branch, and `.engineering-loop.md`.
+1. Start `engineering-loop:verifier-agent` with spec.md, plan.md's coverage table, the branch, and the settings file.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs every test command for real.
-2. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" specs/[nnn]-[slug]` and read
+2. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read
    its output: a requirement missing from verify.md goes back to the same verifier agent. Then count the requirement IDs: every one has a row. Re-run the full suite yourself and compare
    with the output the verifier agent recorded. Open the tests and code lines it cites.
 3. **Decide by the result, not by judgement:**

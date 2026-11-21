@@ -8,7 +8,7 @@ Reviewed against Chock 1.2.0 and the `chock-catalog` at the same tag.
 - **Chock** refuses wrong actions: deterministic scripts in the agent's pre-tool hook (best effort, fails open), at
   commit (enforced where the hook is installed) and in CI (the guarantee). No model, no tokens when a check passes.
 - The plugin ships one hook, for the four rules that exist only because of the loop (tests locked once committed,
-  no working files on the default branch, no code without a spec, verified before merge). They are checked by
+  no loop files in the production repo, no code without a spec, verified before merge). They are checked by
   `scripts/loop_gate.py` on `loop/` branches and need no Chock. Every other rule that must hold every time belongs
   in a Chock policy, where it is compiled for every agent and replayed against evals.
 
@@ -32,7 +32,7 @@ Chock is offered at two levels, as two separate choices. The loop never assumes 
 - Setup, and the start of every run, check both levels and install nothing to do so.
 - Chock at either level: the loop uses it and does not offer the other.
 - Chock at neither: setup asks once (repo, agent, both, none), prints the lines for the answer, and records the
-  answer in `.engineering-loop.md`. Later runs honor it and do not ask again. "None" is a complete answer.
+  answer in the project's settings file in the specs repo. Later runs honor it and do not ask again. "None" is a complete answer.
 - The loop never installs Chock at either level itself.
 - At the agent level alone there is no commit gate, no CI gate and no `chock check`; the verify and ship stages
   skip those steps, and the run summary records the level.
@@ -81,7 +81,8 @@ run summary.
 
 ## Places where the two meet awkwardly
 - **`protect-agent-config`** refuses agent writes to `AGENTS.md`, `.claude/`, `.agents/`, `.chock/`, `.mcp.json`.
-  The loop keeps its files in `specs/` and `.engineering-loop.md` for that reason. A task that must change agent
+  The loop writes none of its own files into the production repo (they go to the specs repo), so it never meets
+  this policy for its own work. A task that must change agent
   configuration is a question for a person.
 - **`protect-test-integrity`** blocks a deleted test file or a net loss of assertions, including in an honest
   refactor. The reviewed escape is the pragma `chock: test-removal-reviewed`, which a person adds.
@@ -97,10 +98,12 @@ The four rules below were candidates for Chock policies. They are now enforced b
 they mean nothing outside the loop and so cannot already be installed anywhere:
 1. **Tests are locked once committed.** A file from a "[nnn] T[nn] tests: …" commit changes only in another tests
    commit on the branch.
-2. **Working files never reach the default branch.** No `specs/*/.run/` in a pull request.
-3. **No code without a spec.** On a `loop/` branch, project files change only when `specs/[nnn]-*/spec.md` and
-   `plan.md` exist.
-4. **Verified before merge.** `specs/[nnn]-*/verify.md` has a row for every requirement and no "fail" row.
+2. **Loop files never enter the production repo.** Specs, plans, verify records, run summaries, settings and
+   working files live in the specs repo; the working files are removed there, and the record committed, before
+   the merge.
+3. **No code without a spec.** On a `loop/` branch, the production repo changes only when `spec.md` and `plan.md`
+   exist in that branch's spec folder in the specs repo.
+4. **Verified before merge.** `verify.md` in the spec folder has a row for every requirement and no "fail" row.
 
 What the plugin's gate is not: a commit gate or a CI gate. It judges commands the agent runs. If these rules are
 ever wanted at commit and in CI, for people as well as agents, that is a Chock policy in chock-catalog; when one
