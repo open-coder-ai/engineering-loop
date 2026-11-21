@@ -1,0 +1,127 @@
+// Draws the README figure, engineering-loop.png, from engineering-loop.json. Every word comes from the JSON;
+// the browser lays the cards out and a script in the page draws the arrows between them.
+// Usage: node docs/assets/engineering-loop.mjs   (needs `playwright`; CHROMIUM=/path uses a preinstalled Chromium)
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+// require, not import: it also finds a Playwright installed globally (NODE_PATH).
+const { chromium } = createRequire(import.meta.url)('playwright');
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const F = JSON.parse(readFileSync(path.join(HERE, 'engineering-loop.json'), 'utf8'));
+const P = {
+  paper: '#FBF7EE', ink: '#2B2A35', soft: '#5C5A6B', line: '#6B6877', accent: '#C2410C', grey: '#8D8A99', chip: '#fff',
+  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', repo: '#DDF0EE' },
+};
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+
+const CSS = `
+*{box-sizing:border-box}
+body{margin:0;background:${P.paper};color:${P.ink};font-family:"Instrument Sans",system-ui,sans-serif;font-weight:500}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.figure{width:880px;padding:20px;background:${P.paper}}
+h1{margin:0 0 56px;font-size:20px;line-height:1.35;font-weight:600}
+.grid{position:relative;display:grid;grid-template-columns:16px 250px 70px 270px 74px 24px 16px 104px 16px;row-gap:44px;align-items:start}
+.frame{border:2px dashed ${P.line};border-radius:18px;align-self:stretch;position:relative;margin:-30px 0 -18px}
+.frame b{position:absolute;left:16px;top:-12px;padding:0 8px;background:${P.paper};font-size:14px;font-weight:700;line-height:18px;white-space:nowrap}
+.frame.repo b{left:6px;padding:0 5px}
+.head{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${P.soft};align-self:end;margin-bottom:-28px}
+.card{position:relative;z-index:1;border:1.5px solid ${P.line};border-radius:12px;padding:10px 10px 8px}
+.card .name{font-size:14px;font-weight:700;line-height:18px}
+.card .line{font-size:12.5px;line-height:16px;color:${P.soft};margin-top:4px}
+.badge{display:flex;align-items:center;gap:6px;margin-top:4px;padding:3px 7px;border-radius:999px;background:${P.chip};font-size:12px;line-height:14px;font-weight:600;white-space:nowrap}
+.badge:first-of-type{margin-top:8px}
+.diamond{flex:none;width:9px;height:9px;transform:rotate(45deg);border:2px solid ${P.grey};background:${P.paper}}
+.gate{color:${P.accent}}.gate .diamond,.diamond.gate{border-color:${P.accent};background:${P.accent}}
+.script{color:${P.grey}}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.caption{font-size:12px;line-height:14px;font-weight:700;color:${P.soft};margin-top:8px}
+.caption:first-child{margin-top:0}
+.agent{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border:1.5px solid ${P.line};border-radius:999px;background:${P.chip};font-size:12px;line-height:14px;font-weight:600;white-space:nowrap}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:${P.ink}}
+svg{position:absolute;left:0;top:0;z-index:0;overflow:visible}
+.label{position:absolute;z-index:2;font-size:12px;line-height:14px;font-weight:600;color:${P.soft};white-space:nowrap;background:${P.paper};padding:0 3px}
+.key{display:flex;align-items:center;gap:12px;font-size:13px;font-weight:600;color:${P.soft};margin-top:10px}
+.key .diamond{width:11px;height:11px}.key .dot{width:10px;height:10px}
+.eyebrow{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:14px;letter-spacing:.14em;text-transform:uppercase;color:${P.accent};margin-top:26px}
+.rules{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:12px}
+.rule{padding:4px 8px;border:1.5px solid ${P.line};border-radius:999px;background:${P.chip};font-size:12.5px;font-weight:600;white-space:nowrap}
+.own{display:inline-flex;flex-direction:column;align-items:center;padding:3px 10px;border:1.5px dashed ${P.accent};border-radius:14px;color:${P.accent};font-size:12.5px;font-weight:700;white-space:nowrap}
+.own span{font-size:12px;font-weight:500;color:${P.ink}}
+.footer{font-size:16px;color:${P.soft};margin-top:22px}
+`;
+
+const card = (id, fill, name, line, row, col, inner = '') =>
+  `<div class="card" id="${id}" style="grid-row:${row};grid-column:${col};background:${fill}"><div class="name">${esc(name)}</div><div class="line">${esc(line)}</div>${inner}</div>`;
+const badge = (c) => `<div class="badge ${c.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(c.label)}</div>`;
+const agents = (s, row) => `<div class="card" id="agents-${s.id}" style="grid-row:${row};grid-column:2;background:${P.fill[s.id]}">${s.groups
+  .map((g) => `${g.caption ? `<div class="caption">${esc(g.caption)}</div>` : ''}<div class="chips">${g.agents.map((a) => `<span class="agent"><span class="dot"></span>${esc(a.label)}</span>`).join('')}</div>`)
+  .join('')}</div>`;
+
+const FIRST = 3, last = FIRST + F.stages.length - 1;
+const rows = F.stages
+  .map((s, i) => agents(s, FIRST + i) + card(`stage-${s.id}`, P.fill[s.id], s.name, s.line, FIRST + i, 4, s.checks.map(badge).join(''))
+    + card(`repo-${s.id}`, P.fill.repo, s.repo.name, s.repo.line, FIRST + i, 8))
+  .join('');
+
+// Runs in the page: draws each arrow between the cards the browser has laid out, and puts its label beside it.
+const DRAW = `(() => {
+  const F = ${JSON.stringify({ arrows: F.arrows, ids: F.stages.map((s) => s.id) })};
+  const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
+  const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left - g0.left, y: r.top - g0.top, w: r.width, h: r.height, r: r.right - g0.left, b: r.bottom - g0.top }; };
+  svg.setAttribute('width', g0.width); svg.setAttribute('height', g0.height);
+  const line = (d, both) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', '${P.line}'); p.setAttribute('stroke-width', '1.8'); p.setAttribute('marker-end', 'url(#end)'); if (both) p.setAttribute('marker-start', 'url(#start)'); svg.appendChild(p); };
+  const label = (text, x, y, anchor) => { const e = document.createElement('div'); e.className = 'label'; e.textContent = text; grid.appendChild(e); const w = e.getBoundingClientRect().width; e.style.left = (anchor === 'center' ? x - w / 2 : anchor === 'right' ? x - w : x) + 'px'; e.style.top = (y - 7) + 'px'; };
+  const you = box('you'), orch = box('orchestrator'), first = box('stage-' + F.ids[0]);
+  line('M' + you.r + ' ' + (you.y + 26) + ' H' + orch.x); label(F.arrows.ask, (you.r + orch.x) / 2, you.y + 10, 'center');
+  line('M' + (orch.x + 24) + ' ' + orch.b + ' V' + first.y); label(F.arrows.run, orch.x + 36, orch.b + 22, 'left');
+  const branch = box('branch'); line('M' + orch.r + ' ' + (orch.y + 26) + ' H' + branch.x); label(F.arrows.branch, orch.r + 37, orch.y + 10, 'center');
+  F.ids.forEach((id, i) => {
+    const s = box('stage-' + id), a = box('agents-' + id), r = box('repo-' + id), y = s.y + 26;
+    line('M' + s.x + ' ' + y + ' H' + a.r, true); label(F.arrows.start, (s.x + a.r) / 2, y - 16, 'center');
+    line('M' + s.r + ' ' + y + ' H' + r.x); label(i === F.ids.length - 1 ? F.arrows.open : F.arrows.commit, s.r + 37, y - 16, 'center');
+    if (i === 0) return;
+    const up = box('stage-' + F.ids[i - 1]);
+    line('M' + (s.x + 24) + ' ' + up.b + ' V' + s.y);
+    if (id === 'verify') { line('M' + (s.r - 30) + ' ' + s.y + ' V' + up.b); label(F.arrows.back, s.r - 42, (up.b + s.y) / 2, 'right'); }
+  });
+})()`;
+
+const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+<style>${CSS}</style></head><body><div class="figure">
+<h1>${esc(F.title)}</h1>
+<div class="grid">
+<svg xmlns="http://www.w3.org/2000/svg"><defs>
+<marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
+<marker id="start" markerWidth="10" markerHeight="10" refX="2" refY="5" orient="auto"><path d="M9 1 L1 5 L9 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
+</defs></svg>
+<div class="frame" style="grid-row:1/${last + 1};grid-column:1/6"><b>${esc(F.frame)}</b></div>
+<div class="frame repo" style="grid-row:1/${last + 1};grid-column:7/10"><b>${esc(F.repo_frame)}</b></div>
+${card('you', P.fill.you, F.you.name, F.you.line, 1, 2)}${card('branch', P.fill.repo, F.branch.name, F.branch.line, 1, 8)}${card('orchestrator', P.fill.orchestrator, F.orchestrator.name, F.orchestrator.line, 1, 4)}
+<div class="head" style="grid-row:2;grid-column:2">${esc(F.columns.agents)}</div><div class="head" style="grid-row:2;grid-column:4/6;padding-left:44px">${esc(F.columns.stages)}</div>
+${rows}
+</div>
+<div style="margin-top:44px">
+<div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
+<div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
+<div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
+</div>
+<div class="eyebrow">${esc(F.rules_title)}</div>
+<div class="rules">${F.rules.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}<span class="own">${esc(F.optional.label)}<span>${esc(F.optional.line)}</span></span></div>
+<div class="footer">${esc(F.footer)}</div>
+</div></body></html>`;
+
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
+const page = await (await browser.newContext({ deviceScaleFactor: 2 })).newPage();
+await page.setViewportSize({ width: 880, height: 800 });
+await page.setContent(HTML, { waitUntil: 'networkidle' });
+const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "JetBrains Mono"'];
+const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
+if (!loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
+await page.evaluate(DRAW);
+const out = path.join(process.env.OUT_DIR || HERE, 'engineering-loop.png');
+await page.locator('.figure').screenshot({ path: out });
+await browser.close();
+console.log(out);
