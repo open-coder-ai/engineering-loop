@@ -10,7 +10,10 @@ argument-hint: "[spec number]"
 
 Load `engineering-loop:rules` first. You are the orchestrator agent. The agents that built the code take no part here.
 
-1. Start `engineering-loop:verifier-agent` with spec.md, plan.md's coverage table, the branch, and the settings file.
+1. Pick the check packs for the whole branch:
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
+   branch]` (`git merge-base HEAD [default branch]`). Start `engineering-loop:verifier-agent` with spec.md, plan.md's
+   coverage table, the branch, the settings file, and the pack files it printed.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs every test command for real.
 2. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read

@@ -30,3 +30,4 @@
 - Do: [what to build]
 - Done when: [tests that must pass; command to run]
 - Sizing: files [n: list] · module [name] · public interface [yes/no] · data or migration [yes/no] · config or CI [yes/no] → [small | full]
+- Risk: [normal | high] · Checks: [areas, or none]   <!-- areas: api, ui, data, security, infra, dependencies, docs. A high-risk task is never small. -->
