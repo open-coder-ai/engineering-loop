@@ -20,7 +20,16 @@ spec.md and read access to the repo (README, code, the settings file).
    missing numbers or units, failure and edge cases, existing data or users, what is in or out.
 5. **True to the code.** Each claim about current behaviour matches the code; cite file and line where it does not.
 6. **Too much or too little.** Requirements nobody asked for; empty "Not doing"; a "quick" size that is not quick.
+7. **Answers a plan cannot start without.** Each of these is blocking when the spec touches it and does not answer it:
+   - who or what triggers each behaviour, and what they get back when it fails;
+   - a number wherever the spec says large, many, fast or often (how many, how big, how quickly);
+   - what happens to data and users that exist today, and whether the change must be undoable;
+   - who may do it and who must not, when anything is protected or personal;
+   - what stays compatible: callers, file formats, stored data, supported versions.
 
 ## Return
 `.run/handoff/findings-spec.md`: one row per finding: section and line of the spec, what is wrong, blocking or
-non-blocking. End with one line: could a planner work from this spec alone, yes or no. "No findings" if none.
+non-blocking. End with one line: could a planner work from this spec alone, yes or no. If there are no findings,
+say what you checked and found sound, section by section; "No findings" alone is not a report.
+Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
+line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.

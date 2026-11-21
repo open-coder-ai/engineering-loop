@@ -181,8 +181,51 @@ def write(args):
     return 0
 
 
+def limits(spec_dir, settings):
+    """Return (agent runs allowed, tokens allowed) from the project's settings file; None where it sets no limit."""
+    path = settings or os.path.join(os.path.dirname(os.path.abspath(spec_dir)), "engineering-loop.md")
+    found = re.search(r"Budget per run:\s*\[?(\w+)\]?\s*agent runs\s*·\s*\[?(\w+)\]?\s*tokens", read_or_empty(path))
+    if not found:
+        return None, None
+    return tuple(int(value) if value.isdigit() else None for value in found.groups())
+
+
+def read_or_empty(path):
+    """Return a file's text, or nothing when it is absent."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def budget(args):
+    """Compare the run so far with its budget; exit 1 when a limit is reached."""
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    runs = [event for event in events if event["kind"] == "agent"]
+    used_tokens = sum(run.get("tokens", 0) for run in runs)
+    unmeasured = sum(1 for run in runs if "tokens" not in run)
+    max_runs, max_tokens = limits(args.spec_dir, args.settings)
+    max_runs = args.runs if args.runs is not None else max_runs
+    max_tokens = args.tokens if args.tokens is not None else max_tokens
+    over = []
+    if max_runs is not None and len(runs) >= max_runs:
+        over.append(f"{len(runs)} agent runs, limit {max_runs}")
+    if max_tokens is not None and used_tokens >= max_tokens:
+        over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
+    shown = f"{len(runs)} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {max_tokens or 'no limit'} tokens"
+    if unmeasured:
+        shown += f" ({unmeasured} agent run(s) reported no token count)"
+    if over:
+        print(f"budget: REACHED ({'; '.join(over)})")
+        print(f"- {shown}")
+        return 1
+    print(f"budget: ok ({shown})")
+    return 0
+
+
 def main(argv=None):
-    """Run record or write; exit 0 when done, 2 when the input is wrong."""
+    """Run record, write or budget; exit 0 when done, 1 when the budget is reached, 2 when the input is wrong."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
@@ -213,6 +256,12 @@ def main(argv=None):
     wri.add_argument("--ci", default="[runs, failures fixed]")
     wri.add_argument("--left-open", default="[list]")
     wri.set_defaults(run=write)
+    bud = commands.add_parser("budget", help="compare the run so far with its budget; exit 1 when a limit is reached")
+    bud.add_argument("spec_dir", help="the spec folder in the specs repo")
+    bud.add_argument("--runs", type=int, help="agent runs allowed (default: the settings file)")
+    bud.add_argument("--tokens", type=int, help="tokens allowed (default: the settings file)")
+    bud.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
+    bud.set_defaults(run=budget)
     args = parser.parse_args(argv)
     return args.run(args)
 

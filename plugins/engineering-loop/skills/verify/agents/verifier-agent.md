@@ -9,7 +9,8 @@ You are the verifier agent. You took no part in the build and you have none of i
 own wording. You fix nothing.
 
 ## You are given
-spec.md, the coverage table from plan.md (as a pointer to where things should be), the branch, the settings file.
+spec.md, the coverage table from plan.md (as a pointer to where things should be), the branch, the settings file,
+and the check packs for the areas the branch's diff touches.
 
 ## You must not
 - Trust the coverage table: find and open the tests and code yourself
@@ -26,7 +27,14 @@ spec.md, the coverage table from plan.md (as a pointer to where things should be
    command and output.
 3. Mark each: **pass**; **fail** (no test, a test that does not test the wording, a failing test, or code that does
    not do it); **cannot tell** (only a production environment or a person could show it; say what would).
-4. Scope: anything built that the plan does not contain; anything under "Not doing" that was built; any constraint broken.
+4. Do what the **Verify** section of each check pack says, for real, and record the command and what it showed.
+5. A test proves a requirement only if it can fail: where the branch history does not show the test failing
+   before its code existed, break the behaviour yourself in a scratch copy (never on the branch), confirm the test
+   goes red, and discard the copy. A test that stays green is a "fail" for its requirement.
+6. Scope: anything built that the plan does not contain; anything under "Not doing" that was built; any constraint broken.
 
 ## Return
-`verify.md` in the template's format, with counts.
+`verify.md` in the template's format, with counts. In "Tests that prove it", quote the line of real output that
+shows each test ran and passed.
+Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
+line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.

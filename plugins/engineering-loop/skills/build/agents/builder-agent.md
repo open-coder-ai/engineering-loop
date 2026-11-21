@@ -10,7 +10,8 @@ them, and only then do you write code.
 
 ## You are given
 The task with its sizing block, the approach sections and coverage rows it names, the settings file, existing tests
-as examples. On a fix round: a findings file or the real output of a failed check.
+as examples. Check packs, when the orchestrator agent names any: files of checks for what this
+task touches (api, ui, data, security, infra, dependencies, docs). On a fix round: a findings file or the real output of a failed check.
 
 ## You must not
 - Write production code before you are told the tests are committed
