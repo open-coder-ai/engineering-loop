@@ -16,6 +16,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - `main`: agents live in each stage's skill folder and are listed in `plugin.json` (`agents-inside-stages`, merged
   2026-11-21).
 - Branch `check-scripts`: the four check scripts, their unit tests and the CI workflow (item 2 below).
+- Branch `other-agents`, on top of `check-scripts`: manifests for Cursor, Copilot, Codex and Devin (item 3 below).
 - `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
@@ -23,6 +24,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
   for Windows runs only when started by hand).
 - No tool has yet been seen to report a token count the orchestrator agent can pass to `--tokens`; until one does,
   spend in the run summary reads "unmeasured".
+- The Cursor, Copilot, Codex and Devin manifests were written from vendor docs read on 2026-11-21 and have never
+  been installed in those tools. The plugin README lists the known gaps.
 - The loop has never been run on a real repo. Expect the skill and agent wording to need tuning after the first run.
 - `guardrails/setup_guardrails.py`: only `--dry-run` was exercised. The real run must be done by a person (see below).
 - `chock sync --committed` from an agent's shell is allowed according to Chock's docs and source; it was not run.
@@ -62,7 +65,12 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
    - `collect_run_summary.py`: fix rounds, findings per agent, guardrail refusals, spend, into `run-summary.md`.
    Reference them from the stage skills where the orchestrator agent currently checks by reading. Add unit tests
    and a CI workflow that runs them plus `claude plugin validate`. Pin GitHub Actions to commit SHAs.
-3. **Support for the other four agents** (Cursor, Copilot, Codex, Devin) in this same repo: one shared set of skills
+3. **Manifests done on branch `other-agents`; nothing tested in the four tools.** They are generated from the
+   Claude Code manifest by `tools/build_packaging.py` (Chock's model: one hand-written source, generated copies,
+   `--check` in CI). Copilot has no files of its own: it reads the Claude Code package. After changing `plugin.json`, the marketplace or an agent file, run it. Open questions for
+   Jothi: Devin loads sub-agents only from a root `agents/` folder and Codex only as TOML outside the plugin, so
+   both use the fresh-session fallback; Cursor shows `/run` and `/plan` without the plugin name. The original item:
+   **Support for the other four agents** (Cursor, Copilot, Codex, Devin) in this same repo: one shared set of skills
    and agent files, plus the manifest each tool needs. Check each tool's current plugin and sub-agent format before
    writing; the chock-cursor-plugins, chock-copilot-plugins, chock-codex-plugins and chock-devin-plugins repos show
    what worked for Chock. Where a tool cannot start a fresh sub-agent, use the fallback already in the rules skill
@@ -82,6 +90,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 claude plugin validate .
 claude plugin validate plugins/engineering-loop
 python -m unittest discover -s tests
+python tools/build_packaging.py --check
 python guardrails/setup_guardrails.py --dry-run     # in any git repo
 ```
 Try the plugin without installing: `claude --plugin-dir plugins/engineering-loop`.

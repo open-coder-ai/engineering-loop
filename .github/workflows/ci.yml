@@ -30,6 +30,8 @@ jobs:
           persist-credentials: false
       - name: Unit tests for the check scripts
         run: python3 -m unittest discover -s tests
+      - name: Generated manifests are current
+        run: python3 tools/build_packaging.py --check
 
   script-tests-windows:
     if: github.event_name == 'workflow_dispatch' && inputs.windows

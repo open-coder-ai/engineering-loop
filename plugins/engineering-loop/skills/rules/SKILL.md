@@ -14,9 +14,16 @@ The loop takes an idea or a GitHub issue to a merged pull request with no manual
   and keeps the files. It does not write production code or tests in the build stage, and it never reviews its own writing.
 - Each stage is a skill with its own **inner loop**: the orchestrator agent runs the stage, and the stage's agents
   live in an `agents/` folder inside that stage's skill folder.
-- Every other agent is a plugin sub-agent (`engineering-loop:<name>`), started with a fresh context. If the tool
-  cannot start a sub-agent by name, start a fresh session and give it that agent's file as its instructions. Give it only the inputs
-  its file lists. Agents exchange **files**, never conversation; one agent never sees another's reasoning.
+- Every other agent is a plugin sub-agent (`engineering-loop:<name>`), started with a fresh context. Give it only
+  the inputs its file lists. Agents exchange **files**, never conversation; one agent never sees another's reasoning.
+- **Starting an agent, by tool.** The stage skills write the Claude Code name, `engineering-loop:<name>`.
+  - Claude Code: the sub-agent `engineering-loop:<name>`.
+  - Cursor: the plugin's sub-agent `<name>`.
+  - Copilot: it reads the Claude Code plugin; use the sub-agent if your tool lists it.
+  - Codex, Devin, and any tool or session where the named sub-agent is not available: start a fresh
+    session of the same tool, non-interactive where it has such a mode, and give it the agent's file
+    (`skills/<stage>/agents/<name>.md` in the plugin) as its instructions, with only the inputs that file lists.
+    Never continue an agent's work in your own session instead: the separate context is the point.
 - An agent gets its own session when it must *not know* something (the test author agent must not see the
   implementation; a reviewer must not see the reasoning behind the code). If nothing needs hiding, do not start an agent.
 
@@ -45,7 +52,9 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 ## Check scripts
 Four Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
 `SKILL.md`, do the checks that are exact: `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py` and
-`collect_run_summary.py`. Each stage names the one to run and when; `--help` lists the arguments.
+`collect_run_summary.py`. Each stage names the one to run and when; `--help` lists the arguments. The stages write
+the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
+folder of the `SKILL.md` you are reading.
 - **Both, not one instead of the other.** Run the script, read its output, then do your own check as the stage says.
   A script that passes does not replace reading the diff or the table.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
