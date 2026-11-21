@@ -42,6 +42,21 @@ What a sub-agent returns is its own summary. Before acting on it, check the thin
 output, read the diff, count the requirements, open the cited file and line. When a report is wrong, give the real
 output back to the **same agent** to fix; it counts as one of the fix rounds.
 
+## Check scripts
+Four Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
+`SKILL.md`, do the checks that are exact: `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py` and
+`collect_run_summary.py`. Each stage names the one to run and when; `--help` lists the arguments.
+- **Both, not one instead of the other.** Run the script, read its output, then do your own check as the stage says.
+  A script that passes does not replace reading the diff or the table.
+- Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
+  check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
+- **Run log.** Record what happens as it happens with `collect_run_summary.py record specs/[nnn]-[slug] <kind>`:
+  `agent` each time an agent returns (stage, agent, task, blocking and non-blocking findings, `--wrong-report` when
+  your own check showed its report was wrong, `--tokens` with the number the tool reported for that run), `skip`
+  for an agent you did not start and why, `fix-round` for each fix round, `refusal` for each guardrail refusal,
+  `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
+  `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
+
 ## Sizing: agents only when the work needs them
 Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).
 - **Small task**: five files or fewer, one module, and "no" to public interface, data or migration, and config or CI.
@@ -90,7 +105,7 @@ the agent's pre-tool hook, at commit, and in CI. When the repo has Chock (`.choc
 ## Files
 All in the repo being built, under `specs/[nnn]-[slug]/` (next free number, short slug):
 - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`: kept, and merged with the pull request.
-- `.run/`: working files (`progress.md`, `handoff/`). Commit them to the feature branch as you go so a new session can
+- `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Commit them to the feature branch as you go so a new session can
   resume; remove `.run/` in the last commit before the pull request.
 - Repo settings: `.engineering-loop.md` at the repo root (template: `templates/config.md`). If it is missing, create it in
   the spec stage by reading the repo (test commands, default branch, CI, merge policy `auto`), and commit it.

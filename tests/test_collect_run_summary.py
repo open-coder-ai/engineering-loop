@@ -1,0 +1,96 @@
+"""Tests for collect_run_summary.py."""
+import os
+import tempfile
+import unittest
+
+from helpers import run_script, write
+from test_check_coverage import PLAN, SPEC
+
+
+class CollectRunSummary(unittest.TestCase):
+    """collect_run_summary.py record and write."""
+
+    def setUp(self):
+        """Create a spec folder with a spec and a plan."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.spec_dir = folder.name
+        write(self.spec_dir, "spec.md", SPEC)
+        write(self.spec_dir, "plan.md", PLAN.replace("| high | no |", "| low | no |"))
+
+    def record(self, kind, *args):
+        """Record one event and require it to succeed."""
+        code, out, err = run_script("collect_run_summary.py", "record", self.spec_dir, kind, *args)
+        self.assertEqual(code, 0, out + err)
+
+    def summary(self, *args):
+        """Write the summary and return its text."""
+        code, out, err = run_script("collect_run_summary.py", "write", self.spec_dir, *args)
+        self.assertEqual(code, 0, out + err)
+        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def row(self, text, first_cell):
+        """Return the cells of the table row that starts with first_cell."""
+        line = next(line for line in text.splitlines() if line.startswith(f"| {first_cell} |"))
+        return [cell.strip() for cell in line.strip("|").split("|")]
+
+    def test_counts_rounds_findings_refusals_and_spend(self):
+        self.record("guardrails", "--policies", "scan-secrets (production), protect-main-branch (production)")
+        self.record("question", "--count", "2")
+        self.record("skip", "--stage", "plan", "--agent", "explorer-agent", "--why", "quick work")
+        self.record("agent", "--stage", "build", "--agent", "implementer-agent", "--task", "T01", "--tokens", "1200",
+                    "--wrong-report")
+        self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "1",
+                    "--non-blocking", "2", "--tokens", "800")
+        self.record("fix-round", "--stage", "build", "--task", "T01")
+        self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "0",
+                    "--non-blocking", "1")
+        self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
+                    "--rounds", "1")
+        self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
+                    "--rounds", "1", "--needed-person")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2",
+                    "--commit", "a1b2c3d", "--commit", "e4f5a6b")
+        text = self.summary("--result", "PR open #7")
+        self.assertIn("# Run summary 001: Export", text)
+        self.assertIn("- Result: PR open #7 · Started ", text)
+        self.assertIn("Questions asked of the user: 2 · Decisions made: 1 (1 low confidence: D1)", text)
+        self.assertEqual(
+            self.row(text, "build")[1:],
+            ["implementer-agent ×1, reviewer-agent ×2", "", "implementer-agent 0 / 0, reviewer-agent 1 / 3", "1", "1",
+             "2,000 tokens (2 of 3 agent runs measured)"],
+        )
+        self.assertEqual(self.row(text, "plan")[2], "explorer-agent (quick work)")
+        self.assertEqual(self.row(text, "T01")[1:], ["small", "2 / 2", "1", "a1b2c3d, e4f5a6b"])
+        self.assertEqual(self.row(text, "scan-secrets")[1:], ["2", "implementer-agent", "commit", "2", "yes (1)"])
+        self.assertIn("- Guardrails: scan-secrets (production), protect-main-branch (production)", text)
+
+    def test_spend_nobody_reported_is_unmeasured(self):
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--blocking", "0")
+        self.assertEqual(self.row(self.summary(), "spec")[6], "unmeasured")
+
+    def test_unfilled_fields_stay_as_placeholders(self):
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        text = self.summary()
+        self.assertIn("- Result: [merged #PR | PR open #PR | stopped: reason]", text)
+        self.assertIn("- Guardrails: not recorded", text)
+
+    def test_event_missing_a_field_is_an_input_error(self):
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "refusal", "--policy", "x")
+        self.assertEqual(code, 2)
+        self.assertIn("--agent, --where", err)
+
+    def test_write_without_a_log_is_an_input_error(self):
+        code, _, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 2)
+
+    def test_damaged_log_is_an_input_error(self):
+        write(self.spec_dir, ".run/run-log.jsonl", "not json\n")
+        code, _, err = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 2)
+        self.assertIn("line 1", err)
+
+
+if __name__ == "__main__":
+    unittest.main()

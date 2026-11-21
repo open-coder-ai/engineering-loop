@@ -11,8 +11,10 @@ argument-hint: "[spec number] [--pr-only]"
 Load `engineering-loop:rules` first. You are the orchestrator agent.
 
 1. **Finish the files.** Update the README, docs and changelog the change calls for (start
-   `engineering-loop:implementer-agent` for anything beyond a few lines). Write `run-summary.md` from
-   `templates/run-summary.md`. Remove `.run/` and commit.
+   `engineering-loop:implementer-agent` for anything beyond a few lines). Write `run-summary.md` with
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write specs/[nnn]-[slug]`: it fills the tables of
+   `templates/run-summary.md` from the run log. Read it against progress.md and what you saw in the run, correct
+   the log and write again if a count is wrong, and fill in the fields left in brackets. Then remove `.run/` and commit.
 2. **Rebase check.** Bring the branch up to date with the default branch; if there are conflicts, resolve them
    through an implementer agent and re-run the full suite yourself.
 3. **Open the pull request** with `gh pr create`: title "[nnn] [title]"; body: goal, requirements with pass/fail,

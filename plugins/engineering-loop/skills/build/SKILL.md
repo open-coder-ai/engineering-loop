@@ -19,21 +19,33 @@ agents, run things, check, route and commit.
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
    Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors.
-   On the small path commit them: "[nnn] T[nn] tests: title".
+   Then lock them, and note the commit the task started from:
+   - Small: commit them, "[nnn] T[nn] tests: title". That commit is the lock.
+   - Full: the tests stay uncommitted, so record them:
+     `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --manifest specs/[nnn]-[slug]/.run/handoff/T[nn]/tests-lock.json`.
 4. **Code.**
    - Full: start a fresh `engineering-loop:implementer-agent`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
-   task touches them), lint and type checks; read the real output. Confirm test files are unchanged since they were
-   handed over. Confirm the diff stays inside the task and its sizing block; escalate if it does not. Confirm new
-   dependencies resolve and install.
+   task touches them), lint and type checks; read the real output. Then run both scripts and read their output:
+   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" check --commit [tests commit]` (small) or
+     `... check --manifest specs/[nnn]-[slug]/.run/handoff/T[nn]/tests-lock.json` (full). A changed test file is a
+     wrong report: it goes back to the same agent to restore, as a fix round.
+   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" specs/[nnn]-[slug]/plan.md T[nn] --base [commit the task
+     started from]`. "EXCEEDED" means escalate small → full. It sees only what paths show; a changed public
+     interface inside an ordinary source file is yours to find.
+
+   Then confirm by reading the diff that test files are unchanged since they were handed over and that the diff
+   stays inside the task and its sizing block; escalate if it does not. Confirm new dependencies resolve and install.
 6. **Review.** Start `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
    and two lines: "security check: on/off" (on when the diff touches input handling, auth, secrets, file or network
    access, or dependencies) and "tests and code by: one agent / separate agents". Confirm each finding's file and
    line exist.
 7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings file or the real
    output of a failed check. Re-run step 5; re-review only what changed.
-8. **Commit** "[nnn] T[nn]: title", update progress.md, record path, agents, findings, wrong reports caught and rounds.
+8. **Commit** "[nnn] T[nn]: title", update progress.md, and record the task in the run log (`collect_run_summary.py
+   record ... task`, with the declared and actual file counts `check_sizing.py` printed) beside the agents,
+   findings, wrong reports caught and rounds already recorded.
 
 ## When a guardrail refuses
 A Chock refusal at a tool call or at commit is handled as the rules say: its text goes to the same agent as a fix
