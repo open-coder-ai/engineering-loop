@@ -15,8 +15,9 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 ## State of the repo
 - `main`: agents live in each stage's skill folder and are listed in `plugin.json` (`agents-inside-stages`, merged
   2026-11-21).
-- Branch `check-scripts`: the four check scripts, their unit tests and the CI workflow (item 2 below).
-- Branch `other-agents`, on top of `check-scripts`: manifests for Cursor, Copilot, Codex and Devin (item 3 below).
+- Also on `main` (merged 2026-11-21): the four check scripts, their unit tests and the CI workflow (item 2), and
+  the Cursor, Codex and Devin manifests (item 3).
+- Branch `guardrail-levels`: Chock offered at two levels, repo and agent, and never pushed.
 - `claude plugin validate .` and `claude plugin validate plugins/engineering-loop` both pass.
 
 ## What has NOT been verified
@@ -29,6 +30,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 - The loop has never been run on a real repo. Expect the skill and agent wording to need tuning after the first run.
 - `guardrails/setup_guardrails.py`: only `--dry-run` was exercised. The real run must be done by a person (see below).
 - `chock sync --committed` from an agent's shell is allowed according to Chock's docs and source; it was not run.
+- Finding Chock at the agent level relies on the tool's plugin list; it has been written for Claude Code
+  (`claude plugin list`) and not tried against an agent with Chock plugins installed.
 - Whether Chock's in-agent hooks fire on sub-agent tool calls in Claude Code was not tested. The commit and CI gates
   apply regardless.
 - Agent frontmatter uses `model: haiku` for the explorer agent and `inherit` elsewhere; untested in practice.
@@ -48,6 +51,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 | Fully automated: every test really run, CI watched and fixed, auto-merge by default (`pr-only` available) | His requirement for personal work |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
 | Chock is the enforcement layer; the plugin ships no hooks of its own | A rule that must always hold belongs in a Chock policy |
+| Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
+| Copilot uses the Claude Code package as it is; no Copilot-specific manifest or agent copies | Jothi, 2026-11-21: Copilot can use the same skills |
 | Only a person changes what Chock enforces | Chock refuses `init`, `add`, `remove`, `enable`, `disable` and plain `sync` from an agent's shell. Never work around this (do not unset the agent marker, do not hand-write `.chock/`, `.agents/` or hooks) |
 | Scripts are allowed where they earn their place, in Python | Exact and cost no tokens; Python because Chock needs it and it runs on Windows |
 | Working files (`specs/<id>/.run/`) are removed before the pull request; spec, plan, verify and run summary are kept | Logs pollute a repo over time |
@@ -55,7 +60,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 
 ## Work to do, in order
 1. **Merge `agents-inside-stages`.** Done.
-2. **Done on branch `check-scripts`.** Four check scripts (Python, standard library only)** under `plugins/engineering-loop/scripts/`. The script does
+2. **Done.** Four check scripts (Python, standard library only)** under `plugins/engineering-loop/scripts/`. The script does
    the check; the orchestrator agent still reads the result and acts on it (both, not one instead of the other):
    - `check_coverage.py`: every requirement ID in `spec.md` appears in `plan.md`'s coverage table (wording identical)
      and in `verify.md`.
@@ -65,7 +70,7 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
    - `collect_run_summary.py`: fix rounds, findings per agent, guardrail refusals, spend, into `run-summary.md`.
    Reference them from the stage skills where the orchestrator agent currently checks by reading. Add unit tests
    and a CI workflow that runs them plus `claude plugin validate`. Pin GitHub Actions to commit SHAs.
-3. **Manifests done on branch `other-agents`; nothing tested in the four tools.** They are generated from the
+3. **Manifests done; nothing tested in the four tools.** They are generated from the
    Claude Code manifest by `tools/build_packaging.py` (Chock's model: one hand-written source, generated copies,
    `--check` in CI). Copilot has no files of its own: it reads the Claude Code package. After changing `plugin.json`, the marketplace or an agent file, run it. Open questions for
    Jothi: Devin loads sub-agents only from a root `agents/` folder and Codex only as TOML outside the plugin, so
@@ -75,7 +80,8 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
    writing; the chock-cursor-plugins, chock-copilot-plugins, chock-codex-plugins and chock-devin-plugins repos show
    what worked for Chock. Where a tool cannot start a fresh sub-agent, use the fallback already in the rules skill
    (a new session with the agent's file). Say plainly in the README which agents are tested and which are not.
-4. **A template repo with Chock committed**, so `/engineering-loop:setup --new <name> --template <owner/template>`
+4. **Not started, and optional.** It only saves one manual command per new project; Jothi has not asked for it.
+   **A template repo with Chock committed**, so `/engineering-loop:setup --new <name> --template <owner/template>`
    gives a new project guardrails with no manual step. Jothi must run `python guardrails/setup_guardrails.py` in it
    himself; prepare everything else.
 5. **First real run** on a small modernization-style item, then tune. Watch: fix rounds per task, wrong reports the

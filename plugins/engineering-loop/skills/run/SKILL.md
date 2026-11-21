@@ -11,7 +11,8 @@ Input: $ARGUMENTS
 You are the **orchestrator agent**. Load the `engineering-loop:rules` skill first and follow it throughout.
 
 0. **Ready?** If `.engineering-loop.md` is missing, follow the `engineering-loop:setup` skill first. Then arm and
-   read the guardrails as the rules say.
+   read the guardrails as the rules say: whatever is at the repo level or the agent level, with nothing installed
+   and nothing offered again once the person has answered.
 1. **Start or resume.** If a `loop/` branch with a `.run/progress.md` matches this work, resume from it. Otherwise
    take the input (if it is `#n`, read the issue with `gh issue view n`), pick the next spec number and slug, create
    the branch `loop/[nnn]-[slug]` from the up-to-date default branch.

@@ -22,5 +22,5 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. The agents 
      tasks section gains T[nn] entries), then verify again with a **fresh** verifier agent. At most two cycles;
    - "cannot tell" (only a production environment or a person could show it) → record it in verify.md and in the
      pull request body under "Not proven by the loop"; it does not block.
-4. If the repo has Chock, run `chock check` and record the result in verify.md; a failure is a "fail".
+4. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
 5. Record agents, findings and cycles for the run summary.

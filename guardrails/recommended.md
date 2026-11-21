@@ -1,6 +1,9 @@
 # Recommended Chock policies for a repo run by the engineering loop
 
-Installed by `python setup_guardrails.py`, which a person runs once per repo. Policy ids are from `chock-catalog`.
+Chock is optional and can sit at the repo level, the agent level, both or neither; the person chooses.
+`python setup_guardrails.py` installs this set at the repo level, and a person runs it once per repo. The same
+policy ids can be installed at the agent level as plugins from the `chock-*-plugins` marketplaces. Policy ids are
+from `chock-catalog`.
 
 - **Core (every repo):** protect-main-branch, block-no-verify, protect-agent-config, scan-secrets,
   block-destructive-commands, protect-test-integrity, block-test-skips, block-invisible-unicode, block-curl-pipe-sh,

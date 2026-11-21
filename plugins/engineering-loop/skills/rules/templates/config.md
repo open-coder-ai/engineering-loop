@@ -12,7 +12,8 @@
 - CI: [GitHub Actions workflow names, or "none"]
 - Merge policy: [auto | pr-only]        <!-- auto: squash-merge when CI is green and verify passed. pr-only: stop at an open PR. -->
 - Allowed without asking: [nothing | publish package | create release | deploy to: …]
-- Guardrails: [Chock: policy (tier), … | none (instructions only)]
+- Guardrails: [repo: policy (tier), … · agent: plugin, … | none (instructions only)]
+- Guardrail offer: [not needed: already present | repo | agent | both | none | not asked] on [date]   <!-- asked once, only when Chock is at neither level; the answer is honored and not asked again -->
 - Template for new projects: [owner/template or "none"]
 - Paths the loop must not change: [list or "none"]
 - Models: mechanical agents [haiku]; judgement agents [inherit]

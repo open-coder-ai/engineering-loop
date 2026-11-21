@@ -91,10 +91,19 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 
 ## Guardrails (Chock)
 The rules above are instructions; an agent can ignore an instruction. Chock is what enforces: deterministic checks in
-the agent's pre-tool hook, at commit, and in CI. When the repo has Chock (`.chock/` committed), these hold:
-- **Start of every run:** `chock sync --committed` (arms this clone from what is committed; silent if already armed),
-  then `chock doctor` and `chock status`. Record the installed policies in the run summary. If Chock is absent, record
-  "guardrails: none (instructions only)" and carry on.
+the agent's pre-tool hook, at commit, and in CI. It can sit at the **repo level** (`.chock/` committed: hook, commit
+gate and CI gate, for everyone in the repo), at the **agent level** (Chock plugins in the coding agent: this
+person's agent in every repo, hook only), at both, or at neither. Which, if any, is the person's choice.
+- **Start of every run:** check both levels as the setup skill says, installing nothing to do so. Repo level:
+  `chock sync --committed` (arms this clone from what is committed; silent if already armed), then `chock doctor`
+  and `chock status`. Agent level: read the tool's plugin list. Record what is there, by level, in the run summary.
+- **Never push Chock.** If it is at either level, use it as it is and do not offer the other. If it is at neither,
+  read "Guardrail offer" in `.engineering-loop.md`: when the person has already answered (repo, agent, both or
+  none), honor it and do not ask again; only when there is no answer, and questions are allowed, ask once as the
+  setup skill says and record the answer. Then carry on: with no Chock, record "guardrails: none (instructions
+  only)". A run is never held back for guardrails, and the loop never installs them itself.
+- The lines below apply at whichever level Chock is present. The commit gate, the CI gate and `chock check` exist
+  only at the repo level.
 - **Only a person changes enforcement.** Never run `chock init`, `add`, `remove`, `enable`, `disable` or plain
   `sync`; never edit `.chock/`, `.agents/`, `AGENTS.md`, agent settings, `.mcp.json` or git hooks; never set
   `rollout: observe`; never use `--no-verify` or any other way round a hook. If the work truly needs one of these,

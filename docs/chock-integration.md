@@ -19,7 +19,24 @@ Found by running Chock 1.2.0 from an agent's shell:
 | `chock sync --committed` | allowed when config, lock and policies match HEAD | arms a fresh clone at the start of a run |
 | `chock init`, `add`, `remove`, `enable`, `disable`, plain `sync` | **refused**: "only a person changes what chock enforces" | never; the setup skill prints one paste block instead |
 
-So a repo gets its guardrails in one of two ways:
+## Two levels, chosen by the person
+Chock is offered at two levels, as two separate choices. The loop never assumes the repo.
+
+| Level | How it gets there | What holds | Detected by |
+| --- | --- | --- | --- |
+| Repo | a person runs `guardrails/setup_guardrails.py` (or `chock init` and `chock add`) and commits the result | agent hook, commit gate, CI gate, for every agent and person in the repo | `.chock/` and `chock.lock` in the repo |
+| Agent | a person installs Chock plugins in their coding agent, from the `chock-*-plugins` marketplaces or with `chock install --selection` | agent hook only, for that person's agent in every repo; nothing is written to the repo | the tool's plugin list; `chock bundle status` where the `chock` command is present |
+
+- Setup, and the start of every run, check both levels and install nothing to do so.
+- Chock at either level: the loop uses it and does not offer the other.
+- Chock at neither: setup asks once (repo, agent, both, none), prints the lines for the answer, and records the
+  answer in `.engineering-loop.md`. Later runs honor it and do not ask again. "None" is a complete answer.
+- The loop never installs Chock at either level itself.
+- At the agent level alone there is no commit gate, no CI gate and no `chock check`; the verify and ship stages
+  skip those steps, and the run summary records the level.
+- Use one route per policy: a policy installed at both levels runs twice.
+
+A repo gets repo-level guardrails in one of two ways:
 1. **A template repo with Chock committed.** `/engineering-loop:setup --new <name> --template <owner/template>`
    creates the project and arms it with `chock sync --committed`. No manual step. Build the template once by running
    `guardrails/setup_guardrails.py` in an empty repo and marking it as a template on GitHub.
@@ -47,16 +64,17 @@ So a repo gets its guardrails in one of two ways:
 "Draft" policies work but are still being hardened in the catalog; `chock status` shows the state in each repo.
 
 ## How the loop behaves under Chock
-- **Start of run:** arm (`chock sync --committed`), `chock doctor`, `chock status`; record the policies.
+- **Start of run:** find Chock at each level; at the repo level arm (`chock sync --committed`), `chock doctor`,
+  `chock status`; record the policies or plugins by level.
 - **Plan:** the planner agent forecasts which tasks will meet a guardrail. Anything only a person can clear (a new
   dependency on an allowlisted repo, a CI workflow change, a removed test) is asked once at the plan stage.
 - **Build:** a refusal names its fix, so its text goes back to the same agent as a fix round. A refusal that needs a
   person parks the task. Nothing is ever committed with hooks skipped.
-- **Verify:** `chock check` is one of the commands; a failure is a "fail".
-- **Ship:** the Chock CI gate is one of the pull request checks; it is fixed by changing the code, never the policy.
+- **Verify:** at the repo level `chock check` is one of the commands; a failure is a "fail".
+- **Ship:** at the repo level the Chock CI gate is one of the pull request checks; it is fixed by changing the code, never the policy.
 - **Retro:** refusals per policy, per agent, and how many needed a person.
 
-Where Chock is absent the loop still runs on its own rules and says "guardrails: none (instructions only)" in the
+Where Chock is at neither level the loop still runs on its own rules and says "guardrails: none (instructions only)" in the
 run summary.
 
 ## Places where the two meet awkwardly

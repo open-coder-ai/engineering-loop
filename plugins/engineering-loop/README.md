@@ -12,7 +12,7 @@ sub-agents, each in its own fresh session, so no session checks its own work.
 
 | Stage | Command | Agents the orchestrator agent starts | Output |
 | --- | --- | --- | --- |
-| Setup (once per repo) | `/engineering-loop:setup` | none | `.engineering-loop.md`, guardrails armed |
+| Setup (once per repo) | `/engineering-loop:setup` | none | `.engineering-loop.md`, guardrails found or offered once |
 | Spec | `/engineering-loop:spec` | spec critic agent | `specs/[nnn]-[slug]/spec.md` |
 | Plan | `/engineering-loop:plan` | explorer agent, planner agent, plan challenger agent | `plan.md` |
 | Build | `/engineering-loop:build` | small task: builder agent, reviewer agent. Full task: test author agent, implementer agent, reviewer agent | one commit per task |
@@ -58,10 +58,19 @@ reports for each agent run; where it reports none the summary says "unmeasured".
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
 plugs in as the enforcement: deterministic checks in the agent's hook, at commit and in CI.
-`/engineering-loop:setup` arms whatever Chock policies are committed in the repo and tells you what is missing. Only
-a person changes what Chock enforces, so adding policies to a repo is one command in your own terminal, once
-(`python guardrails/setup_guardrails.py` from this repo). A project created from a template that already has Chock
-committed needs no manual step at all. See `docs/chock-integration.md`.
+Chock can sit at two levels, and you choose which, if any:
+
+| Level | Where it lives | What it guards |
+| --- | --- | --- |
+| Repo | `.chock/` committed in the repo | every agent and person in that repo: agent hook, commit gate, CI gate |
+| Agent | Chock plugins installed in your coding agent | your agent in every repo: agent hook only; nothing is written to the repo |
+
+`/engineering-loop:setup` checks both. If Chock is at either level it uses what is there and offers nothing more.
+If it is at neither, it asks once (repo, agent, both or none), gives you the lines to run for your answer, and
+records it in `.engineering-loop.md`; later runs honor that answer and do not ask again. Only a person changes
+what Chock enforces, so the loop never installs it for you: repo level is one command in your own terminal
+(`python guardrails/setup_guardrails.py` from this repo), agent level is a plugin install in your agent. With no
+Chock the loop still runs on its own rules. See `docs/chock-integration.md`.
 
 ## What it keeps from the work loop
 - Maker and checker are never the same session; agents pass files, not conversation.
@@ -121,5 +130,4 @@ Claude Code (the other agents: see the table above):
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 
-Needs: `git`, the GitHub CLI (`gh`) signed in, Python 3.9 or later, the repo's own toolchain, and `chock` for
-guardrails.
+Needs: `git`, the GitHub CLI (`gh`) signed in, Python 3.9 or later and the repo's own toolchain. Chock is optional.
