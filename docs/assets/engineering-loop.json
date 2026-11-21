@@ -1,31 +1,33 @@
 {
   "_": "Every word of the README figure (engineering-loop.png). engineering-loop.mjs draws it; tests/test_figure.py checks that the agents, scripts and rules named here are the ones the plugin ships.",
-  "title": "From an idea to a merged pull request: how the engineering loop works.",
+  "title": "From an idea to a merged pull request: one outer loop, and an inner loop in every stage.",
   "frame": "The loop: one branch and one spec folder per piece of work",
   "repo_frame": "Where it lands",
-  "columns": {"agents": "Agents the stage starts", "stages": "Stages"},
+  "outer": {"tag": "outer loop", "skill": "/engineering-loop:run"},
+  "inner": {"tag": "inner loop", "skill": "/engineering-loop:"},
   "branch": {"name": "a branch", "line": "cut from the default branch", "where": "production repo"},
   "you": {"name": "You", "line": "an idea in a sentence, or an issue number: /engineering-loop:run #42"},
-  "orchestrator": {"name": "Orchestrator agent", "line": "your main session. Runs every stage, starts the agents, checks every result itself, commits."},
+  "orchestrator": {"name": "Orchestrator agent", "line": "your main session, the same one for the whole run. It follows the run skill for the outer loop and each stage's skill for its inner loop."},
   "arrows": {
     "ask": "asks",
     "branch": "creates",
-    "run": "runs the stages in order",
+    "run": "the stages, in order",
     "start": "starts",
+    "back_files": "returns",
     "commit": "commits",
     "open": "opens",
-    "back": "a fail: fix tasks, at most twice"
+    "back": "a fail goes back to build, at most twice"
   },
   "stages": [
     {
-      "id": "spec", "name": "1 Spec",
+      "id": "spec", "loop": "start, check it yourself, send fixes back: at most 2 rounds", "name": "1 Spec",
       "line": "Writes the requirements, each with an ID and a way to test it. No design.",
       "groups": [{"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]}],
       "checks": [],
       "repo": {"name": "spec.md", "line": "what to build", "where": "specs repo"}
     },
     {
-      "id": "plan", "name": "2 Plan",
+      "id": "plan", "loop": "start, check it yourself, send fixes back: at most 2 rounds", "name": "2 Plan",
       "line": "The approach, every decision logged, each requirement mapped to tests, tasks sized.",
       "groups": [{"agents": [
         {"label": "explorer agent", "file": "skills/plan/agents/explorer-agent.md"},
@@ -36,7 +38,7 @@
       "repo": {"name": "plan.md", "line": "how, in tasks", "where": "specs repo"}
     },
     {
-      "id": "build", "name": "3 Build, task by task",
+      "id": "build", "loop": "per task: start, check it yourself, send fixes back: at most 3 rounds", "name": "3 Build, task by task",
       "line": "Tests first, then code, then review. The agent that writes code cannot change the tests. At most three fix rounds.",
       "groups": [
         {"caption": "full task", "agents": [
@@ -57,14 +59,14 @@
       "repo": {"name": "commits", "line": "code and tests, one per task", "where": "production repo"}
     },
     {
-      "id": "verify", "name": "4 Verify",
+      "id": "verify", "loop": "start, check the report against real output, decide by the result", "name": "4 Verify",
       "line": "Every requirement proven against the spec, by an agent that took no part in the build. Every test really run.",
       "groups": [{"agents": [{"label": "verifier agent", "file": "skills/verify/agents/verifier-agent.md"}]}],
       "checks": [{"label": "coverage check", "script": "check_coverage.py"}],
       "repo": {"name": "verify.md", "line": "pass or fail, per requirement", "where": "specs repo"}
     },
     {
-      "id": "ship", "name": "5 Ship",
+      "id": "ship", "loop": "watch CI, send failures back: at most 3 rounds", "name": "5 Ship",
       "line": "Opens the pull request, watches CI, fixes failures, merges when green.",
       "groups": [{"caption": "for CI fixes", "agents": [{"label": "implementer agent", "file": "skills/build/agents/implementer-agent.md"}]}],
       "checks": [
@@ -79,6 +81,8 @@
     "gate": "the plugin's own gate refuses here: the loop's four rules, checked by a script, no model",
     "script": "a check script the orchestrator agent runs, before checking again by reading",
     "agent": "an agent in its own fresh session: it gets files, never the conversation",
+    "outer": "outer loop: the run skill takes the orchestrator agent through the five stages, and back from verify to build on a fail",
+    "inner": "inner loop: inside a stage, that stage's skill has the orchestrator agent start agents, check their work itself and send fixes back",
     "production": "production repo: code and tests only, through a pull request",
     "specs": "specs repo, the one you point the loop at: every spec, plan and record; nothing of the loop is in the production repo"
   },
