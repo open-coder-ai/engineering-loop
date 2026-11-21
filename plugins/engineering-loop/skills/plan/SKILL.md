@@ -22,7 +22,7 @@ options; the planner agent does both and logs every decision.
 3a. **Architectural questions.** If the planner agent marked any decision "architectural impact: yes", ask the user
    once, in one batch, with its recommendation (or assume, with `--no-questions`).
 4. **Check it yourself.** Run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" specs/[nnn]-[slug] --stage plan` and read its output: a
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
    missing ID, an extra ID or changed wording is a finding for the planner agent. Then count requirement IDs in spec.md against the coverage table (one for one, wording
    identical). Every requirement lands in a task. Every file the plan names exists or is marked "new". Every sizing
    block is complete and unknowns are "yes". Task order has no cycles.

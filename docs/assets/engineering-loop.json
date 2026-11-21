@@ -1,10 +1,10 @@
 {
   "_": "Every word of the README figure (engineering-loop.png). engineering-loop.mjs draws it; tests/test_figure.py checks that the agents, scripts and rules named here are the ones the plugin ships.",
   "title": "From an idea to a merged pull request: how the engineering loop works.",
-  "frame": "The loop, on one branch per piece of work: loop/[nnn]-[slug]",
-  "repo_frame": "Your repository",
+  "frame": "The loop: one branch and one spec folder per piece of work",
+  "repo_frame": "Where it lands",
   "columns": {"agents": "Agents the stage starts", "stages": "Stages"},
-  "branch": {"name": "a branch", "line": "cut from the default branch"},
+  "branch": {"name": "a branch", "line": "cut from the default branch", "where": "production repo"},
   "you": {"name": "You", "line": "an idea in a sentence, or an issue number: /engineering-loop:run #42"},
   "orchestrator": {"name": "Orchestrator agent", "line": "your main session. Runs every stage, starts the agents, checks every result itself, commits."},
   "arrows": {
@@ -22,7 +22,7 @@
       "line": "Writes the requirements, each with an ID and a way to test it. No design.",
       "groups": [{"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]}],
       "checks": [],
-      "repo": {"name": "spec.md", "line": "what to build"}
+      "repo": {"name": "spec.md", "line": "what to build", "where": "specs repo"}
     },
     {
       "id": "plan", "name": "2 Plan",
@@ -33,7 +33,7 @@
         {"label": "plan challenger agent", "file": "skills/plan/agents/plan-challenger-agent.md"}
       ]}],
       "checks": [{"label": "coverage check", "script": "check_coverage.py"}],
-      "repo": {"name": "plan.md", "line": "how, in tasks"}
+      "repo": {"name": "plan.md", "line": "how, in tasks", "where": "specs repo"}
     },
     {
       "id": "build", "name": "3 Build, task by task",
@@ -54,14 +54,14 @@
         {"label": "sizing check", "script": "check_sizing.py"},
         {"label": "gate: before each commit", "script": "loop_gate.py", "gate": true}
       ],
-      "repo": {"name": "commits", "line": "one per task"}
+      "repo": {"name": "commits", "line": "code and tests, one per task", "where": "production repo"}
     },
     {
       "id": "verify", "name": "4 Verify",
       "line": "Every requirement proven against the spec, by an agent that took no part in the build. Every test really run.",
       "groups": [{"agents": [{"label": "verifier agent", "file": "skills/verify/agents/verifier-agent.md"}]}],
       "checks": [{"label": "coverage check", "script": "check_coverage.py"}],
-      "repo": {"name": "verify.md", "line": "pass or fail, per requirement"}
+      "repo": {"name": "verify.md", "line": "pass or fail, per requirement", "where": "specs repo"}
     },
     {
       "id": "ship", "name": "5 Ship",
@@ -72,16 +72,18 @@
         {"label": "gate: before the pull request", "script": "loop_gate.py", "gate": true},
         {"label": "gate: before the merge", "script": "loop_gate.py", "gate": true}
       ],
-      "repo": {"name": "pull request", "line": "CI green, then merged into the default branch"}
+      "repo": {"name": "pull request", "line": "CI green, then merged", "where": "production repo"}
     }
   ],
   "key": {
     "gate": "the plugin's own gate refuses here: the loop's four rules, checked by a script, no model",
     "script": "a check script the orchestrator agent runs, before checking again by reading",
-    "agent": "an agent in its own fresh session: it gets files, never the conversation"
+    "agent": "an agent in its own fresh session: it gets files, never the conversation",
+    "production": "production repo: code and tests only, through a pull request",
+    "specs": "specs repo, the one you point the loop at: every spec, plan and record; nothing of the loop is in the production repo"
   },
   "rules_title": "The loop's own rules",
-  "rules": ["tests locked once committed", "no working files on the default branch", "no code without a spec", "verified before merge"],
+  "rules": ["tests locked once committed", "no loop files in the production repo", "no code without a spec", "verified before merge"],
   "optional": {"label": "+ Chock, optional", "line": "general safety"},
   "footer": "No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests itself."
 }

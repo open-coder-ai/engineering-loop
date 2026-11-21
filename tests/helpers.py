@@ -8,10 +8,11 @@ import unittest
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop", "scripts")
 
 
-def run_script(name, *args, cwd=None):
+def run_script(name, *args, cwd=None, env=None, stdin=None):
     """Run a script as the orchestrator agent would and return (exit code, stdout, stderr)."""
     result = subprocess.run(
-        [sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, text=True, cwd=cwd, check=False
+        [sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, text=True, cwd=cwd, check=False,
+        env={**os.environ, **(env or {})}, input=stdin,
     )
     return result.returncode, result.stdout, result.stderr
 
@@ -32,16 +33,29 @@ class RepoCase(unittest.TestCase):
         """Create the repository with one commit."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        self.repo = folder.name
+        self.repo = os.path.realpath(folder.name)
         self.git("init", "-q", "-b", "main")
         write(self.repo, "README.md", "start\n")
         self.base = self.commit("start")
 
-    def git(self, *args):
-        """Run git in the repository and return its output."""
+    def git(self, *args, repo=None):
+        """Run git in the repository (or another one) and return its output."""
         identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
-        result = subprocess.run(["git", "-C", self.repo, *identity, *args], capture_output=True, text=True, check=True)
+        result = subprocess.run(
+            ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True, check=True
+        )
         return result.stdout.strip()
+
+    def specs_repo(self):
+        """Create a specs repo outside the production repo and return (its folder, this project's folder in it)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        specs = os.path.realpath(folder.name)
+        self.git("init", "-q", "-b", "main", repo=specs)
+        write(specs, "README.md", "specs\n")
+        self.git("add", "-A", repo=specs)
+        self.git("commit", "-q", "-m", "start", repo=specs)
+        return specs, os.path.join(specs, os.path.basename(self.repo))
 
     def commit(self, message):
         """Commit everything and return the commit hash."""

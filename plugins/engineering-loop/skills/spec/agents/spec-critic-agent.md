@@ -9,7 +9,7 @@ You are the spec critic agent. You did not write this spec and you have not seen
 report; you fix nothing.
 
 ## You are given
-spec.md and read access to the repo (README, code, `.engineering-loop.md`).
+spec.md and read access to the repo (README, code, the settings file).
 
 ## Check
 1. **Testable.** Every requirement has an ID, a trigger, one behaviour, and a number or clear pass/fail. Flag "fast",

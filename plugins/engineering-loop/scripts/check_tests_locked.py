@@ -7,7 +7,6 @@ import sys
 
 from loop_md import git, read_text, stop
 
-LOOP_FILES = ("specs/", ".engineering-loop.md")
 
 
 def digest(repo, name):
@@ -20,10 +19,10 @@ def digest(repo, name):
 
 
 def handed_over(repo):
-    """Return the files changed or added in the working tree since HEAD, leaving out the loop's own files."""
+    """Return the files changed or added in the working tree since HEAD."""
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
     files.update(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-    return sorted(name for name in files if not name.startswith(LOOP_FILES))
+    return sorted(files)
 
 
 def record(args):
@@ -55,7 +54,6 @@ def changed_since_manifest(repo, manifest):
 def changed_since_commit(repo, commit, head):
     """Return (locked file count, files the tests commit touched that differ at head or in the working tree)."""
     locked = git(repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root", commit)
-    locked = [name for name in locked if not name.startswith(LOOP_FILES)]
     if not locked:
         stop(f"commit {commit} changed no files")
     revisions = [commit, head] if head else [commit]

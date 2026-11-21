@@ -1,4 +1,5 @@
 """Tests for check_sizing.py."""
+import os
 import unittest
 
 from helpers import RepoCase, run_script, write
@@ -25,15 +26,18 @@ class CheckSizing(RepoCase):
     """check_sizing.py against a real diff."""
 
     def setUp(self):
-        """Add the plan and a source folder to the repository."""
+        """Put the plan in a specs repo, and a source folder in the production repo."""
         super().setUp()
-        self.plan = write(self.repo, "specs/001-export/plan.md", PLAN)
+        self.specs, self.project = self.specs_repo()
+        self.plan = write(self.project, "001-export/plan.md", PLAN)
+        self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}
         write(self.repo, "src/reports/__init__.py", "")
-        self.base = self.commit("plan")
+        self.base = self.commit("source folder")
 
     def sizing(self, task, *extra):
         """Run the check for a task against the working tree."""
-        return run_script("check_sizing.py", self.plan, task, "--base", self.base, "--repo", self.repo, *extra)
+        return run_script("check_sizing.py", self.plan, task, "--base", self.base, "--repo", self.repo, *extra,
+                          env=self.env)
 
     def test_diff_inside_the_block_passes(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
@@ -42,11 +46,13 @@ class CheckSizing(RepoCase):
         self.assertEqual(code, 0, out)
         self.assertIn("declared 2, actual 2", out)
 
-    def test_loop_files_do_not_count(self):
+    def test_files_written_to_the_specs_repo_do_not_count(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
-        write(self.repo, "specs/001-export/.run/progress.md", "p\n")
-        write(self.repo, ".engineering-loop.md", "- Small-task line: [5] files\n")
-        self.assertEqual(self.sizing("T01")[0], 0)
+        write(self.project, "001-export/.run/progress.md", "p\n")
+        write(self.project, "engineering-loop.md", "- Small-task line: [5] files\n")
+        code, out, _ = self.sizing("T01")
+        self.assertEqual(code, 0, out)
+        self.assertIn("actual 1", out)
 
     def test_committed_range_is_checked_with_head(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")
@@ -106,9 +112,13 @@ class CheckSizing(RepoCase):
         self.assertIn("path: declared small", out)
         self.assertIn("module: not checked", out)
 
-    def test_small_task_line_is_read_from_the_repo_settings(self):
-        write(self.repo, ".engineering-loop.md", "- Small-task line: [8] files\n")
+    def test_small_task_line_is_read_from_the_settings_in_the_specs_repo(self):
+        write(self.project, "engineering-loop.md", "- Small-task line: [8] files\n")
         self.assertEqual(self.sizing("T03")[0], 0)
+
+    def test_small_task_line_can_be_given_a_settings_file(self):
+        settings = write(self.specs, "elsewhere.md", "- Small-task line: [8] files\n")
+        self.assertEqual(self.sizing("T03", "--settings", settings)[0], 0)
 
     def test_incomplete_block_is_an_input_error(self):
         code, _, err = self.sizing("T04")
@@ -121,7 +131,7 @@ class CheckSizing(RepoCase):
         self.assertIn("no task T09", err)
 
     def test_unknown_base_is_an_input_error(self):
-        code, _, _ = run_script("check_sizing.py", self.plan, "T01", "--base", "nope", "--repo", self.repo)
+        code, _, _ = run_script("check_sizing.py", self.plan, "T01", "--base", "nope", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 2)
 
 

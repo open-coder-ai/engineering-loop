@@ -1,11 +1,10 @@
 """Tests for loop_gate.py: the loop's own four rules, as a check and as a pre-tool hook."""
 import json
 import os
-import subprocess
-import sys
+import shutil
 import unittest
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import RepoCase, run_script, write
 
 SPEC = """# Spec 001: Export
 
@@ -29,29 +28,36 @@ class LoopGate(RepoCase):
     """A repository on a loop/ branch, taken through a small task."""
 
     def setUp(self):
-        """Branch from main for spec 001."""
+        """Branch from main for spec 001, with a specs repo outside the production repo."""
         super().setUp()
         self.git("checkout", "-q", "-b", "loop/001-export")
+        self.specs, self.project = self.specs_repo()
+        self.spec = os.path.join(self.project, "001-export")
+        self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}
 
     def gate(self, event):
         """Run the check for an event."""
-        return run_script("loop_gate.py", "check", event, "--repo", self.repo)
+        return run_script("loop_gate.py", "check", event, "--repo", self.repo, env=self.env)
 
     def hook(self, command, cwd=None):
         """Send a pre-tool hook event for a shell command and return the parsed answer, or None when silent."""
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
                    "cwd": cwd or self.repo}
-        result = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "hook"],
-                                input=json.dumps(payload), capture_output=True, text=True, check=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        return json.loads(result.stdout) if result.stdout.strip() else None
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out) if out.strip() else None
+
+    def record(self, message):
+        """Commit the specs repo, as the orchestrator agent does after each stage."""
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", message, repo=self.specs)
 
     def spec_and_plan(self):
-        """Commit the spec and the plan."""
-        write(self.repo, "specs/001-export/spec.md", SPEC)
-        write(self.repo, "specs/001-export/plan.md", "# Plan 001: Export\n")
-        write(self.repo, "specs/001-export/.run/progress.md", "progress\n")
-        self.commit("[001] spec and plan")
+        """Write and commit the spec and the plan in the specs repo."""
+        write(self.spec, "spec.md", SPEC)
+        write(self.spec, "plan.md", "# Plan 001: Export\n")
+        write(self.spec, ".run/progress.md", "progress\n")
+        self.record("001 spec and plan")
 
     def small_task(self):
         """Commit a tests commit and then the code commit of one small task."""
@@ -62,10 +68,10 @@ class LoopGate(RepoCase):
         self.commit("[001] T01: export")
 
     def finish(self, verify=VERIFY):
-        """Commit verify.md and remove the working files, as the ship stage does."""
-        write(self.repo, "specs/001-export/verify.md", verify)
-        self.git("rm", "-r", "-q", "specs/001-export/.run")
-        self.commit("[001] verify and run summary")
+        """Write verify.md, remove the working files and commit the specs repo, as the ship stage does."""
+        write(self.spec, "verify.md", verify)
+        shutil.rmtree(os.path.join(self.spec, ".run"))
+        self.record("001 verify and run summary")
 
     def test_a_finished_run_passes_every_event(self):
         self.small_task()
@@ -81,12 +87,32 @@ class LoopGate(RepoCase):
         self.assertEqual(self.gate("merge")[0], 0)
         self.assertIsNone(self.hook("git commit -m 'no spec here'"))
 
-    def test_setup_branch_with_only_the_settings_file_passes(self):
-        self.git("checkout", "-q", "-b", "loop/000-setup", "main")
+    def test_nothing_of_the_loop_is_needed_in_the_production_repo(self):
+        self.small_task()
+        self.finish()
+        tracked = self.git("ls-files").splitlines()
+        self.assertEqual(sorted(tracked), ["README.md", "src/export.py", "tests/test_export.py"])
+
+    def test_loop_files_in_the_production_repo_are_refused(self):
+        self.spec_and_plan()
+        write(self.repo, "specs/001-export/spec.md", SPEC)
+        code, out, _ = self.gate("commit")
+        self.assertEqual(code, 1)
+        self.assertIn("loop files: specs/001-export/spec.md", out)
+        self.commit("[001] spec in the wrong repo")
+        self.assertIn("loop files", self.gate("pr")[1])
+
+    def test_a_settings_file_in_the_production_repo_is_refused(self):
+        self.spec_and_plan()
         write(self.repo, ".engineering-loop.md", "- Default branch: [main]\n")
+        code, out, _ = self.gate("commit")
+        self.assertEqual(code, 1)
+        self.assertIn(".engineering-loop.md", out)
+
+    def test_an_unrelated_specs_folder_in_the_production_repo_is_allowed(self):
+        self.spec_and_plan()
+        write(self.repo, "specs/openapi.yaml", "openapi: 3.1.0\n")
         self.assertEqual(self.gate("commit")[0], 0)
-        self.commit("Add engineering loop settings")
-        self.assertEqual(self.gate("merge")[0], 0)
 
     def test_code_before_the_spec_is_refused_at_commit(self):
         write(self.repo, "src/export.py", "def export(): return 1\n")
@@ -95,16 +121,18 @@ class LoopGate(RepoCase):
         self.assertIn("spec first", out)
 
     def test_code_with_a_spec_but_no_plan_is_refused_at_commit(self):
-        write(self.repo, "specs/001-export/spec.md", SPEC)
-        self.commit("[001] spec")
+        write(self.spec, "spec.md", SPEC)
+        self.record("001 spec")
         write(self.repo, "src/export.py", "def export(): return 1\n")
         code, out, _ = self.gate("commit")
         self.assertEqual(code, 1)
         self.assertIn("no plan.md", out)
 
-    def test_committing_the_spec_alone_is_allowed(self):
-        write(self.repo, "specs/001-export/spec.md", SPEC)
-        self.assertEqual(self.gate("commit")[0], 0)
+    def test_a_commit_in_the_specs_repo_is_not_judged(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        write(self.spec, "spec.md", SPEC)
+        self.assertIsNone(self.hook(f'git -C "{self.specs}" commit -am "001 spec"'))
+        self.assertIsNone(self.hook("git commit -am spec", cwd=self.specs))
 
     def test_changed_test_is_refused_at_commit(self):
         self.spec_and_plan()
@@ -138,20 +166,31 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook('git commit -am "[001] T02 tests: export again"'))
         self.assertIsNotNone(self.hook('git commit -am "[001] T02: export again"'))
 
-    def test_working_files_are_refused_at_pull_request(self):
+    def test_working_files_left_in_the_specs_repo_are_refused_at_merge(self):
         self.small_task()
-        code, out, _ = self.gate("pr")
-        self.assertEqual(code, 1)
-        self.assertIn("working files", out)
-
-    def test_missing_verify_is_refused_at_merge_but_not_at_pull_request(self):
-        self.small_task()
-        self.git("rm", "-r", "-q", "specs/001-export/.run")
-        self.commit("[001] remove working files")
+        write(self.spec, "verify.md", VERIFY)
+        self.record("001 verify")
         self.assertEqual(self.gate("pr")[0], 0)
         code, out, _ = self.gate("merge")
         self.assertEqual(code, 1)
-        self.assertIn("no committed verify.md", out)
+        self.assertIn("working files", out)
+
+    def test_an_uncommitted_record_is_refused_at_merge(self):
+        self.small_task()
+        self.finish()
+        write(self.spec, "run-summary.md", "# Run summary\n")
+        code, out, _ = self.gate("merge")
+        self.assertEqual(code, 1)
+        self.assertIn("not committed", out)
+
+    def test_missing_verify_is_refused_at_merge_but_not_at_pull_request(self):
+        self.small_task()
+        shutil.rmtree(os.path.join(self.spec, ".run"))
+        self.record("001 remove working files")
+        self.assertEqual(self.gate("pr")[0], 0)
+        code, out, _ = self.gate("merge")
+        self.assertEqual(code, 1)
+        self.assertIn("no verify.md", out)
 
     def test_a_failed_requirement_is_refused_at_merge(self):
         self.small_task()
@@ -185,9 +224,15 @@ class LoopGate(RepoCase):
 
     def test_the_hook_is_silent_outside_a_repository_and_on_a_broken_event(self):
         self.assertIsNone(self.hook("git commit -m x", cwd=os.path.dirname(self.repo)))
-        result = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "hook"],
-                                input="not json", capture_output=True, text=True, check=False)
-        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        code, out, _ = run_script("loop_gate.py", "hook", env=self.env, stdin="not json")
+        self.assertEqual((code, out), (0, ""))
+
+    def test_no_specs_repo_set_cannot_be_checked(self):
+        self.env = {"ENGINEERING_LOOP_SPECS": "", "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}
+        code, _, err = self.gate("commit")
+        self.assertEqual(code, 2)
+        self.assertIn("no specs repo is set", err)
+        self.assertIn("no specs repo is set", self.hook("git commit -m x")["permissionDecisionReason"])
 
     def test_no_default_branch_to_compare_with_cannot_be_checked(self):
         self.git("branch", "-q", "-D", "main")

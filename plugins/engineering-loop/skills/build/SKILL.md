@@ -22,16 +22,16 @@ agents, run things, check, route and commit.
    Then lock them, and note the commit the task started from:
    - Small: commit them, "[nnn] T[nn] tests: title". That commit is the lock.
    - Full: the tests stay uncommitted, so record them:
-     `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --manifest specs/[nnn]-[slug]/.run/handoff/T[nn]/tests-lock.json`.
+     `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/tests-lock.json`.
 4. **Code.**
    - Full: start a fresh `engineering-loop:implementer-agent`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks; read the real output. Then run both scripts and read their output:
    - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" check --commit [tests commit]` (small) or
-     `... check --manifest specs/[nnn]-[slug]/.run/handoff/T[nn]/tests-lock.json` (full). A changed test file is a
+     `... check --manifest [spec-folder]/.run/handoff/T[nn]/tests-lock.json` (full). A changed test file is a
      wrong report: it goes back to the same agent to restore, as a fix round.
-   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" specs/[nnn]-[slug]/plan.md T[nn] --base [commit the task
+   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" [spec-folder]/plan.md T[nn] --base [commit the task
      started from]`. "EXCEEDED" means escalate small → full. It sees only what paths show; a changed public
      interface inside an ordinary source file is yours to find.
 

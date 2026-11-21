@@ -50,16 +50,16 @@ output, read the diff, count the requirements, open the cited file and line. Whe
 output back to the **same agent** to fix; it counts as one of the fix rounds.
 
 ## Check scripts
-Five Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
-`SKILL.md`, do the checks that are exact: `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`,
-`collect_run_summary.py` and `loop_gate.py`. Each stage names the one to run and when; `--help` lists the arguments. The stages write
+Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
+`SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, and `check_coverage.py`,
+`check_sizing.py`, `check_tests_locked.py`, `collect_run_summary.py` and `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
 folder of the `SKILL.md` you are reading.
 - **Both, not one instead of the other.** Run the script, read its output, then do your own check as the stage says.
   A script that passes does not replace reading the diff or the table.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
-- **Run log.** Record what happens as it happens with `collect_run_summary.py record specs/[nnn]-[slug] <kind>`:
+- **Run log.** Record what happens as it happens with `collect_run_summary.py record [spec-folder] <kind>`:
   `agent` each time an agent returns (stage, agent, task, blocking and non-blocking findings, `--wrong-report` when
   your own check showed its report was wrong, `--tokens` with the number the tool reported for that run), `skip`
   for an agent you did not start and why, `fix-round` for each fix round, `refusal` for each guardrail refusal,
@@ -82,7 +82,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   that depend on it. If any task is failed at the end, do not ship: stop and report.
 
 ## Hard stops (the only things automation never does on its own)
-- Push or commit directly to the default branch; force-push; rewrite published history.
+- Push or commit directly to the production repo's default branch; force-push; rewrite published history.
 - Delete data, drop tables, remove branches other than the loop's own feature branch.
 - Read, print, commit or change secrets and credentials.
 - Publish a package or a release, deploy to production, or spend money, unless the repo's config says the loop may.
@@ -92,8 +92,9 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 ## The loop's own rules (enforced by the plugin)
 Four rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and nowhere else:
 1. **Tests are locked once committed.** A file from a "[nnn] T[nn] tests: …" commit changes only in another tests commit.
-2. **Working files never reach the default branch.** No `specs/*/.run/` in a pull request.
-3. **No code without a spec.** Project files change only when `spec.md` and `plan.md` exist.
+2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs
+   repo; the working files are removed there, and the record committed, before the merge.
+3. **No code without a spec.** The production repo changes only when `spec.md` and `plan.md` exist in the specs repo.
 4. **Verified before merge.** `verify.md` has a row for every requirement and none is "fail".
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
@@ -111,7 +112,7 @@ person's agent in every repo, hook only), at both, or at neither. Which, if any,
   `chock sync --committed` (arms this clone from what is committed; silent if already armed), then `chock doctor`
   and `chock status`. Agent level: read the tool's plugin list. Record what is there, by level, in the run summary.
 - **Never push Chock.** If it is at either level, use it as it is and do not offer the other. If it is at neither,
-  read "Guardrail offer" in `.engineering-loop.md`: when the person has already answered (repo, agent, both or
+  read "Guardrail offer" in the settings file: when the person has already answered (repo, agent, both or
   none), honor it and do not ask again; only when there is no answer, and questions are allowed, ask once as the
   setup skill says and record the answer. Then carry on: with no Chock, record "guardrails: none (instructions
   only)". A run is never held back for guardrails, and the loop never installs them itself.
@@ -130,18 +131,34 @@ person's agent in every repo, hook only), at both, or at neither. Which, if any,
   removed or rewritten tests, agent or MCP configuration, deletes, large diffs. Anything only a person can clear is
   asked once, at the plan stage, not discovered mid-build.
 - **Sub-agents get no extra permissions.** Never start an agent with permissions bypassed or wildcard tool grants.
-- The loop's own files (`specs/`, `.engineering-loop.md`) are deliberately outside the paths Chock protects.
+- The loop's own files live in the specs repo, so a production repo's Chock never meets them.
 - Count refusals per policy in the run summary: which policy, which agent, fixed in how many rounds.
 
-## Files
-All in the repo being built, under `specs/[nnn]-[slug]/` (next free number, short slug):
-- `spec.md`, `plan.md`, `verify.md`, `run-summary.md`: kept, and merged with the pull request.
-- `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Commit them to the feature branch as you go so a new session can
-  resume; remove `.run/` in the last commit before the pull request.
-- Repo settings: `.engineering-loop.md` at the repo root (template: `templates/config.md`). If it is missing, create it in
-  the spec stage by reading the repo (test commands, default branch, CI, merge policy `auto`), and commit it.
-- One feature branch per spec: `loop/[nnn]-[slug]`. One commit per task ("[nnn] T[nn]: title"); small tasks have a
-  tests commit first.
+## Files: nothing of the loop goes into the production repo
+Two repos, never mixed:
+- The **production repo** is the one being built. It receives code and tests on one feature branch,
+  `loop/[nnn]-[slug]`: one commit per task ("[nnn] T[nn]: title"); small tasks have a tests commit first. Never
+  write a spec, plan, verify record, run summary, settings file or working file into it; the gate refuses it.
+- The **specs repo** is the one the person pointed the loop at. Everything the loop writes about the work lives
+  there, in this project's folder. One specs repo can serve many projects.
+
+`python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show`, run in the production repo, prints the specs repo,
+the project folder, the settings file and the next spec number. If it says no specs repo is set, follow the setup
+skill. In the specs repo:
+- `[project]/engineering-loop.md`: the **settings file** for this project (template: `templates/config.md`).
+- `[project]/[nnn]-[slug]/`: the **spec folder**, written `[spec-folder]` in the stage skills (next free number,
+  short slug, the same as the branch):
+  - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`: kept.
+  - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Commit them as you go so a new session can
+    resume; remove `.run/` in the last specs commit before the merge. A path an agent file writes as `.run/…` is
+    inside the spec folder: give each agent the full path.
+- **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
+  file, that is a commit in the specs repo, directly on its default branch, pushed at once:
+  `git -C [specs repo] add [project]`, `commit -m "[project] [nnn]: [stage]"`, `push`. If the push is refused
+  because the remote moved, `git -C [specs repo] pull --no-rebase` and push again; never force-push. With no remote,
+  commit only. Direct commits are the person's choice for the specs repo; the hard stop about the default branch is
+  about the production repo. If the specs repo itself refuses a direct commit, stop and ask.
 
 ## Resume
-If `specs/[nnn]-[slug]/.run/progress.md` exists on a `loop/` branch, continue from it instead of starting again.
+If `[spec-folder]/.run/progress.md` exists for a `loop/` branch of the production repo, continue from it instead of
+starting again.

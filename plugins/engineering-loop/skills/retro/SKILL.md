@@ -6,7 +6,8 @@ argument-hint: "[number of recent runs, default 10]"
 
 # Engineering loop: retro
 
-Read the `run-summary.md` of the most recent specs under `specs/` ($ARGUMENTS, default 10) and the matching pull
+Read the `run-summary.md` of the most recent specs in the project folder of the specs repo (`loop_paths.py show`
+prints it; $ARGUMENTS, default 10) and the matching pull
 requests (`gh pr view`): were they merged, reverted, or followed by a fix soon after?
 
 Report:

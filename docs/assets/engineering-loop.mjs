@@ -12,7 +12,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const F = JSON.parse(readFileSync(path.join(HERE, 'engineering-loop.json'), 'utf8'));
 const P = {
   paper: '#FBF7EE', ink: '#2B2A35', soft: '#5C5A6B', line: '#6B6877', accent: '#C2410C', grey: '#8D8A99', chip: '#fff',
-  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', repo: '#DDF0EE' },
+  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8' },
 };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -30,6 +30,8 @@ h1{margin:0 0 56px;font-size:20px;line-height:1.35;font-weight:600}
 .card{position:relative;z-index:1;border:1.5px solid ${P.line};border-radius:12px;padding:10px 10px 8px}
 .card .name{font-size:14px;font-weight:700;line-height:18px}
 .card .line{font-size:12.5px;line-height:16px;color:${P.soft};margin-top:4px}
+.where{font-size:11px;line-height:14px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${P.ink};margin-top:6px}
+.swatch{flex:none;width:12px;height:12px;border-radius:4px;border:1.5px solid ${P.line}}
 .badge{display:flex;align-items:center;gap:6px;margin-top:4px;padding:3px 7px;border-radius:999px;background:${P.chip};font-size:12px;line-height:14px;font-weight:600;white-space:nowrap}
 .badge:first-of-type{margin-top:8px}
 .diamond{flex:none;width:9px;height:9px;transform:rotate(45deg);border:2px solid ${P.grey};background:${P.paper}}
@@ -52,6 +54,7 @@ svg{position:absolute;left:0;top:0;z-index:0;overflow:visible}
 .footer{font-size:16px;color:${P.soft};margin-top:22px}
 `;
 
+const lands = (id, r, row) => card(id, r.where === 'specs repo' ? P.fill.specs : P.fill.production, r.name, r.line, row, 8, `<div class="where">${esc(r.where)}</div>`);
 const card = (id, fill, name, line, row, col, inner = '') =>
   `<div class="card" id="${id}" style="grid-row:${row};grid-column:${col};background:${fill}"><div class="name">${esc(name)}</div><div class="line">${esc(line)}</div>${inner}</div>`;
 const badge = (c) => `<div class="badge ${c.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(c.label)}</div>`;
@@ -62,7 +65,7 @@ const agents = (s, row) => `<div class="card" id="agents-${s.id}" style="grid-ro
 const FIRST = 3, last = FIRST + F.stages.length - 1;
 const rows = F.stages
   .map((s, i) => agents(s, FIRST + i) + card(`stage-${s.id}`, P.fill[s.id], s.name, s.line, FIRST + i, 4, s.checks.map(badge).join(''))
-    + card(`repo-${s.id}`, P.fill.repo, s.repo.name, s.repo.line, FIRST + i, 8))
+    + lands(`repo-${s.id}`, s.repo, FIRST + i))
   .join('');
 
 // Runs in the page: draws each arrow between the cards the browser has laid out, and puts its label beside it.
@@ -99,7 +102,7 @@ const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 </defs></svg>
 <div class="frame" style="grid-row:1/${last + 1};grid-column:1/6"><b>${esc(F.frame)}</b></div>
 <div class="frame repo" style="grid-row:1/${last + 1};grid-column:7/10"><b>${esc(F.repo_frame)}</b></div>
-${card('you', P.fill.you, F.you.name, F.you.line, 1, 2)}${card('branch', P.fill.repo, F.branch.name, F.branch.line, 1, 8)}${card('orchestrator', P.fill.orchestrator, F.orchestrator.name, F.orchestrator.line, 1, 4)}
+${card('you', P.fill.you, F.you.name, F.you.line, 1, 2)}${lands('branch', F.branch, 1)}${card('orchestrator', P.fill.orchestrator, F.orchestrator.name, F.orchestrator.line, 1, 4)}
 <div class="head" style="grid-row:2;grid-column:2">${esc(F.columns.agents)}</div><div class="head" style="grid-row:2;grid-column:4/6;padding-left:44px">${esc(F.columns.stages)}</div>
 ${rows}
 </div>
@@ -107,6 +110,8 @@ ${rows}
 <div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
 <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
 <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
+<div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
+<div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>
 </div>
 <div class="eyebrow">${esc(F.rules_title)}</div>
 <div class="rules">${F.rules.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}<span class="own">${esc(F.optional.label)}<span>${esc(F.optional.line)}</span></span></div>

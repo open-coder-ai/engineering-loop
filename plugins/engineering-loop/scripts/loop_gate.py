@@ -1,4 +1,4 @@
-"""Refuse a commit, pull request or merge on a loop/ branch that breaks one of the loop's own four rules."""
+"""Refuse a commit, pull request or merge on a loop/ branch of a production repo that breaks one of the loop's rules."""
 import argparse
 import json
 import os
@@ -6,11 +6,13 @@ import re
 import subprocess
 import sys
 
+import loop_paths
 from loop_md import normalise, requirement_rows, section, table_rows
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
-LOOP_FILES = ("specs/", ".engineering-loop.md")
+LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/))")
+GIT_DIR = re.compile(r"""\bgit\s+-C\s+("[^"]+"|'[^']+'|\S+)""")
 EVENTS = (
     ("merge", re.compile(r"\bgh\b[^|;&]*\bpr\s+merge\b")),
     ("pr", re.compile(r"\bgh\b[^|;&]*\bpr\s+create\b")),
@@ -44,15 +46,29 @@ def loop_branch(repo):
     return found.group(1) if found else None
 
 
-def base_commit(repo):
+def specs_paths(repo):
+    """Return where this production repo's specs live, or stop the check when nobody has said."""
+    try:
+        return loop_paths.resolve(repo)
+    except loop_paths.NotSet as error:
+        raise CannotCheck(str(error)) from error
+
+
+def read(path):
+    """Return a file's text, or None when it is absent."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def base_commit(repo, paths):
     """Return the commit where the branch left the default branch."""
     candidates = []
-    settings = os.path.join(repo, ".engineering-loop.md")
-    if os.path.exists(settings):
-        with open(settings, encoding="utf-8") as handle:
-            found = re.search(r"Default branch:\s*\[?([\w./-]+)", handle.read())
-        if found:
-            candidates += [f"origin/{found.group(1)}", found.group(1)]
+    found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
+    if found:
+        candidates += [f"origin/{found.group(1)}", found.group(1)]
     remote_head = git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
     if remote_head:
         candidates.append(remote_head.strip())
@@ -60,27 +76,7 @@ def base_commit(repo):
         base = git(repo, "merge-base", "HEAD", ref, check=False)
         if base:
             return base.strip()
-    raise CannotCheck("cannot find the default branch to compare with (set 'Default branch' in .engineering-loop.md)")
-
-
-def head_file(repo, path):
-    """Return a file's text at HEAD, or None when HEAD does not have it."""
-    return git(repo, "show", f"HEAD:{path}", check=False)
-
-
-def spec_dir(repo, number, committed):
-    """Return the spec folder for the branch at HEAD or in the working tree, or None when there is none."""
-    if committed:
-        tree = names(git(repo, "ls-tree", "-d", "--name-only", "-z", "HEAD", "specs/", check=False))
-    else:
-        root = os.path.join(repo, "specs")
-        tree = [f"specs/{name}" for name in sorted(os.listdir(root))] if os.path.isdir(root) else []
-    return next((path for path in tree if path.startswith(f"specs/{number}-")), None)
-
-
-def is_code(path):
-    """Say whether a path is the project's own file rather than one of the loop's."""
-    return not path.startswith(LOOP_FILES)
+    raise CannotCheck(f"cannot find the default branch to compare with (set 'Default branch' in {paths['settings']})")
 
 
 def tests_locks(repo, base):
@@ -91,7 +87,7 @@ def tests_locks(repo, base):
         commit, _, subject = line.partition("\t")
         if TESTS_COMMIT.match(subject):
             changed = git(repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", commit)
-            locks.update({name: commit for name in names(changed) if is_code(name)})
+            locks.update({name: commit for name in names(changed)})
     return locks
 
 
@@ -108,42 +104,36 @@ def rule_tests_locked(repo, base, against_head):
     return findings
 
 
-def rule_no_run_files(repo):
-    """Working files never reach the default branch: no specs/*/.run/ in what the pull request carries."""
-    tree = names(git(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD", "specs/", check=False))
-    if any("/.run/" in name for name in tree):
-        return ["working files: specs/*/.run/ is still committed. Remove it in a commit before the pull request."]
+def rule_no_loop_files(changed):
+    """Loop files never enter the production repo: specs, plans, settings and working files live in the specs repo."""
+    found = sorted(name for name in changed if LOOP_FILE.match(name))
+    if found:
+        return [
+            f"loop files: {', '.join(found)} must not be in the production repo. "
+            "Move them to the specs repo (loop_paths.py show prints where)."
+        ]
     return []
 
 
-def rule_spec_first(repo, number, changed, committed):
-    """No code without a spec: project files change only when spec.md and plan.md exist."""
-    if not any(is_code(name) for name in changed):
+def rule_spec_first(folder, number, changed):
+    """No code without a spec: the production repo changes only when spec.md and plan.md exist in the specs repo."""
+    if not changed:
         return []
-    folder = spec_dir(repo, number, committed)
-    missing = []
-    for name in ("spec.md", "plan.md"):
-        if folder is None:
-            missing.append(name)
-        elif committed and head_file(repo, f"{folder}/{name}") is None:
-            missing.append(name)
-        elif not committed and not os.path.exists(os.path.join(repo, folder, name)):
-            missing.append(name)
+    missing = [name for name in ("spec.md", "plan.md") if folder is None or read(os.path.join(folder, name)) is None]
     if missing:
-        where = folder or f"specs/{number}-[slug]"
-        return [f"spec first: project files changed but {where} has no {' or '.join(missing)}. Write it first."]
+        where = folder or f"a {number}-[slug] folder in the specs repo"
+        return [f"spec first: the production repo changed but {where} has no {' or '.join(missing)}. Write it first."]
     return []
 
 
-def rule_verified(repo, number, changed):
+def rule_verified(folder, changed):
     """Verified before merge: verify.md covers every requirement and no row is a fail."""
-    if not any(is_code(name) for name in changed):
+    if not changed:
         return []
-    folder = spec_dir(repo, number, committed=True)
-    verify = head_file(repo, f"{folder}/verify.md") if folder else None
-    spec = head_file(repo, f"{folder}/spec.md") if folder else None
+    verify = read(os.path.join(folder, "verify.md")) if folder else None
+    spec = read(os.path.join(folder, "spec.md")) if folder else None
     if verify is None or spec is None:
-        return [f"verified: {folder or 'the spec folder'} has no committed verify.md. Run the verify stage first."]
+        return [f"verified: {folder or 'the spec folder'} has no verify.md. Run the verify stage first."]
     rows = [cells for cells in table_rows(section(verify, "Every requirement")) if re.match(r"^R\d+$", cells[0])]
     results = {cells[0]: normalise(cells[5]).lower() if len(cells) > 5 else "" for cells in rows}
     findings = [
@@ -159,25 +149,40 @@ def rule_verified(repo, number, changed):
     return findings
 
 
+def rule_specs_recorded(paths, folder):
+    """The record is complete before merge: working files removed and the spec folder committed in the specs repo."""
+    if folder is None:
+        return []
+    findings = []
+    if os.path.exists(os.path.join(folder, ".run")):
+        findings.append(f"working files: {os.path.join(folder, '.run')} is still there. Remove it and commit the specs repo.")
+    pending = git(paths["specs"], "status", "--porcelain", "--", folder, check=False)
+    if pending:
+        findings.append(f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo.")
+    return findings
+
+
 def check(repo, event, command=""):
     """Return the findings for an event on this repo; none when it is not on a loop branch."""
     number = loop_branch(repo)
     if number is None:
         return []
-    base = base_commit(repo)
+    paths = specs_paths(repo)
+    folder = loop_paths.spec_dir(paths, number)
+    base = base_commit(repo, paths)
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = rule_spec_first(repo, number, pending, committed=False)
+        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
         if not re.search(r"\[\d+\] T\d+ tests:", command):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
     findings = rule_tests_locked(repo, base, against_head=True)
-    findings += rule_no_run_files(repo)
-    findings += rule_spec_first(repo, number, changed, committed=True)
+    findings += rule_no_loop_files(changed)
+    findings += rule_spec_first(folder, number, changed)
     if event == "merge":
-        findings += rule_verified(repo, number, changed)
+        findings += rule_verified(folder, changed) + rule_specs_recorded(paths, folder)
     return findings
 
 
@@ -198,6 +203,9 @@ def hook():
     event = next((name for name, pattern in EVENTS if pattern.search(command)), None)
     if event is None:
         return 0
+    elsewhere = GIT_DIR.search(command)
+    if elsewhere:
+        repo = os.path.join(repo, elsewhere.group(1).strip("\"'"))
     try:
         findings = check(repo, event, command)
     except CannotCheck as error:
