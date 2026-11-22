@@ -96,14 +96,19 @@ run summary.
 The four rules below were candidates for Chock policies. They are now enforced by the plugin itself
 (`scripts/loop_gate.py`, a hook in Claude Code and a script the orchestrator agent runs in every tool), because
 they mean nothing outside the loop and so cannot already be installed anywhere:
-1. **Tests are locked once committed.** A file from a "[nnn] T[nn] tests: …" commit changes only in another tests
-   commit on the branch.
+1. **Tests are locked, and stay locked to the merge.** The spec folder's `tests-lock.json` records each task's
+   test files and their content. A locked file changes only through `check_tests_locked.py lock` with a reason
+   and an approver that did not write the code. Where a run has no lock file, a file from a
+   "[nnn] T[nn] tests: …" commit changes only in another tests commit on the branch.
 2. **Loop files never enter the production repo.** Specs, plans, verify records, run summaries, settings and
-   working files live in the specs repo; the working files are removed there, and the record committed, before
-   the merge.
+   working files live in the specs repo, and the record is committed there before the merge. The working files
+   are removed at the end of the run.
 3. **No code without a spec.** On a `loop/` branch, the production repo changes only when `spec.md` and `plan.md`
    exist in that branch's spec folder in the specs repo.
-4. **Verified before merge.** `verify.md` in the spec folder has a row for every requirement and no "fail" row.
+4. **Verified before merge.** `verify.md` in the spec folder is well-formed and names the exact commit, the spec
+   and the tests lock it verified; every requirement is `pass`; the branch is pushed and the default branch has
+   not moved. The loop merges only when `scripts/merge_policy.py` says `auto`; by default it stops at the pull
+   request.
 
 What the plugin's gate is not: a commit gate or a CI gate. It judges commands the agent runs. If these rules are
 ever wanted at commit and in CI, for people as well as agents, that is a Chock policy in chock-catalog; when one
