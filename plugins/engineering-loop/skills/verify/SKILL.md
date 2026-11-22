@@ -19,8 +19,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
    header line for the current commit, spec.md and the lock file. Never write or edit that line by hand.
 3. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
-   branch]` (`git merge-base HEAD [default branch]`). Record the start, check the budget, and start
-   `engineering-loop:verifier-agent` with spec.md, plan.md's coverage table, the branch, the settings file, the pack
+   branch]` (`git merge-base HEAD [default branch]`). Record `start` (`collect_run_summary.py record [spec-folder]
+   start --stage verify --agent verifier-agent`), check the budget, and start `engineering-loop:verifier-agent`
+   with spec.md, plan.md's coverage table, the branch, the settings file, the pack
    files it printed, and the stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs every test command for real.
@@ -32,17 +33,20 @@ Verification is about one commit. It is run on the final candidate, and run agai
    and a record about the current commit, spec and lock file. A refusal goes back to the same verifier agent; a
    report your check shows wrong is recorded on that return (`--wrong-report`), and the refusal as a refusal. Then
    re-run the full suite yourself and compare with the output the verifier agent recorded, and open the tests and
-   code lines it cites.
+   code lines it cites. Then record `agent` for that return. Sending a refusal back to the same verifier agent
+   resumes it: record `start` before, and `agent` after its next return, as for any other run.
 5. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
    - any fail, or a scope finding → back to the build stage with a new fix task per failed requirement (the plan's
-     tasks section gains T[nn] entries), then this whole stage again with a **fresh** verifier agent. At most two cycles;
+     tasks section gains T[nn] entries), then this whole stage again with a **fresh** verifier agent, with its own
+     `start` and `agent` records. At most two cycles;
    - "cannot tell" (only a production environment or a person could show it) → it keeps its reason in verify.md and
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
 6. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
-7. Record agents, findings and cycles for the run summary, set "Verification: current" in progress.md, and commit
-   the specs repo.
+7. Check that every verifier run has one `start` and one `agent` record (the run summary is refused
+   otherwise), record the findings and cycles for the run summary, set "Verification: current" in progress.md, and
+   commit the specs repo.
 
 **Verifying again.** A commit to the production branch after this stage (a CI fix, another update from the default
 branch), a change to spec.md or a change to the lock file makes the record stale, and the gate refuses the pull

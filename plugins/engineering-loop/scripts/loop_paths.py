@@ -1,4 +1,4 @@
-"""Say where a production repo's specs live: the specs repo the person pointed the loop at, outside the production repo."""
+"""Say where a production repo's specs live: the specs repo the person chose, outside the production repo."""
 import argparse
 import json
 import os
@@ -222,7 +222,8 @@ def save(args):
             print(f"error: git init in {path} failed: {error}", file=sys.stderr)
             return 2
     if production_root(path) is None:
-        print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)", file=sys.stderr)
+        print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)",
+              file=sys.stderr)
         return 2
     if path == root or path.startswith(root + os.sep):
         print("error: the specs repo must be outside the production repo", file=sys.stderr)
@@ -295,7 +296,7 @@ def is_mine(paths, name, token):
 
 
 def must(paths, what, *args):
-    """Run a git command in the specs repo, waiting out another process's index lock, or fail saying what git answered."""
+    """Run a git command in the specs repo, waiting out another process's index lock; fail saying what git answered."""
     error = ""
     for _ in range(100):
         code, _, error = run_git(paths["specs"], *args)

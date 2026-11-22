@@ -106,6 +106,8 @@ folder of the `SKILL.md` you are reading.
   script's name; agent: the one whose work it stopped; where),
   `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
+  Every agent run, a fix round or a resumed agent included, has one `start` before and one `agent` after; the run
+  summary is refused while an agent's `start` and `agent` records differ in number.
 
 ## Sizing: agents only when the work needs them
 Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).

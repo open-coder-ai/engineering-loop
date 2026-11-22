@@ -35,7 +35,7 @@ spec.md and read access to the repo (README, code, the settings file).
 
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
-`.run/handoff/findings-spec.md`.
+`[spec-folder]/.run/handoff/findings-spec.md`.
 Format: one line per finding, starting with `blocking:` or `non-blocking:`, then the section and line of the spec and
 what is wrong. A finding is never split over lines or put in a table. Then one line: could a planner work from this
 spec alone, yes or no. If there are no findings, say what you checked and found sound, section by section, in lines

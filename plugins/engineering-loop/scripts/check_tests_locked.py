@@ -102,10 +102,7 @@ def record(args):
 
 def changed_since_manifest(repo, manifest):
     """Return (locked file count, files whose content differs from the manifest)."""
-    try:
-        hashes = json.loads(read_text(manifest))["files"]
-    except (ValueError, KeyError, TypeError):
-        stop(f"{manifest} is not a manifest written by 'record'")
+    hashes = load_manifest(manifest)
     return len(hashes), sorted(name for name, value in hashes.items() if digest(repo, name) != value)
 
 
@@ -189,6 +186,28 @@ def parse_lock(content):
                 for name, value in files.items()):
             raise InvalidLock("a task does not hold a files object of path and sha256")
     return {"tasks": tasks, "changes": changes}
+
+
+def parse_manifest(content):
+    """Return {path: sha256} from a hand-over manifest, exactly what 'record' writes; InvalidLock when it is not."""
+    try:
+        data = json.loads(content.decode("utf-8") if isinstance(content, bytes) else content,
+                          object_pairs_hook=unique_keys)
+    except (ValueError, RecursionError) as error:
+        raise InvalidLock("not JSON this reader accepts") from error
+    files = data.get("files") if isinstance(data, dict) and set(data) == {"files"} else None
+    if not isinstance(files, dict) or not all(
+            plain_path(name) and isinstance(value, str) and SHA256.fullmatch(value) for name, value in files.items()):
+        raise InvalidLock("the top level is not a manifest")
+    return files
+
+
+def load_manifest(path):
+    """Return {path: sha256} from a manifest file, or stop with one line when it is not a manifest 'record' wrote."""
+    try:
+        return parse_manifest(read_text(path))
+    except (InvalidLock, UnicodeDecodeError):
+        stop(f"{path} is not a manifest written by 'record'")
 
 
 def load_lock(spec_dir):
@@ -476,10 +495,7 @@ def files_to_lock(args):
         if not files and not loose:
             stop(f"commit {args.commit} holds no files to lock")
     if args.manifest:
-        try:
-            listed = json.loads(read_text(args.manifest))["files"]
-        except (ValueError, KeyError, TypeError):
-            stop(f"{args.manifest} is not a manifest written by 'record'")
+        listed = load_manifest(args.manifest)
         refused = refuse_build_output(listed, args.manifest)
         if refused:
             return None, refused
@@ -544,10 +560,12 @@ def lock(args):
             print(f"tests locked: REFUSED ({len(moved)} file(s) are already locked with other content)")
             for name in moved:
                 print(f"- {name}")
-            print("A locked test changes only with --reason and --approved-by, from an agent that did not write the code.")
+            print("A locked test changes only with --reason and --approved-by, "
+                  "from an agent that did not write the code.")
             return 1
         if writes_code(args.approved_by):
-            print(f"tests locked: REFUSED ({args.approved_by} writes or commits the code and cannot approve a changed test)")
+            print(f"tests locked: REFUSED ({args.approved_by} writes or commits the code "
+                  "and cannot approve a changed test)")
             return 1
         for name in moved:
             data["changes"].append({"task": args.task, "file": name, "from": known[name], "to": files[name],

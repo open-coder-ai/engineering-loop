@@ -18,7 +18,9 @@ from loop_md import requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
 PASSED = re.compile(r"^yes\b|\bpass(ed|es|ing)?\b|\bok\b|\bsuccess(ful|fully)?\b")
-NONE_PASSED = re.compile(r"\b0\s+(tests?\s+)?pass(ed|ing)?\b|\bpass(ed|ing)?\s*[:=]\s*0\b|^no\b|\bnot (ok|run)\b|\bdid not\b")
+NONE_PASSED = re.compile(
+    r"\b0\s+(tests?\s+)?pass(ed|ing)?\b|\bpass(ed|ing)?\s*[:=]\s*0\b|^no\b|\bnot (ok|run)\b|\bdid not\b"
+)
 BAD = r"(?:fail(?:ed|ures?|ing|s)?|errors?|errored)"
 COUNT_BEFORE = re.compile(rf"\b(\d+|no)\s+(?:tests?\s+)?{BAD}\b")
 COUNT_AFTER = re.compile(rf"\b{BAD}\s*[:=]\s*(\d+)\b")
@@ -233,7 +235,9 @@ def stale(spec_dir, repo, rev="HEAD"):
     if spec_hash != sha256(os.path.join(spec_dir, "spec.md")):
         found.append("spec.md has changed since it was verified. Verify again against the spec as it is now.")
     if lock != lock_hash(spec_dir):
-        found.append("tests-lock.json is not the one that was verified. Verify again against the tests as they are now.")
+        found.append(
+            "tests-lock.json is not the one that was verified. Verify again against the tests as they are now."
+        )
     return found
 
 
@@ -269,7 +273,8 @@ def stamp_line(spec_dir, repo):
     spec_hash = sha256(os.path.join(spec_dir, "spec.md"))
     if spec_hash is None:
         raise CannotCheck(f"{spec_dir} has no spec.md")
-    return f"- Commit verified: {head(repo)} · Spec: sha256 {spec_hash} · Tests lock: sha256 {lock_hash(spec_dir)} · {TAIL}"
+    return (f"- Commit verified: {head(repo)} · Spec: sha256 {spec_hash} · "
+            f"Tests lock: sha256 {lock_hash(spec_dir)} · {TAIL}")
 
 
 def clean(text, hidden=()):

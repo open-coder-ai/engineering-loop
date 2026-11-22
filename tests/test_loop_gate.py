@@ -292,6 +292,24 @@ class LoopGate(RepoCase):
         self.assertEqual(code, 1)
         self.assertIn(".engineering-loop.md", out)
 
+    def test_working_files_in_a_run_folder_of_the_production_repo_are_refused(self):
+        self.spec_and_plan()
+        write(self.repo, ".run/handoff/T01/impl-notes.md", "notes\n")
+        write(self.repo, ".run/progress.md", "progress\n")
+        write(self.repo, ".run/handoff/T01/findings-review.md", "findings\n")
+        code, out, _ = self.gate("commit")
+        self.assertEqual(code, 1)
+        for name in (".run/handoff/T01/impl-notes.md", ".run/progress.md", ".run/handoff/T01/findings-review.md"):
+            self.assertIn(name, out)
+        self.commit("[001] notes in the wrong repo")
+        self.assertIn("loop files", self.gate("pr")[1])
+
+    def test_ide_run_configurations_in_a_run_folder_are_allowed(self):
+        self.spec_and_plan()
+        write(self.repo, ".run/App.run.xml", "<x/>\n")
+        write(self.repo, ".run/Server.run.xml", "<x/>\n")
+        self.assertEqual(self.gate("commit")[0], 0)
+
     def test_an_unrelated_specs_folder_in_the_production_repo_is_allowed(self):
         self.spec_and_plan()
         write(self.repo, "specs/openapi.yaml", "openapi: 3.1.0\n")

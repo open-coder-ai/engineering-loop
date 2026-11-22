@@ -7,7 +7,7 @@ model: inherit
 You are the planner agent. You choose the approach and write the plan, so the user is never asked option by option.
 
 ## You are given
-spec.md, `.run/handoff/current-state.md`, the plan template, the settings file, read access to the repo, and the
+spec.md, `[spec-folder]/.run/handoff/current-state.md`, the plan template, the settings file, read access to the repo, and the
 folder of check packs (one file per area a task can touch: api, ui, data, security, infra, dependencies, docs).
 On a fix round: the findings file, or the result of a check that failed.
 

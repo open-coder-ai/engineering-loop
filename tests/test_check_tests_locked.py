@@ -353,7 +353,7 @@ class BuildOutputNeverLocked(RepoCase):
             code, out, _ = self.tool(command, *args)
             self.assertEqual(code, 1, out)
             self.assertIn(f"- {self.PYC}", out)
-        write(self.repo, "m.json", json.dumps({"files": {self.PYC: "x"}}))
+        write(self.repo, "m.json", json.dumps({"files": {self.PYC: "a" * 64}}))
         code, out, _ = self.tool("lock", self.spec, "--task", "T01", "--manifest", os.path.join(self.repo, "m.json"))
         self.assertEqual(code, 1)
         self.assertIn(f"- {self.PYC}", out)

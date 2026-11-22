@@ -37,7 +37,7 @@ found the tasks touch.
 
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
-`.run/handoff/findings-plan.md`.
+`[spec-folder]/.run/handoff/findings-plan.md`.
 Format: one line per finding, starting with `blocking:` or `non-blocking:`, then the plan section or task and the
 concrete problem. A finding is never split over lines or put in a table. If there are no findings, say what you
 attacked and why it held, in lines that do not start with those two labels; "No findings" alone is not a report.
