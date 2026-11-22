@@ -353,15 +353,32 @@ class CiVerify(RepoCase):
         path = os.path.join(self.spec, "tests-lock.json")
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
+        first = data["tasks"]["T01"]["files"]["tests/test_export.py"]
         data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(b"assert True\n").hexdigest()
         data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
-                                "from": "0" * 64, "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
+                                "from": first, "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
         write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
         self.record()
         self.save("edited lock with a hand-written change")
         self.assertEqual(self.ci(head=newer), (0, ["engineering-loop: verified (locked test changed, see record)"]))
         lines = self.refused("a locked test changed after it was locked; a person must look", "--merge", head=newer)
         self.assertEqual(len(lines), 2)
+
+    def test_a_lock_whose_first_change_starts_from_a_hash_never_held_is_refused_everywhere(self):
+        self.lock("tests/test_export.py")
+        self.save("lock")
+        path = os.path.join(self.spec, "tests-lock.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        now = hashlib.sha256(b"assert True\n").hexdigest()
+        data["tasks"]["T01"]["files"]["tests/test_export.py"] = now
+        data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
+                                "from": "0" * 64, "to": now})
+        write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
+        self.record()
+        self.save("a change from a hash the file never had")
+        for extra in ((), ("--merge",)):
+            self.refused("starts from a hash the lock never held first", *extra)
 
     def test_a_current_lock_outside_the_strict_schema_is_could_not_judge_never_success(self):
         self.finished()

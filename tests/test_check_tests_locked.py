@@ -370,11 +370,12 @@ class BuildOutputNeverLocked(RepoCase):
         sys.path.insert(0, SCRIPTS)
         from loop_md import is_build_output
         for name in ("a/__pycache__/x.py", "x.pyc", "x.pyo", ".pytest_cache/v/cache", "web/node_modules/a/b.js",
-                     ".mypy_cache/3/x.json", ".ruff_cache/x", "A.class", "a/target/x.jar", "dist/x.whl",
+                     ".mypy_cache/3/x.json", ".ruff_cache/x", "A.class", "tests/__pycache__/test_x.cpython-312.pyc", "dist/x.whl",
                      "build/lib/x.py", "a/.DS_Store"):
             self.assertTrue(is_build_output(name), name)
         for name in ("tests/test_build.py", "src/builder.py", "src/distance.py", "targets.py", "pyc.txt",
-                     "src/build", "docs/build.md", "src/pycache/x.py"):
+                     "src/build", "docs/build.md", "src/pycache/x.py", "tests/build/test_runner.py",
+                     "src/target/test_parse.py", "lib/dist/sharding_test.py", "a/target/x.jar"):
             self.assertFalse(is_build_output(name), name)
 
     def lock_holding_a_pyc(self):
@@ -558,6 +559,174 @@ class OnlyBuildOutputIsDropped(RepoCase):
         self.lock_commit(commit)
         code, out, err = self.tool("verify-lock", self.spec, "--head", "HEAD")
         self.assertEqual(code, 0, out + err)
+
+
+class AtomicWritesAndFences(unittest.TestCase):
+    """loop_md.write_atomic never leaves half a file; section() skips fenced code."""
+
+    def test_a_failed_write_keeps_the_old_file_and_leaves_no_temporary_file(self):
+        import tempfile
+        from unittest import mock
+        sys.path.insert(0, SCRIPTS)
+        import loop_md
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "tests-lock.json")
+            loop_md.write_atomic(path, "old\n")
+            with mock.patch("os.replace", side_effect=OSError("disk")):
+                self.assertRaises(OSError, loop_md.write_atomic, path, "new\n")
+            self.assertEqual(os.listdir(folder), ["tests-lock.json"])
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "old\n")
+            loop_md.write_atomic(path, "new\n")
+            with open(path, encoding="utf-8") as handle:
+                self.assertEqual(handle.read(), "new\n")
+
+    def test_a_heading_looking_line_in_a_fence_does_not_end_a_section(self):
+        sys.path.insert(0, SCRIPTS)
+        from loop_md import section
+        text = "## A\none\n```sh\n# comment\n## not a heading\n```\ntwo\n~~~\n# x\n~~~\n## B\nthree\n"
+        self.assertEqual(section(text, "A"), ["one", "```sh", "# comment", "## not a heading", "```", "two", "~~~",
+                                              "# x", "~~~"])
+        self.assertEqual(section(text, "B"), ["three"])
+        self.assertEqual(section("## A\n# top\nx\n", "A"), [])
+
+
+class ConventionalFoldersAreRealFiles(RepoCase):
+    """A test or source folder that happens to be called build, dist or target is locked like any other."""
+
+    def setUp(self):
+        """Commit tests under tests/build and src/target, and make a root build folder too."""
+        super().setUp()
+        self.specs, self.project = self.specs_repo()
+        self.spec = os.path.join(self.project, "001-x")
+        write(self.repo, "tests/build/test_runner.py", "assert 1\n")
+        write(self.repo, "src/target/test_parse.py", "assert 2\n")
+        write(self.repo, "lib/dist/sharding_test.py", "assert 3\n")
+        self.tests = self.commit("[001] T01 tests: folders")
+
+    def tool(self, command, *args):
+        """Run a check_tests_locked.py command."""
+        return run_script("check_tests_locked.py", command, *args, "--repo", self.repo)
+
+    def saved(self):
+        """Return the lock file's content."""
+        with open(os.path.join(self.spec, "tests-lock.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def test_lock_commit_locks_them_and_names_no_file_as_left_out(self):
+        code, out, err = self.tool("lock", self.spec, "--task", "T01", "--commit", self.tests)
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("left out", out)
+        self.assertEqual(sorted(self.saved()["tasks"]["T01"]["files"]),
+                         ["lib/dist/sharding_test.py", "src/target/test_parse.py", "tests/build/test_runner.py"])
+
+    def test_record_takes_them_from_the_working_tree(self):
+        write(self.repo, "tests/build/test_new.py", "assert 4\n")
+        write(self.repo, "build/lib/foo.py", "x\n")
+        manifest = os.path.join(self.spec, "m.json")
+        code, out, err = self.tool("record", "--manifest", manifest)
+        self.assertEqual(code, 0, out + err)
+        with open(manifest, encoding="utf-8") as handle:
+            self.assertEqual(list(json.load(handle)["files"]), ["tests/build/test_new.py"])
+        self.assertIn("left out 1 build-output file(s)", out)
+
+    def test_naming_them_explicitly_is_not_refused(self):
+        code, out, err = self.tool("lock", self.spec, "--task", "T01", "--also", "tests/build/test_runner.py",
+                                   "src/target/test_parse.py")
+        self.assertEqual(code, 0, out + err)
+
+    def test_they_cannot_be_dropped_from_the_lock(self):
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--commit", self.tests)[0], 0)
+        code, out, _ = self.tool("lock", self.spec, "--task", "T01", "--drop", "tests/build/test_runner.py",
+                                 "--reason", "wrong", "--approved-by", "reviewer-agent")
+        self.assertEqual(code, 1, out)
+        self.assertIn("is not build output", out)
+        self.assertIn("tests/build/test_runner.py", self.saved()["tasks"]["T01"]["files"])
+
+    def test_a_root_build_folder_is_still_build_output_unless_the_repo_tracks_the_file(self):
+        write(self.repo, "build/lib/foo.py", "x\n")
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--also", "build/lib/foo.py")[0], 1)
+        self.commit("track it")
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--also", "build/lib/foo.py")[0], 0)
+
+
+class LineEndingsAreWhatGitStores(RepoCase):
+    """With core.autocrlf the working tree has CRLF and the commit has LF; the lock holds the same hash for both."""
+
+    BODY = b"assert export() == 1\r\nassert export() != 2\r\n"
+
+    def setUp(self):
+        """Turn autocrlf on, write a CRLF test and prepare a spec folder."""
+        super().setUp()
+        self.git("config", "core.autocrlf", "true")
+        self.specs, self.project = self.specs_repo()
+        self.spec = os.path.join(self.project, "001-x")
+        self.manifest = os.path.join(self.spec, ".run", "handoff", "T01", "tests-lock.json")
+        self.put("tests/test_export.py", self.BODY)
+
+    def put(self, name, data):
+        """Write bytes to a file of the production repo, as a Windows editor would."""
+        path = os.path.join(self.repo, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
+
+    def tool(self, command, *args):
+        """Run a check_tests_locked.py command."""
+        return run_script("check_tests_locked.py", command, *args, "--repo", self.repo)
+
+    def edit_and_commit(self):
+        """Replace the CRLF test by an ordinary commit and return that commit."""
+        return self.commit("tests")
+
+    def test_record_then_lock_manifest_verifies_in_the_working_tree_and_at_head_and_a_real_edit_fails(self):
+        self.assertEqual(self.tool("record", "--manifest", self.manifest)[0], 0)
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--manifest", self.manifest)[0], 0)
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 0)
+        self.commit("tests")
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 0)
+        code, out, err = self.tool("verify-lock", self.spec, "--head", "HEAD")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.tool("check", "--manifest", self.manifest)[0], 0)
+        self.put("tests/test_export.py", self.BODY.replace(b"== 1", b"== 9"))
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 1)
+        self.assertEqual(self.tool("check", "--manifest", self.manifest)[0], 1)
+
+    def test_lock_commit_verifies_against_the_crlf_working_tree_and_a_real_edit_fails(self):
+        tests = self.commit("[001] T01 tests: export")
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--commit", tests)[0], 0)
+        code, out, err = self.tool("verify-lock", self.spec)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.tool("verify-lock", self.spec, "--head", "HEAD")[0], 0)
+        self.put("tests/test_export.py", self.BODY.replace(b"== 1", b"== 9"))
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 1)
+
+    def test_gitattributes_eol_gives_the_same_bytes_as_the_commit(self):
+        self.git("config", "core.autocrlf", "false")
+        self.put(".gitattributes", b"*.py text eol=crlf\n")
+        tests = self.commit("[001] T01 tests: export")
+        self.assertEqual(self.git("cat-file", "blob", f"{tests}:tests/test_export.py"),
+                         self.BODY.decode().replace("\r\n", "\n").strip())
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--commit", tests)[0], 0)
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 0)
+
+    def test_a_file_git_stores_untouched_keeps_its_own_bytes(self):
+        self.git("config", "core.autocrlf", "false")
+        self.put("tests/test_raw.py", b"a\r\nb\r\n")
+        tests = self.commit("raw")
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--commit", tests)[0], 0)
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 0)
+        self.put("tests/test_raw.py", b"a\nb\n")
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 1)
+
+    def test_outside_a_git_repository_the_raw_bytes_are_hashed(self):
+        sys.path.insert(0, SCRIPTS)
+        import check_tests_locked
+        import tempfile
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "t.py"), "wb") as handle:
+                handle.write(b"a\r\n")
+            self.assertEqual(check_tests_locked.digest(folder, "t.py"), hashlib.sha256(b"a\r\n").hexdigest())
 
 
 if __name__ == "__main__":

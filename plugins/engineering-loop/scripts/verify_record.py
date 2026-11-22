@@ -55,6 +55,7 @@ SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
 BRANCH_NAME = re.compile(r"loop/(\d+-[a-z0-9]+(?:-[a-z0-9]+)*)")
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
+TEST_FOLDERS = ("test", "tests", "spec", "specs", "__tests__")
 SUMMARY_LIMIT = 140
 HISTORY_NOTE = "lock history: not available in this checkout"
 MOVED_NOTE = "locked test changed, see record"
@@ -165,8 +166,28 @@ def tracked_index(repo, rev="HEAD"):
         os.path.splitext(os.path.basename(path))[0] for path in paths}
 
 
-def names_evidence(cell, repo, rev="HEAD", index=None):
-    """Say whether a 'Tests that prove it' cell names a file the production repo has, or the command that was run."""
+def looks_like_test(path):
+    """Say whether a tracked path is named like a test: a test folder, or test or spec in the file's name."""
+    path = path.lower().replace("\\", "/")
+    base = path.rsplit("/", 1)[-1]
+    return (any(part in TEST_FOLDERS for part in path.split("/")[:-1])
+            or bool(re.search(r"^tests?[_.-]|[_.-]tests?\.|\.spec\.|[_.-]spec\.|tests?\.\w+$|^spec\.", base)))
+
+
+def locked_names(spec_dir):
+    """Return the files the spec folder's tests lock holds; empty when it has none or it cannot be read."""
+    try:
+        return set(check_tests_locked.locked_files(check_tests_locked.parse_lock(
+            read(os.path.join(spec_dir, "tests-lock.json")) or "")))
+    except check_tests_locked.InvalidLock:
+        return set()
+
+
+def names_evidence(cell, repo, rev="HEAD", index=None, locked=()):
+    """Say whether a 'Tests that prove it' cell names a file the repo has, or the command that was run.
+
+    With a tests lock (`locked` names its files), the file named must be a locked one or look like a test.
+    """
     if COMMAND.search(cell.strip()):
         return True
     named = [name.lstrip("./") for name in FILE.findall(cell)]
@@ -174,9 +195,14 @@ def names_evidence(cell, repo, rev="HEAD", index=None):
         return bool(named)
     paths, bases, stems = index or tracked_index(repo, rev)
     for name in named:
-        if name in paths or ("/" not in name and name in bases):
-            return True
-        if "/" not in name and name.rsplit(".", 1)[-1] in stems:
+        found = []
+        if name in paths:
+            found = [name]
+        elif "/" not in name and name in bases:
+            found = [path for path in paths if os.path.basename(path) == name]
+        elif "/" not in name and name.rsplit(".", 1)[-1] in stems:
+            found = [path for path in paths if os.path.splitext(os.path.basename(path))[0] == name.rsplit(".", 1)[-1]]
+        if found and (not locked or any(path in locked or looks_like_test(path) for path in found)):
             return True
     return False
 
@@ -211,15 +237,17 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     found += [f"verify.md: {req_id} has more than one row." for req_id, n in sorted(counts.items()) if n > 1]
     found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
     index = tracked_index(repo, rev) if repo else None
+    locked = locked_names(spec_dir)
     for cells in table:
         req_id, tests, result, reason = cells[0], cells[2], cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
-        elif result == "pass" and not names_evidence(tests, repo, rev, index):
+        elif result == "pass" and not names_evidence(tests, repo, rev, index, locked):
             found.append(
                 f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file"
                 f"{' the production repo has at this commit' if repo else ''}; name the test file, or start the "
-                "cell with 'command:' when the requirement was proven by running the program."
+                "cell with 'command:' when the requirement was proven by running the program. "
+                "With a tests lock, the file must be a locked one or a test file."
             )
         elif result == "pass" and ran_verdict(cells[3]):
             quote = " ".join(cells[3].split())

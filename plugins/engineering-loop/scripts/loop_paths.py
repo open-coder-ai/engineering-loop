@@ -4,10 +4,13 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
 import uuid
+
+from loop_md import write_atomic
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
@@ -17,12 +20,32 @@ SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 OWNER = re.compile(r"^\s*-\s*Production repo:\s*(.+?)\s*$", re.MULTILINE)
 LOCK = ".reserve.lock"
 CLAIM = ".production-key"
+RESERVATION = "claim"
+IGNORE = ".gitignore"
+WORKING = ".run/"
 TOKEN = re.compile(r"^Reservation: (\S+)$", re.MULTILINE)
 ATTEMPTS = 5
 
 
 class NotSet(Exception):
     """No specs repo has been named for this production repo."""
+
+
+def rmtree(path, ignore_errors=False):
+    """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise)."""
+    def retry(function, failed, _error):
+        """Make the failed path writable and try the removal again."""
+        try:
+            os.chmod(failed, stat.S_IWRITE)
+            function(failed)
+        except OSError:
+            if not ignore_errors:
+                raise
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=retry)
+    else:
+        shutil.rmtree(path, onerror=retry)
 
 
 def home():
@@ -236,9 +259,9 @@ def save(args):
     if args.default:
         saved["default"] = path
     os.makedirs(home(), exist_ok=True)
-    with open(os.path.join(home(), "repos.json"), "w", encoding="utf-8") as handle:
-        json.dump(saved, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+    write_atomic(os.path.join(home(), "repos.json"), json.dumps(saved, indent=2, sort_keys=True) + "\n")
+    if args.init:
+        keep_working_files_out(path)
     folder = os.path.join(path, name)
     if os.path.isdir(folder) and folder_owner(os.path.join(folder, SETTINGS)) in (None, key):
         try:
@@ -276,9 +299,23 @@ def taken_numbers(paths):
     return {found for found, _ in numbered(paths["folder"])}
 
 
-def write_progress(paths, name, token):
-    """Write the progress file that says whose reservation the spec folder is, with this reservation's own token."""
-    path = os.path.join(paths["folder"], name, ".run", "progress.md")
+def keep_working_files_out(specs):
+    """Add .run/ to the specs repo's .gitignore once; return the file when it was written, else None."""
+    path = os.path.join(specs, IGNORE)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        text = ""
+    if WORKING in (line.strip() for line in text.splitlines()):
+        return None
+    write_atomic(path, text + ("" if not text or text.endswith("\n") else "\n") + WORKING + "\n")
+    return path
+
+
+def write_claim(paths, name, token):
+    """Write the claim file that says whose reservation the spec folder is, with this reservation's own token."""
+    path = os.path.join(paths["folder"], name, RESERVATION)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(f"Reserved: production repo {paths['key']}, branch loop/{name}\nReservation: {token}\n")
@@ -288,11 +325,16 @@ def write_progress(paths, name, token):
 def is_mine(paths, name, token):
     """Say whether the spec folder holds this reservation's token, and not another run's."""
     try:
-        with open(os.path.join(paths["folder"], name, ".run", "progress.md"), encoding="utf-8") as handle:
+        with open(os.path.join(paths["folder"], name, RESERVATION), encoding="utf-8") as handle:
             found = TOKEN.search(handle.read())
     except OSError:
         return False
     return bool(found) and found.group(1) == token
+
+
+def untracked_file(specs, path):
+    """Say whether a file in the specs repo is one git does not yet track."""
+    return run_git(specs, "ls-files", "--error-unmatch", "--", path)[0] != 0
 
 
 def must(paths, what, *args):
@@ -325,14 +367,17 @@ def claim(paths, slug, token, taken=()):
         name = f"{number:03d}-{slug}"
         created = os.path.join(paths["folder"], name)
         os.mkdir(created)
-        files = [write_progress(paths, name, token)]
+        files = [write_claim(paths, name, token)]
+        ignored = keep_working_files_out(paths["specs"])
+        ignore_file = os.path.join(paths["specs"], IGNORE)
+        files += [ignore_file] if ignored or untracked_file(paths["specs"], ignore_file) else []
         claimed = claim_folder(paths)
         if run_git(paths["specs"], "rev-parse", "--git-dir")[0] == 0:
             commit(paths, files + ([claimed] if claimed else []), f"{paths['project']} {number:03d}: reserved")
     except BaseException:
         if created and os.path.isdir(created):
             run_git(paths["specs"], "reset", "-q", "--", created)
-            shutil.rmtree(created, ignore_errors=True)
+            rmtree(created, ignore_errors=True)
         raise
     finally:
         os.remove(lock)
@@ -359,7 +404,7 @@ def renumber(paths, number, name, slug, token, taken):
             must(paths, "move the reservation", "mv", old, new)
         else:
             os.mkdir(new)
-        write_progress(paths, renamed, token)
+        write_claim(paths, renamed, token)
         must(paths, "stage the reservation", "add", "--", new)
         message = f"{paths['project']} {free:03d}: reserved (was {number:03d}, taken on the remote)"
         must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *([old, new] if mine else [new]))

@@ -7,9 +7,10 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 
-from loop_md import git, is_build_output, read_text, stop, untracked
+from loop_md import git, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 LOCK = "tests-lock.json"
 CODE_WRITERS = ("implementer", "builder", "orchestrator")
@@ -46,10 +47,8 @@ def regular_in_tree(repo, name):
         return False
 
 
-def digest(repo, name):
-    """Return the sha256 of a regular file in the repo, or None when it is absent or not a regular file."""
-    if not regular_in_tree(repo, name):
-        return None
+def raw_digest(repo, name):
+    """Return the sha256 of a file's bytes as they are on disk, or None when it cannot be read."""
     try:
         with open(os.path.join(repo, name), "rb") as handle:
             return hashlib.sha256(handle.read()).hexdigest()
@@ -57,17 +56,69 @@ def digest(repo, name):
         return None
 
 
+def stored_bytes(repo, names):
+    """Return {name: the bytes git would store for it}, through git's clean filters and line-ending rules.
+
+    Git writes the filtered blobs into a throwaway object folder, never the repository's own; {} when git cannot.
+    """
+    if not names or any("\n" in name or "\r" in name for name in names):
+        return {}
+    with tempfile.TemporaryDirectory() as objects:
+        env = {**os.environ, "GIT_OBJECT_DIRECTORY": objects}
+        try:
+            hashed = subprocess.run(["git", "-C", repo, "hash-object", "-w", "--stdin-paths"], capture_output=True,
+                                    input="\n".join(names).encode("utf-8", "surrogateescape") + b"\n", env=env,
+                                    check=False, timeout=GIT_TIMEOUT)
+            ids = hashed.stdout.decode().split()
+            if hashed.returncode != 0 or len(ids) != len(names):
+                return {}
+            read = subprocess.run(["git", "-C", repo, "cat-file", "--batch"], capture_output=True,
+                                  input="\n".join(ids).encode() + b"\n", env=env, check=False, timeout=GIT_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired):
+            return {}
+    if read.returncode != 0:
+        return {}
+    found, at = {}, 0
+    for name in names:
+        end = read.stdout.find(b"\n", at)
+        fields = read.stdout[at:end].split()
+        if end < 0 or len(fields) != 3 or fields[1] != b"blob":
+            return {}
+        size = int(fields[2])
+        found[name] = read.stdout[end + 1:end + 1 + size]
+        at = end + size + 2
+    return found
+
+
+def digests(repo, names):
+    """Return {name: sha256 of the bytes git would commit for it, or None when absent or not a regular file}."""
+    names = list(dict.fromkeys(names))
+    found = {name: None for name in names}
+    regular = [name for name in names if regular_in_tree(repo, name)]
+    stored = stored_bytes(repo, regular)
+    for name in regular:
+        found[name] = hashlib.sha256(stored[name]).hexdigest() if name in stored else raw_digest(repo, name)
+    return found
+
+
+def digest(repo, name):
+    """Return the sha256 of a regular file as git would commit it, or None when absent or not a regular file."""
+    return digests(repo, [name])[name]
+
+
 def handed_over(repo):
     """Return (files changed or added in the working tree since HEAD, build-output files left out)."""
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
     files.update(untracked(repo, build_output=True))
-    kept = {name for name in files if not is_build_output(name)}
+    held = tracked_at(repo)
+    kept = {name for name in files if not is_build_output(name, tracked=held)}
     return sorted(kept), len(files) - len(kept)
 
 
-def refuse_build_output(names, where):
+def refuse_build_output(names, where, repo=None):
     """Refuse files named explicitly that are build output; return the exit code, or None when none is."""
-    found = [name for name in names if is_build_output(name)]
+    held = tracked_at(repo) if repo else ()
+    found = [name for name in names if is_build_output(name, tracked=held)]
     if not found:
         return None
     print(f"tests locked: REFUSED ({len(found)} file(s) named in {where} are build output, never test files)")
@@ -78,23 +129,21 @@ def refuse_build_output(names, where):
 
 def record(args):
     """Write the manifest of the handed-over test files and their hashes."""
-    refused = refuse_build_output(args.files, "the command")
+    refused = refuse_build_output(args.files, "the command", args.repo)
     if refused:
         return refused
     skipped = 0
     files = args.files
     if not files:
         files, skipped = handed_over(args.repo)
-    hashes = {name: digest(args.repo, name) for name in files}
+    hashes = digests(args.repo, files)
     absent = [name for name, value in hashes.items() if value is None]
     if absent:
         stop(f"cannot read: {', '.join(absent)}")
     if not hashes:
         stop("no test files to record: the working tree has no changes since HEAD")
     os.makedirs(os.path.dirname(os.path.abspath(args.manifest)), exist_ok=True)
-    with open(args.manifest, "w", encoding="utf-8") as handle:
-        json.dump({"files": hashes}, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+    write_atomic(args.manifest, json.dumps({"files": hashes}, indent=2, sort_keys=True) + "\n")
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
     print(f"tests locked: recorded {len(hashes)} file(s) in {args.manifest}{left_out}")
     return 0
@@ -103,7 +152,8 @@ def record(args):
 def changed_since_manifest(repo, manifest):
     """Return (locked file count, files whose content differs from the manifest)."""
     hashes = load_manifest(manifest)
-    return len(hashes), sorted(name for name, value in hashes.items() if digest(repo, name) != value)
+    now = digests(repo, hashes)
+    return len(hashes), sorted(name for name, value in hashes.items() if now[name] != value)
 
 
 def changed_since_commit(repo, commit, head):
@@ -167,6 +217,21 @@ def valid_change(change):
     return set(change) == CHANGE_FIELDS and all(isinstance(value, str) for value in change.values())
 
 
+def chain_broken(tasks, changes):
+    """Return the files whose changes do not chain: each 'from' is the hash before it, the last 'to' is held now."""
+    expected, broken = {}, []
+    for change in changes:
+        name = change["file"]
+        if expected.get(name) not in (None, change["from"]):
+            broken.append(name)
+        expected[name] = change.get("to")
+    for name, value in expected.items():
+        held = {task["files"][name] for task in tasks.values() if name in task.get("files", {})}
+        if value is not None and held and held != {value}:
+            broken.append(name)
+    return sorted(set(broken))
+
+
 def parse_lock(content):
     """Return the one reading of a tests lock, {'tasks': {task: {'files': {path: sha256}}}, 'changes': [...]}."""
     try:
@@ -185,6 +250,8 @@ def parse_lock(content):
                 plain_path(name) and isinstance(value, str) and SHA256.fullmatch(value)
                 for name, value in files.items()):
             raise InvalidLock("a task does not hold a files object of path and sha256")
+    if chain_broken(tasks, changes):
+        raise InvalidLock("the changes do not chain from the first locked hash to the one held now")
     return {"tasks": tasks, "changes": changes}
 
 
@@ -253,8 +320,9 @@ def lock_problems(repo, spec_dir, head=None):
     """Return (locked file count, {file: why} for locked files that differ or are no longer regular files)."""
     files = locked_files(load_lock(spec_dir))
     found = {}
+    current = {} if head else digests(repo, files)
     for name, value in files.items():
-        now = digest_at(repo, head, name) if head else digest(repo, name)
+        now = digest_at(repo, head, name) if head else current[name]
         if now is None:
             found[name] = NOT_REGULAR
         elif now != value:
@@ -445,17 +513,22 @@ def edited_in_lock(spec_dir, locks=None):
         f"{name} has had another hash in the lock than the one first committed, with no approved change recorded"
         for name in sorted(held)
         if any(value != first[name] and (name, value) not in approved for value in held[name])
+    ] + [
+        f"{name} has a change recorded that starts from a hash the lock never held first"
+        for name in sorted({change["file"] for change in data["changes"]})
+        if name in first and next(change for change in data["changes"] if change["file"] == name)["from"]
+        != first[name]
     ]
 
 
-def approved_drops(data):
+def approved_drops(data, tracked=()):
     """Return the (task, file) entries the lock records as dropped with a reason and an approver, for build output."""
     return {
         (change["task"], change["file"])
         for change in data["changes"]
         if change.get("dropped") and change["reason"] and change["approved_by"]
         and not writes_code(change["approved_by"])
-        and is_build_output(change["file"])
+        and is_build_output(change["file"], tracked=tracked)
     }
 
 
@@ -471,7 +544,7 @@ def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
     if not os.path.exists(lock_path(spec_dir)):
         return cannot + [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
     data = load_lock(spec_dir)
-    allowed = approved_drops(data)
+    allowed = approved_drops(data, tracked_at(repo) if repo else ())
     gone = [
         f"{task} no longer locks {name}"
         for task, name in sorted(was)
@@ -483,12 +556,13 @@ def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
 def files_to_lock(args):
     """Return ({file: sha256}, build-output files skipped) for what lock names, or (None, exit code) to refuse."""
     files, loose, absent, skipped = {}, [], [], 0
+    held = tracked_at(args.repo)
     if args.commit:
         touched = git(args.repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
                       args.commit)
-        skipped = sum(1 for name in touched if is_build_output(name))
+        skipped = sum(1 for name in touched if is_build_output(name, tracked=held))
         modes = {name: mode_and_blob_at(args.repo, args.commit, name)[0] for name in touched
-                 if not is_build_output(name)}
+                 if not is_build_output(name, tracked=held)}
         files.update({name: digest_at(args.repo, args.commit, name) for name, mode in modes.items()
                       if mode in REGULAR_MODES})
         loose += [name for name, mode in modes.items() if mode is not None and mode not in REGULAR_MODES]
@@ -496,15 +570,16 @@ def files_to_lock(args):
             stop(f"commit {args.commit} holds no files to lock")
     if args.manifest:
         listed = load_manifest(args.manifest)
-        refused = refuse_build_output(listed, args.manifest)
+        refused = refuse_build_output(listed, args.manifest, args.repo)
         if refused:
             return None, refused
         files.update(listed)
-        loose += [name for name in listed if digest(args.repo, name) is None and present(args.repo, name)]
-    refused = refuse_build_output(args.also, "--also")
+        now = digests(args.repo, listed)
+        loose += [name for name in listed if now[name] is None and present(args.repo, name)]
+    refused = refuse_build_output(args.also, "--also", args.repo)
     if refused:
         return None, refused
-    extra = {name: digest(args.repo, name) for name in args.also}
+    extra = digests(args.repo, args.also)
     absent += [name for name in extra if not present(args.repo, name)]
     loose += [name for name, value in extra.items() if value is None and present(args.repo, name)]
     if absent:
@@ -528,10 +603,10 @@ def drop_entries(data, args):
     if writes_code(args.approved_by):
         print(f"tests locked: REFUSED ({args.approved_by} writes or commits the code and cannot approve a drop)")
         return 1
-    held = data["tasks"].get(args.task, {}).get("files", {})
+    held, real = data["tasks"].get(args.task, {}).get("files", {}), tracked_at(args.repo)
     problems = [f"{name} is not locked by {args.task}" for name in args.drop if name not in held]
     problems += [f"{name} is not build output: only build output can be dropped, and a wrongly locked real file "
-                 "needs a person" for name in args.drop if name in held and not is_build_output(name)]
+                 "needs a person" for name in args.drop if name in held and not is_build_output(name, tracked=real)]
     if problems:
         print(f"tests locked: REFUSED ({len(problems)} drop(s) not allowed)")
         for problem in problems:
@@ -579,9 +654,7 @@ def lock(args):
     except InvalidLock:
         stop("the lock would not be a tests lock: a file's hash is not a sha256")
     os.makedirs(args.spec_dir, exist_ok=True)
-    with open(lock_path(args.spec_dir), "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(data, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+    write_atomic(lock_path(args.spec_dir), json.dumps(data, indent=2, sort_keys=True) + "\n")
     changed = f", {len(moved)} changed with approval" if moved else ""
     dropped = f", {len(args.drop)} dropped" if args.drop else ""
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
