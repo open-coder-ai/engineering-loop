@@ -180,8 +180,22 @@ def read(path):
         return None
 
 
-def base_commit(repo, paths, head="HEAD"):
-    """Return the commit where the branch (at head) left the default branch."""
+def item_of(folder):
+    """Return the spec folder's item.json (project mode), None for a single run; a malformed one stops the check."""
+    try:
+        return loop_paths.read_item(folder)
+    except loop_paths.NotSet as error:
+        raise CannotCheck(str(error)) from error
+
+
+def base_commit(repo, paths, head="HEAD", item=None):
+    """Return the commit where the branch (at head) left its base: the item's project branch, else the default."""
+    if item:
+        for ref in (f"origin/{item['base']}", item["base"]):
+            base = git(repo, "merge-base", head, ref, check=False)
+            if base:
+                return base.strip()
+        raise CannotCheck(f"cannot find the project branch {item['base']} to compare with; fetch it")
     candidates = []
     found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
     if found:
@@ -288,8 +302,11 @@ def rule_pushed(repo, changed):
     return []
 
 
-def default_remote_ref(repo, paths):
-    """Return the default branch's remote-tracking ref, or None when the repo has not fetched one."""
+def default_remote_ref(repo, paths, item=None):
+    """Return the base branch's remote-tracking ref (the item's project branch, else the default), or None."""
+    if item:
+        ref = f"origin/{item['base']}"
+        return ref if git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}", check=False) else None
     candidates = []
     found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
     if found:
@@ -303,18 +320,30 @@ def default_remote_ref(repo, paths):
     return None
 
 
-def rule_base(repo, paths, changed):
-    """The branch holds the default branch as last fetched, so what was verified is what the merge produces."""
+def rule_base(repo, paths, changed, item=None):
+    """The branch holds its base branch as last fetched, so what was verified is what the merge produces."""
     if not changed:
         return []
-    ref = default_remote_ref(repo, paths)
+    ref = default_remote_ref(repo, paths, item)
     if ref is None:
-        return ["base: the default branch has no remote-tracking ref here. Fetch it, then check again."]
+        what = f"the project branch {item['base']}" if item else "the default branch"
+        return [f"base: {what} has no remote-tracking ref here. Fetch it, then check again."]
     if git(repo, "merge-base", "--is-ancestor", ref, "HEAD", check=False) is None:
         return [
             f"base: {ref} has moved past this branch. Bring the branch up to date with it (a merge commit), "
             "verify again, push, then check again."
         ]
+    return []
+
+
+def rule_item_base(item, target, event):
+    """Rule 6: an item's pull request, and its merge, go only into the project branch item.json names."""
+    where = f"the project branch {item['base']} (gh pr create --base {item['base']})"
+    if target is None:
+        return [f"item base: this {event} does not say its base branch; an item's pull request goes into {where}."]
+    if target != item["base"]:
+        return [f"item base: the pull request's base is {target}. An item merges only into {where}, "
+                "never into the default branch."]
     return []
 
 
@@ -385,10 +414,13 @@ def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
     ]
 
 
-def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None):
+def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None,
+          target=None):
     """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for.
 
     A push check may judge any commit (head) as the named branch, so what is pushed is judged, not what is checked out.
+    In project mode (an item.json in the spec folder) the base is the project branch and a pull request or merge is
+    judged by its base branch, target: the name, a function that returns it when asked, or None when it is unknown.
     """
     named = BRANCH.match(branch or "")
     number = loop_branch(repo) if branch is None else named.group(1) if named else None
@@ -398,7 +430,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         return []
     paths = specs_paths(repo)
     folder = loop_paths.spec_dir(paths, number)
-    base = base_commit(repo, paths, head)
+    item = item_of(folder)
+    base = base_commit(repo, paths, head, item)
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
@@ -417,10 +450,12 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += rule_spec_first(folder, number, changed)
     if event == "push":
         return findings
+    if item:
+        findings += rule_item_base(item, target() if callable(target) else target, event)
     findings += rule_verified(repo, folder, changed, merge=event == "merge")
     findings += rule_pushed(repo, changed)
     if event == "merge":
-        findings += rule_base(repo, paths, changed) + rule_specs_recorded(paths, folder)
+        findings += rule_base(repo, paths, changed, item) + rule_specs_recorded(paths, folder)
     return findings
 
 
@@ -933,6 +968,16 @@ def merge_target(args):
     return None
 
 
+def pr_base(args):
+    """Return the base branch a gh pr create names with --base or -B, else None."""
+    for index, token in enumerate(args):
+        if token in ("--base", "-B") and index + 1 < len(args):
+            return args[index + 1]
+        if token.startswith("--base="):
+            return token.split("=", 1)[1]
+    return None
+
+
 def commit_event(word, args):
     """Say whether a git subcommand makes a commit or moves HEAD or a loop branch to one: judged like git commit."""
     flags = {token for token in args if token.startswith("--")}
@@ -1317,10 +1362,10 @@ class Judge:
         """Return the refusal for a command the gate cannot read, in a folder the loop judges or a dry run holds."""
         return [f"{UNREADABLE} ({why})."] if refusable(folder) or dry_run_sandbox(folder) is not None else []
 
-    def verdict(self, event, folder, text):
-        """Return what the loop's rules say about an event in a folder."""
+    def verdict(self, event, folder, text, target=None):
+        """Return what the loop's rules say about an event in a folder; target is the pull request's base branch."""
         try:
-            return check(folder, event, text)
+            return check(folder, event, text, target=target)
         except CannotCheck as error:
             return [f"the gate could not check this {event}: {error}"]
 
@@ -1588,8 +1633,22 @@ class Judge:
                 self.heads[key] = None
         return self.heads[key]
 
-    def pull_request(self, event, folder, text, branches, reference, repo):
-        """Return the findings for a pull request, or a merge, judged against the branch it is about."""
+    def base_of(self, folder, reference, repo):
+        """Return the branch a pull request goes into, asked of gh in the folder; None when gh cannot say."""
+        command = ["gh", "pr", "view"] + ([reference] if reference else []) + ["--json", "baseRefName", "--jq",
+                                                                                 ".baseRefName"]
+        try:
+            result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
+                                    text=True, check=False, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return result.stdout.strip() or None if result.returncode == 0 else None
+
+    def pull_request(self, event, folder, text, branches, reference, repo, base=None):
+        """Return the findings for a pull request, or a merge, judged against the branch it is about.
+
+        base is the base branch a pull request create names; a merge's base is asked of gh when the rules need it.
+        """
         other = named_elsewhere(folder, branches)
         if other:
             return [f"{other} is not the branch checked out here. Run it from the branch, so it can be checked."]
@@ -1602,7 +1661,13 @@ class Judge:
                              "branch, or check that gh can reach it.")
             elif BRANCH.match(head) and head != current:
                 return [f"{head} is not the branch checked out here. Run it from the branch, so it can be checked."]
-        return found + self.verdict(event, folder, text)
+        if event == "pr":
+            target = base
+        else:
+            def target():
+                """Ask gh which branch the pull request being merged goes into."""
+                return None if reference == "?" else self.base_of(folder, reference, repo)
+        return found + self.verdict(event, folder, text, target)
 
     def gh(self, rest, folder, text, depth=0, hops=0):
         """Return the findings for a gh command: a dry run's containment, then the loop's rules."""
@@ -1637,7 +1702,8 @@ class Judge:
                 lost = self.lost_folder(folder, f"gh pr {kind}")
                 args = after[at + 1:]
                 if kind == "create":
-                    return lost + self.pull_request("pr", folder, text, named_branches("create", args), None, repo)
+                    return lost + self.pull_request("pr", folder, text, named_branches("create", args), None, repo,
+                                                    pr_base(args))
                 return lost + self.pull_request("merge", folder, text, named_branches("merge", args),
                                                 merge_target(args), repo)
         if word == "api":
@@ -1858,6 +1924,17 @@ def hook_state(path):
     return "ours" if HOOK_MARK in text else "foreign"
 
 
+def hooks_installed(repo):
+    """Say whether this clone has all of the loop's git hooks, written by this script and pointing at it."""
+    try:
+        folder = hooks_folder(repo)
+    except CannotCheck:
+        return False
+    gate = f"GATE={shlex.quote(os.path.abspath(__file__))}\n"
+    return all(hook_state(os.path.join(folder, name)) == "ours" and gate in (read(os.path.join(folder, name)) or "")
+               for name in HOOK_CHECKS)
+
+
 def git_hooks(args):
     """Install the optional git hooks in this clone, or say which are there; the person runs this, never an agent."""
     try:
@@ -1938,6 +2015,7 @@ def main(argv=None):
     chk = commands.add_parser("check", help="check the repo before a commit, a pull request or a merge")
     chk.add_argument("event", choices=("commit", "pr", "merge", "push"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
+    chk.add_argument("--base", help="with pr or merge in project mode: the branch the pull request goes into")
     chk.add_argument("--tests", action="store_true",
                      help="with commit and no tests lock: this is a '[nnn] T[nn] tests: ...' commit")
     chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
@@ -1961,7 +2039,7 @@ def main(argv=None):
         else:
             message = read(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
-                             message_known=not args.before_message)
+                             message_known=not args.before_message, target=args.base)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

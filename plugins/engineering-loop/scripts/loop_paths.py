@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import hashlib
 import re
 import shutil
 import stat
@@ -21,6 +22,10 @@ OWNER = re.compile(r"^\s*-\s*Production repo:\s*(.+?)\s*$", re.MULTILINE)
 LOCK = ".reserve.lock"
 CLAIM = ".production-key"
 RESERVATION = "claim"
+ITEM = "item.json"
+ITEM_ID = re.compile(r"^W\d+$")
+PROJECT_BRANCH = re.compile(r"^project/[a-z0-9]+(-[a-z0-9]+)*$")
+APPROVAL = re.compile(r"^[0-9a-f]{64}$")
 IGNORE = ".gitignore"
 WORKING = ".run/"
 TOKEN = re.compile(r"^Reservation: (\S+)$", re.MULTILINE)
@@ -208,6 +213,41 @@ def locate(repo, specs=None):
     }
 
 
+def read_item(folder):
+    """Return the spec folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
+    path = os.path.join(folder, ITEM) if folder else ""
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            item = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise NotSet(f"cannot read {path}: {error}") from error
+    shaped = isinstance(item, dict) and set(item) == {"item", "base", "approval"}
+    if not shaped or not all(isinstance(value, str) for value in item.values()):
+        raise NotSet(f"{path} must hold exactly item, base and approval, each a string")
+    named = ((ITEM_ID, "item"), (PROJECT_BRANCH, "base"), (APPROVAL, "approval"))
+    if not all(pattern.match(item[key]) for pattern, key in named):
+        raise NotSet(f"{path} names an item like W012, a base like project/[slug] and a sha256 approval")
+    return item
+
+
+def approval_hash(paths):
+    """Return the sha256 of the project folder's project/approval.json, or None when it is not there."""
+    try:
+        with open(os.path.join(paths["folder"], "project", "approval.json"), "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def write_item(folder, item):
+    """Write the item.json that makes a spec folder an item of a project; return its path."""
+    path = os.path.join(folder, ITEM)
+    write_atomic(path, json.dumps(item, indent=2, sort_keys=True) + "\n")
+    return path
+
+
 def numbered(folder):
     """Return (spec number, folder name) for every spec folder in the project folder, duplicates included."""
     if not os.path.isdir(folder):
@@ -384,7 +424,7 @@ def commit(paths, files, message):
     must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *files)
 
 
-def claim(paths, slug, token, taken=()):
+def claim(paths, slug, token, taken=(), item=None):
     """Create and commit the next free spec folder under the reservation lock; return (number, folder name)."""
     os.makedirs(paths["folder"], exist_ok=True)
     lock = locked(paths["folder"])
@@ -395,6 +435,7 @@ def claim(paths, slug, token, taken=()):
         created = os.path.join(paths["folder"], name)
         os.mkdir(created)
         files = [write_claim(paths, name, token)]
+        files += [write_item(created, item)] if item else []
         ignored = keep_working_files_out(paths["specs"])
         ignore_file = os.path.join(paths["specs"], IGNORE)
         files += [ignore_file] if ignored or untracked_file(paths["specs"], ignore_file) else []
@@ -419,7 +460,7 @@ def upstream_numbers(paths):
     return {int(SPEC_FOLDER.match(name).group(1)) for name in names if SPEC_FOLDER.match(name)}
 
 
-def renumber(paths, number, name, slug, token, taken):
+def renumber(paths, number, name, slug, token, taken, item=None):
     """Move this run's folder to a number nobody holds, in a new commit; return (number, folder name)."""
     lock = locked(paths["folder"])
     try:
@@ -432,6 +473,8 @@ def renumber(paths, number, name, slug, token, taken):
         else:
             os.mkdir(new)
         write_claim(paths, renamed, token)
+        if item:
+            write_item(new, item)
         must(paths, "stage the reservation", "add", "--", new)
         message = f"{paths['project']} {free:03d}: reserved (was {number:03d}, taken on the remote)"
         must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *([old, new] if mine else [new]))
@@ -440,7 +483,7 @@ def renumber(paths, number, name, slug, token, taken):
     return free, renamed
 
 
-def publish(paths, number, name, slug, token):
+def publish(paths, number, name, slug, token, item=None):
     """Push the reservation; when the remote moved, renumber if the number was taken there, merge it and push again."""
     error = ""
     for _ in range(ATTEMPTS):
@@ -450,7 +493,7 @@ def publish(paths, number, name, slug, token):
         must(paths, "fetch the specs repo after a refused push", "fetch", "-q")
         theirs = upstream_numbers(paths)
         if number in theirs:
-            number, name = renumber(paths, number, name, slug, token, theirs)
+            number, name = renumber(paths, number, name, slug, token, theirs, item)
         code, _, why = run_git(paths["specs"], "pull", "-q", "--no-rebase", "--no-edit")
         if code != 0:
             run_git(paths["specs"], "merge", "--abort")
@@ -459,8 +502,25 @@ def publish(paths, number, name, slug, token):
                 f"did not merge: {why}"
             )
         if not is_mine(paths, name, token):
-            number, name = renumber(paths, number, name, slug, token, theirs)
+            number, name = renumber(paths, number, name, slug, token, theirs, item)
     raise Failed(f"the push of {name} was refused {ATTEMPTS} times; the reservation is committed locally only: {error}")
+
+
+def item_of(args, paths):
+    """Return the item.json content for reserve's --item, --base and --approval; None for a single run."""
+    if not (args.item or args.base or args.approval):
+        return None
+    if not (args.item and args.base):
+        raise Failed("--item and --base go together: an item names the project branch it merges into")
+    if not ITEM_ID.match(args.item):
+        raise Failed("--item takes an item ID such as W012")
+    if not PROJECT_BRANCH.match(args.base):
+        raise Failed("--base takes a project branch such as project/[slug]; an item never targets the default branch")
+    approval = args.approval or approval_hash(paths)
+    if not approval or not APPROVAL.match(approval):
+        raise Failed(f"no approval to record: {os.path.join(paths['folder'], 'project', 'approval.json')} is missing; "
+                     "a person approves the project first, or pass --approval [sha256 of approval.json]")
+    return {"item": args.item, "base": args.base, "approval": approval}
 
 
 def reserve(args):
@@ -470,16 +530,20 @@ def reserve(args):
         return 2
     try:
         paths = resolve(args.repo, args.specs)
+        item = item_of(args, paths)
         token = uuid.uuid4().hex
-        number, name = claim(paths, args.slug, token)
+        number, name = claim(paths, args.slug, token, item=item)
         if run_git(paths["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0:
-            number, name = publish(paths, number, name, args.slug, token)
+            number, name = publish(paths, number, name, args.slug, token, item)
     except (NotSet, Failed) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"spec number: {number:03d}")
     print(f"spec folder: {os.path.join(paths['folder'], name)}")
     print(f"branch: loop/{name}")
+    if item:
+        print(f"item: {item['item']}")
+        print(f"base: {item['base']}")
     return 0
 
 
@@ -499,6 +563,9 @@ def main(argv=None):
     res = commands.add_parser("reserve", help="take the next spec number for a run: create, commit and push its folder")
     res.add_argument("--slug", required=True, help="short name of the work: lowercase letters, digits and hyphens")
     res.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
+    res.add_argument("--item", help="project mode: the backlog item this run builds, for example W012")
+    res.add_argument("--base", help="project mode, with --item: the project branch the item merges into")
+    res.add_argument("--approval", help="project mode: sha256 of approval.json (default: hash the project folder's)")
     res.set_defaults(run=reserve)
     for sub in (shw, sav, res):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")

@@ -1,7 +1,7 @@
 ---
 name: run
 description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request, merged only where the merge policy allows, with no manual hand-off. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
-argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--pr-only] [--model-explore <model>] [--model-write <model>] [--model-review <model>] [--model-agents <model>]"
+argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--item W[nnn] --base [project branch]] [--pr-only] [--model-explore <model>] [--model-write <model>] [--model-review <model>] [--model-agents <model>]"
 ---
 
 # Engineering loop: run everything
@@ -22,6 +22,10 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug]`. It creates and pushes the spec
    folder and prints the number, the folder and the branch. Never choose the number yourself. Create that branch,
    `loop/[nnn]-[slug]`, in the production repo from its up-to-date default branch, and fill in progress.md.
+   With `--item` and `--base` (project mode), reserve with
+   `... loop_paths.py" reserve --slug [slug] --item W[nnn] --base [project branch]` instead: it also writes the
+   spec folder's `item.json`. Fetch, then cut the branch from the tip of `origin/[project branch]`, never from the
+   default branch.
    Working files in `.run/` are never committed and stay on this machine: resuming on another machine is not
    supported.
 2. **Spec**: follow the `engineering-loop:spec` skill.
@@ -40,6 +44,14 @@ catches, in the run log as the rules say; the run summary counts only what was r
 
 Do not pause between stages. Stop early only for a hard stop, a batch of questions the rules allow, or a failed task;
 then say exactly what is needed to continue, and leave `progress.md` so the run can resume.
+
+Item mode: `--item W[nnn]` and `--base [project branch]` go together, name a backlog item and the `project/` branch
+it merges into, and force `--no-questions`. Without `--item` the run is a single run on the default branch, as
+before. The item's pull request and its merge go only into that base, never into the default branch. As its
+last act, in every outcome, an item run writes `[spec-folder]/result.json`:
+`{"item": "W012", "state": "merged | failed | parked", "pr": 12, "verified_commit": "[hash]", "reason": null}`
+(`reason` is one line when the state is not merged; `pr` and `verified_commit` are null before they exist). Anything
+that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
 Flags: `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, verified pull request whatever the settings file says. Without it the loop still
 stops there unless the rules' three conditions for an unattended merge all hold.

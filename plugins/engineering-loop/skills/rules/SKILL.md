@@ -201,6 +201,13 @@ The loop stops at an open, verified pull request unless all three hold, in which
 not edit the settings file's merge policy, branch protection or the hook file. A requirement that is "cannot tell"
 is a pull request for a person, never a merge by the loop.
 
+**Item merges (project mode).** A run with `item.json` in its spec folder is an item of a project. Its pull request
+goes into the `project/` branch `item.json` names, never into the default branch, and the gate refuses any other
+base. The merge policy for it is "auto" only when all of these hold: the settings say "Item merges: auto"; GitHub
+requires status checks on that project branch; the loop's git hooks are installed in this clone; the gate has
+recorded a hook call in the last 12 hours. Otherwise it prints "pr-only" and the item is parked. The default
+branch keeps the three conditions above. Never edit the "Item merges" line.
+
 ## Check packs: checks chosen by what the change touches
 A check pack is a file of specific checks for one kind of change. There are seven, in `checks/` beside this file,
 named after the area a change touches: **api**, **ui**, **data**, **security**, **infra**, **dependencies**,

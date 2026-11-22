@@ -9,10 +9,12 @@ import subprocess
 import sys
 import urllib.parse
 
+import loop_gate
 import loop_paths
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
+ITEM_POLICY = re.compile(r"^\s*-\s*Item merges:\s*(.*)$", re.MULTILINE)
 DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
 CHECKS = re.compile(r"^\s*-\s*Verification check:\s*(.*)$", re.MULTILINE)
 APP = re.compile(r"^\s*-\s*Verification app:\s*(.*)$", re.MULTILINE)
@@ -32,9 +34,9 @@ def read(path):
         return None
 
 
-def asked_for(settings_text):
-    """Return the merge policy the settings file states: 'auto' only when the line says exactly that."""
-    found = POLICY.search(settings_text)
+def asked_for(settings_text, pattern=POLICY):
+    """Return the merge policy a settings line states: 'auto' only when the line says exactly that."""
+    found = pattern.search(settings_text)
     value = found.group(1).split("<!--")[0].strip().strip("[]` ").lower() if found else ""
     return "auto" if value == "auto" else "pr-only"
 
@@ -213,6 +215,45 @@ def github_enforces(key, branch, names, app):
     return True, None
 
 
+def requires_checks(key, branch):
+    """Return (True, None) when GitHub requires at least one status check on a branch, else (False, the reason)."""
+    repo = GITHUB.match(key)
+    if not repo or not all(PART.fullmatch(part) and set(part) != {"."} for part in repo.groups()):
+        return False, "the origin remote is not a github.com repository GitHub can be asked about"
+    gh = shutil.which("gh")
+    if gh is None:
+        return False, "the gh command is not installed, so GitHub could not be asked"
+    base = "repos/" + "/".join(urllib.parse.quote(part, safe="") for part in repo.groups())
+    quoted = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
+    by_branch = required_by_branch(gh_json(gh, f"{base}/branches/{quoted}"))
+    by_rules = required_by_rules(gh_json(gh, f"{base}/rules/branches/{quoted}"))
+    if by_branch is None or by_rules is None:
+        return False, f"GitHub could not be asked about the required checks on {branch}"
+    if by_branch[0] or any(checks for _, checks, _ in by_rules[0]):
+        return True, None
+    return False, f"GitHub requires no status check on {branch}"
+
+
+def decide_item(repo, paths, item, text):
+    """Return ('auto', None) or ('pr-only', reason) for an item's pull request into its project branch."""
+    if asked_for(text, ITEM_POLICY) != "auto":
+        return "pr-only", "the settings file does not say 'Item merges: auto'"
+    if not on_loop_branch(repo):
+        return "pr-only", "the production repo is not on a loop branch"
+    if not loop_gate.hooks_installed(repo):
+        return "pr-only", "the loop's git hooks are not installed in this clone (loop_gate.py git-hooks install)"
+    if not hook_recorded(paths["production"]):
+        return "pr-only", "the loop's gate has recorded no hook call for this repo in the last 12 hours"
+    enforced, why = requires_checks(paths["key"], item["base"])
+    return ("auto", None) if enforced else ("pr-only", why)
+
+
+def item_of(repo, paths):
+    """Return the item.json of the run the repo is on (None for a single run); a malformed one raises NotSet."""
+    found = BRANCH.match(loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or "")
+    return loop_paths.read_item(loop_paths.spec_dir(paths, found.group(1))) if found else None
+
+
 def named_checks(text):
     """Return (names, app) from the settings' 'Verification check' and 'Verification app' lines."""
     def value(pattern):
@@ -239,6 +280,12 @@ def decide(repo, pr_only):
     text = read(paths["settings"])
     if text is None:
         return "pr-only", f"the settings file {paths['settings']} is missing"
+    try:
+        item = item_of(repo, paths)
+    except loop_paths.NotSet as error:
+        return "pr-only", f"item.json is not usable: {error}"
+    if item:
+        return decide_item(repo, paths, item, text)
     if asked_for(text) != "auto":
         return "pr-only", "the settings file does not say 'Merge policy: auto'"
     if not on_loop_branch(repo):
