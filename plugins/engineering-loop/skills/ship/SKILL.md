@@ -1,7 +1,7 @@
 ---
 name: ship
 description: Stage 5 of the engineering loop. Push the verified branch, open the pull request with gh, watch CI, fix CI failures and verify again, and merge only when the merge policy says the loop may. Use on its own to ship a verified branch.
-argument-hint: "[spec number] [--pr-only]"
+argument-hint: "[spec number] [--pr-only]   (an item run: the base is in item.json)"
 ---
 
 # Engineering loop: ship
@@ -18,6 +18,11 @@ operation under "In progress" before you start it, and clear it when you have co
    the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; it is never committed. Commit
    the specs repo.
 2. **Push** the branch and set its upstream.
+   **Item mode.** If the spec folder holds `item.json`, this run is an item of a project: its base branch is the
+   `base` in that file, not the default branch. Pass `--base [that branch]` to every `loop_gate.py check pr` and
+   `check merge`, open the pull request with `gh pr create --base [that branch]`, and read "the default branch"
+   below as that branch. The pull request's title is "[nnn] W[nnn]: [title]" and its body names the item. The
+   gate refuses a pull request whose base is another branch, and a merge of one.
 3. **Pull request.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
    Look for a pull request that already exists for the branch (`gh pr list --head loop/[nnn]-[slug] --state all`)
@@ -40,6 +45,9 @@ operation under "In progress" before you start it, and clear it when you have co
      refuses: the pull request you hand over must carry a record for its current commit. Then leave the pull
      request open and green, and tell the user the reason the policy printed. This is the normal end of a run. Do
      not try to change the reason.
+   - In item mode the line is "auto" only under the approved preflight's `Item merges: auto`, never the settings;
+     "pr-only" ends the run as parked: leave the pull request open and write `result.json` with its reason, never
+     merge by hand.
    - "merge policy: auto": `git fetch`, then run `... loop_gate.py" check merge`. It passes only when the record is
      about this exact commit, every requirement is "pass", the branch is pushed and equal to its upstream, the
      default branch's tip is in the branch, and the specs record is committed. "base:" means the default branch
