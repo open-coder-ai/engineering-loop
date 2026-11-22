@@ -24,7 +24,8 @@ Everything below is on `main`. Plugin version 0.11.0.
   its production repo. Both are unrun until the next dry run.
 - **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
   loop. Ten agents, listed in `plugin.json`.
-- **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow.
+- **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow. Measured on
+  2026-11-22: 455 tests, all passing (`python3 -m unittest discover -s tests`).
 - **The loop's own four rules**, enforced by `scripts/loop_gate.py`: a hook in Claude Code, a script the
   orchestrator agent runs in every agent.
 - **Check packs** chosen by what a change touches (`skills/rules/checks/`, `scripts/select_checks.py`), the
@@ -399,6 +400,32 @@ of the two statuses from the check, whatever the change record says. Also: the t
 read, old successes cannot be revoked in that run and every tip shows `error` until a person acts; when a revocation
 post fails the old `success` stays until a later run. Not checked on GitHub: the 422 answer for an unknown SHA, and
 the limit I believe GitHub keeps of 1,000 statuses per commit and context. A fourth review found further ways to the same undeserved `success`; the posting was parked.
+
+## Follow-up external review, 2026-11-22
+A second outside review (org-plan `discovery/2026-11-22-engineering-loop-follow-up-review.md`, at `47b8842`) left
+three findings, all addressed on branch `review-2-remediation`:
+- **F1 (auto-merge eligibility):** `merge_policy.py` says `auto` only when the settings say so and name a
+  `Verification check` (optionally a `Verification app`), GitHub requires that check from that app, branches must be up
+  to date or a merge queue is required, the hook marker is fresh and the repo is on a loop branch; otherwise `pr-only`
+  with a reason. Ship checks the PR with `gh pr view` and merges with `--match-head-commit`. Tested against a stand-in
+  `gh` only; never against live GitHub.
+- **F2 (verification outside the stamped commit):** `verify_checkout.py prepare|status|clean` runs verification in a
+  fresh clone of the exact stamped commit; `status` fails when setup or tests changed tracked files or left untracked
+  files that are not build output; the original checkout is never touched; a failed run keeps its checkout as evidence.
+- **F3 (result parser):** one strict `ran_verdict` judges every "Ran and passed" cell: at least one pass, no failure or
+  error, no negation or contradiction, stated exit status 0; a bare `yes`, `PASS`, `OK` and `BUILD SUCCESSFUL` are refused.
+
+Status of the first review's findings, brought forward:
+
+| ID | Status now |
+| --- | --- |
+| H1 | Partly. Candidate, spec and lock are bound locally; verification runs in a fresh checkout of the stamped commit (F2); auto needs a named check GitHub requires on an up-to-date or queued branch (F1). Open: that GitHub really enforces it on the merge candidate, `--match-head-commit` behaviour and merge queue behaviour, none run live |
+| H2 | Remediated locally: one strict schema and one strict verdict (F3). Open: that a pass's evidence is true is not checked |
+| H3 | Partly. `pr-only` by default, reviewer tool grants reduced. Open: separate file, credential and network permissions are unverified, and Bash is still available to reviewers |
+| H4 | Remediated locally: locks last through Ship. Open: independent approval and remote enforcement |
+| M1 | Partly. Open: pushed working handoffs stay in the specs repo's history |
+| M2 | Remediated; still a review-routing heuristic |
+| M3 | Partly. Open: live GitHub operation, recovery after interruption and cross-host permissions are unvalidated |
 
 ## Research behind the decisions
 Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable

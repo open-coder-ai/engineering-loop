@@ -92,7 +92,7 @@ skills/
   retro/    SKILL.md
   dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py
-            verify_record.py  collect_run_summary.py  loop_gate.py  merge_policy.py
+            verify_record.py  verify_checkout.py  collect_run_summary.py  loop_gate.py  merge_policy.py
             dry_run.py  dry_run_cases/    the sandbox for a dry run, and its built-in use cases
 hooks/      claude-hooks.json             runs loop_gate.py before git commit, gh pr create and gh pr merge
 ```
@@ -112,6 +112,7 @@ the result and does its own check: both, not one instead of the other.
 | `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `findings FILE` checks a saved findings file against the count line its agent ended with. `record ... start` is written before an agent is started; `budget` counts the larger of starts and finished runs, so agents started together count before they finish | every stage, ship; `start` then `budget` before each agent is started |
 | `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number, creates the spec folder, and commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
 | `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
+| `verify_checkout.py` | `prepare` makes a fresh checkout of the exact stamped commit outside the working tree, without the original's staged, unstaged or untracked files. `status` fails when setup or tests changed a tracked file or left an untracked file that is not build output. `clean` removes it; a failed run keeps it as evidence. The original checkout is never touched | verify |
 | `merge_policy.py` | not a check: prints `merge policy: auto` or `merge policy: pr-only (<reason>)` (see "Merge policy") | ship, before any merge |
 | `dry_run.py` | not a check: `start` builds the sandbox for a dry run, `report` checks its end state and prints `dry run: PASS` or `FAIL`, `clean` removes it | the dry-run skill |
 
@@ -199,7 +200,9 @@ verifier agent to verify again before that stamp; nothing checks who wrote it. S
 verify always means another verify. What "well-formed" means: exactly one row per requirement, a result of `pass`,
 `fail` or `cannot tell` and nothing else, a reason for anything but a pass, and for a pass a test file that exists in
 the production repo (or `command:` and the command that was run) and a "Ran and passed" cell quoting the runner's
-line that shows the tests passed, with no failure or error count and not zero passed. That the cells are true is not checked. A
+line that shows the tests passed. One strict reading (`ran_verdict` in `verify_record.py`) judges every such cell: at
+least one test passed, no failure or error, no negation or contradiction ("not passed"), and an exit status of 0
+where one is stated. All-skipped runs, a bare `yes`, `PASS`, `OK` or `BUILD SUCCESSFUL` are refused. That the cells are true is not checked. A
 `cannot tell` may open a pull request; the loop never merges it.
 
 Working files (`.run/`) stay until the run is over, after the merge or once the pull request is handed over, so
@@ -217,18 +220,39 @@ Everything else, general safety such as secrets, destructive commands and force-
 
 ## Merge policy
 A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it.
-`scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all three hold:
+`scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all of these hold:
 1. the settings file says `Merge policy: auto`;
-2. GitHub requires status checks on the production repo's default branch (branch protection or a ruleset);
-3. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your own folder,
-   `~/.engineering-loop/hook-seen.json`, never in either repo).
+2. the settings file names the verification check, as `- Verification check: [name]` (and may name its app with
+   `- Verification app: [id]`);
+3. GitHub requires that named check on the default branch (branch protection or a ruleset), from the named app, or
+   from an app GitHub reports when the settings name none. A different required check, such as `script-tests`
+   alone, is not enough;
+4. the default branch requires branches to be up to date, or a merge queue is required, so the check is judged on
+   what would really be merged;
+5. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your own folder,
+   `~/.engineering-loop/hook-seen.json`, never in either repo);
+6. the repo is on a loop branch.
 
-Anything else is `pr-only`, with the reason: the settings do not ask for auto, GitHub requires no status checks on the default branch,
-GitHub could not be asked (the default branch name or the origin's owner and name is checked before any call), there is no recent hook marker, or `--pr-only` was passed. Today the third condition can
-only hold in Claude Code. The marker is not proof: an agent with file access can write the file. It tells an agent
-with no hook from one with a hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the other two hold.
+Anything else is `pr-only`, with the reason: the settings do not ask for auto, no verification check is named,
+GitHub does not require it, it comes from another app, nothing keeps it current, GitHub could not be asked, there is
+no recent hook marker, or `--pr-only` was passed. Today the hook condition can only hold in Claude Code. The
+marker is not proof: an agent with file access can write the file. It tells an agent with no hook from one with a
+hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the rest hold.
 
-Not tested: the question to GitHub has only been run against a stand-in for `gh`, never against a real repository.
+The loop's own check on GitHub is parked (see below), so no such check exists for the loop to name: in practice auto
+stays off, and every run stops at the pull request. If Ship ever merges, it runs
+`gh pr view` first and merges with `--match-head-commit`, so the commit it merges is the one that was verified.
+
+### What is verified locally and what needs GitHub
+Verified locally, by tests:
+- the policy's decisions, against GitHub-shaped answers from a stand-in `gh`;
+- the fresh checkout (`verify_checkout.py`, below) and its refusals;
+- the parser for "Ran and passed" cells.
+
+Needs a live GitHub integration and has never been exercised:
+- that GitHub really enforces the named check on the commit it would merge;
+- how `--match-head-commit` behaves on a real pull request;
+- how a merge queue behaves.
 
 ## A check GitHub enforces: parked
 A check that GitHub itself enforces on the verification record was built and parked on 2026-11-22, after four
