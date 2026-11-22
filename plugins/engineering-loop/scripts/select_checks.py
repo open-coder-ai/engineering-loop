@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 
+import loop_paths
 from check_sizing import changed_files, matches, parse_block, sizing_line
 from loop_md import read_text, stop
 
@@ -14,6 +15,8 @@ AREAS_FILE = os.path.join(HERE, "check_areas.json")
 PACKS = os.path.normpath(os.path.join(HERE, "..", "skills", "rules", "checks"))
 OWN_SESSION = ("security", "dependencies")
 TASK = re.compile(r"^### (T\d+)\b", re.MULTILINE)
+SENSITIVE = re.compile(r"^\s*-\s*Sensitive paths:\s*(.*)$", re.MULTILINE)
+SENSITIVE_AREA = "security"
 
 
 def load_areas(path):
@@ -34,53 +37,84 @@ def areas_of_files(areas, files):
     return found
 
 
-def areas_of_plan(areas, plan_text, task):
+def sensitive_paths(repo, settings):
+    """Return the owner's sensitive path patterns from the settings file; none when there is no file or no line."""
+    if settings is None:
+        try:
+            settings = loop_paths.resolve(repo)["settings"]
+        except loop_paths.NotSet:
+            return []
+    if not os.path.exists(settings):
+        return []
+    found = SENSITIVE.search(read_text(settings))
+    if not found:
+        return []
+    value = re.sub(r"<!--.*?-->", "", found.group(1)).strip().strip("[]")
+    patterns = [item.strip(" `") for item in value.split(",")]
+    return [item for item in patterns if item and item.lower() != "none"]
+
+
+def mark_sensitive(found, files, sensitive):
+    """Select the security area, with its reason, when a file is one the owner listed as sensitive."""
+    hit = next((path for path in files if matches(path, sensitive)), None)
+    if hit:
+        found[SENSITIVE_AREA] = f"sensitive path (settings file): {hit}"
+
+
+def areas_of_plan(areas, plan_text, task, sensitive=()):
     """Return {area: why} for a task, from its sizing block's flags and the files it declares."""
     block = parse_block(sizing_line(plan_text, task))
     found = {name: f"declared file {path}" for name, path in areas_of_files(areas, block["files"]).items()}
     for name, area in areas.items():
         if area.get("sizing") and block[area["sizing"]]:
             found.setdefault(name, f"sizing block says {area['sizing'].replace('_', ' ')}: yes")
+    mark_sensitive(found, block["files"], sensitive)
     return found
 
 
-def added_lines(repo, base, head, files):
-    """Return (path, line) for every line the diff adds, reading new untracked files whole."""
+def changed_lines(repo, base, head, files):
+    """Return (path, 'adds' or 'removes', line) for every line the diff changes, reading new untracked files whole."""
     revisions = [base, head] if head else [base]
     result = subprocess.run(
         ["git", "-C", repo, "diff", "-U0", "--no-renames", *revisions], capture_output=True, text=True, check=False
     )
     if result.returncode != 0:
         stop(f"git diff: {result.stderr.strip()}")
-    lines, path, seen = [], None, set()
+    lines, old, new, seen = [], None, None, set()
     for line in result.stdout.splitlines():
-        if line.startswith("+++ "):
-            path = line[6:] if line.startswith("+++ b/") else None
-            seen.add(path)
-        elif line.startswith("+") and not line.startswith("+++") and path:
-            lines.append((path, line[1:]))
+        if line.startswith("--- "):
+            old = line[6:] if line.startswith("--- a/") else None
+        elif line.startswith("+++ "):
+            new = line[6:] if line.startswith("+++ b/") else None
+            seen.update(path for path in (old, new) if path)
+        elif line.startswith("+") and new:
+            lines.append((new, "adds", line[1:]))
+        elif line.startswith("-") and old:
+            lines.append((old, "removes", line[1:]))
     for name in files:
         if name not in seen:
             try:
                 with open(os.path.join(repo, name), encoding="utf-8", errors="replace") as handle:
-                    lines += [(name, text.rstrip("\n")) for text in handle]
+                    lines += [(name, "adds", text.rstrip("\n")) for text in handle]
             except OSError:
                 continue
     return lines
 
 
-def areas_of_diff(areas, repo, base, head):
-    """Return {area: why} for the real diff, from changed paths and from signals in the lines it adds."""
+def areas_of_diff(areas, repo, base, head, sensitive=()):
+    """Return {area: why} for the real diff: changed paths, signals in lines it adds or removes, sensitive paths."""
     files = changed_files(repo, base, head)
     found = {name: f"changed file {path}" for name, path in areas_of_files(areas, files).items()}
-    lines = added_lines(repo, base, head, files)
+    docs = areas.get("docs", {}).get("paths", [])
+    lines = [item for item in changed_lines(repo, base, head, files) if not matches(item[0], docs)]
     for name, area in areas.items():
         if name in found or not area["signals"]:
             continue
         pattern = re.compile("|".join(area["signals"]), re.IGNORECASE)
-        hit = next(((path, text) for path, text in lines if pattern.search(text)), None)
+        hit = next((item for item in lines if pattern.search(item[2])), None)
         if hit:
-            found[name] = f"{hit[0]} adds: {hit[1].strip()[:80]}"
+            found[name] = f"{hit[0]} {hit[1]}: {hit[2].strip()[:80]}"
+    mark_sensitive(found, files, sensitive)
     return found
 
 
@@ -97,22 +131,24 @@ def report(title, found):
 def plan(args):
     """Print the areas each task (or one task) declares."""
     areas, text = load_areas(args.areas), read_text(args.plan)
+    sensitive = sensitive_paths(args.repo, args.settings)
     tasks = [args.task] if args.task else TASK.findall(text)
     if not tasks:
         stop("plan.md has no tasks (### T01: ...)")
     for task in tasks:
-        report(f"checks {task} (plan)", areas_of_plan(areas, text, task))
+        report(f"checks {task} (plan)", areas_of_plan(areas, text, task, sensitive))
     return 0
 
 
 def diff(args):
     """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare."""
     areas = load_areas(args.areas)
-    found = areas_of_diff(areas, args.repo, args.base, args.head)
+    sensitive = sensitive_paths(args.repo, args.settings)
+    found = areas_of_diff(areas, args.repo, args.base, args.head, sensitive)
     report("checks (diff)", found)
     if not (args.plan and args.task):
         return 0
-    declared = areas_of_plan(areas, read_text(args.plan), args.task)
+    declared = areas_of_plan(areas, read_text(args.plan), args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
     if undeclared:
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
@@ -131,11 +167,12 @@ def main(argv=None):
     dif = commands.add_parser("diff", help="the areas a task's real diff touches")
     dif.add_argument("--base", required=True, help="the commit the task started from")
     dif.add_argument("--head", help="the task's last commit; omit to compare the working tree")
-    dif.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     dif.add_argument("--plan", help="with --task: also compare with what the plan declared")
     dif.add_argument("--task", help="task ID, for example T01")
     dif.set_defaults(run=diff)
     for sub in (pln, dif):
+        sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
+        sub.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
         sub.add_argument("--areas", default=AREAS_FILE, help="JSON file of path patterns and signals per area")
     args = parser.parse_args(argv)
     return args.run(args)
