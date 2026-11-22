@@ -66,6 +66,26 @@ class CheckCoverage(unittest.TestCase):
     def test_padding_inside_a_cell_is_not_a_wording_change(self):
         self.assertEqual(cover(self.folder())[0], 0)
 
+    def test_a_file_the_spec_size_line_names_and_the_plan_does_not_is_a_warning(self):
+        spec = SPEC + "\n## Size\nnormal · tests go in `tests/test_export.py` and src/export.py\n"
+        plan = PLAN + "\n## Tasks\n### T01\nFiles: src/export.py, tests/test_csv.py\n"
+        code, out, _ = cover(self.folder(spec=spec, plan=plan, verify=None), "--stage", "plan")
+        self.assertEqual(code, 0, out)
+        self.assertIn("warning: spec.md Size names tests/test_export.py, which plan.md does not mention", out)
+        self.assertNotIn("src/export.py, which", out)
+        self.assertIn("coverage: ok", out)
+
+    def test_a_size_line_whose_files_the_plan_mentions_prints_no_warning(self):
+        spec = SPEC + "\n## Size\nnormal · tests/test_export.py\n"
+        plan = PLAN + "\nTests: tests/test_export.py\n"
+        out = cover(self.folder(spec=spec, plan=plan, verify=None), "--stage", "plan")[1]
+        self.assertNotIn("warning", out)
+
+    def test_a_size_line_naming_no_file_prints_no_warning(self):
+        spec = SPEC + "\n## Size\nquick · one small change\n"
+        out = cover(self.folder(spec=spec, verify=None), "--stage", "plan")[1]
+        self.assertNotIn("warning", out)
+
     def test_plan_stage_does_not_need_verify(self):
         code, out, _ = cover(self.folder(verify=None), "--stage", "plan")
         self.assertEqual(code, 0, out)

@@ -74,7 +74,7 @@ def gh_json(gh, path):
 
 
 def protected_by_branch(answer):
-    """Return whether classic branch protection requires a status check; None when the answer is not the shape expected."""
+    """Return whether classic branch protection requires a status check; None when the answer has another shape."""
     if not isinstance(answer, dict):
         return None
     protection = answer.get("protection")
@@ -94,7 +94,7 @@ def protected_by_branch(answer):
 
 
 def protected_by_rules(answer):
-    """Return whether a ruleset on the branch requires a status check; None when the answer is not the shape expected."""
+    """Return whether a ruleset on the branch requires a status check; None when the answer has another shape."""
     if not isinstance(answer, list) or not all(isinstance(rule, dict) for rule in answer):
         return None
     for rule in answer:

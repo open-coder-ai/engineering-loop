@@ -15,6 +15,9 @@ agents, run things, check, route and commit.
 Before starting any agent, record its start and then check the budget, as the rules say:
 `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] start --stage build --agent
 [name] --task T[nn]`, then `... collect_run_summary.py" budget [spec-folder]`.
+After each return and your own check of it, record `... collect_run_summary.py" record [spec-folder] agent --stage
+build --agent [name] --task T[nn]`. A fix round or a resumed agent is another start before and another `agent` after.
+Give every agent the full spec folder path: it writes its notes and hand-overs there, never into the production repo.
 Documentation, README and changelog changes are tasks like any other: they are built here, never added in ship.
 1. **Check the task against the plan.** Read the task, its approach sections and coverage rows. Where they differ,
    the plan's approach and coverage rows win; correct the hand-off and note it. If spec.md changed after the spec
@@ -73,9 +76,9 @@ Documentation, README and changelog changes are tasks like any other: they are b
    the pack files for the areas the diff touches, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
-   pack, and the dependencies pack when a dependency changed → `.run/handoff/T[nn]/findings-security.md`. Give
+   pack, and the dependencies pack when a dependency changed → `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
    neither reviewer the other's findings. Neither agent can write files: save each reply, unchanged and in full, to
-   `.run/handoff/T[nn]/findings-review.md` and `findings-security.md` before acting on it, each written from the
+   `[spec-folder]/.run/handoff/T[nn]/findings-review.md` and `findings-security.md` before acting on it, each written from the
    reply as a whole with one write; never retype, rewrite, shorten or reorder it, and never overwrite an earlier
    round's file (`findings-review-round2.md`, `-round3`). Then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings
@@ -85,10 +88,12 @@ Documentation, README and changelog changes are tasks like any other: they are b
 7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings files or the real
    output of a failed check. A security finding is routed exactly like the reviewer's; you never waive one. Re-run
    step 5; each reviewer re-reviews only what changed, from its own earlier findings.
-8. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read its output; a refusal goes to
-   the same agent as a fix round. **Commit** "[nnn] T[nn]: title", update progress.md, and record the task in the run log (`collect_run_summary.py
-   record ... task`, with the declared and actual file counts `check_sizing.py` printed) beside the agents,
-   findings, wrong reports caught and rounds already recorded.
+8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
+   the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
+   its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", update
+   progress.md, and record the task in the run log (`collect_run_summary.py record ... task`, with the declared and
+   actual file counts `check_sizing.py` printed) beside the agents, findings, wrong reports caught and rounds
+   already recorded.
 
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
@@ -97,7 +102,7 @@ round; one that needs a person parks the task. Never commit with hooks skipped. 
 `collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
 ## When a task keeps failing
-Write a short diagnosis in `.run/handoff/T[nn]/diagnosis.md`, then route once:
+Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then route once:
 | Diagnosis | Action |
 | --- | --- |
 | The test is wrong | Back to a test author agent with the diagnosis |
@@ -112,7 +117,7 @@ Write a short diagnosis in `.run/handoff/T[nn]/diagnosis.md`, then route once:
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
   branch]`) and give them to it; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
-  Save each reply, unchanged and in full, to `.run/handoff/branch/findings-review.md` (the security reviewer's
+  Save each reply, unchanged and in full, to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
   alongside it, as above) and run the same `findings` check on each.
 - Run the full suite once more on the finished branch, and
   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more. Continue to

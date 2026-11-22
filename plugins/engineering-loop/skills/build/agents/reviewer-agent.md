@@ -40,7 +40,7 @@ every requirement has code and a test somewhere on the branch; docs the plan req
 
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
-`.run/handoff/T[nn]/findings-review.md` (or `.run/handoff/branch/findings-review.md`).
+`[spec-folder]/.run/handoff/T[nn]/findings-review.md` (or `[spec-folder]/.run/handoff/branch/findings-review.md`).
 Format: one line per finding, starting with `blocking:` or `non-blocking:`, then file and line, what is wrong, and the
 plan section, coverage row or task it breaks (branch review: which task it belongs to). A finding is never split
 over lines or put in a table. If there are no findings, list what the diff demonstrably gets right against the task

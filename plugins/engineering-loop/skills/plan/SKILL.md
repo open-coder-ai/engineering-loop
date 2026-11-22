@@ -11,7 +11,7 @@ argument-hint: "[spec number]"
 Load `engineering-loop:rules` first. You are the orchestrator agent. You do not write the plan and you do not choose between
 options; the planner agent does both and logs every decision.
 
-1. **Explore.** Start `engineering-loop:explorer-agent` → `.run/handoff/current-state.md`. Skip it for quick work where the
+1. **Explore.** Start `engineering-loop:explorer-agent` → `[spec-folder]/.run/handoff/current-state.md`. Skip it for quick work where the
    spec already names the files; record "explorer: skipped".
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md, `templates/plan.md` and the
    folder of check packs (`checks/` in the rules skill) → `plan.md` with approach, decisions (options rejected, why,
@@ -19,6 +19,9 @@ options; the planner agent does both and logs every decision.
    block, a risk and the areas it touches. Each task's tests go in test files that no other task's tests are added to:
    a shared test file changes a locked hash and forces a correction. Documentation, README and
    changelog changes the work calls for are tasks in the plan: nothing is added to the production repo after verify.
+   Record `start` before each agent in this stage and `agent` after each return, fix-round re-runs included.
+   When the planner agent chooses different files than the spec's Size line names, it updates that line, through
+   the spec stage's re-read rule, and the spec critic agent reads the changed lines again.
 2a. **spec.md changed?** If it changed since the spec stage, the spec critic agent reads the changed requirements
    again before this stage goes on.
 3. **Guardrail forecast.** Check the plan's forecast table yourself against `chock status`: every task touching CI
@@ -28,8 +31,9 @@ options; the planner agent does both and logs every decision.
    once, in one batch, with its recommendation (or assume, with `--no-questions`).
 4. **Check it yourself.** Run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
-   missing ID, an extra ID or changed wording is a finding for the planner agent. Then count requirement IDs in spec.md against the coverage table (one for one, wording
-   identical). Every requirement lands in a task. Every file the plan names exists or is marked "new". Every sizing
+   missing ID, an extra ID or changed wording is a finding for the planner agent; a "warning:" about a file the
+   spec's Size line names and the plan does not is not a refusal: the planner agent updates the Size line.
+   Then count requirement IDs in spec.md against the coverage table (one for one, wording identical). Every requirement lands in a task. Every file the plan names exists or is marked "new". Every sizing
    block is complete and unknowns are "yes". Task order has no cycles. Every document the change makes untrue has a
    task that corrects it.
 4a. **Check packs.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md`
@@ -39,7 +43,7 @@ options; the planner agent does both and logs every decision.
 5. **Challenge.** Start `engineering-loop:plan-challenger-agent` (skip for quick work) with spec.md, plan.md and the
    pack files for the areas step 4a found. It checks coverage, attacks the approach, confirms each sizing block,
    checks each pack's Plan section is answered, and cold-reads each task.
-   The agent cannot write files: save its reply, unchanged and in full, to `.run/handoff/findings-plan.md` before
+   The agent cannot write files: save its reply, unchanged and in full, to `[spec-folder]/.run/handoff/findings-plan.md` before
    acting on it, written from the reply as a whole with one write; never retype, rewrite, shorten or reorder it, and
    never overwrite an earlier round's file (`findings-plan-round2.md`, `-round3`). Then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings

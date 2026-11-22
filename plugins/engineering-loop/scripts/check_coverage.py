@@ -1,10 +1,13 @@
 """Check that every requirement in spec.md is covered in plan.md and verified in verify.md."""
 import argparse
 import os
+import re
 import sys
 
 import verify_record
-from loop_md import malformed_ids, read_text, requirement_rows, stop
+from loop_md import malformed_ids, read_text, requirement_rows, section, stop
+
+FILE_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,7}(?![\w])|(?<![\w.-])[\w.-]+/[\w.-]+")
 
 
 def duplicates(rows):
@@ -33,6 +36,16 @@ def compare(spec_rows, other_rows, name, same_wording):
         if req_id not in spec_ids:
             findings.append(f"{name}: {req_id} is not a requirement in the spec")
     return findings
+
+
+def size_warnings(spec_dir):
+    """Return a warning for each file path the spec's Size section names that plan.md never mentions."""
+    if not os.path.exists(os.path.join(spec_dir, "plan.md")):
+        return []
+    size = "\n".join(section(read_text(os.path.join(spec_dir, "spec.md")), "Size")).replace("`", "")
+    plan = read_text(os.path.join(spec_dir, "plan.md"))
+    return [f"warning: spec.md Size names {path}, which plan.md does not mention (update the Size line if the plan "
+            "chose other files)" for path in dict.fromkeys(FILE_PATH.findall(size)) if path not in plan]
 
 
 def check(spec_dir, stage, repo=None):
@@ -71,6 +84,8 @@ def main(argv=None):
     repo = args.repo if args.stage == "verify" and verify_record.in_repo(args.repo) else None
     count, findings = check(args.spec_dir, args.stage, repo)
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
+    for warning in size_warnings(args.spec_dir) if args.stage == "plan" else []:
+        print(warning)
     if findings:
         print(f"coverage: FAIL ({len(findings)} finding(s), {count} requirement(s) in spec.md)")
         for finding in findings:

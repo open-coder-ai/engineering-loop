@@ -23,6 +23,11 @@ class CollectRunSummary(unittest.TestCase):
         code, out, err = run_script("collect_run_summary.py", "record", self.spec_dir, kind, *args)
         self.assertEqual(code, 0, out + err)
 
+    def ran(self, *args):
+        """Record an agent's start and then its return, as the rules say, with the same stage, agent and task."""
+        self.record("start", *args[:args.index("--agent") + 2])
+        self.record("agent", *args)
+
     def summary(self, *args):
         """Write the summary and return its text."""
         code, out, err = run_script("collect_run_summary.py", "write", self.spec_dir, *args)
@@ -39,13 +44,13 @@ class CollectRunSummary(unittest.TestCase):
         self.record("guardrails", "--policies", "scan-secrets (production), protect-main-branch (production)")
         self.record("question", "--count", "2")
         self.record("skip", "--stage", "plan", "--agent", "explorer-agent", "--why", "quick work")
-        self.record("agent", "--stage", "build", "--agent", "implementer-agent", "--task", "T01", "--tokens", "1200",
-                    "--wrong-report")
-        self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "1",
-                    "--non-blocking", "2", "--tokens", "800")
+        self.ran("--stage", "build", "--agent", "implementer-agent", "--task", "T01", "--tokens", "1200",
+                 "--wrong-report")
+        self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "1",
+                 "--non-blocking", "2", "--tokens", "800")
         self.record("fix-round", "--stage", "build", "--task", "T01")
-        self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "0",
-                    "--non-blocking", "1")
+        self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "0",
+                 "--non-blocking", "1")
         self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
                     "--rounds", "1")
         self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
@@ -67,11 +72,11 @@ class CollectRunSummary(unittest.TestCase):
         self.assertIn("- Guardrails: scan-secrets (production), protect-main-branch (production)", text)
 
     def test_spend_nobody_reported_is_unmeasured(self):
-        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--blocking", "0")
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent", "--blocking", "0")
         self.assertEqual(self.row(self.summary(), "spec")[6], "unmeasured")
 
     def test_unfilled_fields_stay_as_placeholders(self):
-        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent")
         text = self.summary()
         self.assertIn("- Result: [merged #PR | PR open #PR | stopped: reason]", text)
         self.assertIn("- Guardrails: not recorded", text)
@@ -87,15 +92,15 @@ class CollectRunSummary(unittest.TestCase):
             self.assertEqual(handle.read().count('"model": "sonnet"'), 2)
 
     def test_models_line_shows_inherit_one_model_mixed_and_not_recorded(self):
-        self.record("agent", "--stage", "plan", "--agent", "explorer-agent", "--model", "inherit")
-        self.record("agent", "--stage", "build", "--agent", "builder-agent", "--model", "opus")
-        self.record("agent", "--stage", "build", "--agent", "implementer-agent", "--model", "opus")
+        self.ran("--stage", "plan", "--agent", "explorer-agent", "--model", "inherit")
+        self.ran("--stage", "build", "--agent", "builder-agent", "--model", "opus")
+        self.ran("--stage", "build", "--agent", "implementer-agent", "--model", "opus")
         self.record("start", "--stage", "build", "--agent", "reviewer-agent", "--model", "haiku")
         self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--model", "sonnet")
         self.assertEqual(self.models(), "- Models: explore inherit · write opus · review mixed (haiku, sonnet)")
 
     def test_models_line_says_not_recorded_when_no_event_carries_a_model(self):
-        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(self.models(), "- Models: explore not recorded · write not recorded · review not recorded")
 
     def budget(self, *args):
@@ -169,12 +174,33 @@ class CollectRunSummary(unittest.TestCase):
         self.assertIn("2 of 5 agent runs", self.budget("--runs", "5")[1])
 
     def test_the_summary_tables_ignore_start_events(self):
-        self.record("start", "--stage", "plan", "--agent", "planner-agent")
         self.record("start", "--stage", "spec", "--agent", "spec-critic-agent")
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         text = self.summary()
         self.assertEqual(self.row(text, "spec")[1], "spec-critic-agent ×1")
         self.assertEqual(self.row(text, "plan")[1:], ["", "", "", "", "", ""])
+
+    def test_write_refuses_an_agent_started_twice_and_recorded_once(self):
+        for _ in range(2):
+            self.record("start", "--stage", "verify", "--agent", "verifier-agent")
+        self.record("agent", "--stage", "verify", "--agent", "verifier-agent")
+        code, out, err = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("verify", out)
+        self.assertIn("verifier-agent: 2 start record(s), 1 agent record(s)", out)
+        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
+
+    def test_write_refuses_an_agent_recorded_without_its_start(self):
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("spec-critic-agent: 0 start record(s), 1 agent record(s)", out)
+
+    def test_write_passes_when_every_start_has_its_agent_record(self):
+        for _ in range(2):
+            self.record("start", "--stage", "verify", "--agent", "verifier-agent")
+            self.record("agent", "--stage", "verify", "--agent", "verifier-agent")
+        self.assertIn("verifier-agent ×2", self.row(self.summary(), "verify")[1])
 
     def test_a_start_needs_its_stage_and_agent(self):
         code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "start", "--stage", "build")

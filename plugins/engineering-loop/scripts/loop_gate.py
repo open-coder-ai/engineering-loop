@@ -15,7 +15,11 @@ import verify_record
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
-LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/))")
+LOOP_FILE = re.compile(
+    r"^(\.engineering-loop\.md$"
+    r"|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/)"
+    r"|\.run/(progress\.md$|run-log\.jsonl$|handoff/))"
+)
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
 PULL_ENDPOINT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge\b")

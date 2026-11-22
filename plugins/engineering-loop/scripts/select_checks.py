@@ -119,7 +119,7 @@ def areas_of_diff(areas, repo, base, head, sensitive=()):
 
 
 def report(title, found):
-    """Print the areas, why each was picked, the pack files to hand to the agents, and whether a separate review runs."""
+    """Print the areas, why each was picked, the pack files for the agents, and whether a security review runs."""
     print(f"{title}: {', '.join(sorted(found)) or 'none'}")
     for name in sorted(found):
         print(f"- {name}: {found[name]}")

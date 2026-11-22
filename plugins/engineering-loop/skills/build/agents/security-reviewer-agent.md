@@ -38,7 +38,7 @@ when the diff changes a dependency. On a fix round: only the fix diff and your e
 
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
-`.run/handoff/T[nn]/findings-security.md`.
+`[spec-folder]/.run/handoff/T[nn]/findings-security.md`.
 Format: one line per finding, starting with `blocking:` or `non-blocking:`, then file and line, what an attacker can
 do and with what input, the evidence (output quoted, or "inferred from" and what), and the pack line or spec
 requirement it breaks. A finding is never split over lines or put in a table. A fault that lets someone read, change

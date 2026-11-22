@@ -194,11 +194,29 @@ def summary(spec_dir, events, result, ci, left_open):
     return "\n".join(lines) + "\n"
 
 
+def unmatched(events):
+    """Return a line for each stage and agent whose 'start' records and 'agent' records are not equal in number."""
+    counts = {}
+    for event in events:
+        if event["kind"] in ("start", "agent"):
+            key = (str(event.get("stage")), str(event.get("agent")))
+            counts.setdefault(key, {"start": 0, "agent": 0})[event["kind"]] += 1
+    return [f"stage {stage}, {agent}: {held['start']} start record(s), {held['agent']} agent record(s)"
+            for (stage, agent), held in sorted(counts.items()) if held["start"] != held["agent"]]
+
+
 def write(args):
-    """Write run-summary.md from the run log."""
+    """Write run-summary.md from the run log; refuse when an agent's starts and returns do not match."""
     events = load(args.spec_dir)
     if not events:
         stop(f"{log_path(args.spec_dir)} has no events")
+    odd = unmatched(events)
+    if odd:
+        print(f"run summary: REFUSED ({len(odd)} agent(s) with a different number of start and agent records)")
+        for line in odd:
+            print(f"- {line}")
+        print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included.")
+        return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(summary(args.spec_dir, events, args.result, args.ci, args.left_open))
