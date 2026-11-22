@@ -42,6 +42,16 @@ def can_symlink():
 SYMLINKS = unittest.skipUnless(can_symlink(), "this process cannot create symbolic links")
 
 
+def can_name(name):
+    """Return whether this file system can hold a file with this name (Windows refuses a tab, a quote, a backslash)."""
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            write(folder, name, "x")
+        except OSError:
+            return False
+    return True
+
+
 def stand_in(folder, name, text):
     """Write an executable stand-in command in folder; on Windows also a name.cmd launcher; return its path."""
     path = os.path.join(folder, name)

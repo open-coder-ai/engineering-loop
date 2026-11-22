@@ -113,10 +113,10 @@ def claim_of(folder):
 
 
 def sha256(path):
-    """Return the sha256 of a file's bytes, or None when it is absent."""
+    """Return the sha256 of a file's bytes with CRLF read as LF (a Windows checkout), or None when it is absent."""
     try:
         with open(path, "rb") as handle:
-            return hashlib.sha256(handle.read()).hexdigest()
+            return hashlib.sha256(handle.read().replace(b"\r\n", b"\n")).hexdigest()
     except OSError:
         return None
 

@@ -1,7 +1,11 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
+import sys
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, SCRIPTS, can_name, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import select_checks  # noqa: E402
 
 PLAN = """# Plan 001: Export
 
@@ -149,8 +153,18 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn("- security: src/reports/query.sql removes: verify_password(user)", out)
 
+    def test_N3_git_quoted_header_names_are_read_back_whatever_the_file_system(self):
+        for name in ("ta\tb.py", 'qu"ote.py', "back\\slash.py", "caf\u00e9.py"):
+            quoted = '"b/src/' + name.replace("\\", "\\\\").replace('"', '\\"').replace("\t", "\\t") + '"'
+            quoted = quoted.replace("\u00e9", "\\303\\251")
+            self.assertEqual(select_checks.header_path(quoted, "b/"), "src/" + name, quoted)
+
     def test_N3_a_file_name_that_git_quotes_for_a_tab_or_a_quote_keeps_its_removed_lines(self):
-        for name in ("src/reports/ta\tb.py", 'src/reports/qu"ote.py', "src/reports/back\\slash.py"):
+        names = [name for name in ("src/reports/ta\tb.py", 'src/reports/qu"ote.py', "src/reports/back\\slash.py")
+                 if can_name(name)]
+        if not names:
+            self.skipTest("this file system cannot hold a name with a tab, a quote or a backslash")
+        for name in names:
             write(self.repo, name, "def r():\n    verify_password(1)\n")
             self.base = self.commit("a file with a name that git quotes")
             write(self.repo, name, "def r():\n    pass\n")

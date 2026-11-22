@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import pathlib
 import re
 import subprocess
 import tempfile
@@ -197,12 +198,22 @@ class CiVerify(RepoCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         clone = os.path.join(folder.name, "clone")
-        self.git("clone", "-q", "--depth", "1", f"file://{self.specs}", clone, repo=self.specs)
+        self.git("clone", "-q", "--depth", "1", pathlib.Path(self.specs).as_uri(), clone, repo=self.specs)
         code, lines = self.ci(specs=clone)
-        self.assertEqual(code, 0)
+        self.assertEqual((code, lines[-1]), (0, f"engineering-loop: verified ({NOTE})"))
         self.assertEqual(lines[-1], f"engineering-loop: verified ({NOTE})")
         self.assertIn(f"engineering-loop: note: {NOTE}", lines)
         self.assertEqual(self.ci()[1], ["engineering-loop: verified"])
+
+    def test_a_spec_folder_checked_out_with_crlf_line_endings_is_judged_like_one_with_lf(self):
+        self.finished()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        clone = os.path.join(folder.name, "clone")
+        self.git("-c", "core.autocrlf=true", "clone", "-q", self.specs, clone, repo=self.specs)
+        with open(os.path.join(clone, os.path.basename(self.project), "001-export", "spec.md"), "rb") as handle:
+            self.assertIn(b"\r\n", handle.read())
+        self.assertEqual(self.ci(specs=clone)[1], ["engineering-loop: verified"])
 
     def test_rule_7_a_loop_file_in_the_production_tree_at_the_head_is_refused(self):
         write(self.repo, ".engineering-loop.md", "settings\n")

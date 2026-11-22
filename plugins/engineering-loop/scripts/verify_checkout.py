@@ -5,7 +5,6 @@ import os
 import posixpath
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -82,8 +81,12 @@ def recorded_commit(checkout):
 
 
 def inside(folder, parent):
-    """Say whether a folder is the parent or below it."""
-    return os.path.commonpath([os.path.realpath(folder), os.path.realpath(parent)]) == os.path.realpath(parent)
+    """Say whether a folder is the parent or below it; false across drives, and blind to case where paths are."""
+    here, top = (os.path.normcase(os.path.realpath(path)) for path in (folder, parent))
+    try:
+        return os.path.commonpath([here, top]) == top
+    except ValueError:
+        return False
 
 
 def refuse_outside_the_commit(target, sha):
@@ -96,15 +99,36 @@ def refuse_outside_the_commit(target, sha):
     return [entry.split("\t", 1)[1] for entry in entries if entry.startswith("120000 ")]
 
 
+def lands_at(root, path):
+    """Follow a path in root one name at a time, as a POSIX file system does; None when it is absolute or loops."""
+    seen, queue, here = 0, [path], root
+    while queue:
+        names = [name for name in queue.pop(0).replace(os.sep, "/").split("/") if name not in ("", ".")]
+        for index, name in enumerate(names):
+            if name == "..":
+                here = os.path.dirname(here)
+                continue
+            step = os.path.join(here, name)
+            if not os.path.islink(step):
+                here = step
+                continue
+            seen += 1
+            target = os.readlink(step)
+            if seen > 40 or os.path.isabs(target) or os.path.splitdrive(target)[0] or target.startswith(("/", "\\")):
+                return None
+            queue[:0] = [target, "/".join(names[index + 1:])]
+            break
+    return here
+
+
 def refuse_escaping_links(target, links):
     """Stop when a symbolic link in the checkout is absolute or resolves to somewhere outside it."""
     root = os.path.realpath(target)
     for path in links:
-        link = os.path.join(target, path)
-        if os.path.isabs(os.readlink(link)):
+        if os.path.isabs(os.readlink(os.path.join(root, path))):
             stop(f"{path} is an absolute symbolic link: its target is outside the checkout")
-        real = os.path.realpath(link)
-        if os.path.commonpath([real, root]) != root:
+        landed = lands_at(root, path)
+        if landed is None or not inside(landed, root):
             stop(f"{path} is a symbolic link that leaves the checkout")
 
 
@@ -132,7 +156,7 @@ def prepare(repo, commit, into):
         run_git(target, "checkout", "--quiet", "--detach", sha)
         refuse_escaping_links(target, links)
     except SystemExit:
-        shutil.rmtree(target, ignore_errors=True)
+        loop_paths.rmtree(target, ignore_errors=True)
         raise
     with open(marker_path(target), "w", encoding="utf-8") as handle:
         handle.write(f"{sha}\n{token}\n")
@@ -216,7 +240,7 @@ def clean(checkout):
     if any(inside(path, real) for path in guarded):
         stop(f"{checkout} is, or holds, the root, your home, the loop folder or the current folder: left alone")
     try:
-        shutil.rmtree(real)
+        loop_paths.rmtree(real)
     except OSError as error:
         stop(f"{checkout} could not be removed: {error.strerror}")
     del checkouts[real]
