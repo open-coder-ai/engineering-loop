@@ -50,13 +50,40 @@ class Stop(Exception):
     """The dry run could not be set up, reported or cleaned."""
 
 
+def _writable(path):
+    """Give the owner write access to path, and rwx when it is a folder; never follow a symlink."""
+    mode = os.lstat(path).st_mode
+    if stat.S_ISLNK(mode):
+        return
+    if os.name == "nt":
+        os.chmod(path, stat.S_IWRITE)
+    else:
+        os.chmod(path, mode | (0o700 if stat.S_ISDIR(mode) else 0o600))
+
+
+def _open_up(path):
+    """Make every real folder under path enterable and listable, without following symlinks."""
+    try:
+        if not stat.S_ISDIR(os.lstat(path).st_mode):
+            return
+        _writable(path)
+        with os.scandir(path) as entries:
+            children = [entry.path for entry in entries]
+    except OSError:
+        return
+    for child in children:
+        _open_up(child)
+
+
 def rmtree(path):
     """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise)."""
     def retry(function, failed, _error):
-        """Make the failed path writable and try the removal again."""
-        os.chmod(failed, stat.S_IWRITE)
+        """Make the failed path and its parent folder writable and try the removal once more."""
+        _writable(os.path.dirname(failed))
+        _writable(failed)
         function(failed)
 
+    _open_up(path)
     if sys.version_info >= (3, 12):
         shutil.rmtree(path, onexc=retry)
     else:

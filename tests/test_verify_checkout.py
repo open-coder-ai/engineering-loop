@@ -187,14 +187,17 @@ class VerifyCheckout(RepoCase):
         self.forge(folder, "other")
         code, _, err = run_script("verify_checkout.py", "clean", folder)
         self.assertEqual((code, os.path.exists(folder)), (2, True))
-        parent = os.path.dirname(self.repo)
-        for held in (self.repo, parent):
+        outer = tempfile.TemporaryDirectory()
+        self.addCleanup(outer.cleanup)
+        inner = os.path.join(os.path.realpath(outer.name), "repo")
+        shutil.copytree(self.repo, inner)
+        for held, repo in ((self.repo, self.repo), (os.path.dirname(inner), inner)):
             self.forge(held)
             with open(os.path.join(self.home, "verify-checkouts.json"), "w", encoding="utf-8") as handle:
-                json.dump({"checkouts": {held: {"token": "forged", "repo": self.repo}}}, handle)
+                json.dump({"checkouts": {held: {"token": "forged", "repo": repo}}}, handle)
             code, _, err = run_script("verify_checkout.py", "clean", held)
             self.assertEqual((code, len(err.strip().splitlines())), (2, 1), held)
-            self.assertTrue(os.path.exists(os.path.join(self.repo, "mod.py")))
+            self.assertTrue(os.path.exists(os.path.join(repo, "mod.py")))
 
     @SYMLINKS
     def test_clean_refuses_a_symbolic_link_to_a_real_checkout_without_a_traceback(self):
