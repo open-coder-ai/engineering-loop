@@ -44,6 +44,8 @@ and record only commands that work.
   themselves, and that the loop then merges only where GitHub enforces required status checks on the default
   branch and the loop's gate has recently run as a hook on this machine; otherwise it still stops at the pull request.
   An existing settings file keeps what it says.
+- **Models:** write `explore [inherit] · write [inherit] · review [inherit]`. Do not ask: the person changes it
+  later, or passes a flag on run.
 - **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
   secrets, anything they name) and write their globs; any change there, a deletion included, then gets the
   security pack and the security reviewer agent. With `--no-questions`, or no answer, write "none".

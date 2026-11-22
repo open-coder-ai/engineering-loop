@@ -282,7 +282,26 @@ refused the folder and must be given its own with `loop_paths.py set --specs <fo
 `Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; the default is 80
 agent runs and no token limit. When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.
-Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
+`Models` there is the model each group of sub-agents is started with; it is `inherit` (the session's model) for all
+three unless you change it, and a flag on run overrides it for one run. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
+
+### Models
+The plugin dictates no model: every agent file says `model: inherit`. You may choose a model for each of three
+groups of sub-agents, in the settings file's `Models` line or with a flag on `/engineering-loop:run`. A value is
+whatever your tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full model id); the loop passes
+it through and does not check it. A flag wins over the settings file, and `inherit` means the session's model.
+`--model-agents <model>` sets all three groups at once.
+
+| Group | Flag | Agents |
+| --- | --- | --- |
+| explore | `--model-explore <model>` | explorer-agent |
+| write | `--model-write <model>` | planner-agent, test-author-agent, implementer-agent, builder-agent |
+| review | `--model-review <model>` | spec-critic-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, verifier-agent |
+
+The orchestrator agent runs on the session's model, and a skill cannot change that. Choose it in your own tool before
+you invoke the loop (in Claude Code, `/model`, or `--model` when starting it). Where a tool cannot start a sub-agent on
+another model, the run carries on with the session's model and the run summary records that the choice was not applied.
+Passing a model to a sub-agent has not been tried in any tool. The run summary's `Models` line shows what was recorded.
 
 ## Hard stops
 The loop never pushes to the production repo's default branch directly, force-pushes, deletes data, touches secrets, weakens tests,
@@ -325,8 +344,8 @@ Known gaps in the ten untested agents:
   root `agents/` folder and Codex takes them as TOML outside any plugin. Wherever a named sub-agent is not
   available the orchestrator agent starts a fresh session with the agent's file, as the rules skill says. How well
   each tool does that is not tested.
-- **Agent frontmatter.** The files use Claude Code's `tools` and `model` fields (`inherit`, `haiku`). Cursor has no
-  `tools` field, and no tool but Claude Code has been seen to accept these model names.
+- **Agent frontmatter.** The files use Claude Code's `tools` and `model` fields (`model: inherit` throughout). Cursor has no
+  `tools` field, and no tool but Claude Code has been seen to accept the `model` field.
 - **Command names.** Commands are written `/engineering-loop:run`. Cursor shows skills without the plugin name
   (`/run`, `/plan`), which may clash with its own commands; Codex lists them under `/skills`.
 - **Script paths.** The stage skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the rules skill tells

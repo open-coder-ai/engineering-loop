@@ -76,6 +76,28 @@ class CollectRunSummary(unittest.TestCase):
         self.assertIn("- Result: [merged #PR | PR open #PR | stopped: reason]", text)
         self.assertIn("- Guardrails: not recorded", text)
 
+    def models(self):
+        """Return the Models line of the summary."""
+        return next(line for line in self.summary().splitlines() if line.startswith("- Models:"))
+
+    def test_model_is_accepted_on_agent_and_start(self):
+        self.record("start", "--stage", "build", "--agent", "builder-agent", "--model", "sonnet")
+        self.record("agent", "--stage", "build", "--agent", "builder-agent", "--model", "sonnet")
+        with open(os.path.join(self.spec_dir, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().count('"model": "sonnet"'), 2)
+
+    def test_models_line_shows_inherit_one_model_mixed_and_not_recorded(self):
+        self.record("agent", "--stage", "plan", "--agent", "explorer-agent", "--model", "inherit")
+        self.record("agent", "--stage", "build", "--agent", "builder-agent", "--model", "opus")
+        self.record("agent", "--stage", "build", "--agent", "implementer-agent", "--model", "opus")
+        self.record("start", "--stage", "build", "--agent", "reviewer-agent", "--model", "haiku")
+        self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--model", "sonnet")
+        self.assertEqual(self.models(), "- Models: explore inherit · write opus · review mixed (haiku, sonnet)")
+
+    def test_models_line_says_not_recorded_when_no_event_carries_a_model(self):
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.assertEqual(self.models(), "- Models: explore not recorded · write not recorded · review not recorded")
+
     def budget(self, *args):
         """Run the budget check for the spec folder."""
         return run_script("collect_run_summary.py", "budget", self.spec_dir, *args)

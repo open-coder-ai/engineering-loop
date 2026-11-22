@@ -1,7 +1,7 @@
 ---
 name: run
 description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request, merged only where the merge policy allows, with no manual hand-off. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
-argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--pr-only]"
+argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--pr-only] [--model-explore <model>] [--model-write <model>] [--model-review <model>] [--model-agents <model>]"
 ---
 
 # Engineering loop: run everything
@@ -36,3 +36,11 @@ then say exactly what is needed to continue, and leave `progress.md` so the run 
 
 Flags: `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, verified pull request whatever the settings file says. Without it the loop still
 stops there unless the rules' three conditions for an unattended merge all hold.
+`--model-explore <model>`, `--model-write <model>` and `--model-review <model>` choose the model the sub-agents of that
+group are started with for this run. `--model-agents <model>` sets all three; a group's own flag wins over it. A
+value is whatever your tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full model id); the
+loop passes it through and does not check it. Without a flag the settings file's "Models" line applies, and
+`inherit` there means the session's model. The groups and the precedence are in the rules skill, "Models".
+
+The orchestrator agent runs on the session's model: a skill cannot change it, and there is no flag for it. Choose it
+in your own tool before you start the loop (in Claude Code, `/model`, or `--model` when starting it).

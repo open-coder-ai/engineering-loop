@@ -79,7 +79,9 @@ It holds:
   (`claude plugin list`) and not tried against an agent with Chock plugins installed.
 - Whether Chock's in-agent hooks fire on sub-agent tool calls in Claude Code was not tested. The commit and CI gates
   apply regardless.
-- Agent frontmatter uses `model: haiku` for the explorer agent and `inherit` elsewhere; untested in practice.
+- Agent frontmatter says `model: inherit` everywhere; untested in practice.
+- Passing a model to a sub-agent (the `--model-*` flags and the settings file's `Models` line) has not been tried in any
+  tool.
 
 ## Decisions already made (do not reopen without asking Jothi)
 | Decision | Reason |
@@ -87,6 +89,7 @@ It holds:
 | Name: repo `engineering-loop`, full name "Open Coder Engineering Loop" | Descriptive, because it is a process; uniqueness comes from the org. Do not call it "agent first delivery loop" (that name belongs to his employer's internal plugin) |
 | One repo is the plugin and its own marketplace, for every supported agent | No separate plugin repo per agent, unlike the chock-*-plugins repos |
 | Target agents: the eleven Chock packages plugins for (Claude Code, Copilot, Cursor, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose, Antigravity) | Jothi, 2026-11-21: add Antigravity and the other agents Chock already covers. Only Claude Code is built and tried. Each agent's layout is taken from Chock's record of it (`tools/vendors.json` gives the basis); Antigravity and Goose are built into a folder by `tools/build_packaging.py --build`, never committed |
+| The plugin dictates no model. Every agent file says `model: inherit`; the user may choose a model per group of sub-agents (explore, write, review) with flags on run or in the settings file; the orchestrator's model is the session's and is chosen in the user's own tool | Jothi, 2026-11-22 |
 | Everything is called an agent; the main session is the "orchestrator agent"; every other name ends in "agent" | The name people recognise |
 | An agent gets its own session only when it must not know something | Separate context is the point; otherwise it is just a skill |
 | No agents named after job titles, and no role names anywhere. Expertise is delivered as check packs: files of specific checks named by the area a change touches (api, ui, data, security, infra, dependencies, docs), loaded into the existing agents | A role name does not improve the work; a check does. Jothi, 2026-11-21 |

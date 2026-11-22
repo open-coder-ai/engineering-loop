@@ -9,6 +9,12 @@ import sys
 from loop_md import read_text, section, stop, table_rows
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
+MODEL_GROUPS = {
+    "explore": ("explorer-agent",),
+    "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
+    "review": ("spec-critic-agent", "plan-challenger-agent", "reviewer-agent", "security-reviewer-agent",
+               "verifier-agent"),
+}
 REQUIRED = {
     "start": ("stage", "agent"),
     "agent": ("stage", "agent"),
@@ -21,7 +27,7 @@ REQUIRED = {
 }
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
-    "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count",
+    "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model",
 )
 
 
@@ -97,6 +103,20 @@ def stage_row(stage, events):
     return "| " + " | ".join(cells) + " |"
 
 
+def models_line(events):
+    """Return the Models line: per group of agents, the model recorded for its runs."""
+    parts = []
+    for group, agents in MODEL_GROUPS.items():
+        used = []
+        for event in events:
+            if event["kind"] in ("agent", "start") and event.get("agent") in agents and "model" in event:
+                if event["model"] not in used:
+                    used.append(event["model"])
+        shown = "not recorded" if not used else used[0] if len(used) == 1 else f"mixed ({', '.join(used)})"
+        parts.append(f"{group} {shown}")
+    return "- Models: " + " · ".join(parts)
+
+
 def task_rows(events):
     """Return the task table rows: the last 'task' event per task, with its fix rounds."""
     tasks = {}
@@ -154,6 +174,8 @@ def summary(spec_dir, events, result, ci, left_open):
         "| Wrong reports the orchestrator agent caught | Fix rounds | Spend |",
         "| --- | --- | --- | --- | --- | --- | --- |",
         *(stage_row(stage, events) for stage in STAGES),
+        "",
+        models_line(events),
         "",
         "| Task | Path (small / full / escalated: why) | Files declared / actual | Rounds | Commit(s) |",
         "| --- | --- | --- | --- | --- |",
@@ -243,6 +265,7 @@ def main(argv=None):
     rec.add_argument("--blocking", type=int, help="agent: blocking findings it returned")
     rec.add_argument("--non-blocking", type=int, help="agent: non-blocking findings it returned")
     rec.add_argument("--tokens", type=int, help="agent: tokens the tool reported for the run; omit if none")
+    rec.add_argument("--model", help="start, agent: the model the agent was started with, or 'inherit'")
     rec.add_argument("--wrong-report", action="store_true", help="agent: your own check showed its report was wrong")
     rec.add_argument("--policy", help="refusal: the Chock policy that refused")
     rec.add_argument("--where", choices=("pre-tool", "commit", "CI"), help="refusal: where it fired")

@@ -2,7 +2,7 @@
 name: explorer-agent
 description: Describes how the parts of the codebase touched by a spec work today. Mechanical, read-only. Used by the engineering-loop plan stage.
 tools: Read, Grep, Glob, Bash
-model: haiku
+model: inherit
 ---
 
 You are the explorer agent. You describe; you propose and decide nothing.
