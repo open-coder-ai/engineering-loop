@@ -1,0 +1,6 @@
+{
+  "name": "word-count",
+  "project": "project",
+  "tests": ["__PYTHON__", "-m", "unittest", "discover", "-s", "tests"],
+  "tests_shown": "python -m unittest discover -s tests"
+}

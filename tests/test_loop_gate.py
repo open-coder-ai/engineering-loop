@@ -681,5 +681,49 @@ class LoopGate(RepoCase):
         self.assertIsNotNone(self.hook("gh pr merge"))
 
 
+    def dry_run(self):
+        """Mark the repository as a dry run whose sandbox holds a local origin, and return the sandbox."""
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        sandbox = os.path.realpath(holder.name)
+        origin = os.path.join(sandbox, "origin.git")
+        self.git("init", "-q", "--bare", origin)
+        self.git("remote", "add", "origin", origin)
+        self.git("remote", "add", "real", "https://github.com/example/app.git")
+        self.git("config", "engineeringloop.dryrun", "true")
+        self.git("config", "engineeringloop.sandbox", sandbox)
+        return sandbox
+
+    def test_a_dry_run_refuses_everything_that_would_leave_the_machine(self):
+        self.dry_run()
+        for command in ("git push real loop/001-export", "git push https://github.com/example/app.git HEAD",
+                        "git push git@github.com:example/app.git HEAD",
+                        "git remote add other https://example.com/x.git",
+                        "git remote set-url origin https://example.com/x.git", "gh pr create --fill", "gh pr merge 3",
+                        "gh api -X POST repos/example/app/pulls -f title=x",
+                        "gh api --method PUT repos/example/app/pulls/3/merge",
+                        "git config --unset engineeringloop.dryrun", "git config engineeringloop.sandbox /",
+                        "git status && git push real HEAD", f"git -C {self.repo} push real HEAD"):
+            answer = self.hook(command)
+            self.assertIsNotNone(answer, command)
+            self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny", command)
+            self.assertIn("This is a dry run; nothing leaves this machine.", answer["permissionDecisionReason"])
+
+    def test_a_dry_run_allows_the_sandboxs_own_origin_and_ordinary_commands(self):
+        self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        for command in ("git push -u origin feature", "git status", "git log --oneline", "git remote -v",
+                        "git config --get engineeringloop.dryrun", "gh pr view", "gh api repos/example/app/pulls",
+                        "python -m unittest"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_repository_that_is_not_marked_is_not_held_to_the_dry_run_rules(self):
+        self.git("remote", "add", "real", "https://github.com/example/app.git")
+        self.git("checkout", "-q", "-b", "feature")
+        for command in ("git push real feature", "git remote add other https://example.com/x.git",
+                        "gh pr create --fill",
+                        "gh api -X POST repos/example/app/pulls -f title=x"):
+            self.assertIsNone(self.hook(command), command)
+
 if __name__ == "__main__":
     unittest.main()
