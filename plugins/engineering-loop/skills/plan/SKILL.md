@@ -16,7 +16,8 @@ options; the planner agent does both and logs every decision.
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md, `templates/plan.md` and the
    folder of check packs (`checks/` in the rules skill) → `plan.md` with approach, decisions (options rejected, why,
    confidence), coverage table (exact requirement wording, tests to write), risks, and tasks each with a sizing
-   block, a risk and the areas it touches.
+   block, a risk and the areas it touches. Documentation, README and changelog changes the work calls for are
+   tasks in the plan: nothing is added to the production repo after verify.
 3. **Guardrail forecast.** Check the plan's forecast table yourself against `chock status`: every task touching CI
    workflows, tests being removed, agent or MCP configuration, or adding dependencies is listed. Items only a
    person can clear join the batch in the next step.
@@ -26,7 +27,8 @@ options; the planner agent does both and logs every decision.
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
    missing ID, an extra ID or changed wording is a finding for the planner agent. Then count requirement IDs in spec.md against the coverage table (one for one, wording
    identical). Every requirement lands in a task. Every file the plan names exists or is marked "new". Every sizing
-   block is complete and unknowns are "yes". Task order has no cycles.
+   block is complete and unknowns are "yes". Task order has no cycles. Every document the change makes untrue has a
+   task that corrects it.
 4a. **Check packs.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md`
    and compare it with each task's "Risk" and "Checks" line. An area the selection finds and the task does not
    list, a listed area the approach does not answer, or a task touching security, data, a public interface or

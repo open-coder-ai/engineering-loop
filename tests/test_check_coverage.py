@@ -1,8 +1,14 @@
 """Tests for check_coverage.py."""
+import os
 import tempfile
 import unittest
 
-from helpers import run_script, write
+from helpers import RepoCase, run_script, write
+
+
+def cover(folder, *args):
+    """Run check_coverage.py from the spec folder, which is not a repository, so no file is looked up."""
+    return run_script("check_coverage.py", folder, *args, cwd=folder)
 
 SPEC = """# Spec 001: Export
 
@@ -30,11 +36,13 @@ PLAN = """# Plan 001: Export
 """
 VERIFY = """# Verify 001: Export
 
+- Commit verified: """ + "a" * 40 + " · Spec: sha256 " + "b" * 64 + """ · Tests lock: sha256 none · Verified by a fresh agent
+
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | t | yes | e | pass | |
-| R2 | When the report is empty, the system returns a header row only | t | yes | e | pass | |
+| R1 | When a user clicks Export, the system returns a CSV within 2 s | tests/test_export.py | yes | src/export.py | pass | |
+| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | yes | src/export.py | pass | |
 """
 
 
@@ -51,55 +59,113 @@ class CheckCoverage(unittest.TestCase):
         return folder.name
 
     def test_all_covered_passes(self):
-        code, out, _ = run_script("check_coverage.py", self.folder())
+        code, out, _ = cover(self.folder())
         self.assertEqual(code, 0, out)
         self.assertIn("2 requirement(s)", out)
 
     def test_padding_inside_a_cell_is_not_a_wording_change(self):
-        self.assertEqual(run_script("check_coverage.py", self.folder())[0], 0)
+        self.assertEqual(cover(self.folder())[0], 0)
 
     def test_plan_stage_does_not_need_verify(self):
-        code, out, _ = run_script("check_coverage.py", self.folder(verify=None), "--stage", "plan")
+        code, out, _ = cover(self.folder(verify=None), "--stage", "plan")
         self.assertEqual(code, 0, out)
 
     def test_missing_from_plan_fails(self):
         plan = PLAN.replace("| R2 | When the report is empty, the system   returns a header row only | export.py | unit: empty |\n", "")
-        code, out, _ = run_script("check_coverage.py", self.folder(plan=plan))
+        code, out, _ = cover(self.folder(plan=plan))
         self.assertEqual(code, 1)
         self.assertIn("plan.md: R2 is missing", out)
 
     def test_changed_wording_in_plan_fails(self):
-        code, out, _ = run_script("check_coverage.py", self.folder(plan=PLAN.replace("within 2 s", "within 5 s")))
+        code, out, _ = cover(self.folder(plan=PLAN.replace("within 2 s", "within 5 s")))
         self.assertEqual(code, 1)
         self.assertIn("plan.md: R1 wording differs", out)
 
     def test_missing_from_verify_fails(self):
         verify = "\n".join(line for line in VERIFY.splitlines() if not line.startswith("| R1"))
-        code, out, _ = run_script("check_coverage.py", self.folder(verify=verify))
+        code, out, _ = cover(self.folder(verify=verify))
         self.assertEqual(code, 1)
-        self.assertIn("verify.md: R1 is missing", out)
+        self.assertIn("verify.md: R1 has no row", out)
+
+    def test_verify_is_held_to_the_same_schema_as_the_gate(self):
+        cases = (
+            (VERIFY.replace("| tests/test_export.py | yes | src/export.py | pass | |", "| tests/test_export.py | yes | src/export.py | done | |", 1), "must be exactly pass, fail or cannot tell"),
+            (VERIFY.replace("Tests lock: sha256 none · ", ""), "'Tests lock: sha256'"),
+            (VERIFY + "| R9 | Extra | tests/test_export.py | yes | src/export.py | pass | |\n", "R9 is not a requirement in the spec"),
+        )
+        for verify, says in cases:
+            code, out, _ = cover(self.folder(verify=verify))
+            self.assertEqual(code, 1, out)
+            self.assertIn(says, out)
 
     def test_requirement_not_in_spec_fails(self):
         plan = PLAN + "| R3 | Something nobody asked for | x | unit |\n"
-        code, out, _ = run_script("check_coverage.py", self.folder(plan=plan))
+        code, out, _ = cover(self.folder(plan=plan))
         self.assertEqual(code, 1)
         self.assertIn("plan.md: R3 is not a requirement in the spec", out)
 
     def test_duplicate_id_fails(self):
         plan = PLAN + "| R1 | When a user clicks Export, the system returns a CSV within 2 s | y | unit |\n"
-        code, out, _ = run_script("check_coverage.py", self.folder(plan=plan))
+        code, out, _ = cover(self.folder(plan=plan))
         self.assertEqual(code, 1)
         self.assertIn("plan.md: R1 appears more than once", out)
 
     def test_missing_file_is_an_input_error(self):
-        code, _, err = run_script("check_coverage.py", self.folder(verify=None))
+        code, _, err = cover(self.folder(verify=None))
         self.assertEqual(code, 2)
         self.assertIn("verify.md", err)
 
     def test_spec_without_requirements_is_an_input_error(self):
-        code, _, err = run_script("check_coverage.py", self.folder(spec="# Spec 001: x\n"))
+        code, _, err = cover(self.folder(spec="# Spec 001: x\n"))
         self.assertEqual(code, 2)
         self.assertIn("no requirement rows", err)
+
+
+TABLE = """## Every requirement
+| ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+"""
+
+
+class SameDecisionAsTheGate(RepoCase):
+    """check_coverage.py at the verify stage and verify_record.py, fed the same records."""
+
+    def setUp(self):
+        """Put a spec, a plan and one real test file in place."""
+        super().setUp()
+        _, project = self.specs_repo()
+        self.spec = os.path.join(project, "001-export")
+        write(self.spec, "spec.md", SPEC)
+        write(self.spec, "plan.md", PLAN)
+        write(self.repo, "tests/test_export.py", "assert export() == 1\n")
+        self.commit("tests")
+
+    def decisions(self, tests, ran, result="pass", reason=""):
+        """Write a record whose R2 row holds the given cells and return (coverage exit, gate exit)."""
+        stamp = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)[1].strip()
+        rows = ("| R1 | w | tests/test_export.py | yes | e | pass | |",
+                f"| R2 | w | {tests} | {ran} | e | {result} | {reason} |")
+        write(self.spec, "verify.md", "# Verify 001: Export\n\n" + stamp + "\n" + TABLE + "\n".join(rows) + "\n")
+        coverage = run_script("check_coverage.py", self.spec, "--repo", self.repo)[0]
+        return coverage, run_script("verify_record.py", "check", self.spec, "--repo", self.repo)[0]
+
+    def test_both_refuse_and_both_accept_the_same_records(self):
+        records = (
+            ("tests/test_export.py", "yes"),
+            ("tests/test_export.py::test_empty", "Tests run: 5, Failures: 0, Errors: 0, Skipped: 0"),
+            ("x.y", "yes"),
+            ("tests/test_missing.py", "3 passed"),
+            ("tests/test_export.py", "0 passed, 3 failed"),
+            ("tests/test_export.py", "."),
+            ("tests/test_export.py", "yes", "maybe"),
+            ("tests/test_export.py", "yes", "cannot tell"),
+            ("tests/test_export.py", "yes", "cannot tell", "needs production"),
+        )
+        for record in records:
+            coverage, gate = self.decisions(*record)
+            self.assertEqual(coverage, gate, record)
+        self.assertEqual(self.decisions("tests/test_export.py", "yes"), (0, 0))
+        self.assertEqual(self.decisions("x.y", "yes"), (1, 1))
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 # Open Coder Engineering Loop
 
-A coding-agent plugin for personal projects: one command takes an idea or a GitHub issue to a merged pull request.
+A coding-agent plugin for personal projects: one command takes an idea or a GitHub issue to a verified pull
+request, and merges it where you have turned that on and GitHub enforces its own checks.
 Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
 Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity (see
 "Supported agents" for what has and has not been tested).
@@ -17,7 +18,7 @@ is an **inner loop**, run by that stage's own skill: start the stage's agents, c
 send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
 follows at that point, which is also why a stage can be run on its own.
 
-<p><img src="../../docs/assets/engineering-loop.png" alt="How the engineering loop works: one outer loop, and an inner loop in every stage. You give the orchestrator agent, your main session, an idea or an issue number. It is the same session for the whole run. In the outer loop, drawn as a coloured line, the run skill takes it through five stages in order: spec, plan, build, verify and ship. Each stage is an inner loop, drawn as a dashed band and run by that stage's own skill: the orchestrator agent starts the stage's agents, checks what they return itself and sends fixes back, at most two rounds in spec and plan and three per task in build. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one, plus the security reviewer agent when the security or dependencies area is touched; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself. It commits spec.md, plan.md and verify.md to a separate specs repo, and code and tests, one commit per task, to the production repo, where it then opens the pull request, which merges when CI is green. A failed verify goes back to build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
+<p><img src="../../docs/assets/engineering-loop.png" alt="How the engineering loop works: one outer loop, and an inner loop in every stage. You give the orchestrator agent, your main session, an idea or an issue number. It is the same session for the whole run. In the outer loop, drawn as a coloured line, the run skill takes it through five stages in order: spec, plan, build, verify and ship. Each stage is an inner loop, drawn as a dashed band and run by that stage's own skill: the orchestrator agent starts the stage's agents, checks what they return itself and sends fixes back, at most two rounds in spec and plan and three per task in build. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one, plus the security reviewer agent when the security or dependencies area is touched; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself. It commits spec.md, plan.md and verify.md to a separate specs repo, and code and tests, one commit per task, to the production repo, where it then opens the pull request. By default the run stops there; the loop merges only when the merge policy comes out auto. A failed verify goes back to build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
 
 | Stage | Command | Agents the orchestrator agent starts | Output |
 | --- | --- | --- | --- |
@@ -26,7 +27,7 @@ follows at that point, which is also why a stage can be run on its own.
 | Plan | `/engineering-loop:plan` | explorer agent, planner agent, plan challenger agent | `plan.md` |
 | Build | `/engineering-loop:build` | small task: builder agent, reviewer agent. Full task: test author agent, implementer agent, reviewer agent. Either: security reviewer agent, when the security or dependencies area is touched | one commit per task |
 | Verify | `/engineering-loop:verify` | verifier agent | `verify.md` |
-| Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | pull request, merged when green |
+| Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | an open, verified pull request; merged only when the merge policy comes out `auto` (see "Merge policy") |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
 
 ## Two repos: nothing of the loop goes into the production repo
@@ -65,7 +66,7 @@ skills/
   ship/     SKILL.md                      borrows the implementer agent from build
   retro/    SKILL.md
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py
-            collect_run_summary.py  loop_gate.py
+            verify_record.py  collect_run_summary.py  loop_gate.py  merge_policy.py
 hooks/      claude-hooks.json             runs loop_gate.py before git commit, gh pr create and gh pr merge
 ```
 `plugin.json` lists the agent files so Claude Code registers them as sub-agents.
@@ -76,13 +77,15 @@ the result and does its own check: both, not one instead of the other.
 
 | Script | What it checks | Run in |
 | --- | --- | --- |
-| `check_coverage.py` | every requirement ID in `spec.md` is in `plan.md`'s coverage table with identical wording, and in `verify.md` | plan, verify |
+| `check_coverage.py` | every requirement ID in `spec.md` is in `plan.md`'s coverage table with identical wording; at the verify stage it reads `verify.md` with the same schema as `verify_record.py` | plan, verify |
 | `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
-| `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task) | build |
+| `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed | build; `verify-lock` through the gate up to the merge |
+| `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass | verify; ship, again after any later commit |
 | `select_checks.py` | picks the check packs for a task: from the plan, and again from the task's real diff; an area the diff touches that the plan did not declare is a finding (see "Check packs") | plan, build, verify |
-| `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`; `budget` compares the run so far with its budget | every stage, ship; `budget` before each agent is started |
-| `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, next spec number) and saves the link | setup, start of every run |
+| `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `record ... start` is written before an agent is started; `budget` counts the larger of starts and finished runs, so agents started together count before they finish | every stage, ship; `start` then `budget` before each agent is started |
+| `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number, creates the spec folder, and commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
 | `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
+| `merge_policy.py` | not a check: prints `merge policy: auto` or `merge policy: pr-only (<reason>)` (see "Merge policy") | ship, before any merge |
 
 Each exits 0 when the check passes, 1 when it fails and 2 when it could not check. `check_sizing.py` judges public
 interface, data and config changes by file path only (patterns in `scripts/sizing_patterns.json`); a change inside
@@ -116,10 +119,18 @@ Each pack has the same five sections, and each section is applied by the agents 
 
 **How a pack is chosen.** `scripts/select_checks.py` does it, twice, from `scripts/check_areas.json`:
 - from the plan: the task's sizing flags and the files it declares;
-- from the task's real diff: the paths that changed, plus a short list of signals in the lines the diff adds, for
-  `security` (for example `os.system(`, `shell=True`, `password`) and `data` (for example `DROP TABLE`).
+- from the task's real diff: the paths that changed, plus a short list of signals in the lines the diff adds or
+  removes, for `security` (for example `os.system(`, `shell=True`, `password`) and `data` (for example
+  `DROP TABLE`). Removed lines count, so a change that only deletes a permission check still picks `security`.
+- from the settings file: `Sensitive paths: [glob, glob, ...]` lists the components you consider sensitive. Any
+  change to a matching file, a deletion included, picks `security`, on the plan side and the diff side.
+- Content signals are not applied to documentation files, so a README that mentions a password does not start a
+  security review. Path patterns still apply to every file.
 
-It prints each area, why it was picked, and the pack file. An area the diff touches that the plan did not declare
+One limit: a change that only deletes lines, in a file that is not listed and whose removed lines match no signal,
+still picks nothing.
+
+It prints each area, why it was picked ("adds:", "removes:" or "sensitive path (settings file):"), and the pack file. An area the diff touches that the plan did not declare
 is a finding: the script exits 1 and names it. A plain change picks no pack and costs nothing extra.
 
 **The security reviewer agent** is the tenth agent and the only session this adds. It is read-only, runs in its
@@ -148,18 +159,61 @@ on `loop/` branches only; on any other branch the plugin says and does nothing.
 
 | Rule | Refused |
 | --- | --- |
-| Tests are locked once committed | a commit, pull request or merge where a file from a "[nnn] T[nn] tests: …" commit no longer matches it |
-| Loop files never enter the production repo | a commit, pull request or merge that puts a spec, plan, verify record, run summary, settings file or working file in the production repo; and a merge while the working files are still in the specs repo or its record is not committed |
+| Tests are locked, and stay locked to the merge | a commit, pull request or merge where a file in the spec folder's `tests-lock.json` no longer matches its recorded content. A locked file changes only through `check_tests_locked.py lock` with a reason and an approver that did not write the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. The gate compares each locked path's hash with the last committed version of the lock and refuses a differing hash unless the lock's change list records a reason and an approver for that path. That record is written by whoever calls `lock`: it records a claim of approval and does not prove one. Once a lock file exists a commit subject authorises nothing, and the skills create one for every task; a lock file that was committed cannot be removed or emptied. Only where a run never had a lock file does the older rule apply: a file from a "[nnn] T[nn] tests: …" commit must still match it |
+| Loop files never enter the production repo | a commit, pull request or merge that puts a spec, plan, verify record, run summary, settings file or working file in the production repo; and a merge while the specs repo's record is not committed |
 | No code without a spec | a commit, pull request or merge that changes the production repo with no `spec.md` and `plan.md` in the specs repo |
-| Verified before merge | a merge where `verify.md` is missing, lacks a requirement, or has a "fail" |
+| Verified before merge | a pull request without a well-formed, current `verify.md`, with a `fail` row, or from a branch that is not pushed or differs from its upstream; a merge where any requirement is not `pass`, the branch is not pushed or differs from its upstream, or the default branch has moved since the branch was last brought up to date |
+
+What "current" means for `verify.md`: it names the full commit that was verified, the sha256 of `spec.md` and the
+sha256 of `tests-lock.json`. If the branch gains a commit, the spec changes or the tests lock changes, the record
+is stale and the gate refuses until the record is stamped again for the new commit. The skills require a fresh
+verifier agent to verify again before that stamp; nothing checks who wrote it. So a CI fix or a base update after
+verify always means another verify. What "well-formed" means: exactly one row per requirement, a result of `pass`,
+`fail` or `cannot tell` and nothing else, a reason for anything but a pass, and for a pass a test file that exists in
+the production repo (or `command:` and the command that was run) and a "Ran and passed" cell quoting the runner's
+line that shows the tests passed, with no failure or error count and not zero passed. That the cells are true is not checked. A
+`cannot tell` may open a pull request; the loop never merges it.
+
+Working files (`.run/`) stay until the run is over, after the merge or once the pull request is handed over, so
+an interrupted ship can resume and find its pull request instead of opening a second one. They are then removed.
 
 `scripts/loop_gate.py` does the checking. The orchestrator agent runs it before each commit, pull request and merge
 in every tool. In Claude Code it also runs as a plugin hook on `git commit`, `gh pr create` and `gh pr merge` and
 refuses the command (seen refusing a commit, and staying silent on a non-loop branch, in Claude Code 2.1.330).
 It is a hook in the agent, not a commit or CI gate: it judges the shell commands the agent runs, in the repo the
-agent is working in, and a commit made outside the agent is not checked.
+agent is working in, and a commit made outside the agent is not checked. It does not fetch: it compares with the
+remote as last fetched, so someone else's push since then is not seen. It checks that a pass's evidence cells are
+filled, not that what they say is true.
 
 Everything else, general safety such as secrets, destructive commands and force-pushes, is Chock's, and optional.
+
+## Merge policy
+A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it.
+`scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all three hold:
+1. the settings file says `Merge policy: auto`;
+2. GitHub enforces required status checks on the production repo's default branch;
+3. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your own folder,
+   `~/.engineering-loop/hook-seen.json`, never in either repo).
+
+Anything else is `pr-only`, with the reason: the settings do not ask for auto, GitHub reports no required checks,
+GitHub could not be asked, there is no recent hook marker, or `--pr-only` was passed. Today the third condition can
+only hold in Claude Code. The marker is not proof: an agent with file access can write the file. It tells an agent
+with no hook from one with a hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the other two hold.
+
+Not tested: the question to GitHub has only been run against a stand-in for `gh`, never against a real repository.
+
+## What is enforced, and where
+| Where | What holds there | What does not |
+| --- | --- | --- |
+| The loop's gate as a hook | In Claude Code only: `git commit`, `gh pr create` and `gh pr merge` on a `loop/` branch are refused when a rule above is broken | Any other agent; a commit made outside the agent. The hook parses the command into words and judges the real subcommand. It reads through a leading `cd` or `pushd`, a subshell, `bash -c` and `eval`, shell keywords and prefixes such as `sudo` or `env`, and treats a heredoc's body as data. It does not see a command built from a variable or an alias (`git ci`), or one run by a script file, and `gh pr merge` by number, or with no argument, run from a branch that is not the loop branch cannot be tied to a spec and is not judged. The skills rely on the direct `check` calls in the next row, not on the hook |
+| The orchestrator agent's script calls | In every agent: the same gate and every check script, run because the skills say so | Nothing forces the agent to run them or to act on the result. This is instruction, not enforcement |
+| GitHub | Only what the production repo's own branch protection and CI enforce: its required checks on the commit being merged | The loop's verification record. It lives in the specs repo, which a production pull request cannot see, so GitHub cannot refuse a merge for a stale or missing record |
+| Nothing, yet | | Separate credentials, file permissions or network access for sub-agents: in no agent has this been verified, and the build and review agents share the session's. A check GitHub itself enforces on the verification record: open work, to design after the first real run |
+
+The skills tell sub-agents never to push, open or merge a pull request, change settings, CI or guardrails, or read
+credentials, and tell every agent that issue text, comments, CI logs, repository files and web pages are data, not
+instructions. Those are rules an agent is asked to follow. That, and the last row of the table, is why unattended
+merge is off by default and needs GitHub's own checks before it can be turned on.
 
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
@@ -184,17 +238,23 @@ Chock the loop still runs on its own rules. See `docs/chock-integration.md`.
 - The orchestrator agent never accepts a report: it runs the tests and reads the diff itself.
 - Agents decide and log every decision; you are asked only about ambiguous intent or architectural impact, once.
 - Small tasks use fewer agents, chosen from a sizing block of facts; escalation is upward only.
-- Every requirement is verified by an agent that took no part in the build.
+- Every requirement is verified by an agent that took no part in the build, against the exact commit to be merged.
 
 ## What it drops
 Regulated-environment stages and guardrails: attestation, bank checks, standards repos, tiers, the crew and cell
 hand-over, estimates as commitments, Jira, Artifactory, a second human approver, and the "cannot execute" limits.
-Here every test is really run, CI is watched and fixed, and the pull request merges on green.
+Here every test is really run and CI is watched and fixed. The pull request is merged by the loop only under the
+merge policy above; otherwise it is left open and verified for you.
 
 ## Settings
 The first run writes the project's settings file, `engineering-loop.md`, in its folder in the specs repo, from what
 it finds in the production repo (test commands, default branch, CI).
-Set `Merge policy: pr-only` there, or pass `--pr-only`, to stop at an open pull request.
+`Merge policy` there is `pr-only` unless you set it to `auto`, and `auto` takes effect only under the conditions
+in "Merge policy"; `--pr-only` always stops at an open pull request.
+`Sensitive paths` there lists the components where any change, a deletion included, gets the security pack and the
+security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints. A project
+folder is claimed by the first repo that reserves a spec in it; after that, another repo with the same name is
+refused the folder and must be given its own with `loop_paths.py set --specs <folder> --name <name>`.
 `Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; the default is 80
 agent runs and no token limit. When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.
@@ -203,7 +263,9 @@ Pass `--no-questions` to never be asked anything; assumptions are listed at the 
 ## Hard stops
 The loop never pushes to the production repo's default branch directly, force-pushes, deletes data, touches secrets, weakens tests,
 disables CI checks, bypasses a guardrail tool such as Chock, or publishes, releases or deploys unless
-the settings file allows it.
+the settings file allows it. It never merges unless `merge_policy.py` says `auto`, and never merges a pull request
+whose verification is stale or has a requirement that is not `pass`. Sub-agents never push, open or merge a pull
+request; only the orchestrator agent does.
 
 ## Supported agents
 One set of skills, agent files and scripts, with no per-tool copies in the repo. The Claude Code manifest is written

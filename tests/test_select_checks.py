@@ -25,10 +25,62 @@ class SelectChecks(RepoCase):
         super().setUp()
         self.specs, self.project = self.specs_repo()
         self.plan = write(self.project, "001-export/plan.md", PLAN)
+        self.env = {"ENGINEERING_LOOP_SPECS": "", "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}
+        write(self.repo, "src/billing/charge.py", "def charge(user):\n    if not user.active:\n        raise Refused()\n")
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    verify_password(user)\n    return True\n")
+        self.base = self.commit("existing code")
 
     def diff(self, *extra):
         """Run the diff selection against the working tree."""
-        return run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, *extra)
+        return run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, *extra, env=self.env)
+
+    def sensitive(self, text="- Sensitive paths: [src/billing/*, payments.py]\n"):
+        """Write a settings file listing sensitive paths, outside the project folder, and return its path."""
+        return write(self.specs, "elsewhere.md", text)
+
+    def test_a_deletion_only_change_in_a_sensitive_path_selects_security_and_its_reviewer(self):
+        write(self.repo, "src/billing/charge.py", "def charge(user):\n    pass\n")
+        _, out, _ = self.diff("--settings", self.sensitive())
+        self.assertIn("- security: sensitive path (settings file): src/billing/charge.py", out)
+        self.assertIn("security reviewer agent: yes (security)", out)
+        os.remove(os.path.join(self.repo, "src/billing/charge.py"))
+        self.assertIn("sensitive path (settings file)", self.diff("--settings", self.sensitive())[1])
+        self.assertIn("checks (diff): none", self.diff()[1])
+
+    def test_a_removed_line_matching_a_signal_selects_security_and_says_removes(self):
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        _, out, _ = self.diff()
+        self.assertIn("- security: src/reports/guard.py removes: verify_password(user)", out)
+
+    def test_documentation_mentioning_a_security_word_selects_only_docs(self):
+        write(self.repo, "README.md", "start\nSet your password and api_key in the environment.\n")
+        write(self.repo, "docs/guide.md", "DROP TABLE is never run.\n")
+        _, out, _ = self.diff()
+        self.assertIn("checks (diff): docs\n", out)
+        self.assertIn("security reviewer agent: no", out)
+
+    def test_sensitive_paths_are_read_from_the_settings_file_in_the_specs_repo(self):
+        write(self.project, "engineering-loop.md", "- Sensitive paths: [src/billing/*]   <!-- owner list -->\n")
+        write(self.repo, "src/billing/charge.py", "def charge(user):\n    pass\n")
+        env = {**self.env, "ENGINEERING_LOOP_SPECS": self.specs}
+        _, out, _ = run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, env=env)
+        self.assertIn("sensitive path (settings file): src/billing/charge.py", out)
+
+    def test_a_sensitive_file_declared_by_the_plan_selects_security(self):
+        plan = write(self.project, "001-export/plan2.md", PLAN.replace("src/reports/rows.py", "src/billing/charge.py"))
+        args = ("select_checks.py", "plan", plan, "--task", "T02", "--repo", self.repo)
+        self.assertIn("checks T02 (plan): none", run_script(*args, env=self.env)[1])
+        _, out, _ = run_script(*args, "--settings", self.sensitive(), env=self.env)
+        self.assertIn("- security: sensitive path (settings file): src/billing/charge.py", out)
+
+    def test_no_settings_file_and_a_list_of_none_are_not_errors(self):
+        write(self.repo, "src/billing/charge.py", "def charge(user):\n    pass\n")
+        code, out, err = self.diff()
+        self.assertEqual((code, err), (0, ""), out)
+        code, out, _ = self.diff("--settings", self.sensitive("- Sensitive paths: [none]\n"))
+        self.assertEqual(code, 0)
+        self.assertIn("checks (diff): none", out)
+        self.assertEqual(self.diff("--settings", os.path.join(self.specs, "missing.md"))[0], 0)
 
     def test_plan_picks_areas_from_the_sizing_flags_and_the_declared_files(self):
         code, out, _ = run_script("select_checks.py", "plan", self.plan)

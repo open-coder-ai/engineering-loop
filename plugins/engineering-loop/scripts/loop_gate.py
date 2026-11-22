@@ -1,23 +1,30 @@
 """Refuse a commit, pull request or merge on a loop/ branch of a production repo that breaks one of the loop's rules."""
 import argparse
+import datetime
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 
+import check_tests_locked
 import loop_paths
-from loop_md import normalise, requirement_rows, section, table_rows
+import verify_record
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/))")
-GIT_DIR = re.compile(r"""\bgit\s+-C\s+("[^"]+"|'[^']+'|\S+)""")
-EVENTS = (
-    ("merge", re.compile(r"\bgh\b[^|;&]*\bpr\s+merge\b")),
-    ("pr", re.compile(r"\bgh\b[^|;&]*\bpr\s+create\b")),
-    ("commit", re.compile(r"\bgit\b[^|;&]*\bcommit\b")),
-)
+LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
+MERGE_ENDPOINT = re.compile(r"pulls/\d+/merge\b")
+WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup")
+KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
+SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
+GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
+GH_VALUE_FLAGS = ("-R", "--repo")
+MERGE_VALUE_FLAGS = ("-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email",
+                     "--match-head-commit", *GH_VALUE_FLAGS)
 
 
 class CannotCheck(Exception):
@@ -91,8 +98,26 @@ def tests_locks(repo, base):
     return locks
 
 
+def rule_lock_file(repo, folder, against_head):
+    """Tests stay as they were locked: every file in the spec folder's tests lock still has its recorded content."""
+    try:
+        _, changed = check_tests_locked.lock_differences(repo, folder, "HEAD" if against_head else None)
+    except SystemExit as error:
+        raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
+    return [
+        f"tests locked: {name} differs from the tests lock. Restore it; a locked test changes only through "
+        "check_tests_locked.py lock with --reason and --approved-by, and then verification is run again."
+        for name in changed
+    ]
+
+
+def has_lock(folder):
+    """Say whether the spec folder keeps a tests lock."""
+    return folder is not None and os.path.exists(check_tests_locked.lock_path(folder))
+
+
 def rule_tests_locked(repo, base, against_head):
-    """Tests are locked once committed: a file from a tests commit must still match that commit."""
+    """Without a tests lock: a file from a tests commit must still match that commit."""
     findings = []
     for name, commit in sorted(tests_locks(repo, base).items()):
         revisions = [commit, "HEAD"] if against_head else [commit]
@@ -126,46 +151,121 @@ def rule_spec_first(folder, number, changed):
     return []
 
 
-def rule_verified(folder, changed):
-    """Verified before merge: verify.md covers every requirement and no row is a fail."""
+def rule_verified(repo, folder, changed, merge):
+    """Verified: verify.md is well formed, is about this commit, spec and tests, and to merge is all pass."""
     if not changed:
         return []
-    verify = read(os.path.join(folder, "verify.md")) if folder else None
-    spec = read(os.path.join(folder, "spec.md")) if folder else None
-    if verify is None or spec is None:
-        return [f"verified: {folder or 'the spec folder'} has no verify.md. Run the verify stage first."]
-    rows = [cells for cells in table_rows(section(verify, "Every requirement")) if re.match(r"^R\d+$", cells[0])]
-    results = {cells[0]: normalise(cells[5]).lower() if len(cells) > 5 else "" for cells in rows}
-    findings = [
-        f"verified: {req_id} is '{result}' in verify.md. Fix it in the build stage and verify again."
-        for req_id, result in results.items()
-        if result.startswith("fail")
-    ]
-    findings += [
-        f"verified: {req_id} has no row in verify.md."
-        for req_id, _ in requirement_rows(spec, "Requirements")
-        if req_id not in results
-    ]
-    return findings
+    if folder is None:
+        return ["verified: the spec folder has no verify.md. Run the verify stage first."]
+    try:
+        return [f"verified: {finding}" for finding in verify_record.findings(folder, repo, merge, not merge)]
+    except verify_record.CannotCheck as error:
+        raise CannotCheck(str(error)) from error
+
+
+def rule_pushed(repo, changed):
+    """What is merged is what was checked: the branch has an upstream and it is at the same commit."""
+    if not changed:
+        return []
+    upstream = git(repo, "rev-parse", "--verify", "--quiet", "@{u}", check=False)
+    if not upstream:
+        return ["remote: the branch has no upstream. Push the branch first; a pull request holds what is pushed."]
+    if upstream.strip() != git(repo, "rev-parse", "HEAD").strip():
+        return [
+            "remote: local and remote differ. Push or pull so both are at the commit that was verified, "
+            "then check again."
+        ]
+    return []
+
+
+def default_remote_ref(repo, paths):
+    """Return the default branch's remote-tracking ref, or None when the repo has not fetched one."""
+    candidates = []
+    found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
+    if found:
+        candidates.append(f"origin/{found.group(1)}")
+    remote_head = git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
+    if remote_head:
+        candidates.append(remote_head.strip())
+    for ref in [*candidates, "origin/main", "origin/master"]:
+        if git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}", check=False):
+            return ref
+    return None
+
+
+def rule_base(repo, paths, changed):
+    """The branch holds the default branch as last fetched, so what was verified is what the merge produces."""
+    if not changed:
+        return []
+    ref = default_remote_ref(repo, paths)
+    if ref is None:
+        return ["base: the default branch has no remote-tracking ref here. Fetch it, then check again."]
+    if git(repo, "merge-base", "--is-ancestor", ref, "HEAD", check=False) is None:
+        return [
+            f"base: {ref} has moved past this branch. Bring the branch up to date with it (a merge commit), "
+            "verify again, push, then check again."
+        ]
+    return []
 
 
 def rule_specs_recorded(paths, folder):
-    """The record is complete before merge: working files removed and the spec folder committed in the specs repo."""
+    """The record is complete before merge: the spec folder, working files aside, is committed in the specs repo."""
     if folder is None:
         return []
-    findings = []
-    if os.path.exists(os.path.join(folder, ".run")):
-        findings.append(f"working files: {os.path.join(folder, '.run')} is still there. Remove it and commit the specs repo.")
-    pending = git(paths["specs"], "status", "--porcelain", "--", folder, check=False)
+    working = os.path.join(folder, ".run")
+    pending = git(paths["specs"], "status", "--porcelain", "--", folder, f":(exclude){working}")
     if pending:
-        findings.append(f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo.")
-    return findings
+        return [f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo."]
+    return []
 
 
-def check(repo, event, command="", tests_commit=False):
-    """Return the findings for an event on this repo; none when it is not on a loop branch."""
+def mark_hook_seen(repo):
+    """Note in the person's own folder that the gate ran as a hook for this production repo; never under .run/."""
+    try:
+        root = loop_paths.production_root(repo)
+        if root is None or loop_branch(repo) is None:
+            return
+        path = os.path.join(loop_paths.home(), "hook-seen.json")
+        try:
+            seen = json.loads(read(path) or "{}")
+            repos = dict(seen["repos"])
+        except (ValueError, KeyError, TypeError):
+            repos = {}
+        try:
+            calls = int(repos[root]["calls"])
+        except (KeyError, ValueError, TypeError):
+            calls = 0
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        repos[root] = {"seen": now, "calls": calls + 1}
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump({"repos": repos}, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+    except OSError:
+        return
+
+
+def rule_lock_kept(folder):
+    """A tests lock that was committed in the specs repo cannot be removed or emptied."""
+    if folder is None:
+        return []
+    try:
+        dropped = check_tests_locked.dropped_from_lock(folder)
+    except SystemExit as error:
+        raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
+    return [
+        f"tests locked: {entry}. A committed tests lock is never removed, emptied or edited by hand; restore it "
+        "from the specs repo, and change a locked test only through check_tests_locked.py lock."
+        for entry in dropped
+    ]
+
+
+def check(repo, event, command="", tests_commit=False, asked=False):
+    """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for."""
     number = loop_branch(repo)
     if number is None:
+        if asked and event != "commit":
+            raise CannotCheck("not on a loop branch: nothing was checked")
         return []
     paths = specs_paths(repo)
     folder = loop_paths.spec_dir(paths, number)
@@ -173,16 +273,21 @@ def check(repo, event, command="", tests_commit=False):
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
-        if not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
+        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending) + rule_lock_kept(folder)
+        if has_lock(folder):
+            findings += rule_lock_file(repo, folder, against_head=False)
+        elif not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
-    findings = rule_tests_locked(repo, base, against_head=True)
+    findings = rule_lock_kept(folder)
+    findings += rule_lock_file(repo, folder, True) if has_lock(folder) else rule_tests_locked(repo, base, True)
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)
+    findings += rule_verified(repo, folder, changed, merge=event == "merge")
+    findings += rule_pushed(repo, changed)
     if event == "merge":
-        findings += rule_verified(folder, changed) + rule_specs_recorded(paths, folder)
+        findings += rule_base(repo, paths, changed) + rule_specs_recorded(paths, folder)
     return findings
 
 
@@ -190,6 +295,203 @@ def deny(reason):
     """Print the refusal in the form Claude Code and Copilot read from a pre-tool hook."""
     decision = {"permissionDecision": "deny", "permissionDecisionReason": reason}
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
+
+
+def words(text):
+    """Return a shell fragment split into words; whitespace-split when its quoting cannot be read."""
+    try:
+        return shlex.split(text)
+    except ValueError:
+        return text.split()
+
+
+def simple_commands(command):
+    """Return (depth change, text) pieces: the command cut at unquoted ; && || | & newlines and parentheses."""
+    pieces, text, quote, index = [], "", None, 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            if char == "\\" and quote == '"' and index + 1 < len(command):
+                text += command[index:index + 2]
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+            text += char
+        elif char in "'\"":
+            quote = char
+            text += char
+        elif char == "\\" and index + 1 < len(command):
+            text += command[index:index + 2]
+            index += 1
+        elif char in ";|&\n()":
+            pieces.append((0, text))
+            if char in "()":
+                pieces.append((1 if char == "(" else -1, ""))
+            text = ""
+        else:
+            text += char
+        index += 1
+    pieces.append((0, text))
+    return pieces
+
+
+def without_heredocs(command):
+    """Return the command with every heredoc body removed: those lines are data, not commands."""
+    kept, waiting = [], []
+    for line in command.split("\n"):
+        if waiting:
+            if line.strip() == waiting[0]:
+                waiting.pop(0)
+            continue
+        kept.append(line)
+        waiting = [found.group(2) for found in HEREDOC.finditer(line.replace("<<<", "   "))]
+    return "\n".join(kept)
+
+
+def unwrapped(tokens):
+    """Return the words of a simple command without leading shell keywords, wrappers, their flags and assignments."""
+    while tokens:
+        if tokens[0] in KEYWORDS or re.match(r"^\w+=", tokens[0]):
+            tokens = tokens[1:]
+        elif tokens[0] in WRAPPERS:
+            tokens = tokens[1:]
+            while tokens and tokens[0].startswith("-"):
+                tokens = tokens[1:]
+        else:
+            break
+    return tokens
+
+
+def inner_command(tokens):
+    """Return the command text a shell -c or an eval runs, or None when the words are neither."""
+    program, rest = os.path.basename(tokens[0]), tokens[1:]
+    if program == "eval":
+        return " ".join(rest)
+    if program in SHELLS:
+        for index, token in enumerate(rest[:-1]):
+            if re.fullmatch(r"-[a-zA-Z]*c", token):
+                return rest[index + 1]
+    return None
+
+
+def subcommand(tokens, value_flags):
+    """Return (index of the first word that is not a flag or a flag's value, that word); (len, None) when none."""
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in value_flags:
+            index += 2
+        elif token.startswith("-"):
+            index += 1
+        else:
+            return index, token
+    return len(tokens), None
+
+
+def git_folder(cwd, tokens):
+    """Return the folder a git command acts on: every -C in turn, then --work-tree or the folder of --git-dir."""
+    folder, work_tree, git_dir, index = cwd, None, None, 0
+    while index < len(tokens):
+        token, value = tokens[index], tokens[index + 1] if index + 1 < len(tokens) else None
+        for flag in ("--work-tree", "--git-dir"):
+            if token.startswith(flag + "="):
+                token, value = flag, token.split("=", 1)[1]
+        if token == "-C" and value:
+            folder = os.path.join(folder, value)
+        elif token == "--work-tree" and value:
+            work_tree = value
+        elif token == "--git-dir" and value:
+            git_dir = value.rstrip("/")
+        index += 1
+    if work_tree:
+        return os.path.join(folder, work_tree)
+    if git_dir:
+        path = os.path.join(folder, git_dir)
+        return os.path.dirname(path) if os.path.basename(path) == ".git" else path
+    return folder
+
+
+def moved_to(cwd, target):
+    """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set."""
+    path = os.path.expanduser(os.path.expandvars(target))
+    return cwd if "$" in path else os.path.join(cwd, path)
+
+
+def named_branches(kind, args):
+    """Return the loop branches a gh pr create or merge names: the value of --head, or a merge's own argument."""
+    found = []
+    for index, token in enumerate(args):
+        value = None
+        if token in ("--head", "-H") and index + 1 < len(args):
+            value = args[index + 1]
+        elif token.startswith("--head="):
+            value = token.split("=", 1)[1]
+        elif kind == "merge" and not token.startswith("-") and (index == 0 or args[index - 1] not in MERGE_VALUE_FLAGS):
+            value = token
+        named = LOOP_REF.match(value) if value else None
+        if named:
+            found.append(named.group(1))
+    return found
+
+
+def event_of(tokens, cwd):
+    """Return (event, folder, branches named) for one simple command, or None when it is not one the gate judges."""
+    if not tokens:
+        return None
+    program, rest = os.path.basename(tokens[0]), tokens[1:]
+    if program == "git":
+        index, word = subcommand(rest, GIT_VALUE_FLAGS)
+        return ("commit", git_folder(cwd, rest[:index]), []) if word == "commit" else None
+    if program != "gh":
+        return None
+    index, word = subcommand(rest, GH_VALUE_FLAGS)
+    if word == "pr":
+        after = rest[index + 1:]
+        at, kind = subcommand(after, GH_VALUE_FLAGS)
+        if kind == "create":
+            return "pr", cwd, named_branches("create", after[at + 1:])
+        if kind == "merge":
+            return "merge", cwd, named_branches("merge", after[at + 1:])
+        return None
+    if word == "api":
+        after = rest[index + 1:]
+        method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
+        method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
+        method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
+        if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
+            return "merge", cwd, []
+    return None
+
+
+def events(command, cwd):
+    """Return (event, folder, text, branches named) for each commit, pull request or merge among the simple commands."""
+    found, stack = [], []
+    for depth, text in simple_commands(without_heredocs(command)):
+        if depth == 1:
+            stack.append(cwd)
+            continue
+        if depth == -1:
+            cwd = stack.pop() if stack else cwd
+            continue
+        tokens = unwrapped(words(text))
+        if len(tokens) >= 2 and tokens[0] in ("cd", "pushd"):
+            cwd = moved_to(cwd, tokens[1])
+            continue
+        inner = inner_command(tokens) if tokens else None
+        if inner:
+            found += events(inner, cwd)
+            continue
+        event = event_of(tokens, cwd)
+        if event:
+            found.append((event[0], event[1], text, event[2]))
+    return found
+
+
+def named_elsewhere(repo, branches):
+    """Return the loop branch a pull request command names when the repo is not on it, else None."""
+    current = (git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+    return next((name for name in branches if name != current), None)
 
 
 def hook():
@@ -200,18 +502,19 @@ def hook():
         repo = payload.get("cwd") or "."
     except (ValueError, KeyError, TypeError):
         return 0
-    event = next((name for name, pattern in EVENTS if pattern.search(command)), None)
-    if event is None:
-        return 0
-    elsewhere = GIT_DIR.search(command)
-    if elsewhere:
-        repo = os.path.join(repo, elsewhere.group(1).strip("\"'"))
-    try:
-        findings = check(repo, event, command)
-    except CannotCheck as error:
-        findings = [f"the gate could not check this {event}: {error}"]
+    mark_hook_seen(repo)
+    findings = []
+    for event, folder, _segment, branches in events(command, repo):
+        other = named_elsewhere(folder, branches) if event != "commit" else None
+        if other:
+            findings.append(f"{other} is not the branch checked out here. Run it from the branch, so it can be checked.")
+            continue
+        try:
+            findings += check(folder, event, command)
+        except CannotCheck as error:
+            findings.append(f"the gate could not check this {event}: {error}")
     if findings:
-        deny("Engineering loop: refused.\n" + "\n".join(f"- {finding}" for finding in findings))
+        deny("Engineering loop: refused.\n" + "\n".join(f"- {finding}" for finding in dict.fromkeys(findings)))
     return 0
 
 
@@ -224,12 +527,12 @@ def main(argv=None):
     chk.add_argument("event", choices=("commit", "pr", "merge"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--tests", action="store_true",
-                     help="with commit: this is a '[nnn] T[nn] tests: ...' commit, which may change a locked test")
+                     help="with commit and no tests lock: this is a '[nnn] T[nn] tests: ...' commit")
     args = parser.parse_args(argv)
     if args.mode == "hook":
         return hook()
     try:
-        findings = check(args.repo, args.event, tests_commit=args.tests)
+        findings = check(args.repo, args.event, tests_commit=args.tests, asked=True)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

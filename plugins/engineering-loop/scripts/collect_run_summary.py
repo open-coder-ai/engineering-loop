@@ -10,6 +10,7 @@ from loop_md import read_text, section, stop, table_rows
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REQUIRED = {
+    "start": ("stage", "agent"),
     "agent": ("stage", "agent"),
     "skip": ("stage", "agent", "why"),
     "fix-round": ("stage",),
@@ -77,7 +78,7 @@ def spend(runs):
 
 def stage_row(stage, events):
     """Return the stage table row for one stage."""
-    mine = [event for event in events if event.get("stage") == stage]
+    mine = [event for event in events if event.get("stage") == stage and event["kind"] != "start"]
     runs = [event for event in mine if event["kind"] == "agent"]
     findings = {}
     for run in runs:
@@ -200,20 +201,24 @@ def read_or_empty(path):
 
 
 def budget(args):
-    """Compare the run so far with its budget; exit 1 when a limit is reached."""
+    """Compare the run with its budget: exit 1 when more agents are started than allowed, or the tokens are used up."""
     events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
     runs = [event for event in events if event["kind"] == "agent"]
+    started = sum(1 for event in events if event["kind"] == "start")
+    used_runs = max(started, len(runs))
     used_tokens = sum(run.get("tokens", 0) for run in runs)
     unmeasured = sum(1 for run in runs if "tokens" not in run)
     max_runs, max_tokens = limits(args.spec_dir, args.settings)
     max_runs = args.runs if args.runs is not None else max_runs
     max_tokens = args.tokens if args.tokens is not None else max_tokens
     over = []
-    if max_runs is not None and len(runs) >= max_runs:
-        over.append(f"{len(runs)} agent runs, limit {max_runs}")
+    if max_runs is not None and used_runs > max_runs:
+        over.append(f"{used_runs} agent runs, limit {max_runs}")
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
-    shown = f"{len(runs)} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {max_tokens or 'no limit'} tokens"
+    shown = f"{used_runs} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {max_tokens or 'no limit'} tokens"
+    if used_runs > len(runs):
+        shown += f" ({used_runs - len(runs)} agent run(s) in flight, their tokens not yet known)"
     if unmeasured:
         shown += f" ({unmeasured} agent run(s) reported no token count)"
     if over:

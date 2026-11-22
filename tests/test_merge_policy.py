@@ -1,0 +1,166 @@
+"""Tests for merge_policy.py: when a run may merge its own pull request."""
+import datetime
+import json
+import os
+import shutil
+import stat
+import sys
+import tempfile
+
+from helpers import RepoCase, run_script, write
+
+FAKE_GH = """#!{python}
+import json, os, sys
+answers = json.loads(os.environ["FAKE_GH"])
+path = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "api" else ""
+kind = "rules" if "/rules/branches/" in path else "branch"
+if answers.get(kind) is None:
+    sys.exit(1)
+print(json.dumps(answers[kind]))
+"""
+NO_CHECKS = {"protected": False, "protection": {"enabled": False, "required_status_checks": {
+    "enforcement_level": "off", "contexts": [], "checks": []}}}
+CLASSIC = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
+    "enforcement_level": "non_admins", "contexts": ["script-tests"], "checks": []}}}
+RULESET = [{"type": "pull_request"}, {"type": "required_status_checks", "parameters": {
+    "required_status_checks": [{"context": "script-tests"}], "strict_required_status_checks_policy": True}}]
+AUTO = "- Default branch: [main]\n- Merge policy: [auto]\n"
+
+
+class MergePolicy(RepoCase):
+    """A production repo on a loop branch, its specs repo, and a stand-in for the gh command."""
+
+    def setUp(self):
+        """Put the repo on GitHub in name, on a loop branch, with settings saying auto and the gate hook seen."""
+        super().setUp()
+        self.git("remote", "add", "origin", "https://github.com/some-owner/reports.git")
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        self.specs, _ = self.specs_repo()
+        self.project = os.path.join(self.specs, "reports")
+        self.settings = write(self.project, "engineering-loop.md", AUTO)
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = home.name
+        self.marker = self.seen(self.repo)
+        bin_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(bin_dir.cleanup)
+        self.bin = bin_dir.name
+        os.symlink(shutil.which("git"), os.path.join(self.bin, "git"))
+        self.gh = os.path.join(self.bin, "gh")
+        with open(self.gh, "w", encoding="utf-8") as handle:
+            handle.write(FAKE_GH.replace("{python}", sys.executable))
+        os.chmod(self.gh, os.stat(self.gh).st_mode | stat.S_IXUSR)
+
+    def seen(self, root, hours_ago=0):
+        """Write the hook marker as the gate does: a call recorded for a production repo some hours ago."""
+        when = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=hours_ago)
+        marker = {"repos": {root: {"seen": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "calls": 1}}}
+        return write(self.home, "hook-seen.json", json.dumps(marker) + "\n")
+
+    def policy(self, *args, branch=NO_CHECKS, rules=()):
+        """Run merge_policy.py with the stand-in gh answering as given (None: that call fails)."""
+        answers = {"branch": branch, "rules": list(rules) if isinstance(rules, tuple) else rules}
+        env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home,
+               "PATH": self.bin, "FAKE_GH": json.dumps(answers)}
+        code, out, err = run_script("merge_policy.py", "--repo", self.repo, *args, env=env)
+        self.assertEqual(code, 0, err)
+        return out.strip()
+
+    def test_auto_when_branch_protection_requires_checks(self):
+        self.assertEqual(self.policy(branch=CLASSIC), "merge policy: auto")
+
+    def test_auto_when_a_ruleset_requires_checks(self):
+        self.assertEqual(self.policy(rules=RULESET), "merge policy: auto")
+
+    def test_pr_only_when_github_requires_no_checks(self):
+        self.assertEqual(self.policy(), "merge policy: pr-only (GitHub requires no status checks on main)")
+
+    def test_protection_that_is_switched_off_or_lists_no_check_does_not_count(self):
+        off = {"protection": {"required_status_checks": {"enforcement_level": "off", "contexts": ["x"]}}}
+        empty = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "contexts": []}}}
+        self.assertIn("pr-only", self.policy(branch=off))
+        no_rule = [{"type": "required_status_checks", "parameters": {}}]
+        self.assertIn("pr-only", self.policy(branch=empty, rules=no_rule))
+
+    def test_pr_only_when_gh_is_missing(self):
+        os.remove(self.gh)
+        self.assertIn("pr-only (the gh command is not installed", self.policy(branch=CLASSIC))
+
+    def test_pr_only_when_gh_fails(self):
+        self.assertIn("pr-only (GitHub could not be asked", self.policy(branch=None, rules=None))
+        self.assertIn("pr-only (GitHub could not be asked", self.policy(branch=NO_CHECKS, rules=None))
+
+    def test_pr_only_when_the_remote_is_not_github(self):
+        self.git("remote", "set-url", "origin", "https://gitlab.com/some-owner/reports.git")
+        self.assertIn("pr-only (the origin remote is not a github.com repository", self.policy(branch=CLASSIC))
+
+    def test_pr_only_when_the_settings_file_is_missing(self):
+        os.remove(self.settings)
+        self.assertIn("pr-only (the settings file", self.policy(branch=CLASSIC))
+
+    def test_pr_only_when_the_settings_say_so_or_are_left_as_the_template(self):
+        for line in ("- Merge policy: [pr-only]", "- Merge policy: [auto | pr-only]", "- Merge policy: automatic"):
+            write(self.project, "engineering-loop.md", f"- Default branch: [main]\n{line}\n")
+            self.assertEqual(self.policy(branch=CLASSIC),
+                             "merge policy: pr-only (the settings file does not say 'Merge policy: auto')", line)
+
+    def test_auto_is_read_with_a_trailing_comment(self):
+        write(self.project, "engineering-loop.md", "- Default branch: main\n- Merge policy: auto   <!-- note -->\n")
+        self.assertEqual(self.policy(branch=CLASSIC), "merge policy: auto")
+
+    def test_pr_only_when_the_gate_has_recorded_no_hook_call(self):
+        os.remove(self.marker)
+        self.assertIn("pr-only (the loop's gate has recorded no hook call for this repo", self.policy(branch=CLASSIC))
+
+    def test_a_marker_in_the_spec_folder_does_not_count(self):
+        os.remove(self.marker)
+        write(self.project, "001-export/.run/gate-hook.json", '{"seen": "now", "calls": 1}\n')
+        self.assertIn("recorded no hook call", self.policy(branch=CLASSIC))
+
+    def test_a_hook_call_for_another_repo_or_more_than_twelve_hours_old_does_not_count(self):
+        self.seen(os.path.dirname(self.repo))
+        self.assertIn("recorded no hook call", self.policy(branch=CLASSIC))
+        self.seen(self.repo, hours_ago=13)
+        self.assertIn("recorded no hook call", self.policy(branch=CLASSIC))
+        self.seen(self.repo, hours_ago=11)
+        self.assertEqual(self.policy(branch=CLASSIC), "merge policy: auto")
+
+    def test_a_marker_that_is_not_what_the_gate_writes_does_not_count(self):
+        for text in ("", "{}", '{"repos": "yes"}', '{"repos": {"%s": {"seen": "now"}}}' % self.repo):
+            write(self.home, "hook-seen.json", text)
+            self.assertIn("recorded no hook call", self.policy(branch=CLASSIC), text)
+
+    def test_pr_only_off_a_loop_branch(self):
+        self.git("checkout", "-q", "main")
+        self.assertIn("pr-only (the production repo is not on a loop branch", self.policy(branch=CLASSIC))
+
+    def test_an_answer_that_is_not_the_shape_expected_is_could_not_be_asked(self):
+        for branch in ({"protection": "yes"}, {"protection": {"required_status_checks": "all"}}, ["x"], "text",
+                       {"protection": {"required_status_checks": {"enforcement_level": "everyone", "contexts": "x"}}}):
+            self.assertIn("pr-only (GitHub could not be asked", self.policy(branch=branch), branch)
+        for rules in ({"type": "required_status_checks"}, ["text"],
+                      [{"type": "required_status_checks", "parameters": "all"}],
+                      [{"type": "required_status_checks", "parameters": {"required_status_checks": "all"}}]):
+            self.assertIn("pr-only (GitHub could not be asked", self.policy(rules=rules), rules)
+
+    def test_the_flag_overrides_auto(self):
+        self.assertEqual(self.policy("--pr-only", branch=CLASSIC), "merge policy: pr-only (asked for with --pr-only)")
+
+    def test_another_settings_file_cannot_be_named(self):
+        write(self.project, "engineering-loop.md", "- Default branch: [main]\n- Merge policy: [pr-only]\n")
+        elsewhere = write(self.specs, "elsewhere.md", AUTO)
+        env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
+        code, out, _ = run_script("merge_policy.py", "--repo", self.repo, "--settings", elsewhere, env=env)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("pr-only (the settings file does not say", self.policy(branch=CLASSIC))
+
+    def test_outside_a_repository_is_an_error(self):
+        code, _, err = run_script("merge_policy.py", "--repo", os.path.dirname(self.bin))
+        self.assertEqual(code, 2)
+        self.assertIn("not inside a git repository", err)
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

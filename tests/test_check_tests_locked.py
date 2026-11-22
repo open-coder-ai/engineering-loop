@@ -1,4 +1,6 @@
 """Tests for check_tests_locked.py."""
+import hashlib
+import json
 import os
 import unittest
 
@@ -96,6 +98,158 @@ class TestsLockedByManifest(RepoCase):
     def test_broken_manifest_is_an_input_error(self):
         write(self.project, "001-x/.run/handoff/T01/tests-lock.json", "[]")
         self.assertEqual(self.locked()[0], 2)
+
+
+class TestsLockKeptToTheMerge(RepoCase):
+    """The lock kept in the spec folder: both paths, extra files, approved changes, and the comparison."""
+
+    def setUp(self):
+        """Commit a tests commit and prepare a spec folder."""
+        super().setUp()
+        self.specs, self.project = self.specs_repo()
+        self.spec = os.path.join(self.project, "001-x")
+        write(self.repo, "tests/test_export.py", "assert export() == 1\n")
+        write(self.repo, "pytest.ini", "[pytest]\n")
+        self.tests = self.commit("[001] T01 tests: export")
+
+    def lock(self, *args):
+        """Run lock for the spec folder."""
+        return run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, *args)
+
+    def verify(self, *args):
+        """Run verify-lock for the spec folder."""
+        return run_script("check_tests_locked.py", "verify-lock", self.spec, "--repo", self.repo, *args)
+
+    def saved(self):
+        """Return the lock file's content."""
+        with open(os.path.join(self.spec, "tests-lock.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def test_small_path_locks_the_files_of_the_tests_commit(self):
+        code, out, err = self.lock("--task", "T01", "--commit", self.tests)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(sorted(self.saved()["tasks"]["T01"]["files"]), ["pytest.ini", "tests/test_export.py"])
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_full_path_locks_the_manifest_and_the_extra_files(self):
+        write(self.repo, "tests/test_new.py", "assert new() == 1\n")
+        write(self.repo, "tests/fixtures/rows.json", "[]\n")
+        manifest = os.path.join(self.spec, ".run", "handoff", "T02", "tests-lock.json")
+        run_script("check_tests_locked.py", "record", "--manifest", manifest, "--repo", self.repo, "tests/test_new.py")
+        code, out, err = self.lock("--task", "T02", "--manifest", manifest, "--also", "tests/fixtures/rows.json")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(sorted(self.saved()["tasks"]["T02"]["files"]), ["tests/fixtures/rows.json", "tests/test_new.py"])
+
+    def test_a_changed_locked_file_is_named_in_the_working_tree_and_at_a_commit(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("- tests/test_export.py", out)
+        self.assertEqual(self.verify("--head", self.tests)[0], 0)
+        head = self.commit("[001] T01: export")
+        self.assertEqual(self.verify("--head", head)[0], 1)
+
+    def test_a_deleted_locked_file_counts_as_changed(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        os.remove(os.path.join(self.repo, "pytest.ini"))
+        self.assertIn("- pytest.ini", self.verify()[1])
+
+    def test_locking_a_file_again_with_other_content_needs_a_reason_and_an_approver(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        later = self.commit("[001] T02 tests: export again")
+        code, out, _ = self.lock("--task", "T02", "--commit", later)
+        self.assertEqual(code, 1)
+        self.assertIn("already locked with other content", out)
+        self.assertEqual(self.lock("--task", "T02", "--commit", later, "--reason", "missing case")[0], 1)
+        self.assertEqual(self.verify()[0], 1)
+
+    def test_an_agent_that_writes_the_code_cannot_approve_the_change(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        later = self.commit("[001] T02 tests: weaker")
+        for agent in ("implementer-agent", "builder-agent", "Implementer-Agent", "implementer agent", "BUILDER_AGENT",
+                      "orchestrator", "Orchestrator Agent", "engineering-loop:implementer-agent",
+                      "engineering-loop:builder-agent"):
+            code, out, _ = self.lock("--task", "T02", "--commit", later, "--reason", "r", "--approved-by", agent)
+            self.assertEqual(code, 1)
+            self.assertIn("cannot approve", out)
+
+    def test_an_approved_change_is_recorded_and_becomes_the_lock(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        later = self.commit("[001] T02 tests: export again")
+        code, out, err = self.lock("--task", "T02", "--commit", later, "--reason", "R2 had no negative case",
+                                   "--approved-by", "reviewer-agent")
+        self.assertEqual(code, 0, out + err)
+        saved = self.saved()
+        change = saved["changes"][0]
+        self.assertEqual((change["file"], change["reason"], change["approved_by"], change["task"]),
+                         ("tests/test_export.py", "R2 had no negative case", "reviewer-agent", "T02"))
+        self.assertEqual(saved["tasks"]["T01"]["files"]["tests/test_export.py"], change["to"])
+        self.assertEqual(self.verify()[0], 0)
+
+    def commit_specs(self, message):
+        """Commit the specs repo."""
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", message, repo=self.specs)
+
+    def test_a_hash_edited_by_hand_is_named_even_after_the_edit_is_committed(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        data = self.saved()
+        data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(b"assert True\n").hexdigest()
+        write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
+        for committed in (False, True):
+            if committed:
+                self.commit_specs("001 edited lock")
+            code, out, _ = self.verify()
+            self.assertEqual(code, 1, out)
+            self.assertIn("tests/test_export.py has had another hash in the lock", out)
+
+    def test_an_approved_change_stays_accepted_after_it_is_committed(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        later = self.commit("[001] T02 tests: export again")
+        self.lock("--task", "T02", "--commit", later, "--reason", "no negative case", "--approved-by",
+                  "engineering-loop:reviewer-agent")
+        for committed in (False, True):
+            if committed:
+                self.commit_specs("001 lock changed")
+            code, out, err = self.verify()
+            self.assertEqual(code, 0, out + err)
+
+    def test_a_committed_lock_that_is_removed_is_named(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        os.remove(os.path.join(self.spec, "tests-lock.json"))
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("was committed in the specs repo and is gone", out)
+
+    def test_a_committed_lock_that_is_emptied_names_what_it_dropped(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.spec, "tests-lock.json", '{"changes": [], "tasks": {}}\n')
+        self.commit_specs("001 empty lock")
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("T01 no longer locks tests/test_export.py", out)
+
+    def test_a_lock_that_was_never_committed_has_no_history_to_hold_it_to(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_nothing_to_lock_and_no_lock_to_verify_are_input_errors(self):
+        self.assertEqual(self.lock("--task", "T01")[0], 2)
+        self.assertEqual(self.verify()[0], 2)
+        self.assertEqual(self.lock("--task", "T01", "--also", "missing.py")[0], 2)
+
+    def test_the_old_record_and_check_commands_still_work(self):
+        self.assertEqual(run_script("check_tests_locked.py", "check", "--commit", self.tests, "--repo", self.repo)[0], 0)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,10 @@
 """Tests for loop_paths.py: where a production repo's specs live."""
 import os
+import subprocess
+import sys
 import tempfile
 
-from helpers import RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write
 
 
 class LoopPaths(RepoCase):
@@ -43,6 +45,36 @@ class LoopPaths(RepoCase):
         self.paths("set", "--specs", self.specs)
         self.assertEqual(self.shown(self.paths("show")[1])["project"], "billing-api")
 
+    def test_a_repo_set_before_it_had_a_remote_keeps_its_folder_when_one_is_added(self):
+        self.paths("set", "--specs", self.specs)
+        write(self.project, "001-export/spec.md", "x\n")
+        write(self.project, "engineering-loop.md", f"- Production repo: {self.repo}\n")
+        self.git("remote", "add", "origin", "git@github.com:Some-Owner/Billing-Api.git")
+        code, out, err = self.paths("show")
+        self.assertEqual(code, 0, err)
+        shown = self.shown(out)
+        self.assertEqual(shown["project folder"], self.project)
+        self.assertEqual(shown["production key"], "github.com/some-owner/billing-api")
+        self.assertEqual(shown["specs so far"], "1")
+
+    def test_setting_again_after_a_remote_is_added_keeps_the_name_and_one_entry(self):
+        self.paths("set", "--specs", self.specs)
+        self.git("remote", "add", "origin", "git@github.com:Some-Owner/Billing-Api.git")
+        self.assertEqual(self.paths("set", "--specs", self.specs)[0], 0)
+        self.assertEqual(self.shown(self.paths("show")[1])["project folder"], self.project)
+        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "repos.json"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().count('"root"'), 1)
+
+    def test_a_repo_never_set_resolves_from_the_default_as_before(self):
+        self.paths("set", "--specs", self.specs, "--default")
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        self.git("init", "-q", repo=other.name)
+        self.git("remote", "add", "origin", "https://github.com/o/reports.git", repo=other.name)
+        code, out, _ = run_script("loop_paths.py", "show", "--repo", other.name, env=self.env)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.shown(out)["project"], "reports")
+
     def test_a_name_can_be_chosen(self):
         self.paths("set", "--specs", self.specs, "--name", "billing")
         self.assertEqual(self.shown(self.paths("show")[1])["project folder"], os.path.join(self.specs, "billing"))
@@ -82,6 +114,206 @@ class LoopPaths(RepoCase):
         self.assertEqual(self.paths("set", "--specs", folder)[0], 2)
         self.assertEqual(self.paths("set", "--specs", folder, "--init")[0], 0)
         self.assertTrue(os.path.isdir(os.path.join(folder, ".git")))
+
+    def other_repo(self, origin):
+        """Create a second production repo whose folder has this one's name, with the given origin."""
+        parent = tempfile.TemporaryDirectory()
+        self.addCleanup(parent.cleanup)
+        other = os.path.join(os.path.realpath(parent.name), os.path.basename(self.repo))
+        os.mkdir(other)
+        self.git("init", "-q", "-b", "main", repo=other)
+        self.git("remote", "add", "origin", origin, repo=other)
+        return other
+
+    def test_show_prints_the_production_key(self):
+        self.git("remote", "add", "origin", "https://github.com/Some-Owner/Billing-Api.git")
+        self.paths("set", "--specs", self.specs)
+        self.assertEqual(self.shown(self.paths("show")[1])["production key"], "github.com/some-owner/billing-api")
+
+    def test_two_repos_with_one_name_do_not_share_a_folder(self):
+        name = os.path.basename(self.repo)
+        self.git("remote", "add", "origin", f"git@github.com:first/{name}.git")
+        self.paths("set", "--specs", self.specs)
+        key = self.shown(self.paths("show")[1])["production key"]
+        write(self.project, "engineering-loop.md", f"- Production repo: {key}\n- Default branch: [main]\n")
+        self.assertEqual(self.paths("show")[0], 0)
+        other = self.other_repo(f"git@github.com:second/{name}.git")
+        code, _, err = run_script("loop_paths.py", "show", "--specs", self.specs, "--repo", other, env=self.env)
+        self.assertEqual(code, 2)
+        self.assertIn(f"belongs to the production repo {key}", err)
+        self.assertIn("--name", err)
+        run_script("loop_paths.py", "set", "--specs", self.specs, "--name", "second", "--repo", other, env=self.env)
+        code, out, _ = run_script("loop_paths.py", "show", "--repo", other, env=self.env)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.shown(out)["project folder"], os.path.join(self.specs, "second"))
+
+    def test_a_settings_file_naming_owner_and_name_only_is_this_repo(self):
+        self.git("remote", "add", "origin", "git@github.com:first/billing.git")
+        self.paths("set", "--specs", self.specs)
+        write(os.path.join(self.specs, "billing"), "engineering-loop.md", "- Production repo: first/billing\n")
+        self.assertEqual(self.paths("show")[0], 0)
+
+    def test_the_template_placeholder_or_no_line_is_not_a_conflict(self):
+        self.paths("set", "--specs", self.specs)
+        write(self.project, "engineering-loop.md", "- Production repo: [owner/name, or its folder]\n")
+        self.assertEqual(self.paths("show")[0], 0)
+        write(self.project, "engineering-loop.md", "- Default branch: [main]\n")
+        self.assertEqual(self.paths("show")[0], 0)
+        write(self.project, "engineering-loop.md", "- Production repo: the billing service\n")
+        self.assertEqual(self.paths("show")[0], 0)
+
+    def test_two_spec_folders_with_one_number_fail_naming_both(self):
+        self.paths("set", "--specs", self.specs)
+        write(self.project, "003-export/spec.md", "x\n")
+        write(self.project, "003-import/spec.md", "x\n")
+        code, _, err = self.paths("show")
+        self.assertEqual(code, 2)
+        self.assertIn("003-export and 003-import", err)
+
+    def reserve(self, slug, repo=None, env=None):
+        """Reserve a spec number and return (exit code, printed lines as a dict, error text)."""
+        code, out, err = run_script("loop_paths.py", "reserve", "--slug", slug, "--repo", repo or self.repo,
+                                    env={**self.env, **(env or {})})
+        return code, self.shown(out), err
+
+    def identity(self, repo):
+        """Give a repo the git identity a commit needs."""
+        self.git("config", "user.name", "Test", repo=repo)
+        self.git("config", "user.email", "test@example.com", repo=repo)
+
+    def test_reserve_twice_in_a_local_specs_repo_gives_001_and_002_and_commits_only_its_file(self):
+        self.paths("set", "--specs", self.specs)
+        self.identity(self.specs)
+        write(self.project, "notes.md", "not part of a reservation\n")
+        code, first, err = self.reserve("csv-export")
+        self.assertEqual(code, 0, err)
+        code, second, err = self.reserve("csv-import")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((first["spec number"], second["spec number"]), ("001", "002"))
+        self.assertEqual(first["branch"], "loop/001-csv-export")
+        self.assertEqual(first["spec folder"], os.path.join(self.project, "001-csv-export"))
+        with open(os.path.join(first["spec folder"], ".run", "progress.md"), encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+        self.assertEqual(lines[0], f"Reserved: production repo {self.repo}, branch loop/001-csv-export")
+        self.assertRegex(lines[1], r"^Reservation: [0-9a-f]{32}$")
+        project = os.path.basename(self.project)
+        self.assertEqual(self.git("log", "-2", "--format=%s", repo=self.specs).splitlines(),
+                         [f"{project} 002: reserved", f"{project} 001: reserved"])
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), f"?? {project}/notes.md")
+        self.assertEqual(self.git("show", "--format=", "--name-only", "HEAD~1", repo=self.specs).splitlines(),
+                         [f"{project}/.production-key", f"{project}/001-csv-export/.run/progress.md"])
+
+    def remote_and_clone(self):
+        """Give the specs repo a bare remote and return a second clone of it, both able to commit."""
+        remote = tempfile.TemporaryDirectory()
+        self.addCleanup(remote.cleanup)
+        self.git("init", "-q", "--bare", "-b", "main", repo=remote.name)
+        self.git("remote", "add", "origin", remote.name, repo=self.specs)
+        self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
+        clone = tempfile.TemporaryDirectory()
+        self.addCleanup(clone.cleanup)
+        self.git("clone", "-q", remote.name, clone.name, repo=self.specs)
+        for repo in (self.specs, clone.name):
+            self.identity(repo)
+        return remote.name, os.path.realpath(clone.name)
+
+    def test_two_clones_reserving_the_same_slug_get_different_numbers(self):
+        remote, clone = self.remote_and_clone()
+        self.paths("set", "--specs", self.specs)
+        code, theirs, err = self.reserve("same", env={"ENGINEERING_LOOP_SPECS": clone})
+        self.assertEqual(code, 0, err)
+        code, mine, err = self.reserve("same")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((theirs["spec number"], mine["spec number"]), ("001", "002"))
+        project = os.path.basename(self.project)
+        pushed = self.git("ls-tree", "-r", "--name-only", "main", repo=remote).splitlines()
+        self.assertIn(f"{project}/001-same/.run/progress.md", pushed)
+        self.assertIn(f"{project}/002-same/.run/progress.md", pushed)
+        tokens = [self.git("show", f"main:{project}/{name}/.run/progress.md", repo=remote).splitlines()[1]
+                  for name in ("001-same", "002-same")]
+        self.assertNotEqual(tokens[0], tokens[1])
+        with open(os.path.join(self.project, "001-same", ".run", "progress.md"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines()[1], tokens[0])
+
+    def test_reserves_run_at_the_same_time_all_succeed_with_different_numbers(self):
+        self.paths("set", "--specs", self.specs)
+        self.identity(self.specs)
+        command = [sys.executable, os.path.join(SCRIPTS, "loop_paths.py"), "reserve", "--repo", self.repo, "--slug"]
+        runs = [subprocess.Popen([*command, f"task-{n}"], env={**os.environ, **self.env}, text=True,
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE) for n in range(8)]
+        results = [(run.communicate(), run.returncode) for run in runs]
+        self.assertEqual([code for _, code in results], [0] * 8, [err for (_, err), _ in results])
+        numbers = sorted(self.shown(out)["spec number"] for (out, _), _ in results)
+        self.assertEqual(numbers, [f"{n:03d}" for n in range(1, 9)])
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")
+        self.assertEqual(len([name for name in os.listdir(self.project) if name[:3].isdigit()]), 8)
+
+    def test_a_project_folder_is_claimed_on_first_use_whatever_the_settings_file_says(self):
+        name = os.path.basename(self.repo)
+        self.git("remote", "add", "origin", f"git@github.com:alice/{name}.git")
+        self.paths("set", "--specs", self.specs)
+        self.identity(self.specs)
+        self.assertEqual(self.reserve("first")[0], 0)
+        with open(os.path.join(self.project, ".production-key"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), f"github.com/alice/{name}\n")
+        other = self.other_repo(f"git@github.com:bob/{name}.git")
+        code, _, err = run_script("loop_paths.py", "reserve", "--slug", "second", "--specs", self.specs,
+                                  "--repo", other, env=self.env)
+        self.assertEqual(code, 2)
+        self.assertIn(f"belongs to the production repo github.com/alice/{name}", err)
+        self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], ["001-first"])
+        write(self.project, "engineering-loop.md", f"- Production repo: github.com/bob/{name}\n")
+        self.assertEqual(run_script("loop_paths.py", "show", "--specs", self.specs, "--repo", other, env=self.env)[0], 2)
+
+    def test_set_claims_a_folder_that_already_exists_and_a_remote_added_later_keeps_it(self):
+        write(self.project, "001-export/spec.md", "x\n")
+        self.paths("set", "--specs", self.specs)
+        with open(os.path.join(self.project, ".production-key"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), self.repo + "\n")
+        self.git("remote", "add", "origin", "git@github.com:some-owner/renamed.git")
+        code, out, err = self.paths("show")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.shown(out)["project folder"], self.project)
+
+    def test_reserve_against_a_remote_where_another_clone_took_the_number_takes_the_next_and_both_are_pushed(self):
+        remote, clone = self.remote_and_clone()
+        self.paths("set", "--specs", self.specs)
+        other = {"ENGINEERING_LOOP_SPECS": clone}
+        code, theirs, err = self.reserve("import", env=other)
+        self.assertEqual(code, 0, err)
+        code, mine, err = self.reserve("export")
+        self.assertEqual(code, 0, err)
+        self.assertEqual((theirs["spec number"], mine["spec number"]), ("001", "002"))
+        self.assertEqual(mine["branch"], "loop/002-export")
+        project = os.path.basename(self.project)
+        pushed = self.git("ls-tree", "-r", "--name-only", "main", repo=remote).splitlines()
+        self.assertIn(f"{project}/001-import/.run/progress.md", pushed)
+        self.assertIn(f"{project}/002-export/.run/progress.md", pushed)
+        self.assertNotIn(f"{project}/001-export/.run/progress.md", pushed)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "001-export")))
+
+    def test_a_bad_slug_is_refused(self):
+        self.paths("set", "--specs", self.specs)
+        for slug in ("CSV Export", "export_", "export-", "a/b"):
+            code, _, err = self.reserve(slug)
+            self.assertEqual(code, 2, slug)
+            self.assertIn("lowercase letters, digits and hyphens", err)
+        self.assertFalse(os.path.exists(self.project))
+
+    def test_reserve_with_no_specs_repo_set_is_an_error(self):
+        self.assertEqual(self.reserve("export")[0], 2)
+
+    def test_a_commit_that_fails_is_reported_and_not_passed_over(self):
+        self.paths("set", "--specs", self.specs)
+        hook = write(self.specs, ".git/hooks/pre-commit", "#!/bin/sh\necho refused by a hook >&2\nexit 1\n")
+        os.chmod(hook, 0o755)
+        code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
+                                                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"})
+        self.assertEqual(code, 2)
+        self.assertIn("could not commit the reservation", err)
+        self.assertIn("refused by a hook", err)
+        self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], [])
+        self.assertNotIn("001-export", self.git("status", "--porcelain", repo=self.specs))
 
 
 if __name__ == "__main__":

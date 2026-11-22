@@ -1,0 +1,208 @@
+"""Tests for verify_record.py: one schema and one policy for verify.md."""
+import os
+
+from helpers import RepoCase, run_script, write
+
+SPEC = """# Spec 001: Export
+
+## Requirements
+| ID | Requirement | How it is tested |
+| --- | --- | --- |
+| R1 | When a user clicks Export, the system returns a CSV | unit |
+| R2 | When the report is empty, the system returns a header row only | unit |
+"""
+R1 = "| R1 | When a user clicks Export, the system returns a CSV | tests/test_export.py, csv | yes: 1 passed | e | pass | |"
+R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py, empty | yes | e | pass | |"
+TABLE = """
+## Every requirement
+| ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
+| --- | --- | --- | --- | --- | --- | --- |
+"""
+
+
+class VerifyRecord(RepoCase):
+    """verify_record.py against a spec folder in a specs repo and a production repo."""
+
+    def setUp(self):
+        """Put a spec in a specs repo."""
+        super().setUp()
+        _, project = self.specs_repo()
+        self.spec = os.path.join(project, "001-export")
+        write(self.spec, "spec.md", SPEC)
+        write(self.repo, "tests/test_export.py", "assert export() == 1\n")
+        self.commit("tests")
+
+    def stamp(self):
+        """Return the header line for the current candidate."""
+        code, out, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
+        self.assertEqual(code, 0, err)
+        return out.strip()
+
+    def record(self, rows=(R1, R2), header=None):
+        """Write verify.md with the given header (default: a fresh stamp) and rows."""
+        write(self.spec, "verify.md", "# Verify 001: Export\n\n" + (header or self.stamp()) + "\n" + TABLE + "\n".join(rows) + "\n")
+
+    def check(self, *extra):
+        """Run the check and return (exit code, output)."""
+        code, out, err = run_script("verify_record.py", "check", self.spec, "--repo", self.repo, *extra)
+        return code, out + err
+
+    def refused(self, says, *extra):
+        """Assert the check refuses and names the problem."""
+        code, out = self.check(*extra)
+        self.assertEqual(code, 1, out)
+        self.assertIn(says, out)
+
+    def test_a_stamped_all_pass_record_stands_and_may_merge(self):
+        self.record()
+        self.assertEqual(self.check()[0], 0)
+        self.assertEqual(self.check("--merge")[0], 0)
+
+    def test_stamp_names_the_commit_the_spec_and_no_tests_lock(self):
+        line = self.stamp()
+        self.assertIn(f"Commit verified: {self.git('rev-parse', 'HEAD')} · Spec: sha256 ", line)
+        self.assertIn("Tests lock: sha256 none", line)
+        write(self.spec, "tests-lock.json", "{}\n")
+        self.assertNotIn("Tests lock: sha256 none", self.stamp())
+
+    def test_form_problems_are_each_named(self):
+        cases = (
+            ((R1,), "R2 has no row"),
+            ((R1, R2, R2), "R2 has more than one row"),
+            ((R1, R2, R2.replace("R2", "R5")), "R5 is not a requirement in the spec"),
+            ((R1, R2.replace("| pass |", "|  |")), "result is ''"),
+            ((R1, R2.replace("| pass |", "| PASSED |")), "must be exactly pass, fail or cannot tell"),
+            ((R1, R2.replace("tests/test_export.py, empty", "")), "names no file"),
+            ((R1, R2.replace("tests/test_export.py, empty", "the unit tests")), "names no file"),
+            ((R1, R2.replace("| yes |", "| 0 passed, 3 failed |")), "'Ran and passed' says '0 passed, 3 failed'"),
+            ((R1, R2.replace("tests/test_export.py, empty", "x.y")), "names no file the production repo has"),
+            ((R1, R2.replace("| yes |", "| 2 passed, 1 failed |")), "'Ran and passed' says '2 passed, 1 failed'"),
+            ((R1, R2.replace("| yes |", "| 3 passed, 1 error |")), "'Ran and passed' says '3 passed, 1 error'"),
+            ((R1, R2.replace("| yes |", "| FAILED |")), "'Ran and passed' says 'FAILED'"),
+            ((R1, R2.replace("| yes |", "| yes (0 passed) |")), "'Ran and passed' says 'yes (0 passed)'"),
+            ((R1, R2.replace("| yes |", "| no |")), "'Ran and passed' says 'no'"),
+            ((R1, R2.replace("| yes |", "| not ok 1 - export |")), "'Ran and passed' says 'not ok 1 - export'"),
+            ((R1, R2.replace("| yes |", "| skipped |")), "'Ran and passed' says 'skipped'"),
+            ((R1, R2.replace("| yes |", "| . |")), "'Ran and passed' says '.'"),
+            ((R1, R2.replace("| yes |", "|  |")), "'Ran and passed' says ''"),
+            ((R1, R2.replace("| yes |", "| not run |")), "'Ran and passed' says 'not run'"),
+            ((R1, R2.replace("| pass | |", "| fail | |")), "'fail' with no reason"),
+            ((R1, R2.replace("| pass | |", "| cannot tell | |")), "'cannot tell' with no reason"),
+        )
+        for rows, says in cases:
+            self.record(rows)
+            self.refused(says)
+
+    def test_a_test_runners_own_passing_line_is_evidence(self):
+        cells = ("3 passed", "3 passed, 0 failed, 0 skipped", "yes, 12 passed in 0.4s", "Yes: no failures", "PASS",
+                 "passed", "OK", "ok  pkg 0.2s", "Ran 3 tests in 0.01s OK", "4 tests passed", "12 passed",
+                 "3 passed, 2 skipped", "0 errors, 5 passed", "Tests run: 5, Failures: 0, Errors: 0, Skipped: 0",
+                 "BUILD SUCCESSFUL in 3s", "ok  github.com/acme/errors 0.2s", "tests/errors_test.py::test_x PASSED")
+        for cell in cells:
+            self.record((R1, R2.replace("| yes |", f"| {cell} |")))
+            self.assertEqual(self.check("--merge")[0], 0, cell)
+
+    def test_a_failure_count_a_failed_build_no_passes_and_skipped_alone_are_not_evidence(self):
+        cells = ("Tests run: 5, Failures: 1, Errors: 0, Skipped: 0", "Tests run: 5, Failures: 0, Errors: 2",
+                 "Tests run: 0, Failures: 0, Errors: 0", "BUILD FAILED in 3s", "FAILED", "3 passed, 1 failed",
+                 "1 error", "0 passed", "yes (0 passed)", "skipped", "5 skipped", ".", "not run")
+        for cell in cells:
+            self.record((R1, R2.replace("| yes |", f"| {cell} |")))
+            self.refused("'Ran and passed' says", "--merge")
+
+    def test_a_tests_cell_may_name_the_test_inside_the_file_or_a_class_whose_file_exists(self):
+        write(self.repo, "src/test/java/com/acme/LoginTest.java", "class LoginTest {}\n")
+        self.commit("java test")
+        for cell in ("tests/test_export.py::test_empty", "tests/test_export.py:test_empty",
+                     "tests/test_export.py#test_empty", "tests/test_export.py (test_empty)", "test_export.py",
+                     "com.acme.LoginTest", "com.acme.LoginTest#rejectsWrongPassword"):
+            self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
+            self.assertEqual(self.check("--merge")[0], 0, cell)
+        for cell in ("x.y", "com.acme.MissingTest", "tests/nothing.py::test_x", "the export tests"):
+            self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
+            self.refused("names no file the production repo has", "--merge")
+
+    def test_a_requirement_proven_by_running_the_program_names_the_command(self):
+        self.record((R1, R2.replace("tests/test_export.py, empty", "command: python -m app export --empty")))
+        self.assertEqual(self.check("--merge")[0], 0)
+
+    def test_a_named_test_file_must_exist_at_the_verified_commit(self):
+        self.record((R1, R2.replace("tests/test_export.py, empty", "tests/test_missing.py, empty")))
+        self.refused("names no file the production repo has")
+        self.record((R1, R2.replace("tests/test_export.py, empty", "`./tests/test_export.py::test_empty`")))
+        self.assertEqual(self.check("--merge")[0], 0)
+
+    def test_a_fail_may_not_open_a_pull_request_and_cannot_tell_may(self):
+        self.record((R1, R2.replace("| pass | |", "| cannot tell | prod only |")))
+        self.assertEqual(self.check("--pr")[0], 0)
+        self.record((R1, R2.replace("| pass | |", "| fail | returns JSON |")))
+        self.refused("R2 is 'fail'", "--pr")
+
+    def test_result_is_read_trimmed_and_without_regard_to_case(self):
+        self.record((R1, R2.replace("| pass |", "|   Pass  |")))
+        self.assertEqual(self.check("--merge")[0], 0)
+
+    def test_header_problems_are_each_named(self):
+        good = self.stamp()
+        commit = self.git("rev-parse", "HEAD")
+        cases = (
+            (good.replace(commit, commit[:7]), "full 40-character commit hash"),
+            (good.replace("- Commit verified: " + commit + " · ", "- "), "full 40-character commit hash"),
+            (good.split(" · Spec:")[0] + " · Tests lock: sha256 none", "64-character hash of spec.md"),
+            (good.replace(" · Tests lock: sha256 none", ""), "'Tests lock: sha256'"),
+            (good.replace("Tests lock: sha256 none", "Tests lock: sha256 abc"), "'Tests lock: sha256'"),
+        )
+        for header, says in cases:
+            self.record(header=header)
+            self.refused(says)
+
+    def test_a_missing_record_and_an_unusable_spec_are_named(self):
+        self.refused("has no verify.md")
+        self.record()
+        write(self.spec, "spec.md", "# Spec 001: Export\n\nno table here\n")
+        self.refused("spec.md has no requirement rows")
+        write(self.spec, "spec.md", SPEC + "| R1 | Again | unit |\n")
+        self.refused("spec.md lists R1 more than once")
+
+    def test_a_later_commit_makes_the_record_stale(self):
+        self.record()
+        write(self.repo, "src/export.py", "x = 1\n")
+        self.commit("a fix after verification")
+        self.refused("but the branch is now at")
+
+    def test_an_edited_spec_makes_the_record_stale(self):
+        self.record()
+        write(self.spec, "spec.md", SPEC.replace("returns a CSV", "returns a TSV"))
+        self.refused("spec.md has changed since it was verified")
+
+    def test_a_changed_tests_lock_makes_the_record_stale(self):
+        write(self.spec, "tests-lock.json", '{"files": {}}\n')
+        self.record()
+        self.assertEqual(self.check()[0], 0)
+        write(self.spec, "tests-lock.json", '{"files": {"tests/test_export.py": "0"}}\n')
+        self.refused("tests-lock.json is not the one that was verified")
+
+    def test_evidence_copied_from_an_older_commit_is_stale(self):
+        self.record()
+        old = self.stamp()
+        write(self.repo, "src/export.py", "x = 1\n")
+        self.commit("new work")
+        self.record(header=old)
+        self.refused("Verify again with a fresh verifier agent")
+
+    def test_a_fail_and_a_cannot_tell_stand_as_records_but_may_not_merge(self):
+        self.record((R1.replace("| pass | |", "| fail | returns JSON |"), R2.replace("| pass | |", "| cannot tell | prod only |")))
+        self.assertEqual(self.check()[0], 0)
+        self.refused("R1 is 'fail' in verify.md. Fix it in the build stage", "--merge")
+        self.refused("R2 is 'cannot tell' in verify.md. The loop may not merge this itself", "--merge")
+
+    def test_outside_a_repository_it_cannot_check(self):
+        self.record()
+        code, out, err = run_script("verify_record.py", "check", self.spec, "--repo", os.path.dirname(self.repo))
+        self.assertEqual(code, 2, out + err)
+
+
+if __name__ == "__main__":
+    import unittest
+
+    unittest.main()

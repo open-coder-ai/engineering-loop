@@ -34,8 +34,19 @@ in its own folder.
 
 ## 3. Settings
 Read the production repo (manifests, lockfiles, CI workflows, Dockerfiles, test folders) and write the settings
-file, at the path `loop_paths.py show` printed, from `templates/config.md` in the rules skill: install, unit, integration, end-to-end, lint and type-check commands, local
-run command, CI workflows, merge policy `auto`. **Run each command once** and record only commands that work.
+file, at the path `loop_paths.py show` printed, from `templates/config.md` in the rules skill: install, unit,
+integration, end-to-end, lint and type-check commands, local run command, CI workflows. **Run each command once**
+and record only commands that work.
+- **Production repo:** the "production key" line `loop_paths.py show` printed, exactly. The project folder is
+  claimed by the first repo that reserves a spec in it; another repo with the same name is then refused it.
+- **Merge policy: pr-only.** Always, for a new settings file: the loop stops at an open, verified pull request.
+  Do not write auto, and do not offer it. Tell the person in the report that they can change the line to auto
+  themselves, and that the loop then merges only where GitHub enforces required status checks on the default
+  branch and the loop's gate has recently run as a hook on this machine; otherwise it still stops at the pull request.
+  An existing settings file keeps what it says.
+- **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
+  secrets, anything they name) and write their globs; any change there, a deletion included, then gets the
+  security pack and the security reviewer agent. With `--no-questions`, or no answer, write "none".
 
 ## 4. Guardrails (Chock)
 Chock is the enforcement layer; the loop's own rules are only instructions. By Chock's design **only a person changes
@@ -99,5 +110,5 @@ Used only to build the block the person asked for in step 5, or when they ask wh
 ## 5. Commit and report
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
 Nothing is committed to the production repo.
-Report: where the specs go, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
+Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
 they were asked, and the block for the level they chose.

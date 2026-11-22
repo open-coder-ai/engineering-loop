@@ -3,13 +3,22 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
+import uuid
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
 SETTINGS = "engineering-loop.md"
 SPEC_FOLDER = re.compile(r"^(\d+)-")
+SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+OWNER = re.compile(r"^\s*-\s*Production repo:\s*(.+?)\s*$", re.MULTILINE)
+LOCK = ".reserve.lock"
+CLAIM = ".production-key"
+TOKEN = re.compile(r"^Reservation: (\S+)$", re.MULTILINE)
+ATTEMPTS = 5
 
 
 class NotSet(Exception):
@@ -25,6 +34,12 @@ def git(repo, *args):
     """Return a git command's output stripped, or None when it fails."""
     result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
     return result.stdout.strip() if result.returncode == 0 else None
+
+
+def run_git(repo, *args):
+    """Run a git command and return (exit code, output, error text), so a failure is never read as an empty answer."""
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    return result.returncode, result.stdout.strip(), result.stderr.strip()
 
 
 def production_root(repo):
@@ -54,13 +69,66 @@ def load():
     return saved
 
 
+def folder_owner(settings):
+    """Return the production key the folder's settings file names; None for no line, a placeholder or plain words."""
+    try:
+        with open(settings, encoding="utf-8") as handle:
+            found = OWNER.search(handle.read())
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise NotSet(f"cannot read {settings}: {error.strerror}") from error
+    value = found.group(1).split("·")[0].strip().strip("`").rstrip("/") if found else ""
+    return value if "/" in value and not value.startswith("[") and " " not in value else None
+
+
+def folder_claim(folder):
+    """Return the production key the project folder was claimed for on first use, or None when it is unclaimed."""
+    try:
+        with open(os.path.join(folder, CLAIM), encoding="utf-8") as handle:
+            return handle.read().strip() or None
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise NotSet(f"cannot read {os.path.join(folder, CLAIM)}: {error.strerror}") from error
+
+
+def claim_folder(paths):
+    """Claim an unclaimed project folder for this production repo; return the claim file when it was written."""
+    if folder_claim(paths["folder"]) is not None:
+        return None
+    os.makedirs(paths["folder"], exist_ok=True)
+    path = os.path.join(paths["folder"], CLAIM)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(paths["key"] + "\n")
+    return path
+
+
+def same_repo(owner, key):
+    """Say whether a settings file's production repo is this one: the key itself, or its trailing owner/name."""
+    owner, key = owner.lower(), key.lower()
+    return owner == key or key.endswith("/" + owner)
+
+
+def saved_by_folder(saved, root):
+    """Return the entry saved for this folder under an earlier key (an origin remote added since), or nothing."""
+    return next((entry for entry in saved["projects"].values() if entry.get("root") == root), {})
+
+
 def resolve(repo, specs=None):
     """Return the paths for the production repo: its project name, specs repo, project folder and settings file."""
+    paths = locate(repo, specs)
+    spec_folders(paths["folder"])
+    return paths
+
+
+def locate(repo, specs=None):
+    """Return the paths as resolve does, without checking the spec folders already in the project folder."""
     root = production_root(repo)
     if root is None:
         raise NotSet(f"{os.path.abspath(repo)} is not inside a git repository")
     key, saved = project_key(root), load()
-    entry = saved["projects"].get(key, {})
+    entry = saved["projects"].get(key) or saved_by_folder(saved, root)
     choices = (
         (specs, "--specs"),
         (os.environ.get(ENV_SPECS), ENV_SPECS),
@@ -75,27 +143,44 @@ def resolve(repo, specs=None):
         raise NotSet(f"the specs repo {path} is inside the production repo {root}; specs live outside it")
     name = entry.get("name") or os.path.basename(key)
     folder = os.path.join(path, name)
+    settings = os.path.join(folder, SETTINGS)
+    for owner in (folder_claim(folder), folder_owner(settings)):
+        if owner and not same_repo(owner, key) and owner.rstrip("/") != root.rstrip("/"):
+            raise NotSet(
+                f"{folder} belongs to the production repo {owner}, not {key}; choose another folder for this one: "
+                f"loop_paths.py set --specs {path} --name <name>"
+            )
     return {
         "production": root, "key": key, "project": name, "specs": path, "folder": folder,
-        "settings": os.path.join(folder, SETTINGS), "source": source,
+        "settings": settings, "source": source,
     }
 
 
-def spec_folders(folder):
-    """Return {spec number: folder name} for the specs already in the project folder."""
+def numbered(folder):
+    """Return (spec number, folder name) for every spec folder in the project folder, duplicates included."""
     if not os.path.isdir(folder):
-        return {}
+        return []
+    names = sorted(name for name in os.listdir(folder) if os.path.isdir(os.path.join(folder, name)))
+    return [(int(SPEC_FOLDER.match(name).group(1)), name) for name in names if SPEC_FOLDER.match(name)]
+
+
+def spec_folders(folder):
+    """Return {spec number: folder name} for the specs in the project folder; two with one number is an error."""
     found = {}
-    for name in sorted(os.listdir(folder)):
-        number = SPEC_FOLDER.match(name)
-        if number and os.path.isdir(os.path.join(folder, name)):
-            found[number.group(1)] = name
-    return found
+    for number, name in numbered(folder):
+        if number in found:
+            raise NotSet(
+                f"two spec folders in {folder} share the number {number:03d}: {found[number]} and {name}; "
+                "give one of them another number"
+            )
+        found[number] = name
+    return {SPEC_FOLDER.match(name).group(1): name for name in found.values()}
 
 
 def spec_dir(paths, number):
     """Return the folder of the spec with this number, or None when there is none."""
-    name = spec_folders(paths["folder"]).get(number)
+    wanted = int(number)
+    name = next((name for found, name in spec_folders(paths["folder"]).items() if int(found) == wanted), None)
     return os.path.join(paths["folder"], name) if name else None
 
 
@@ -109,6 +194,7 @@ def show(args):
     numbers = [int(number) for number in spec_folders(paths["folder"])]
     for label, value in (
         ("production repo", paths["production"]),
+        ("production key", paths["key"]),
         ("project", paths["project"]),
         ("specs repo", f"{paths['specs']} ({paths['source']})"),
         ("project folder", paths["folder"]),
@@ -129,7 +215,10 @@ def save(args):
     path = os.path.realpath(os.path.expanduser(args.specs))
     if args.init and not os.path.isdir(os.path.join(path, ".git")):
         os.makedirs(path, exist_ok=True)
-        subprocess.run(["git", "-C", path, "init", "-q"], check=True)
+        code, _, error = run_git(path, "init", "-q")
+        if code != 0:
+            print(f"error: git init in {path} failed: {error}", file=sys.stderr)
+            return 2
     if production_root(path) is None:
         print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)", file=sys.stderr)
         return 2
@@ -137,22 +226,190 @@ def save(args):
         print("error: the specs repo must be outside the production repo", file=sys.stderr)
         return 2
     saved, key = load(), project_key(root)
-    entry = {"specs": path}
-    if args.name:
-        entry["name"] = args.name
-    saved["projects"][key] = entry
+    earlier = saved["projects"].get(key) or saved_by_folder(saved, root)
+    name = args.name or earlier.get("name") or os.path.basename(key)
+    saved["projects"] = {k: v for k, v in saved["projects"].items() if k == key or v.get("root") != root}
+    saved["projects"][key] = {"specs": path, "name": name, "root": root}
     if args.default:
         saved["default"] = path
     os.makedirs(home(), exist_ok=True)
     with open(os.path.join(home(), "repos.json"), "w", encoding="utf-8") as handle:
         json.dump(saved, handle, indent=2, sort_keys=True)
         handle.write("\n")
-    print(f"saved: specs for {key} go to {os.path.join(path, args.name or os.path.basename(key))}")
+    folder = os.path.join(path, name)
+    if os.path.isdir(folder) and folder_owner(os.path.join(folder, SETTINGS)) in (None, key):
+        try:
+            claim_folder({"folder": folder, "key": key})
+        except NotSet as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 2
+    print(f"saved: specs for {key} go to {folder}")
+    return 0
+
+
+class Failed(Exception):
+    """A reservation could not be completed; the message says what happened."""
+
+
+def locked(folder):
+    """Take the project folder's reservation lock, so two runs on one machine cannot pick the same number."""
+    path = os.path.join(folder, LOCK)
+    for _ in range(1200):
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            return path
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(path) > 120:
+                    os.remove(path)
+            except OSError:
+                pass
+            time.sleep(0.05)
+    raise Failed(f"another reservation holds {path}; remove it if no run is reserving a number")
+
+
+def taken_numbers(paths):
+    """Return the spec numbers in use in the project folder."""
+    return {found for found, _ in numbered(paths["folder"])}
+
+
+def write_progress(paths, name, token):
+    """Write the progress file that says whose reservation the spec folder is, with this reservation's own token."""
+    path = os.path.join(paths["folder"], name, ".run", "progress.md")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(f"Reserved: production repo {paths['key']}, branch loop/{name}\nReservation: {token}\n")
+    return path
+
+
+def is_mine(paths, name, token):
+    """Say whether the spec folder holds this reservation's token, and not another run's."""
+    try:
+        with open(os.path.join(paths["folder"], name, ".run", "progress.md"), encoding="utf-8") as handle:
+            found = TOKEN.search(handle.read())
+    except OSError:
+        return False
+    return bool(found) and found.group(1) == token
+
+
+def must(paths, what, *args):
+    """Run a git command in the specs repo, waiting out another process's index lock, or fail saying what git answered."""
+    error = ""
+    for _ in range(100):
+        code, _, error = run_git(paths["specs"], *args)
+        if code == 0:
+            return
+        if "index.lock" not in error:
+            break
+        time.sleep(0.05)
+    hint = " (set user.name and user.email for the specs repo)" if "user." in error or "identity" in error else ""
+    raise Failed(f"could not {what} in {paths['specs']}{hint}: {error}")
+
+
+def commit(paths, files, message):
+    """Commit the reservation's own files, and nothing else, in the specs repo."""
+    must(paths, "stage the reservation", "add", "--", *files)
+    must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *files)
+
+
+def claim(paths, slug, token, taken=()):
+    """Create and commit the next free spec folder under the reservation lock; return (number, folder name)."""
+    os.makedirs(paths["folder"], exist_ok=True)
+    lock = locked(paths["folder"])
+    created = None
+    try:
+        number = max(taken_numbers(paths) | set(taken), default=0) + 1
+        name = f"{number:03d}-{slug}"
+        created = os.path.join(paths["folder"], name)
+        os.mkdir(created)
+        files = [write_progress(paths, name, token)]
+        claimed = claim_folder(paths)
+        if run_git(paths["specs"], "rev-parse", "--git-dir")[0] == 0:
+            commit(paths, files + ([claimed] if claimed else []), f"{paths['project']} {number:03d}: reserved")
+    except BaseException:
+        if created and os.path.isdir(created):
+            run_git(paths["specs"], "reset", "-q", "--", created)
+            shutil.rmtree(created, ignore_errors=True)
+        raise
+    finally:
+        os.remove(lock)
+    return number, name
+
+
+def upstream_numbers(paths):
+    """Return the spec numbers the specs repo's upstream branch already holds for this project."""
+    project = os.path.relpath(paths["folder"], paths["specs"]).replace(os.sep, "/")
+    code, out, _ = run_git(paths["specs"], "ls-tree", "-d", "--name-only", "@{u}", "--", project + "/")
+    names = [line.rsplit("/", 1)[-1] for line in out.splitlines()] if code == 0 else []
+    return {int(SPEC_FOLDER.match(name).group(1)) for name in names if SPEC_FOLDER.match(name)}
+
+
+def renumber(paths, number, name, slug, token, taken):
+    """Move this run's folder to a number nobody holds, in a new commit; return (number, folder name)."""
+    lock = locked(paths["folder"])
+    try:
+        free = max(taken_numbers(paths) | set(taken)) + 1
+        renamed = f"{free:03d}-{slug}"
+        old, new = os.path.join(paths["folder"], name), os.path.join(paths["folder"], renamed)
+        mine = is_mine(paths, name, token)
+        if mine:
+            must(paths, "move the reservation", "mv", old, new)
+        else:
+            os.mkdir(new)
+        write_progress(paths, renamed, token)
+        must(paths, "stage the reservation", "add", "--", new)
+        message = f"{paths['project']} {free:03d}: reserved (was {number:03d}, taken on the remote)"
+        must(paths, "commit the reservation", "commit", "-q", "-m", message, "--", *([old, new] if mine else [new]))
+    finally:
+        os.remove(lock)
+    return free, renamed
+
+
+def publish(paths, number, name, slug, token):
+    """Push the reservation; when the remote moved, renumber if the number was taken there, merge it and push again."""
+    error = ""
+    for _ in range(ATTEMPTS):
+        code, _, error = run_git(paths["specs"], "push", "-q")
+        if code == 0:
+            return number, name
+        must(paths, "fetch the specs repo after a refused push", "fetch", "-q")
+        theirs = upstream_numbers(paths)
+        if number in theirs:
+            number, name = renumber(paths, number, name, slug, token, theirs)
+        code, _, why = run_git(paths["specs"], "pull", "-q", "--no-rebase", "--no-edit")
+        if code != 0:
+            run_git(paths["specs"], "merge", "--abort")
+            raise Failed(
+                f"the reservation {name} is committed locally only: pulling {paths['specs']} after a refused push "
+                f"did not merge: {why}"
+            )
+        if not is_mine(paths, name, token):
+            number, name = renumber(paths, number, name, slug, token, theirs)
+    raise Failed(f"the push of {name} was refused {ATTEMPTS} times; the reservation is committed locally only: {error}")
+
+
+def reserve(args):
+    """Reserve the next spec number for a run: create its folder, commit it and push it where there is a remote."""
+    if not SLUG.match(args.slug):
+        print("error: the slug takes lowercase letters, digits and hyphens, for example csv-export", file=sys.stderr)
+        return 2
+    try:
+        paths = resolve(args.repo, args.specs)
+        token = uuid.uuid4().hex
+        number, name = claim(paths, args.slug, token)
+        if run_git(paths["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0:
+            number, name = publish(paths, number, name, args.slug, token)
+    except (NotSet, Failed) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    print(f"spec number: {number:03d}")
+    print(f"spec folder: {os.path.join(paths['folder'], name)}")
+    print(f"branch: loop/{name}")
     return 0
 
 
 def main(argv=None):
-    """Run show or set; exit 0 when done, 2 when no specs repo is set or the input is wrong."""
+    """Run show, set or reserve; exit 0 when done, 2 when no specs repo is set or it could not be done."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     shw = commands.add_parser("show", help="print the specs repo, project folder, settings file and next spec number")
@@ -164,7 +421,11 @@ def main(argv=None):
     sav.add_argument("--default", action="store_true", help="also use this specs repo for repos with none saved")
     sav.add_argument("--init", action="store_true", help="create the folder as a new local git repository if needed")
     sav.set_defaults(run=save)
-    for sub in (shw, sav):
+    res = commands.add_parser("reserve", help="take the next spec number for a run: create, commit and push its folder")
+    res.add_argument("--slug", required=True, help="short name of the work: lowercase letters, digits and hyphens")
+    res.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
+    res.set_defaults(run=reserve)
+    for sub in (shw, sav, res):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     args = parser.parse_args(argv)
     return args.run(args)
