@@ -1,7 +1,7 @@
 ---
 name: spec-critic-agent
 description: Checks a draft spec.md for testability, hidden design, gaps and ambiguity, reading it cold. Used by the engineering-loop spec stage.
-tools: Read, Grep, Glob, Bash
+tools: Read, Grep, Glob
 model: inherit
 ---
 
@@ -43,5 +43,6 @@ that do not start with those two labels; "No findings" alone is not a report.
 Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
 line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.
 
-Last line of your reply, exactly one and nothing after it: `findings: N blocking, M non-blocking` (`findings: 0
-blocking, 0 non-blocking` when there are none). The orchestrator agent checks the saved file against it.
+Last line of your reply, exactly one and nothing after it, plain text with no
+backticks or other markup around it: findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when
+there are none). The orchestrator agent checks the saved file against it.

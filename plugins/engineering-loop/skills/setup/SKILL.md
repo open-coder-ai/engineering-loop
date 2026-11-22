@@ -81,7 +81,7 @@ never the default.
    - *repo*: give the person ONE block to paste in their own terminal, built for this repo's stack:
      ```
      pipx install chock
-     chock init . --agents claude
+     chock init . --agents claude cursor copilot
      chock add <each policy id> --skip-compile
      chock sync --repo . --ci
      git add -A && git commit -m "Add Chock guardrails"

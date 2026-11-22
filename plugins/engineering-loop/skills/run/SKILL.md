@@ -22,6 +22,8 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug]`. It creates and pushes the spec
    folder and prints the number, the folder and the branch. Never choose the number yourself. Create that branch,
    `loop/[nnn]-[slug]`, in the production repo from its up-to-date default branch, and fill in progress.md.
+   Working files in `.run/` are never committed and stay on this machine: resuming on another machine is not
+   supported.
 2. **Spec**: follow the `engineering-loop:spec` skill.
 3. **Plan**: follow the `engineering-loop:plan` skill.
 4. **Build**: follow the `engineering-loop:build` skill.
@@ -31,7 +33,8 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 7. **Report once.** Tell the user in a few lines: what was built, the pull request link, whether it merged or why
    the merge policy left it open, what was assumed or decided at low confidence, and anything left open.
 
-Throughout, record `start` before and `agent` after every agent run, fix rounds and resumed agents included.
+Throughout, check the budget, record `start` before and `agent` after every agent run, fix rounds and resumed
+agents included.
 Record every refusal of the loop's gate or a check script, and every wrong report your own check
 catches, in the run log as the rules say; the run summary counts only what was recorded.
 

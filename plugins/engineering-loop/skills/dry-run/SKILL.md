@@ -30,7 +30,7 @@ sandbox's only remote is a bare repository on this disk.
    - run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    - stop where `gh pr create` would be: run no `gh` command, do not ask the merge policy, do not merge;
    - write the result "dry run: stopped before the pull request" into `run-summary.md`, then do the end-of-run
-     step (remove `.run/`, commit the specs repo).
+     step (delete `.run/`, commit the specs repo).
 5. **Check the end state.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/dry_run.py" report` and read every line.
 6. **Tell the person, once:** whether the dry run passed; any check that failed, with its line; the run summary's
    main numbers (agents run, fix rounds, wrong reports you caught, guardrail refusals, spend or "unmeasured"); and

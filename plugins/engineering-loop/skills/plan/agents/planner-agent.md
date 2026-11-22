@@ -1,6 +1,7 @@
 ---
 name: planner-agent
 description: Writes plan.md from a spec: approach, logged decisions, requirement coverage, risks and sized tasks. Decides between options itself. Used by the engineering-loop plan stage.
+tools: Read, Grep, Glob, Write, Edit
 model: inherit
 ---
 

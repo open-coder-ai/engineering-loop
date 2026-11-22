@@ -12,9 +12,10 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. Here you ne
 agents, run things, check, route and commit.
 
 ## For each task whose "After" tasks are done
-Before starting any agent, record its start and then check the budget, as the rules say:
-`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] start --stage build --agent
-[name] --task T[nn]`, then `... collect_run_summary.py" budget [spec-folder]`.
+Before starting any agent, check the budget and then record its start, as the rules say:
+`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`; on exit 1 start nothing and
+record no `start`. Otherwise `... collect_run_summary.py" record [spec-folder] start --stage build --agent
+[name] --task T[nn]`.
 After each return and your own check of it, record `... collect_run_summary.py" record [spec-folder] agent --stage
 build --agent [name] --task T[nn]`. A fix round or a resumed agent is another start before and another `agent` after.
 Give every agent the full spec folder path: it writes its notes and hand-overs there, never into the production repo.
@@ -55,6 +56,9 @@ Documentation, README and changelog changes are tasks like any other: they are b
      the drop is recorded; a real file is never dropped, and one locked by mistake needs a person.
      The approver is the test author agent or the reviewer agent, never the agent that wrote the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. A changed
      lock makes any verification record stale.
+     The local merge check accepts a locked test changed with a recorded reason and approver;
+     `verify_record.py ci --merge` refuses any such change, because CI cannot trust an approval written locally. A
+     changed locked test therefore always needs a person at merge.
 4. **Code.**
    - Full: start a fresh `engineering-loop:implementer-agent`.
    - Small: continue the same builder agent; it may not touch the committed tests.

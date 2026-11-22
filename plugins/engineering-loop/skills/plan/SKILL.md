@@ -11,15 +11,17 @@ argument-hint: "[spec number]"
 Load `engineering-loop:rules` first. You are the orchestrator agent. You do not write the plan and you do not choose between
 options; the planner agent does both and logs every decision.
 
-1. **Explore.** Start `engineering-loop:explorer-agent` → `[spec-folder]/.run/handoff/current-state.md`. Skip it for quick work where the
-   spec already names the files; record "explorer: skipped".
+1. **Explore.** Start `engineering-loop:explorer-agent`. It cannot write files: its whole reply is the current
+   state; save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md` with one write. Skip it
+   for quick work where the spec already names the files; record "explorer: skipped".
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md, `templates/plan.md` and the
    folder of check packs (`checks/` in the rules skill) → `plan.md` with approach, decisions (options rejected, why,
    confidence), coverage table (exact requirement wording, tests to write), risks, and tasks each with a sizing
    block, a risk and the areas it touches. Each task's tests go in test files that no other task's tests are added to:
    a shared test file changes a locked hash and forces a correction. Documentation, README and
    changelog changes the work calls for are tasks in the plan: nothing is added to the production repo after verify.
-   Record `start` before each agent in this stage and `agent` after each return, fix-round re-runs included.
+   Check the budget, then record `start` before each agent in this stage and `agent` after each return, fix-round
+   re-runs included.
    When the planner agent chooses different files than the spec's Size line names, it updates that line, through
    the spec stage's re-read rule, and the spec critic agent reads the changed lines again.
 2a. **spec.md changed?** If it changed since the spec stage, the spec critic agent reads the changed requirements

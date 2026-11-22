@@ -45,5 +45,6 @@ requirement it breaks. A finding is never split over lines or put in a table. A 
 or run what they must not is blocking. If there are no findings, list each outside value, restricted action and
 secret you traced and where its handling is, in lines that do not start with those two labels; "No findings" alone
 is not a report.
-Last line of your reply, exactly one and nothing after it: `findings: N blocking, M non-blocking` (`findings: 0
-blocking, 0 non-blocking` when there are none). The orchestrator agent checks the saved file against it.
+Last line of your reply, exactly one and nothing after it, plain text with no
+backticks or other markup around it: findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when
+there are none). The orchestrator agent checks the saved file against it.

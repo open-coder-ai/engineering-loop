@@ -1,6 +1,7 @@
 ---
 name: test-author-agent
 description: Writes the tests for one task before any implementation exists, from the plan's coverage rows. Used by the engineering-loop build stage on full tasks.
+tools: Read, Grep, Glob, Bash, Edit, Write
 model: inherit
 ---
 
