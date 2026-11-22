@@ -159,16 +159,18 @@ on `loop/` branches only; on any other branch the plugin says and does nothing.
 
 | Rule | Refused |
 | --- | --- |
-| Tests are locked, and stay locked to the merge | a commit, pull request or merge where a file in the spec folder's `tests-lock.json` no longer matches its recorded content. A locked file changes only through `check_tests_locked.py lock` with a reason and an approver that did not write the code; a commit subject authorises nothing. Where a run has no lock file, the older rule applies: a file from a "[nnn] T[nn] tests: …" commit must still match it |
+| Tests are locked, and stay locked to the merge | a commit, pull request or merge where a file in the spec folder's `tests-lock.json` no longer matches its recorded content. A locked file changes only through `check_tests_locked.py lock` with a reason and an approver that did not write the code. Once a lock file exists a commit subject authorises nothing, and the skills create one for every task; a lock file that was committed cannot be removed or emptied. Only where a run never had a lock file does the older rule apply: a file from a "[nnn] T[nn] tests: …" commit must still match it |
 | Loop files never enter the production repo | a commit, pull request or merge that puts a spec, plan, verify record, run summary, settings file or working file in the production repo; and a merge while the specs repo's record is not committed |
 | No code without a spec | a commit, pull request or merge that changes the production repo with no `spec.md` and `plan.md` in the specs repo |
-| Verified before merge | a pull request without a well-formed, current `verify.md`; a merge where any requirement is not `pass`, the branch is not pushed or differs from its upstream, or the default branch has moved since the branch was last brought up to date |
+| Verified before merge | a pull request without a well-formed, current `verify.md`, with a `fail` row, or from a branch that is not pushed or differs from its upstream; a merge where any requirement is not `pass`, the branch is not pushed or differs from its upstream, or the default branch has moved since the branch was last brought up to date |
 
 What "current" means for `verify.md`: it names the full commit that was verified, the sha256 of `spec.md` and the
 sha256 of `tests-lock.json`. If the branch gains a commit, the spec changes or the tests lock changes, the record
-is stale and the gate refuses until a fresh verifier agent has verified again. So a CI fix or a base update after
+is stale and the gate refuses until the record is stamped again for the new commit. The skills require a fresh
+verifier agent to verify again before that stamp; nothing checks who wrote it. So a CI fix or a base update after
 verify always means another verify. What "well-formed" means: exactly one row per requirement, a result of `pass`,
-`fail` or `cannot tell` and nothing else, evidence cells filled for a pass, a reason for anything else. A
+`fail` or `cannot tell` and nothing else, a reason for anything but a pass, and for a pass a test file named and a
+"Ran and passed" cell that says it passed with no failure or skip in it. That the cells are true is not checked. A
 `cannot tell` may open a pull request; the loop never merges it.
 
 Working files (`.run/`) stay until the run is over, after the merge or once the pull request is handed over, so
@@ -189,18 +191,20 @@ A new setup is `pr-only`: the run ends at an open, verified pull request, and a 
 `scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all three hold:
 1. the settings file says `Merge policy: auto`;
 2. GitHub enforces required status checks on the production repo's default branch;
-3. the loop's gate has been seen running as a hook in this session (it leaves a marker in the run's working files).
+3. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your own folder,
+   `~/.engineering-loop/hook-seen.json`, never in either repo).
 
 Anything else is `pr-only`, with the reason: the settings do not ask for auto, GitHub reports no required checks,
-GitHub could not be asked, the gate is not a hook here, or `--pr-only` was passed. Today the third condition can
-only hold in Claude Code. A project whose settings already say `auto` keeps it only where the other two hold.
+GitHub could not be asked, there is no recent hook marker, or `--pr-only` was passed. Today the third condition can
+only hold in Claude Code. The marker is not proof: an agent with file access can write the file. It tells an agent
+with no hook from one with a hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the other two hold.
 
 Not tested: the question to GitHub has only been run against a stand-in for `gh`, never against a real repository.
 
 ## What is enforced, and where
 | Where | What holds there | What does not |
 | --- | --- | --- |
-| The loop's gate as a hook | In Claude Code only: `git commit`, `gh pr create` and `gh pr merge` on a `loop/` branch are refused when a rule above is broken | Any other agent; a command the hook does not recognise; a commit made outside the agent |
+| The loop's gate as a hook | In Claude Code only: `git commit`, `gh pr create` and `gh pr merge` on a `loop/` branch are refused when a rule above is broken | Any other agent; a commit made outside the agent. The hook reads the command's text, so a command built from a variable or an alias is not seen. The skills rely on the direct `check` calls in the next row, not on the hook |
 | The orchestrator agent's script calls | In every agent: the same gate and every check script, run because the skills say so | Nothing forces the agent to run them or to act on the result. This is instruction, not enforcement |
 | GitHub | Only what the production repo's own branch protection and CI enforce: its required checks on the commit being merged | The loop's verification record. It lives in the specs repo, which a production pull request cannot see, so GitHub cannot refuse a merge for a stale or missing record |
 | Nothing, yet | | Separate credentials, file permissions or network access for sub-agents: in no agent has this been verified, and the build and review agents share the session's. A check GitHub itself enforces on the verification record: open work, to design after the first real run |
@@ -247,8 +251,9 @@ it finds in the production repo (test commands, default branch, CI).
 `Merge policy` there is `pr-only` unless you set it to `auto`, and `auto` takes effect only under the conditions
 in "Merge policy"; `--pr-only` always stops at an open pull request.
 `Sensitive paths` there lists the components where any change, a deletion included, gets the security pack and the
-security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints, so two
-repos with the same name cannot share a folder.
+security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints. A project
+folder is claimed by the first repo that reserves a spec in it; after that, another repo with the same name is
+refused the folder and must be given its own with `loop_paths.py set --specs <folder> --name <name>`.
 `Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; the default is 80
 agent runs and no token limit. When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.

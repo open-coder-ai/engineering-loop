@@ -37,12 +37,12 @@ Read the production repo (manifests, lockfiles, CI workflows, Dockerfiles, test 
 file, at the path `loop_paths.py show` printed, from `templates/config.md` in the rules skill: install, unit,
 integration, end-to-end, lint and type-check commands, local run command, CI workflows. **Run each command once**
 and record only commands that work.
-- **Production repo:** the "production key" line `loop_paths.py show` printed, exactly. It stops another project
-  with the same name from sharing this folder.
+- **Production repo:** the "production key" line `loop_paths.py show` printed, exactly. The project folder is
+  claimed by the first repo that reserves a spec in it; another repo with the same name is then refused it.
 - **Merge policy: pr-only.** Always, for a new settings file: the loop stops at an open, verified pull request.
   Do not write auto, and do not offer it. Tell the person in the report that they can change the line to auto
   themselves, and that the loop then merges only where GitHub enforces required status checks on the default
-  branch and the loop's gate runs as a hook in the session; otherwise it still stops at the pull request.
+  branch and the loop's gate has recently run as a hook on this machine; otherwise it still stops at the pull request.
   An existing settings file keeps what it says.
 - **Sensitive paths:** offer once: ask which folders or files are sensitive (sign-in, permissions, payments,
   secrets, anything they name) and write their globs; any change there, a deletion included, then gets the

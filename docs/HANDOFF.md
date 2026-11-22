@@ -68,8 +68,8 @@ It holds:
 - No language-specific rule packs for the reviewer agent were built.
 - `merge_policy.py` asks GitHub whether the default branch has required status checks. That question has only
   been run against a stand-in for `gh`, never against a real repository.
-- The marker the gate leaves when it runs as a hook (`.run/gate-hook.json`) has not been seen in a real session
-  since it was added.
+- The marker the gate leaves when it runs as a hook (`~/.engineering-loop/hook-seen.json`) has not been seen in a
+  real session since it was added. It is not proof: an agent with file access can write it.
 - `loop_paths.py reserve` has been run against a local bare remote in tests, never against a real one.
 - Finding Chock at the agent level relies on the tool's plugin list; it has been written for Claude Code
   (`claude plugin list`) and not tried against an agent with Chock plugins installed.
@@ -92,7 +92,7 @@ It holds:
 | A wrong report goes back to the same agent, inside the existing fix rounds | Token cost |
 | Agents decide and log; the user is asked only for ambiguous intent or architectural impact, once, in a batch | No babysitting |
 | Small or full path per task from a sizing block of facts (five files, one module, no public interface, data or config) ; escalate upward only | Agents only when the work needs them |
-| Every test really run, CI watched and fixed. A new setup is `pr-only`: the run ends at an open, verified pull request. `auto` merges only when all hold: the settings file says auto; GitHub enforces required status checks on the default branch; the loop's gate has been seen running as a hook in this session. This replaces the earlier decision "auto-merge by default (`pr-only` available)" | The external review of 2026-11-21: nothing outside the session checks what the loop merges, and the loop has not had a real run. Jothi, 2026-11-22 |
+| Every test really run, CI watched and fixed. A new setup is `pr-only`: the run ends at an open, verified pull request. `auto` merges only when all hold: the settings file says auto; GitHub enforces required status checks on the default branch; the gate has recorded a hook call for this production repo in the last 12 hours (a marker in the person's own folder, which tells an agent with no hook from one with a hook and does not stop a hostile agent). This replaces the earlier decision "auto-merge by default (`pr-only` available)" | The external review of 2026-11-21: nothing outside the session checks what the loop merges, and the loop has not had a real run. Jothi, 2026-11-22 |
 | Verification is bound to the exact commit, the spec and the tests lock, and checked by the loop's own gate, locally. A check that GitHub itself enforces on the verification record is open work, to design after the first real run | The external review of 2026-11-21 asked for a GitHub-side check; the record lives in the specs repo, which a production pull request cannot see. Jothi, 2026-11-22 |
 | Research and discovery go into `open-coder-ai/org-plan` as dated records under `discovery/`, without being asked, so later work can refer to them. This repo holds the decisions; org-plan holds the research behind them | Jothi, 2026-11-21: store any research and discovery items in org-plan for future reference |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
@@ -163,8 +163,8 @@ branch `review-remediation`:
 | H1. Verification is not bound to the merge candidate | Partly. Bound locally: commit, spec, tests lock, pushed branch, base not moved. Open: a check GitHub itself enforces |
 | H2. Requirement checks accept malformed or incomplete evidence | Remediated: one strict schema, used by verify, the gate and `check_coverage.py`. Open: only that a pass's evidence cells are filled is checked, not that they are true |
 | H3. Untrusted inputs share a session with write authority | Partly. `pr-only` by default; rules that content is data and that sub-agents never push or merge; the plugin README says what is enforced where. Open: separate credentials or permissions for sub-agents |
-| H4. Test integrity does not persist through Ship | Remediated locally: `tests-lock.json` lasts to the merge and a commit subject authorises nothing. Open: CI in the production repo cannot see the lock |
-| M1. Specs identity, retention and provenance | Partly. Production key, duplicate numbers refused, `reserve`, a failed `git status` is no longer read as clean. Open: retention of working handoffs in the specs repo's history |
+| H4. Test integrity does not persist through Ship | Remediated locally: `tests-lock.json` lasts to the merge, cannot be removed or emptied once committed, and with it a commit subject authorises nothing (the skills create it for every task; a run that never had one falls back to the older commit-subject rule). The approver is a name the caller gives; only that it is not the code-writing agent is checked. Open: CI in the production repo cannot see the lock |
+| M1. Specs identity, retention and provenance | Partly. A project folder is claimed on first use and refused to another repo after that, duplicate numbers refused, `reserve` claims a number with a token it checks after a pull, a failed `git status` is no longer read as clean. Open: retention of working handoffs in the specs repo's history |
 | M2. Security routing misses what the heuristic cannot see | Remediated: removed lines, sensitive paths, documentation excluded. A deletion-only change in an unlisted file that matches no signal still picks nothing |
 | M3. Run state, budget and end-to-end claims | Partly. Working files kept to the end of the run, a pull request is looked for before one is opened, agent slots are reserved at start. Open: real workflow evaluations in a disposable repository |
 
@@ -175,6 +175,30 @@ Open after this branch:
 - Real workflow evaluations in a disposable repository, comparing the small and full paths.
 - Whether a pass's evidence cell is true; only that it is filled is checked.
 - Base movement is seen only as of the last fetch; the gate does not fetch.
+
+### Independent review of the remediation, 2026-11-22
+A fresh agent that took no part in the work checked the branch against each acceptance line of the review, by
+reading the scripts and attacking them in throwaway repos. It found nine defects. Fixed in the same branch:
+1. The hook marker could be made by hand and travelled with the committed working files. It now lives in the
+   person's own folder, is tied to the production repo and expires after 12 hours. It is still not proof.
+2. `check pr` and `check merge` said "ok" on a branch that is not a loop branch. They now say nothing was checked.
+3. The hook missed several spellings of a commit or a merge (`cd x && git commit`, flags before the subcommand,
+   the merge endpoint through `gh api`). More are recognised; a command built from a variable or an alias is not.
+4. Two clones reserving the same slug both got the same number. `reserve` now checks its own token after a pull.
+5. Two repos with the same name shared a folder until the settings file carried a key. The folder is now claimed
+   on first use.
+6. The hook recreated its marker under `.run/` after the working files were removed. See 1.
+7. Deleting or emptying the lock file and stamping again passed. The gate now compares the lock with what the
+   specs repo has committed.
+8. The budget stopped one agent early. A limit of N now allows N.
+9. `merge_policy.py` crashed on unexpected JSON and let `--settings` point at another file. Both fixed; the flag
+   is gone.
+
+It also tightened two partly-met lines: a pass must say it passed (a count with a failure or a skip is refused),
+and `check pr` refuses a `fail` row and an unpushed branch.
+
+What it marked NOT MET and stays open: H3's isolation. No agent has been verified to keep a sub-agent from
+pushing or merging; that is instruction only, and it is why unattended merge is off by default.
 
 ## Research behind the decisions
 Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable

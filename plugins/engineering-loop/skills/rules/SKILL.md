@@ -130,13 +130,17 @@ Four rules exist only because of the loop, so the plugin enforces them itself, o
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
 commit, `check pr` before opening the pull request and `check merge` before merging. In Claude Code the plugin also
-runs it as a hook on `git commit`, `gh pr create` and `gh pr merge`, and refuses the command. A refusal names its
+runs it as a hook on `git commit`, `gh pr create` and `gh pr merge`, and refuses the command. The hook reads the
+command's text, so it does not see a command built from a variable or an alias: the `check` calls above are what
+holds, and you run them every time. On a branch that is not `loop/[nnn]-…`, `check pr` and `check merge` answer
+"not on a loop branch: nothing was checked" (exit 2): that is not a pass. A refusal names its
 fix: handle it like any guardrail refusal below, by fixing the work, never by leaving the branch, renaming it,
 committing another way or editing the plugin. These four are not Chock policies and need no Chock.
 
 - **The verification record goes stale.** Any commit to the production branch after verify (a CI fix, an update
   from the default branch), any change to spec.md and any change to the lock file make `verify.md` stale. The
-  only cure is to verify again with a fresh verifier agent and stamp the record again; never edit the hash.
+  only cure is to verify again with a fresh verifier agent and stamp the record again; never edit the hash, and
+  never stamp again without verifying. The gate checks the stamp, not who verified: that part is yours to keep.
 - **What the gate does not do.** It is a check in this session, on this machine. Nothing on GitHub enforces the
   verification record yet: that is why the merge policy below asks for GitHub's own required checks.
 
@@ -144,7 +148,8 @@ committing another way or editing the plugin. These four are not Chock policies 
 The loop stops at an open, verified pull request unless all three hold, in which case it may merge:
 1. the settings file says "Merge policy: auto" (new settings files say pr-only);
 2. GitHub enforces required status checks on the production repo's default branch;
-3. the loop's gate has been seen running as a hook in this session (`.run/gate-hook.json` in the spec folder).
+3. the gate has recorded a hook call for this production repo in the last 12 hours (the hook writes a marker in the
+   person's own folder, outside both repos). Never write, copy or edit that marker.
 
 `python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py"` decides and prints one line, "merge policy: auto" or
 "merge policy: pr-only" with the reason. Never decide it yourself, and never work towards making it say auto: do
@@ -238,7 +243,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   takes the next free number, creates the folder, commits and pushes it, and prints the number, the folder and
   the branch name.
   - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`: kept.
-  - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`, `gate-hook.json`). Commit them as you go so
+  - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Commit them as you go so
     a new session can resume; remove `.run/` in the last specs commit of the run, after the merge or once the pull
     request is handed over, never before the pull request. `progress.md` has no script: write it from
     `templates/progress.md` and keep it current yourself, above all before and after anything you push or open. A path an agent file writes as `.run/…` is

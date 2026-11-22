@@ -40,7 +40,8 @@ Documentation, README and changelog changes are tasks like any other: they are b
      a later change to what decides the outcome is caught too.
    - Commit the specs repo: the lock file is part of the record.
    - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong) is never
-     changed by a commit subject. The test author agent corrects it; record the corrected files
+     changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate compares
+     it with what the specs repo has committed. The test author agent corrects it; record the corrected files
      (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`), then
      `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.

@@ -12,7 +12,7 @@
 - Lint / format / type check: `[commands]`
 - Run locally (for smoke checks): `[command or "none"]`
 - CI: [GitHub Actions workflow names, or "none"]
-- Merge policy: [pr-only | auto]        <!-- pr-only (the default): stop at an open, verified pull request. auto: the loop merges, but only where GitHub enforces required status checks on the default branch and the loop's gate runs as a hook; otherwise it still stops at the pull request and says why. -->
+- Merge policy: [pr-only | auto]        <!-- pr-only (the default): stop at an open, verified pull request. auto: the loop merges, but only where GitHub enforces required status checks on the default branch and the loop's gate has recently run as a hook on this machine; otherwise it still stops at the pull request and says why. -->
 - Allowed without asking: [nothing | publish package | create release | deploy to: …]
 - Guardrails: [repo: policy (tier), … · agent: plugin, … | none (instructions only)]
 - Guardrail offer: [not needed: already present | repo | agent | both | none | not asked] on [date]   <!-- asked once, only when Chock is at neither level; the answer is honored and not asked again -->
