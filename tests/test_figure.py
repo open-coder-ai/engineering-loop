@@ -49,7 +49,7 @@ class Figure(unittest.TestCase):
     def test_checks_are_exactly_the_scripts_the_plugin_ships(self):
         drawn = {check["script"] for stage in self.stages for check in stage["checks"]}
         shipped = {name for name in os.listdir(os.path.join(PLUGIN, "scripts"))
-                   if name.endswith(".py") and name not in ("loop_md.py", "loop_paths.py")}
+                   if name.endswith(".py") and name not in ("loop_md.py", "loop_paths.py", "dry_run.py")}
         self.assertEqual(drawn, shipped)
 
     def test_only_the_gate_script_is_drawn_as_a_gate(self):

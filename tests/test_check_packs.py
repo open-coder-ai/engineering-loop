@@ -59,13 +59,17 @@ class CheckPacks(unittest.TestCase):
             self.assertIn(name, agents)
             self.assertIn("check pack", read(agents[name]).lower(), name)
 
-    def test_reviewing_agents_cannot_write_or_edit(self):
+    def test_reviewing_agents_cannot_edit_and_may_write_only_their_findings_file(self):
         agents = agent_files()
         for name in ("security-reviewer", "reviewer"):
-            tools = re.search(r"^tools:(.*)$", read(agents[name]).split("---\n")[1], re.MULTILINE)
+            text = read(agents[name])
+            tools = re.search(r"^tools:(.*)$", text.split("---\n")[1], re.MULTILINE)
             self.assertIsNotNone(tools, name)
             granted = {tool.strip() for tool in tools.group(1).split(",")}
-            self.assertFalse(granted & {"Write", "Edit"}, name)
+            self.assertNotIn("Edit", granted, name)
+            self.assertIn("Write", granted, name)
+            self.assertIn("Write any file except your findings file", text, name)
+            self.assertRegex(text, r"findings-\w+\.md", name)
 
     def test_sizing_flags_are_ones_the_sizing_check_parses_and_signals_compile(self):
         for name, area in self.areas.items():

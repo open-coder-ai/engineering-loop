@@ -9,6 +9,30 @@ Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity (see
     /engineering-loop:run add rate limiting to the public API
     /engineering-loop:run #42 --pr-only
 
+## Try it first: a dry run
+
+    /engineering-loop:dry-run
+
+A dry run is a real run of the real loop on one small built-in use case, so you can watch every stage before
+pointing the loop at a repo of your own.
+- **Where:** in a throwaway sandbox on this machine or cloud session: a tiny project, a local specs repo, and a
+  bare repository on disk as the only remote. Your current repo is not touched: no file, no branch, no commit.
+- **What happens:** your agent writes the spec and the plan, starts the sub-agents, builds, runs the tests and
+  the checks, verifies, and stops where the pull request would be opened.
+- **What never happens:** nothing is pushed to a git host and no pull request is opened. The loop's gate refuses
+  both inside the sandbox.
+- **At the end:** `dry_run.py report` checks the end state line by line and prints `dry run: PASS` or `FAIL`, and
+  the sandbox is removed (pass `--keep` to keep it; a failed dry run is always kept).
+- **How long, and how many agent runs:** measured once, on 2026-11-22, in Claude Code 2.1.330 with the orchestrator
+  and every sub-agent on Sonnet: one small use case (`--top N` on the word-count fixture), 13 of 13 checks passed,
+  10 agent runs against the budget of 80, 2 fix rounds, 1 wrong report caught, and 295,802 tokens reported for the
+  sub-agents. That is one run on one small use case, not an average. The orchestrator's own tokens and the
+  wall-clock time were not measured.
+
+It shows that an agent can follow the skills end to end in your tool and that the scripts and the gate work there.
+It shows nothing about GitHub (pull requests, CI, branch protection, the merge policy's question to GitHub) or
+about a real project's size.
+
 **spec → plan → build → verify → ship**, run by an orchestrator agent (your main session) that starts independent
 sub-agents, each in its own fresh session, so no session checks its own work.
 
@@ -29,6 +53,7 @@ follows at that point, which is also why a stage can be run on its own.
 | Verify | `/engineering-loop:verify` | verifier agent | `verify.md` |
 | Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | an open, verified pull request; merged only when the merge policy comes out `auto` (see "Merge policy") |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
+| Dry run | `/engineering-loop:dry-run` | the same agents, on a built-in use case | a pass or fail report; nothing pushed to a git host, no pull request |
 
 ## Two repos: nothing of the loop goes into the production repo
 The loop writes to two places and never mixes them.
@@ -65,8 +90,10 @@ skills/
   verify/   SKILL.md  agents/ verifier-agent.md
   ship/     SKILL.md                      borrows the implementer agent from build
   retro/    SKILL.md
+  dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py
             verify_record.py  collect_run_summary.py  loop_gate.py  merge_policy.py
+            dry_run.py  dry_run_cases/    the sandbox for a dry run, and its built-in use cases
 hooks/      claude-hooks.json             runs loop_gate.py before git commit, gh pr create and gh pr merge
 ```
 `plugin.json` lists the agent files so Claude Code registers them as sub-agents.
@@ -86,6 +113,7 @@ the result and does its own check: both, not one instead of the other.
 | `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number, creates the spec folder, and commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
 | `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
 | `merge_policy.py` | not a check: prints `merge policy: auto` or `merge policy: pr-only (<reason>)` (see "Merge policy") | ship, before any merge |
+| `dry_run.py` | not a check: `start` builds the sandbox for a dry run, `report` checks its end state and prints `dry run: PASS` or `FAIL`, `clean` removes it | the dry-run skill |
 
 Each exits 0 when the check passes, 1 when it fails and 2 when it could not check. `check_sizing.py` judges public
 interface, data and config changes by file path only (patterns in `scripts/sizing_patterns.json`); a change inside
@@ -258,7 +286,26 @@ refused the folder and must be given its own with `loop_paths.py set --specs <fo
 `Budget per run` there sets how many agent runs, and optionally how many tokens, one run may use; the default is 80
 agent runs and no token limit. When either is reached the run stops and reports; it does not raise its own budget.
 The agent-run count is the dependable one: a token count exists only where the tool reports it.
-Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
+`Models` there is the model each group of sub-agents is started with; it is `inherit` (the session's model) for all
+three unless you change it, and a flag on run overrides it for one run. Pass `--no-questions` to never be asked anything; assumptions are listed at the top of the spec.
+
+### Models
+The plugin dictates no model: every agent file says `model: inherit`. You may choose a model for each of three
+groups of sub-agents, in the settings file's `Models` line or with a flag on `/engineering-loop:run`. A value is
+whatever your tool calls its models (in Claude Code: `haiku`, `sonnet`, `opus`, or a full model id); the loop passes
+it through and does not check it. A flag wins over the settings file, and `inherit` means the session's model.
+`--model-agents <model>` sets all three groups at once.
+
+| Group | Flag | Agents |
+| --- | --- | --- |
+| explore | `--model-explore <model>` | explorer-agent |
+| write | `--model-write <model>` | planner-agent, test-author-agent, implementer-agent, builder-agent |
+| review | `--model-review <model>` | spec-critic-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, verifier-agent |
+
+The orchestrator agent runs on the session's model, and a skill cannot change that. Choose it in your own tool before
+you invoke the loop (in Claude Code, `/model`, or `--model` when starting it). Where a tool cannot start a sub-agent on
+another model, the run carries on with the session's model and the run summary records that the choice was not applied.
+Passing a model to a sub-agent has not been tried in any tool. The run summary's `Models` line shows what was recorded.
 
 ## Hard stops
 The loop never pushes to the production repo's default branch directly, force-pushes, deletes data, touches secrets, weakens tests,
@@ -278,12 +325,12 @@ Chock's own record of that agent's plugin format (`agentseam` and Chock's plugin
 - **A folder built on your machine**, because the agent installs only from a local folder in its own layout:
   Antigravity, Goose.
 
-**Only Claude Code has been installed and tried. The loop has not yet completed a run in any agent. The other ten
-have never been installed.**
+**Only Claude Code has been installed and tried, and there the loop has been run once, as a dry run (no GitHub, no
+pull request). It has not been run on a real repo. The other ten have never been installed.**
 
 | Agent | Manifest | Sub-agents | Install | Tested |
 | --- | --- | --- | --- | --- |
-| Claude Code | `.claude-plugin/plugin.json`, repo `.claude-plugin/marketplace.json` | named sub-agents, from the files `plugin.json` lists | `/plugin marketplace add open-coder-ai/engineering-loop` then `/plugin install engineering-loop@engineering-loop` | `claude plugin validate` passes; loop not yet run |
+| Claude Code | `.claude-plugin/plugin.json`, repo `.claude-plugin/marketplace.json` | named sub-agents, from the files `plugin.json` lists | `/plugin marketplace add open-coder-ai/engineering-loop` then `/plugin install engineering-loop@engineering-loop` | `claude plugin validate` passes; run once as a dry run, not on a real repo |
 | Cursor | `.cursor-plugin/plugin.json`, repo `.cursor-plugin/marketplace.json` | named sub-agents, from the same files | Customize → From GitHub Repository → `open-coder-ai/engineering-loop` | not tested |
 | Copilot (CLI, VS Code) | none of its own: it reads the Claude Code manifest and marketplace, as it does for Chock's plugins | whatever Copilot registers from the Claude Code manifest; otherwise the fallback | `copilot plugin marketplace add open-coder-ai/engineering-loop` then `copilot plugin install engineering-loop@engineering-loop` | not tested |
 | Codex | `.codex-plugin/plugin.json`; reads the repo's `.claude-plugin/marketplace.json` | fallback: a fresh session with the agent's file | `codex plugin marketplace add open-coder-ai/engineering-loop` then `codex plugin add engineering-loop@engineering-loop` | not tested |
@@ -301,8 +348,8 @@ Known gaps in the ten untested agents:
   root `agents/` folder and Codex takes them as TOML outside any plugin. Wherever a named sub-agent is not
   available the orchestrator agent starts a fresh session with the agent's file, as the rules skill says. How well
   each tool does that is not tested.
-- **Agent frontmatter.** The files use Claude Code's `tools` and `model` fields (`inherit`, `haiku`). Cursor has no
-  `tools` field, and no tool but Claude Code has been seen to accept these model names.
+- **Agent frontmatter.** The files use Claude Code's `tools` and `model` fields (`model: inherit` throughout). Cursor has no
+  `tools` field, and no tool but Claude Code has been seen to accept the `model` field.
 - **Command names.** Commands are written `/engineering-loop:run`. Cursor shows skills without the plugin name
   (`/run`, `/plan`), which may clash with its own commands; Codex lists them under `/skills`.
 - **Script paths.** The stage skills use `${CLAUDE_SKILL_DIR}`, which only Claude Code fills in; the rules skill tells

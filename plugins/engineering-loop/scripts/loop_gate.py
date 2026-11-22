@@ -464,8 +464,8 @@ def event_of(tokens, cwd):
     return None
 
 
-def events(command, cwd):
-    """Return (event, folder, text, branches named) for each commit, pull request or merge among the simple commands."""
+def programs(command, cwd):
+    """Return (words, folder, text) for each simple command, following cd, pushd, subshells and shell -c."""
     found, stack = [], []
     for depth, text in simple_commands(without_heredocs(command)):
         if depth == 1:
@@ -480,11 +480,89 @@ def events(command, cwd):
             continue
         inner = inner_command(tokens) if tokens else None
         if inner:
-            found += events(inner, cwd)
-            continue
-        event = event_of(tokens, cwd)
+            found += programs(inner, cwd)
+        elif tokens:
+            found.append((tokens, cwd, text))
+    return found
+
+
+def events(command, cwd):
+    """Return (event, folder, text, branches named) for each commit, pull request or merge among the simple commands."""
+    found = []
+    for tokens, folder, text in programs(command, cwd):
+        event = event_of(tokens, folder)
         if event:
             found.append((event[0], event[1], text, event[2]))
+    return found
+
+
+def dry_run_sandbox(folder):
+    """Return the sandbox folder when the repository is marked as a dry run, else None."""
+    if (git(folder, "config", "--get", "engineeringloop.dryrun", check=False) or "").strip() != "true":
+        return None
+    return (git(folder, "config", "--get", "engineeringloop.sandbox", check=False) or "").strip() or os.sep
+
+
+def inside(sandbox, url):
+    """Say whether a remote's address is a folder on this machine inside the sandbox."""
+    if re.match(r"^[\w+.-]+://", url) and not url.startswith("file://"):
+        return False
+    if re.match(r"^[^/\\]+@[^/]+:", url) or re.match(r"^[\w.-]+:[^/\\]", url):
+        return False
+    path = os.path.realpath(url[len("file://"):] if url.startswith("file://") else url)
+    return (path + os.sep).startswith(os.path.realpath(sandbox) + os.sep)
+
+
+def pushed_to(folder, args):
+    """Return the address a git push would send to: the remote named, the branch's own, or origin."""
+    index, name = subcommand(args, ("-o", "--push-option", "--repo", "--receive-pack", "--exec"))
+    repo = next((t.split("=", 1)[1] for t in args if t.startswith("--repo=")), None)
+    name = repo or name or "origin"
+    return (git(folder, "remote", "get-url", "--push", name, check=False) or name).strip()
+
+
+def dry_run_refusals(command, cwd):
+    """Return why a command may not run in a dry run: it would leave this machine, or lift the dry run's mark."""
+    found = []
+    for tokens, folder, _text in programs(command, cwd):
+        program, rest = os.path.basename(tokens[0]), tokens[1:]
+        if program == "git":
+            index, word = subcommand(rest, GIT_VALUE_FLAGS)
+            folder, args = git_folder(folder, rest[:index]), rest[index + 1:]
+        elif program == "gh":
+            index, word = subcommand(rest, GH_VALUE_FLAGS)
+            args = rest[index + 1:]
+        else:
+            continue
+        sandbox = dry_run_sandbox(folder)
+        if sandbox is None:
+            continue
+        if program == "git" and word == "push":
+            target = pushed_to(folder, args)
+            if not inside(sandbox, target):
+                found.append(f"git push to {target}: a dry run pushes only to the sandbox's own origin.")
+        elif program == "git" and word == "remote":
+            action = subcommand(args, ())[1]
+            if action in ("add", "set-url", "rename"):
+                found.append(f"git remote {action}: a dry run keeps its one remote, the sandbox's own origin.")
+        elif program == "git" and word == "config":
+            keys = [token for token in args if not token.startswith("-")]
+            reading = any(token in ("--get", "--get-all", "--get-regexp", "-l", "--list") for token in args)
+            if keys and re.match(r"^(engineeringloop|remote)\b", keys[0], re.IGNORECASE) and not reading:
+                found.append(f"git config {keys[0]}: a dry run's mark and its remote are not changed.")
+            if any(token == "--remove-section" for token in args):
+                found.append("git config --remove-section: a dry run's mark and its remote are not changed.")
+        elif program == "gh" and word == "pr":
+            kind = subcommand(args, GH_VALUE_FLAGS)[1]
+            if kind in ("create", "merge"):
+                found.append(f"gh pr {kind}: a dry run stops before the pull request.")
+        elif program == "gh" and word == "api":
+            method = next((args[i + 1].upper() for i, t in enumerate(args[:-1]) if t in ("-X", "--method")), None)
+            method = method or next((t[2:].upper() for t in args if re.match(r"^-X\w+$", t)), None)
+            method = method or next((t.split("=", 1)[1].upper() for t in args if t.startswith("--method=")), None)
+            fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
+            if (method or ("POST" if fields else "GET")) != "GET":
+                found.append("gh api write: a dry run changes nothing on a git host.")
     return found
 
 
@@ -503,6 +581,11 @@ def hook():
     except (ValueError, KeyError, TypeError):
         return 0
     mark_hook_seen(repo)
+    refused = dry_run_refusals(command, repo)
+    if refused:
+        deny("Engineering loop: refused. This is a dry run; nothing leaves this machine.\n"
+             + "\n".join(f"- {reason}" for reason in dict.fromkeys(refused)))
+        return 0
     findings = []
     for event, folder, _segment, branches in events(command, repo):
         other = named_elsewhere(folder, branches) if event != "commit" else None

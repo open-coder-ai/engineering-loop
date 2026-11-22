@@ -22,6 +22,9 @@ In Claude Code:
     /plugin marketplace add open-coder-ai/engineering-loop
     /plugin install engineering-loop@engineering-loop
 
+Try it first, without touching any repo of yours: `/engineering-loop:dry-run` runs the whole loop on a built-in
+use case in a local sandbox, pushes nothing to a git host and opens no pull request.
+
 Then, in any project:
 
     /engineering-loop:setup                      once per repo; asks where the specs go
