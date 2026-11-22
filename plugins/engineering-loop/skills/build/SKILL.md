@@ -70,7 +70,9 @@ Documentation, README and changelog changes are tasks like any other: they are b
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
    pack, and the dependencies pack when a dependency changed → `.run/handoff/T[nn]/findings-security.md`. Give
-   neither reviewer the other's findings. Confirm each finding's file and line exist, in both files.
+   neither reviewer the other's findings. Neither agent can write files: save each reply, unchanged and in full, to
+   `.run/handoff/T[nn]/findings-review.md` and `findings-security.md` before acting on it; never rewrite, shorten or
+   reorder it. Confirm each finding's file and line exist, in both files.
 7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings files or the real
    output of a failed check. A security finding is routed exactly like the reviewer's; you never waive one. Re-run
    step 5; each reviewer re-reviews only what changed, from its own earlier findings.
@@ -100,6 +102,8 @@ Write a short diagnosis in `.run/handoff/T[nn]/diagnosis.md`, then route once:
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
   branch]`) and give them to it; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
+  Save each reply, unchanged and in full, to `.run/handoff/branch/findings-review.md` (the security reviewer's
+  alongside it, as above).
 - Run the full suite once more on the finished branch, and
   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more. Continue to
   verify. If any task is failed, stop and report.

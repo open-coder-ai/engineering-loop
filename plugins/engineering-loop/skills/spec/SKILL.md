@@ -19,6 +19,8 @@ hold the user's request. Independence comes from the critic agent.
    how each is tested), not doing, constraints, size. No design in the spec.
 3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed".
 4. **Critic.** Start `engineering-loop:spec-critic-agent` with spec.md and the repo (not your notes or the conversation).
+   The agent cannot write files: save its reply, unchanged and in full, to `.run/handoff/findings-spec.md` before
+   acting on it; never rewrite, shorten or reorder it.
 5. **Check it yourself.** Every claim about current behaviour names a file you opened; every requirement has a way to
    test it that this repo can actually run; each finding points at a real line of the spec.
 6. **Fix** from the findings file, at most two rounds, re-running the critic only on what changed.

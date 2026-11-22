@@ -18,9 +18,10 @@ Everything below is on `main`. Plugin version 0.11.0.
 - Branch `dry-run`: `/engineering-loop:dry-run` and `scripts/dry_run.py`, the whole loop on a built-in use case in
   a local sandbox, with a gate rule that refuses a push to a git host or a pull request from the sandbox. A real
   agent has run it once, on 2026-11-22 (see "First dry run by a real agent"); it passed.
-- The four agents that write a findings file (spec critic, plan challenger, reviewer, security reviewer) now have
-  `Write` and are told to write that file themselves; the dry run's settings file no longer carries a long
-  sandbox path as its production repo. Both are unrun until the next dry run.
+- The four agents that produce findings (spec critic, plan challenger, reviewer, security reviewer) are strictly
+  read-only again (owner decision of 2026-11-22): their whole reply is the findings and the orchestrator agent
+  saves it, unchanged, to the findings file. The dry run's settings file no longer carries a long sandbox path as
+  its production repo. Both are unrun until the next dry run.
 - **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow.
@@ -56,8 +57,8 @@ It holds:
   resume after an interruption; a real project's size, history or dependencies. Its wall-clock time and the
   orchestrator session's own tokens are unmeasured, and whether the gate's hook fired in that session was not
   checked. It is one run on one small use case on Sonnet, so its numbers are not an average.
-- The fixes made after that run (the four findings-writing agents with `Write`, and the settings file's production
-  repo line) have not been run by an agent.
+- The fixes made after that run (the orchestrator agent saving the four findings agents' replies, and the settings
+  file's production repo line) have not been run by an agent.
 - The check scripts have unit tests but have never run inside a real loop run, and never on Windows (the CI job
   for Windows runs only when started by hand).
 - No tool has yet been seen to report a token count the orchestrator agent can pass to `--tokens`; until one does,
@@ -125,6 +126,11 @@ What the run showed, and what was done:
   but that file. `tests/test_check_packs.py` used to assert that the two reviewing agents have neither `Write`
   nor `Edit`; it now asserts no `Edit`, `Write` present, and that the text limits `Write` to the findings file.
   The limit is in the agent's text; the tool itself does not restrict the path.
+  **Reversed on 2026-11-22:** the owner decided to return the four agents to strictly read-only (tools line
+  `Read, Grep, Glob, Bash`). Their whole reply is the findings, in the findings-file format, and the orchestrator
+  agent saves it unchanged. Reason: an instruction ("write only your findings file") is not a limit; a missing tool
+  is. The test now asserts neither `Edit` nor `Write` for the four, and that the text says the reply is the findings
+  and the orchestrator agent saves it.
 - **Long production path in the settings file.** `dry_run.py start` wrote the key derived from the local bare
   remote (a long path ending `.../sandbox/origin`) as `Production repo`, and the spec critic flagged it as wrong
   in the first spec draft. Fixed: the line is now a bracketed note that `loop_paths.py` does not treat as a
@@ -151,6 +157,10 @@ What the run showed, and what was done:
 | Verification is bound to the exact commit, the spec and the tests lock, and checked by the loop's own gate, locally. A check that GitHub itself enforces on the verification record is open work, to design after the first real run | The external review of 2026-11-21 asked for a GitHub-side check; the record lives in the specs repo, which a production pull request cannot see. Jothi, 2026-11-22 |
 | Research and discovery go into `open-coder-ai/org-plan` as dated records under `discovery/`, without being asked, so later work can refer to them. This repo holds the decisions; org-plan holds the research behind them | Jothi, 2026-11-21: store any research and discovery items in org-plan for future reference |
 | A dry run takes one built-in use case through the whole loop in a local sandbox and never pushes to a git host | Jothi, 2026-11-22 |
+| The four findings agents (spec critic, plan challenger, reviewer, security reviewer) are read-only: no `Write`, no `Edit`. Their reply is the findings; the orchestrator agent saves it unchanged | Jothi, 2026-11-22: an instruction is not a limit; a missing tool is |
+| No terminal launcher for choosing the orchestrator agent's model; it is the session's model | Jothi, 2026-11-22 |
+| The dry run runs only in a throwaway folder, never on a branch of the current repo | Jothi, 2026-11-22 |
+| The first real run with GitHub waits until the loop has been hardened further; not yet scheduled | Jothi, 2026-11-22 |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
 | Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no loop files in the production repo, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
 | Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
