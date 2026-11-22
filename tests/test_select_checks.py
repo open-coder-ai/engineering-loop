@@ -119,6 +119,28 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn("- security: src/reports/rows.py adds: os.system('ls ' + name)", out)
 
+    def test_the_diff_is_read_whatever_prefixes_and_quoting_the_users_git_config_asks_for(self):
+        self.git("config", "diff.mnemonicPrefix", "true")
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        _, out, _ = self.diff()
+        self.assertIn("- security: src/reports/guard.py removes: verify_password(user)", out)
+        self.assertIn("security reviewer agent: yes (security)", out)
+
+    def test_a_file_name_with_a_space_and_a_non_ascii_letter_is_read(self):
+        self.git("config", "diff.mnemonicPrefix", "true")
+        name = "src/reports/r\u00e9sum\u00e9 export.py"
+        write(self.repo, name, "def r():\n    verify_password(1)\n")
+        self.base = self.commit("a file with a name that git quotes")
+        write(self.repo, name, "def r():\n    pass\n")
+        _, out, _ = self.diff()
+        self.assertIn(f"- security: {name} removes: verify_password(1)", out)
+
+    def test_a_user_diff_tool_and_noprefix_config_do_not_change_the_result(self):
+        self.git("config", "diff.noprefix", "true")
+        self.git("config", "diff.external", "false")
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        self.assertIn("- security: src/reports/guard.py removes:", self.diff()[1])
+
     def test_a_word_that_only_looks_risky_does_not_pick_security(self):
         write(self.repo, "src/lexer.py", "def next_token(text):\n    return text.split()[0]\n")
         write(self.repo, "src/authors.py", "AUTHORS = ['a']\n")

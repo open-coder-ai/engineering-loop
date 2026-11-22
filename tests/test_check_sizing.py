@@ -17,6 +17,15 @@ PLAN = """# Plan 001: Export
 ### T03: mislabelled
 - Sizing: files [7] · module [core] · public interface [no] · data or migration [no] · config or CI [no] → [small]
 
+### T05: flat layout, no module folder
+- Sizing: files [2: src/app.py, tests/test_app.py] · module [app] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+
+### T06: same, full path
+- Sizing: files [2: src/app.py, tests/test_app.py] · module [app] · public interface [no] · data or migration [no] · config or CI [no] → [full]
+
+### T07: module folder, small
+- Sizing: files [2: src/reports/export.py, tests/test_export.py] · module [src/reports] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+
 ### T04: incomplete
 - Sizing: files [1: a.py] · module [core]
 """
@@ -75,11 +84,66 @@ class CheckSizing(RepoCase):
         self.assertIn("module: outside 'src/reports'", out)
         self.assertIn("src/billing/invoice.py", out)
 
-    def test_undeclared_file_in_the_module_is_only_a_note(self):
+    def test_undeclared_file_in_the_module_is_still_noted_and_fails_a_small_task(self):
         write(self.repo, "src/reports/rows.py", "x = 1\n")
         code, out, _ = self.sizing("T01")
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, 1, out)
         self.assertIn("note: changed but not in the declared list: src/reports/rows.py", out)
+
+    def test_a_declared_file_directly_under_src_does_not_make_the_whole_of_src_the_module(self):
+        write(self.repo, "src/app.py", "x = 1\n")
+        write(self.repo, "src/other_service/auth.py", "y = 1\n")
+        code, out, _ = self.sizing("T06")
+        self.assertEqual(code, 1, out)
+        self.assertIn("module: outside 'app'", out)
+        self.assertIn("src/other_service/auth.py", out)
+        self.assertNotIn("src/app.py,", out)
+
+    def test_a_flat_layout_task_that_changes_only_its_declared_files_passes(self):
+        write(self.repo, "src/app.py", "x = 1\n")
+        write(self.repo, "tests/test_app.py", "y = 1\n")
+        for task in ("T05", "T06"):
+            code, out, _ = self.sizing(task)
+            self.assertEqual(code, 0, out)
+            self.assertNotIn("note:", out)
+
+    def test_a_small_task_that_changes_an_undeclared_source_file_fails_and_says_what_to_do(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "src/reports/rows.py", "x = 1\n")
+        code, out, _ = self.sizing("T07")
+        self.assertEqual(code, 1, out)
+        self.assertIn("path: declared small, but the diff changes files the plan does not declare: "
+                      "src/reports/rows.py", out)
+        self.assertIn("escalate or update the plan", out)
+
+    def test_a_small_task_swapping_one_declared_source_file_for_a_sibling_fails(self):
+        write(self.repo, "src/reports/b.py", "x = 1\n")
+        write(self.repo, "tests/test_export.py", "y = 1\n")
+        code, out, _ = self.sizing("T07")
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/reports/b.py", out)
+
+    def test_a_small_task_that_changes_an_undeclared_test_file_only_gets_a_note(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "tests/test_rows.py", "z = 1\n")
+        code, out, _ = self.sizing("T07")
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: changed but not in the declared list: tests/test_rows.py", out)
+
+    def test_a_correct_small_task_stays_silent(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "tests/test_export.py", "y = 1\n")
+        code, out, _ = self.sizing("T07")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("note:", out)
+
+    def test_a_full_task_with_an_undeclared_source_file_in_its_module_is_only_a_note(self):
+        write(self.repo, "src/db/models.py", "x = 1\n")
+        write(self.repo, "src/db/extra.py", "x = 1\n")
+        write(self.repo, "migrations/0002.sql", "select 1;\n")
+        code, out, _ = self.sizing("T02")
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: changed but not in the declared list: src/db/extra.py", out)
 
     def test_undeclared_ci_change_fails(self):
         write(self.repo, ".github/workflows/ci.yml", "on: push\n")

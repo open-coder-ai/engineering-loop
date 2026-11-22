@@ -76,16 +76,18 @@ def changed_lines(repo, base, head, files):
     """Return (path, 'adds' or 'removes', line) for every line the diff changes, reading new untracked files whole."""
     revisions = [base, head] if head else [base]
     result = subprocess.run(
-        ["git", "-C", repo, "diff", "-U0", "--no-renames", *revisions], capture_output=True, text=True, check=False
+        ["git", "-c", "core.quotepath=off", "-C", repo, "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+         "-U0", "--no-renames", *revisions],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if result.returncode != 0:
         stop(f"git diff: {result.stderr.strip()}")
     lines, old, new, seen = [], None, None, set()
     for line in result.stdout.splitlines():
         if line.startswith("--- "):
-            old = line[6:] if line.startswith("--- a/") else None
+            old = line[6:].rstrip("\t") if line.startswith("--- a/") else None
         elif line.startswith("+++ "):
-            new = line[6:] if line.startswith("+++ b/") else None
+            new = line[6:].rstrip("\t") if line.startswith("+++ b/") else None
             seen.update(path for path in (old, new) if path)
         elif line.startswith("+") and new:
             lines.append((new, "adds", line[1:]))

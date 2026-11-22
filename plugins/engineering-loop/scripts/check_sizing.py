@@ -74,19 +74,30 @@ def matches(path, patterns):
     return False
 
 
+def is_test(path):
+    """Say whether a path is a test file: in a tests folder, or named like a test."""
+    parts = path.split("/")
+    name = parts[-1]
+    return bool({"tests", "test", "__tests__"} & set(parts[:-1])) or bool(
+        re.match(r"^(test_.*|.*_test\..*|.*\.(test|spec)\..*)$", name))
+
+
 def outside_module(repo, block, files):
     """Return the changed files outside the declared module, or None when the block gives nothing to compare."""
-    roots = {posixpath.dirname(name) for name in block["files"]}
+    declared = block["files"]
     module = block["module"].strip("/")
+    code_roots = {posixpath.dirname(name) for name in declared if not is_test(name)} - {"", "src", "tests"}
     if module and os.path.isdir(os.path.join(repo, module)):
-        roots.add(module)
-    if not roots:
+        code_roots = {module}
+    test_roots = {posixpath.dirname(name) for name in declared if is_test(name)} - {""}
+    if not declared and not code_roots:
         return None
-    return [
-        name
-        for name in files
-        if not any(root == "" and "/" not in name or root and (name + "/").startswith(root + "/") for root in roots)
-    ]
+    outside = []
+    for name in files:
+        roots = code_roots | test_roots if is_test(name) else code_roots
+        if name not in declared and not any((name + "/").startswith(root + "/") for root in roots):
+            outside.append(name)
+    return outside
 
 
 def small_line(repo, settings):
@@ -121,6 +132,10 @@ def check(repo, block, files, patterns, line):
     if block["path"] == "small" and not is_small:
         findings.append(f"path: declared small, but the block's own facts make it full (small-task line: {line})")
     undeclared = [name for name in files if block["files"] and name not in block["files"]]
+    source = [name for name in undeclared if not is_test(name)]
+    if block["path"] == "small" and source:
+        findings.append(f"path: declared small, but the diff changes files the plan does not declare: "
+                        f"{', '.join(source)} (escalate or update the plan)")
     if undeclared:
         notes.append(f"changed but not in the declared list: {', '.join(undeclared)}")
     return findings, notes

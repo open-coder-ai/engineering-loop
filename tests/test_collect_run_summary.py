@@ -116,16 +116,14 @@ class CollectRunSummary(unittest.TestCase):
         for _ in range(2):
             self.record("agent", "--stage", "build", "--agent", "implementer-agent", "--tokens", "500")
         self.record("fix-round", "--stage", "build")
-        self.assertEqual(self.budget("--runs", "3")[0], 0)
-        self.record("agent", "--stage", "build", "--agent", "reviewer-agent")
         code, out, _ = self.budget("--runs", "3")
         self.assertEqual(code, 0, out)
-        self.assertIn("3 of 3 agent runs", out)
+        self.assertIn("2 of 3 agent runs", out)
         self.record("agent", "--stage", "build", "--agent", "reviewer-agent")
         code, out, _ = self.budget("--runs", "3")
         self.assertEqual(code, 1)
-        self.assertIn("4 agent runs, limit 3", out)
-        self.assertIn("2 agent run(s) reported no token count", out)
+        self.assertIn("3 agent runs, limit 3", out)
+        self.assertIn("1 agent run(s) reported no token count", out)
 
     def test_budget_counts_tokens_against_the_limit(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--tokens", "1200")
@@ -136,7 +134,6 @@ class CollectRunSummary(unittest.TestCase):
 
     def test_budget_reads_its_limits_from_the_settings_file_beside_the_spec_folder(self):
         write(os.path.dirname(self.spec_dir), "engineering-loop.md", "- Budget per run: [1] agent runs · [none] tokens\n")
-        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(self.budget()[0], 0)
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(self.budget()[0], 1)
@@ -150,12 +147,8 @@ class CollectRunSummary(unittest.TestCase):
         self.assertIn("2 agent run(s) in flight", out)
         self.record("start", "--stage", "build", "--agent", "implementer-agent")
         code, out, _ = self.budget("--runs", "3")
-        self.assertEqual(code, 0, out)
-        self.assertIn("3 of 3 agent runs", out)
-        self.record("start", "--stage", "build", "--agent", "implementer-agent")
-        code, out, _ = self.budget("--runs", "3")
         self.assertEqual(code, 1)
-        self.assertIn("4 agent runs, limit 3", out)
+        self.assertIn("3 agent runs, limit 3", out)
 
     def test_budget_prints_runs_in_flight_and_runs_with_no_token_count_separately(self):
         for _ in range(3):
@@ -172,6 +165,47 @@ class CollectRunSummary(unittest.TestCase):
         for _ in range(2):
             self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         self.assertIn("2 of 5 agent runs", self.budget("--runs", "5")[1])
+
+    def test_a_run_with_limit_n_may_start_n_agents_and_the_next_budget_check_says_reached(self):
+        for number in range(1, 4):
+            self.assertEqual(self.budget("--runs", "3")[0], 0, number)
+            self.ran("--stage", "build", "--agent", "implementer-agent")
+        code, out, _ = self.budget("--runs", "3")
+        self.assertEqual(code, 1)
+        self.assertIn("budget: REACHED", out)
+
+    def test_write_succeeds_after_the_budget_is_reached_when_no_agent_was_started_past_it(self):
+        for _ in range(2):
+            self.ran("--stage", "build", "--agent", "implementer-agent")
+        self.assertEqual(self.budget("--runs", "2")[0], 1)
+        text = self.summary("--result", "stopped: budget reached")
+        self.assertIn("Result: stopped: budget reached", text)
+
+    def test_a_cancelled_start_pairs_with_its_start_so_write_succeeds(self):
+        self.ran("--stage", "build", "--agent", "implementer-agent")
+        self.record("start", "--stage", "build", "--agent", "reviewer-agent")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.record("cancelled", "--stage", "build", "--agent", "reviewer-agent")
+        text = self.summary("--result", "stopped: interrupted")
+        self.assertEqual(self.row(text, "build")[1], "implementer-agent ×1")
+        self.assertEqual(self.row(text, "build")[5], "0")
+
+    def test_a_cancelled_start_does_not_count_as_an_agent_run_in_the_budget(self):
+        self.record("start", "--stage", "build", "--agent", "reviewer-agent")
+        self.assertEqual(self.budget("--runs", "1")[0], 1)
+        self.record("cancelled", "--stage", "build", "--agent", "reviewer-agent")
+        self.assertEqual(self.budget("--runs", "1")[0], 0)
+
+    def test_a_cancelled_record_without_a_start_is_refused_by_write(self):
+        self.record("cancelled", "--stage", "build", "--agent", "reviewer-agent")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1)
+        self.assertIn("reviewer-agent", out)
+
+    def test_a_cancelled_record_needs_its_stage_and_agent(self):
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "cancelled")
+        self.assertEqual(code, 2, err)
 
     def test_the_summary_tables_ignore_start_events(self):
         self.record("start", "--stage", "spec", "--agent", "spec-critic-agent")
@@ -270,6 +304,25 @@ class Findings(unittest.TestCase):
                      self.REPLY + "Thanks.\n", self.REPLY.replace("findings:", "Findings:"), "", "\n"):
             code, out = self.check(text)
             self.assertEqual(code, 1, text + out)
+            self.assertIn("does not end with the line", out)
+
+    def test_the_count_line_in_backticks_or_with_a_trailing_period_is_accepted(self):
+        for ending in ("`findings: 2 blocking, 2 non-blocking`\n", "findings: 2 blocking, 2 non-blocking.\n",
+                       "`findings: 2 blocking, 2 non-blocking`.\n", "findings: 2 blocking, 2 non-blocking  \n"):
+            code, out = self.check(self.REPLY.replace("findings: 2 blocking, 2 non-blocking\n", ending))
+            self.assertEqual(code, 0, ending + out)
+
+    def test_a_backticked_count_line_is_still_checked_against_the_rows(self):
+        for ending in ("`findings: 3 blocking, 2 non-blocking`\n", "findings: 2 blocking, 1 non-blocking.\n"):
+            code, out = self.check(self.REPLY.replace("findings: 2 blocking, 2 non-blocking\n", ending))
+            self.assertEqual(code, 1, ending + out)
+            self.assertIn("non-blocking row(s); its last line says", out)
+
+    def test_a_count_line_with_other_text_around_it_is_refused(self):
+        for ending in ("see `findings: 2 blocking, 2 non-blocking`\n", "findings: 2 blocking, 2 non-blocking, done\n",
+                       "``findings: 2 blocking, 2 non-blocking``\n"):
+            code, out = self.check(self.REPLY.replace("findings: 2 blocking, 2 non-blocking\n", ending))
+            self.assertEqual(code, 1, ending + out)
             self.assertIn("does not end with the line", out)
 
     def test_a_missing_file_is_an_input_error(self):
