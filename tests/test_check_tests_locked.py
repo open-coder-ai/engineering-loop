@@ -258,8 +258,6 @@ class TestsLockKeptToTheMerge(RepoCase):
 class BuildOutputNeverLocked(RepoCase):
     """A project with no .gitignore: running its tests leaves __pycache__ that must never reach the lock."""
 
-    PYC = "tests/__pycache__/test_export.cpython-313.pyc"
-
     def setUp(self):
         """Hand over a test file and run it, so that __pycache__ exists beside it."""
         super().setUp()
@@ -271,7 +269,9 @@ class BuildOutputNeverLocked(RepoCase):
         ran = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=self.repo, env=env,
                              capture_output=True, text=True, check=False)
         self.assertEqual(ran.returncode, 0, ran.stderr)
-        self.assertTrue(any(name.endswith(".pyc") for name in os.listdir(os.path.join(self.repo, "tests/__pycache__"))))
+        built = sorted(name for name in os.listdir(os.path.join(self.repo, "tests/__pycache__")) if name.endswith(".pyc"))
+        self.assertTrue(built)
+        self.PYC = "tests/__pycache__/" + built[0]
         self.manifest = os.path.join(self.spec, ".run", "handoff", "T01", "tests-lock.json")
 
     def tool(self, command, *args):
