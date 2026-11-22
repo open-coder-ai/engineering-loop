@@ -71,6 +71,7 @@
       "groups": [{"agents": [{"label": "verifier agent", "file": "skills/verify/agents/verifier-agent.md"}]}],
       "checks": [
         {"label": "coverage check", "script": "check_coverage.py"},
+        {"label": "fresh checkout of the commit", "script": "verify_checkout.py"},
         {"label": "verification record check", "script": "verify_record.py"}
       ],
       "repo": {"name": "verify.md", "line": "pass or fail, per requirement", "where": "specs repo"}
