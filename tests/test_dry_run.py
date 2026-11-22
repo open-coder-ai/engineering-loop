@@ -337,6 +337,16 @@ class Cases(Sandbox):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("# Use case:", self.started)
 
+    def test_every_case_project_ignores_pycache_so_running_its_tests_leaves_no_build_output(self):
+        for name in CASES:
+            with self.subTest(case=name):
+                ignore = os.path.join(SCRIPTS, "dry_run_cases", name, "project", ".gitignore")
+                with open(ignore, encoding="utf-8") as handle:
+                    self.assertIn("__pycache__/", handle.read().split())
+                self.begin(name)
+                self.assertEqual(self.git(self.production, "check-ignore", "tests/__pycache__/x.pyc").strip(),
+                                 "tests/__pycache__/x.pyc")
+
     def test_an_unknown_case_names_every_case_and_help_lists_them(self):
         code, _, err = run_script("dry_run.py", "start", "--case", "nope")
         self.assertEqual(code, 2)
