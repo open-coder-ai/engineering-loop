@@ -192,7 +192,7 @@ class LoopPaths(RepoCase):
         self.assertEqual((first["spec number"], second["spec number"]), ("001", "002"))
         self.assertEqual(first["branch"], "loop/001-csv-export")
         self.assertEqual(first["spec folder"], os.path.join(self.project, "001-csv-export"))
-        with open(os.path.join(first["spec folder"], ".run", "progress.md"), encoding="utf-8") as handle:
+        with open(os.path.join(first["spec folder"], "claim"), encoding="utf-8") as handle:
             lines = handle.read().splitlines()
         self.assertEqual(lines[0], f"Reserved: production repo {self.repo}, branch loop/001-csv-export")
         self.assertRegex(lines[1], r"^Reservation: [0-9a-f]{32}$")
@@ -201,7 +201,7 @@ class LoopPaths(RepoCase):
                          [f"{project} 002: reserved", f"{project} 001: reserved"])
         self.assertEqual(self.git("status", "--porcelain", repo=self.specs), f"?? {project}/notes.md")
         self.assertEqual(self.git("show", "--format=", "--name-only", "HEAD~1", repo=self.specs).splitlines(),
-                         [f"{project}/.production-key", f"{project}/001-csv-export/.run/progress.md"])
+                         [".gitignore", f"{project}/.production-key", f"{project}/001-csv-export/claim"])
 
     def remote_and_clone(self):
         """Give the specs repo a bare remote and return a second clone of it, both able to commit."""
@@ -227,12 +227,12 @@ class LoopPaths(RepoCase):
         self.assertEqual((theirs["spec number"], mine["spec number"]), ("001", "002"))
         project = os.path.basename(self.project)
         pushed = self.git("ls-tree", "-r", "--name-only", "main", repo=remote).splitlines()
-        self.assertIn(f"{project}/001-same/.run/progress.md", pushed)
-        self.assertIn(f"{project}/002-same/.run/progress.md", pushed)
-        tokens = [self.git("show", f"main:{project}/{name}/.run/progress.md", repo=remote).splitlines()[1]
+        self.assertIn(f"{project}/001-same/claim", pushed)
+        self.assertIn(f"{project}/002-same/claim", pushed)
+        tokens = [self.git("show", f"main:{project}/{name}/claim", repo=remote).splitlines()[1]
                   for name in ("001-same", "002-same")]
         self.assertNotEqual(tokens[0], tokens[1])
-        with open(os.path.join(self.project, "001-same", ".run", "progress.md"), encoding="utf-8") as handle:
+        with open(os.path.join(self.project, "001-same", "claim"), encoding="utf-8") as handle:
             self.assertEqual(handle.read().splitlines()[1], tokens[0])
 
     def test_reserves_run_at_the_same_time_all_succeed_with_different_numbers(self):
@@ -287,10 +287,79 @@ class LoopPaths(RepoCase):
         self.assertEqual(mine["branch"], "loop/002-export")
         project = os.path.basename(self.project)
         pushed = self.git("ls-tree", "-r", "--name-only", "main", repo=remote).splitlines()
-        self.assertIn(f"{project}/001-import/.run/progress.md", pushed)
-        self.assertIn(f"{project}/002-export/.run/progress.md", pushed)
-        self.assertNotIn(f"{project}/001-export/.run/progress.md", pushed)
+        self.assertIn(f"{project}/001-import/claim", pushed)
+        self.assertIn(f"{project}/002-export/claim", pushed)
+        self.assertNotIn(f"{project}/001-export/claim", pushed)
         self.assertFalse(os.path.exists(os.path.join(self.project, "001-export")))
+
+    def test_working_files_are_ignored_by_the_specs_repo_and_never_committed_by_a_reservation(self):
+        self.paths("set", "--specs", self.specs)
+        self.identity(self.specs)
+        self.assertEqual(self.reserve("csv-export")[0], 0)
+        self.assertEqual(self.reserve("csv-import")[0], 0)
+        with open(os.path.join(self.specs, ".gitignore"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().splitlines().count(".run/"), 1)
+        write(self.project, "001-csv-export/.run/progress.md", "local only\n")
+        self.git("add", "-A", repo=self.specs)
+        self.assertNotIn(".run", self.git("diff", "--cached", "--name-only", repo=self.specs))
+        self.assertEqual(self.git("status", "--porcelain", "--ignored", repo=self.specs).count("!! "), 1)
+
+    def test_reserve_keeps_what_the_specs_gitignore_already_holds_and_adds_the_line_once(self):
+        write(self.specs, ".gitignore", "*.log")
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "ignore", repo=self.specs)
+        self.paths("set", "--specs", self.specs)
+        self.identity(self.specs)
+        for slug in ("one", "two"):
+            self.assertEqual(self.reserve(slug)[0], 0)
+        with open(os.path.join(self.specs, ".gitignore"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "*.log\n.run/\n")
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")
+
+    def test_set_init_writes_the_gitignore_line_and_a_second_set_leaves_it_alone(self):
+        fresh = tempfile.TemporaryDirectory()
+        self.addCleanup(fresh.cleanup)
+        folder = os.path.join(os.path.realpath(fresh.name), "specs")
+        self.assertEqual(self.paths("set", "--specs", folder, "--init")[0], 0)
+        self.assertEqual(self.paths("set", "--specs", folder, "--init")[0], 0)
+        with open(os.path.join(folder, ".gitignore"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), ".run/\n")
+
+    def test_the_reservation_token_is_in_the_committed_claim_and_a_local_progress_file_is_not_needed(self):
+        self.paths("set", "--specs", self.specs)
+        self.identity(self.specs)
+        code, first, err = self.reserve("csv-export")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(os.path.exists(os.path.join(first["spec folder"], ".run")))
+        self.assertIn("Reservation: ", self.git("show", f"HEAD:{os.path.basename(self.project)}/001-csv-export/claim",
+                                                repo=self.specs))
+
+    def test_a_local_run_folder_moves_with_a_renumbered_reservation_and_is_never_pushed(self):
+        remote, clone = self.remote_and_clone()
+        self.paths("set", "--specs", self.specs)
+        self.assertEqual(self.reserve("same", env={"ENGINEERING_LOOP_SPECS": clone})[0], 0)
+        write(self.project, "001-same/.run/progress.md", "mine, local\n")
+        code, mine, err = self.reserve("same")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(mine["spec number"], "002")
+        project = os.path.basename(self.project)
+        self.assertNotIn(".run", self.git("ls-tree", "-r", "--name-only", "main", repo=remote))
+        self.assertTrue(project)
+
+    def test_rmtree_removes_a_tree_with_read_only_files_and_folders(self):
+        sys.path.insert(0, SCRIPTS)
+        import loop_paths
+        folder = tempfile.mkdtemp()
+        write(folder, "objects/11/0e62", "x\n")
+        os.chmod(os.path.join(folder, "objects/11/0e62"), 0o444)
+        os.chmod(os.path.join(folder, "objects/11"), 0o555)
+        loop_paths.rmtree(folder)
+        self.assertFalse(os.path.exists(folder))
+
+    def test_repos_json_is_written_whole_and_leaves_no_temporary_file(self):
+        self.paths("set", "--specs", self.specs)
+        names = os.listdir(self.env["ENGINEERING_LOOP_HOME"])
+        self.assertEqual(names, ["repos.json"])
 
     def test_a_bad_slug_is_refused(self):
         self.paths("set", "--specs", self.specs)

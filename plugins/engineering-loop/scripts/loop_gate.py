@@ -8,6 +8,8 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
+import time
 
 import check_tests_locked
 import loop_paths
@@ -58,7 +60,30 @@ KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
-GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
+GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
+WINDOWS = os.name == "nt"
+PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
+WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
+REDIRECTED = "<redirect>"
+WRITERS = ("cp", "ln", "install", "tee", "truncate")
+EDITORS = ("sed", "perl", "dd", "rsync")
+BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
+                          r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
+INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
+CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list")
+SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
+                    "by a person")
+WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", ("--target-directory", "--suffix")),
+                "install": ("tSmog", ("--target-directory", "--suffix", "--mode", "--owner", "--group")),
+                "truncate": ("sr", ("--size", "--reference")), "tee": ("", ())}
+COMMIT_LONG_VALUES = ("--message", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message",
+                      "--fixup", "--squash", "--cleanup", "--trailer")
+PUSH_VALUES = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
+SPECS_FILES = ("engineering-loop.md", ".production-key")
+HOOK_SECONDS = 60
+HOOK_BUDGET = HOOK_SECONDS - 20
+RUN_PROCESS = subprocess.run
 GH_VALUE_FLAGS = ("-R", "--repo")
 MERGE_VALUE_FLAGS = ("-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email",
                      "--match-head-commit", *GH_VALUE_FLAGS)
@@ -66,6 +91,53 @@ MERGE_VALUE_FLAGS = ("-b", "--body", "-F", "--body-file", "-t", "--subject", "-A
 
 class CannotCheck(Exception):
     """The gate could not read what it needs, so it has no verdict."""
+
+
+class OutOfTime(Exception):
+    """The hook used the time it was given; it refuses what it could not finish checking."""
+
+
+class DryRun(str):
+    """A refusal that comes from a dry run's containment, so the hook can say the dry run refused it."""
+
+
+CLOCK = {"deadline": None, "expired": False}
+
+
+def run_in_time(*args, **kwargs):
+    """Run a process as subprocess.run does, but never past the hook's deadline; a spent clock stops the call."""
+    deadline = CLOCK["deadline"]
+    if deadline is not None:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            CLOCK["expired"] = True
+            raise OutOfTime("the hook's time is used up")
+        kwargs["timeout"] = min(kwargs.get("timeout") or left, left)
+    try:
+        return RUN_PROCESS(*args, **kwargs)
+    except subprocess.TimeoutExpired:
+        CLOCK["expired"] = True
+        raise
+
+
+class within:
+    """For the length of a with block, every process any script of the gate starts is held to a deadline."""
+
+    def __init__(self, seconds):
+        """Keep how long the block may take."""
+        self.seconds = seconds
+
+    def __enter__(self):
+        """Start the clock and put the bounded runner in place of subprocess.run."""
+        self.before = subprocess.run
+        CLOCK.update(deadline=time.monotonic() + self.seconds, expired=False)
+        subprocess.run = run_in_time
+        return CLOCK
+
+    def __exit__(self, *_):
+        """Put subprocess.run back and stop the clock."""
+        subprocess.run = self.before
+        CLOCK.update(deadline=None, expired=False)
 
 
 def git(repo, *args, check=True):
@@ -257,6 +329,24 @@ def rule_specs_recorded(paths, folder):
     return []
 
 
+def write_json_atomically(path, data):
+    """Write a JSON file through a temporary file in its own folder and os.replace, so no reader sees half of it."""
+    folder = os.path.dirname(path)
+    os.makedirs(folder, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(dir=folder, prefix=os.path.basename(path) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(data, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
+
+
 def mark_hook_seen(repo):
     """Note in the person's own folder that the gate ran as a hook for this production repo; never under .run/."""
     try:
@@ -275,10 +365,7 @@ def mark_hook_seen(repo):
             calls = 0
         now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         repos[root] = {"seen": now, "calls": calls + 1}
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            json.dump({"repos": repos}, handle, indent=2, sort_keys=True)
-            handle.write("\n")
+        write_json_atomically(path, {"repos": repos})
     except OSError:
         return
 
@@ -343,10 +430,65 @@ def deny(reason):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
 
 
-def words(text):
-    """Return a shell fragment split into words; whitespace-split when its quoting cannot be read."""
+def program_name(token):
+    """Return the program a word names: no folders (/ or \\), no .exe, .cmd or .bat; lower case when it had one."""
+    name = re.split(r"[/\\]", token)[-1]
+    bare = PROGRAM_SUFFIX.sub("", name)
+    return bare.lower() if bare != name or WINDOWS else bare
+
+
+def windows_word(text, index):
+    """Say whether the unquoted word around a backslash looks like a Windows path (bash drops it elsewhere)."""
+    start, end = index, index
+    while start > 0 and not (text[start - 1].isspace() or text[start - 1] in ";&|()<>"):
+        start -= 1
+    while end < len(text) and not (text[end].isspace() or text[end] in ";&|()<>"):
+        end += 1
+    word = text[start:end]
+    if re.search(r"(?:^|=)(?:[A-Za-z]:\\|\\\\|\.\.?\\)", word):
+        return True
+    parts = [part for part in word.split("\\") if part]
+    return len(parts) >= 2 and ("/" in word or any("." in part for part in parts))
+
+
+def keep_backslashes(text):
+    """Double each unquoted backslash that is part of a Windows path, so the shell reading drops none of them.
+
+    A backslash before a quote, a backslash, a semicolon, a space or another shell character keeps its shell meaning.
+    """
+    out, quote, index = [], None, 0
+    while index < len(text):
+        char = text[index]
+        if quote:
+            if char == "\\" and quote == '"':
+                out.append(text[index:index + 2])
+                index += 2
+                continue
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "\\":
+            following = text[index + 1:index + 2]
+            starts = index == 0 or text[index - 1].isspace() or text[index - 1] in ";&|()<>"
+            if starts and following == "\\" and WINDOWS_PATH_CHAR.match(text[index + 2:index + 3] or " "):
+                out.append("\\" * 4)
+                index += 2
+                continue
+            if WINDOWS_PATH_CHAR.match(following or " ") and windows_word(text, index):
+                out.append("\\")
+        out.append(char)
+        index += 1
+    return "".join(out)
+
+
+def words(text, windows=None):
+    """Return a shell fragment split into words; whitespace-split when its quoting cannot be read.
+
+    On Windows (or with windows set) a backslash that is part of a path stays in the word.
+    """
+    windows = WINDOWS if windows is None else windows
     try:
-        return shlex.split(text)
+        return shlex.split(keep_backslashes(text) if windows else text)
     except ValueError:
         return text.split()
 
@@ -375,11 +517,12 @@ def redirect_end(command, index):
 
 
 def simple_commands(command):
-    """Return (depth change, text) pieces: the command cut at unquoted ; && || | & newlines and parentheses.
+    """Return (depth change, text, redirection targets) pieces: the command cut at unquoted ; && || | & newlines, ().
 
-    Redirections (>file, 2>&1, &>file, |&) are left out: they are not the command's arguments.
+    Redirections (>file, 2>&1, &>file, |&) are left out of the text: they are not the command's arguments. The files
+    an output redirection writes are kept, as the third item, for the check on the loop's git hooks.
     """
-    pieces, text, quote, index = [], "", None, 0
+    pieces, text, quote, index, targets = [], "", None, 0, []
     while index < len(command):
         char = command[index]
         if quote:
@@ -398,19 +541,24 @@ def simple_commands(command):
             index += 1
         elif char in "<>" or char == "&" and command[index + 1:index + 2] == ">" and command[index - 1:index] != "&":
             text = re.sub(r"(?<!\S)\d+$", "", text)
-            index = redirect_end(command, index)
+            found, end = REDIRECT.match(command, index), redirect_end(command, index)
+            written = command[found.end():end].strip() if ">" in found.group(0) and not found.group(1) else ""
+            if written and not written.startswith("("):
+                targets += words(written)[:1]
+            index = end
             continue
         elif char == "&" and command[index - 1:index] == "|":
             pass
         elif char in ";|&\n()":
-            pieces.append((0, text))
+            pieces.append((0, text, targets))
+            targets = []
             if char in "()":
-                pieces.append((1 if char == "(" else -1, ""))
+                pieces.append((1 if char == "(" else -1, "", []))
             text = ""
         else:
             text += char
         index += 1
-    pieces.append((0, text))
+    pieces.append((0, text, targets))
     return pieces
 
 
@@ -460,7 +608,7 @@ def unwrapped(tokens, env=None):
     The NAME=value words it drops are noted in env when one is given.
     """
     while tokens:
-        name = os.path.basename(tokens[0]) if "/" in tokens[0] else tokens[0]
+        name = program_name(tokens[0])
         if tokens[0] in KEYWORDS or re.match(r"^\w+=", tokens[0]):
             match = ASSIGN.match(tokens[0])
             if match and env is not None:
@@ -501,7 +649,7 @@ def settled(tokens, variables, env=None):
 
 def carried(tokens):
     """Return the commands a launcher runs: what follows xargs or parallel, and each find -exec."""
-    program, rest, found = os.path.basename(tokens[0]), tokens[1:], []
+    program, rest, found = program_name(tokens[0]), tokens[1:], []
     if program in ("xargs", "parallel"):
         values, index = XARGS_VALUES if program == "xargs" else PARALLEL_VALUES, 0
         while index < len(rest) and rest[index].startswith("-"):
@@ -542,7 +690,7 @@ def shell_arguments(rest):
 
 def inner_command(tokens):
     """Return the command text a shell -c or an eval runs, or None when the words are neither."""
-    program, rest = os.path.basename(tokens[0]), tokens[1:]
+    program, rest = program_name(tokens[0]), tokens[1:]
     if program == "eval":
         return " ".join(rest)
     if program in SHELLS:
@@ -566,14 +714,29 @@ def subcommand(tokens, value_flags):
     return len(tokens), None
 
 
+def option_pairs(options):
+    """Return (flag, value) for each option of git itself that takes a value: -C and -c attached or apart, --x=y."""
+    pairs, index = [], 0
+    while index < len(options):
+        token = options[index]
+        index += 1
+        flag, value = token, None
+        if token.startswith("--"):
+            flag, _, value = token.partition("=") if "=" in token else (token, "", None)
+        elif token[:2] in ("-C", "-c") and len(token) > 2:
+            flag, value = token[:2], token[2:]
+        if flag in GIT_VALUE_FLAGS:
+            if value is None and index < len(options):
+                value, index = options[index], index + 1
+            if value is not None:
+                pairs.append((flag, value))
+    return pairs
+
+
 def git_folder(cwd, tokens):
     """Return (the folder a git command acts on, whether it was readable): each -C, then --work-tree or --git-dir."""
-    folder, work_tree, git_dir, index, resolved = cwd, None, None, 0, True
-    while index < len(tokens):
-        token, value = tokens[index], tokens[index + 1] if index + 1 < len(tokens) else None
-        for flag in ("--work-tree", "--git-dir"):
-            if token.startswith(flag + "="):
-                token, value = flag, token.split("=", 1)[1]
+    folder, work_tree, git_dir, resolved = cwd, None, None, True
+    for token, value in option_pairs(tokens):
         if token in ("-C", "--work-tree", "--git-dir") and value:
             value = os.path.expanduser(value)
             if EXPANSION.search(value):
@@ -583,8 +746,7 @@ def git_folder(cwd, tokens):
             elif token == "--work-tree":
                 work_tree = value
             else:
-                git_dir = value.rstrip("/")
-        index += 1
+                git_dir = value.rstrip("/\\")
     if work_tree:
         return os.path.join(folder, work_tree), resolved
     if git_dir:
@@ -649,11 +811,31 @@ def substitutions(text):
     return found
 
 
+def config_options(source, variables):
+    """Return the -c options the environment sets: GIT_CONFIG_PARAMETERS, and GIT_CONFIG_COUNT with KEY_n, VALUE_n."""
+    given = []
+    if source.get("GIT_CONFIG_PARAMETERS"):
+        text = expand(source["GIT_CONFIG_PARAMETERS"], variables)
+        try:
+            given += shlex.split(text)
+        except ValueError:
+            given += text.split()
+    try:
+        count = min(int(expand(source.get("GIT_CONFIG_COUNT") or "0", variables)), 64)
+    except ValueError:
+        count = 0
+    for number in range(count):
+        key = source.get(f"GIT_CONFIG_KEY_{number}")
+        if key:
+            given.append(f"{expand(key, variables)}={expand(source.get(f'GIT_CONFIG_VALUE_{number}', ''), variables)}")
+    return [word for item in given if item for word in ("-c", item)]
+
+
 def with_git_env(tokens, env, variables):
-    """Return a git command's words with GIT_WORK_TREE and GIT_DIR, set for it or before, as the options they are."""
+    """Return a git command's words with its GIT_WORK_TREE, GIT_DIR and git config variables as the options they are."""
     given = [f"{flag}={expand(env.get(name) or variables.get(name), variables)}"
              for name, flag in GIT_ENV if env.get(name) or variables.get(name)]
-    return [tokens[0], *given, *tokens[1:]]
+    return [tokens[0], *given, *config_options({**variables, **env}, variables), *tokens[1:]]
 
 
 def moved_to(cwd, target):
@@ -682,6 +864,7 @@ def named_branches(kind, args):
 def programs(command, cwd, variables=None):
     """Return (words, folder, text) for each simple command, following cd, pushd, subshells, shell -c and launchers.
 
+    The files an output redirection writes come as a command of their own: REDIRECTED followed by the files.
     A cd whose folder a command substitution builds is returned too, with its words, so the caller can say it lost the
     folder. A command substitution inside a piece is read as a command of its own, in the folder the piece runs in.
     """
@@ -701,13 +884,15 @@ def programs(command, cwd, variables=None):
         else:
             found.append((tokens, folder, text))
 
-    for depth, text in simple_commands(without_heredocs(command)):
+    for depth, text, written in simple_commands(without_heredocs(command)):
         if depth == 1:
             stack.append(cwd)
             continue
         if depth == -1:
             cwd = stack.pop() if stack else cwd
             continue
+        if written:
+            found.append(([REDIRECTED, *(expand(name, variables, home=True) for name in written)], cwd, text))
         for inside in substitutions(text):
             found.extend(programs(inside, cwd, dict(variables)))
         raw = words(text)
@@ -724,7 +909,7 @@ def programs(command, cwd, variables=None):
                 found.append((tokens, cwd, text))
             cwd = cwd if target == "-" or built else moved_to(cwd, target)
         elif tokens:
-            if os.path.basename(tokens[0]) == "git":
+            if program_name(tokens[0]) == "git":
                 tokens = with_git_env(tokens, env, variables)
             add(tokens, cwd, text)
     return found
@@ -755,8 +940,8 @@ def commit_event(word, args):
         return True
     if word in ("merge", "cherry-pick", "revert", "am"):
         return not flags & {"--abort", "--quit"}
-    if word == "rebase":
-        return "--continue" in flags
+    if word == "rebase":  # --skip goes on replaying commits, so it is judged like --continue
+        return not flags & {"--abort", "--quit", "--edit-todo", "--show-current-patch", "--help"}
     if word == "update-ref":
         named = [token for at, token in enumerate(args) if not token.startswith("-") and args[at - 1:at] != ["-m"]]
         ref = named[0] if named else ""
@@ -769,7 +954,7 @@ def config_pairs(args):
     found, index = [], 0
     while index < len(args):
         token = args[index]
-        index += 2 if token in ("-f", "--file", "--blob", "--type") else 1
+        index += 2 if token in ("-f", "--file", "--blob", "--type", "--default", "--comment") else 1
         if not token.startswith("-"):
             found.append(token)
     return found
@@ -790,6 +975,41 @@ def sets_hooks_path(args):
     if any(token in ("--unset", "--unset-all", "--replace-all", "--add", "-e", "--edit") for token in args):
         return True
     return len(keys) >= 2 and not any(token in ("--get", "--get-all", "--get-regexp", "-l", "--list") for token in args)
+
+
+def writes_config(args):
+    """Say whether a git config command writes: a key and a value, or an unset, add, replace, edit or section change."""
+    if any(token in CONFIG_READS for token in args):
+        return False
+    if any(token in ("--unset", "--unset-all", "--replace-all", "--add", "-e", "--edit", "--rename-section",
+                     "--remove-section") for token in args):
+        return True
+    return len(config_pairs(args)) >= 2
+
+
+def widens_config(args):
+    """Say whether a git config command writes the person's global or system settings, or an include path."""
+    if not writes_config(args):
+        return False
+    keys = config_pairs(args)
+    return bool({"--global", "--system"} & set(args)) or bool(keys and INCLUDE_KEY.match(keys[0]))
+
+
+def edits_in_place(program, args):
+    """Say whether a sed or perl command edits its files in place: -i alone or in a bundle, --in-place."""
+    values = "efl" if program == "sed" else "eEMmIFxCdD"
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("--in-place") and program == "sed":
+            return True
+        if token.startswith("-") and not token.startswith("--"):
+            for letter in token[1:]:
+                if letter == "i":
+                    return True
+                if letter in values:
+                    break
+    return False
 
 
 def removes_exec(args):
@@ -873,9 +1093,9 @@ def hooks_folders(repo):
 def alias_of(folder, options, word, defined=None):
     """Return what the git alias for a subcommand says: -c alias.NAME=..., one defined earlier, or the repo's config."""
     wanted = word.lower()
-    for index, token in enumerate(options[:-1]):
-        key, _, value = options[index + 1].partition("=")
-        if token == "-c" and key.lower() == f"alias.{wanted}":
+    for flag, setting in option_pairs(options):
+        key, _, value = setting.partition("=")
+        if flag == "-c" and key.lower() == f"alias.{wanted}":
             return value
     if word in builtins() or not re.fullmatch(r"[\w.-]+", word):
         return None
@@ -887,7 +1107,7 @@ def alias_of(folder, options, word, defined=None):
 
 def script_of(tokens):
     """Return (kind, word) when a command runs a shell script: a shell's file, source, or a path; stdin has no word."""
-    program, rest = os.path.basename(tokens[0]), tokens[1:]
+    program, rest = program_name(tokens[0]), tokens[1:]
     if program in SHELLS:
         index, command, stdin = shell_arguments(rest)
         if any(token in ("--version", "--help") for token in rest[:index]) or command:
@@ -897,7 +1117,7 @@ def script_of(tokens):
         return ("shell", rest[index])
     if tokens[0] in ("source", ".") and rest:
         return ("stdin", None) if rest[0] == "/dev/stdin" else ("shell", rest[0])
-    return ("exec", tokens[0]) if "/" in tokens[0] else None
+    return ("exec", tokens[0]) if "/" in tokens[0] or "\\" in tokens[0] else None
 
 
 def mentioned(head, handle):
@@ -936,6 +1156,134 @@ def read_script(path, kind):
         return "unread", "", False
 
 
+def operands(args, short_values="", long_values=()):
+    """Return the words of a git command's arguments that are not options or an option's value; after -- all are."""
+    found, index = [], 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            return found + args[index:]
+        if token.startswith("--"):
+            index += 1 if token in long_values else 0
+        elif token.startswith("-") and len(token) > 1:
+            for position, letter in enumerate(token[1:], 1):
+                if letter in short_values:
+                    index += 1 if position == len(token) - 1 else 0
+                    break
+        else:
+            found.append(token)
+    return found
+
+
+def short_flags(args):
+    """Return the letters of the short options in the arguments, each bundle read up to a letter with a value."""
+    found = set()
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("-") and not token.startswith("--"):
+            for letter in token[1:]:
+                found.add(letter)
+                if letter in COMMIT_VALUES:
+                    break
+    return found
+
+
+def written_paths(program, args):
+    """Return the paths a command writes or removes: for cp, ln and install the destination, else every path named."""
+    if program == "redirect":
+        return list(args)
+    if program in ("sed", "perl"):
+        return [token for token in args if not token.startswith("-")] if edits_in_place(program, args) else []
+    if program == "dd":
+        return [token[3:] for token in args if token.startswith("of=")]
+    if program == "rsync":
+        return operands(args)[-1:]
+    if program in ("rm", "mv", "chmod"):
+        return [token for token in args if token[:1] != "-" and not (program == "chmod" and MODE_WORD.fullmatch(token))]
+    shorts, longs = WRITE_VALUES[program]
+    given = operands(args, shorts, longs)
+    if program in ("tee", "truncate"):
+        return given
+    for index, token in enumerate(args):
+        if token in ("-t", "--target-directory") and index + 1 < len(args):
+            return [args[index + 1]]
+        if token.startswith("--target-directory="):
+            return [token.split("=", 1)[1]]
+        if token.startswith("-t") and not token.startswith("--") and len(token) > 2:
+            return [token[2:]]
+    if program == "ln" and len(given) == 1:
+        return [re.split(r"[/\\]", given[0])[-1]]
+    return given[-1:]
+
+
+def directory_sources(program, args, folder):
+    """Return the folders a recursive cp or rsync copies from, so a copy into the git folder can be judged."""
+    recursive = short_flags(args) & set("rRa") or {"--recursive", "--archive"} & set(args)
+    if program not in ("cp", "rsync") or not recursive:
+        return []
+    given = operands(args, *WRITE_VALUES["cp"]) if program == "cp" else operands(args)
+    flags = ("--target-directory", "--target-directory=", "-t")
+    targeted = program == "cp" and any(token.startswith(flags) for token in args)
+    sources = given if targeted else given[:-1]
+    paths = (os.path.realpath(os.path.join(folder, os.path.expanduser(token))) for token in sources)
+    return [path for path in paths if os.path.isdir(path)]
+
+
+def pushed_refs(args, current):
+    """Return (source, destination branch) for each refspec a git push names; HEAD and @ are the current branch."""
+    if {"--delete", "-d", "--all", "--mirror", "--tags"} & set(args):
+        return []
+    given, index = [], 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            given += args[index:]
+            break
+        if token in PUSH_VALUES:
+            index += 1
+        elif not token.startswith("-"):
+            given.append(token)
+    refspecs = given if any(token.startswith("--repo") for token in args) else given[1:]
+    if not refspecs:
+        return [(current, current)]
+    found = []
+    for spec in refspecs:
+        source, colon, destination = spec.lstrip("+").partition(":")
+        if not source:
+            continue
+        branch = current if source in ("HEAD", "@") else re.sub(r"^refs/heads/", "", source)
+        found.append((branch, re.sub(r"^refs/heads/", "", destination) if destination else branch))
+    return found
+
+
+def default_names(repo):
+    """Return the names the default branch goes by: main, master, the settings' Default branch, origin's HEAD."""
+    names = {"main", "master"}
+    try:
+        found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(specs_paths(repo)["settings"]) or "")
+        names |= {found.group(1)} if found else set()
+    except CannotCheck:
+        pass
+    head = (git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False) or "").strip()
+    return names | ({head.split("/", 1)[-1]} if head else set())
+
+
+def outside_run(path, specs, project, run):
+    """Return why staging or committing a path in the specs repo is refused during a run: not the run's own folder."""
+    relative = os.path.relpath(path, specs).replace(os.sep, "/")
+    if os.path.basename(path) in SPECS_FILES and os.path.dirname(path) == project:
+        return [f"specs repo: {relative} is not changed during a run; a project's settings and claim stay as they are."]
+    if ".run" in relative.split("/"):
+        return [f"specs repo: {relative} is a working file; .run/ is never committed to the specs repo."]
+    if path != run and not path.startswith(run + os.sep):
+        folder = os.path.relpath(run, specs).replace(os.sep, "/")
+        return [f"specs repo: {relative} is outside this run's folder {folder}/; stage and commit only that folder."]
+    return []
+
+
 class Judge:
     """Judge one shell command text: every commit, pull request and merge in it, and every part it cannot read."""
 
@@ -944,13 +1292,17 @@ class Judge:
         self.heads = {}
         self.git_aliases, self.gh_aliases = {}, {}
         self.lost = False
+        self.start = None
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
+        self.start = self.start or cwd
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):
                 self.lost = True
+            elif tokens[0] == REDIRECTED:
+                found += self.hook_files("redirect", tokens[1:], folder)
             else:
                 found += self.simple(tokens, folder, text, depth, hops, command)
         return found
@@ -962,8 +1314,8 @@ class Judge:
         return []
 
     def unreadable(self, folder, why):
-        """Return the refusal for a command the gate cannot read, when the loop would judge a commit in that folder."""
-        return [f"{UNREADABLE} ({why})."] if refusable(folder) else []
+        """Return the refusal for a command the gate cannot read, in a folder the loop judges or a dry run holds."""
+        return [f"{UNREADABLE} ({why})."] if refusable(folder) or dry_run_sandbox(folder) is not None else []
 
     def verdict(self, event, folder, text):
         """Return what the loop's rules say about an event in a folder."""
@@ -974,12 +1326,12 @@ class Judge:
 
     def simple(self, tokens, folder, text, depth, hops, source):
         """Return the findings for one simple command."""
-        program = os.path.basename(tokens[0])
+        program = program_name(tokens[0])
         if program == "git":
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
             return self.gh(tokens[1:], folder, text, depth, hops)
-        if program in ("rm", "mv", "chmod"):
+        if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
             return self.hook_files(program, tokens[1:], folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
@@ -988,6 +1340,7 @@ class Judge:
         if EXPANSION.search(tokens[0]) and "\n" not in tokens[0]:
             args = [token for token in tokens[1:] if not token.startswith("-")]
             shaped = args[:1] == ["commit"] or args[:1] == ["pr"] and args[1:2] in (["create"], ["merge"])
+            shaped = shaped or args[:1] == ["push"] and dry_run_sandbox(folder) is not None
             cut = (tokens[0].endswith("$") or tokens[0].startswith("`")) and GITWORD.search(source)
             if shaped or cut or GITWORD.search(tokens[0]) or GITWORD.search(text.strip().split("\n")[0]):
                 return self.unreadable(folder, "the program is named by a variable or a substitution")
@@ -996,7 +1349,11 @@ class Judge:
         return self.script(script, text, folder, depth, hops, source) if script else []
 
     def git(self, rest, folder, text, depth, hops, trail):
-        """Return the findings for a git command: its alias, its commit, and a bypass of git hooks."""
+        """Return the findings for a git command: a dry run's containment, then the loop's rules."""
+        return self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
+
+    def git_rules(self, rest, folder, text, depth, hops, trail):
+        """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
         index, word = subcommand(rest, GIT_VALUE_FLAGS)
         options, args = rest[:index], rest[index + 1:]
         target, resolved = git_folder(folder, options)
@@ -1010,32 +1367,47 @@ class Judge:
                 self.git_aliases[defined[0]] = defined[1]
             if sets_hooks_path(args) and refusable(target if resolved else folder):
                 return [HOOKS_REFUSAL + "."]
+            if widens_config(args) and refusable(target if resolved else folder):
+                return [SETTINGS_REFUSAL + "."]
         alias = alias_of(target, options, word, self.git_aliases) if resolved and word not in trail else None
         if alias is not None:
             if hops >= ALIAS_DEPTH:
                 return self.unreadable(target, "git aliases nest too deep")
             if alias.startswith("!"):
-                return self.run(alias[1:], target, depth, hops + 1)
+                return self.run(" ".join([alias[1:], *(shlex.quote(token) for token in args)]), target, depth, hops + 1)
             return self.git(options + words(alias) + args, folder, text, depth, hops + 1, (*trail, word))
         found = []
         event = commit_event(word, args)
         if (event or word == "push") and refusable(target if resolved else folder):
-            hooks_path = any(token == "-c" and option.lower().startswith("core.hookspath=")
-                             for token, option in zip(options, options[1:]))
+            hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
+                             for flag, value in option_pairs(options))
             if word in ("commit", "push", "merge", "am") and skips_hooks(word, args) or hooks_path:
                 found.append(f"git {word} skips git hooks (--no-verify, -n or core.hooksPath). Run it without.")
             found += self.lost_folder(folder, f"git {word}")
+        if word == "push" and resolved:
+            found += self.push_rules(args, target)
+        if word in ("add", "commit", "rm", "mv") and resolved:
+            found += self.specs_rules(word, args, target)
         if event and not resolved:
             return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
         return found + (self.verdict("commit", target, text) if event else [])
 
     def hook_files(self, program, args, folder):
-        """Return the refusal for an rm, mv or chmod -x of a file in the hooks folder of a repo the loop judges."""
+        """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
+
+        Removing, moving or chmod -x, a copy, link, install, tee, truncate, dd of=, rsync or an in-place sed or perl
+        onto it, a directory copy into the git folder that brings its own hooks folder, or a redirection into it. A
+        run's engineering-loop.md and .production-key in the specs repo are not written either.
+        """
         if program == "chmod" and not removes_exec(args):
             return []
-        paths = [os.path.expanduser(token) for token in args if token[:1] != "-" and not MODE_WORD.fullmatch(token)]
-        paths = [token for token in paths if not EXPANSION.search(token)]
-        repos = {folder, *(nearest_folder(folder, token) for token in paths if re.search(r"hooks|\.git", token))}
+        paths = [os.path.expanduser(token) for token in written_paths(program, args)]
+        paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
+        found = self.specs_files(paths, folder) if program != "chmod" else []
+        in_git = ".git" in os.path.realpath(folder).split(os.sep)
+        near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
+        repos = {folder, *near}
+        copied = directory_sources(program, args, folder)
         for repo in sorted(repos):
             if not refusable(repo):
                 continue
@@ -1043,9 +1415,165 @@ class Judge:
                 for token in paths:
                     path = os.path.realpath(os.path.join(folder, token))
                     below = path == hooks or path.startswith(hooks + os.sep)
-                    if below or hooks.startswith(path.rstrip(os.sep) + os.sep):
-                        return [HOOKS_REFUSAL + f" ({program} {token})."]
+                    above = program in ("rm", "mv", "chmod") and hooks.startswith(path.rstrip(os.sep) + os.sep)
+                    into = path == os.path.dirname(hooks) and any(
+                        os.path.basename(source) == os.path.basename(hooks)
+                        or os.path.isdir(os.path.join(source, os.path.basename(hooks))) for source in copied)
+                    if below or above or into:
+                        return found + [HOOKS_REFUSAL + f" ({program} {token})."]
+        return found
+
+    def contain_git(self, rest, folder):
+        """Return what a dry run refuses in a git command: a push or remote that leaves the machine, a lifted mark."""
+        index, word = subcommand(rest, GIT_VALUE_FLAGS)
+        options, args = rest[:index], rest[index + 1:]
+        keys = [value.partition("=")[0] for flag, value in option_pairs(options) if flag in ("-c", "--config-env")]
+        keys = [key for key in keys if BOUNDARY_KEY.match(key)]
+        if word not in ("push", "remote", "config") and not keys:
+            return []
+        target, resolved = git_folder(folder, options)
+        sandbox = dry_run_sandbox(target if resolved else folder)
+        if sandbox is None:
+            return []
+        if not resolved:
+            return [DryRun(f"git {word}: -C, --git-dir or --work-tree names a folder built at run time.")]
+        found = [f"git -c {key}: a dry run's remotes, includes and network settings are not set by a command."
+                 for key in keys]
+        if word == "push":
+            for address in pushed_to(target, args, options):
+                if not inside(sandbox, address):
+                    found.append(f"git push to {address}: a dry run pushes only to the sandbox's own origin.")
+        elif word == "remote":
+            action = subcommand(args, ())[1]
+            if action in ("add", "set-url", "rename"):
+                found.append(f"git remote {action}: a dry run keeps its one remote, the sandbox's own origin.")
+        else:
+            keys = config_pairs(args)
+            reading = any(token in CONFIG_READS for token in args)
+            if keys and (re.match(r"^engineeringloop\b", keys[0], re.IGNORECASE) or BOUNDARY_KEY.match(keys[0])) \
+                    and not reading:
+                found.append(f"git config {keys[0]}: a dry run's mark, remotes and network settings are not changed.")
+            if writes_config(args) and {"--global", "--system"} & set(args):
+                found.append("git config --global or --system: a dry run does not write the person's own settings.")
+            for token in ("--remove-section", "--rename-section"):
+                if token in args:
+                    found.append(f"git config {token}: a dry run's mark and its remote are not changed.")
+        return [DryRun(item) for item in found]
+
+    def contain_gh(self, rest, folder):
+        """Return what a dry run refuses in a gh command: a pull request, or an api call that writes."""
+        index, word = subcommand(rest, GH_VALUE_FLAGS)
+        if word not in ("pr", "api") or dry_run_sandbox(folder) is None:
+            return []
+        args = rest[index + 1:]
+        if word == "pr":
+            kind = subcommand(args, GH_VALUE_FLAGS)[1]
+            return [DryRun(f"gh pr {kind}: a dry run stops before the pull request.")] if kind in (
+                "create", "merge") else []
+        method = next((args[i + 1].upper() for i, t in enumerate(args[:-1]) if t in ("-X", "--method")), None)
+        method = method or next((t[2:].upper() for t in args if re.match(r"^-X\w+$", t)), None)
+        method = method or next((t.split("=", 1)[1].upper() for t in args if t.startswith("--method=")), None)
+        fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
+        if (method or ("POST" if fields else "GET")) != "GET":
+            return [DryRun("gh api write: a dry run changes nothing on a git host.")]
         return []
+
+    def push_rules(self, args, where):
+        """Return the findings for a push of a loop branch: judged where it is sent, refused onto the default branch."""
+        if not known(where):
+            return []
+        current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
+        found = []
+        for source, destination in pushed_refs(args, current):
+            if not source or not BRANCH.match(source):
+                continue
+            if destination in default_names(where):
+                found.append(f"git push sends {source} onto the default branch {destination}. A loop branch reaches "
+                             "the default branch only through a pull request that is merged.")
+                continue
+            commit = (git(where, "rev-parse", "--verify", "--quiet", f"refs/heads/{source}^{{commit}}",
+                          check=False) or "").strip()
+            try:
+                judged = check(where, "push", head=commit, branch=source) if commit else []
+            except CannotCheck as error:
+                judged = [f"the gate could not check this push: {error}"]
+            found += [f"{source}: {item}" for item in judged]
+        return found
+
+    def specs_runs(self, where):
+        """Return (specs repo, project folder, run folder) for each loop run whose specs repo is the one at where."""
+        top = loop_paths.production_root(where)
+        if top is None:
+            return []
+        try:
+            saved = loop_paths.load()["projects"].values()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            saved = []
+        roots = {entry.get("root") for entry in saved if isinstance(entry, dict) and entry.get("specs")
+                 and os.path.realpath(str(entry["specs"])) == top}
+        roots.add(loop_paths.production_root(self.start or where))
+        roots.add(loop_paths.production_root(os.environ.get("CLAUDE_PROJECT_DIR") or self.start or where))
+        runs = []
+        for root in sorted(root for root in roots if root and root != top):
+            branch = re.match(r"^loop/(\d+-.+)$", (git(root, "symbolic-ref", "--quiet", "--short", "HEAD",
+                                                       check=False) or "").strip())
+            try:
+                paths = loop_paths.resolve(root) if branch and known(root) else None
+            except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError):
+                paths = None
+            if paths and os.path.realpath(paths["specs"]) == top:
+                runs.append((top, paths["folder"], os.path.join(paths["folder"], branch.group(1))))
+        return runs
+
+    def specs_rules(self, word, args, where):
+        """Return the findings for staging or committing in the specs repo of a loop run: only the run's own folder."""
+        runs = self.specs_runs(where)
+        if not runs:
+            return []
+        top = loop_paths.production_root(where)
+        if any(token.startswith("--pathspec-from-file") for token in args):
+            return [f"{UNREADABLE} (a specs repo command takes its paths from a file during a run)."]
+        if word == "commit":
+            paths = operands(args, COMMIT_VALUES, COMMIT_LONG_VALUES)
+            staged = not paths or "--include" in args or "i" in short_flags(args)
+            listed = []
+            if staged:
+                listed = names(git(top, "diff", "--cached", "--name-only", "--no-renames", "-z", check=False))
+            if "--all" in args or "a" in short_flags(args):
+                listed += names(git(top, "diff", "--name-only", "--no-renames", "-z", check=False))
+            chosen = [os.path.join(top, name) for name in listed]
+        else:
+            paths = operands(args, "", ("--pathspec-from-file", "--chmod"))
+            if word == "add" and not paths and set(args) & {"-A", "--all", "-u", "--update"}:
+                paths = [top]
+            chosen = []
+        for token in paths:
+            if EXCLUDING.match(token):
+                continue
+            base = top if token.startswith(":/") else where
+            chosen.append(os.path.join(base, re.sub(r"^:(?:/|\(top\))", "", os.path.expanduser(token))))
+        found = []
+        for specs, project, run in runs:
+            hidden = os.path.join(run, ".run")
+            relative = os.path.relpath(hidden, specs).replace(os.sep, "/")
+            for path in dict.fromkeys(os.path.realpath(path) for path in chosen):
+                found += outside_run(path, specs, project, run)
+                if word == "add" and path == run and os.path.isdir(hidden) and git(
+                        top, "check-ignore", "-q", "--", relative + "/x", check=False) is None:
+                    found.append(f"specs repo: {relative}/ holds working files, which are never committed. Name the "
+                                 "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
+        return found
+
+    def specs_files(self, paths, folder):
+        """Return the refusal for a write to a project's engineering-loop.md or .production-key in a run's specs."""
+        found = []
+        for token in paths:
+            if os.path.basename(token) in SPECS_FILES:
+                path = os.path.realpath(os.path.join(folder, token))
+                if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, _ in
+                       self.specs_runs(nearest_folder(folder, token))):
+                    found.append(f"specs repo: {os.path.basename(path)} of a project is not changed during a run.")
+        return found
 
     def head_of(self, folder, reference, repo):
         """Return the branch a pull request comes from, asked of gh in the folder; None when gh cannot say."""
@@ -1077,6 +1605,10 @@ class Judge:
         return found + self.verdict(event, folder, text)
 
     def gh(self, rest, folder, text, depth=0, hops=0):
+        """Return the findings for a gh command: a dry run's containment, then the loop's rules."""
+        return self.contain_gh(rest, folder) + self.gh_rules(rest, folder, text, depth, hops)
+
+    def gh_rules(self, rest, folder, text, depth=0, hops=0):
         """Return the findings for a gh command that opens or merges a pull request."""
         index, word = subcommand(rest, GH_VALUE_FLAGS)
         after, repo = rest[index + 1:], gh_repo(rest)
@@ -1208,57 +1740,14 @@ def inside(sandbox, url):
     return (path + os.sep).startswith(os.path.realpath(sandbox) + os.sep)
 
 
-def pushed_to(folder, args):
-    """Return the address a git push would send to: the remote named, the branch's own, or origin."""
+def pushed_to(folder, args, options=()):
+    """Return the addresses a git push would send to, as git resolves them under the command's own -c options."""
     index, name = subcommand(args, ("-o", "--push-option", "--repo", "--receive-pack", "--exec"))
     repo = next((t.split("=", 1)[1] for t in args if t.startswith("--repo=")), None)
     name = repo or name or "origin"
-    return (git(folder, "remote", "get-url", "--push", name, check=False) or name).strip()
-
-
-def dry_run_refusals(command, cwd):
-    """Return why a command may not run in a dry run: it would leave this machine, or lift the dry run's mark."""
-    found = []
-    for tokens, folder, _text in programs(command, cwd):
-        program, rest = os.path.basename(tokens[0]), tokens[1:]
-        if program == "git":
-            index, word = subcommand(rest, GIT_VALUE_FLAGS)
-            folder, args = git_folder(folder, rest[:index])[0], rest[index + 1:]
-        elif program == "gh":
-            index, word = subcommand(rest, GH_VALUE_FLAGS)
-            args = rest[index + 1:]
-        else:
-            continue
-        sandbox = dry_run_sandbox(folder)
-        if sandbox is None:
-            continue
-        if program == "git" and word == "push":
-            target = pushed_to(folder, args)
-            if not inside(sandbox, target):
-                found.append(f"git push to {target}: a dry run pushes only to the sandbox's own origin.")
-        elif program == "git" and word == "remote":
-            action = subcommand(args, ())[1]
-            if action in ("add", "set-url", "rename"):
-                found.append(f"git remote {action}: a dry run keeps its one remote, the sandbox's own origin.")
-        elif program == "git" and word == "config":
-            keys = [token for token in args if not token.startswith("-")]
-            reading = any(token in ("--get", "--get-all", "--get-regexp", "-l", "--list") for token in args)
-            if keys and re.match(r"^(engineeringloop|remote)\b", keys[0], re.IGNORECASE) and not reading:
-                found.append(f"git config {keys[0]}: a dry run's mark and its remote are not changed.")
-            if any(token == "--remove-section" for token in args):
-                found.append("git config --remove-section: a dry run's mark and its remote are not changed.")
-        elif program == "gh" and word == "pr":
-            kind = subcommand(args, GH_VALUE_FLAGS)[1]
-            if kind in ("create", "merge"):
-                found.append(f"gh pr {kind}: a dry run stops before the pull request.")
-        elif program == "gh" and word == "api":
-            method = next((args[i + 1].upper() for i, t in enumerate(args[:-1]) if t in ("-X", "--method")), None)
-            method = method or next((t[2:].upper() for t in args if re.match(r"^-X\w+$", t)), None)
-            method = method or next((t.split("=", 1)[1].upper() for t in args if t.startswith("--method=")), None)
-            fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
-            if (method or ("POST" if fields else "GET")) != "GET":
-                found.append("gh api write: a dry run changes nothing on a git host.")
-    return found
+    given = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]
+    found = git(folder, *given, "remote", "get-url", "--push", "--all", name, check=False) or ""
+    return [line.strip() for line in found.splitlines() if line.strip()] or [name]
 
 
 def named_elsewhere(repo, branches):
@@ -1267,23 +1756,61 @@ def named_elsewhere(repo, branches):
     return next((name for name in branches if name != current), None)
 
 
+def watching(repo):
+    """Say whether the loop judges commits in this folder or holds it in a dry run."""
+    return refusable(repo) or dry_run_sandbox(repo) is not None
+
+
+def watching_command(command, repo):
+    """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out."""
+    try:
+        return any(watching(folder) for _, folder, _ in programs(command, repo))
+    except OutOfTime:
+        return True
+    except Exception:  # noqa: BLE001 - a command the gate cannot split is not a reason to refuse it
+        return False
+
+
+def judged(command, repo):
+    """Return the hook's findings for a command: dry-run refusals first, then the loop's own."""
+    mark_hook_seen(repo)
+    findings = list(dict.fromkeys(judge(command, repo)))
+    if CLOCK["expired"]:
+        raise OutOfTime("the hook's time is used up")
+    dry = [item for item in findings if isinstance(item, DryRun)]
+    rest = [item for item in findings if not isinstance(item, DryRun)]
+    head = "Engineering loop: refused. This is a dry run; nothing leaves this machine.\n" if dry else (
+        "Engineering loop: refused.\n" if rest else "")
+    return head + "\n".join(f"- {item}" for item in [*dry, *rest]) if findings else ""
+
+
 def hook():
-    """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused."""
+    """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
+
+    A failure while judging refuses the command where the loop judges commits or a dry run holds the folder.
+    """
     try:
         payload = json.load(sys.stdin)
         command = payload["tool_input"]["command"]
         repo = payload.get("cwd") or "."
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, AttributeError):
         return 0
-    mark_hook_seen(repo)
-    refused = dry_run_refusals(command, repo)
-    if refused:
-        deny("Engineering loop: refused. This is a dry run; nothing leaves this machine.\n"
-             + "\n".join(f"- {reason}" for reason in dict.fromkeys(refused)))
-        return 0
-    findings = judge(command, repo)
-    if findings:
-        deny("Engineering loop: refused.\n" + "\n".join(f"- {finding}" for finding in dict.fromkeys(findings)))
+    reason = ""
+    try:
+        with within(HOOK_BUDGET):
+            guarded = watching(repo)
+            try:
+                reason = judged(command, repo)
+            except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
+                if not (guarded or watching_command(command, repo)):
+                    return 0
+                reason = ("Engineering loop: refused. The gate could not finish checking this command "
+                          f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
+                          "it refuses; run it again, or ask a person.")
+    except Exception as error:  # noqa: BLE001 - the clock or the first look failed
+        reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
+    if reason:
+        deny(reason)
     return 0
 
 
@@ -1320,7 +1847,7 @@ def hooks_folder(repo):
         raise CannotCheck(f"core.hooksPath is set to {configured}; add 'check commit', 'check commit --message-file' "
                           "and 'check push' of this script to the hooks there yourself")
     path = git(repo, "rev-parse", "--git-path", "hooks").strip()
-    return path if os.path.isabs(path) else os.path.join(repo, path)
+    return os.path.normpath(path if os.path.isabs(path) else os.path.join(repo, path))
 
 
 def hook_state(path):
@@ -1367,25 +1894,38 @@ def git_hooks(args):
     return 0
 
 
-def pushed_loop_branches(text):
-    """Return (branch, commit) for each line of a pre-push hook's input that pushes a loop branch; deletions skip."""
-    found = []
+def pushed_branches(repo, text):
+    """Return (loop branch or None, commit, local branch, remote branch) for each line of a pre-push hook's input.
+
+    HEAD and @ as a local ref are the branch checked out; deletions are left out.
+    """
+    found, current = [], None
     for line in text.splitlines():
         parts = line.split()
         if len(parts) < 4 or ZEROS.match(parts[1]):
             continue
-        named = [re.sub(r"^refs/heads/", "", ref) for ref in (parts[2], parts[0])]
-        branch = next((name for name in named if BRANCH.match(name)), None)
-        if branch:
-            found.append((branch, parts[1]))
+        if parts[0] in ("HEAD", "@") and current is None:
+            current = (git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or ""
+        local = current if parts[0] in ("HEAD", "@") else re.sub(r"^refs/heads/", "", parts[0])
+        remote = re.sub(r"^refs/heads/", "", parts[2])
+        branch = next((name for name in (remote, local) if BRANCH.match(name or "")), None)
+        found.append((branch, parts[1], local, remote))
     return found
+
+
+def pushed_loop_branches(text, repo="."):
+    """Return (branch, commit) for each line of a pre-push hook's input that pushes a loop branch; deletions skip."""
+    return [(branch, commit) for branch, commit, _, _ in pushed_branches(repo, text) if branch]
 
 
 def check_push(repo, lines):
     """Return the findings for every loop branch a push sends, each judged at the commit it sends."""
     findings = []
-    for branch, commit in pushed_loop_branches(lines):
-        if git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", check=False):
+    for branch, commit, local, remote in pushed_branches(repo, lines):
+        if BRANCH.match(local or "") and remote in default_names(repo):
+            findings.append(f"{local}: a loop branch is pushed onto the default branch {remote}. It reaches the "
+                            "default branch only through a pull request that is merged.")
+        elif branch and git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", check=False):
             findings += [f"{branch}: {finding}" for finding in check(repo, "push", head=commit, branch=branch)]
     return findings
 

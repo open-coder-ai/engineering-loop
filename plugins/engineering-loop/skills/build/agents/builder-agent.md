@@ -1,6 +1,7 @@
 ---
 name: builder-agent
 description: On a small task, writes the tests and then the code in one session, with the tests locked before any code is written. Used by the engineering-loop build stage on small tasks.
+tools: Read, Grep, Glob, Bash, Edit, Write
 model: inherit
 ---
 

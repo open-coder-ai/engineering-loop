@@ -200,7 +200,8 @@ class FindingsFiles(unittest.TestCase):
         for name in ("spec/agents/spec-critic-agent", "plan/agents/plan-challenger-agent",
                      "build/agents/reviewer-agent", "build/agents/security-reviewer-agent"):
             text = " ".join(read(os.path.join(SKILLS, name + ".md")).split())
-            self.assertIn("`findings: N blocking, M non-blocking`", text, name)
+            self.assertIn("findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when", text, name)
+            self.assertNotIn("`findings: N", text, name)
             self.assertIn("starting with `blocking:` or `non-blocking:`", text, name)
 
     def test_every_findings_invocation_is_accepted_by_the_script(self):
@@ -209,6 +210,45 @@ class FindingsFiles(unittest.TestCase):
         self.assertGreaterEqual(len(shown), 3)
         for path, words in shown:
             self.assertEqual(problems("collect_run_summary.py", words), [], path)
+
+
+class SpecsRepoAndBudget(unittest.TestCase):
+    """What the skills tell the orchestrator agent to stage, keep and check before it starts an agent."""
+
+    def text(self, stage):
+        """Return a skill's text with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+
+    def test_the_specs_repo_is_staged_by_file_never_as_a_project_or_everything(self):
+        rules = self.text("rules")
+        self.assertIn("add -- [spec-folder]/spec.md [spec-folder]/plan.md", rules)
+        self.assertIn("Never `add [project]` or `add -A`, and never stage `.run/`", rules)
+        self.assertNotIn("add [project]`,", rules)
+
+    def test_working_files_are_never_committed_and_are_deleted_at_the_end(self):
+        for stage in os.listdir(SKILLS):
+            text = self.text(stage)
+            self.assertNotRegex(text, r"[Cc]ommit them as you go|remove `\.run/`", stage)
+        self.assertIn("Never committed", self.text("rules"))
+        self.assertIn("Resuming a run on another machine is not supported", self.text("rules"))
+        self.assertIn("resuming on another machine is not supported", self.text("run"))
+        self.assertIn("delete `.run/` from disk", self.text("ship"))
+
+    def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
+        rules = self.text("rules")
+        self.assertRegex(rules, r"Before starting each agent, run `[^`]*budget [^`]*`\. On exit 1")
+        self.assertIn("record no `start`", rules)
+        self.assertIn("record `cancelled` for it", rules)
+        for stage in ("build", "verify"):
+            text = self.text(stage)
+            self.assertLess(text.index("budget"), text.index("record `start`") if "record `start`" in text
+                            else text.index("record [spec-folder] start"), stage)
+
+    def test_build_and_ship_say_a_changed_locked_test_always_needs_a_person_at_merge(self):
+        for stage in ("build", "ship"):
+            text = self.text(stage)
+            self.assertIn("`verify_record.py ci --merge` refuses any such change", text, stage)
+            self.assertIn("always needs a person at merge", text, stage)
 
 
 class AgentsTemplatesAndPacks(unittest.TestCase):

@@ -72,6 +72,40 @@ class CheckPacks(unittest.TestCase):
             self.assertIn("the orchestrator agent saves it", text, name)
             self.assertRegex(text, r"findings-\w+\.md", name)
 
+    def tools_of(self, name):
+        """Return the set of tools an agent file's frontmatter grants, or None when it has no tools line."""
+        tools = re.search(r"^tools:(.*)$", read(agent_files()[name]).split("---\n")[1], re.MULTILINE)
+        return None if tools is None else {tool.strip() for tool in tools.group(1).split(",")}
+
+    def test_every_agent_file_declares_its_tools(self):
+        for name in agent_files():
+            self.assertIsNotNone(self.tools_of(name), f"{name} inherits every tool of the session")
+
+    def test_agents_that_only_report_have_no_shell_and_cannot_write(self):
+        for name in ("explorer", "spec-critic", "plan-challenger"):
+            self.assertEqual(self.tools_of(name), {"Read", "Grep", "Glob"}, name)
+
+    def test_the_explorer_reply_is_the_current_state_and_the_plan_skill_saves_it(self):
+        text = read(agent_files()["explorer"])
+        self.assertIn("Your whole reply is the current state", text)
+        self.assertIn("you write no file", text)
+        plan = read(os.path.join(PLUGIN, "skills", "plan", "SKILL.md"))
+        self.assertRegex(plan, r"explorer-agent`\. It cannot write files")
+        self.assertIn("save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md`", plan)
+
+    def test_agents_that_write_name_only_what_they_need(self):
+        for name in ("test-author", "implementer", "builder"):
+            self.assertEqual(self.tools_of(name), {"Read", "Grep", "Glob", "Bash", "Edit", "Write"}, name)
+        self.assertEqual(self.tools_of("planner"), {"Read", "Grep", "Glob", "Write", "Edit"})
+        for name in ("reviewer", "security-reviewer"):
+            self.assertEqual(self.tools_of(name), {"Read", "Grep", "Glob", "Bash"}, name)
+
+    def test_the_count_line_is_shown_without_backticks_the_check_script_would_refuse(self):
+        for name in ("spec-critic", "plan-challenger", "reviewer", "security-reviewer"):
+            text = " ".join(read(agent_files()[name]).split())
+            self.assertIn("findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when", text, name)
+            self.assertNotIn("`findings: N", text, name)
+
     def test_sizing_flags_are_ones_the_sizing_check_parses_and_signals_compile(self):
         for name, area in self.areas.items():
             if "sizing" in area:

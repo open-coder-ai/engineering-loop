@@ -96,8 +96,9 @@ folder of the `SKILL.md` you are reading.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
 - **Run log.** Record what happens as it happens with `collect_run_summary.py record [spec-folder] <kind>`:
-  `start` before you start an agent (stage, agent, task), so an agent counts against the budget from the moment it
-  is started, `agent` once for each return, written after your own check of that return, so that `--wrong-report`
+  `start` after the budget check and before you start an agent (stage, agent, task), so an agent counts against
+  the budget from the moment it is started, `cancelled` for a started agent that was then not run, `agent` once for each return, written after your own
+  check of that return, so that `--wrong-report`
   lands on the return whose report the check showed wrong (stage, agent, task, blocking and non-blocking findings,
   `--tokens` with the number the tool reported for that run, `--model`
   with the model the agent was started with, or the word inherit; on `start` too), `skip`
@@ -128,13 +129,15 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks
   that depend on it. If any task is failed at the end, do not ship: stop and report.
 - **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
-  tool reports them, tokens. Before starting each agent, record its start
+  tool reports them, tokens. Before starting each agent, run
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`. On exit 1 ("budget:
+  REACHED") start no more agents and record no `start`: update progress.md, commit the specs repo, and report to the
+  user what was used and what is left to do. On exit 0, record its start
   (`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] start --stage [stage]
-  --agent [name]`), then run
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`. Agents started together
-  are each recorded first, so the count includes the ones still running. On exit 1 ("budget:
-  REACHED") start no more agents: update progress.md, commit the specs repo, and report to the user what was used
-  and what is left to do. Never raise the limit yourself, and never stop recording agent runs to stay under it.
+  --agent [name]`) and start the agent. Agents started together are each checked and recorded in turn, so the
+  count includes the ones still running. A run with a limit of N may start N agents. If you recorded a `start` and
+  then did not run the agent, record `cancelled` for it (same stage, agent and task) so the run summary is not
+  refused. Never raise the limit yourself, and never stop recording agent runs to stay under it.
 
 ## Hard stops (the only things automation never does on its own)
 - Push or commit directly to the production repo's default branch; force-push; rewrite published history.
@@ -154,7 +157,8 @@ Four rules exist only because of the loop, so the plugin enforces them itself, o
    a task's lock file exists, which the build skill creates for every task, a commit subject authorises nothing;
    with no lock file the older commit-subject rule applies.
 2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs
-   repo; the record is committed there before the merge, and the working files are removed at the end of the run.
+   repo; the record is committed there before the merge, and the working files, which are never committed, are deleted
+   at the end of the run.
 3. **No code without a spec.** The production repo changes only when `spec.md` and `plan.md` exist in the specs repo.
 4. **Verified before merge.** `verify.md` is about the exact commit being merged, the spec as it is now and the
    lock file as it is now, has exactly one row per requirement, and every row is "pass".
@@ -285,16 +289,20 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   reserved, never chosen by hand: `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug]`
   takes the next free number, creates the folder, commits and pushes it, and prints the number, the folder and
   the branch name.
-  - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`: kept.
-  - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Commit them as you go so
-    a new session can resume; remove `.run/` in the last specs commit of the run, after the merge or once the pull
-    request is handed over, never before the pull request. `progress.md` has no script: write it from
+  - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`, `claim` (the reservation): kept.
+  - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Never committed: git-ignore it in the specs
+    repo and stage only the files above. It is deleted from disk at the end of the run, after the merge or once the
+    pull request is handed over, never before the pull request. Resuming a run on another machine is not
+    supported: `.run/` exists only on the machine that ran it. `progress.md` has no script: write it from
     `templates/progress.md` and keep it current yourself, above all before and after anything you push or open. A path an agent file writes as `.run/…` is
     inside the spec folder: give each agent the full path.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once:
-  `git -C [specs repo] add [project]`, `commit -m "[project] [nnn]: [stage]"`, `push`. If the push is refused
-  because the remote moved, `git -C [specs repo] pull --no-rebase` and push again; never force-push. With no remote,
+  `git -C [specs repo] add -- [spec-folder]/spec.md [spec-folder]/plan.md [spec-folder]/tests-lock.json
+  [spec-folder]/verify.md [spec-folder]/run-summary.md [spec-folder]/claim` (only the ones that exist; add `[project]/.production-key`, the
+  claim file, when it is new), then `commit -m "[project] [nnn]: [stage]"`, `push`. Never `add [project]` or
+  `add -A`, and never stage `.run/`. If the push is refused because the remote moved,
+  `git -C [specs repo] pull --no-rebase` and push again; never force-push. With no remote,
   commit only. Direct commits are the person's choice for the specs repo; the hard stop about the default branch is
   about the production repo. If the specs repo itself refuses a direct commit, stop and ask.
 

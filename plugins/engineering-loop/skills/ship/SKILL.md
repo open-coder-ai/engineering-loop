@@ -15,8 +15,8 @@ operation under "In progress" before you start it, and clear it when you have co
 1. **Run summary.** Write `run-summary.md` with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: it fills the tables of
    `templates/run-summary.md` from the run log. Read it against progress.md and what you saw in the run, correct
-   the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/`. Commit the
-   specs repo.
+   the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; it is never committed. Commit
+   the specs repo.
 2. **Push** the branch and set its upstream.
 3. **Pull request.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
@@ -52,10 +52,13 @@ operation under "In progress" before you start it, and clear it when you have co
      protection requires a review, enable auto-merge with `gh pr merge [n] --auto --match-head-commit [the verified
      40-hex commit] --squash` (only under this same "auto" answer) and report that it waits on review. A changed
      target base or merge-group candidate needs a fresh verification, which only GitHub's up-to-date rule or merge
-     queue enforces; never merge around it.
+     queue enforces; never merge around it. The local merge check accepts a locked test changed with a recorded
+     reason and approver; `verify_record.py ci --merge` refuses any such change, because CI cannot trust an approval
+     written locally. A changed locked test therefore always needs a person at merge.
 6. **After a merge.** Pull the default branch, confirm the suite passes there, close the issue if it did not close
    itself. Do not publish, release or deploy unless the settings file allows it.
 7. **End of the run**, merged or handed over as an open pull request: write the result (merged or open, the pull
-   request number, the merge policy line, the commit verified) into `run-summary.md`, remove `.run/`, and commit
-   and push the specs repo. If the run stopped for any other reason, keep `.run/` so it can resume.
+   request number, the merge policy line, the commit verified) into `run-summary.md`, delete `.run/` from disk, and
+   commit and push the specs repo. If the run stopped for any other reason, keep `.run/` on this machine so the run can
+   resume here; resuming on another machine is not supported.
 8. Report as the `engineering-loop:run` skill says.

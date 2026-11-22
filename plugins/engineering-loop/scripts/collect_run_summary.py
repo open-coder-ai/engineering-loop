@@ -17,6 +17,7 @@ MODEL_GROUPS = {
 }
 REQUIRED = {
     "start": ("stage", "agent"),
+    "cancelled": ("stage", "agent"),
     "agent": ("stage", "agent"),
     "skip": ("stage", "agent", "why"),
     "fix-round": ("stage",),
@@ -25,7 +26,7 @@ REQUIRED = {
     "question": (),
     "guardrails": ("policies",),
 }
-COUNT_LINE = re.compile(r"^findings: (\d+) blocking, (\d+) non-blocking$")
+COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^\s*(?:[-*]\s+|\|\s*)?\**(blocking|non-blocking)\**\s*[:|]")
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
@@ -86,7 +87,7 @@ def spend(runs):
 
 def stage_row(stage, events):
     """Return the stage table row for one stage."""
-    mine = [event for event in events if event.get("stage") == stage and event["kind"] != "start"]
+    mine = [event for event in events if event.get("stage") == stage and event["kind"] not in ("start", "cancelled")]
     runs = [event for event in mine if event["kind"] == "agent"]
     findings = {}
     for run in runs:
@@ -195,14 +196,16 @@ def summary(spec_dir, events, result, ci, left_open):
 
 
 def unmatched(events):
-    """Return a line for each stage and agent whose 'start' records and 'agent' records are not equal in number."""
+    """Return a line for each stage and agent whose 'start' records differ from its 'agent' plus 'cancelled' records."""
     counts = {}
     for event in events:
-        if event["kind"] in ("start", "agent"):
+        if event["kind"] in ("start", "agent", "cancelled"):
             key = (str(event.get("stage")), str(event.get("agent")))
-            counts.setdefault(key, {"start": 0, "agent": 0})[event["kind"]] += 1
+            held = counts.setdefault(key, {"start": 0, "agent": 0, "cancelled": 0})
+            held[event["kind"]] += 1
     return [f"stage {stage}, {agent}: {held['start']} start record(s), {held['agent']} agent record(s)"
-            for (stage, agent), held in sorted(counts.items()) if held["start"] != held["agent"]]
+            + (f", {held['cancelled']} cancelled" if held["cancelled"] else "")
+            for (stage, agent), held in sorted(counts.items()) if held["start"] != held["agent"] + held["cancelled"]]
 
 
 def write(args):
@@ -215,7 +218,8 @@ def write(args):
         print(f"run summary: REFUSED ({len(odd)} agent(s) with a different number of start and agent records)")
         for line in odd:
             print(f"- {line}")
-        print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included.")
+        print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included;")
+        print("an agent you stopped before it returned gets 'cancelled' (--stage, --agent) instead.")
         return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
     with open(path, "w", encoding="utf-8") as handle:
@@ -243,10 +247,11 @@ def read_or_empty(path):
 
 
 def budget(args):
-    """Compare the run with its budget: exit 1 when more agents are started than allowed, or the tokens are used up."""
+    """Say whether one more agent may start: exit 1 when the agent runs used reach the limit, or the tokens do."""
     events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
     runs = [event for event in events if event["kind"] == "agent"]
-    started = sum(1 for event in events if event["kind"] == "start")
+    started = sum(1 for event in events if event["kind"] == "start") - sum(
+        1 for event in events if event["kind"] == "cancelled")
     used_runs = max(started, len(runs))
     used_tokens = sum(run.get("tokens", 0) for run in runs)
     unmeasured = sum(1 for run in runs if "tokens" not in run)
@@ -254,7 +259,7 @@ def budget(args):
     max_runs = args.runs if args.runs is not None else max_runs
     max_tokens = args.tokens if args.tokens is not None else max_tokens
     over = []
-    if max_runs is not None and used_runs > max_runs:
+    if max_runs is not None and used_runs >= max_runs:
         over.append(f"{used_runs} agent runs, limit {max_runs}")
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
@@ -295,7 +300,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(REQUIRED))
+    rec.add_argument("kind", choices=sorted(REQUIRED), help="cancelled: a started agent you stopped before it returned")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
     rec.add_argument("--task", help="task ID, for example T01")

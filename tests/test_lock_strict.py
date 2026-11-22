@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 
-from helpers import RepoCase, bad_locks, run_script, write
+from helpers import RepoCase, SYMLINKS, bad_locks, run_script, write
 
 TEST = "tests/test_export.py"
 BODY = "assert export() == 1\n"
@@ -39,6 +39,62 @@ class LockCase(RepoCase):
     def verify(self, *extra):
         """Run verify-lock for the spec folder; return (exit code, stdout, stderr)."""
         return run_script("check_tests_locked.py", "verify-lock", self.spec, "--repo", self.repo, *extra)
+
+
+class ChainedChanges(LockCase):
+    """A lock's changes form a chain: each starts from the hash the file had, and the last ends at the one held."""
+
+    def change(self, body, reason="the test was wrong", approver="reviewer-agent"):
+        """Rewrite the test and lock it again with an approved change; return the exit code and output."""
+        write(self.repo, TEST, body)
+        self.commit("edit the test")
+        return run_script("check_tests_locked.py", "lock", self.spec, "--task", "T01", "--also", TEST, "--repo",
+                          self.repo, "--reason", reason, "--approved-by", approver)
+
+    def test_two_approved_changes_in_a_row_form_a_chain_and_verify(self):
+        self.save("lock")
+        self.assertEqual(self.change("assert export() == 2\n")[0], 0)
+        self.assertEqual(self.change("assert export() == 3\n")[0], 0)
+        with open(self.lock_file, encoding="utf-8") as handle:
+            changes = json.load(handle)["changes"]
+        self.assertEqual(changes[1]["from"], changes[0]["to"])
+        self.assertEqual(changes[0]["from"], self.sha)
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_a_change_that_does_not_start_from_the_hash_the_file_had_is_not_a_lock(self):
+        self.assertEqual(self.change("assert export() == 2\n")[0], 0)
+        self.assertEqual(self.change("assert export() == 3\n")[0], 0)
+        with open(self.lock_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["changes"][1]["from"] = "0" * 64
+        write(self.spec, "tests-lock.json", json.dumps(data))
+        code, _, err = self.verify()
+        self.assertEqual((code, "not a tests lock" in err), (2, True), err)
+
+    def test_a_chain_that_does_not_end_at_the_hash_held_now_is_not_a_lock(self):
+        self.assertEqual(self.change("assert export() == 2\n")[0], 0)
+        with open(self.lock_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["tasks"]["T01"]["files"][TEST] = self.sha
+        write(self.spec, "tests-lock.json", json.dumps(data))
+        self.assertEqual(self.verify()[0], 2)
+
+    def test_a_change_whose_first_from_is_not_the_first_committed_hash_is_refused_in_the_history(self):
+        self.save("lock")
+        self.assertEqual(self.change("assert export() == 2\n")[0], 0)
+        with open(self.lock_file, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["changes"][0]["from"] = "1" * 64
+        write(self.spec, "tests-lock.json", json.dumps(data))
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1, out)
+        self.assertIn("starts from a hash the lock never held first", out)
+
+    def test_the_ordinary_lock_and_one_approved_change_stay_silent(self):
+        self.save("lock")
+        self.assertEqual(self.change("assert export() == 2\n")[0], 0)
+        code, out, err = self.verify()
+        self.assertEqual(code, 0, out + err)
 
 
 class StrictSchema(LockCase):
@@ -103,12 +159,14 @@ class RegularFile(LockCase):
         os.remove(os.path.join(self.repo, TEST))
         os.symlink(BODY, os.path.join(self.repo, TEST))
 
+    @SYMLINKS
     def test_a_symlink_whose_target_text_is_the_old_content_is_refused_at_a_commit(self):
         self.replace_with_symlink()
         head = self.commit("symlink")
         self.assertEqual(self.git("ls-tree", head, "--", TEST).split()[0], "120000")
         self.expect_refused("--head", head)
 
+    @SYMLINKS
     def test_a_symlink_to_a_file_with_the_old_content_is_refused_in_the_working_tree(self):
         write(self.repo, "real.py", BODY)
         os.remove(os.path.join(self.repo, TEST))
@@ -132,20 +190,23 @@ class RegularFile(LockCase):
         self.expect_refused()
         self.expect_refused("--head", self.commit("deleted"))
 
+    @SYMLINKS
     def test_a_parent_folder_that_became_a_symlink_is_refused_in_the_working_tree(self):
         os.rename(os.path.join(self.repo, "tests"), os.path.join(self.repo, "moved"))
         os.symlink(os.path.join(self.repo, "moved"), os.path.join(self.repo, "tests"))
         self.expect_refused()
 
     def test_an_exec_bit_alone_is_not_a_difference_at_a_commit_or_in_the_working_tree(self):
-        os.chmod(os.path.join(self.repo, TEST), 0o755)
+        self.git("update-index", "--chmod=+x", TEST)
         code, out, err = self.verify()
         self.assertEqual(code, 0, out + err)
-        head = self.commit("make it executable")
+        self.git("commit", "-q", "-m", "make it executable")
+        head = self.git("rev-parse", "HEAD")
         self.assertEqual(self.git("ls-tree", head, "--", TEST).split()[0], "100755")
         code, out, err = self.verify("--head", head)
         self.assertEqual(code, 0, out + err)
 
+    @SYMLINKS
     def test_a_path_that_is_not_a_regular_file_is_never_locked(self):
         write(self.repo, "real.py", BODY)
         os.symlink("real.py", os.path.join(self.repo, "link.py"))

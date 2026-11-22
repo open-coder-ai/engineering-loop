@@ -3,11 +3,10 @@ import datetime
 import json
 import os
 import shutil
-import stat
 import sys
 import tempfile
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, can_symlink, run_script, stand_in, write
 
 FAKE_GH = """#!{python}
 import json, os, sys
@@ -65,11 +64,13 @@ class MergePolicy(RepoCase):
         bin_dir = tempfile.TemporaryDirectory()
         self.addCleanup(bin_dir.cleanup)
         self.bin = bin_dir.name
-        os.symlink(shutil.which("git"), os.path.join(self.bin, "git"))
-        self.gh = os.path.join(self.bin, "gh")
-        with open(self.gh, "w", encoding="utf-8") as handle:
-            handle.write(FAKE_GH.replace("{python}", sys.executable))
-        os.chmod(self.gh, os.stat(self.gh).st_mode | stat.S_IXUSR)
+        git = shutil.which("git")
+        self.git_stand_in = os.path.join(self.bin, os.path.basename(git))
+        if can_symlink():
+            os.symlink(git, self.git_stand_in)
+        else:
+            shutil.copy(git, self.git_stand_in)
+        self.gh = stand_in(self.bin, "gh", FAKE_GH)
 
     def seen(self, root, hours_ago=0):
         """Write the hook marker as the gate does: a call recorded for a production repo some hours ago."""
@@ -195,7 +196,9 @@ class MergePolicy(RepoCase):
         self.assertIn("pr-only", self.policy(branch=empty, rules=no_rule))
 
     def test_pr_only_when_gh_is_missing(self):
-        os.remove(self.gh)
+        for leftover in (self.gh, self.gh + ".cmd"):
+            if os.path.exists(leftover):
+                os.remove(leftover)
         self.assertIn("pr-only (the gh command is not installed", self.policy(branch=CLASSIC))
 
     def test_pr_only_when_gh_fails(self):
@@ -274,9 +277,8 @@ class MergePolicy(RepoCase):
 
     def test_F7_a_default_branch_name_that_would_leave_the_api_path_is_not_used_and_gh_is_never_asked(self):
         log = os.path.join(self.home, "gh.log")
-        with open(self.gh, "w", encoding="utf-8") as handle:
-            handle.write(f"#!{sys.executable}\nimport sys\n"
-                         f"open({log!r}, 'a').write(sys.argv[2] + '\\n')\nsys.exit(1)\n")
+        stand_in(self.bin, "gh", f"#!{{python}}\nimport sys\n"
+                 f"open({log!r}, 'a').write(sys.argv[2] + '\\n')\nsys.exit(1)\n")
         for name in ("../../..", "a/../b", "-x", "/main", "a//b", "a/./b", "ma\u00efn"):
             write(self.project, "engineering-loop.md", f"- Default branch: [{name}]\n- Merge policy: [auto]\n" + VERIFY)
             self.assertEqual(self.policy(branch=CLASSIC), "merge policy: pr-only (the default branch name in the "

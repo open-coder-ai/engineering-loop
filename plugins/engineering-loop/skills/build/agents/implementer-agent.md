@@ -1,6 +1,7 @@
 ---
 name: implementer-agent
 description: Writes the production code for one task so that tests written by another agent pass, without touching those tests. Also fixes review findings and CI failures. Used by the engineering-loop build and ship stages.
+tools: Read, Grep, Glob, Bash, Edit, Write
 model: inherit
 ---
 

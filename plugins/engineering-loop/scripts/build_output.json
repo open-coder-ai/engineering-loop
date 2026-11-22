@@ -1,5 +1,5 @@
 {
-  "patterns": [
+  "segment_patterns": [
     "__pycache__/",
     "*.pyc",
     "*.pyo",
@@ -8,9 +8,11 @@
     ".mypy_cache/",
     ".ruff_cache/",
     "*.class",
+    ".DS_Store"
+  ],
+  "root_patterns": [
     "target/",
     "dist/",
-    "build/",
-    ".DS_Store"
+    "build/"
   ]
 }

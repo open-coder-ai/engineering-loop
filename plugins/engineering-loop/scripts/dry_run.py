@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,46 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 
 class Stop(Exception):
     """The dry run could not be set up, reported or cleaned."""
+
+
+def _writable(path):
+    """Give the owner write access to path, and rwx when it is a folder; never follow a symlink."""
+    mode = os.lstat(path).st_mode
+    if stat.S_ISLNK(mode):
+        return
+    if os.name == "nt":
+        os.chmod(path, stat.S_IWRITE)
+    else:
+        os.chmod(path, mode | (0o700 if stat.S_ISDIR(mode) else 0o600))
+
+
+def _open_up(path):
+    """Make every real folder under path enterable and listable, without following symlinks."""
+    try:
+        if not stat.S_ISDIR(os.lstat(path).st_mode):
+            return
+        _writable(path)
+        with os.scandir(path) as entries:
+            children = [entry.path for entry in entries]
+    except OSError:
+        return
+    for child in children:
+        _open_up(child)
+
+
+def rmtree(path):
+    """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise)."""
+    def retry(function, failed, _error):
+        """Make the failed path and its parent folder writable and try the removal once more."""
+        _writable(os.path.dirname(failed))
+        _writable(failed)
+        function(failed)
+
+    _open_up(path)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=retry)
+    else:
+        shutil.rmtree(path, onerror=retry)
 
 
 def git(repo, *args):
@@ -135,12 +176,11 @@ def start(args):
     git(production, "commit", "-q", "-m", f"{case['name']}: the project before the dry run")
     git(production, "remote", "add", "origin", origin)
     git(production, "push", "-q", "-u", "origin", "main")
-    git(production, "config", "engineeringloop.dryrun", "true")
-    git(production, "config", "engineeringloop.sandbox", sandbox)
-    for repo in (production, specs):
-        os.makedirs(repo, exist_ok=True)
+    os.makedirs(specs, exist_ok=True)
     git(specs, "init", "-q", "-b", "main")
     for repo in (production, specs):
+        git(repo, "config", "engineeringloop.dryrun", "true")
+        git(repo, "config", "engineeringloop.sandbox", sandbox)
         git(repo, "config", "user.name", "Engineering Loop dry run")
         git(repo, "config", "user.email", "dry-run@example.invalid")
         git(repo, "config", "commit.gpgsign", "false")
@@ -321,7 +361,7 @@ def clean(args):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(saved, handle, indent=2, sort_keys=True)
             handle.write("\n")
-    shutil.rmtree(sandbox)
+    rmtree(sandbox)
     last = os.path.join(loop_paths.home(), LAST)
     if os.path.exists(last):
         with open(last, encoding="utf-8") as handle:

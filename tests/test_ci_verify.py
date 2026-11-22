@@ -3,10 +3,11 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import tempfile
 import time
 
-from helpers import RepoCase, bad_locks, run_script, write
+from helpers import RepoCase, SYMLINKS, bad_locks, run_script, write
 from test_verify_record import R1, R2, SPEC, TABLE
 
 KEY = "github.com/acme/app"
@@ -302,6 +303,7 @@ class CiVerify(RepoCase):
         outcomes.add(self.ci()[0])
         self.assertEqual(outcomes, {0, 1, 2})
 
+    @SYMLINKS
     def test_F5_a_symlink_among_the_files_read_or_an_oversize_one_could_not_be_judged_and_nothing_is_read(self):
         self.finished()
         for name in ("spec.md", "verify.md", "tests-lock.json"):
@@ -322,9 +324,10 @@ class CiVerify(RepoCase):
 
     def test_F6_a_file_name_that_is_not_utf8_in_the_production_commit_is_still_judged(self):
         self.finished()
-        with open(os.path.join(os.fsencode(self.repo), b"src\xff\xfe.py"), "w", encoding="utf-8") as handle:
-            handle.write("x = 1\n")
-        self.commit("a name that is not utf-8")
+        blob = self.git("hash-object", "-w", "--stdin", input_text="x = 1\n")
+        subprocess.run(["git", "-C", self.repo, "update-index", "--add", "-z", "--index-info"], check=True,
+                       input=b"100644 " + blob.encode() + b"\tsrc\xff\xfe.py\0")
+        self.git("commit", "-q", "-m", "a name that is not utf-8")
         self.record()
         self.save("verified again")
         code, lines = self.ci()
@@ -353,15 +356,32 @@ class CiVerify(RepoCase):
         path = os.path.join(self.spec, "tests-lock.json")
         with open(path, encoding="utf-8") as handle:
             data = json.load(handle)
+        first = data["tasks"]["T01"]["files"]["tests/test_export.py"]
         data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(b"assert True\n").hexdigest()
         data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
-                                "from": "0" * 64, "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
+                                "from": first, "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
         write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
         self.record()
         self.save("edited lock with a hand-written change")
         self.assertEqual(self.ci(head=newer), (0, ["engineering-loop: verified (locked test changed, see record)"]))
         lines = self.refused("a locked test changed after it was locked; a person must look", "--merge", head=newer)
         self.assertEqual(len(lines), 2)
+
+    def test_a_lock_whose_first_change_starts_from_a_hash_never_held_is_refused_everywhere(self):
+        self.lock("tests/test_export.py")
+        self.save("lock")
+        path = os.path.join(self.spec, "tests-lock.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        now = hashlib.sha256(b"assert True\n").hexdigest()
+        data["tasks"]["T01"]["files"]["tests/test_export.py"] = now
+        data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
+                                "from": "0" * 64, "to": now})
+        write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
+        self.record()
+        self.save("a change from a hash the file never had")
+        for extra in ((), ("--merge",)):
+            self.refused("starts from a hash the lock never held first", *extra)
 
     def test_a_current_lock_outside_the_strict_schema_is_could_not_judge_never_success(self):
         self.finished()
@@ -389,6 +409,7 @@ class CiVerify(RepoCase):
         self.assertEqual(self.ci(head=newer), (0, [f"engineering-loop: verified ({note})"]))
         self.refused(note, "--merge", head=newer)
 
+    @SYMLINKS
     def test_a_locked_test_replaced_by_a_symlink_with_the_same_text_is_a_failure_at_the_commit(self):
         self.finished()
         os.remove(os.path.join(self.repo, "tests/test_export.py"))

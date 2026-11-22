@@ -193,6 +193,45 @@ class VerifyRecord(RepoCase):
             self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
             self.refused("names no file the production repo has", "--merge")
 
+    def lock_tests(self, *files):
+        """Lock files of the production repo in the spec folder with the real script."""
+        code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--task", "T01", "--also", *files,
+                                    "--repo", self.repo)
+        self.assertEqual(code, 0, out + err)
+
+    def test_with_a_tests_lock_a_cell_must_name_a_locked_file_or_a_test_not_readme_or_production_code(self):
+        write(self.repo, "src/main.py", "def main(): pass\n")
+        write(self.repo, "docs/guide.md", "guide\n")
+        self.commit("production files")
+        self.lock_tests("tests/test_export.py")
+        for cell in ("README.md", "src/main.py", "main.py", "docs/guide.md, empty"):
+            self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
+            self.refused("names no file the production repo has", "--merge")
+        for cell in ("tests/test_export.py, empty", "test_export.py", "command: python -m app export"):
+            self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
+            self.assertEqual(self.check("--merge")[0], 0, cell)
+
+    def test_with_a_tests_lock_a_tracked_file_that_looks_like_a_test_still_names_evidence(self):
+        names = ("tests/test_login.py", "src/__tests__/a.js", "web/login.spec.ts", "pkg/login_test.go",
+                 "web/login.test.js", "src/test/java/com/acme/LoginTest.java")
+        for name in names:
+            write(self.repo, name, "x\n")
+        self.commit("more tests")
+        self.lock_tests("tests/test_export.py")
+        for name in names:
+            self.record((R1, R2.replace("tests/test_export.py, empty", name)))
+            self.assertEqual(self.check("--merge")[0], 0, name)
+
+    def test_without_a_tests_lock_any_tracked_file_still_names_evidence(self):
+        self.record((R1, R2.replace("tests/test_export.py, empty", "README.md")))
+        self.assertEqual(self.check("--merge")[0], 0)
+
+    def test_a_hash_in_a_code_fence_does_not_end_the_requirements_table_section(self):
+        fenced = TABLE.replace("## Every requirement\n", "## Every requirement\n\n```sh\n# a comment\n```\n\n")
+        text = "# Verify 001: Export\n\n" + self.stamp() + "\n" + fenced + "\n".join((R1, R2)) + "\n"
+        write(self.spec, "verify.md", text)
+        self.assertEqual(self.check("--merge")[0], 0)
+
     def test_a_requirement_proven_by_running_the_program_names_the_command(self):
         self.record((R1, R2.replace("tests/test_export.py, empty", "command: python -m app export --empty")))
         self.assertEqual(self.check("--merge")[0], 0)

@@ -102,7 +102,7 @@ they mean nothing outside the loop and so cannot already be installed anywhere:
    "[nnn] T[nn] tests: …" commit changes only in another tests commit on the branch.
 2. **Loop files never enter the production repo.** Specs, plans, verify records, run summaries, settings and
    working files live in the specs repo, and the record is committed there before the merge. The working files
-   are removed at the end of the run.
+   (`.run/`) stay on the machine, are never committed, and are removed at the end of the run.
 3. **No code without a spec.** On a `loop/` branch, the production repo changes only when `spec.md` and `plan.md`
    exist in that branch's spec folder in the specs repo.
 4. **Verified before merge.** `verify.md` in the spec folder is well-formed and names the exact commit, the spec

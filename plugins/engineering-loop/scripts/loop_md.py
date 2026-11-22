@@ -1,10 +1,13 @@
 """Markdown helpers shared by the engineering-loop check scripts."""
+import contextlib
 import fnmatch
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 
 REQUIREMENT_ID = re.compile(r"^R\d+$")
 ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
@@ -35,10 +38,31 @@ def git(repo, *args):
     return [item for item in result.stdout.split("\0") if item]
 
 
+def fence_marker(line, open_marker):
+    """Return the fence marker a line opens (or closes, when one is open), else None; ``` and ~~~ only."""
+    found = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)
+    if not found:
+        return None
+    marker, rest = found.groups()
+    if open_marker is None:
+        return None if marker[0] == "`" and "`" in rest else marker
+    return marker if marker[0] == open_marker[0] and len(marker) >= len(open_marker) and not rest.strip() else None
+
+
 def section(text, heading):
-    """Return the lines under a '## heading' up to the next heading of the same or higher level."""
-    lines, inside = [], False
+    """Return the lines under a '## heading' up to the next heading of the same or higher level; fences are skipped."""
+    lines, inside, fence = [], False, None
     for line in text.splitlines():
+        marker = fence_marker(line, fence)
+        if marker:
+            fence = None if fence else marker
+            if inside:
+                lines.append(line)
+            continue
+        if fence:
+            if inside:
+                lines.append(line)
+            continue
         if re.match(r"^#{1,2} ", line):
             inside = line.strip().lower() == f"## {heading}".lower()
             continue
@@ -78,27 +102,60 @@ def requirement_rows(text, heading):
     ]
 
 
-def is_build_output(path, patterns=None):
-    """Say whether a path is build output: a segment matches a pattern; a trailing slash means folders only."""
-    if patterns is None:
-        try:
-            with open(BUILD_OUTPUT_FILE, encoding="utf-8") as handle:
-                patterns = json.load(handle)["patterns"]
-        except (OSError, ValueError, KeyError, TypeError):
-            stop(f"{BUILD_OUTPUT_FILE} is not the build-output list")
+def build_output_patterns():
+    """Return (segment patterns, root patterns) from build_output.json, or stop when it is not that list."""
+    try:
+        with open(BUILD_OUTPUT_FILE, encoding="utf-8") as handle:
+            data = json.load(handle)
+        return list(data["segment_patterns"]), list(data["root_patterns"])
+    except (OSError, ValueError, KeyError, TypeError):
+        stop(f"{BUILD_OUTPUT_FILE} is not the build-output list")
+
+
+def is_build_output(path, patterns=None, tracked=()):
+    """Say whether a path is build output: a segment pattern at any depth, or a root pattern at the top only.
+
+    A root folder pattern (build/, dist/, target/) never claims a path in `tracked`, the paths the repo already has.
+    """
+    segment_patterns, root_patterns = patterns if patterns is not None else build_output_patterns()
     segments = path.replace("\\", "/").split("/")
-    for pattern in patterns:
-        folders_only = pattern.endswith("/")
-        candidates = segments[:-1] if folders_only else segments
+    for pattern in segment_patterns:
+        candidates = segments[:-1] if pattern.endswith("/") else segments
         if any(fnmatch.fnmatchcase(segment, pattern.rstrip("/")) for segment in candidates):
             return True
+    if len(segments) > 1 and path.replace("\\", "/") not in tracked:
+        return any(fnmatch.fnmatchcase(segments[0], pattern.rstrip("/")) for pattern in root_patterns)
     return False
+
+
+def tracked_at(repo, revision="HEAD"):
+    """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet)."""
+    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", revision],
+                            capture_output=True, check=False, timeout=120)
+    if result.returncode != 0:
+        return set()
+    return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
 
 
 def untracked(repo, build_output=False):
     """Return the files git does not track and no ignore file hides; build output only when asked for."""
     found = git(repo, "ls-files", "--others", "--exclude-standard", "-z")
     return found if build_output else [name for name in found if not is_build_output(name)]
+
+
+def write_atomic(path, text):
+    """Write a text file whole or not at all: a temporary file beside it, then a rename over it."""
+    folder = os.path.dirname(os.path.abspath(path))
+    handle, temporary = tempfile.mkstemp(dir=folder, prefix=".write-", suffix=".tmp")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+            out.write(text)
+        os.chmod(temporary, stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else 0o644)
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(temporary)
+        raise
 
 
 def malformed_ids(text, heading):

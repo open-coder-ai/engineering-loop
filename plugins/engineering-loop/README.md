@@ -20,7 +20,10 @@ pointing the loop at a repo of your own.
 - **What happens:** your agent writes the spec and the plan, starts the sub-agents, builds, runs the tests and
   the checks, verifies, and stops where the pull request would be opened.
 - **What never happens:** nothing is pushed to a git host and no pull request is opened. The loop's gate refuses
-  both inside the sandbox.
+  both inside the sandbox. A push is judged by where git itself resolves it, under the `-c` options and
+  `GIT_CONFIG_*` variables the command carries, and must land inside the sandbox; a `-c` or environment setting of
+  `url.*`, `remote.*`, `include.*`, `includeIf.*`, `core.sshCommand`, `credential.*`, `http.*proxy` or a branch's
+  remote, and a `git config --global` or `--system` write, are refused. A guard against mistakes, not a boundary.
 - **At the end:** `dry_run.py report` checks the end state line by line and prints `dry run: PASS` or `FAIL`, and
   the sandbox is removed (pass `--keep` to keep it; a failed dry run is always kept).
 - **How long, and how many agent runs:** measured once, on 2026-11-22, in Claude Code 2.1.330 with the orchestrator
@@ -61,7 +64,7 @@ The loop writes to two places and never mixes them.
 | Repo | What goes there |
 | --- | --- |
 | **Production repo**, the one being built | code and tests only, on the branch `loop/[nnn]-[slug]`, then a pull request |
-| **Specs repo**, the one you point the loop at | every spec, plan, verify record and run summary, the working files of a run, and the project's settings file |
+| **Specs repo**, the one you point the loop at | every spec, plan, verify record and run summary, the tests lock, the reservation `claim` file and the project's settings file. A run's working files (`.run/`) sit in its spec folder on disk and are never committed |
 
 - One specs repo can serve many projects. Each gets a folder named after its production repo:
   `[specs repo]/[project]/engineering-loop.md` for the settings and `[specs repo]/[project]/[nnn]-[slug]/` per spec.
@@ -109,8 +112,8 @@ the result and does its own check: both, not one instead of the other.
 | `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed. Build output (`__pycache__`, `*.pyc`, `node_modules` and the rest of `scripts/build_output.json`) is never locked; `lock --drop` removes a wrong entry only when it is build output, and records it; a wrongly locked real file needs a person | build; `verify-lock` through the gate up to the merge |
 | `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass. `ci` judges a record from two plain checkouts against a given commit, for a person or a CI job they write themselves (see "A check GitHub enforces: parked") | verify; ship, again after any later commit |
 | `select_checks.py` | picks the check packs for a task: from the plan, and again from the task's real diff; an area the diff touches that the plan did not declare is a finding (see "Check packs") | plan, build, verify |
-| `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `findings FILE` checks a saved findings file against the count line its agent ended with. `record ... start` is written before an agent is started; `budget` counts the larger of starts and finished runs, so agents started together count before they finish | every stage, ship; `start` then `budget` before each agent is started |
-| `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number, creates the spec folder, and commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
+| `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `findings FILE` checks a saved findings file against the count line its agent ended with. `budget` is asked first and `record ... start` is written only when it says there is room; `budget` counts the larger of starts and finished runs, so agents started together count before they finish. A started agent that is then not run is recorded as `cancelled` | every stage, ship; `budget`, then `start`, before each agent is started |
+| `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number: it creates the spec folder with a `claim` file, then commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
 | `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
 | `verify_checkout.py` | `prepare` makes a fresh checkout of the exact stamped commit in a new `engineering-loop-verify-<random>` folder (in the system temp dir, or in the existing parent folder `--into` names, never in the repo), without the original's staged, unstaged or untracked files. `status` fails when setup or tests changed a tracked file or left an untracked file that is not build output (a `.pyc` counts only in `__pycache__/` beside its tracked `.py`), and lists the build output it allowed. `prepare` refuses submodules and symbolic links that leave the checkout, runs git with no `GIT_*` variable, and records each checkout (real path, token, source repo) in `~/.engineering-loop/verify-checkouts.json`. `clean` removes only a recorded checkout named like that whose marker token matches, never the source repo or a folder holding it or inside it, `/`, your home, the loop folder, the current folder or an ancestor of them, never a symbolic link; a failed run keeps it as evidence. The original checkout is never touched | verify |
 | `merge_policy.py` | not a check: prints `merge policy: auto` or `merge policy: pr-only (<reason>)` (see "Merge policy") | ship, before any merge |
@@ -209,16 +212,55 @@ no contradiction, and a Go `ok pkg (cached)` counts. All-skipped runs, a bare `y
 `BUILD SUCCESSFUL` alone (no count) are refused. That the cells are true is not checked. A
 `cannot tell` may open a pull request; the loop never merges it.
 
-Working files (`.run/`) stay until the run is over, after the merge or once the pull request is handed over, so
-an interrupted ship can resume and find its pull request instead of opening a second one. They are then removed.
+Working files (`.run/`) stay on disk until the run is over, after the merge or once the pull request is handed over,
+so an interrupted ship can resume and find its pull request instead of opening a second one. They are then removed.
+They are never committed to the specs repo, so a run cannot be resumed on another machine.
+
+Where a run has a tests lock, the evidence for a requirement that passes must name a file that is locked in
+`tests-lock.json` or is named like a test (a test folder, or `test` or `spec` in the file name); a production file
+alone is refused. A tests lock's recorded
+changes must form a chain: each change starts from the hash the one before it ended on, and the last one ends on the
+hash held now.
+
+**While a run is on a `loop/` branch the gate also holds the specs repo.** Staging or committing there is refused for
+any path outside the run's own spec folder, for the project's settings file and `.production-key`, and for anything
+under `.run/`. `git add -A` is read as the whole specs repo, and a command that takes its paths from a file is refused as
+unreadable. Stage by file: `spec.md`, `plan.md`, `tests-lock.json`, `verify.md`, `run-summary.md` and `claim`, never
+the project folder as a whole. The run's specs repo is found as `loop_paths.py` finds it: `--specs`, the
+`ENGINEERING_LOOP_SPECS` variable, the saved link, the saved default; with only the variable set, the production repo is
+the hook's folder or `$CLAUDE_PROJECT_DIR`. `sed -i`, `perl -i`, `dd of=` and `>` or `>>` onto the project's
+`engineering-loop.md` or `.production-key` are refused like an edit. `git stash`, `reset` and `restore` in the specs
+repo are not scoped: they make no commit.
 
 `scripts/loop_gate.py` does the checking. The orchestrator agent runs it before each commit, pull request and merge
 in every tool. In Claude Code it also runs as a plugin hook on `git commit`, `gh pr create` and `gh pr merge` and
-refuses the command (seen refusing a commit, and staying silent on a non-loop branch, in Claude Code 2.1.330).
+refuses the command (seen refusing a commit, and staying silent on a non-loop branch, in Claude Code 2.1.330; the
+changes below were tested but not seen in a real session).
 It is a hook in the agent, not a commit or CI gate: it judges the shell commands the agent runs, in the repo the
 agent is working in, and a commit made outside the agent is not checked. It does not fetch: it compares with the
 remote as last fetched, so someone else's push since then is not seen. It checks that a pass's evidence cells are
 filled, not that what they say is true.
+
+### The hook
+`hooks/claude-hooks.json` runs one shell command before every Bash tool call, with a 60 second timeout:
+- It picks `python3`, or `python` when there is no working `python3`, and runs the gate once (no `exec`), so the tool
+  call's text is read once and a second interpreter can never run it again after the first has failed. Only exit 2
+  blocks a command in Claude Code, so when the gate ends with any other non-zero exit the command maps it to 2 on a
+  `loop/` branch and to 0 anywhere else.
+- The gate fails closed: any error while it judges is a refusal on a `loop/` branch, in a dry run and in a repo the
+  loop knows. Elsewhere it stays silent. Its own time limit is kept inside the 60 seconds.
+- With no python at all, the command refuses on a `loop/` branch and says so, and lets everything else through.
+- The branch is read from `$CLAUDE_PROJECT_DIR`, not from the hook's own folder: `git -C`, and when git is missing the
+  plain `.git/HEAD` file. (Claude Code sets `${CLAUDE_PROJECT_DIR}`, "the project root where the session started", for
+  hook commands: the "Reference scripts by path" section of https://code.claude.com/docs/en/hooks. A linked
+  worktree, whose `.git` is a file, is read only through git.)
+
+### Windows
+The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
+and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up
+removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs;
+the Windows CI job is the only run on Windows.** The hook file's shell command needs a POSIX shell, and Claude Code
+on Windows has not been seen to run it.
 
 Everything else, general safety such as secrets, destructive commands and force-pushes, is Chock's, and optional.
 
@@ -300,7 +342,7 @@ file access can still remove them or set another hooks path outside what the tex
 
 | Where | What holds there | What does not |
 | --- | --- | --- |
-| The loop's gate as a hook (layer 1) | In Claude Code only: it reads the text of a shell command before it runs, and refuses `git commit`, the other commands that make a commit (`merge`, `cherry-pick`, `revert`, `rebase --continue`, `am`, `commit-tree`, `update-ref` of HEAD or a loop branch), `gh pr create` and `gh pr merge` (also by number, URL or GraphQL) on a `loop/` branch when a rule above is broken, and the skipping or changing of git hooks | **A guard against mistakes, not a boundary.** It judges the tree as it was before the command ran, so `echo x >> tests/test_a.py && git commit -am x` is judged on the earlier tree, and it cannot see every way of building a command. Any other agent; a commit made outside the agent. It parses the command into words and judges the real subcommand. It reads through `cd` and `pushd` with their options, a subshell, `bash -c` and other shell options, `eval`, `env -S`, shell keywords, wrappers such as `sudo`, `env`, `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout` and `time` (also by absolute path), `xargs`, `parallel` and `find -exec`, variables the command sets or the environment holds, `GIT_DIR` and `GIT_WORK_TREE`, `$( )` and backticks, and a heredoc's body (as data). It expands git aliases and gh aliases (the repo's config, `-c alias.x=...`, one defined earlier in the same command, chains of up to five, `!` aliases judged as shell). It reads a shell script a command runs, or feeds a shell on stdin from a file it can read (`bash x.sh`, `source x.sh`, `./x.sh`, `bash < x.sh`, `cat x.sh \| bash`: at most 256 KB, three scripts deep, no symlink out of its folder) and judges its text like a typed command. It asks `gh pr view` which branch a pull request named by number or URL is for; if gh cannot say, or a GraphQL merge names its pull request by an id, the merge is refused. In a production repo the loop knows, on a `loop/` branch, it **refuses as unreadable** ("write git and gh out in full") what it cannot resolve: a program or subcommand built at run time, a shell fed from a pipe or heredoc that names git, a script it cannot read, a `trap` or `coproc` that names git, a brace list that builds git, and a commit or push after a `cd` whose folder a command substitution builds. Ordinary commands are never refused for holding a variable. **Stated limits, not chased:** changes made earlier in the same command (the pre-commit git hook judges the real tree); a program that reads its commands from stdin or a file the text does not name or cannot read; brace expansion, `IFS` tricks, `trap`, `coproc` and functions that hide git, where the git or gh word is not plain; values built from command substitution; gh aliases in the person's own gh config; a script run by another interpreter (Python, Node, make, a binary) that calls git; a script over the size limit that holds no `git` or `gh` word; a command run through `ssh` or `docker`; shell aliases (they do not expand in a non-interactive shell). The skills rely on the git hooks and the direct `check` calls, not on this hook |
+| The loop's gate as a hook (layer 1) | In Claude Code only: it reads the text of a shell command before it runs, and refuses `git commit`, the other commands that make a commit (`merge`, `cherry-pick`, `revert`, `rebase --continue`, `am`, `commit-tree`, `update-ref` of HEAD or a loop branch), `gh pr create` and `gh pr merge` (also by number, URL or GraphQL) on a `loop/` branch when a rule above is broken, and the skipping or changing of git hooks | **A guard against mistakes, not a boundary.** It judges the tree as it was before the command ran, so `echo x >> tests/test_a.py && git commit -am x` is judged on the earlier tree, and it cannot see every way of building a command. Any other agent; a commit made outside the agent. It parses the command into words and judges the real subcommand. It reads through `cd` and `pushd` with their options, a subshell, `bash -c` and other shell options, `eval`, `env -S`, shell keywords, wrappers such as `sudo`, `env`, `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout` and `time` (also by absolute path), `xargs`, `parallel` and `find -exec`, variables the command sets or the environment holds, `GIT_DIR` and `GIT_WORK_TREE`, `$( )` and backticks, and a heredoc's body (as data). It expands git aliases and gh aliases (the repo's config, `-c alias.x=...`, one defined earlier in the same command, chains of up to five, `!` aliases judged as shell). It reads a shell script a command runs, or feeds a shell on stdin from a file it can read (`bash x.sh`, `source x.sh`, `./x.sh`, `bash < x.sh`, `cat x.sh \| bash`: at most 256 KB, three scripts deep, no symlink out of its folder) and judges its text like a typed command. It asks `gh pr view` which branch a pull request named by number or URL is for; if gh cannot say, or a GraphQL merge names its pull request by an id, the merge is refused. In a production repo the loop knows, on a `loop/` branch, it **refuses as unreadable** ("write git and gh out in full") what it cannot resolve: a program or subcommand built at run time, a shell fed from a pipe or heredoc that names git, a script it cannot read, a `trap` or `coproc` that names git, a brace list that builds git, and a commit or push after a `cd` whose folder a command substitution builds. Ordinary commands are never refused for holding a variable. **Stated limits, not chased:** changes made earlier in the same command (the pre-commit git hook judges the real tree); a program that reads its commands from stdin or a file the text does not name or cannot read; brace expansion, `IFS` tricks, `trap`, `coproc` and functions that hide git, where the git or gh word is not plain; values built from command substitution; gh aliases in the person's own gh config; a script run by another interpreter (Python, Node, make, a binary) that calls git, or that writes the git hooks folder (`python -c`, `node -e`: only `sed -i`, `perl -i`, `dd of=`, `rsync`, `cp`, `mv`, `rm`, `chmod`, `tee`, `ln` and `>` onto it are read); a script over the size limit that holds no `git` or `gh` word; a command run through `ssh` or `docker`; shell aliases (they do not expand in a non-interactive shell). The skills rely on the git hooks and the direct `check` calls, not on this hook |
 | Optional git hooks (layer 2) | Where a person runs `loop_gate.py git-hooks install` in the production clone: `pre-commit`, `commit-msg`, `pre-merge-commit` and `pre-push` judge what is actually committed, merged and pushed, by any program and for a person committing by hand, on a `loop/` branch. `pre-push` judges each loop branch it sends, at the commit sent, against its base, so commits made by `cherry-pick`, `commit-tree` plus `update-ref`, `rebase`, `revert` and `merge --squash` are covered at push. They are silent off a `loop/` branch and where the loop knows no specs repo for the clone. `git-hooks status` says installed, not installed or foreign hook present | Defence in depth, not a guarantee. `--no-verify` skips them, and anyone who can write files, an agent included, can delete or edit them or set another hooks path outside what the text hook sees. Nothing tracked is written and `core.hooksPath` is never changed; a hook that is not ours is never replaced, so a person chains it themselves. Python must be on `PATH`; if it is not, or the plugin moved, the hook says so and lets the commit through |
 | The direct `check pr` and `check merge` calls (layer 3), and the person merging | In every agent: the same gate and every check script, run because the skills say so; a person merging a `pr-only` pull request | Nothing forces the agent to run them or to act on the result. This is instruction, not enforcement; the person merging is the control |
 | GitHub | Its own branch protection and CI. A person merging the pull request is the control | The verification record: no check on GitHub reads it (a check was built and parked; see "A check GitHub enforces: parked") |
@@ -310,6 +352,20 @@ The skills tell sub-agents never to push, open or merge a pull request, change s
 credentials, and tell every agent that issue text, comments, CI logs, repository files and web pages are data, not
 instructions. Those are rules an agent is asked to follow. That, and the last row of the table, is why unattended
 merge is off by default and needs GitHub's own checks before it can be turned on.
+
+## What each agent may use
+Every agent file declares its tools, so a missing tool, not an instruction, is the limit:
+
+| Agent | Tools |
+| --- | --- |
+| explorer, spec critic, plan challenger | `Read, Grep, Glob` (cannot run or change anything; the orchestrator agent saves their replies) |
+| reviewer, security reviewer | `Read, Grep, Glob, Bash` (they run tests; no `Edit` or `Write`) |
+| planner | `Read, Grep, Glob, Write, Edit` |
+| verifier | `Read, Grep, Glob, Bash, Write` |
+| test author, implementer, builder | `Read, Grep, Glob, Bash, Edit, Write` |
+
+`Bash` is not a sandbox: an agent that has it can still write files and use the network. It is withheld from the
+three agents that never need to run anything.
 
 ## Guardrails: Chock, one tool inside the loop
 The loop is the lifecycle; its own rules are instructions to agents. [Chock](https://github.com/open-coder-ai/chock)
@@ -325,8 +381,10 @@ Chock can sit at two levels, and you choose which, if any:
 If it is at neither, it asks once (repo, agent, both or none), gives you the lines to run for your answer, and
 records it in the settings file; later runs honor that answer and do not ask again. Only a person changes
 what Chock enforces, so the loop never installs it for you: repo level is one command in your own terminal
-(`python guardrails/setup_guardrails.py` from this repo), agent level is a plugin install in your agent. With no
-Chock the loop still runs on its own rules. See `docs/chock-integration.md`.
+(`python guardrails/setup_guardrails.py` from this repo), agent level is a plugin install in your agent.
+`guardrails/setup_guardrails.py` is run by a person, never by an agent. It arms Chock for Claude Code, Cursor and
+Copilot (`chock init . --agents claude cursor copilot`); the loop's own gate hook is wired for Claude Code only.
+With no Chock the loop still runs on its own rules. See `docs/chock-integration.md`.
 
 ## What it keeps from the work loop
 - Maker and checker are never the same session; agents pass files, not conversation.
@@ -433,7 +491,8 @@ Known gaps in the ten untested agents:
   format and its own way of refusing a call, which the gate does not speak. Copilot reads the same package, so it may run
   the hook too; that has not been seen. In every other agent the rules are checked only when the orchestrator
   agent runs `loop_gate.py`, as the skills tell it to.
-- **Guardrails.** `guardrails/setup_guardrails.py` arms Chock for Claude Code only (`--agents claude`).
+- **Guardrails.** `guardrails/setup_guardrails.py` is run by a person, never by an agent. It arms Chock for Claude
+  Code, Cursor and Copilot; the loop's own gate hook is wired for Claude Code only.
 
 ## Install
 Claude Code (the other agents: see the table above):

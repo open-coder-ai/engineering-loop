@@ -1,7 +1,7 @@
 name: CI
 
-# Linux on every pull request. Windows only when started by hand: this is a private repo and
-# Windows minutes bill double. Run it after changing path handling or how a script calls git.
+# Linux on every pull request. Windows on a pull request only when the scripts, the hook, the tests or this
+# workflow change (Windows minutes bill double), and when started by hand.
 on:
   push:
     branches: [main]
@@ -33,10 +33,38 @@ jobs:
       - name: Generated manifests are current
         run: python3 tools/build_packaging.py --check
 
-  script-tests-windows:
-    if: github.event_name == 'workflow_dispatch' && inputs.windows
-    runs-on: windows-2025
+  changes:
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      windows: ${{ steps.paths.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Did the scripts, the hook, the tests or this workflow change
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          INPUT: ${{ inputs.windows }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          windows=false
+          if [ "$EVENT" = workflow_dispatch ] && [ "$INPUT" = true ]; then
+            windows=true
+          elif [ "$EVENT" = pull_request ] && git diff --name-only "$BASE...$HEAD" |
+              grep -qE '^(plugins/engineering-loop/(scripts|hooks)/|tests/|\.github/workflows/ci\.yml$)'; then
+            windows=true
+          fi
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
+
+  script-tests-windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

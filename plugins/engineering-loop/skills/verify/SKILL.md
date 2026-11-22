@@ -25,8 +25,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
 4. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
-   branch]` (`git merge-base HEAD [default branch]`). Record `start` (`collect_run_summary.py record [spec-folder]
-   start --stage verify --agent verifier-agent`), check the budget, and start `engineering-loop:verifier-agent`
+   branch]` (`git merge-base HEAD [default branch]`). Check the budget (on exit 1 start nothing and
+   record no `start`), record `start` (`collect_run_summary.py record [spec-folder]
+   start --stage verify --agent verifier-agent`), and start `engineering-loop:verifier-agent`
    with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the pack
    files it printed, and the stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from

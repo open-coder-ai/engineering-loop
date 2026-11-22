@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import RepoCase, fake_gh, run_script, write
+from helpers import RepoCase, SYMLINKS, fake_gh, run_script, write
 from test_loop_gate import SPEC, VERIFY
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
@@ -168,6 +168,7 @@ class ScriptFiles(Blind):
         self.assertIn("spec first", self.hook(f"bash {chain[-1]}"))
         self.assertIsNone(self.hook(f"bash {chain[-1]}", cwd=self.plain, env=self.unknown()))
 
+    @SYMLINKS
     def test_a_script_that_cannot_be_read_is_refused_only_when_it_may_hold_git(self):
         outside = self.script("outside.sh", "git commit -m wip\n")
         os.makedirs(os.path.join(self.tools, "links"))
@@ -193,6 +194,7 @@ class ScriptFiles(Blind):
         self.assertIsNone(self.hook("bash --version"))
         self.assertIsNone(self.hook("cat setup.txt | sh"))
 
+    @SYMLINKS
     def test_a_symlink_inside_the_folder_it_lives_in_is_followed(self):
         self.dirty()
         real = self.script("real.sh", "git commit -m wip\n")
@@ -244,6 +246,70 @@ class Bypass(Blind):
         for command in ("git commit -m -n", "git commit -m 'no-verify' --allow-empty", "git push -n", "git push",
                         "git commit --allow-empty -m x", "git status -n"):
             self.assertNotIn("skips git hooks", self.hook(command) or "", command)
+
+    def test_B5_attached_c_and_capital_c_options_are_read_like_the_separate_ones(self):
+        for command in ("git -ccore.hooksPath=/dev/null commit -m x", "git -ccore.hookspath=/dev/null push",
+                        "git -c user.name=x -ccore.hooksPath=/dev/null commit -m x", "git -ccore.hooksPath=x merge f"):
+            self.refused_in_known_silent_elsewhere(command, says="skips git hooks")
+        self.dirty()
+        for command in ("git -calias.zz=commit zz -m x", "git -cuser.name=x commit -m x"):
+            self.assertIn("spec first", self.hook(command) or "", command)
+        for command in (f"git -C{self.repo} commit -m x", f"git -C{self.repo} -cuser.name=x commit -m x"):
+            self.assertIn("spec first", self.hook(command, cwd=self.tools) or "", command)
+        for command in (f"git -C{self.tools} commit -m x", "git -cuser.name=x status", "git -calias.zz=status zz"):
+            self.assertIsNone(self.hook(command, cwd=self.tools), command)
+        self.assertIsNone(self.hook("git -calias.zz=status zz"))
+
+    def test_B5_git_config_in_the_environment_that_names_the_hooks_path_is_refused_on_a_commit_and_a_push(self):
+        key = "GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null"
+        for command in (f"GIT_CONFIG_COUNT=1 {key} git commit -m x", f"GIT_CONFIG_COUNT=1 {key} git push",
+                        "GIT_CONFIG_PARAMETERS=\"'core.hooksPath=/dev/null'\" git commit -m x",
+                        "GIT_CONFIG_PARAMETERS=\"'core.hookspath'='/dev/null'\" git push",
+                        "GIT_CONFIG_PARAMETERS=\"'user.name=x' 'core.hooksPath=/dev/null'\" git commit -m x",
+                        f"export GIT_CONFIG_COUNT=1 {key}; git commit -m x",
+                        f"GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_1=core.hooksPath GIT_CONFIG_VALUE_1=/dev/null "
+                        f"GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git commit -m x",
+                        f"env GIT_CONFIG_COUNT=1 {key} git commit -m x",
+                        f"sudo -E env GIT_CONFIG_COUNT=1 {key} git push",
+                        f"K=core.hooksPath; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=$K GIT_CONFIG_VALUE_0=/dev/null "
+                        "git commit -m x", f"bash -c 'GIT_CONFIG_COUNT=1 {key} git commit -m x'"):
+            self.refused_in_known_silent_elsewhere(command, says="skips git hooks")
+        for command in ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git commit -m x",
+                        "GIT_CONFIG_PARAMETERS=\"'user.name=x'\" git commit -m x", "GIT_CONFIG_COUNT=0 git commit -m x",
+                        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git status",
+                        "GIT_CONFIG_COUNT=x git commit -m x"):
+            self.assertNotIn("skips git hooks", self.hook(command) or "", command)
+
+    def test_B5_a_hook_is_not_overwritten_linked_installed_teed_truncated_or_redirected_into(self):
+        says = "may only be changed by a person"
+        for command in ("cp /bin/true .git/hooks/pre-commit", "cp -f /bin/true .git/hooks/pre-push",
+                        "cp -t .git/hooks /bin/true", "cp --target-directory=.git/hooks /bin/true",
+                        "cp -r /bin/ .git/hooks", "cp /bin/true .git/hooks/", "ln -sf /bin/true .git/hooks/pre-commit",
+                        "ln -s /bin/true .git/hooks/commit-msg", "install -m 755 /bin/true .git/hooks/pre-commit",
+                        "install /bin/true .git/hooks/", "echo x | tee .git/hooks/pre-commit",
+                        "tee -a .git/hooks/pre-push < /dev/null", "truncate -s 0 .git/hooks/pre-commit",
+                        ": > .git/hooks/pre-commit", "echo exit 0 > .git/hooks/pre-commit",
+                        "echo x >> .git/hooks/pre-push", "cat x >| .git/hooks/commit-msg",
+                        "true &> .git/hooks/pre-commit", "bash -c ': > .git/hooks/pre-commit'",
+                        "(: > .git/hooks/pre-commit)", "cd .git/hooks && : > pre-commit",
+                        "cd .git/hooks && cp /bin/true pre-commit", "cd .git/hooks && rm pre-commit",
+                        "cat <<EOF > .git/hooks/pre-commit\nexit 0\nEOF", "echo x 2>&1 > .git/hooks/pre-commit"):
+            self.refused_in_known_silent_elsewhere(command, says=says)
+        for command in (f"cp /bin/true {self.repo}/.git/hooks/pre-commit", f"echo x > {self.repo}/.git/hooks/pre-push",
+                        f"tee {self.repo}/.git/hooks/commit-msg < /dev/null"):
+            self.assertIn(says, self.hook(command, cwd=self.tools) or "", command)
+        self.git("config", "core.hooksPath", "tracked-hooks")
+        for command in ("cp /bin/true tracked-hooks/pre-commit", "echo x > tracked-hooks/pre-push"):
+            self.assertIn(says, self.hook(command) or "", command)
+        self.git("config", "--unset", "core.hooksPath")
+        for command in (f"cp .git/hooks/pre-commit.sample {self.tools}/backup", "cat .git/hooks/pre-commit > out.txt",
+                        "echo hi > src/a.txt", "cp src/export.py src/copy.py", "tee out.log < /dev/null",
+                        "ln -s src/export.py link", "truncate -s0 log.txt", "ls .git/hooks 2>/dev/null",
+                        "echo x > /dev/null", "install -m 755 a.sh bin/a.sh", "cp -r src/ build/",
+                        "cp /bin/true .git/info/exclude", "echo x >> .git/info/exclude", "echo hi 2>&1 | tee out.log",
+                        "cd src && echo hi > a.txt", "cd .git && echo x > info/exclude", "git log > log.txt",
+                        "python -m unittest 2>&1 | tail -3 > result.txt", "echo '> .git/hooks/pre-commit'"):
+            self.assertIsNone(self.hook(command), command)
 
 
 class PullRequestByNumber(Blind):

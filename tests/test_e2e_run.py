@@ -136,11 +136,11 @@ class Run:
         self.check("collect_run_summary.py", "record", self.folder, kind, *args)
 
     def agent(self, stage, agent, *extra, task=None, always=False):
-        """One agent run: its slot reserved before it starts, the budget checked, then its result recorded."""
+        """One agent run: the budget checked, its slot reserved before it starts, then its result recorded."""
         where = ["--stage", stage, "--agent", agent] + (["--task", task] if task else [])
         run = self.ok if always else self.check
-        run("collect_run_summary.py", "record", self.folder, "start", *where)
         self.check("collect_run_summary.py", "budget", self.folder)
+        run("collect_run_summary.py", "record", self.folder, "start", *where)
         run("collect_run_summary.py", "record", self.folder, "agent", *where, *extra)
 
     def hook(self, command):
@@ -158,8 +158,13 @@ class Run:
 
     def commit_specs(self, message):
         """Commit this project's folder in the specs repo, directly on its default branch."""
-        self.case.git("add", os.path.basename(self.project), repo=self.specs)
-        self.case.git("commit", "-q", "-m", message, repo=self.specs)
+        kept = ["engineering-loop.md", ".production-key"] + [
+            os.path.join(os.path.basename(self.folder), name)
+            for name in ("spec.md", "plan.md", "tests-lock.json", "verify.md", "run-summary.md", "claim")]
+        present = [os.path.join(os.path.basename(self.project), name) for name in kept
+                   if os.path.exists(os.path.join(self.specs, os.path.basename(self.project), name))]
+        self.case.git("add", "--", *present, repo=self.specs)
+        self.case.git("commit", "-q", "--allow-empty", "-m", message, repo=self.specs)
 
     def progress(self, text):
         """Update the run's progress file."""
@@ -401,7 +406,7 @@ class WholeRun(RepoCase):
         project = os.path.basename(run.project)
         kept = self.git("ls-files", project, repo=run.specs).splitlines()
         self.assertEqual(sorted(kept), [f"{project}/.production-key"] + [f"{project}/001-export/{name}" for name in
-                                        ("plan.md", "run-summary.md", "spec.md", "tests-lock.json", "verify.md")]
+                                        ("claim", "plan.md", "run-summary.md", "spec.md", "tests-lock.json", "verify.md")]
                          + [f"{project}/engineering-loop.md"])
         self.assertFalse(os.path.exists(os.path.join(run.folder, ".run")))
         self.assertEqual(self.git("status", "--porcelain", repo=run.specs), "")
@@ -594,13 +599,19 @@ class WrongMoves(RepoCase):
 
     def test_a_run_that_has_used_its_agent_runs_is_stopped_by_the_budget(self):
         run = self.run_to("spec", budget="2")
-        self.assertEqual(run.script("collect_run_summary.py", "budget", run.folder)[0], 0)
-        run.ok("collect_run_summary.py", "record", run.folder, "start", "--stage", "plan", "--agent", "explorer-agent")
-        self.assertEqual(run.script("collect_run_summary.py", "budget", run.folder)[0], 0)
-        run.ok("collect_run_summary.py", "record", run.folder, "start", "--stage", "plan", "--agent", "planner-agent")
+        for agent in ("planner-agent",):
+            self.assertEqual(run.script("collect_run_summary.py", "budget", run.folder)[0], 0)
+            run.ok("collect_run_summary.py", "record", run.folder, "start", "--stage", "plan", "--agent", agent)
+            run.ok("collect_run_summary.py", "record", run.folder, "agent", "--stage", "plan", "--agent", agent)
         self.refused(run, "collect_run_summary.py", "budget", run.folder,
-                     says="budget: REACHED (3 agent runs, limit 2)")
+                     says="budget: REACHED (2 agent runs, limit 2)")
 
+    def test_working_files_are_never_staged_in_the_specs_repo(self):
+        run = self.run_to("plan")
+        run.commit_specs("001: later stage")
+        committed = self.git("log", "--name-only", "--format=", "--invert-grep", "--grep=reserved", repo=run.specs)
+        self.assertEqual([name for name in committed.split() if ".run" in name], [])
+        self.assertTrue(os.path.exists(os.path.join(run.folder, ".run", "progress.md")))
 
 if __name__ == "__main__":
     unittest.main()

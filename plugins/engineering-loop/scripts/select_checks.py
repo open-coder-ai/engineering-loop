@@ -72,24 +72,58 @@ def areas_of_plan(areas, plan_text, task, sensitive=()):
     return found
 
 
+ESCAPES = {"a": 7, "b": 8, "f": 12, "n": 10, "r": 13, "t": 9, "v": 11, '"': 34, "\\": 92}
+
+
+def unquote(text):
+    """Return a path git quoted in C style ("a/tab\\there", "\\303\\251"): escapes and octal bytes resolved."""
+    body, data, index = text[1:-1] if text.endswith('"') and len(text) > 1 else text[1:], bytearray(), 0
+    while index < len(body):
+        if body[index] != "\\" or index + 1 >= len(body):
+            data += body[index].encode("utf-8", "surrogateescape")
+            index += 1
+            continue
+        octal = re.match(r"[0-7]{1,3}", body[index + 1:])
+        if octal:
+            data.append(int(octal.group(), 8) & 255)
+            index += 1 + len(octal.group())
+        else:
+            data += bytes([ESCAPES[body[index + 1]]]) if body[index + 1] in ESCAPES else body[index + 1].encode()
+            index += 2
+    return data.decode("utf-8", "replace")
+
+
+def header_path(text, prefix):
+    """Return the path a --- or +++ header names without its a/ or b/ prefix; None for /dev/null or another name."""
+    name = unquote(text) if text.startswith('"') else text.rstrip("\t")
+    return name[len(prefix):] if name.startswith(prefix) else None
+
+
 def changed_lines(repo, base, head, files):
     """Return (path, 'adds' or 'removes', line) for every line the diff changes, reading new untracked files whole."""
     revisions = [base, head] if head else [base]
     result = subprocess.run(
-        ["git", "-C", repo, "diff", "-U0", "--no-renames", *revisions], capture_output=True, text=True, check=False
+        ["git", "-c", "core.quotepath=off", "-C", repo, "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
+         "-U0", "--no-renames", *revisions],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if result.returncode != 0:
         stop(f"git diff: {result.stderr.strip()}")
-    lines, old, new, seen = [], None, None, set()
-    for line in result.stdout.splitlines():
-        if line.startswith("--- "):
-            old = line[6:] if line.startswith("--- a/") else None
-        elif line.startswith("+++ "):
-            new = line[6:] if line.startswith("+++ b/") else None
+    lines, old, new, seen, header = [], None, None, set(), False
+    for line in result.stdout.split("\n"):
+        line = line.removesuffix("\r")
+        if line.startswith("diff --git "):
+            old, new, header = None, None, True
+        elif header and line.startswith("--- "):
+            old = header_path(line[4:], "a/")
+        elif header and line.startswith("+++ "):
+            new = header_path(line[4:], "b/")
             seen.update(path for path in (old, new) if path)
-        elif line.startswith("+") and new:
+        elif header and line.startswith("@@"):
+            header = False
+        elif not header and line.startswith("+") and new:
             lines.append((new, "adds", line[1:]))
-        elif line.startswith("-") and old:
+        elif not header and line.startswith("-") and old:
             lines.append((old, "removes", line[1:]))
     for name in files:
         if name not in seen:
