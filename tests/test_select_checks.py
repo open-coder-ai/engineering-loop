@@ -135,6 +135,29 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn(f"- security: {name} removes: verify_password(1)", out)
 
+    def test_N3_a_removed_sql_comment_is_a_line_and_not_a_file_header(self):
+        write(self.repo, "src/reports/query.sql", "-- header\nselect 1;\n-- verify_password(user)\nselect 2;\n")
+        self.base = self.commit("a query")
+        write(self.repo, "src/reports/query.sql", "select 1;\nselect 2;\n")
+        _, out, _ = self.diff()
+        self.assertIn("- security: src/reports/query.sql removes: -- verify_password(user)", out)
+
+    def test_N3_a_removed_line_that_looks_like_a_diff_header_changes_no_file(self):
+        write(self.repo, "src/reports/query.sql", "a\n-- a/other.py\n++ b/other.py\nverify_password(user)\n")
+        self.base = self.commit("a query")
+        write(self.repo, "src/reports/query.sql", "a\n")
+        _, out, _ = self.diff()
+        self.assertIn("- security: src/reports/query.sql removes: verify_password(user)", out)
+
+    def test_N3_a_file_name_that_git_quotes_for_a_tab_or_a_quote_keeps_its_removed_lines(self):
+        for name in ("src/reports/ta\tb.py", 'src/reports/qu"ote.py', "src/reports/back\\slash.py"):
+            write(self.repo, name, "def r():\n    verify_password(1)\n")
+            self.base = self.commit("a file with a name that git quotes")
+            write(self.repo, name, "def r():\n    pass\n")
+            _, out, _ = self.diff()
+            self.assertIn(f"- security: {name} removes: verify_password(1)", out, repr(name))
+            self.git("checkout", "--", ".")
+
     def test_a_user_diff_tool_and_noprefix_config_do_not_change_the_result(self):
         self.git("config", "diff.noprefix", "true")
         self.git("config", "diff.external", "false")

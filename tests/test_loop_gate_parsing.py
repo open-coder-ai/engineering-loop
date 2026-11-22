@@ -280,6 +280,29 @@ class Parsing(base.Blind):
             self.assertEqual(split(r"echo 'C:\keep\this' \"q\""), ["echo", "C:\\keep\\this", '"q"'])
             self.assertEqual(split(r'echo "C:\keep\this" "say \"x\""'), ["echo", "C:\\keep\\this", 'say "x"'])
 
+    def test_B2_a_backslash_inside_a_word_that_is_no_windows_path_is_dropped_as_bash_drops_it(self):
+        def win(text):
+            """Split the text as the gate does on Windows."""
+            return loop_gate.words(text, windows=True)
+
+        self.assertEqual(win(r"g\it commit --no-verify -m x"), ["git", "commit", "--no-verify", "-m", "x"])
+        self.assertEqual(win(r"git comm\it --no-verify -m x"), ["git", "commit", "--no-verify", "-m", "x"])
+        self.assertEqual(win(r"gi\t push"), ["git", "push"])
+        self.assertEqual(win(r"C:\a\b"), ["C:\\a\\b"])
+        self.assertEqual(win(r"\\server\share"), ["\\\\server\\share"])
+        self.assertEqual(win(r".\x.sh"), [".\\x.sh"])
+        self.assertEqual(win(r"..\x\y"), ["..\\x\\y"])
+        self.assertEqual(win(r"dir\file.txt"), ["dir\\file.txt"])
+        self.assertEqual(win(r"--git-dir=C:\r\.git"), ["--git-dir=C:\\r\\.git"])
+        self.assertEqual(win(r'"C:\Program Files\Git\bin\git.exe" commit'),
+                         ["C:\\Program Files\\Git\\bin\\git.exe", "commit"])
+        with mock.patch.object(loop_gate, "WINDOWS", True):
+            for command in (r"g\it commit --no-verify -m x", r"git comm\it --no-verify -m x"):
+                found = loop_gate.programs(command, "/work")
+                self.assertEqual(found[0][0][:2], ["git", "commit"], command)
+            self.assertEqual(loop_gate.program_name(loop_gate.programs(
+                r'"C:\Program Files\Git\bin\git.exe" commit', "/work")[0][0][0]), "git")
+
     def test_B2_a_windows_path_in_a_command_reaches_the_folder_the_gate_looks_in(self):
         with mock.patch.object(loop_gate, "WINDOWS", True):
             found = loop_gate.programs(r"cd C:\sandbox\production && git push upstream main", "/work")

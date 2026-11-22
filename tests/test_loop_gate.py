@@ -1024,11 +1024,12 @@ class LoopGate(RepoCase):
             code = loop_gate.main(["hook"])
         return code, json.loads(out.getvalue()) if out.getvalue().strip() else None
 
-    def shell_hook(self, interpreters, command, cwd=None):
+    def shell_hook(self, interpreters, command, cwd=None, extra=None, git=True):
         """Run the hook file's command in sh with only these interpreters (name: script text) and git on PATH."""
         bin_folder = tempfile.TemporaryDirectory()
         self.addCleanup(bin_folder.cleanup)
-        os.symlink(shutil.which("git"), os.path.join(bin_folder.name, "git"))
+        if git:
+            os.symlink(shutil.which("git"), os.path.join(bin_folder.name, "git"))
         for name, text in interpreters.items():
             if text is None:
                 os.symlink(sys.executable, os.path.join(bin_folder.name, name))
@@ -1036,7 +1037,7 @@ class LoopGate(RepoCase):
                 os.chmod(write(bin_folder.name, name, text), 0o755)
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
                    "cwd": cwd or self.repo}
-        env = {**self.env, "PATH": bin_folder.name, "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS)}
+        env = {**self.env, "PATH": bin_folder.name, "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS), **(extra or {})}
         result = subprocess.run(["/bin/sh", "-c", self.hook_command()[0]], input=json.dumps(payload), env=env,
                                 cwd=cwd or self.repo, capture_output=True, text=True, check=False)
         return result.returncode, result.stdout, result.stderr
@@ -1046,7 +1047,7 @@ class LoopGate(RepoCase):
         command, timeout = self.hook_command()
         self.assertEqual(command.count("loop_gate.py"), 1, command)
         self.assertNotIn("||", command)
-        self.assertIn("exec ", command)
+        self.assertNotIn("exec ", command)
         write(self.repo, "src/export.py", "def export(): return 1\n")
         for interpreters in ({"python3": None}, {"python": None}, {"python3": None, "python": None}):
             code, out, err = self.shell_hook(interpreters, "git commit -am wip")
@@ -1061,7 +1062,7 @@ class LoopGate(RepoCase):
         crash = f"#!/bin/sh\n{probe}cat >/dev/null\nexit 1\n"
         second = f"#!/bin/sh\n{probe}cat >> '{record}'\necho second >> '{record}'\nexit 0\n"
         code, out, _ = self.shell_hook({"python3": crash, "python": second}, "git commit -am wip")
-        self.assertEqual((code, out), (1, ""))
+        self.assertEqual((code, out), (2, ""))
         self.assertFalse(os.path.exists(record), "the second interpreter read an empty stdin and allowed the command")
 
     @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
@@ -1152,6 +1153,207 @@ class LoopGate(RepoCase):
         with open(path, encoding="utf-8") as handle:
             self.assertEqual(next(iter(json.load(handle)["repos"].values()))["calls"], 2)
         self.assertEqual(os.listdir(self.home), ["hook-seen.json"])
+
+    GATE_EXITS_1 = "#!/bin/sh\ncase \"$1\" in -c) exit 0;; esac\nexit 1\n"
+
+    @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
+    def test_R3_B1_an_exit_that_is_not_a_block_is_made_one_on_a_loop_branch_only(self):
+        for exit_code in (1, 3, 127):
+            gate = self.GATE_EXITS_1.replace("exit 1", f"exit {exit_code}")
+            code, _, err = self.shell_hook({"python3": gate}, "git commit -am wip")
+            self.assertEqual(code, 2, (exit_code, err))
+            self.assertIn("exit", err)
+            self.git("checkout", "-q", "main")
+            self.assertEqual(self.shell_hook({"python3": gate}, "git commit -am wip")[::2], (0, ""), exit_code)
+            self.git("checkout", "-q", "loop/001-export")
+        self.assertEqual(self.shell_hook({"python3": None}, "git status")[:2], (0, ""))
+
+    @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
+    def test_R3_B1_the_branch_is_read_from_the_project_folder_when_the_hooks_own_folder_is_elsewhere(self):
+        elsewhere = os.path.dirname(self.repo)
+        project = {"CLAUDE_PROJECT_DIR": self.repo}
+        for interpreters in ({}, {"python3": self.GATE_EXITS_1}):
+            for git in (True, False):
+                code, out, err = self.shell_hook(interpreters, "git commit -am wip", cwd=elsewhere, extra=project,
+                                                 git=git)
+                self.assertEqual(code, 2, (interpreters, git, out, err))
+        self.git("checkout", "-q", "main")
+        for interpreters in ({}, {"python3": self.GATE_EXITS_1}):
+            for git in (True, False):
+                self.assertEqual(self.shell_hook(interpreters, "git commit -am wip", cwd=elsewhere, extra=project,
+                                                 git=git), (0, "", ""), (interpreters, git))
+        self.assertEqual(self.shell_hook({}, "git status", cwd=elsewhere, git=False), (0, "", ""))
+        self.assertEqual(self.shell_hook({}, "git status", cwd=elsewhere, extra={"CLAUDE_PROJECT_DIR": elsewhere}),
+                         (0, "", ""))
+
+    @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
+    def test_R3_B1_with_no_python_and_no_git_the_branch_is_read_from_dot_git_head(self):
+        for git in (True, False):
+            code, _, err = self.shell_hook({}, "git commit -am wip", git=git)
+            self.assertEqual(code, 2, git)
+            self.assertIn("No python is on PATH", err)
+        self.git("checkout", "-q", "--detach")
+        self.assertEqual(self.shell_hook({}, "git status", git=False), (0, "", ""))
+
+    @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
+    def test_R3_B1_a_gate_that_answers_leaves_the_hooks_exit_at_zero(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        code, out, err = self.shell_hook({"python3": None}, "git commit -am wip", cwd=os.path.dirname(self.repo),
+                                         extra={"CLAUDE_PROJECT_DIR": self.repo})
+        self.assertEqual((code, err), (0, ""))
+        self.assertIsNotNone(out)
+
+    def refused_in_dry_run(self, command):
+        """Return the hook's refusal reason for a command, asserting it is a dry-run refusal."""
+        answer = self.hook(command)
+        self.assertIsNotNone(answer, command)
+        self.assertIn("This is a dry run", answer["permissionDecisionReason"], command)
+        return answer["permissionDecisionReason"]
+
+    def test_R3_P1_a_dry_run_refuses_config_that_points_a_push_off_the_machine(self):
+        sandbox = self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        pushurl = "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.pushurl GIT_CONFIG_VALUE_0=https://x.example/a"
+        for command in (f"git -c url.https://github.com/.pushInsteadOf={sandbox}/ push origin main",
+                        f"git -curl.https://github.com/.pushInsteadOf={sandbox}/ push origin main",
+                        "git -c remote.origin.pushurl=https://x.example/a push origin main",
+                        "git -c remote.pushDefault=real push", "git -c branch.feature.pushRemote=real push",
+                        "git -c include.path=/tmp/x.cfg push origin main",
+                        "git -c includeIf.gitdir:/.path=/tmp/x.cfg push origin main",
+                        "git -c core.sshCommand='ssh -o x' push origin main", "git -c credential.helper=x push",
+                        "git -c http.proxy=http://p.example push", "git -c http.https://h.example/.proxy=x push",
+                        "git --config-env=url.https://h.example/.pushInsteadOf=V push origin main",
+                        f"{pushurl} git push", f"env {pushurl} git push", f"export {pushurl}; git push",
+                        f"export GIT_CONFIG_COUNT=1; export GIT_CONFIG_KEY_0=url.https://h/.pushInsteadOf; "
+                        f"export GIT_CONFIG_VALUE_0={sandbox}/; git push origin main",
+                        "GIT_CONFIG_PARAMETERS=\"'remote.origin.pushurl=https://x.example/a'\" git push",
+                        "env GIT_CONFIG_PARAMETERS=\"'url.https://h/.pushInsteadOf=/x/'\" git push origin main",
+                        "git -c url.https://h/.insteadOf=/x/ fetch origin"):
+            self.refused_in_dry_run(command)
+
+    def test_R3_P1_a_dry_run_refuses_a_config_write_that_lifts_a_boundary(self):
+        self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        for command in ("git config --global user.name x", "git config --system core.editor vi",
+                        "git config --global --unset user.name", "git config --global --add a.b c",
+                        "git --no-pager config --global alias.p push", "git config include.path /tmp/x.cfg",
+                        "git config includeIf.gitdir:/a/.path /tmp/x.cfg", "git config --add include.path /x",
+                        "git config core.sshCommand 'ssh -o x'", "git config credential.helper store",
+                        "git config http.proxy http://p.example", "git config branch.feature.pushRemote real"):
+            self.refused_in_dry_run(command)
+        for command in ("git config --global --get user.name", "git config --global user.name", "git config --list",
+                        "git config --global --list", "git config --get include.path", "git config user.name x",
+                        "git config --local core.editor vi", "git config --get-regexp 'remote.*'"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_R3_P1_the_push_target_is_resolved_by_git_under_the_command_s_own_config(self):
+        sandbox = self.dry_run()
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(loop_gate.pushed_to(self.repo, ["origin"], []), [os.path.join(sandbox, "origin.git")])
+            self.assertEqual(loop_gate.pushed_to(self.repo, ["origin"], ["-c", "remote.origin.pushurl=https://x/a"]),
+                             ["https://x/a"])
+            self.assertEqual(loop_gate.pushed_to(
+                self.repo, ["origin"], ["-c", f"url.https://h/.pushInsteadOf={sandbox}/"]),
+                [os.path.join("https://h/", "origin.git")])
+            self.assertEqual(loop_gate.pushed_to(self.repo, ["real"], []), ["https://github.com/example/app.git"])
+
+    def test_R3_P1_a_dry_run_still_pushes_to_its_own_origin_with_ordinary_options(self):
+        self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        for command in ("git push origin feature", "git push -u origin feature",
+                        "git -c user.name=x push origin feature",
+                        "git -c color.ui=never -c core.editor=vi status", "git -C . push origin feature",
+                        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git push origin feature",
+                        "env GIT_TERMINAL_PROMPT=0 git push origin feature", "git -c push.default=current push",
+                        "git -c http.sslVerify=true fetch origin", "git -c advice.detachedHead=false status"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_R3_P1_a_loop_branch_refuses_a_global_config_write_and_an_include_and_main_does_not(self):
+        for command in ("git config --global user.name x", "git config --system core.editor vi",
+                        "git config --global --unset user.name", "git config include.path /tmp/x.cfg",
+                        "git config --local includeIf.gitdir:/a/.path /tmp/x.cfg",
+                        "git -c user.name=x config --global user.email x@example.com"):
+            answer = self.hook(command)
+            self.assertIsNotNone(answer, command)
+            self.assertIn("git config", answer["permissionDecisionReason"], command)
+        for command in ("git config --global --get user.name", "git config --global --list",
+                        "git config --get include.path", "git config user.name x", "git config core.editor vi"):
+            self.assertIsNone(self.hook(command), command)
+        self.git("checkout", "-q", "main")
+        for command in ("git config --global user.name x", "git config include.path /tmp/x.cfg"):
+            self.assertIsNone(self.hook(command), command)
+
+    def hooks_file(self):
+        """Create a hook in the loop's hooks folder and return its path."""
+        return write(os.path.join(self.repo, ".git"), "hooks/pre-commit", "#!/bin/sh\nexit 0\n")
+
+    def test_R3_P3_an_edit_in_place_or_a_copy_onto_the_loops_git_hooks_is_refused(self):
+        self.hooks_file()
+        write(self.repo, "evil/hooks/pre-commit", "#!/bin/sh\nexit 0\n")
+        write(self.repo, "evil/other.txt", "x\n")
+        for command in ("sed -i s/exit/true/ .git/hooks/pre-commit", "sed -i.bak s/a/b/ .git/hooks/pre-commit",
+                        "sed -ni p .git/hooks/pre-commit", "sed --in-place s/a/b/ .git/hooks/pre-commit",
+                        "sed -i -e s/a/b/ .git/hooks/pre-commit", "perl -pi -e s/a/b/ .git/hooks/pre-commit",
+                        "perl -i.bak -pe s/a/b/ .git/hooks/pre-commit", "perl -i -ne print .git/hooks/pre-commit",
+                        "dd if=/dev/null of=.git/hooks/pre-commit", "dd of=.git/hooks/pre-commit < evil/other.txt",
+                        "rsync evil/other.txt .git/hooks/pre-commit", "rsync -a evil/hooks/ .git/hooks/",
+                        "cp -r evil/hooks .git/", "cp -R evil/hooks .git", "cp -a evil/. .git/",
+                        "rsync -a evil/ .git/", "rsync -a evil/hooks .git/", "cp -r evil/. .git/hooks/",
+                        f"sed -i s/a/b/ {self.repo}/.git/hooks/pre-commit",
+                        "cd .git/hooks && sed -i s/a/b/ pre-commit"):
+            answer = self.hook(command)
+            self.assertIsNotNone(answer, command)
+            self.assertIn("git hooks may only be changed by a person", answer["permissionDecisionReason"], command)
+
+    def test_R3_P3_edits_and_copies_that_leave_the_hooks_alone_are_silent(self):
+        self.hooks_file()
+        write(self.repo, "build/out.txt", "x\n")
+        write(self.repo, "src/export.py", "x = 1\n")
+        for command in ("sed -i s/x/y/ src/export.py", "sed -n p .git/hooks/pre-commit",
+                        "sed s/a/b/ .git/hooks/pre-commit", "sed -i s/x/y/ src/export.py && git status",
+                        "perl -ne print .git/hooks/pre-commit", "perl -pi -e s/x/y/ src/export.py",
+                        "dd if=.git/hooks/pre-commit of=/dev/null", "dd if=/dev/zero of=build/zero bs=1 count=1",
+                        "rsync -a src/ build/", "rsync -a build/ dist/", "cp -r build dist", "cp -r build .git/info",
+                        "cp -r src/ .", "cp build/out.txt .git/info/out.txt", "cp -r build .git/",
+                        "cat .git/hooks/pre-commit",
+                        "sed -i s/a/b/ .git/info/exclude"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_R3_P3_the_same_edits_are_silent_where_the_loop_does_not_judge(self):
+        self.hooks_file()
+        self.git("checkout", "-q", "main")
+        for command in ("sed -i s/a/b/ .git/hooks/pre-commit", "perl -pi -e s/a/b/ .git/hooks/pre-commit",
+                        "dd of=.git/hooks/pre-commit < /dev/null", "rsync -a x .git/hooks/pre-commit"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_R3_N2_1_the_specs_repo_is_found_by_the_environment_variable_alone(self):
+        self.spec_and_plan()
+        write(self.project, "engineering-loop.md", "settings\n")
+        write(self.project, ".production-key", self.repo + "\n")
+        write(self.specs, "README.md", "changed\n")
+        self.env["CLAUDE_PROJECT_DIR"] = self.repo
+        self.assertFalse(os.path.exists(os.path.join(self.home, "repos.json")))
+        self.assertIn("specs repo:", self.hook("git add -A", cwd=self.specs)["permissionDecisionReason"])
+        self.assertIn("specs repo:", self.hook(f"git -C {self.specs} add -A")["permissionDecisionReason"])
+        self.assertIn("specs repo:", self.hook("git commit -am x", cwd=self.specs)["permissionDecisionReason"])
+        self.assertIsNone(self.hook("git status", cwd=self.specs))
+        self.assertIsNone(self.hook("git reset -q", cwd=self.specs))
+        self.assertIsNone(self.hook("git stash", cwd=self.specs))
+
+    def test_R3_N2_1_sed_in_place_and_redirection_onto_a_runs_settings_or_claim_are_refused_like_an_edit(self):
+        self.link_specs()
+        self.spec_and_plan()
+        write(self.project, "engineering-loop.md", "settings\n")
+        write(self.project, ".production-key", self.repo + "\n")
+        settings, claim = (os.path.join(self.project, file) for file in ("engineering-loop.md", ".production-key"))
+        for command in (f"sed -i s/a/b/ {settings}", f"sed -i.bak s/a/b/ {claim}", f"sed --in-place s/a/b/ {settings}",
+                        f"perl -pi -e s/a/b/ {settings}", f"dd of={claim} < /dev/null", f"echo x >> {settings}",
+                        f"echo x > {claim}", f"cd {self.project} && sed -i s/a/b/ engineering-loop.md"):
+            self.assertIn("is not changed during a run", (self.hook(command) or {}).get("permissionDecisionReason", ""),
+                          command)
+        for command in (f"sed -n p {settings}", f"sed s/a/b/ {settings}", f"sed -i s/a/b/ {self.spec}/notes.md",
+                        f"cat {claim}"):
+            self.assertIsNone(self.hook(command), command)
 
 
 if __name__ == "__main__":

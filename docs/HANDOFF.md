@@ -259,6 +259,13 @@ What the run showed, and what was done:
      real content, and a person can still lose them to an agent with file access (delete, edit, another hooks path
      outside what the text hook sees). Setup now recommends installing them, still only with the person's yes. Not tried
      in a real session with a real `gh` and GitHub: the stand-in `gh` in the tests answers `pr view` only.
+   - 2026-11-22, follow-up to the Gemini review (all still a guard against mistakes): a dry run resolves a push with git
+     under the command's own `-c` and `GIT_CONFIG_*` values and refuses `url.*`, `remote.*`, `include.*`, `core.sshCommand`,
+     `credential.*`, `http.*proxy` keys and global or system config writes (also refused on a loop branch); a backslash in
+     a word that is no Windows path is dropped as bash drops it; the hook command runs the gate once without `exec`, maps
+     a non-zero exit to 2 on a loop branch, and reads the branch from `$CLAUDE_PROJECT_DIR`; `sed -i`, `perl -i`, `dd of=`,
+     `rsync` and a directory `cp` onto the git hooks are refused; the specs repo is found from the environment variable
+     too; `select_checks.changed_lines` reads the diff by state and unquotes file names.
 
 ## External review, 2026-11-21
 An outside agent reviewed the repo at `3692ace`. Its findings were checked against the code and hold. Status on

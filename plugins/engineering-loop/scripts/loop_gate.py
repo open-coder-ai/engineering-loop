@@ -60,12 +60,19 @@ KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
-GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
+GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
 WINDOWS = os.name == "nt"
 PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
 WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
 REDIRECTED = "<redirect>"
 WRITERS = ("cp", "ln", "install", "tee", "truncate")
+EDITORS = ("sed", "perl", "dd", "rsync")
+BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
+                          r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
+INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
+CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list")
+SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
+                    "by a person")
 WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", ("--target-directory", "--suffix")),
                 "install": ("tSmog", ("--target-directory", "--suffix", "--mode", "--owner", "--group")),
                 "truncate": ("sr", ("--size", "--reference")), "tee": ("", ())}
@@ -430,6 +437,20 @@ def program_name(token):
     return bare.lower() if bare != name or WINDOWS else bare
 
 
+def windows_word(text, index):
+    """Say whether the unquoted word around a backslash looks like a Windows path (bash drops it elsewhere)."""
+    start, end = index, index
+    while start > 0 and not (text[start - 1].isspace() or text[start - 1] in ";&|()<>"):
+        start -= 1
+    while end < len(text) and not (text[end].isspace() or text[end] in ";&|()<>"):
+        end += 1
+    word = text[start:end]
+    if re.search(r"(?:^|=)(?:[A-Za-z]:\\|\\\\|\.\.?\\)", word):
+        return True
+    parts = [part for part in word.split("\\") if part]
+    return len(parts) >= 2 and ("/" in word or any("." in part for part in parts))
+
+
 def keep_backslashes(text):
     """Double each unquoted backslash that is part of a Windows path, so the shell reading drops none of them.
 
@@ -453,7 +474,7 @@ def keep_backslashes(text):
                 out.append("\\" * 4)
                 index += 2
                 continue
-            if WINDOWS_PATH_CHAR.match(following or " "):
+            if WINDOWS_PATH_CHAR.match(following or " ") and windows_word(text, index):
                 out.append("\\")
         out.append(char)
         index += 1
@@ -956,6 +977,41 @@ def sets_hooks_path(args):
     return len(keys) >= 2 and not any(token in ("--get", "--get-all", "--get-regexp", "-l", "--list") for token in args)
 
 
+def writes_config(args):
+    """Say whether a git config command writes: a key and a value, or an unset, add, replace, edit or section change."""
+    if any(token in CONFIG_READS for token in args):
+        return False
+    if any(token in ("--unset", "--unset-all", "--replace-all", "--add", "-e", "--edit", "--rename-section",
+                     "--remove-section") for token in args):
+        return True
+    return len(config_pairs(args)) >= 2
+
+
+def widens_config(args):
+    """Say whether a git config command writes the person's global or system settings, or an include path."""
+    if not writes_config(args):
+        return False
+    keys = config_pairs(args)
+    return bool({"--global", "--system"} & set(args)) or bool(keys and INCLUDE_KEY.match(keys[0]))
+
+
+def edits_in_place(program, args):
+    """Say whether a sed or perl command edits its files in place: -i alone or in a bundle, --in-place."""
+    values = "efl" if program == "sed" else "eEMmIFxCdD"
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("--in-place") and program == "sed":
+            return True
+        if token.startswith("-") and not token.startswith("--"):
+            for letter in token[1:]:
+                if letter == "i":
+                    return True
+                if letter in values:
+                    break
+    return False
+
+
 def removes_exec(args):
     """Say whether a chmod command takes the execute bit away: -x, a=rw, or an octal mode without it."""
     for token in args:
@@ -1138,6 +1194,12 @@ def written_paths(program, args):
     """Return the paths a command writes or removes: for cp, ln and install the destination, else every path named."""
     if program == "redirect":
         return list(args)
+    if program in ("sed", "perl"):
+        return [token for token in args if not token.startswith("-")] if edits_in_place(program, args) else []
+    if program == "dd":
+        return [token[3:] for token in args if token.startswith("of=")]
+    if program == "rsync":
+        return operands(args)[-1:]
     if program in ("rm", "mv", "chmod"):
         return [token for token in args if token[:1] != "-" and not (program == "chmod" and MODE_WORD.fullmatch(token))]
     shorts, longs = WRITE_VALUES[program]
@@ -1154,6 +1216,19 @@ def written_paths(program, args):
     if program == "ln" and len(given) == 1:
         return [re.split(r"[/\\]", given[0])[-1]]
     return given[-1:]
+
+
+def directory_sources(program, args, folder):
+    """Return the folders a recursive cp or rsync copies from, so a copy into the git folder can be judged."""
+    recursive = short_flags(args) & set("rRa") or {"--recursive", "--archive"} & set(args)
+    if program not in ("cp", "rsync") or not recursive:
+        return []
+    given = operands(args, *WRITE_VALUES["cp"]) if program == "cp" else operands(args)
+    flags = ("--target-directory", "--target-directory=", "-t")
+    targeted = program == "cp" and any(token.startswith(flags) for token in args)
+    sources = given if targeted else given[:-1]
+    paths = (os.path.realpath(os.path.join(folder, os.path.expanduser(token))) for token in sources)
+    return [path for path in paths if os.path.isdir(path)]
 
 
 def pushed_refs(args, current):
@@ -1256,7 +1331,7 @@ class Judge:
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
             return self.gh(tokens[1:], folder, text, depth, hops)
-        if program in ("rm", "mv", "chmod", *WRITERS):
+        if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
             return self.hook_files(program, tokens[1:], folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
@@ -1292,6 +1367,8 @@ class Judge:
                 self.git_aliases[defined[0]] = defined[1]
             if sets_hooks_path(args) and refusable(target if resolved else folder):
                 return [HOOKS_REFUSAL + "."]
+            if widens_config(args) and refusable(target if resolved else folder):
+                return [SETTINGS_REFUSAL + "."]
         alias = alias_of(target, options, word, self.git_aliases) if resolved and word not in trail else None
         if alias is not None:
             if hops >= ALIAS_DEPTH:
@@ -1318,8 +1395,9 @@ class Judge:
     def hook_files(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
 
-        Removing, moving or chmod -x, a copy, link, install, tee or truncate onto it, or a redirection into it. A run's
-        engineering-loop.md and .production-key in the specs repo are not written either.
+        Removing, moving or chmod -x, a copy, link, install, tee, truncate, dd of=, rsync or an in-place sed or perl
+        onto it, a directory copy into the git folder that brings its own hooks folder, or a redirection into it. A
+        run's engineering-loop.md and .production-key in the specs repo are not written either.
         """
         if program == "chmod" and not removes_exec(args):
             return []
@@ -1329,6 +1407,7 @@ class Judge:
         in_git = ".git" in os.path.realpath(folder).split(os.sep)
         near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
         repos = {folder, *near}
+        copied = directory_sources(program, args, folder)
         for repo in sorted(repos):
             if not refusable(repo):
                 continue
@@ -1337,36 +1416,45 @@ class Judge:
                     path = os.path.realpath(os.path.join(folder, token))
                     below = path == hooks or path.startswith(hooks + os.sep)
                     above = program in ("rm", "mv", "chmod") and hooks.startswith(path.rstrip(os.sep) + os.sep)
-                    if below or above:
+                    into = path == os.path.dirname(hooks) and any(
+                        os.path.basename(source) == os.path.basename(hooks)
+                        or os.path.isdir(os.path.join(source, os.path.basename(hooks))) for source in copied)
+                    if below or above or into:
                         return found + [HOOKS_REFUSAL + f" ({program} {token})."]
         return found
 
     def contain_git(self, rest, folder):
         """Return what a dry run refuses in a git command: a push or remote that leaves the machine, a lifted mark."""
         index, word = subcommand(rest, GIT_VALUE_FLAGS)
-        if word not in ("push", "remote", "config"):
-            return []
         options, args = rest[:index], rest[index + 1:]
+        keys = [value.partition("=")[0] for flag, value in option_pairs(options) if flag in ("-c", "--config-env")]
+        keys = [key for key in keys if BOUNDARY_KEY.match(key)]
+        if word not in ("push", "remote", "config") and not keys:
+            return []
         target, resolved = git_folder(folder, options)
         sandbox = dry_run_sandbox(target if resolved else folder)
         if sandbox is None:
             return []
         if not resolved:
             return [DryRun(f"git {word}: -C, --git-dir or --work-tree names a folder built at run time.")]
-        found = []
+        found = [f"git -c {key}: a dry run's remotes, includes and network settings are not set by a command."
+                 for key in keys]
         if word == "push":
-            address = pushed_to(target, args)
-            if not inside(sandbox, address):
-                found.append(f"git push to {address}: a dry run pushes only to the sandbox's own origin.")
+            for address in pushed_to(target, args, options):
+                if not inside(sandbox, address):
+                    found.append(f"git push to {address}: a dry run pushes only to the sandbox's own origin.")
         elif word == "remote":
             action = subcommand(args, ())[1]
             if action in ("add", "set-url", "rename"):
                 found.append(f"git remote {action}: a dry run keeps its one remote, the sandbox's own origin.")
         else:
             keys = config_pairs(args)
-            reading = any(token in ("--get", "--get-all", "--get-regexp", "-l", "--list") for token in args)
-            if keys and re.match(r"^(engineeringloop|remote|url)\b", keys[0], re.IGNORECASE) and not reading:
-                found.append(f"git config {keys[0]}: a dry run's mark and its remote are not changed.")
+            reading = any(token in CONFIG_READS for token in args)
+            if keys and (re.match(r"^engineeringloop\b", keys[0], re.IGNORECASE) or BOUNDARY_KEY.match(keys[0])) \
+                    and not reading:
+                found.append(f"git config {keys[0]}: a dry run's mark, remotes and network settings are not changed.")
+            if writes_config(args) and {"--global", "--system"} & set(args):
+                found.append("git config --global or --system: a dry run does not write the person's own settings.")
             for token in ("--remove-section", "--rename-section"):
                 if token in args:
                     found.append(f"git config {token}: a dry run's mark and its remote are not changed.")
@@ -1424,6 +1512,7 @@ class Judge:
         roots = {entry.get("root") for entry in saved if isinstance(entry, dict) and entry.get("specs")
                  and os.path.realpath(str(entry["specs"])) == top}
         roots.add(loop_paths.production_root(self.start or where))
+        roots.add(loop_paths.production_root(os.environ.get("CLAUDE_PROJECT_DIR") or self.start or where))
         runs = []
         for root in sorted(root for root in roots if root and root != top):
             branch = re.match(r"^loop/(\d+-.+)$", (git(root, "symbolic-ref", "--quiet", "--short", "HEAD",
@@ -1651,12 +1740,14 @@ def inside(sandbox, url):
     return (path + os.sep).startswith(os.path.realpath(sandbox) + os.sep)
 
 
-def pushed_to(folder, args):
-    """Return the address a git push would send to: the remote named, the branch's own, or origin."""
+def pushed_to(folder, args, options=()):
+    """Return the addresses a git push would send to, as git resolves them under the command's own -c options."""
     index, name = subcommand(args, ("-o", "--push-option", "--repo", "--receive-pack", "--exec"))
     repo = next((t.split("=", 1)[1] for t in args if t.startswith("--repo=")), None)
     name = repo or name or "origin"
-    return (git(folder, "remote", "get-url", "--push", name, check=False) or name).strip()
+    given = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]
+    found = git(folder, *given, "remote", "get-url", "--push", "--all", name, check=False) or ""
+    return [line.strip() for line in found.splitlines() if line.strip()] or [name]
 
 
 def named_elsewhere(repo, branches):
