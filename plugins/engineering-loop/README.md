@@ -23,7 +23,11 @@ pointing the loop at a repo of your own.
   both inside the sandbox.
 - **At the end:** `dry_run.py report` checks the end state line by line and prints `dry run: PASS` or `FAIL`, and
   the sandbox is removed (pass `--keep` to keep it; a failed dry run is always kept).
-- **How long, and how many agent runs:** unmeasured until a first dry run has been done.
+- **How long, and how many agent runs:** measured once, on 2026-11-22, in Claude Code 2.1.330 with the orchestrator
+  and every sub-agent on Sonnet: one small use case (`--top N` on the word-count fixture), 13 of 13 checks passed,
+  10 agent runs against the budget of 80, 2 fix rounds, 1 wrong report caught, and 295,802 tokens reported for the
+  sub-agents. That is one run on one small use case, not an average. The orchestrator's own tokens and the
+  wall-clock time were not measured.
 
 It shows that an agent can follow the skills end to end in your tool and that the scripts and the gate work there.
 It shows nothing about GitHub (pull requests, CI, branch protection, the merge policy's question to GitHub) or
@@ -321,12 +325,12 @@ Chock's own record of that agent's plugin format (`agentseam` and Chock's plugin
 - **A folder built on your machine**, because the agent installs only from a local folder in its own layout:
   Antigravity, Goose.
 
-**Only Claude Code has been installed and tried. The loop has not yet completed a run in any agent. The other ten
-have never been installed.**
+**Only Claude Code has been installed and tried, and there the loop has been run once, as a dry run (no GitHub, no
+pull request). It has not been run on a real repo. The other ten have never been installed.**
 
 | Agent | Manifest | Sub-agents | Install | Tested |
 | --- | --- | --- | --- | --- |
-| Claude Code | `.claude-plugin/plugin.json`, repo `.claude-plugin/marketplace.json` | named sub-agents, from the files `plugin.json` lists | `/plugin marketplace add open-coder-ai/engineering-loop` then `/plugin install engineering-loop@engineering-loop` | `claude plugin validate` passes; loop not yet run |
+| Claude Code | `.claude-plugin/plugin.json`, repo `.claude-plugin/marketplace.json` | named sub-agents, from the files `plugin.json` lists | `/plugin marketplace add open-coder-ai/engineering-loop` then `/plugin install engineering-loop@engineering-loop` | `claude plugin validate` passes; run once as a dry run, not on a real repo |
 | Cursor | `.cursor-plugin/plugin.json`, repo `.cursor-plugin/marketplace.json` | named sub-agents, from the same files | Customize → From GitHub Repository → `open-coder-ai/engineering-loop` | not tested |
 | Copilot (CLI, VS Code) | none of its own: it reads the Claude Code manifest and marketplace, as it does for Chock's plugins | whatever Copilot registers from the Claude Code manifest; otherwise the fallback | `copilot plugin marketplace add open-coder-ai/engineering-loop` then `copilot plugin install engineering-loop@engineering-loop` | not tested |
 | Codex | `.codex-plugin/plugin.json`; reads the repo's `.claude-plugin/marketplace.json` | fallback: a fresh session with the agent's file | `codex plugin marketplace add open-coder-ai/engineering-loop` then `codex plugin add engineering-loop@engineering-loop` | not tested |

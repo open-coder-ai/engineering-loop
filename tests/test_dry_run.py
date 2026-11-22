@@ -113,6 +113,8 @@ class DryRun(unittest.TestCase):
         self.assertIn(f"project folder: {os.path.join(self.specs, 'word-count')}", shown)
         with open(os.path.join(self.specs, "word-count", "engineering-loop.md"), encoding="utf-8") as handle:
             settings = handle.read()
+        self.assertIn("- Production repo: [this dry run's sandbox repository; it has no git host]", settings)
+        self.assertNotIn(self.sandbox, settings)
         self.assertIn("- Merge policy: [pr-only]", settings)
         self.assertIn("- Unit tests: `python -m unittest discover -s tests`", settings)
         self.assertIn("- Models: explore [inherit] · write [inherit] · review [inherit]", settings)

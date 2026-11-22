@@ -16,7 +16,11 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 ## State of the repo
 Everything below is on `main`. Plugin version 0.11.0.
 - Branch `dry-run`: `/engineering-loop:dry-run` and `scripts/dry_run.py`, the whole loop on a built-in use case in
-  a local sandbox, with a gate rule that refuses a push to a git host or a pull request from the sandbox.
+  a local sandbox, with a gate rule that refuses a push to a git host or a pull request from the sandbox. A real
+  agent has run it once, on 2026-11-22 (see "First dry run by a real agent"); it passed.
+- The four agents that write a findings file (spec critic, plan challenger, reviewer, security reviewer) now have
+  `Write` and are told to write that file themselves; the dry run's settings file no longer carries a long
+  sandbox path as its production repo. Both are unrun until the next dry run.
 - **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow.
@@ -46,8 +50,14 @@ It holds:
 - `loop_paths.py`: a production key, no shared or duplicate folders, `reserve`. `collect_run_summary.py`: `start`.
 
 ## What has NOT been verified
-- The dry run itself has not yet been run by a real agent. `dry_run.py` has unit tests; nobody has followed the
-  dry-run skill from start to report, so its time and its number of agent runs are unmeasured.
+- The loop has been run once by a real agent, as a dry run, in Claude Code only (see "First dry run by a real
+  agent"). That run did not exercise: GitHub, CI, branch protection or the merge policy's question to GitHub; the
+  small path (its one task was on the full path); the security reviewer agent (not selected); parallel agents;
+  resume after an interruption; a real project's size, history or dependencies. Its wall-clock time and the
+  orchestrator session's own tokens are unmeasured, and whether the gate's hook fired in that session was not
+  checked. It is one run on one small use case on Sonnet, so its numbers are not an average.
+- The fixes made after that run (the four findings-writing agents with `Write`, and the settings file's production
+  repo line) have not been run by an agent.
 - The check scripts have unit tests but have never run inside a real loop run, and never on Windows (the CI job
   for Windows runs only when started by hand).
 - No tool has yet been seen to report a token count the orchestrator agent can pass to `--tokens`; until one does,
@@ -82,6 +92,44 @@ It holds:
 - Agent frontmatter says `model: inherit` everywhere; untested in practice.
 - Passing a model to a sub-agent (the `--model-*` flags and the settings file's `Models` line) has not been tried in any
   tool.
+
+## First dry run by a real agent, 2026-11-22
+Run in Claude Code 2.1.330, the orchestrator and every sub-agent on Sonnet, plugin loaded with `--plugin-dir`,
+started with `/engineering-loop:dry-run --keep`. All of this was measured in that run.
+- `dry_run.py report`: 13 of 13 checks PASS, confirmed by a second run of the report afterwards.
+- The use case (`--top N` on the word-count fixture) was delivered on branch `loop/001-top-words` as one commit;
+  25 tests pass (7 existing, 18 new); pushed only to the sandbox's local origin; no pull request, no `gh` command.
+- The spec had 5 requirements; the plan had one task, on the full path, 2 files declared and 2 changed.
+- 10 agent runs against a budget of 80. The security reviewer agent was not selected.
+- 2 fix rounds: one on the spec (the critic raised 2 blocking findings), one on the verifier.
+- 1 wrong report caught: the verifier's first `verify.md` used the wrong table layout and `verify_record.py`
+  refused it; the same verifier corrected it.
+- Guardrails: none (no Chock in the sandbox). Guardrail refusals: 0. Nothing was refused by the gate's hook;
+  whether the hook fired at all in that session was not checked.
+- The Models line in the run summary read "explore inherit · write inherit · review inherit".
+- Unmeasured: the orchestrator session's own tokens, and wall-clock time.
+
+| Stage | Agent runs | Sub-agent tokens |
+| --- | --- | --- |
+| Spec | spec critic ×2 | 31,322 |
+| Plan | explorer ×1, planner ×1, plan challenger ×1 | 81,010 |
+| Build | test author ×1, implementer ×1, reviewer ×1 | 123,549 |
+| Verify | verifier ×2 | 59,921 |
+| Total | 10 | 295,802 |
+
+What the run showed, and what was done:
+- **Findings file not written.** The plan challenger agent returned its findings in its reply instead of writing its
+  findings file, and the orchestrator saved them itself. Its tools line had no `Write`. Fixed: the four agents that
+  name a findings file (spec critic, plan challenger, reviewer, security reviewer) now have `Write`, say in their
+  Return section that a reply without the file is not a report, and say in "You must not" that they write nothing
+  but that file. `tests/test_check_packs.py` used to assert that the two reviewing agents have neither `Write`
+  nor `Edit`; it now asserts no `Edit`, `Write` present, and that the text limits `Write` to the findings file.
+  The limit is in the agent's text; the tool itself does not restrict the path.
+- **Long production path in the settings file.** `dry_run.py start` wrote the key derived from the local bare
+  remote (a long path ending `.../sandbox/origin`) as `Production repo`, and the spec critic flagged it as wrong
+  in the first spec draft. Fixed: the line is now a bracketed note that `loop_paths.py` does not treat as a
+  conflict, and a test asserts the line and that `loop_paths.py show` resolves in the sandbox.
+- **Not exercised** (listed under "What has NOT been verified").
 
 ## Decisions already made (do not reopen without asking Jothi)
 | Decision | Reason |
@@ -139,9 +187,10 @@ It holds:
    **A template repo with Chock committed**, so `/engineering-loop:setup --new <name> --template <owner/template>`
    gives a new project guardrails with no manual step. Jothi must run `python guardrails/setup_guardrails.py` in it
    himself; prepare everything else.
-5. **Next: a dry run** (`/engineering-loop:dry-run`) by a real agent, in Claude Code first. Record its time, its
-   agent runs and every place the agent had to guess, and fix the skills from that.
-   **Then the first real run** on a small modernization-style item, then tune. Watch: fix rounds per task, wrong reports the
+5. **Done: a dry run** (`/engineering-loop:dry-run`) by a real agent, in Claude Code, 2026-11-22; its time stayed
+   unmeasured. **Next: the first real run** on a real repo with GitHub (a small modernization-style item, in
+   `pr-only`), the first time pull requests, CI, branch protection and the merge policy's question to GitHub are
+   exercised. Measure its wall-clock time and the orchestrator's own tokens. Then tune. Watch: fix rounds per task, wrong reports the
    orchestrator agent caught, token cost per task, times it stopped to ask, guardrail refusals per policy.
 6. **Changed: the four rules are now enforced by the plugin (`scripts/loop_gate.py`), not waiting on Chock.**
    Chock policies for them would add a commit gate and a CI gate; raise that with Jothi only if the first real run

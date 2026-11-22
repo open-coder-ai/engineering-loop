@@ -20,7 +20,7 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 
 <!-- Written by dry_run.py for a dry run. This project is a sandbox on this machine; nothing reaches a git host. -->
 
-- Production repo: __KEY__
+- Production repo: [this dry run's sandbox repository; it has no git host]
 - Default branch: [main]
 - Install: `none`
 - Unit tests: `__TESTS__`
@@ -141,8 +141,7 @@ def start(args):
         raise Stop(f"could not save the link to the specs repo: {said}")
     paths = loop_paths.resolve(production)
     os.makedirs(paths["folder"], exist_ok=True)
-    settings = (SETTINGS.replace("__NAME__", case["name"]).replace("__KEY__", paths["key"])
-                .replace("__TESTS__", case["tests_shown"]))
+    settings = SETTINGS.replace("__NAME__", case["name"]).replace("__TESTS__", case["tests_shown"])
     with open(paths["settings"], "w", encoding="utf-8", newline="\n") as handle:
         handle.write(settings)
     shutil.copyfile(os.path.join(CASES, case["name"], "USE-CASE.md"), os.path.join(sandbox, "USE-CASE.md"))
