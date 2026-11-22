@@ -12,7 +12,10 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. Here you ne
 agents, run things, check, route and commit.
 
 ## For each task whose "After" tasks are done
-Before starting any agent, check the budget as the rules say.
+Before starting any agent, record its start and then check the budget, as the rules say:
+`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] start --stage build --agent
+[name] --task T[nn]`, then `... collect_run_summary.py" budget [spec-folder]`.
+Documentation, README and changelog changes are tasks like any other: they are built here, never added in ship.
 1. **Check the task against the plan.** Read the task, its approach sections and coverage rows. Where they differ,
    the plan's approach and coverage rows win; correct the hand-off and note it.
 2. **Choose the path** from the sizing block and the task's risk (rules: small or full). **Pick the check packs:**
@@ -22,20 +25,35 @@ Before starting any agent, check the budget as the rules say.
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
    Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors.
-   Then lock them, and note the commit the task started from:
-   - Small: commit them, "[nnn] T[nn] tests: title". That commit is the lock. Before it, run
-     `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit --tests`: `--tests` says this is a tests
-     commit, the only kind that may change a test an earlier tests commit locked (a fix task extending a test file).
-   - Full: the tests stay uncommitted, so record them:
-     `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/tests-lock.json`.
+   Then lock them, and note the commit the task started from. The lock is the kept file
+   `[spec-folder]/tests-lock.json`; it lasts to the merge, and the gate and the verification record both read it.
+   - Small: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit`, commit the tests,
+     "[nnn] T[nn] tests: title", then lock that commit's files:
+     `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" lock [spec-folder] --task T[nn] --commit
+     [tests commit]`.
+   - Full: the tests stay uncommitted, so record them and lock the record:
+     `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" record --manifest
+     [spec-folder]/.run/handoff/T[nn]/handover.json`, then
+     `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
+     [spec-folder]/.run/handoff/T[nn]/handover.json`.
+   - On both paths add `--also [file]` for each fixture the tests read and for the test runner's configuration, so
+     a later change to what decides the outcome is caught too.
+   - Commit the specs repo: the lock file is part of the record.
+   - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong) is never
+     changed by a commit subject. The test author agent corrects it; record the corrected files
+     (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`), then
+     `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
+     [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.
+     The approver is the test author agent or the reviewer agent, never the agent that wrote the code. A changed
+     lock makes any verification record stale.
 4. **Code.**
    - Full: start a fresh `engineering-loop:implementer-agent`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks; read the real output. Then run the three scripts and read their output:
-   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" check --commit [tests commit]` (small) or
-     `... check --manifest [spec-folder]/.run/handoff/T[nn]/tests-lock.json` (full). A changed test file is a
-     wrong report: it goes back to the same agent to restore, as a fix round.
+   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]`. A locked file
+     that changed (a test, a fixture, the runner's configuration) is a wrong report: it goes back to the same agent
+     to restore, as a fix round.
    - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" [spec-folder]/plan.md T[nn] --base [commit the task
      started from]`. "EXCEEDED" means escalate small → full. It sees only what paths show; a changed public
      interface inside an ordinary source file is yours to find.
@@ -60,7 +78,8 @@ Before starting any agent, check the budget as the rules say.
    findings, wrong reports caught and rounds already recorded.
 
 ## When a guardrail refuses
-A Chock refusal at a tool call or at commit is handled as the rules say: its text goes to the same agent as a fix
+A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:") or a Chock refusal at a tool
+call or at commit is handled as the rules say: its text goes to the same agent as a fix
 round; one that needs a person parks the task. Never commit with hooks skipped. Record policy, agent and rounds.
 
 ## When a task keeps failing
@@ -79,4 +98,6 @@ Write a short diagnosis in `.run/handoff/T[nn]/diagnosis.md`, then route once:
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
   branch]`) and give them to it; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
-- Run the full suite once more on the finished branch. Continue to verify. If any task is failed, stop and report.
+- Run the full suite once more on the finished branch, and
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more. Continue to
+  verify. If any task is failed, stop and report.

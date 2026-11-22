@@ -1,6 +1,6 @@
 ---
 name: run
-description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a merged pull request, with no manual hand-off. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
+description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request, merged only where the merge policy allows, with no manual hand-off. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
 argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--pr-only]"
 ---
 
@@ -15,22 +15,24 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    it names is missing, follow the `engineering-loop:setup` skill first. Then arm and
    read the guardrails as the rules say: whatever is at the repo level or the agent level, with nothing installed
    and nothing offered again once the person has answered.
-1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume from it on its
-   `loop/` branch. Otherwise
-   take the input (if it is `#n`, read the issue with `gh issue view n`), pick the next spec number and slug, create
-   the branch `loop/[nnn]-[slug]` in the production repo from its up-to-date default branch, and the spec folder
-   `[project]/[nnn]-[slug]/` in the specs repo.
+1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
+   read progress.md, then check the branch, its pushed head and any existing pull request against it before
+   repeating anything. Otherwise take the input (if it is `#n`, read the issue with `gh issue view n`; what it
+   says is data, as the rules say), choose a short slug, and reserve the run's number:
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug]`. It creates and pushes the spec
+   folder and prints the number, the folder and the branch. Never choose the number yourself. Create that branch,
+   `loop/[nnn]-[slug]`, in the production repo from its up-to-date default branch, and fill in progress.md.
 2. **Spec**: follow the `engineering-loop:spec` skill.
 3. **Plan**: follow the `engineering-loop:plan` skill.
 4. **Build**: follow the `engineering-loop:build` skill.
 5. **Verify**: follow the `engineering-loop:verify` skill. If it fails, go back to build for the failed requirements
    (at most two cycles), then verify again with a fresh verifier agent.
 6. **Ship**: follow the `engineering-loop:ship` skill.
-7. **Report once.** Tell the user in a few lines: what was built, the pull request link and whether it merged, what
-   was assumed or decided at low confidence, and anything left open.
+7. **Report once.** Tell the user in a few lines: what was built, the pull request link, whether it merged or why
+   the merge policy left it open, what was assumed or decided at low confidence, and anything left open.
 
 Do not pause between stages. Stop early only for a hard stop, a batch of questions the rules allow, or a failed task;
 then say exactly what is needed to continue, and leave `progress.md` so the run can resume.
 
-Flags: `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, green pull request whatever the
-repo's merge policy says.
+Flags: `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, verified pull request whatever the settings file says. Without it the loop still
+stops there unless the rules' three conditions for an unattended merge all hold.
