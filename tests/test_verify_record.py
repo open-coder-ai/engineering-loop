@@ -96,10 +96,31 @@ class VerifyRecord(RepoCase):
     def test_a_test_runners_own_passing_line_is_evidence(self):
         cells = ("3 passed", "3 passed, 0 failed, 0 skipped", "yes, 12 passed in 0.4s", "Yes: no failures", "PASS",
                  "passed", "OK", "ok  pkg 0.2s", "Ran 3 tests in 0.01s OK", "4 tests passed", "12 passed",
-                 "3 passed, 2 skipped", "0 errors, 5 passed")
+                 "3 passed, 2 skipped", "0 errors, 5 passed", "Tests run: 5, Failures: 0, Errors: 0, Skipped: 0",
+                 "BUILD SUCCESSFUL in 3s", "ok  github.com/acme/errors 0.2s", "tests/errors_test.py::test_x PASSED")
         for cell in cells:
             self.record((R1, R2.replace("| yes |", f"| {cell} |")))
             self.assertEqual(self.check("--merge")[0], 0, cell)
+
+    def test_a_failure_count_a_failed_build_no_passes_and_skipped_alone_are_not_evidence(self):
+        cells = ("Tests run: 5, Failures: 1, Errors: 0, Skipped: 0", "Tests run: 5, Failures: 0, Errors: 2",
+                 "Tests run: 0, Failures: 0, Errors: 0", "BUILD FAILED in 3s", "FAILED", "3 passed, 1 failed",
+                 "1 error", "0 passed", "yes (0 passed)", "skipped", "5 skipped", ".", "not run")
+        for cell in cells:
+            self.record((R1, R2.replace("| yes |", f"| {cell} |")))
+            self.refused("'Ran and passed' says", "--merge")
+
+    def test_a_tests_cell_may_name_the_test_inside_the_file_or_a_class_whose_file_exists(self):
+        write(self.repo, "src/test/java/com/acme/LoginTest.java", "class LoginTest {}\n")
+        self.commit("java test")
+        for cell in ("tests/test_export.py::test_empty", "tests/test_export.py:test_empty",
+                     "tests/test_export.py#test_empty", "tests/test_export.py (test_empty)", "test_export.py",
+                     "com.acme.LoginTest", "com.acme.LoginTest#rejectsWrongPassword"):
+            self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
+            self.assertEqual(self.check("--merge")[0], 0, cell)
+        for cell in ("x.y", "com.acme.MissingTest", "tests/nothing.py::test_x", "the export tests"):
+            self.record((R1, R2.replace("tests/test_export.py, empty", cell)))
+            self.refused("names no file the production repo has", "--merge")
 
     def test_a_requirement_proven_by_running_the_program_names_the_command(self):
         self.record((R1, R2.replace("tests/test_export.py, empty", "command: python -m app export --empty")))

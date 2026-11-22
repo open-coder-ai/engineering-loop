@@ -18,6 +18,9 @@ LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/\d+-[^/]+/(spec\.md|pla
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/\d+/merge\b")
 WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup")
+KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
+SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
 GH_VALUE_FLAGS = ("-R", "--repo")
 MERGE_VALUE_FLAGS = ("-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email",
@@ -333,6 +336,45 @@ def simple_commands(command):
     return pieces
 
 
+def without_heredocs(command):
+    """Return the command with every heredoc body removed: those lines are data, not commands."""
+    kept, waiting = [], []
+    for line in command.split("\n"):
+        if waiting:
+            if line.strip() == waiting[0]:
+                waiting.pop(0)
+            continue
+        kept.append(line)
+        waiting = [found.group(2) for found in HEREDOC.finditer(line.replace("<<<", "   "))]
+    return "\n".join(kept)
+
+
+def unwrapped(tokens):
+    """Return the words of a simple command without leading shell keywords, wrappers, their flags and assignments."""
+    while tokens:
+        if tokens[0] in KEYWORDS or re.match(r"^\w+=", tokens[0]):
+            tokens = tokens[1:]
+        elif tokens[0] in WRAPPERS:
+            tokens = tokens[1:]
+            while tokens and tokens[0].startswith("-"):
+                tokens = tokens[1:]
+        else:
+            break
+    return tokens
+
+
+def inner_command(tokens):
+    """Return the command text a shell -c or an eval runs, or None when the words are neither."""
+    program, rest = os.path.basename(tokens[0]), tokens[1:]
+    if program == "eval":
+        return " ".join(rest)
+    if program in SHELLS:
+        for index, token in enumerate(rest[:-1]):
+            if re.fullmatch(r"-[a-zA-Z]*c", token):
+                return rest[index + 1]
+    return None
+
+
 def subcommand(tokens, value_flags):
     """Return (index of the first word that is not a flag or a flag's value, that word); (len, None) when none."""
     index = 0
@@ -395,8 +437,6 @@ def named_branches(kind, args):
 
 def event_of(tokens, cwd):
     """Return (event, folder, branches named) for one simple command, or None when it is not one the gate judges."""
-    while tokens and (tokens[0] in WRAPPERS or re.match(r"^\w+=", tokens[0])):
-        tokens = tokens[1:]
     if not tokens:
         return None
     program, rest = os.path.basename(tokens[0]), tokens[1:]
@@ -427,16 +467,20 @@ def event_of(tokens, cwd):
 def events(command, cwd):
     """Return (event, folder, text, branches named) for each commit, pull request or merge among the simple commands."""
     found, stack = [], []
-    for depth, text in simple_commands(command):
+    for depth, text in simple_commands(without_heredocs(command)):
         if depth == 1:
             stack.append(cwd)
             continue
         if depth == -1:
             cwd = stack.pop() if stack else cwd
             continue
-        tokens = words(text)
+        tokens = unwrapped(words(text))
         if len(tokens) >= 2 and tokens[0] in ("cd", "pushd"):
             cwd = moved_to(cwd, tokens[1])
+            continue
+        inner = inner_command(tokens) if tokens else None
+        if inner:
+            found += events(inner, cwd)
             continue
         event = event_of(tokens, cwd)
         if event:
@@ -460,13 +504,13 @@ def hook():
         return 0
     mark_hook_seen(repo)
     findings = []
-    for event, folder, segment, branches in events(command, repo):
+    for event, folder, _segment, branches in events(command, repo):
         other = named_elsewhere(folder, branches) if event != "commit" else None
         if other:
             findings.append(f"{other} is not the branch checked out here. Run it from the branch, so it can be checked.")
             continue
         try:
-            findings += check(folder, event, segment)
+            findings += check(folder, event, command)
         except CannotCheck as error:
             findings.append(f"the gate could not check this {event}: {error}")
     if findings:

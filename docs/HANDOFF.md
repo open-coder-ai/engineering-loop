@@ -208,8 +208,19 @@ output (`Ran 3 tests in 0.01s OK`) was refused as evidence while `yes` passed; a
 and `&&` inside quotes. The approver is now compared without its plugin prefix, case or separators, and the
 implementer, builder and orchestrator agents are refused.
 
-What stays as a stated limit: the marker can be written by hand; `gh pr merge` by number, or with no argument,
-from a branch that is not the loop branch is not judged; a command built from a variable or an alias is not seen.
+**Third check, 2026-11-22.** The regressions were confirmed fixed, and no correct work was found refused through
+the hook. It found four more evidence formats refused (JUnit and Gradle lines, a Go package path containing
+"errors", a pytest `PASSED` line), `check_coverage.py` accepting a tests cell the gate refused, a heredoc body
+read as a command, and `bash -c`, `if … then`, `{ … }` and `!` hiding a commit. All are fixed: evidence is
+decided by counts and status words, never by a path's text; the verify stage and the gate give the same decision
+for the same record; a heredoc body is data; and the hook reads through a shell `-c`, `eval`, shell keywords and
+prefixes. The reviewer's judgement: safe to merge as a pull-request-only default; unattended merge should stay
+off until GitHub enforces the record.
+
+What stays as a stated limit: the marker can be written by hand; the lock's change record is written by whoever
+calls `lock`, so it records a claim of approval and does not prove one; `gh pr merge` by number, or with no
+argument, from a branch that is not the loop branch is not judged; a command built from a variable or an alias, or
+run by a script file, is not seen.
 
 What it marked NOT MET and stays open: H3's isolation. No agent has been verified to keep a sub-agent from
 pushing or merging; that is instruction only, and it is why unattended merge is off by default.

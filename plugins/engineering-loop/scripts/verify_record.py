@@ -9,10 +9,14 @@ import sys
 from loop_md import requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
-PASSED = re.compile(r"^yes\b|\bpass(ed|es)?\b|\bok\b")
-NONE_PASSED = re.compile(r"\b0\s+(tests?\s+)?pass(ed)?\b|^no\b|\bnot (ok|run)\b|\bdid not\b")
-NOTHING_WRONG = re.compile(r"\b(0|no)\s+(tests?\s+)?(fail\w*|error\w*)")
-WRONG = re.compile(r"\b(fail\w*|error\w*)\b")
+PASSED = re.compile(r"^yes\b|\bpass(ed|es|ing)?\b|\bok\b|\bsuccess(ful|fully)?\b")
+NONE_PASSED = re.compile(r"\b0\s+(tests?\s+)?pass(ed|ing)?\b|\bpass(ed|ing)?\s*[:=]\s*0\b|^no\b|\bnot (ok|run)\b|\bdid not\b")
+BAD = r"(?:fail(?:ed|ures?|ing|s)?|errors?|errored)"
+COUNT_BEFORE = re.compile(rf"\b(\d+|no)\s+(?:tests?\s+)?{BAD}\b")
+COUNT_AFTER = re.compile(rf"\b{BAD}\s*[:=]\s*(\d+)\b")
+WRONG = re.compile(rf"\b{BAD}\b")
+TESTS_RUN = re.compile(r"\btests? run\s*[:=]\s*(\d+)")
+NAME = re.compile(r"[\w./\\-]*\w")
 FILE = re.compile(r"[\w./-]*\w\.\w+")
 COMMAND = re.compile(r"^`?command:\s*\S")
 COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
@@ -51,6 +55,11 @@ def head(repo):
     return result.stdout.strip()
 
 
+def in_repo(repo):
+    """Say whether the folder is inside a git repository that has a commit."""
+    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, check=False).returncode == 0
+
+
 def lock_hash(spec_dir):
     """Return the sha256 of the spec folder's tests-lock.json, or 'none' when it has none."""
     return sha256(os.path.join(spec_dir, "tests-lock.json")) or "none"
@@ -66,18 +75,29 @@ def rows(text):
     return [cells + [""] * (7 - len(cells)) for cells in table_rows(section(text, "Every requirement")) if cells[0]]
 
 
+def tracked(repo):
+    """Return the paths the production repo has at HEAD."""
+    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", "HEAD"], capture_output=True,
+                            text=True, check=False)
+    return [name for name in result.stdout.split("\0") if name] if result.returncode == 0 else []
+
+
 def names_evidence(cell, repo):
     """Say whether a 'Tests that prove it' cell names a file the production repo has, or the command that was run."""
     if COMMAND.search(cell.strip()):
         return True
-    named = FILE.findall(cell)
+    named = [name.lstrip("./") for name in FILE.findall(cell)]
     if repo is None:
         return bool(named)
-    return any(
-        subprocess.run(["git", "-C", repo, "cat-file", "-e", f"HEAD:{name.lstrip('./')}"], capture_output=True,
-                       check=False).returncode == 0
-        for name in named
-    )
+    paths = tracked(repo)
+    stems = {os.path.splitext(os.path.basename(path))[0] for path in paths}
+    bases = {os.path.basename(path) for path in paths}
+    for name in named:
+        if name in paths or ("/" not in name and name in bases):
+            return True
+        if "/" not in name and name.rsplit(".", 1)[-1] in stems:
+            return True
+    return False
 
 
 def problems(spec_dir, repo=None):
@@ -124,11 +144,16 @@ def problems(spec_dir, repo=None):
 
 
 def ran_and_passed(cell):
-    """Say whether a 'Ran and passed' cell says the tests passed and reports no failure, error or zero passed."""
-    cell = cell.strip().lower()
-    if NONE_PASSED.search(cell) or WRONG.search(NOTHING_WRONG.sub("", cell)):
+    """Say whether a 'Ran and passed' cell says the tests passed: by counts and status words, never by a path's text."""
+    text = " ".join(word for word in cell.strip().lower().split() if not re.search(r"[/\\]|\w\.\w|::", word))
+    counts = [found.group(1) for found in COUNT_BEFORE.finditer(text)] + COUNT_AFTER.findall(text)
+    if any(count not in ("0", "no") for count in counts):
         return False
-    return bool(PASSED.search(cell))
+    text = COUNT_AFTER.sub(" ", COUNT_BEFORE.sub(" ", text)).strip()
+    if NONE_PASSED.search(text) or WRONG.search(text):
+        return False
+    ran = TESTS_RUN.search(text)
+    return bool(PASSED.search(text)) or bool(ran and int(ran.group(1)) > 0)
 
 
 def stale(spec_dir, repo):

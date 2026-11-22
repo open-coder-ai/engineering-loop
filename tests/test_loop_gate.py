@@ -151,6 +151,65 @@ class LoopGate(RepoCase):
         for command in ("gh pr --repo o/r merge 5", "gh api -X PUT repos/o/r/pulls/5/merge", "gh pr -R o/r create"):
             self.assertIn("no verify.md", self.hook(command)["permissionDecisionReason"], command)
 
+    def test_the_hook_reads_through_a_shell_c_and_shell_keywords_and_prefixes(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        elsewhere, name = os.path.dirname(self.repo), os.path.basename(self.repo)
+        commands = (
+            'bash -c "git commit -am wip"',
+            "sh -c 'git add -A && git commit -m wip'",
+            "bash -lc 'git commit -am wip'",
+            "eval 'git commit -am wip'",
+            "if true; then git commit -am wip; fi",
+            "while false; do :; done; git commit -am wip",
+            "{ git commit -am wip; }",
+            "! git commit -am wip",
+            "time git commit -am wip",
+            "exec git commit -am wip",
+            "env GIT_AUTHOR_NAME=x git commit -am wip",
+            "sudo -E git commit -am wip",
+            "command git commit -am wip",
+            "A=1 B=2 git commit -am wip",
+        )
+        for command in commands:
+            answer = self.hook(command)
+            self.assertIsNotNone(answer, command)
+            self.assertIn("spec first", answer["permissionDecisionReason"])
+        answer = self.hook(f"bash -c 'cd {name} && git commit -am wip'", cwd=elsewhere)
+        self.assertIn("spec first", answer["permissionDecisionReason"])
+        for command in ('bash -c "git status"', "if true; then git status; fi", "{ ls; }", "bash script.sh commit"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_heredoc_body_is_data_and_never_a_command(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        for mark in ("EOF", "'EOF'", '"EOF"', "-EOF"):
+            body = f"cat <<{mark} > notes.txt\ngit commit -am wip\ngh pr merge 5\nEOF\ngit status"
+            self.assertIsNone(self.hook(body), mark)
+        self.assertIsNone(self.hook("python - <<'PY'\nprint('git commit')\nPY"))
+        answer = self.hook("cat <<EOF > notes.txt\nhello\nEOF\ngit commit -am wip")
+        self.assertIn("spec first", answer["permissionDecisionReason"])
+
+    def test_ordinary_commands_stay_silent_on_a_loop_branch_in_good_standing(self):
+        self.small_task()
+        self.finish()
+        body = "## Goal\nExport.\n\nNot proven by the loop: none. A person may merge; commit history is clean. " * 20
+        commands = (
+            "git add -A",
+            "git status --short",
+            "git log --oneline -5",
+            "git push -u origin loop/001-export",
+            "git diff --stat",
+            "gh pr view --json number",
+            "gh pr checks --watch",
+            "gh pr list --head loop/001-export",
+            f'gh pr create --title "[001] Export" --body "{body}"',
+            "gh pr create --title '[001] Export' --body-file - <<'EOF'\nmerge this; then commit\nEOF",
+            "git commit --allow-empty -F - <<'EOF'\n[001] T02: export; merge && commit (again)\nEOF",
+            'git commit --allow-empty -m "$(cat <<\'EOF\'\n[001] T02: say \"merge\"; done\nEOF\n)"',
+            'bash -c "git status && gh pr view"',
+        )
+        for command in commands:
+            self.assertIsNone(self.hook(command), command)
+
     def test_a_command_built_from_a_variable_is_not_seen_by_the_hook(self):
         write(self.repo, "src/export.py", "def export(): return 1\n")
         self.assertIsNone(self.hook("g=git; $g commit -am wip"))
