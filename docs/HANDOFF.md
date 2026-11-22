@@ -429,6 +429,15 @@ rulesets; the settings' default branch was never compared with GitHub's; several
 app was required. F2: inherited `GIT_DIR` made `status` read the original repo; `clean` trusted a forgeable marker and
 a symlink crashed it; code could enter from submodules, symlinks and sourceless `.pyc` files.
 
+Re-review of the fixes (branch `review-2-remediation`): `verify_checkout.py prepare` now only creates a new
+`engineering-loop-verify-<random>` folder (`--into` names its existing parent); `clean` refuses any other name, `/`, the
+home, the loop home, the current folder and their ancestors. A zero count beside a failure word (`0 crashed`,
+`interrupted: 0`) is no longer refused. `.pyo` is treated like `.pyc`; an untracked native module outside build folders
+fails `status`. Stated, not done: the real `branches/<b>` answer has no `strict`/`enforce_admins`, so classic protection
+read that way always gives `pr-only` (safe); using it needs `branches/<b>/protection`, which needs admin rights.
+Untracked files in build/dist/target/node_modules are allowed and listed, and a `.pyc` beside its tracked `.py` is not
+compared with it: setup is trusted that far.
+
 Status of the first review's findings, brought forward:
 
 | ID | Status now |

@@ -38,9 +38,10 @@ GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
 CARGO = re.compile(r"\btest result:\s*(\w+)\.\s*(\d+) passed;\s*(\d+) failed;?(?:\s*\d+ ignored;?)?"
                    r"(?:\s*\d+ measured;?)?(?:\s*\d+ filtered out;?)?(?:\s*finished in [\d.]+s)?")
 MAVEN = re.compile(r"\btests run:\s*(\d+),\s*failures:\s*(\d+),\s*errors:\s*(\d+)(?:,\s*skipped:\s*(\d+))?")
-FAILURE_WORD = re.compile(
-    r"\b(?:time(?:d)?[\s-]?out|crash(?:ed)?|panic(?:ked)?|killed|aborted|segmentation fault|segfault|core dumped"
-    r"|interrupted|cancel(?:l)?ed)\b")
+FAILURE_WORDS = (r"(?:time(?:d)?[\s-]?out|crash(?:ed)?|panic(?:ked)?|killed|aborted|segmentation fault|segfault"
+                 r"|core dumped|interrupted|cancel(?:l)?ed)")
+FAILURE_WORD = re.compile(rf"\b{FAILURE_WORDS}\b")
+ZERO_FAILURE = re.compile(rf"\b0\s+{FAILURE_WORDS}\b|\b{FAILURE_WORDS}\s*[:=]\s*0\b")
 UNEXPECTED = re.compile(r"\bunexpected successes\s*=\s*\d+\b")
 EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|return(?:ed)?(?:[\s_]+(?:status|code))?"
                   r"|returncode|rc|status)\s*[:=]?\s*(-?\d+)\b")
@@ -275,7 +276,7 @@ def ran_verdict(cell):
     goes = len(GO_OK.findall(text))
     text = GO_OK.sub(" ", CASE_PASSED.sub(" ", text))
     text = " ".join(word for word in text.split() if not re.search(r"[/\\]|\w\.\w|::", word))
-    if FAILURE_WORD.search(text):
+    if FAILURE_WORD.search(ZERO_FAILURE.sub(" ", text)):
         return "it names a timeout, crash, abort or interruption"
     for suite in SUITES.findall(text):
         if any(int(count.replace("no", "0")) for count in COUNT_BEFORE.findall(suite)) or any(

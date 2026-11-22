@@ -17,6 +17,8 @@ MARKER = "engineering-loop-verify-checkout"
 RECORD = "verify-checkouts.json"
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 PYC = (".pyc", ".pyo")
+PREFIX = "engineering-loop-verify-"
+CHECKOUT_NAME = re.compile(r"^engineering-loop-verify-[a-z0-9_]{8}$")
 
 
 def git(folder, *args):
@@ -79,11 +81,6 @@ def recorded_commit(checkout):
     return lines[0], lines[1] if len(lines) > 1 else ""
 
 
-def empty_or_missing(folder):
-    """Say whether a folder does not exist or has nothing in it."""
-    return not os.path.exists(folder) or (os.path.isdir(folder) and not os.listdir(folder))
-
-
 def inside(folder, parent):
     """Say whether a folder is the parent or below it."""
     return os.path.commonpath([os.path.realpath(folder), os.path.realpath(parent)]) == os.path.realpath(parent)
@@ -117,11 +114,15 @@ def prepare(repo, commit, into):
     if not FULL_SHA.match(sha):
         stop(f"{commit} is not a commit")
     top = run_git(repo, "rev-parse", "--show-toplevel").strip()
-    if into is not None and not empty_or_missing(into):
-        stop(f"{into} exists and is not empty")
-    target = os.path.abspath(into) if into else tempfile.mkdtemp(prefix="verify-checkout-")
-    if inside(target, top):
-        stop(f"{target} is inside the repository's working tree")
+    parent = os.path.abspath(into) if into else tempfile.gettempdir()
+    if not os.path.isdir(parent):
+        stop(f"{parent} is not an existing folder to create the checkout in")
+    if inside(parent, top):
+        stop(f"{parent} is the repository's working tree or inside it")
+    try:
+        target = tempfile.mkdtemp(prefix=PREFIX, dir=parent)
+    except OSError as error:
+        stop(f"a checkout cannot be created in {parent}: {error.strerror}")
     token = secrets.token_hex(16)
     try:
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)
@@ -204,10 +205,16 @@ def clean(checkout):
     entry = checkouts.get(real)
     if not isinstance(entry, dict) or not isinstance(entry.get("token"), str) or not isinstance(entry.get("repo"), str):
         stop(f"{checkout} is not a checkout this machine's verify_checkout.py prepared: left alone")
+    if not CHECKOUT_NAME.match(os.path.basename(checkout.rstrip(os.sep))) or not CHECKOUT_NAME.match(
+            os.path.basename(real)):
+        stop(f"{checkout} is not named like a folder prepare creates: left alone")
     if recorded_commit(real)[1] != entry["token"]:
         stop(f"{checkout} does not carry the token prepare recorded: left alone")
     if inside(real, entry["repo"]) or inside(entry["repo"], real):
         stop(f"{checkout} is, holds or lies inside the repository it was cloned from: left alone")
+    guarded = [os.sep, os.path.expanduser("~"), loop_paths.home(), os.getcwd()]
+    if any(inside(path, real) for path in guarded):
+        stop(f"{checkout} is, or holds, the root, your home, the loop folder or the current folder: left alone")
     try:
         shutil.rmtree(real)
     except OSError as error:
@@ -222,10 +229,10 @@ def main(argv=None):
     """Run prepare, status or clean; exit 0 when done, 1 when the checkout changed, 2 when it could not run."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    prep = commands.add_parser("prepare", help="create a fresh checkout of one commit outside the working tree")
+    prep = commands.add_parser("prepare", help="create a fresh checkout of one commit in a new folder")
     prep.add_argument("--repo", default=".", help="the repository to take the commit from")
     prep.add_argument("--commit", default="HEAD", help="the commit to check out (default HEAD)")
-    prep.add_argument("--into", help="a folder that does not exist or is empty (default: a new temporary folder)")
+    prep.add_argument("--into", help="an existing parent folder outside the repo (default: the temp dir)")
     stat = commands.add_parser("status", help="exit 1 when the checkout's candidate files changed since prepare")
     stat.add_argument("folder", help="the checkout printed by prepare")
     cln = commands.add_parser("clean", help="remove a checkout prepare made, and only that")

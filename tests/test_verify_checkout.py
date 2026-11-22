@@ -13,6 +13,7 @@ from helpers import RepoCase, run_script, write
 HEAD = "import unittest\n\nimport {}\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assert"
 FAILING = HEAD.format("mod") + "Equal(mod.value(), 2)\n"
 PASSING = FAILING.replace("2)", "1)")
+PATTERN = r"^engineering-loop-verify-[a-z0-9_]{8}$"
 HELPER_TEST = HEAD.format("helper") + "True(helper.OK)\n"
 
 
@@ -258,28 +259,106 @@ class VerifyCheckout(RepoCase):
     def test_errors_exit_2_with_one_line(self):
         code, _, _, err = self.prepare("--commit", "0" * 40)
         self.assertEqual((code, len(err.strip().splitlines())), (2, 1))
-        into = os.path.join(self.repo, "..", "dirty-into")
-        write(into, "keep.txt", "x")
-        self.addCleanup(shutil.rmtree, into, True)
-        code, _, _, err = self.prepare("--into", into)
-        self.assertEqual((code, len(err.strip().splitlines())), (2, 1))
-        self.assertTrue(os.path.exists(os.path.join(into, "keep.txt")))
-        code, _, _, err = self.prepare("--into", os.path.join(self.repo, "inside"))
-        self.assertEqual(code, 2)
+        missing = os.path.join(os.path.dirname(self.repo), "no-such-parent")
+        code, folder, _, err = self.prepare("--into", missing)
+        self.assertEqual((code, folder, len(err.strip().splitlines()), os.path.exists(missing)), (2, None, 1, False))
+        for into in (self.repo, os.path.join(self.repo, ".git")):
+            before = sorted(os.listdir(into))
+            code, _, _, err = self.prepare("--into", into)
+            self.assertEqual((code, len(err.strip().splitlines()), sorted(os.listdir(into))), (2, 1, before))
         missing = os.path.join(os.path.dirname(self.repo), "no-such-repo")
         code, _, err = run_script("verify_checkout.py", "prepare", "--repo", missing)
         self.assertEqual(code, 2)
 
-    def test_into_an_empty_folder_and_an_older_commit(self):
+    def test_into_names_the_parent_and_the_checkout_is_a_new_random_folder_in_it_and_an_older_commit(self):
         old = self.head
         write(self.repo, "test_mod.py", PASSING)
         self.commit("passing")
-        into = os.path.join(self.repo, "..", "empty-into")
-        os.makedirs(into)
-        self.addCleanup(shutil.rmtree, into, True)
-        code, folder, _, _ = self.prepare("--commit", old, "--into", into)
+        parent = tempfile.TemporaryDirectory()
+        self.addCleanup(parent.cleanup)
+        write(parent.name, "keep.txt", "k")
+        code, folder, _, _ = self.prepare("--commit", old, "--into", parent.name)
         self.assertEqual(code, 0)
+        self.assertEqual(os.path.dirname(os.path.realpath(folder)), os.path.realpath(parent.name))
+        self.assertRegex(os.path.basename(folder), PATTERN)
         self.assertEqual(self.unittest_in(folder), 1)
+        self.assertEqual(run_script("verify_checkout.py", "clean", folder)[0], 0)
+        self.assertEqual(os.listdir(parent.name), ["keep.txt"])
+
+    def test_the_default_checkout_is_a_random_folder_in_the_system_temp_dir(self):
+        _, folder, _, _ = self.prepare()
+        self.assertRegex(os.path.basename(folder), PATTERN)
+        self.assertEqual(os.path.dirname(os.path.realpath(folder)), os.path.realpath(tempfile.gettempdir()))
+
+    def test_into_the_loop_home_or_a_stand_in_home_only_adds_a_new_folder_and_clean_removes_only_it(self):
+        fake = tempfile.TemporaryDirectory()
+        self.addCleanup(fake.cleanup)
+        write(self.home, "settings.md", "s")
+        write(fake.name, "doc.txt", "d")
+        for parent, kept in ((self.home, "settings.md"), (fake.name, "doc.txt")):
+            code, folder, _, _ = self.prepare("--into", parent)
+            self.assertEqual(code, 0)
+            self.assertEqual(run_script("verify_checkout.py", "clean", folder, env={"HOME": fake.name})[0], 0)
+            self.assertFalse(os.path.exists(folder))
+            self.assertTrue(os.path.isfile(os.path.join(parent, kept)))
+            self.assertTrue(os.path.isdir(parent))
+
+    def crafted(self, folder, loop_home=None, cwd=None, **env):
+        """Record a folder as a checkout with a matching marker, as a forger would, and run clean on it."""
+        home = loop_home or self.home
+        os.makedirs(home, exist_ok=True)
+        self.forge(folder)
+        with open(os.path.join(home, "verify-checkouts.json"), "w", encoding="utf-8") as handle:
+            json.dump({"checkouts": {os.path.realpath(folder): {"token": "forged", "repo": self.repo}}}, handle)
+        return run_script("verify_checkout.py", "clean", folder, env={"ENGINEERING_LOOP_HOME": home, **env},
+                          cwd=cwd)
+
+    def test_clean_refuses_a_crafted_record_for_a_folder_whose_name_is_not_a_prepared_one(self):
+        by = tempfile.TemporaryDirectory()
+        self.addCleanup(by.cleanup)
+        victim = os.path.join(by.name, "precious")
+        write(victim, "keep.txt", "k")
+        other = os.path.join(by.name, "other-home")
+        names = ("precious", "engineering-loop-verify-", "engineering-loop-verify-ABCDEFGH",
+                 "x-engineering-loop-verify-abcdefgh")
+        for name in names:
+            folder = os.path.join(by.name, name)
+            os.makedirs(folder, exist_ok=True)
+            code, out, err = self.crafted(folder, loop_home=other)
+            self.assertEqual((code, out, len(err.strip().splitlines())), (2, "", 1), name)
+            self.assertTrue(os.path.isdir(folder), name)
+        self.assertTrue(os.path.exists(os.path.join(victim, "keep.txt")))
+
+    def test_clean_refuses_a_folder_that_is_or_holds_slash_the_home_the_loop_home_or_the_cwd(self):
+        by = tempfile.TemporaryDirectory()
+        self.addCleanup(by.cleanup)
+        folder = os.path.join(by.name, "engineering-loop-verify-abcd1234")
+        for held, env in (("home", "HOME"), ("loop", "ENGINEERING_LOOP_HOME"), ("cwd", None)):
+            inner = os.path.join(folder, held)
+            write(inner, "keep.txt", "k")
+            kwargs = {"HOME": inner} if env == "HOME" else {"cwd": inner} if env is None else {}
+            home = inner if env == "ENGINEERING_LOOP_HOME" else None
+            code, out, err = self.crafted(folder, loop_home=home, **kwargs)
+            self.assertEqual((code, out, len(err.strip().splitlines())), (2, "", 1), held)
+            self.assertTrue(os.path.exists(os.path.join(inner, "keep.txt")), held)
+        code, _, err = run_script("verify_checkout.py", "clean", os.sep)
+        self.assertEqual((code, len(err.strip().splitlines())), (2, 1))
+        self.assertTrue(os.path.isdir(self.repo))
+
+    def test_status_lists_a_pyo_like_a_pyc_and_an_untracked_native_module_outside_build_folders_fails(self):
+        write(self.repo, "pkg/x.py", "x = 1\n")
+        self.commit("a module")
+        _, folder, _, _ = self.prepare()
+        for path in ("pkg/__pycache__/gone.cpython-313.pyo", "pkg/__pycache__/gone.pyo", "pkg/ext.so", "pkg/ext.pyd",
+                     "ext.dylib", "addon.node"):
+            write(folder, path, "x")
+            code, out, _ = run_script("verify_checkout.py", "status", folder)
+            self.assertEqual((code, path in out), (1, True), path)
+            os.remove(os.path.join(folder, path))
+        for path in ("build/ext.so", "dist/a.pyd", "target/debug/a.dylib", "node_modules/m/a.node",
+                     "pkg/__pycache__/x.cpython-313.pyo"):
+            write(folder, path, "x")
+        self.assertEqual(run_script("verify_checkout.py", "status", folder)[0], 0)
 
 
 if __name__ == "__main__":

@@ -106,7 +106,9 @@ class VerifyRecord(RepoCase):
             "Tests: 1 skipped, 2 passed, 3 total", "Test Suites: 1 passed, 1 total Tests: 3 passed, 3 total",
             "test result: ok. 3 passed; 0 failed; 0 ignored", "ok  pkg 0.2s", "ok  github.com/acme/errors 0.2s",
             "3 passing", "5 examples, 0 failures", "5 examples, 0 failures, 2 pending",
-            "tests/errors_test.py::test_x PASSED",
+            "tests/errors_test.py::test_x PASSED", "3 passed, 0 crashed", "3 passed, interrupted: 0",
+            "3 passed, 0 timed out", "3 passed, 0 killed", "3 passed, 0 aborted", "3 passed, timeouts=0 0 timeout",
+            "3 passed, crashed=0",
         )
         for cell in cells:
             self.ran(cell)
@@ -122,7 +124,8 @@ class VerifyRecord(RepoCase):
             "4 passed, 0 failed, exit 1", "3 passed, exit status 1", "3 passed, returned 2", "3 passed, 4 passed",
             "Tests run: 5, Failures: 0, Errors: 0 and 3 passed", "Ran 3 tests in 0.01s",
             "yes", "Yes: no failures", "PASS", "passed", "OK", "ok", "BUILD SUCCESSFUL in 3s", "skipped",
-            "yes (0 passed)", ".", "not run",
+            "yes (0 passed)", ".", "not run", "3 passed, 1 crashed", "3 passed, interrupted: 2", "3 passed, 10 killed",
+            "3 passed, 0 crashed, 1 timed out", "3 passed, aborted: 0, killed",
         )
         for cell in cells:
             self.ran(cell)

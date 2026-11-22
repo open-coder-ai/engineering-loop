@@ -112,7 +112,7 @@ the result and does its own check: both, not one instead of the other.
 | `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `findings FILE` checks a saved findings file against the count line its agent ended with. `record ... start` is written before an agent is started; `budget` counts the larger of starts and finished runs, so agents started together count before they finish | every stage, ship; `start` then `budget` before each agent is started |
 | `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number, creates the spec folder, and commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
 | `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
-| `verify_checkout.py` | `prepare` makes a fresh checkout of the exact stamped commit outside the working tree, without the original's staged, unstaged or untracked files. `status` fails when setup or tests changed a tracked file or left an untracked file that is not build output (a `.pyc` counts only in `__pycache__/` beside its tracked `.py`), and lists the build output it allowed. `prepare` refuses submodules and symbolic links that leave the checkout, runs git with no `GIT_*` variable, and records each checkout (real path, token, source repo) in `~/.engineering-loop/verify-checkouts.json`. `clean` removes only a recorded checkout whose marker token matches, never the source repo or a folder holding it or inside it, never a symbolic link; a failed run keeps it as evidence. The original checkout is never touched | verify |
+| `verify_checkout.py` | `prepare` makes a fresh checkout of the exact stamped commit in a new `engineering-loop-verify-<random>` folder (in the system temp dir, or in the existing parent folder `--into` names, never in the repo), without the original's staged, unstaged or untracked files. `status` fails when setup or tests changed a tracked file or left an untracked file that is not build output (a `.pyc` counts only in `__pycache__/` beside its tracked `.py`), and lists the build output it allowed. `prepare` refuses submodules and symbolic links that leave the checkout, runs git with no `GIT_*` variable, and records each checkout (real path, token, source repo) in `~/.engineering-loop/verify-checkouts.json`. `clean` removes only a recorded checkout named like that whose marker token matches, never the source repo or a folder holding it or inside it, `/`, your home, the loop folder, the current folder or an ancestor of them, never a symbolic link; a failed run keeps it as evidence. The original checkout is never touched | verify |
 | `merge_policy.py` | not a check: prints `merge policy: auto` or `merge policy: pr-only (<reason>)` (see "Merge policy") | ship, before any merge |
 | `dry_run.py` | not a check: `start` builds the sandbox for a dry run, `report` checks its end state and prints `dry run: PASS` or `FAIL`, `clean` removes it | the dry-run skill |
 
@@ -283,6 +283,12 @@ What stays:
   changed locked file acceptable to `ci`.
 
 Auto-merge is as before: `pr-only` by default, and a person merging the pull request is the control.
+
+Limits stated, not fixed: the `branches/<b>` answer from GitHub has no `strict` or `enforce_admins` in its `protection`
+summary, so classic protection read that way always gives `pr-only` (safe). Relying on classic protection would need
+the policy to read `branches/<b>/protection`, which needs admin rights; that is not done. In the fresh checkout,
+untracked files in `build/`, `dist/`, `target/` and `node_modules/` are allowed and listed, and a `.pyc` beside its
+tracked `.py` is not compared with it: setup is trusted that far.
 
 ## What is enforced, and where
 Three layers, each with a limit. The PreToolUse hook (Claude Code only) reads a command's text before it runs: it stops
