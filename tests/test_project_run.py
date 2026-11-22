@@ -1,0 +1,553 @@
+"""Tests for project_run.py: the settings it reads, the command it builds, and whole projects run against stand-ins."""
+import hashlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+from helpers import SCRIPTS, run_script, stand_in, write
+
+sys.path.insert(0, SCRIPTS)
+import project_run  # noqa: E402
+
+AGENT = '''import json, os, re, subprocess, sys, time
+
+world = json.load(open(os.environ["WORLD"]))
+prompt = sys.argv[1]
+
+
+def run(*args):
+    """Run a command in the production repo and return its output."""
+    done = subprocess.run(args, check=True, capture_output=True, text=True, cwd=world["prod"])
+    return done.stdout.strip()
+
+
+def git(*args):
+    """Run git as a test author."""
+    return run("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", *args)
+
+
+def state():
+    """Return the stand-in GitHub state."""
+    return json.load(open(world["state"]))
+
+
+def put(data):
+    """Save the stand-in GitHub state."""
+    json.dump(data, open(world["state"], "w"))
+
+
+def log(line):
+    """Append one line to the events log."""
+    with open(world["events"], "a") as handle:
+        handle.write(line + "\\n")
+
+
+print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))
+plan = json.load(open(world["plan"]))
+if prompt.startswith("/engineering-loop:project finish"):
+    data = state()
+    data["prs"].append({"number": len(data["prs"]) + 1, "item": None, "state": "OPEN", "base": "main",
+                        "head": world["branch"]})
+    put(data)
+    log("final")
+    sys.exit(0)
+item, base = re.search(r"--item (\\S+) --base (\\S+)", prompt).groups()
+log("session " + item)
+how = plan.get(item, "merge")
+spec = None
+for name in sorted(os.listdir(world["folder"])):
+    path = os.path.join(world["folder"], name, "item.json")
+    if os.path.exists(path) and json.load(open(path))["item"] == item:
+        spec = os.path.join(world["folder"], name)
+if spec is None:
+    number = 1 + len([n for n in os.listdir(world["folder"]) if re.match(r"\\d+-", n)])
+    spec = os.path.join(world["folder"], "%03d-%s" % (number, item.lower()))
+    os.makedirs(spec)
+    json.dump({"item": item, "base": base, "approval": "x"}, open(os.path.join(spec, "item.json"), "w"))
+if how == "stop":
+    subprocess.run([sys.executable, world["driver"], "stop", "--repo", world["prod"]], check=True, env=os.environ)
+    how = "merge"
+if how == "hang":
+    time.sleep(120)
+if how == "crash":
+    sys.exit(1)
+if how in ("fail", "park"):
+    result = {"item": item, "state": "failed" if how == "fail" else "parked", "pr": None, "verified_commit": None,
+              "reason": "stand-in " + how}
+    json.dump(result, open(os.path.join(spec, "result.json"), "w"))
+    sys.exit(0)
+data = state()
+pr = next((p for p in data["prs"] if p["item"] == item), None)
+if pr is None:
+    git("fetch", "-q", "origin")
+    git("checkout", "-q", "-B", "loop/" + os.path.basename(spec), "origin/" + base)
+    if how == "repair":
+        git("rm", "-q", "BROKEN")
+    else:
+        open(os.path.join(world["prod"], item + ".txt"), "w").write(item)
+        git("add", "-A")
+    if how == "break":
+        open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
+        git("add", "-A")
+    git("commit", "-q", "-m", item)
+    pr = {"number": len(data["prs"]) + 1, "item": item, "state": "OPEN", "base": base, "head": git("rev-parse", "HEAD")}
+    data["prs"].append(pr)
+    put(data)
+    log("pr_created " + item)
+if how in ("slow", "crash_after_pr"):
+    open(world["marker"], "w").write(item)
+    if how == "slow":
+        time.sleep(120)
+    sys.exit(1)
+if how != "forge":
+    git("push", "-q", "origin", pr["head"] + ":refs/heads/" + base)
+    data = state()
+    next(p for p in data["prs"] if p["number"] == pr["number"])["state"] = "MERGED"
+    put(data)
+os.makedirs(os.path.join(spec, ".run"), exist_ok=True)
+with open(os.path.join(spec, ".run", "run-log.jsonl"), "w") as handle:
+    handle.write('{"kind": "agent"}\\n{"kind": "agent"}\\n{"kind": "start"}\\n')
+open(os.path.join(spec, "verify.md"), "w").write("Commit verified: " + pr["head"] + "\\n")
+json.dump({"item": item, "state": "merged", "pr": pr["number"], "verified_commit": pr["head"], "reason": None},
+          open(os.path.join(spec, "result.json"), "w"))
+'''
+
+GH = '''#!{python}
+import json, os, sys
+state = json.load(open(os.environ["GH_STATE"]))
+args = sys.argv[1:]
+if args[:2] == ["pr", "view"]:
+    found = [p for p in state["prs"] if p["number"] == int(args[2])]
+    if not found:
+        sys.exit(1)
+    print(json.dumps({"state": found[0]["state"], "baseRefName": found[0]["base"], "headRefOid": found[0]["head"]}))
+elif args[:2] == ["pr", "list"]:
+    head, base = args[args.index("--head") + 1], args[args.index("--base") + 1]
+    print(json.dumps([{"number": p["number"]} for p in state["prs"]
+                      if p["head"] == head and p["base"] == base and p["state"] == "OPEN"]))
+else:
+    sys.exit(1)
+'''
+
+RC = '''import sys
+try:
+    sys.exit(int(open(sys.argv[1]).read().strip()))
+except OSError:
+    sys.exit(0)
+'''
+
+BACKLOG = """# Backlog: demo
+
+## M1: first
+
+### W001: Skeleton
+- After: none
+- Kind: skeleton
+
+### W002: Breaks
+- After: W001
+
+### W003: Needs W002
+- After: W002
+
+### W004: Stands alone
+- After: none
+
+### W005: Needs W004
+- Milestone: M1 · After: W004
+"""
+
+
+def settings(**changes):
+    """Return a settings file text with the lines project mode adds, any of them replaced."""
+    lines = {
+        "Default branch": "main", "Install": "`none`", "Unit tests": "`python check.py`",
+        "Project branch": "project/demo", "Item merges": "auto", "Time limit per item": "1 hours",
+        "Project budget": "[80] agent runs · [none] tokens · [none] hours",
+        "Stop after": "[3] items failed or parked in a row",
+    }
+    lines.update(changes)
+    return "# engineering-loop.md: settings for demo\n\n" + "".join(
+        f"- {name}: {value}\n" for name, value in lines.items() if value is not None)
+
+
+class Unit(unittest.TestCase):
+    """The settings, the backlog, the allowed commands and the command line, read without running anything."""
+
+    def test_settings_are_read(self):
+        line = "[12] agent runs · [900] tokens · [none] hours"
+        found = project_run.read_settings(settings(**{"Project budget": line}))
+        self.assertEqual((found["branch"], found["hours"], found["stop_after"]), ("project/demo", 1.0, 3))
+        self.assertEqual(found["limits"], {"agent runs": 12.0, "tokens": 900.0, "hours": None})
+        self.assertEqual(found["suite"], ["python check.py"])
+
+    def test_a_missing_line_is_refused_and_not_defaulted(self):
+        for name in ("Project branch", "Time limit per item", "Project budget"):
+            with self.assertRaises(project_run.Refused, msg=name):
+                project_run.read_settings(settings(**{name: None}))
+        with self.assertRaises(project_run.Refused):
+            project_run.read_settings(settings(**{"Project branch": "none"}))
+
+    def test_the_backlog_is_read_in_order_with_its_dependencies(self):
+        found = project_run.parse_backlog(BACKLOG)
+        self.assertEqual([(item["id"], item["after"]) for item in found], [
+            ("W001", []), ("W002", ["W001"]), ("W003", ["W002"]), ("W004", []), ("W005", ["W004"])])
+
+    def test_allowed_commands_must_be_listed(self):
+        text = "- Agent tool: claude 2 · Commands allowed without a prompt: `git status`, `python -m pytest`\n"
+        self.assertEqual(project_run.allowed_commands(text), ["git status", "python -m pytest"])
+        with self.assertRaises(project_run.Refused):
+            project_run.allowed_commands("- Agent tool: claude 2 · Commands allowed without a prompt: [list]\n")
+
+    def test_the_claude_command_line_is_a_normal_print_session_with_an_explicit_list(self):
+        argv = project_run.session_argv("claude", "/engineering-loop:run --item W001", ["git status", "Read"])
+        self.assertEqual(argv[:3], ["claude", "-p", "/engineering-loop:run --item W001"])
+        self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")
+        allowed = argv[argv.index("--allowedTools") + 1].split(",")
+        self.assertIn("Bash(git status *)", allowed)
+        self.assertIn("Skill", allowed)
+        text = " ".join(argv)
+        for forbidden in ("--bare", "--dangerously-skip-permissions", "bypassPermissions", "--max-turns"):
+            self.assertNotIn(forbidden, text)
+
+    def test_every_agent_with_a_headless_entry_names_a_prompt_and_a_list_slot(self):
+        for agent, entry in json.load(open(project_run.HEADLESS, encoding="utf-8")).items():
+            self.assertIn("__PROMPT__", " ".join(entry["command"]), agent)
+            self.assertIn("__ALLOWED__", " ".join(entry["command"]), agent)
+
+    def test_tokens_are_read_only_when_the_session_reports_them(self):
+        self.assertEqual(project_run.tokens_of('{"usage": {"input_tokens": 3, "output_tokens": 4}}'), 7)
+        self.assertIsNone(project_run.tokens_of("done"))
+        self.assertIsNone(project_run.tokens_of('{"usage": {}}'))
+
+
+class Projects(unittest.TestCase):
+    """A production repo with a bare origin, a specs repo, a stand-in agent and a stand-in gh."""
+
+    def setUp(self):
+        """Build the repos, the project folder with its files, and the stand-ins."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.tmp = os.path.realpath(folder.name)
+        self.origin, self.prod, self.specs = (os.path.join(self.tmp, name) for name in ("origin.git", "prod", "specs"))
+        self.run_git(self.tmp, "init", "-q", "--bare", "-b", "main", self.origin)
+        self.run_git(self.tmp, "init", "-q", "-b", "main", self.prod)
+        self.run_git(self.prod, "remote", "add", "origin", self.origin)
+        write(self.prod, "check.py", "import os, sys\nsys.exit(1 if os.path.exists('BROKEN') else 0)\n")
+        self.run_git(self.prod, "add", "-A")
+        self.run_git(self.prod, "commit", "-q", "-m", "start")
+        self.run_git(self.prod, "push", "-q", "origin", "main")
+        self.run_git(self.tmp, "init", "-q", "-b", "main", self.specs)
+        write(self.specs, "README.md", "specs\n")
+        self.run_git(self.specs, "add", "-A")
+        self.run_git(self.specs, "commit", "-q", "-m", "start")
+        self.env = {"ENGINEERING_LOOP_HOME": os.path.join(self.tmp, "home"), "ENGINEERING_LOOP_SPECS": self.specs,
+                    "WORLD": os.path.join(self.tmp, "world.json"), "GH_STATE": os.path.join(self.tmp, "gh.json")}
+        shown = run_script("loop_paths.py", "show", "--repo", self.prod, env=self.env)[1]
+        self.folder = dict(line.split(": ", 1) for line in shown.splitlines())["project folder"]
+        self.project = os.path.join(self.folder, "project")
+        self.plan_file = os.path.join(self.tmp, "plan.json")
+        self.events = os.path.join(self.tmp, "events.log")
+        self.marker = os.path.join(self.tmp, "marker")
+        self.rc = os.path.join(self.tmp, "rc")
+        self.set_plan({})
+        self.write_gh_state({"prs": []})
+        write(self.tmp, "world.json", json.dumps({
+            "prod": self.prod, "folder": self.folder, "plan": self.plan_file, "state": self.env["GH_STATE"],
+            "events": self.events, "branch": "project/demo", "marker": self.marker,
+            "driver": os.path.join(SCRIPTS, "project_run.py")}))
+        agent = write(self.tmp, "agent.py", AGENT)
+        self.gh = stand_in(self.tmp, "gh", GH)
+        self.rc_script = write(self.tmp, "rc.py", RC)
+        self.agent_command = f"{sys.executable} {agent} __PROMPT__"
+        self.write_project()
+
+    def run_git(self, repo, *args):
+        """Run git as a test author and return its output."""
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+        done = subprocess.run(["git", "-C", repo, *identity, *args], capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    def write_project(self, **changes):
+        """Write the settings, the project folder and the approval file."""
+        write(self.folder, "engineering-loop.md", settings(**changes))
+        write(self.project, "backlog.md", BACKLOG)
+        write(self.project, "preflight.md", "- Agent tool: claude · Commands allowed without a prompt: `git status`, "
+                                            "`python3 -m unittest`\n")
+        write(self.project, "approval.json", '{"approved_by": "test"}\n')
+
+    def set_plan(self, plan):
+        """Say what the stand-in agent does for each item (merge when not named)."""
+        write(self.tmp, "plan.json", json.dumps(plan))
+
+    def write_gh_state(self, state):
+        """Write the stand-in GitHub state."""
+        write(self.tmp, "gh.json", json.dumps(state))
+
+    def gh_state(self):
+        """Return the stand-in GitHub state."""
+        with open(self.env["GH_STATE"], encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def events_seen(self):
+        """Return the stand-in's events, one per line."""
+        if not os.path.exists(self.events):
+            return []
+        with open(self.events, encoding="utf-8") as handle:
+            return handle.read().splitlines()
+
+    def checks(self):
+        """Return the command lines of the approval and preflight stand-ins, both reading the rc file."""
+        return ["--backlog-check", f"{sys.executable} {self.rc_script} {self.rc}",
+                "--preflight", f"{sys.executable} {self.rc_script} {self.rc}"]
+
+    def command(self, name, *extra):
+        """Return the full command line of one driver command, ready to run."""
+        return [sys.executable, os.path.join(SCRIPTS, "project_run.py"), name, "--repo", self.prod,
+                "--agent-command", self.agent_command, "--gh", self.gh, *self.checks(), *extra]
+
+    def driver(self, name, *extra):
+        """Run a driver command and return (exit code, output, error text)."""
+        done = subprocess.run(self.command(name, *extra), capture_output=True, text=True, check=False,
+                              env={**os.environ, **self.env}, timeout=300)
+        return done.returncode, done.stdout, done.stderr
+
+    def status(self):
+        """Return status.json."""
+        with open(os.path.join(self.project, "status.json"), encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def states(self):
+        """Return {item: state} from status.json."""
+        return {name: item["state"] for name, item in self.status()["items"].items()}
+
+    def test_one_item_fails_one_depending_on_it_is_blocked_and_the_others_merge(self):
+        self.set_plan({"W002": "fail"})
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(self.states(), {"W001": "merged", "W002": "failed", "W003": "blocked", "W004": "merged",
+                                         "W005": "merged"})
+        status = self.status()
+        self.assertEqual(status["items"]["W002"]["reason"], "stand-in fail")
+        self.assertEqual(status["items"]["W001"]["agent_runs"], 2)
+        self.assertEqual((status["totals"]["agent_runs"], status["totals"]["tokens"]), (6, 75))
+        self.assertTrue(status["incomplete"])
+        self.assertEqual(status["final_pr"], 4)
+        self.assertNotIn("session W003", self.events_seen())
+        self.assertEqual(self.events_seen().count("final"), 1)
+        self.assertIn("| W003 | blocked |", open(os.path.join(self.project, "status.md"), encoding="utf-8").read())
+
+    def test_status_is_committed_to_the_specs_repo_without_touching_the_project_files(self):
+        self.driver("start")
+        log = self.run_git(self.specs, "log", "--name-only", "--format=%s")
+        self.assertIn("project status: W001 merged", log)
+        committed = set(self.run_git(self.specs, "ls-files").splitlines())
+        self.assertTrue({os.path.relpath(os.path.join(self.project, name), self.specs)
+                         for name in ("status.json", "status.md")} <= committed)
+        self.assertFalse([name for name in committed if name.endswith(("backlog.md", "approval.json"))])
+
+    def test_every_item_merged_ends_complete_with_the_final_pull_request_open(self):
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(set(self.states().values()), {"merged"})
+        self.assertFalse(self.status()["incomplete"])
+        self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "project/demo").split()[0],
+                         self.gh_state()["prs"][4]["head"])
+        self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
+                         self.run_git(self.prod, "rev-parse", "main"))
+
+    def test_the_driver_never_merges_by_itself_a_claim_without_a_merged_pull_request_fails_the_item(self):
+        self.set_plan({"W001": "forge"})
+        self.driver("start")
+        item = self.status()["items"]["W001"]
+        self.assertEqual(item["state"], "failed")
+        self.assertIn("result.json says merged but", item["reason"])
+        self.assertIn("OPEN", item["reason"])
+
+    def test_killing_the_driver_in_the_middle_of_an_item_and_resuming_makes_no_second_pull_request(self):
+        self.set_plan({"W001": "merge", "W002": "slow"})
+        driver = subprocess.Popen(self.command("start"), env={**os.environ, **self.env}, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE, text=True)
+        self.addCleanup(driver.wait)
+        for _ in range(300):
+            if os.path.exists(self.marker):
+                break
+            time.sleep(0.1)
+        self.assertTrue(os.path.exists(self.marker), "the stand-in never reached the slow item")
+        session = self.status()["session"]["pid"]
+        driver.kill()
+        driver.wait()
+        os.killpg(session, signal.SIGKILL)
+        for _ in range(100):
+            if not project_run.alive(session):
+                break
+            time.sleep(0.1)
+        self.assertEqual(self.states()["W002"], "running")
+        self.set_plan({})
+        code, out, err = self.driver("resume")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(set(self.states().values()), {"merged"})
+        self.assertEqual(self.events_seen().count("pr_created W002"), 1)
+        self.assertEqual(sum(1 for pr in self.gh_state()["prs"] if pr["item"] == "W002"), 1)
+
+    def test_resume_refuses_while_the_earlier_session_still_runs_and_while_another_driver_holds_the_lock(self):
+        self.assertEqual(self.driver("start", "--agent-command", "no-such-agent-command-xyz")[0], 2)
+        status = self.status()
+        status["session"] = {"pid": os.getpid(), "started_at": "x"}
+        write(self.project, "status.json", json.dumps(status))
+        code, _, err = self.driver("resume")
+        self.assertEqual(code, 2)
+        self.assertIn("still running", err)
+        status["session"] = None
+        write(self.project, "status.json", json.dumps(status))
+        tag = hashlib.sha256(self.folder.encode("utf-8")).hexdigest()[:10]
+        name = f"{os.path.basename(self.folder)}-{tag}.lock"
+        write(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run"), name, json.dumps({"pid": os.getpid()}))
+        code, _, err = self.driver("resume")
+        self.assertEqual(code, 2)
+        self.assertIn("holds the lock", err)
+
+    def test_the_agent_budget_stops_it_before_the_next_item(self):
+        self.write_project(**{"Project budget": "[4] agent runs · [none] tokens · [none] hours"})
+        code, out, _ = self.driver("start")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.states(), {"W001": "merged", "W002": "merged", "W003": "ready", "W004": "ready",
+                                         "W005": "waiting"})
+        self.assertIn("budget of 4 agent runs", self.status()["stopped"]["reason"])
+        self.assertNotIn("session W003", self.events_seen())
+
+    def test_the_token_budget_stops_it_and_needs_the_tokens_to_be_reported(self):
+        self.write_project(**{"Project budget": "[80] agent runs · [20] tokens · [none] hours"})
+        code, _, _ = self.driver("start")
+        self.assertEqual(code, 1)
+        self.assertIn("20 tokens", self.status()["stopped"]["reason"])
+        self.assertEqual(self.states()["W003"], "ready")
+
+    def test_three_items_in_a_row_failed_or_parked_stop_the_run(self):
+        self.write_project(**{"Stop after": "[2] items failed or parked in a row"})
+        self.set_plan({"W001": "merge", "W002": "fail", "W004": "park"})
+        code, _, _ = self.driver("start")
+        self.assertEqual(code, 1)
+        self.assertEqual(self.states()["W005"], "blocked")
+        self.assertIn("2 items in a row", self.status()["stopped"]["reason"])
+        self.assertEqual(self.events_seen().count("final"), 0)
+
+    def test_an_item_that_ends_twice_without_a_result_fails(self):
+        self.set_plan({"W001": "crash"})
+        self.driver("start")
+        item = self.status()["items"]["W001"]
+        self.assertEqual((item["state"], item["reason"], item["attempts"]),
+                         ("failed", "ended twice without a result", 2))
+        self.assertEqual(self.events_seen().count("session W001"), 2)
+
+    def test_an_item_that_ends_once_without_a_result_is_started_once_more(self):
+        self.set_plan({"W001": "crash_after_pr"})
+        self.write_project()
+        done = subprocess.Popen(self.command("start"), env={**os.environ, **self.env}, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        for _ in range(300):
+            if self.events_seen().count("session W001") >= 1:
+                break
+            time.sleep(0.05)
+        self.set_plan({})
+        out, err = done.communicate(timeout=300)
+        self.assertEqual(done.returncode, 0, out + err)
+        self.assertEqual(self.events_seen().count("pr_created W001"), 1)
+
+    def test_the_time_limit_per_item_ends_a_hanging_session(self):
+        self.write_project(**{"Time limit per item": "0.0005 hours"})
+        self.set_plan({"W001": "hang"})
+        self.driver("start")
+        item = self.status()["items"]["W001"]
+        self.assertEqual((item["state"], item["reason"]), ("failed", "ended twice without a result"))
+
+    def test_a_red_project_branch_gets_a_repair_item_before_any_other_item(self):
+        self.set_plan({"W001": "break", "R001": "repair", "W002": "fail"})
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 1, out + err)
+        status = self.status()
+        self.assertEqual(status["items"]["R001"]["state"], "merged")
+        order = [line for line in self.events_seen() if line.startswith("session")]
+        self.assertEqual(order[:3], ["session W001", "session R001", "session W002"])
+        self.assertEqual(self.states()["W004"], "merged")
+
+    def test_a_repair_that_does_not_turn_the_branch_green_stops_the_run(self):
+        self.set_plan({"W001": "break", "R001": "merge"})
+        code, _, _ = self.driver("start")
+        self.assertEqual(code, 1)
+        self.assertIn("red", self.status()["stopped"]["reason"])
+        self.assertNotIn("session W002", self.events_seen())
+
+    def test_a_project_folder_that_no_longer_matches_its_approval_stops_the_run(self):
+        self.set_plan({"W001": "stop"})
+        self.driver("start")
+        write(self.project, "approval.json", '{"approved_by": "someone else"}\n')
+        code, _, _ = self.driver("resume")
+        self.assertEqual(code, 1)
+        self.assertIn("approval.json changed", self.status()["stopped"]["reason"])
+        self.assertEqual(self.states()["W002"], "ready")
+
+    def test_a_failing_approval_check_stops_the_run(self):
+        self.set_plan({"W001": "stop"})
+        self.driver("start")
+        write(self.tmp, "rc", "1")
+        code, _, _ = self.driver("resume")
+        self.assertEqual(code, 1)
+        self.assertIn("no longer passes", self.status()["stopped"]["reason"])
+        self.assertEqual(self.events_seen().count("session W002"), 0)
+
+    def test_a_check_that_cannot_run_is_never_read_as_a_pass(self):
+        code, _, err = self.driver("start", "--backlog-check", "no-such-command-xyz __FOLDER__")
+        self.assertEqual(code, 2)
+        self.assertIn("could not run", err)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "status.json")))
+
+    def test_without_the_check_scripts_beside_it_the_driver_could_not_run(self):
+        command = [sys.executable, os.path.join(SCRIPTS, "project_run.py"), "start", "--repo", self.prod,
+                   "--agent-command", self.agent_command, "--gh", self.gh]
+        done = subprocess.run(command, capture_output=True, text=True, check=False, env={**os.environ, **self.env})
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertFalse(os.path.exists(os.path.join(self.project, "status.json")))
+
+    def test_a_stop_request_ends_the_run_after_the_current_item(self):
+        self.set_plan({"W001": "stop"})
+        code, out, _ = self.driver("start")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.states()["W001"], "merged")
+        self.assertEqual(self.states()["W002"], "ready")
+        self.assertIn("stop request", self.status()["stopped"]["reason"])
+        self.assertEqual(self.driver("resume", "--agent-command", self.agent_command)[0], 0)
+
+    def test_stop_with_no_driver_running_leaves_nothing_behind(self):
+        self.driver("start", "--agent-command", "no-such-agent-command-xyz")
+        code, out, _ = self.driver("stop")
+        self.assertEqual(code, 0)
+        self.assertIn("no driver is running", out)
+
+    def test_the_driver_does_not_start_twice_and_start_refuses_an_existing_status(self):
+        self.driver("start")
+        code, _, err = self.driver("start")
+        self.assertEqual(code, 2)
+        self.assertIn("use resume", err)
+
+    def test_an_agent_with_no_headless_entry_cannot_be_started(self):
+        command = [sys.executable, os.path.join(SCRIPTS, "project_run.py"), "start", "--repo", self.prod,
+                   "--agent", "nobody", "--gh", self.gh, *self.checks()]
+        done = subprocess.run(command, capture_output=True, text=True, check=False, env={**os.environ, **self.env})
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertIn("no headless command", done.stderr)
+
+    def test_status_prints_the_item_table(self):
+        self.driver("start")
+        code, out, _ = self.driver("status")
+        self.assertEqual(code, 0)
+        self.assertIn("| W005 | merged |", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

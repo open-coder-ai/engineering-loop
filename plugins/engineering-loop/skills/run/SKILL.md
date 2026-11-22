@@ -51,3 +51,9 @@ loop passes it through and does not check it. Without a flag the settings file's
 
 The orchestrator agent runs on the session's model: a skill cannot change it, and there is no flag for it. Choose it
 in your own tool before you start the loop (in Claude Code, `/model`, or `--model` when starting it).
+
+## Project mode (in progress)
+
+A person starts a project from the production repo, in their own terminal, with
+`python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start`. The driver starts one fresh session per backlog
+item and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`.
