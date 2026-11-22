@@ -1,6 +1,7 @@
 # Verify [nnn]: [title]
 
-- Commit verified: [hash] · Verified by a fresh agent that took no part in the build
+<!-- The next line is checked, not read: print it with `verify_record.py stamp [spec-folder]` and paste it. -->
+- Commit verified: [full 40-character hash] · Spec: sha256 [hash of spec.md] · Tests lock: sha256 [hash of tests-lock.json, or none] · Verified by a fresh agent that took no part in the build
 - Requirements: [n] · Pass: [n] · Fail: [n] · Cannot tell: [n]
 
 ## Commands run (real output)
@@ -12,6 +13,8 @@
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
+<!-- One row per requirement in the spec, no others. Result is exactly pass, fail or cannot tell. A pass names its
+     tests and says they ran and passed; a fail or cannot tell gives its reason. -->
 
 ## Scope
 - Built but not in the plan: [list or "none"] · In "Not doing" but built: [list or "none"] · Constraints broken: [list or "none"]

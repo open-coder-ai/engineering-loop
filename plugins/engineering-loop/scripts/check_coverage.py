@@ -3,6 +3,7 @@ import argparse
 import os
 import sys
 
+import verify_record
 from loop_md import read_text, requirement_rows, stop
 
 
@@ -43,8 +44,8 @@ def check(spec_dir, stage):
     plan_rows = requirement_rows(read_text(os.path.join(spec_dir, "plan.md")), "Requirement coverage")
     findings += compare(spec_rows, plan_rows, "plan.md", same_wording=True)
     if stage == "verify":
-        verify_rows = requirement_rows(read_text(os.path.join(spec_dir, "verify.md")), "Every requirement")
-        findings += compare(spec_rows, verify_rows, "verify.md", same_wording=False)
+        read_text(os.path.join(spec_dir, "verify.md"))
+        findings += [finding for finding in verify_record.problems(spec_dir) if not finding.startswith("spec.md")]
     return len(spec_rows), findings
 
 

@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 import loop_paths
-from loop_md import normalise, requirement_rows, section, table_rows
+import verify_record
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
@@ -126,27 +126,31 @@ def rule_spec_first(folder, number, changed):
     return []
 
 
-def rule_verified(folder, changed):
-    """Verified before merge: verify.md covers every requirement and no row is a fail."""
+def rule_verified(repo, folder, changed, merge):
+    """Verified: verify.md is well formed, is about this commit, spec and tests, and to merge is all pass."""
     if not changed:
         return []
-    verify = read(os.path.join(folder, "verify.md")) if folder else None
-    spec = read(os.path.join(folder, "spec.md")) if folder else None
-    if verify is None or spec is None:
-        return [f"verified: {folder or 'the spec folder'} has no verify.md. Run the verify stage first."]
-    rows = [cells for cells in table_rows(section(verify, "Every requirement")) if re.match(r"^R\d+$", cells[0])]
-    results = {cells[0]: normalise(cells[5]).lower() if len(cells) > 5 else "" for cells in rows}
-    findings = [
-        f"verified: {req_id} is '{result}' in verify.md. Fix it in the build stage and verify again."
-        for req_id, result in results.items()
-        if result.startswith("fail")
-    ]
-    findings += [
-        f"verified: {req_id} has no row in verify.md."
-        for req_id, _ in requirement_rows(spec, "Requirements")
-        if req_id not in results
-    ]
-    return findings
+    if folder is None:
+        return ["verified: the spec folder has no verify.md. Run the verify stage first."]
+    try:
+        return [f"verified: {finding}" for finding in verify_record.findings(folder, repo, merge)]
+    except verify_record.CannotCheck as error:
+        raise CannotCheck(str(error)) from error
+
+
+def rule_pushed(repo, changed):
+    """What is merged is what was checked: the branch has an upstream and it is at the same commit."""
+    if not changed:
+        return []
+    upstream = git(repo, "rev-parse", "--verify", "--quiet", "@{u}", check=False)
+    if not upstream:
+        return ["remote: the branch has no upstream. Push the branch first; the pull request merges what is pushed."]
+    if upstream.strip() != git(repo, "rev-parse", "HEAD").strip():
+        return [
+            "remote: local and remote differ. Push or pull so both are at the commit that was verified, "
+            "then check again."
+        ]
+    return []
 
 
 def rule_specs_recorded(paths, folder):
@@ -156,7 +160,7 @@ def rule_specs_recorded(paths, folder):
     findings = []
     if os.path.exists(os.path.join(folder, ".run")):
         findings.append(f"working files: {os.path.join(folder, '.run')} is still there. Remove it and commit the specs repo.")
-    pending = git(paths["specs"], "status", "--porcelain", "--", folder, check=False)
+    pending = git(paths["specs"], "status", "--porcelain", "--", folder)
     if pending:
         findings.append(f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo.")
     return findings
@@ -181,8 +185,9 @@ def check(repo, event, command="", tests_commit=False):
     findings = rule_tests_locked(repo, base, against_head=True)
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)
+    findings += rule_verified(repo, folder, changed, merge=event == "merge")
     if event == "merge":
-        findings += rule_verified(folder, changed) + rule_specs_recorded(paths, folder)
+        findings += rule_pushed(repo, changed) + rule_specs_recorded(paths, folder)
     return findings
 
 

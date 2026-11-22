@@ -30,6 +30,8 @@ PLAN = """# Plan 001: Export
 """
 VERIFY = """# Verify 001: Export
 
+- Commit verified: """ + "a" * 40 + " · Spec: sha256 " + "b" * 64 + """ · Tests lock: sha256 none · Verified by a fresh agent
+
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -77,7 +79,18 @@ class CheckCoverage(unittest.TestCase):
         verify = "\n".join(line for line in VERIFY.splitlines() if not line.startswith("| R1"))
         code, out, _ = run_script("check_coverage.py", self.folder(verify=verify))
         self.assertEqual(code, 1)
-        self.assertIn("verify.md: R1 is missing", out)
+        self.assertIn("verify.md: R1 has no row", out)
+
+    def test_verify_is_held_to_the_same_schema_as_the_gate(self):
+        cases = (
+            (VERIFY.replace("| t | yes | e | pass | |", "| t | yes | e | done | |", 1), "must be exactly pass, fail or cannot tell"),
+            (VERIFY.replace("Tests lock: sha256 none · ", ""), "'Tests lock: sha256'"),
+            (VERIFY + "| R9 | Extra | t | yes | e | pass | |\n", "R9 is not a requirement in the spec"),
+        )
+        for verify, says in cases:
+            code, out, _ = run_script("check_coverage.py", self.folder(verify=verify))
+            self.assertEqual(code, 1, out)
+            self.assertIn(says, out)
 
     def test_requirement_not_in_spec_fails(self):
         plan = PLAN + "| R3 | Something nobody asked for | x | unit |\n"

@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import tempfile
 import unittest
 
 from helpers import RepoCase, run_script, write
@@ -16,12 +17,15 @@ SPEC = """# Spec 001: Export
 """
 VERIFY = """# Verify 001: Export
 
+__STAMP__
+
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
 | R1 | When a user clicks Export, the system returns a CSV | t | yes | e | pass | |
-| R2 | When the report is empty, the system returns a header row only | t | yes | e | cannot tell | prod only |
+| R2 | When the report is empty, the system returns a header row only | t | yes | e | pass | |
 """
+R2 = "| R2 | When the report is empty, the system returns a header row only | t | yes | e | pass | |"
 
 
 class LoopGate(RepoCase):
@@ -67,9 +71,27 @@ class LoopGate(RepoCase):
         write(self.repo, "src/export.py", "def export(): return 1\n")
         self.commit("[001] T01: export")
 
+    def verify(self, text=VERIFY):
+        """Write verify.md for the current commit, spec and tests, as a fresh verifier agent does."""
+        code, stamp, err = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)
+        self.assertEqual(code, 0, err)
+        write(self.spec, "verify.md", text.replace("__STAMP__", stamp.strip()))
+
+    def push(self):
+        """Push the branch to a remote, creating the remote on first use."""
+        if "origin" not in self.git("remote").split():
+            remote = tempfile.TemporaryDirectory()
+            self.addCleanup(remote.cleanup)
+            bare = os.path.join(remote.name, os.path.basename(self.repo))
+            os.mkdir(bare)
+            self.git("init", "-q", "--bare", repo=bare)
+            self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "-u", "origin", "HEAD")
+
     def finish(self, verify=VERIFY):
-        """Write verify.md, remove the working files and commit the specs repo, as the ship stage does."""
-        write(self.spec, "verify.md", verify)
+        """Verify, push, remove the working files and commit the specs repo, as the ship stage does."""
+        self.verify(verify)
+        self.push()
         shutil.rmtree(os.path.join(self.spec, ".run"))
         self.record("001 verify and run summary")
 
@@ -175,7 +197,8 @@ class LoopGate(RepoCase):
 
     def test_working_files_left_in_the_specs_repo_are_refused_at_merge(self):
         self.small_task()
-        write(self.spec, "verify.md", VERIFY)
+        self.verify()
+        self.push()
         self.record("001 verify")
         self.assertEqual(self.gate("pr")[0], 0)
         code, out, _ = self.gate("merge")
@@ -190,21 +213,116 @@ class LoopGate(RepoCase):
         self.assertEqual(code, 1)
         self.assertIn("not committed", out)
 
-    def test_missing_verify_is_refused_at_merge_but_not_at_pull_request(self):
+    def test_missing_verify_is_refused_at_pull_request_and_at_merge(self):
         self.small_task()
         shutil.rmtree(os.path.join(self.spec, ".run"))
         self.record("001 remove working files")
+        for event in ("pr", "merge"):
+            code, out, _ = self.gate(event)
+            self.assertEqual(code, 1)
+            self.assertIn("no verify.md", out)
+
+    def refused(self, event, says):
+        """Assert the gate refuses the event and names the problem."""
+        code, out, err = self.gate(event)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(says, out)
+
+    def test_a_commit_after_verification_is_refused_until_verified_again(self):
+        self.small_task()
+        self.finish()
+        write(self.repo, "src/export.py", "def export(): return 1  # CI fix\n")
+        self.commit("[001] T01: fix CI")
+        self.push()
+        self.refused("pr", "verified commit")
+        self.refused("merge", "Verify again with a fresh verifier agent")
+        self.verify()
+        self.record("001 verify again")
+        self.assertEqual(self.gate("merge")[0], 0)
+
+    def test_a_spec_edited_after_verification_is_refused(self):
+        self.small_task()
+        self.finish()
+        write(self.spec, "spec.md", SPEC.replace("returns a CSV", "returns a CSV within 2 s"))
+        self.record("001 spec edited")
+        self.refused("merge", "spec.md has changed since it was verified")
+
+    def test_a_tests_lock_added_after_verification_is_refused(self):
+        self.small_task()
+        self.finish()
+        write(self.spec, "tests-lock.json", "{}\n")
+        self.record("001 lock")
+        self.refused("merge", "tests-lock.json is not the one that was verified")
+
+    def test_an_unpushed_branch_is_refused_at_merge(self):
+        self.small_task()
+        self.verify()
+        shutil.rmtree(os.path.join(self.spec, ".run"))
+        self.record("001 verify")
         self.assertEqual(self.gate("pr")[0], 0)
-        code, out, _ = self.gate("merge")
-        self.assertEqual(code, 1)
-        self.assertIn("no verify.md", out)
+        self.refused("merge", "Push the branch first")
+
+    def test_a_branch_that_differs_from_its_remote_is_refused_at_merge(self):
+        self.small_task()
+        self.push()
+        write(self.repo, "src/export.py", "def export(): return 1  # local only\n")
+        self.commit("[001] T01: local only")
+        self.verify()
+        shutil.rmtree(os.path.join(self.spec, ".run"))
+        self.record("001 verify")
+        self.refused("merge", "local and remote differ")
+
+    def test_malformed_or_incomplete_evidence_is_refused(self):
+        cases = (
+            (R2.replace("| pass |", "|  |"), "result is ''"),
+            (R2.replace("| pass |", "| passed with notes |"), "must be exactly pass, fail or cannot tell"),
+            (R2 + "\n" + R2, "R2 has more than one row"),
+            (R2 + "\n" + R2.replace("R2", "R7"), "R7 is not a requirement in the spec"),
+            (R2.replace("| t | yes |", "|  | yes |"), "nothing under 'Tests that prove it'"),
+            (R2.replace("| t | yes |", "| t | no |"), "'Ran and passed' says 'no'"),
+            (R2.replace("| pass | |", "| fail | |"), "'fail' with no reason"),
+        )
+        self.small_task()
+        self.finish()
+        for row, says in cases:
+            self.verify(VERIFY.replace(R2, row))
+            self.record("001 verify")
+            for event in ("pr", "merge"):
+                self.refused(event, says)
+
+    def test_a_record_without_its_header_is_refused(self):
+        self.small_task()
+        self.finish(VERIFY.replace("__STAMP__", "- Commit verified: abc1234"))
+        self.refused("merge", "full 40-character commit hash")
+        self.refused("merge", "64-character hash of spec.md")
+
+    def test_a_spec_with_no_parsed_requirements_is_refused(self):
+        self.small_task()
+        write(self.spec, "spec.md", "# Spec 001: Export\n\nR1 the system exports\n")
+        self.finish()
+        self.refused("merge", "spec.md has no requirement rows")
+
+    def test_cannot_tell_may_open_a_pull_request_but_not_merge(self):
+        self.small_task()
+        self.finish(VERIFY.replace(R2, R2.replace("| pass | |", "| cannot tell | prod only |")))
+        self.assertEqual(self.gate("pr")[0], 0)
+        self.refused("merge", "leave the pull request open for a person")
+
+    def test_a_failing_git_status_in_the_specs_repo_is_not_read_as_clean(self):
+        self.small_task()
+        self.finish()
+        os.rename(os.path.join(self.specs, ".git"), os.path.join(self.specs, ".git-gone"))
+        code, _, err = self.gate("merge")
+        self.assertEqual(code, 2, err)
+        self.assertIn("git status", err)
 
     def test_a_failed_requirement_is_refused_at_merge(self):
         self.small_task()
-        self.finish(VERIFY.replace("| pass |", "| fail |"))
+        self.finish(VERIFY.replace("| pass | |", "| fail | export returns nothing |", 1))
         code, out, _ = self.gate("merge")
         self.assertEqual(code, 1)
         self.assertIn("R1 is 'fail'", out)
+        self.assertEqual(self.gate("pr")[0], 0)
 
     def test_a_requirement_missing_from_verify_is_refused_at_merge(self):
         self.small_task()

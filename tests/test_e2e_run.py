@@ -75,7 +75,7 @@ PLAN = """# Plan 001: Report export
 """
 VERIFY = """# Verify 001: Report export
 
-- Commit verified: head · Verified by a fresh agent that took no part in the build
+__STAMP__
 - Requirements: 3 · Pass: 3 · Fail: 0 · Cannot tell: 0
 
 ## Every requirement
@@ -159,6 +159,13 @@ class Run:
         write(self.repo, "src/reports/__init__.py", "")
         write(self.repo, "tests/test_rows.py", "assert True\n")
         self.case.commit("existing code")
+        remote = tempfile.TemporaryDirectory()
+        self.case.addCleanup(remote.cleanup)
+        bare = os.path.join(remote.name, os.path.basename(self.repo))
+        os.mkdir(bare)
+        self.case.git("init", "-q", "--bare", repo=bare)
+        self.case.git("remote", "add", "origin", bare)
+        self.case.git("push", "-q", "-u", "origin", "main")
         self.ok("loop_paths.py", "set", "--specs", self.specs)
         shown = dict(line.split(": ", 1) for line in self.ok("loop_paths.py", "show").splitlines())
         self.case.assertEqual(shown["project folder"], self.project)
@@ -288,8 +295,9 @@ class Run:
         touched = self.check("select_checks.py", "diff", "--base", base)
         if self.checked:
             self.case.assertIn("checks (diff): security", touched)
-        write(self.folder, "verify.md", text)
+        write(self.folder, "verify.md", text.replace("__STAMP__", self.ok("verify_record.py", "stamp", self.folder).strip()))
         self.check("check_coverage.py", self.folder)
+        self.check("verify_record.py", "check", self.folder)
         self.record("agent", "--stage", "verify", "--agent", "verifier-agent")
         self.progress("Stage: verify")
         self.commit_specs("001: verify")
@@ -302,8 +310,10 @@ class Run:
             shutil.rmtree(os.path.join(self.folder, ".run"))
         if commit:
             self.commit_specs("001: run summary")
+        self.case.git("push", "-q", "-u", "origin", "HEAD")
         self.check("loop_gate.py", "check", "pr")
         self.silent('gh pr create --title "[001] Report export"')
+        self.check("verify_record.py", "check", self.folder, "--merge")
         self.check("loop_gate.py", "check", "merge")
         self.silent("gh pr merge --squash --delete-branch")
 
@@ -426,7 +436,7 @@ class WrongMoves(RepoCase):
 
     def test_a_failed_requirement_is_refused_at_merge(self):
         run = self.run_to("t02")
-        run.verify(VERIFY.replace("src/auth/login.py | pass |", "src/auth/login.py | fail |"))
+        run.verify(VERIFY.replace("src/auth/login.py | pass | |", "src/auth/login.py | fail | lets a wrong token in |"))
         run.ship()
         self.assertEqual(run.script("check_coverage.py", run.folder)[0], 0)
         self.assertEqual(run.script("loop_gate.py", "check", "pr")[0], 0)
@@ -436,9 +446,41 @@ class WrongMoves(RepoCase):
     def test_a_requirement_missing_from_verify_fails_coverage_and_is_refused_at_merge(self):
         run = self.run_to("t02")
         run.verify("\n".join(line for line in VERIFY.splitlines() if not line.startswith("| R3 ")))
-        self.refused(run, "check_coverage.py", run.folder, says="verify.md: R3 is missing")
+        self.refused(run, "check_coverage.py", run.folder, says="verify.md: R3 has no row")
+        self.refused(run, "verify_record.py", "check", run.folder, says="verify.md: R3 has no row")
         run.ship()
-        self.refused(run, "loop_gate.py", "check", "merge", says="verified: R3 has no row")
+        self.refused(run, "loop_gate.py", "check", "merge", says="R3 has no row")
+
+    def test_a_fix_committed_after_verification_is_refused_until_verified_again(self):
+        run = self.run_to("ship")
+        write(self.repo, "src/reports/export.py", T01_CODE + "# CI fix\n")
+        self.commit("[001] T01: fix CI")
+        self.git("push", "-q", "origin", "HEAD")
+        for event in ("pr", "merge"):
+            self.refused(run, "loop_gate.py", "check", event, says="verified: verify.md verified commit")
+        self.assertIn("Verify again with a fresh verifier agent",
+                      run.hook("gh pr merge --squash")["permissionDecisionReason"])
+        stamp = run.ok("verify_record.py", "stamp", run.folder).strip()
+        write(run.folder, "verify.md", VERIFY.replace("__STAMP__", stamp))
+        run.commit_specs("001: verified again")
+        run.ok("verify_record.py", "check", run.folder, "--merge")
+        run.ok("loop_gate.py", "check", "merge")
+
+    def test_evidence_copied_from_an_older_commit_is_refused(self):
+        run = self.run_to("t01")
+        old = run.ok("verify_record.py", "stamp", run.folder).strip()
+        run.t02()
+        run.verify(VERIFY.replace("__STAMP__", old))
+        self.refused(run, "verify_record.py", "check", run.folder, says="but the branch is now at")
+        run.ship()
+        self.refused(run, "loop_gate.py", "check", "pr", says="verified: verify.md verified commit")
+
+    def test_a_requirement_nobody_could_prove_opens_a_pull_request_but_is_not_merged_by_the_loop(self):
+        run = self.run_to("t02")
+        run.verify(VERIFY.replace("src/auth/login.py | pass | |", "src/auth/login.py | cannot tell | needs the live sign-in |"))
+        run.ship()
+        self.assertEqual(run.script("loop_gate.py", "check", "pr")[0], 0)
+        self.refused(run, "loop_gate.py", "check", "merge", says="leave the pull request open for a person")
 
     def test_working_files_left_in_the_spec_folder_are_refused_at_merge(self):
         run = self.run_to("verify")
