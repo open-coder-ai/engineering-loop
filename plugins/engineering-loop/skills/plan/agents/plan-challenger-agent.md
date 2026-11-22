@@ -38,7 +38,11 @@ found the tasks touch.
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
 `.run/handoff/findings-plan.md`.
-Format: one row per finding: plan section or task, the concrete problem, blocking or
-non-blocking. If there are no findings, say what you attacked and why it held; "No findings" alone is not a report.
+Format: one line per finding, starting with `blocking:` or `non-blocking:`, then the plan section or task and the
+concrete problem. A finding is never split over lines or put in a table. If there are no findings, say what you
+attacked and why it held, in lines that do not start with those two labels; "No findings" alone is not a report.
 Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
 line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.
+
+Last line of your reply, exactly one and nothing after it: `findings: N blocking, M non-blocking` (`findings: 0
+blocking, 0 non-blocking` when there are none). The orchestrator agent checks the saved file against it.

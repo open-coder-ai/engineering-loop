@@ -120,6 +120,20 @@ class CheckCoverage(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("no requirement rows", err)
 
+    def test_an_id_that_is_not_r_and_digits_is_refused_at_the_plan_stage_naming_the_token(self):
+        for token in ("R7a", "R-7", "R7.1", "REQ-7", "r7", "R 7"):
+            spec = SPEC.replace("| R2 |", f"| {token} |")
+            code, out, _ = cover(self.folder(spec=spec, plan=None, verify=None), "--stage", "plan")
+            self.assertEqual(code, 1, token + out)
+            self.assertIn(f"'{token}' is not a requirement ID", out)
+            self.assertIn("renumber", out)
+            self.assertEqual(cover(self.folder(spec=spec))[0], 1, token)
+
+    def test_ids_in_other_sections_and_ordinary_words_are_not_read_as_ids(self):
+        spec = SPEC.replace("- R9 is not a row", "| R7a | not a requirement table |\n- R7a is mentioned here")
+        spec += "\n## Constraints\n| What | Why |\n| --- | --- |\n| Rate limit | R7a |\n"
+        self.assertEqual(cover(self.folder(spec=spec))[0], 0)
+
 
 TABLE = """## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
@@ -166,7 +180,6 @@ class SameDecisionAsTheGate(RepoCase):
             self.assertEqual(coverage, gate, record)
         self.assertEqual(self.decisions("tests/test_export.py", "yes"), (0, 0))
         self.assertEqual(self.decisions("x.y", "yes"), (1, 1))
-
 
 if __name__ == "__main__":
     unittest.main()

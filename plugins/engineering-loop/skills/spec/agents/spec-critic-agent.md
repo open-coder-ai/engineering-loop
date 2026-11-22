@@ -17,7 +17,8 @@ spec.md and read access to the repo (README, code, the settings file).
 - Write or edit any file: your whole reply is the findings, in the findings format; the orchestrator agent saves it
 
 ## Check
-1. **Testable.** Every requirement has an ID, a trigger, one behaviour, and a number or clear pass/fail. Flag "fast",
+1. **Testable.** Every requirement has an ID that is R and digits only (R1, R2; R7a, R-7, R7.1, REQ-7 are blocking:
+   renumber), a trigger, one behaviour, and a number or clear pass/fail. Flag "fast",
    "robust", "user-friendly" and anything two people would judge differently.
 2. **Runnable tests.** The way each requirement is to be tested can actually be run in this repo with its tooling.
 3. **No design.** Nothing says how to build it unless it is listed under Constraints.
@@ -35,8 +36,12 @@ spec.md and read access to the repo (README, code, the settings file).
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
 `.run/handoff/findings-spec.md`.
-Format: one row per finding: section and line of the spec, what is wrong, blocking or
-non-blocking. End with one line: could a planner work from this spec alone, yes or no. If there are no findings,
-say what you checked and found sound, section by section; "No findings" alone is not a report.
+Format: one line per finding, starting with `blocking:` or `non-blocking:`, then the section and line of the spec and
+what is wrong. A finding is never split over lines or put in a table. Then one line: could a planner work from this
+spec alone, yes or no. If there are no findings, say what you checked and found sound, section by section, in lines
+that do not start with those two labels; "No findings" alone is not a report.
 Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
 line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.
+
+Last line of your reply, exactly one and nothing after it: `findings: N blocking, M non-blocking` (`findings: 0
+blocking, 0 non-blocking` when there are none). The orchestrator agent checks the saved file against it.

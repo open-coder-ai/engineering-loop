@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-from loop_md import git, read_text, stop
+from loop_md import git, is_build_output, read_text, stop, untracked
 
 LOCK = "tests-lock.json"
 CODE_WRITERS = ("implementer", "builder", "orchestrator")
@@ -24,15 +24,33 @@ def digest(repo, name):
 
 
 def handed_over(repo):
-    """Return the files changed or added in the working tree since HEAD."""
+    """Return (files changed or added in the working tree since HEAD, build-output files left out)."""
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
-    files.update(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-    return sorted(files)
+    files.update(untracked(repo, build_output=True))
+    kept = {name for name in files if not is_build_output(name)}
+    return sorted(kept), len(files) - len(kept)
+
+
+def refuse_build_output(names, where):
+    """Refuse files named explicitly that are build output; return the exit code, or None when none is."""
+    found = [name for name in names if is_build_output(name)]
+    if not found:
+        return None
+    print(f"tests locked: REFUSED ({len(found)} file(s) named in {where} are build output, never test files)")
+    for name in found:
+        print(f"- {name}")
+    return 1
 
 
 def record(args):
     """Write the manifest of the handed-over test files and their hashes."""
-    files = args.files or handed_over(args.repo)
+    refused = refuse_build_output(args.files, "the command")
+    if refused:
+        return refused
+    skipped = 0
+    files = args.files
+    if not files:
+        files, skipped = handed_over(args.repo)
     hashes = {name: digest(args.repo, name) for name in files}
     absent = [name for name, value in hashes.items() if value is None]
     if absent:
@@ -43,7 +61,8 @@ def record(args):
     with open(args.manifest, "w", encoding="utf-8") as handle:
         json.dump({"files": hashes}, handle, indent=2, sort_keys=True)
         handle.write("\n")
-    print(f"tests locked: recorded {len(hashes)} file(s) in {args.manifest}")
+    left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
+    print(f"tests locked: recorded {len(hashes)} file(s) in {args.manifest}{left_out}")
     return 0
 
 
@@ -194,50 +213,110 @@ def edited_in_lock(spec_dir):
     ]
 
 
-def dropped_from_lock(spec_dir):
-    """Return what the lock no longer holds that a committed version of it did: the whole file, or entries."""
+def approved_drops(data, repo):
+    """Return the (task, file) entries the lock records as dropped with a reason and an approver, and that qualify."""
+    return {
+        (change.get("task"), change["file"])
+        for change in data["changes"]
+        if isinstance(change, dict) and change.get("dropped") and change.get("reason") and change.get("approved_by")
+        and not writes_code(str(change["approved_by"])) and isinstance(change.get("file"), str)
+        and (is_build_output(change["file"]) or repo is not None and not tracked_in_history(repo, change["file"]))
+    }
+
+
+def dropped_from_lock(spec_dir, repo=None):
+    """Return what the lock no longer holds that a committed version of it did, bar recorded and qualifying drops."""
     was = committed_entries(spec_dir)
     if not was:
         return []
     if not os.path.exists(lock_path(spec_dir)):
         return [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
-    tasks = load_lock(spec_dir)["tasks"]
+    data = load_lock(spec_dir)
+    allowed = approved_drops(data, repo)
     gone = [
         f"{task} no longer locks {name}"
         for task, name in sorted(was)
-        if name not in tasks.get(task, {}).get("files", {})
+        if name not in data["tasks"].get(task, {}).get("files", {}) and (task, name) not in allowed
     ]
     return gone + edited_in_lock(spec_dir)
 
 
 def files_to_lock(args):
-    """Return {file: sha256} for the files a lock call names: a tests commit, a hand-over manifest, extra files."""
-    files = {}
+    """Return ({file: sha256}, build-output files skipped) for what lock names, or (None, exit code) to refuse."""
+    files, skipped = {}, 0
     if args.commit:
         touched = git(args.repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
                       args.commit)
-        files.update({name: digest_at(args.repo, args.commit, name) for name in touched})
+        skipped = sum(1 for name in touched if is_build_output(name))
+        files.update({name: digest_at(args.repo, args.commit, name) for name in touched if not is_build_output(name)})
         files = {name: value for name, value in files.items() if value is not None}
         if not files:
             stop(f"commit {args.commit} holds no files to lock")
     if args.manifest:
         try:
-            files.update(json.loads(read_text(args.manifest))["files"])
+            listed = json.loads(read_text(args.manifest))["files"]
         except (ValueError, KeyError, TypeError):
             stop(f"{args.manifest} is not a manifest written by 'record'")
+        refused = refuse_build_output(listed, args.manifest)
+        if refused:
+            return None, refused
+        files.update(listed)
+    refused = refuse_build_output(args.also, "--also")
+    if refused:
+        return None, refused
     extra = {name: digest(args.repo, name) for name in args.also}
     absent = [name for name, value in extra.items() if value is None]
     if absent:
         stop(f"cannot read: {', '.join(absent)}")
     files.update(extra)
-    if not files:
-        stop("nothing to lock: give --commit, --manifest or --also")
-    return files
+    if not files and not args.drop:
+        stop("nothing to lock: give --commit, --manifest, --also or --drop")
+    return files, skipped
+
+
+def tracked_in_history(repo, name):
+    """Say whether git tracks a file now or has it in any commit of the checked-out branch."""
+    return bool(git(repo, "ls-files", "-z", "--", name) or git(repo, "log", "-1", "--format=%H", "HEAD", "--", name))
+
+
+def qualifies_for_drop(repo, name):
+    """Say whether a lock entry may be dropped: the file is build output, or was never committed on this branch."""
+    return is_build_output(name) or not tracked_in_history(repo, name)
+
+
+def drop_entries(data, args):
+    """Drop the named entries from the task's files when each qualifies; return an exit code on refusal, else None."""
+    if not (args.reason and args.approved_by):
+        print("tests locked: REFUSED (--drop needs --reason and --approved-by)")
+        return 1
+    if writes_code(args.approved_by):
+        print(f"tests locked: REFUSED ({args.approved_by} writes or commits the code and cannot approve a drop)")
+        return 1
+    held = data["tasks"].get(args.task, {}).get("files", {})
+    problems = [f"{name} is not locked by {args.task}" for name in args.drop if name not in held]
+    problems += [f"{name} is a committed file that is not build output: a real test is never dropped"
+                 for name in args.drop if name in held and not qualifies_for_drop(args.repo, name)]
+    if problems:
+        print(f"tests locked: REFUSED ({len(problems)} drop(s) not allowed)")
+        for problem in problems:
+            print(f"- {problem}")
+        return 1
+    for name in args.drop:
+        data["changes"].append({"task": args.task, "file": name, "from": held.pop(name), "dropped": True,
+                                "reason": args.reason, "approved_by": args.approved_by})
+    return None
 
 
 def lock(args):
     """Add a task's test files to the kept lock; a changed locked file needs a reason and an independent approver."""
-    data, files = load_lock(args.spec_dir), files_to_lock(args)
+    data = load_lock(args.spec_dir)
+    files, skipped = files_to_lock(args)
+    if files is None:
+        return skipped
+    if args.drop:
+        refused = drop_entries(data, args)
+        if refused:
+            return refused
     known = locked_files(data)
     moved = sorted(name for name, value in files.items() if name in known and known[name] != value)
     if moved:
@@ -262,13 +341,16 @@ def lock(args):
         json.dump(data, handle, indent=2, sort_keys=True)
         handle.write("\n")
     changed = f", {len(moved)} changed with approval" if moved else ""
-    print(f"tests locked: {args.task} holds {len(files)} file(s) in {lock_path(args.spec_dir)}{changed}")
+    dropped = f", {len(args.drop)} dropped" if args.drop else ""
+    left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
+    where = lock_path(args.spec_dir)
+    print(f"tests locked: {args.task} holds {len(files)} file(s) in {where}{changed}{dropped}{left_out}")
     return 0
 
 
 def verify_lock(args):
     """Compare every locked file with the working tree or a commit; exit 1 when any differs."""
-    dropped = dropped_from_lock(args.spec_dir)
+    dropped = dropped_from_lock(args.spec_dir, args.repo)
     if dropped:
         print(f"tests locked: THE LOCK WAS CHANGED BY HAND ({len(dropped)} entr{'y' if len(dropped) == 1 else 'ies'})")
         for entry in dropped:
@@ -308,7 +390,9 @@ def main(argv=None):
     lck.add_argument("--manifest", help="full path: the hand-over manifest 'record' wrote")
     lck.add_argument("--also", nargs="+", default=[], metavar="PATH",
                      help="more files to lock: fixtures the tests read, the test runner's configuration")
-    lck.add_argument("--reason", help="why an already locked file has new content")
+    lck.add_argument("--drop", nargs="+", default=[], metavar="PATH",
+                     help="remove a wrong entry of --task: build output, or a file never committed on this branch")
+    lck.add_argument("--reason", help="why an already locked file has new content, or why an entry is dropped")
     lck.add_argument("--approved-by", help="the agent that approved it; not one that writes the code")
     lck.set_defaults(run=lock)
     ver = commands.add_parser("verify-lock", help="compare every locked file with the working tree or a commit")

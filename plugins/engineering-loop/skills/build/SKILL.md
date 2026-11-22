@@ -17,7 +17,8 @@ Before starting any agent, record its start and then check the budget, as the ru
 [name] --task T[nn]`, then `... collect_run_summary.py" budget [spec-folder]`.
 Documentation, README and changelog changes are tasks like any other: they are built here, never added in ship.
 1. **Check the task against the plan.** Read the task, its approach sections and coverage rows. Where they differ,
-   the plan's approach and coverage rows win; correct the hand-off and note it.
+   the plan's approach and coverage rows win; correct the hand-off and note it. If spec.md changed after the spec
+   stage, the spec critic agent re-reads the changed requirements first and `check_coverage.py` re-checks the plan.
 2. **Choose the path** from the sizing block and the task's risk (rules: small or full). **Pick the check packs:**
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn]`. Every
    agent you start for this task gets the pack files it printed, by full path.
@@ -46,6 +47,9 @@ Documentation, README and changelog changes are tasks like any other: they are b
      (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`), then
      `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.
+     A wrong entry (build output such as `.pyc`, or a file never committed on the branch) is removed only with
+     `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why] --approved-by [agent]`;
+     the drop is recorded, and a committed test is never dropped.
      The approver is the test author agent or the reviewer agent, never the agent that wrote the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. A changed
      lock makes any verification record stale.
 4. **Code.**
@@ -71,8 +75,13 @@ Documentation, README and changelog changes are tasks like any other: they are b
    the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
    pack, and the dependencies pack when a dependency changed → `.run/handoff/T[nn]/findings-security.md`. Give
    neither reviewer the other's findings. Neither agent can write files: save each reply, unchanged and in full, to
-   `.run/handoff/T[nn]/findings-review.md` and `findings-security.md` before acting on it; never rewrite, shorten or
-   reorder it. Confirm each finding's file and line exist, in both files.
+   `.run/handoff/T[nn]/findings-review.md` and `findings-security.md` before acting on it, each written from the
+   reply as a whole with one write; never retype, rewrite, shorten or reorder it, and never overwrite an earlier
+   round's file (`findings-review-round2.md`, `-round3`). Then run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings
+   [spec-folder]/.run/handoff/T[nn]/findings-review.md` (and the same for `findings-security.md`); a refusal means
+   save the reply again from the agent's reply, in full. It proves the count,
+   not the wording. Confirm each finding's file and line exist, in both files.
 7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings files or the real
    output of a failed check. A security finding is routed exactly like the reviewer's; you never waive one. Re-run
    step 5; each reviewer re-reviews only what changed, from its own earlier findings.
@@ -82,9 +91,10 @@ Documentation, README and changelog changes are tasks like any other: they are b
    findings, wrong reports caught and rounds already recorded.
 
 ## When a guardrail refuses
-A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:") or a Chock refusal at a tool
-call or at commit is handled as the rules say: its text goes to the same agent as a fix
-round; one that needs a person parks the task. Never commit with hooks skipped. Record policy, agent and rounds.
+A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
+a Chock refusal at a tool call or at commit is handled as the rules say: its text goes to the same agent as a fix
+round; one that needs a person parks the task. Never commit with hooks skipped. Every one is recorded with
+`collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
 ## When a task keeps failing
 Write a short diagnosis in `.run/handoff/T[nn]/diagnosis.md`, then route once:
@@ -103,7 +113,7 @@ Write a short diagnosis in `.run/handoff/T[nn]/diagnosis.md`, then route once:
   branch]`) and give them to it; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Save each reply, unchanged and in full, to `.run/handoff/branch/findings-review.md` (the security reviewer's
-  alongside it, as above).
+  alongside it, as above) and run the same `findings` check on each.
 - Run the full suite once more on the finished branch, and
   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more. Continue to
   verify. If any task is failed, stop and report.

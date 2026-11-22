@@ -39,8 +39,11 @@ when the diff changes a dependency. On a fix round: only the fix diff and your e
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
 `.run/handoff/T[nn]/findings-security.md`.
-Format: one row per finding: blocking or non-blocking, file and line, what an
-attacker can do and with what input, the evidence (output quoted, or "inferred from" and what), and the pack line
-or spec requirement it breaks. A fault that lets someone read, change or run what they must not is blocking.
-If there are no findings, list each outside value, restricted action and secret you traced and where its handling
-is; "No findings" alone is not a report.
+Format: one line per finding, starting with `blocking:` or `non-blocking:`, then file and line, what an attacker can
+do and with what input, the evidence (output quoted, or "inferred from" and what), and the pack line or spec
+requirement it breaks. A finding is never split over lines or put in a table. A fault that lets someone read, change
+or run what they must not is blocking. If there are no findings, list each outside value, restricted action and
+secret you traced and where its handling is, in lines that do not start with those two labels; "No findings" alone
+is not a report.
+Last line of your reply, exactly one and nothing after it: `findings: N blocking, M non-blocking` (`findings: 0
+blocking, 0 non-blocking` when there are none). The orchestrator agent checks the saved file against it.

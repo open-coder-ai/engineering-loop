@@ -145,6 +145,13 @@ class SelectChecks(RepoCase):
     def test_unknown_task_is_an_input_error(self):
         self.assertEqual(run_script("select_checks.py", "plan", self.plan, "--task", "T09")[0], 2)
 
+    def test_a_pyc_under_a_pack_folder_selects_nothing(self):
+        write(self.repo, "migrations/__pycache__/0001.cpython-313.pyc", "bytes")
+        write(self.repo, "src/reports/rows.py", "def rows():\n    return [1, 2]\n")
+        code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
+        self.assertEqual(code, 0, out)
+        self.assertIn("checks (diff): none", out)
+
 
 if __name__ == "__main__":
     import unittest

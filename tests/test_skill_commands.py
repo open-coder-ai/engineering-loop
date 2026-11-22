@@ -183,6 +183,34 @@ class ScriptInvocations(unittest.TestCase):
         self.assertEqual([word for word in single if word.startswith("--") and word not in record["flags"]], [])
 
 
+class FindingsFiles(unittest.TestCase):
+    """The findings agents end with a count line, and the stages check the saved file against it."""
+
+    def test_each_stage_that_saves_findings_runs_the_findings_check_on_them(self):
+        for stage in ("spec", "plan", "build"):
+            text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+            self.assertRegex(text, r"collect_run_summary\.py\" findings \[spec-folder\]/\.run/handoff/\S*findings-",
+                             stage)
+            self.assertIn("save the reply again", text, stage)
+            self.assertIn("the count, not the wording", text, stage)
+            self.assertIn("one write", text, stage)
+            self.assertIn("-round2", text, stage)
+
+    def test_the_four_findings_agents_end_with_the_count_line_and_label_every_finding(self):
+        for name in ("spec/agents/spec-critic-agent", "plan/agents/plan-challenger-agent",
+                     "build/agents/reviewer-agent", "build/agents/security-reviewer-agent"):
+            text = " ".join(read(os.path.join(SKILLS, name + ".md")).split())
+            self.assertIn("`findings: N blocking, M non-blocking`", text, name)
+            self.assertIn("starting with `blocking:` or `non-blocking:`", text, name)
+
+    def test_every_findings_invocation_is_accepted_by_the_script(self):
+        shown = [(path, words) for path, script, words in invocations()
+                 if script == "collect_run_summary.py" and words[:1] == ["findings"]]
+        self.assertGreaterEqual(len(shown), 3)
+        for path, words in shown:
+            self.assertEqual(problems("collect_run_summary.py", words), [], path)
+
+
 class AgentsTemplatesAndPacks(unittest.TestCase):
     """Every agent a skill starts, every template and every check pack it names."""
 

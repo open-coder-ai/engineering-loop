@@ -16,8 +16,11 @@ options; the planner agent does both and logs every decision.
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md, `templates/plan.md` and the
    folder of check packs (`checks/` in the rules skill) → `plan.md` with approach, decisions (options rejected, why,
    confidence), coverage table (exact requirement wording, tests to write), risks, and tasks each with a sizing
-   block, a risk and the areas it touches. Documentation, README and changelog changes the work calls for are
-   tasks in the plan: nothing is added to the production repo after verify.
+   block, a risk and the areas it touches. Each task's tests go in test files that no other task's tests are added to:
+   a shared test file changes a locked hash and forces a correction. Documentation, README and
+   changelog changes the work calls for are tasks in the plan: nothing is added to the production repo after verify.
+2a. **spec.md changed?** If it changed since the spec stage, the spec critic agent reads the changed requirements
+   again before this stage goes on.
 3. **Guardrail forecast.** Check the plan's forecast table yourself against `chock status`: every task touching CI
    workflows, tests being removed, agent or MCP configuration, or adding dependencies is listed. Items only a
    person can clear join the batch in the next step.
@@ -37,6 +40,10 @@ options; the planner agent does both and logs every decision.
    pack files for the areas step 4a found. It checks coverage, attacks the approach, confirms each sizing block,
    checks each pack's Plan section is answered, and cold-reads each task.
    The agent cannot write files: save its reply, unchanged and in full, to `.run/handoff/findings-plan.md` before
-   acting on it; never rewrite, shorten or reorder it.
+   acting on it, written from the reply as a whole with one write; never retype, rewrite, shorten or reorder it, and
+   never overwrite an earlier round's file (`findings-plan-round2.md`, `-round3`). Then run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings
+   [spec-folder]/.run/handoff/findings-plan.md`;
+   a refusal means save the reply again from the agent's reply, in full. It proves the count, not the wording.
 6. **Fix.** Findings go to the same planner agent, at most two rounds; re-challenge only what changed.
 7. Commit plan.md and progress.md (every task "not-started"). Record agents, findings and rounds. Continue to build.
