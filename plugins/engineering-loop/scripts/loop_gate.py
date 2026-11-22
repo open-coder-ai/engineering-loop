@@ -1,11 +1,13 @@
 """Refuse a commit, pull request or merge on a loop/ branch of a production repo that breaks one of the loop's rules."""
 import argparse
+import datetime
 import json
 import os
 import re
 import subprocess
 import sys
 
+import check_tests_locked
 import loop_paths
 import verify_record
 
@@ -91,8 +93,26 @@ def tests_locks(repo, base):
     return locks
 
 
+def rule_lock_file(repo, folder, against_head):
+    """Tests stay as they were locked: every file in the spec folder's tests lock still has its recorded content."""
+    try:
+        _, changed = check_tests_locked.lock_differences(repo, folder, "HEAD" if against_head else None)
+    except SystemExit as error:
+        raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
+    return [
+        f"tests locked: {name} differs from the tests lock. Restore it; a locked test changes only through "
+        "check_tests_locked.py lock with --reason and --approved-by, and then verification is run again."
+        for name in changed
+    ]
+
+
+def has_lock(folder):
+    """Say whether the spec folder keeps a tests lock."""
+    return folder is not None and os.path.exists(check_tests_locked.lock_path(folder))
+
+
 def rule_tests_locked(repo, base, against_head):
-    """Tests are locked once committed: a file from a tests commit must still match that commit."""
+    """Without a tests lock: a file from a tests commit must still match that commit."""
     findings = []
     for name, commit in sorted(tests_locks(repo, base).items()):
         revisions = [commit, "HEAD"] if against_head else [commit]
@@ -153,17 +173,67 @@ def rule_pushed(repo, changed):
     return []
 
 
+def default_remote_ref(repo, paths):
+    """Return the default branch's remote-tracking ref, or None when the repo has not fetched one."""
+    candidates = []
+    found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
+    if found:
+        candidates.append(f"origin/{found.group(1)}")
+    remote_head = git(repo, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD", check=False)
+    if remote_head:
+        candidates.append(remote_head.strip())
+    for ref in [*candidates, "origin/main", "origin/master"]:
+        if git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}", check=False):
+            return ref
+    return None
+
+
+def rule_base(repo, paths, changed):
+    """The branch holds the default branch as last fetched, so what was verified is what the merge produces."""
+    if not changed:
+        return []
+    ref = default_remote_ref(repo, paths)
+    if ref is None:
+        return ["base: the default branch has no remote-tracking ref here. Fetch it, then check again."]
+    if git(repo, "merge-base", "--is-ancestor", ref, "HEAD", check=False) is None:
+        return [
+            f"base: {ref} has moved past this branch. Bring the branch up to date with it (a merge commit), "
+            "verify again, push, then check again."
+        ]
+    return []
+
+
 def rule_specs_recorded(paths, folder):
-    """The record is complete before merge: working files removed and the spec folder committed in the specs repo."""
+    """The record is complete before merge: the spec folder, working files aside, is committed in the specs repo."""
     if folder is None:
         return []
-    findings = []
-    if os.path.exists(os.path.join(folder, ".run")):
-        findings.append(f"working files: {os.path.join(folder, '.run')} is still there. Remove it and commit the specs repo.")
-    pending = git(paths["specs"], "status", "--porcelain", "--", folder)
+    working = os.path.join(folder, ".run")
+    pending = git(paths["specs"], "status", "--porcelain", "--", folder, f":(exclude){working}")
     if pending:
-        findings.append(f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo.")
-    return findings
+        return [f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo."]
+    return []
+
+
+def mark_hook_seen(repo):
+    """Leave evidence in the spec folder's working files that the gate runs as a hook in this session."""
+    try:
+        number = loop_branch(repo)
+        folder = loop_paths.spec_dir(loop_paths.resolve(repo), number) if number else None
+        if folder is None:
+            return
+        path = os.path.join(folder, ".run", "gate-hook.json")
+        calls = 0
+        try:
+            calls = int(json.loads(read(path) or "{}").get("calls", 0))
+        except (ValueError, TypeError, AttributeError):
+            calls = 0
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        seen = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump({"seen": seen, "calls": calls + 1}, handle)
+            handle.write("\n")
+    except (loop_paths.NotSet, OSError):
+        return
 
 
 def check(repo, event, command="", tests_commit=False):
@@ -178,16 +248,18 @@ def check(repo, event, command="", tests_commit=False):
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
         findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
-        if not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
+        if has_lock(folder):
+            findings += rule_lock_file(repo, folder, against_head=False)
+        elif not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
-    findings = rule_tests_locked(repo, base, against_head=True)
+    findings = rule_lock_file(repo, folder, True) if has_lock(folder) else rule_tests_locked(repo, base, True)
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)
     findings += rule_verified(repo, folder, changed, merge=event == "merge")
     if event == "merge":
-        findings += rule_pushed(repo, changed) + rule_specs_recorded(paths, folder)
+        findings += rule_pushed(repo, changed) + rule_base(repo, paths, changed) + rule_specs_recorded(paths, folder)
     return findings
 
 
@@ -205,6 +277,7 @@ def hook():
         repo = payload.get("cwd") or "."
     except (ValueError, KeyError, TypeError):
         return 0
+    mark_hook_seen(repo)
     event = next((name for name, pattern in EVENTS if pattern.search(command)), None)
     if event is None:
         return 0
@@ -229,7 +302,7 @@ def main(argv=None):
     chk.add_argument("event", choices=("commit", "pr", "merge"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--tests", action="store_true",
-                     help="with commit: this is a '[nnn] T[nn] tests: ...' commit, which may change a locked test")
+                     help="with commit and no tests lock: this is a '[nnn] T[nn] tests: ...' commit")
     args = parser.parse_args(argv)
     if args.mode == "hook":
         return hook()

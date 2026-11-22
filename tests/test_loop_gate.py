@@ -86,6 +86,7 @@ class LoopGate(RepoCase):
             os.mkdir(bare)
             self.git("init", "-q", "--bare", repo=bare)
             self.git("remote", "add", "origin", bare)
+            self.git("push", "-q", "origin", "main")
         self.git("push", "-q", "-u", "origin", "HEAD")
 
     def finish(self, verify=VERIFY):
@@ -195,15 +196,130 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook('git commit -am "[001] T02 tests: export again"'))
         self.assertIsNotNone(self.hook('git commit -am "[001] T02: export again"'))
 
-    def test_working_files_left_in_the_specs_repo_are_refused_at_merge(self):
+    def test_working_files_still_in_the_spec_folder_do_not_stop_a_merge(self):
         self.small_task()
         self.verify()
         self.push()
         self.record("001 verify")
-        self.assertEqual(self.gate("pr")[0], 0)
-        code, out, _ = self.gate("merge")
-        self.assertEqual(code, 1)
-        self.assertIn("working files", out)
+        write(self.spec, ".run/progress.md", "pull request 7 open, waiting for CI\n")
+        code, out, err = self.gate("merge")
+        self.assertEqual(code, 0, out + err)
+
+    def lock(self, *args):
+        """Run check_tests_locked.py lock for the spec folder."""
+        return run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, *args, env=self.env)
+
+    def full_task(self):
+        """Hand over a test, a fixture and a runner configuration, lock them, then commit them with the code."""
+        self.spec_and_plan()
+        write(self.repo, "tests/test_export.py", "assert export() == 1\n")
+        write(self.repo, "tests/fixtures/report.json", "{\"rows\": 1}\n")
+        write(self.repo, "pytest.ini", "[pytest]\naddopts = -q\n")
+        manifest = os.path.join(self.spec, ".run", "handoff", "T01", "tests-lock.json")
+        code, out, err = run_script("check_tests_locked.py", "record", "--manifest", manifest, "--repo", self.repo,
+                                    "tests/test_export.py")
+        self.assertEqual(code, 0, out + err)
+        code, out, err = self.lock("--task", "T01", "--manifest", manifest, "--also", "tests/fixtures/report.json",
+                                   "pytest.ini")
+        self.assertEqual(code, 0, out + err)
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.commit("[001] T01: export")
+
+    def test_a_late_change_to_a_locked_full_task_test_is_refused_at_pull_request_and_merge(self):
+        self.full_task()
+        self.finish()
+        self.assertEqual(self.gate("merge")[0], 0)
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.refused("commit", "tests locked: tests/test_export.py")
+        self.commit("[001] T01: fix CI")
+        self.verify()
+        self.push()
+        self.record("001 verify again")
+        self.refused("pr", "tests locked: tests/test_export.py")
+        self.refused("merge", "tests locked: tests/test_export.py")
+
+    def test_a_change_to_a_locked_fixture_or_runner_configuration_is_refused(self):
+        self.full_task()
+        write(self.repo, "tests/fixtures/report.json", "{\"rows\": 0}\n")
+        self.refused("commit", "tests locked: tests/fixtures/report.json")
+        self.git("checkout", "-q", "--", "tests/fixtures/report.json")
+        write(self.repo, "pytest.ini", "[pytest]\naddopts = -q --deselect tests/test_export.py\n")
+        self.commit("[001] T01: quieter run")
+        self.finish()
+        self.refused("merge", "tests locked: pytest.ini")
+
+    def test_a_tests_commit_subject_does_not_authorise_a_changed_locked_test(self):
+        self.full_task()
+        write(self.repo, "tests/test_export.py", "assert export() in (1, 2)\n")
+        self.assertIsNotNone(self.hook('git commit -am "[001] T02 tests: export again"'))
+        code, out, _ = run_script("loop_gate.py", "check", "commit", "--tests", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 1, out)
+        self.commit("[001] T02 tests: export again")
+        self.finish()
+        self.refused("merge", "tests locked: tests/test_export.py")
+
+    def test_an_approved_change_to_a_locked_test_passes_and_makes_the_old_verification_stale(self):
+        self.full_task()
+        self.finish()
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        head = self.commit("[001] T02 tests: export again")
+        self.assertEqual(self.lock("--task", "T02", "--commit", head)[0], 1)
+        code, out, err = self.lock("--task", "T02", "--commit", head, "--reason", "R2 had no negative case",
+                                   "--approved-by", "reviewer-agent")
+        self.assertEqual(code, 0, out + err)
+        self.push()
+        self.record("001 lock changed")
+        self.refused("merge", "tests-lock.json is not the one that was verified")
+        self.verify()
+        self.record("001 verify again")
+        self.assertEqual(self.gate("merge")[0], 0)
+
+    def test_a_default_branch_that_moved_is_refused_at_merge(self):
+        self.small_task()
+        self.finish()
+        self.assertEqual(self.gate("merge")[0], 0)
+        self.git("checkout", "-q", "main")
+        write(self.repo, "other.txt", "someone else's change\n")
+        self.commit("someone else's change")
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "loop/001-export")
+        self.refused("merge", "base: origin/main has moved past this branch")
+        self.git("merge", "-q", "--no-edit", "origin/main")
+        self.verify()
+        self.push()
+        self.record("001 verify again")
+        self.assertEqual(self.gate("merge")[0], 0)
+
+    def test_a_default_branch_never_fetched_is_refused_at_merge(self):
+        self.small_task()
+        self.finish()
+        self.git("update-ref", "-d", "refs/remotes/origin/main")
+        self.refused("merge", "base: the default branch has no remote-tracking ref")
+
+    def test_the_hook_leaves_its_mark_on_a_loop_branch_and_nowhere_else(self):
+        marker = os.path.join(self.spec, ".run", "gate-hook.json")
+        self.assertIsNone(self.hook("ls"))
+        self.assertFalse(os.path.exists(marker))
+        self.spec_and_plan()
+        self.assertIsNone(self.hook("ls"))
+        self.assertIsNone(self.hook("git status"))
+        with open(marker, encoding="utf-8") as handle:
+            seen = json.load(handle)
+        self.assertEqual(seen["calls"], 2)
+        self.assertRegex(seen["seen"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.git("checkout", "-q", "main")
+        self.assertIsNone(self.hook("ls"))
+        with open(marker, encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["calls"], 2)
+        self.assertEqual(self.git("status", "--porcelain"), "")
+        self.assertEqual(run_script("loop_gate.py", "check", "commit", "--repo", self.repo, env=self.env)[0], 0)
+
+    def test_a_tests_lock_that_is_not_one_cannot_be_checked(self):
+        self.small_task()
+        write(self.spec, "tests-lock.json", "{}\n")
+        code, _, err = self.gate("commit")
+        self.assertEqual(code, 2)
+        self.assertIn("not a tests lock", err)
 
     def test_an_uncommitted_record_is_refused_at_merge(self):
         self.small_task()
@@ -250,7 +366,7 @@ class LoopGate(RepoCase):
     def test_a_tests_lock_added_after_verification_is_refused(self):
         self.small_task()
         self.finish()
-        write(self.spec, "tests-lock.json", "{}\n")
+        write(self.spec, "tests-lock.json", '{"changes": [], "tasks": {}}\n')
         self.record("001 lock")
         self.refused("merge", "tests-lock.json is not the one that was verified")
 

@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -72,6 +72,13 @@ PLAN = """# Plan 001: Report export
 - Done when: python -m unittest tests.test_login
 - Sizing: files [2: src/auth/login.py, tests/test_login.py] · module [src/auth] · public interface [no] · data or migration [no] · config or CI [no] → [full]
 - Risk: high · Checks: security
+
+### T03: document the export
+- Requirements: R1 · Approach sections: 2.1 · After: T02
+- Do: say in the README how to export a report
+- Done when: the README's example runs
+- Sizing: files [1: README.md] · module [.] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+- Risk: normal · Checks: docs
 """
 VERIFY = """# Verify 001: Report export
 
@@ -89,7 +96,7 @@ T01_TESTS = "from src.reports.export import export\n\nassert export([]) == 'id,n
 T01_CODE = "def export(rows):\n    return 'id,name\\n' + ''.join(f'{a},{b}\\n' for a, b in rows)\n"
 T02_TESTS = "from src.auth.login import allowed\n\nassert not allowed('wrong', 'right')\n"
 T02_CODE = "import hmac\n\n\ndef allowed(token, expected):\n    return hmac.compare_digest(token, expected)\n"
-STAGES = ("setup", "spec", "plan", "t01", "t02", "verify", "ship")
+STAGES = ("setup", "spec", "plan", "t01", "t02", "t03", "update", "verify", "ship", "end")
 
 
 class Run:
@@ -103,6 +110,8 @@ class Run:
         home = tempfile.TemporaryDirectory()
         case.addCleanup(home.cleanup)
         self.env = {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": ""}
+        for key, value in (("user.name", "Test"), ("user.email", "test@example.com"), ("commit.gpgsign", "false")):
+            case.git("config", key, value, repo=self.specs)
         self.folder = os.path.join(self.project, "001-export")
         self.plan_path = os.path.join(self.folder, "plan.md")
         self.manifest = os.path.join(self.folder, ".run", "handoff", "T02", "tests-lock.json")
@@ -125,6 +134,14 @@ class Run:
     def record(self, kind, *args):
         """Record one event in the run log."""
         self.check("collect_run_summary.py", "record", self.folder, kind, *args)
+
+    def agent(self, stage, agent, *extra, task=None, always=False):
+        """One agent run: its slot reserved before it starts, the budget checked, then its result recorded."""
+        where = ["--stage", stage, "--agent", agent] + (["--task", task] if task else [])
+        run = self.ok if always else self.check
+        run("collect_run_summary.py", "record", self.folder, "start", *where)
+        self.check("collect_run_summary.py", "budget", self.folder)
+        run("collect_run_summary.py", "record", self.folder, "agent", *where, *extra)
 
     def hook(self, command):
         """Send the gate a pre-tool hook event for a shell command; return its answer, or None when it is silent."""
@@ -176,12 +193,14 @@ class Run:
 
     def spec(self):
         """Spec stage: branch in the production repo, spec.md in the specs repo, the spec critic agent's run."""
-        self.case.git("checkout", "-q", "-b", "loop/001-export")
+        reserved = dict(line.split(": ", 1) for line in self.ok("loop_paths.py", "reserve", "--slug", "export").splitlines())
+        self.case.assertEqual((reserved["spec number"], reserved["spec folder"], reserved["branch"]),
+                              ("001", self.folder, "loop/001-export"))
+        self.case.git("checkout", "-q", "-b", reserved["branch"])
         write(self.folder, "spec.md", SPEC)
         self.progress("Stage: spec")
         self.record("guardrails", "--policies", "none (instructions only)")
-        self.ok("collect_run_summary.py", "record", self.folder, "agent", "--stage", "spec", "--agent",
-                "spec-critic-agent", "--blocking", "0", "--non-blocking", "1")
+        self.agent("spec", "spec-critic-agent", "--blocking", "0", "--non-blocking", "1", always=True)
         self.commit_specs("001: spec")
 
     def plan(self, text=PLAN):
@@ -194,8 +213,8 @@ class Run:
             self.case.assertIn("checks T02 (plan): security", picked)
             self.case.assertIn("security reviewer agent: yes (security)", picked)
         self.record("skip", "--stage", "plan", "--agent", "explorer-agent", "--why", "the spec names the files")
-        self.record("agent", "--stage", "plan", "--agent", "planner-agent", "--tokens", "900")
-        self.record("agent", "--stage", "plan", "--agent", "plan-challenger-agent", "--blocking", "0")
+        self.agent("plan", "planner-agent", "--tokens", "900")
+        self.agent("plan", "plan-challenger-agent", "--blocking", "0")
         self.progress("Stage: plan")
         self.commit_specs("001: plan")
 
@@ -218,6 +237,7 @@ class Run:
         self.check("loop_gate.py", "check", "commit")
         self.silent('git add -A && git commit -m "[001] T01 tests: export rows"')
         self.t01_lock = self.case.commit("[001] T01 tests: export rows")
+        self.ok("check_tests_locked.py", "lock", self.folder, "--task", "T01", "--commit", self.t01_lock)
 
     def t01_code(self, text=T01_CODE):
         """Build, small path, code: what the builder agent writes once its tests are committed."""
@@ -226,14 +246,14 @@ class Run:
     def t01_commit(self):
         """Build, small path: the orchestrator agent's own checks, then the task's commit and its record."""
         self.check("check_tests_locked.py", "check", "--commit", self.t01_lock)
+        self.check("check_tests_locked.py", "verify-lock", self.folder)
         declared, actual = self.counts("T01", self.t01_base) if self.checked else ("2", "2")
         self.check("select_checks.py", "diff", "--base", self.t01_base, "--plan", self.plan_path, "--task", "T01")
         self.check("loop_gate.py", "check", "commit")
         self.silent('git add -A && git commit -m "[001] T01: export rows"')
         commit = self.case.commit("[001] T01: export rows")
-        self.record("agent", "--stage", "build", "--agent", "builder-agent", "--task", "T01", "--tokens", "1500")
-        self.record("agent", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--blocking", "0",
-                    "--non-blocking", "1")
+        self.agent("build", "builder-agent", "--tokens", "1500", task="T01")
+        self.agent("build", "reviewer-agent", "--blocking", "0", "--non-blocking", "1", task="T01")
         self.record("task", "--task", "T01", "--path", "small", "--declared", declared, "--actual", actual,
                     "--commit", self.t01_lock[:7], "--commit", commit[:7])
         self.progress("Stage: build · T01 done")
@@ -255,6 +275,7 @@ class Run:
         write(self.repo, "tests/test_login.py", T02_TESTS)
         recorded = self.ok("check_tests_locked.py", "record", "--manifest", self.manifest)
         self.case.assertIn("recorded 1 file(s)", recorded)
+        self.ok("check_tests_locked.py", "lock", self.folder, "--task", "T02", "--manifest", self.manifest)
 
     def t02_code(self):
         """Build, full path, code: what a fresh implementer agent writes."""
@@ -263,6 +284,7 @@ class Run:
     def t02_commit(self):
         """Build, full path: the checks, both reviews, a fix round, a refusal, then the task's one commit."""
         self.check("check_tests_locked.py", "check", "--manifest", self.manifest)
+        self.check("check_tests_locked.py", "verify-lock", self.folder)
         declared, actual = self.counts("T02", self.t02_base) if self.checked else ("2", "2")
         touched = self.check("select_checks.py", "diff", "--base", self.t02_base, "--plan", self.plan_path,
                              "--task", "T02")
@@ -274,7 +296,7 @@ class Run:
         commit = self.case.commit("[001] T02: sign-in check")
         for agent, extra in (("test-author-agent", ()), ("implementer-agent", ("--tokens", "2000")),
                              ("reviewer-agent", ("--blocking", "1")), ("security-reviewer-agent", ("--blocking", "0"))):
-            self.record("agent", "--stage", "build", "--agent", agent, "--task", "T02", *extra)
+            self.agent("build", agent, *extra, task="T02")
         self.record("fix-round", "--stage", "build", "--task", "T02")
         self.record("refusal", "--policy", "scan-secrets", "--agent", "implementer-agent", "--where", "commit",
                     "--rounds", "1")
@@ -289,50 +311,79 @@ class Run:
         self.t02_code()
         self.t02_commit()
 
+    def t03(self):
+        """Build, the documentation task: the README changes in build, so verification covers it."""
+        base = self.case.git("rev-parse", "HEAD")
+        write(self.repo, "README.md", "start\n\nExport a report: `export(rows)` returns CSV text.\n")
+        declared, actual = self.counts("T03", base) if self.checked else ("1", "1")
+        touched = self.check("select_checks.py", "diff", "--base", base, "--plan", self.plan_path, "--task", "T03")
+        if self.checked:
+            self.case.assertIn("checks (diff): docs", touched)
+            self.case.assertIn("security reviewer agent: no", touched)
+        self.check("loop_gate.py", "check", "commit")
+        commit = self.case.commit("[001] T03: document the export")
+        self.agent("build", "builder-agent", task="T03")
+        self.agent("build", "reviewer-agent", "--blocking", "0", task="T03")
+        self.record("task", "--task", "T03", "--path", "small", "--declared", declared, "--actual", actual,
+                    "--commit", commit[:7])
+        self.progress("Stage: build · T03 done")
+        self.commit_specs("001: T03")
+
+    def update(self):
+        """Before verify: fetch, and bring the branch up to date with the default branch by a merge, never a rebase."""
+        self.case.git("fetch", "-q", "origin")
+        self.case.git("merge", "-q", "--no-edit", "origin/main")
+
     def verify(self, text=VERIFY):
         """Verify stage: the packs for the whole branch, verify.md from a fresh verifier agent, the coverage check."""
         base = self.case.git("merge-base", "HEAD", "main")
         touched = self.check("select_checks.py", "diff", "--base", base)
         if self.checked:
-            self.case.assertIn("checks (diff): security", touched)
+            self.case.assertIn("security: changed file src/auth/login.py", touched)
         write(self.folder, "verify.md", text.replace("__STAMP__", self.ok("verify_record.py", "stamp", self.folder).strip()))
         self.check("check_coverage.py", self.folder)
         self.check("verify_record.py", "check", self.folder)
-        self.record("agent", "--stage", "verify", "--agent", "verifier-agent")
+        self.agent("verify", "verifier-agent")
         self.progress("Stage: verify")
         self.commit_specs("001: verify")
 
-    def ship(self, remove_run=True, commit=True):
-        """Ship stage: the run summary, the working files removed, the specs repo committed, then the gates."""
+    def ship(self, commit=True):
+        """Ship stage: run summary, specs committed, push, the gates, the merge policy; the working files stay."""
         self.used = self.check("collect_run_summary.py", "budget", self.folder)
         self.ok("collect_run_summary.py", "write", self.folder)
-        if remove_run:
-            shutil.rmtree(os.path.join(self.folder, ".run"))
         if commit:
             self.commit_specs("001: run summary")
         self.case.git("push", "-q", "-u", "origin", "HEAD")
         self.check("loop_gate.py", "check", "pr")
         self.silent('gh pr create --title "[001] Report export"')
+        self.progress("Stage: ship · pull request 7 open for loop/001-export · pending: merge")
+        if os.path.exists(os.path.join(SCRIPTS, "merge_policy.py")):
+            self.policy = self.check("merge_policy.py")
         self.check("verify_record.py", "check", self.folder, "--merge")
         self.check("loop_gate.py", "check", "merge")
         self.silent("gh pr merge --squash --delete-branch")
 
-    def after_merge(self):
-        """Ship stage, after the merge: the result goes into the run summary and the specs repo is committed."""
+    def end(self):
+        """End of the run: the result into the run summary, the working files removed last, the specs repo committed."""
         path = os.path.join(self.folder, "run-summary.md")
         with open(path, encoding="utf-8") as handle:
-            text = handle.read()
-        write(self.folder, "run-summary.md", text.replace("[merged #PR | PR open #PR | stopped: reason]", "merged #7"))
+            self.summary = handle.read()
+        write(self.folder, "run-summary.md",
+              self.summary.replace("[merged #PR | PR open #PR | stopped: reason]", "merged #7"))
+        self.kept_until_the_end = os.path.exists(os.path.join(self.folder, ".run", "progress.md"))
+        shutil.rmtree(os.path.join(self.folder, ".run"))
         self.commit_specs("001: merged")
-        return text
 
 
 class WholeRun(RepoCase):
     """The run the skills describe, from setup to after the merge."""
 
     def test_a_whole_run_passes_every_check_and_leaves_both_repos_as_they_should_be(self):
-        run = Run(self).through("ship")
-        summary = run.after_merge()
+        run = Run(self).through("end")
+        summary = run.summary
+        self.assertTrue(run.kept_until_the_end)
+        if hasattr(run, "policy"):
+            self.assertIn("merge policy: pr-only", run.policy)
 
         tracked = self.git("ls-files").splitlines()
         self.assertEqual(sorted(tracked), ["README.md", "src/auth/login.py", "src/reports/__init__.py",
@@ -344,7 +395,7 @@ class WholeRun(RepoCase):
         project = os.path.basename(run.project)
         kept = self.git("ls-files", project, repo=run.specs).splitlines()
         self.assertEqual(sorted(kept), [f"{project}/001-export/{name}" for name in
-                                        ("plan.md", "run-summary.md", "spec.md", "verify.md")]
+                                        ("plan.md", "run-summary.md", "spec.md", "tests-lock.json", "verify.md")]
                          + [f"{project}/engineering-loop.md"])
         self.assertFalse(os.path.exists(os.path.join(run.folder, ".run")))
         self.assertEqual(self.git("status", "--porcelain", repo=run.specs), "")
@@ -355,15 +406,16 @@ class WholeRun(RepoCase):
         self.assertIn("| planner-agent ×1, plan-challenger-agent ×1 |", plan)
         self.assertIn("| explorer-agent (the spec names the files) |", plan)
         build = next(line for line in summary.splitlines() if line.startswith("| build |"))
-        for agent in ("builder-agent ×1", "reviewer-agent ×2", "test-author-agent ×1", "implementer-agent ×1",
+        for agent in ("builder-agent ×2", "reviewer-agent ×3", "test-author-agent ×1", "implementer-agent ×1",
                       "security-reviewer-agent ×1"):
             self.assertIn(agent, build)
-        self.assertIn("| 1 | 3,500 tokens (2 of 6 agent runs measured) |", build)
+        self.assertIn("| 1 | 3,500 tokens (2 of 8 agent runs measured) |", build)
         self.assertRegex(summary, r"\| T01 \| small \| 2 / 2 \| 0 \| \w{7}, \w{7} \|")
         self.assertRegex(summary, r"\| T02 \| full \| 2 / 2 \| 1 \| \w{7} \|")
+        self.assertRegex(summary, r"\| T03 \| small \| 1 / 1 \| 0 \| \w{7} \|")
         self.assertIn("| scan-secrets | 1 | implementer-agent | commit | 1 | no |", summary)
         self.assertIn("- Guardrails: none (instructions only)", summary)
-        self.assertIn("budget: ok (10 of 80 agent runs", run.used)
+        self.assertIn("budget: ok (12 of 80 agent runs", run.used)
 
 
 class WrongMoves(RepoCase):
@@ -482,10 +534,50 @@ class WrongMoves(RepoCase):
         self.assertEqual(run.script("loop_gate.py", "check", "pr")[0], 0)
         self.refused(run, "loop_gate.py", "check", "merge", says="leave the pull request open for a person")
 
-    def test_working_files_left_in_the_spec_folder_are_refused_at_merge(self):
+    def test_a_locked_test_changed_late_is_refused_from_then_to_the_merge(self):
         run = self.run_to("verify")
-        run.ship(remove_run=False)
-        self.refused(run, "loop_gate.py", "check", "merge", says="working files:")
+        write(self.repo, "tests/test_login.py", "assert True\n")
+        self.refused(run, "check_tests_locked.py", "verify-lock", run.folder, says="- tests/test_login.py")
+        self.assertIn("tests locked", run.hook('git commit -am "[001] T02 tests: sign-in again"')["permissionDecisionReason"])
+        self.commit("[001] T02: fix CI")
+        run.verify()
+        run.ship()
+        for event in ("pr", "merge"):
+            self.refused(run, "loop_gate.py", "check", event, says="tests locked: tests/test_login.py")
+
+    def test_a_locked_test_changed_with_approval_needs_verification_again(self):
+        run = self.run_to("ship")
+        write(self.repo, "tests/test_login.py", T02_TESTS + "assert allowed('right', 'right')\n")
+        head = self.commit("[001] T04 tests: sign-in accepts the right token")
+        self.refused(run, "check_tests_locked.py", "lock", run.folder, "--task", "T04", "--commit", head,
+                     says="already locked with other content")
+        run.ok("check_tests_locked.py", "lock", run.folder, "--task", "T04", "--commit", head, "--reason",
+               "R3 had no accepting case", "--approved-by", "test-author-agent")
+        self.git("push", "-q", "origin", "HEAD")
+        run.commit_specs("001: lock changed")
+        self.refused(run, "loop_gate.py", "check", "merge", says="tests-lock.json is not the one that was verified")
+        run.verify()
+        run.ok("loop_gate.py", "check", "merge")
+
+    def test_a_default_branch_that_moved_after_verification_is_refused_at_merge(self):
+        run = self.run_to("ship")
+        self.git("checkout", "-q", "main")
+        write(self.repo, "CHANGELOG.md", "someone else's change\n")
+        self.commit("someone else's change")
+        self.git("push", "-q", "origin", "main")
+        self.git("checkout", "-q", "loop/001-export")
+        self.refused(run, "loop_gate.py", "check", "merge", says="base: origin/main has moved past this branch")
+        run.update()
+        self.refused(run, "loop_gate.py", "check", "merge", says="verified: verify.md verified commit")
+        run.verify()
+        self.git("push", "-q", "origin", "HEAD")
+        run.ok("loop_gate.py", "check", "merge")
+
+    def test_an_interrupted_ship_still_has_its_progress_to_resume_from(self):
+        run = self.run_to("ship")
+        with open(os.path.join(run.folder, ".run", "progress.md"), encoding="utf-8") as handle:
+            self.assertIn("pull request 7 open", handle.read())
+        self.assertTrue(os.path.exists(os.path.join(run.folder, ".run", "run-log.jsonl")))
 
     def test_a_record_left_uncommitted_in_the_specs_repo_is_refused_at_merge(self):
         run = self.run_to("verify")
