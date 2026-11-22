@@ -25,7 +25,7 @@ Everything below is on `main`. Plugin version 0.11.0.
 - **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow. Measured on
-  2026-11-22: 455 tests, all passing (`python3 -m unittest discover -s tests`).
+  2026-11-22: 562 tests, all passing on Linux (the Windows run is unmeasured) (`python3 -m unittest discover -s tests`).
 - **The loop's own four rules**, enforced by `scripts/loop_gate.py`: a hook in Claude Code, a script the
   orchestrator agent runs in every agent.
 - **Check packs** chosen by what a change touches (`skills/rules/checks/`, `scripts/select_checks.py`), the
@@ -61,7 +61,8 @@ It holds:
 - The fixes made after that run (the orchestrator agent saving the four findings agents' replies, and the settings
   file's production repo line) have not been run by an agent.
 - The check scripts have unit tests but have never run inside a real loop run, and never on Windows (the CI job
-  for Windows runs only when started by hand).
+  for Windows runs on a pull request that changes the scripts, the hook, the tests or the workflow, and when started
+  by hand; no run of it has passed yet, so Windows support is written and tested on Linux with Windows-shaped inputs).
 - No tool has yet been seen to report a token count the orchestrator agent can pass to `--tokens`; until one does,
   spend in the run summary reads "unmeasured".
 - None of the ten agents besides Claude Code has had the plugin installed. Their manifests and install lines come
@@ -449,6 +450,47 @@ Status of the first review's findings, brought forward:
 | M1 | Partly. Open: pushed working handoffs stay in the specs repo's history |
 | M2 | Remediated; still a review-routing heuristic |
 | M3 | Partly. Open: live GitHub operation, recovery after interruption and cross-host permissions are unvalidated |
+
+## Gemini review, 2026-11-22
+External review of 2026-11-21 (reviewed at `47b8842`), answered on branch `gemini-review`. Findings and what changed:
+- **B1** hook fails open after stdin is read: the hook command now picks `python3` or `python` first and `exec`s the
+  gate once, refuses on a loop branch when no python exists; any error while judging is a refusal on a loop branch,
+  in a dry run and in a known repo; the gate's time fits the hook's 60 s timeout.
+- **B2** Windows backslashes and `.exe`: paths keep their backslashes, `git.exe` and `gh.exe` match as `git` and `gh`.
+- **B3** CRLF hashes: a locked file is hashed through git's own filters, so line endings no longer break a lock.
+- **B4** read-only `.git/objects` on clean-up: removal retries after making the file writable (`loop_paths.py`,
+  `dry_run.py`).
+- **B5** gate and dry-run bypasses: dry-run mark on the specs repo too, git config files, attached `-c` and `-C`,
+  config from the environment, hook-file tampering, rebase, pushing a loop branch onto the default branch.
+- **B6** budget deadlock: `budget` is asked before `start`; a started agent that is not run is `cancelled`.
+- **B7** explorer cannot write: the explorer is read-only and the orchestrator saves its reply.
+- **B8** `build/`, `target/`, `dist/` inside a source or test tree: only top-level ones are build output.
+- **B9** weak evidence: bare `yes`, all-skipped and `Skipped >= Tests run` already fixed in #21; evidence must now name
+  a locked or test-shaped file, and a lock's changes must form a chain.
+- **N1** tool grants: every agent declares tools; the three static agents have no `Bash`.
+- **N2** specs repo: the gate holds a run to its own spec folder, away from settings, `.production-key` and `.run/`;
+  staging is by file; `.run/` is never committed; the spec number is claimed by a committed `claim` file.
+- **N3** `select_checks.py` diff headers: fixed prefixes and unquoted names.
+- **N4** `check_sizing.py` module check: `src` and `tests` no longer count as one module; an undeclared source file
+  fails a small task.
+- **N5** code fences skipped when reading sections, state files written atomically, backticks allowed on the findings
+  count line, Chock agent list aligned (`claude cursor copilot`).
+- **N6** Windows tests and CI: `fake_gh` and the merge-policy stand-ins get `.cmd` launchers and keep `git.exe`,
+  `write()` writes LF, the glob test uses `tests/s[1].py`, the non-UTF-8 name test builds its entry in the git
+  index, the exec-bit test stages with `git update-index --chmod=+x`, symlink tests skip only where a probe says the
+  process cannot symlink; the Windows job runs on a pull request touching the scripts, hook, tests or workflow, with
+  a 45 minute timeout (the review measured about 21 minutes on Windows). Not a required check: that is a GitHub
+  setting for the owner. Still serial; the suite is not parallelised.
+
+Open design work, not done:
+- **D1** one long-lived orchestrator context across all stages; instruction drift is possible on a long run.
+- **D2** control flow is prose the orchestrator interprets; the candidate fix is a deterministic runner script that
+  drives the stages and saves agent replies itself.
+- **D3** a single worktree for build blocks parallel tasks; the candidate fix is one `git worktree` per task.
+- **D4** ten packaged agents are untested and have no per-vendor invocation templates.
+
+Owner decisions of 2026-11-22: the plugin's own hook file `claude-hooks.json` may be edited, for B1 only; `.run/`
+working files are never committed to the specs repo.
 
 ## Research behind the decisions
 Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable

@@ -4,7 +4,7 @@ import json
 import os
 import tempfile
 
-from helpers import RepoCase, bad_locks, run_script, write
+from helpers import RepoCase, SYMLINKS, bad_locks, run_script, write
 
 TEST = "tests/test_export.py"
 BODY = "assert export() == 1\n"
@@ -159,12 +159,14 @@ class RegularFile(LockCase):
         os.remove(os.path.join(self.repo, TEST))
         os.symlink(BODY, os.path.join(self.repo, TEST))
 
+    @SYMLINKS
     def test_a_symlink_whose_target_text_is_the_old_content_is_refused_at_a_commit(self):
         self.replace_with_symlink()
         head = self.commit("symlink")
         self.assertEqual(self.git("ls-tree", head, "--", TEST).split()[0], "120000")
         self.expect_refused("--head", head)
 
+    @SYMLINKS
     def test_a_symlink_to_a_file_with_the_old_content_is_refused_in_the_working_tree(self):
         write(self.repo, "real.py", BODY)
         os.remove(os.path.join(self.repo, TEST))
@@ -188,20 +190,23 @@ class RegularFile(LockCase):
         self.expect_refused()
         self.expect_refused("--head", self.commit("deleted"))
 
+    @SYMLINKS
     def test_a_parent_folder_that_became_a_symlink_is_refused_in_the_working_tree(self):
         os.rename(os.path.join(self.repo, "tests"), os.path.join(self.repo, "moved"))
         os.symlink(os.path.join(self.repo, "moved"), os.path.join(self.repo, "tests"))
         self.expect_refused()
 
     def test_an_exec_bit_alone_is_not_a_difference_at_a_commit_or_in_the_working_tree(self):
-        os.chmod(os.path.join(self.repo, TEST), 0o755)
+        self.git("update-index", "--chmod=+x", TEST)
         code, out, err = self.verify()
         self.assertEqual(code, 0, out + err)
-        head = self.commit("make it executable")
+        self.git("commit", "-q", "-m", "make it executable")
+        head = self.git("rev-parse", "HEAD")
         self.assertEqual(self.git("ls-tree", head, "--", TEST).split()[0], "100755")
         code, out, err = self.verify("--head", head)
         self.assertEqual(code, 0, out + err)
 
+    @SYMLINKS
     def test_a_path_that_is_not_a_regular_file_is_never_locked(self):
         write(self.repo, "real.py", BODY)
         os.symlink("real.py", os.path.join(self.repo, "link.py"))

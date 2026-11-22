@@ -3,10 +3,11 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import tempfile
 import time
 
-from helpers import RepoCase, bad_locks, run_script, write
+from helpers import RepoCase, SYMLINKS, bad_locks, run_script, write
 from test_verify_record import R1, R2, SPEC, TABLE
 
 KEY = "github.com/acme/app"
@@ -302,6 +303,7 @@ class CiVerify(RepoCase):
         outcomes.add(self.ci()[0])
         self.assertEqual(outcomes, {0, 1, 2})
 
+    @SYMLINKS
     def test_F5_a_symlink_among_the_files_read_or_an_oversize_one_could_not_be_judged_and_nothing_is_read(self):
         self.finished()
         for name in ("spec.md", "verify.md", "tests-lock.json"):
@@ -322,9 +324,10 @@ class CiVerify(RepoCase):
 
     def test_F6_a_file_name_that_is_not_utf8_in_the_production_commit_is_still_judged(self):
         self.finished()
-        with open(os.path.join(os.fsencode(self.repo), b"src\xff\xfe.py"), "w", encoding="utf-8") as handle:
-            handle.write("x = 1\n")
-        self.commit("a name that is not utf-8")
+        blob = self.git("hash-object", "-w", "--stdin", input_text="x = 1\n")
+        subprocess.run(["git", "-C", self.repo, "update-index", "--add", "-z", "--index-info"], check=True,
+                       input=b"100644 " + blob.encode() + b"\tsrc\xff\xfe.py\0")
+        self.git("commit", "-q", "-m", "a name that is not utf-8")
         self.record()
         self.save("verified again")
         code, lines = self.ci()
@@ -406,6 +409,7 @@ class CiVerify(RepoCase):
         self.assertEqual(self.ci(head=newer), (0, [f"engineering-loop: verified ({note})"]))
         self.refused(note, "--merge", head=newer)
 
+    @SYMLINKS
     def test_a_locked_test_replaced_by_a_symlink_with_the_same_text_is_a_failure_at_the_commit(self):
         self.finished()
         os.remove(os.path.join(self.repo, "tests/test_export.py"))

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, SYMLINKS, run_script, write
 
 HEAD = "import unittest\n\nimport {}\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assert"
 FAILING = HEAD.format("mod") + "Equal(mod.value(), 2)\n"
@@ -196,6 +196,7 @@ class VerifyCheckout(RepoCase):
             self.assertEqual((code, len(err.strip().splitlines())), (2, 1), held)
             self.assertTrue(os.path.exists(os.path.join(self.repo, "mod.py")))
 
+    @SYMLINKS
     def test_clean_refuses_a_symbolic_link_to_a_real_checkout_without_a_traceback(self):
         _, folder, _, _ = self.prepare()
         link = os.path.join(self.home, "link")
@@ -206,6 +207,7 @@ class VerifyCheckout(RepoCase):
             self.assertNotIn("Traceback", err)
         self.assertTrue(os.path.isdir(folder))
 
+    @SYMLINKS
     def test_a_commit_with_a_symbolic_link_that_leaves_the_checkout_or_a_submodule_is_refused(self):
         outside = os.path.join(os.path.dirname(self.repo), "outside.txt")
         os.symlink(".", os.path.join(self.repo, "dot"))
@@ -226,6 +228,7 @@ class VerifyCheckout(RepoCase):
         self.assertEqual(code, 2)
         self.assertIn("submodules are not supported in a fresh checkout; cannot tell", err)
 
+    @SYMLINKS
     def test_a_symbolic_link_that_stays_inside_the_checkout_is_prepared(self):
         os.symlink("mod.py", os.path.join(self.repo, "alias.py"))
         self.commit("an inner link")

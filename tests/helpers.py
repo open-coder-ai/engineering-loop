@@ -29,14 +29,36 @@ print(os.environ["FAKE_GH_HEAD"])
 """
 
 
+def can_symlink():
+    """Return whether this process can create a symbolic link (on Windows that needs a privilege)."""
+    with tempfile.TemporaryDirectory() as folder:
+        try:
+            os.symlink("target", os.path.join(folder, "link"))
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+SYMLINKS = unittest.skipUnless(can_symlink(), "this process cannot create symbolic links")
+
+
+def stand_in(folder, name, text):
+    """Write an executable stand-in command in folder; on Windows also a name.cmd launcher; return its path."""
+    path = os.path.join(folder, name)
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text.replace("{python}", sys.executable))
+    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+    if os.name == "nt":
+        with open(path + ".cmd", "w", encoding="utf-8", newline="\r\n") as handle:
+            handle.write(f'@"{sys.executable}" "%~dp0{name}" %*\n')
+    return path
+
+
 def fake_gh(case, env):
     """Put a stand-in gh first on PATH in env: 'gh pr view' prints FAKE_GH_HEAD, or fails when that is unset."""
     folder = tempfile.TemporaryDirectory()
     case.addCleanup(folder.cleanup)
-    path = os.path.join(folder.name, "gh")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(FAKE_GH_VIEW.replace("{python}", sys.executable))
-    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+    stand_in(folder.name, "gh", FAKE_GH_VIEW)
     env["PATH"] = folder.name + os.pathsep + os.environ["PATH"]
     env["FAKE_GH_LOG"] = os.path.join(folder.name, "calls.log")
     return folder.name
@@ -46,7 +68,7 @@ def write(root, name, text):
     """Write a file under root, creating its folders."""
     path = os.path.join(root, name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as handle:
+    with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text)
     return path
 
@@ -63,11 +85,12 @@ class RepoCase(unittest.TestCase):
         write(self.repo, "README.md", "start\n")
         self.base = self.commit("start")
 
-    def git(self, *args, repo=None):
-        """Run git in the repository (or another one) and return its output."""
+    def git(self, *args, repo=None, input_text=None):
+        """Run git in the repository (or another one), optionally feeding it text, and return its output."""
         identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
         result = subprocess.run(
-            ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True, check=True
+            ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True, check=True,
+            input=input_text,
         )
         return result.stdout.strip()
 

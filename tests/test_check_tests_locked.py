@@ -547,10 +547,10 @@ class OnlyBuildOutputIsDropped(RepoCase):
 
     def test_a_locked_path_with_glob_characters_is_matched_literally(self):
         write(self.repo, "tests/t[1].py", "a = 1\n")
-        write(self.repo, "tests/s*.py", "a = 2\n")
+        write(self.repo, "tests/s[1].py", "a = 2\n")
         commit = self.commit("[001] T01 tests: odd names")
         write(self.repo, "tests/t1.py", "other\n")
-        write(self.repo, "tests/sx.py", "other\n")
+        write(self.repo, "tests/s1.py", "other\n")
         self.commit("add unrelated files")
         code, out, err = self.tool("check", "--commit", commit, "--head", "HEAD")
         self.assertEqual(code, 0, out + err)

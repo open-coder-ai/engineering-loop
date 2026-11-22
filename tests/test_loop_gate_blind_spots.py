@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import RepoCase, fake_gh, run_script, write
+from helpers import RepoCase, SYMLINKS, fake_gh, run_script, write
 from test_loop_gate import SPEC, VERIFY
 
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
@@ -168,6 +168,7 @@ class ScriptFiles(Blind):
         self.assertIn("spec first", self.hook(f"bash {chain[-1]}"))
         self.assertIsNone(self.hook(f"bash {chain[-1]}", cwd=self.plain, env=self.unknown()))
 
+    @SYMLINKS
     def test_a_script_that_cannot_be_read_is_refused_only_when_it_may_hold_git(self):
         outside = self.script("outside.sh", "git commit -m wip\n")
         os.makedirs(os.path.join(self.tools, "links"))
@@ -193,6 +194,7 @@ class ScriptFiles(Blind):
         self.assertIsNone(self.hook("bash --version"))
         self.assertIsNone(self.hook("cat setup.txt | sh"))
 
+    @SYMLINKS
     def test_a_symlink_inside_the_folder_it_lives_in_is_followed(self):
         self.dirty()
         real = self.script("real.sh", "git commit -m wip\n")
