@@ -13,6 +13,7 @@ import time
 from loop_md import git, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 LOCK = "tests-lock.json"
+ITEM = "item.json"
 CODE_WRITERS = ("implementer", "builder", "orchestrator")
 MAX_BYTES = 2 * 1024 * 1024
 GIT_TIMEOUT = 120
@@ -353,13 +354,14 @@ def spec_key(folder):
 
 
 class History:
-    """Every blob that was ever at project/**/tests-lock.json in a commit reachable from HEAD."""
+    """Every blob that was ever at project/**/tests-lock.json or item.json in a commit reachable from HEAD."""
 
     def __init__(self, root, project):
         """Read the history of one project folder completely."""
         self.deadline = time.monotonic() + HISTORY_SECONDS
         self.root, self.used = root, 0
         self.locks, self.unreadable = [], []
+        self.item_order, self.item_text = [], {}
         self.shallow = self.run("rev-parse", "--is-shallow-repository").decode().strip() == "true"
         self.read(self.listing(project))
 
@@ -380,7 +382,7 @@ class History:
     def listing(self, project):
         """Return {blob: [path, ...]} for every blob any commit, merges and renames included, put at a wanted path."""
         prefix = re.escape(project) + "/" if project else ""
-        wanted = re.compile(prefix + r"(?:.*/)?tests-lock\.json")
+        wanted = re.compile(prefix + r"(?:.*/)?(?:tests-lock|item)\.json")
         out = self.run("log", "--full-history", "-m", "--raw", "--no-abbrev", "--no-renames", "-z", "--format=",
                        "HEAD", "--", project or ".")
         found, tokens, at = {}, out.split(b"\0"), 0
@@ -394,6 +396,8 @@ class History:
             blob = fields[3].decode()
             if fields[1].decode() in BLOB_MODES and set(blob) != {"0"} and wanted.fullmatch(path):
                 found.setdefault(blob, []).append(path)
+                if path.rsplit("/", 1)[-1] == ITEM:
+                    self.item_order.append((blob, path))
         return found
 
     def read(self, listing):
@@ -414,12 +418,15 @@ class History:
             for blob in chunk:
                 end = data.index(b"\n", at)
                 size = int(data[at:end].split()[2])
-                self.take(listing[blob], data[end + 1:end + 1 + size])
+                self.take(listing[blob], data[end + 1:end + 1 + size], blob)
                 at = end + 1 + size + 1
 
-    def take(self, paths, content):
+    def take(self, paths, content, blob=None):
         """Keep the lock a blob holds under the spec number of each path it was at; note it when it is not a lock."""
         for path in paths:
+            if path.rsplit("/", 1)[-1] == ITEM:
+                self.item_text[blob] = content
+                continue
             key = spec_key(path.rsplit("/", 2)[-2] if path.count("/") else "")
             try:
                 self.locks.append((key, {"tasks": parse_lock(content)["tasks"]}))
@@ -429,6 +436,14 @@ class History:
     def unreadable_in(self, folder):
         """Say whether any historical version of this spec's lock could not be read."""
         return spec_key(folder) in self.unreadable
+
+    def items_of(self, folder):
+        """Return the text of every distinct committed version of the spec's item.json, first committed first."""
+        key, blobs = spec_key(os.path.basename(os.path.abspath(folder))), []
+        for blob, path in reversed(self.item_order):
+            if spec_key(path.rsplit("/", 2)[-2] if path.count("/") else "") == key and blob not in blobs:
+                blobs.append(blob)
+        return [self.item_text[blob] for blob in blobs]
 
     def locks_of(self, folder):
         """Return the lock of every historical version in any folder with this folder's spec number, newest first."""

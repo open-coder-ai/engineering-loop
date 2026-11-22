@@ -1,6 +1,7 @@
 """Say whether this run may merge its own pull request (auto) or must stop at an open one (pr-only), and why."""
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -234,10 +235,37 @@ def requires_checks(key, branch):
     return False, f"GitHub requires no status check on {branch}"
 
 
-def decide_item(repo, paths, item, text):
+def approved_preflight(paths):
+    """Return (preflight.md text, None) when approval.json lists the committed preflight.md, else (None, the reason)."""
+    folder, path = paths["folder"], os.path.join(paths["folder"], "project", "preflight.md")
+    approval = loop_gate.committed_file(folder, "project/approval.json")
+    if approval is None:
+        return None, f"the project has no approval.json committed in the specs repo ({folder}/project)"
+    try:
+        listed = json.loads(approval)["files"].get("preflight.md")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None, "approval.json cannot be read as an approval"
+    if not isinstance(listed, str):
+        return None, "approval.json does not list preflight.md"
+    committed = loop_gate.committed_file(folder, "project/preflight.md")
+    if committed is None:
+        return None, "preflight.md is not committed in the specs repo"
+    if loop_gate.working_file(path) != committed:
+        return None, "preflight.md has uncommitted changes"
+    if hashlib.sha256(committed).hexdigest() != listed:
+        return None, "preflight.md is not the one approval.json lists (it changed after the approval)"
+    return committed.decode("utf-8", "replace"), None
+
+
+def decide_item(repo, paths, item, found):
     """Return ('auto', None) or ('pr-only', reason) for an item's pull request into its project branch."""
+    if found:
+        return "pr-only", found[0]
+    text, why = approved_preflight(paths)
+    if text is None:
+        return "pr-only", why
     if asked_for(text, ITEM_POLICY) != "auto":
-        return "pr-only", "the settings file does not say 'Item merges: auto'"
+        return "pr-only", "the approved preflight.md does not say 'Item merges: auto'"
     if not on_loop_branch(repo):
         return "pr-only", "the production repo is not on a loop branch"
     if not loop_gate.hooks_installed(repo):
@@ -249,9 +277,19 @@ def decide_item(repo, paths, item, text):
 
 
 def item_of(repo, paths):
-    """Return the item.json of the run the repo is on (None for a single run); a malformed one raises NotSet."""
+    """Return (item.json of the run the repo is on, its findings); (None, []) for a single run."""
     found = BRANCH.match(loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or "")
-    return loop_paths.read_item(loop_paths.spec_dir(paths, found.group(1))) if found else None
+    if not found:
+        return None, []
+    folder = loop_paths.spec_dir(paths, found.group(1))
+    try:
+        history = loop_gate.check_tests_locked.history_of(folder) if folder else None
+    except loop_gate.check_tests_locked.HistoryUnreadable as error:
+        raise loop_paths.NotSet(str(error)) from error
+    try:
+        return loop_gate.item_of(folder, paths, history)
+    except loop_gate.CannotCheck as error:
+        raise loop_paths.NotSet(str(error)) from error
 
 
 def named_checks(text):
@@ -281,11 +319,13 @@ def decide(repo, pr_only):
     if text is None:
         return "pr-only", f"the settings file {paths['settings']} is missing"
     try:
-        item = item_of(repo, paths)
+        item, found = item_of(repo, paths)
     except loop_paths.NotSet as error:
         return "pr-only", f"item.json is not usable: {error}"
     if item:
-        return decide_item(repo, paths, item, text)
+        return decide_item(repo, paths, item, found)
+    if found:
+        return "pr-only", found[0]
     if asked_for(text) != "auto":
         return "pr-only", "the settings file does not say 'Merge policy: auto'"
     if not on_loop_branch(repo):

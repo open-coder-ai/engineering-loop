@@ -282,11 +282,28 @@ A new setup is `pr-only`: the run ends at an open, verified pull request, and a 
 6. the repo is on a loop branch.
 
 For an item of a project (a spec folder with `item.json`), the target is the `project/` branch in that file and the
-bar is lower, and only for that branch: the settings say `Item merges: auto`; GitHub requires at least one status
-check on the project branch; `loop_gate.py git-hooks install` was run in this clone; and the hook marker is recent.
-The ship stage still runs `loop_gate.py check merge --base [project branch]` before it merges. An item's pull request
-into the default branch is refused by the gate whatever the settings say, and the default branch keeps the policy
-above unchanged. Otherwise the line is `pr-only` and the item is parked.
+bar is lower, and only for that branch. The policy is read from the approved project folder, never from the settings
+file: `[project]/project/preflight.md` says `Item merges: auto`, `approval.json` lists `preflight.md`, and the sha256
+of `preflight.md` as committed in the specs repo equals the hash listed. The settings file's `Item merges` line is
+gone and is ignored. Also: GitHub requires at least one status check on the project branch; the loop's git hooks are
+installed in this clone, each byte for byte what `loop_gate.py git-hooks install` writes for this plugin path; and the
+hook marker is recent. The ship stage still runs `loop_gate.py check merge --base [project branch]` before it merges.
+An item's pull request into the default branch is refused by the gate whatever the settings say, and the default
+branch keeps the policy above unchanged. Otherwise the line is `pr-only`, with the reason, and the item is parked.
+
+`item.json` is fixed once reserved. The gate decides item mode from the specs repo's history: if any commit ever added
+`item.json` in this spec folder (the `NNN-` number, any slug), the run is an item, its base is the one in the first
+committed version, and a missing file, an uncommitted edit or a later committed one is refused at commit, push, pull
+request and merge ("item.json may not change after reserve"), as is an `approval` that is not the sha256 of the
+committed `[project]/project/approval.json`. A command that names a pull request's base twice with different values
+(`--base a --base b`) is refused, and so is any change of a loop branch's pull request base (`gh pr edit --base`,
+`gh api -X PATCH .../pulls/N -f base=...`) to anything but its item base, or, without `item.json`, away from the
+default branch.
+
+The limit: an agent with write access to the specs repo can still rewrite `approval.json` and `preflight.md`
+together, and nothing in the loop can stop that. Only a person-only protection on the specs repo (a ruleset or
+CODEOWNERS on `*/project/**`, which GitHub does not offer on a free private repo) could. The final pull request to
+the default branch, merged by a person, stays the control.
 
 Anything else is `pr-only`, with the reason: the settings do not ask for auto, no verification check is named,
 GitHub does not require every one of them, no app is named or it is another app, nothing keeps it current, a ruleset

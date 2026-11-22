@@ -213,6 +213,21 @@ def locate(repo, specs=None):
     }
 
 
+def parse_item(text, label):
+    """Return the item.json in a text as a dict; raise NotSet, naming label, when it is not one."""
+    try:
+        item = json.loads(text)
+    except ValueError as error:
+        raise NotSet(f"cannot read {label}: {error}") from error
+    shaped = isinstance(item, dict) and set(item) == {"item", "base", "approval"}
+    if not shaped or not all(isinstance(value, str) for value in item.values()):
+        raise NotSet(f"{label} must hold exactly item, base and approval, each a string")
+    named = ((ITEM_ID, "item"), (PROJECT_BRANCH, "base"), (APPROVAL, "approval"))
+    if not all(pattern.match(item[key]) for pattern, key in named):
+        raise NotSet(f"{label} names an item like W012, a base like project/[slug] and a sha256 approval")
+    return item
+
+
 def read_item(folder):
     """Return the spec folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
     path = os.path.join(folder, ITEM) if folder else ""
@@ -220,16 +235,9 @@ def read_item(folder):
         return None
     try:
         with open(path, encoding="utf-8") as handle:
-            item = json.load(handle)
+            return parse_item(handle.read(), path)
     except (OSError, ValueError) as error:
         raise NotSet(f"cannot read {path}: {error}") from error
-    shaped = isinstance(item, dict) and set(item) == {"item", "base", "approval"}
-    if not shaped or not all(isinstance(value, str) for value in item.values()):
-        raise NotSet(f"{path} must hold exactly item, base and approval, each a string")
-    named = ((ITEM_ID, "item"), (PROJECT_BRANCH, "base"), (APPROVAL, "approval"))
-    if not all(pattern.match(item[key]) for pattern, key in named):
-        raise NotSet(f"{path} names an item like W012, a base like project/[slug] and a sha256 approval")
-    return item
 
 
 def approval_hash(paths):

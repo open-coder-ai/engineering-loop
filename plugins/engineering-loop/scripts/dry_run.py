@@ -34,7 +34,6 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 - Run locally (for smoke checks): `none`
 - CI: none
 - Merge policy: [pr-only]
-- Item merges: [pr-only]
 - Allowed without asking: [nothing]
 - Guardrails: [none (instructions only)]
 - Guardrail offer: [not asked] (dry run)

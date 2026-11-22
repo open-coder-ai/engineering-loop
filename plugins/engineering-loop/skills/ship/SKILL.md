@@ -45,8 +45,9 @@ operation under "In progress" before you start it, and clear it when you have co
      refuses: the pull request you hand over must carry a record for its current commit. Then leave the pull
      request open and green, and tell the user the reason the policy printed. This is the normal end of a run. Do
      not try to change the reason.
-   - In item mode the line is "auto" only under the settings' `Item merges: auto`; "pr-only" ends the run as
-     parked: leave the pull request open and write `result.json` with its reason, never merge by hand.
+   - In item mode the line is "auto" only under the approved preflight's `Item merges: auto`, never the settings;
+     "pr-only" ends the run as parked: leave the pull request open and write `result.json` with its reason, never
+     merge by hand.
    - "merge policy: auto": `git fetch`, then run `... loop_gate.py" check merge`. It passes only when the record is
      about this exact commit, every requirement is "pass", the branch is pushed and equal to its upstream, the
      default branch's tip is in the branch, and the specs record is committed. "base:" means the default branch

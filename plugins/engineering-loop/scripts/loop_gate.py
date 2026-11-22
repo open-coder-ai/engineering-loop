@@ -2,6 +2,7 @@
 import argparse
 import datetime
 import functools
+import hashlib
 import json
 import os
 import re
@@ -25,6 +26,8 @@ LOOP_FILE = re.compile(
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
 PULL_ENDPOINT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge\b")
+PULL_EDIT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)(?:\?\S*)?$")
+GRAPHQL_UPDATE = re.compile(r"updatePullRequest\b")
 PULL_URL = re.compile(r"^https?://[^/]+/[^/]+/[^/]+/pull/\d+")
 EXPANSION = re.compile(r"\$|`")
 GITWORD = re.compile(r"(?<![\w-])(?:git|gh)(?![\w-])", re.IGNORECASE)
@@ -84,7 +87,11 @@ SPECS_FILES = ("engineering-loop.md", ".production-key")
 HOOK_SECONDS = 60
 HOOK_BUDGET = HOOK_SECONDS - 20
 RUN_PROCESS = subprocess.run
+FIXED = "item.json may not change after reserve"
 GH_VALUE_FLAGS = ("-R", "--repo")
+EDIT_VALUE_FLAGS = ("-B", "--base", "-b", "--body", "-F", "--body-file", "-t", "--title", "-a", "--add-assignee",
+                    "--remove-assignee", "-l", "--add-label", "--remove-label", "-m", "--milestone", "-p",
+                    "--add-project", "--remove-project", "-r", "--add-reviewer", "--remove-reviewer", *GH_VALUE_FLAGS)
 MERGE_VALUE_FLAGS = ("-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email",
                      "--match-head-commit", *GH_VALUE_FLAGS)
 
@@ -180,12 +187,69 @@ def read(path):
         return None
 
 
-def item_of(folder):
-    """Return the spec folder's item.json (project mode), None for a single run; a malformed one stops the check."""
+def committed_file(folder, name):
+    """Return the bytes of a file of the specs repo as committed at HEAD (name is relative to folder), else None."""
     try:
-        return loop_paths.read_item(folder)
+        done = subprocess.run(["git", "-C", folder, "show", f"HEAD:./{name}"], capture_output=True, check=False,
+                              timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def working_file(path):
+    """Return the bytes of a file, or None when it is not there."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def rule_item_approval(paths, item):
+    """The approval item.json holds is the sha256 of the project's approval.json as committed, when there is one."""
+    path = os.path.join(paths["folder"], "project", "approval.json")
+    committed, working = committed_file(paths["folder"], "project/approval.json"), working_file(path)
+    if committed is None and working is None:
+        return []
+    if committed is None:
+        return [f"item approval: {path} is not committed in the specs repo; a person approves and commits it."]
+    found = []
+    if working != committed:
+        found.append(f"item approval: {path} has uncommitted changes. Restore it from the specs repo.")
+    if hashlib.sha256(committed).hexdigest() != item["approval"]:
+        found.append("item approval: item.json's approval is not the sha256 of the committed project/approval.json. "
+                     "The project was approved again, or item.json was changed; park the item.")
+    return found
+
+
+def item_of(folder, paths, history=None):
+    """Return (item, findings): item mode is decided by the specs repo's history, never by the working file.
+
+    A spec folder is an item when any commit ever added its item.json; the item is the first committed version, and a
+    missing file, an edit, a second version or an approval that is not the committed approval.json is a finding.
+    """
+    if folder is None:
+        return None, []
+    try:
+        working = loop_paths.read_item(folder)
+        versions = history.items_of(folder) if history is not None else []
+        if not versions:
+            if working is None:
+                return None, []
+            return None, [f"{FIXED}: {os.path.join(folder, loop_paths.ITEM)} was never committed by reserve."]
+        first = loop_paths.parse_item(versions[0].decode("utf-8", "replace"), f"the first committed {loop_paths.ITEM}")
     except loop_paths.NotSet as error:
         raise CannotCheck(str(error)) from error
+    path, found = os.path.join(folder, loop_paths.ITEM), []
+    now = working_file(path)
+    if len(versions) > 1:
+        found.append(f"{FIXED}: the specs repo holds {len(versions)} versions of it; the first committed one counts.")
+    if now is None:
+        found.append(f"{FIXED}: {path} is gone. Restore it from the specs repo.")
+    elif now != versions[0]:
+        found.append(f"{FIXED}: {path} differs from the first committed version. Restore it from the specs repo.")
+    return first, found + rule_item_approval(paths, first)
 
 
 def base_commit(repo, paths, head="HEAD", item=None):
@@ -336,14 +400,43 @@ def rule_base(repo, paths, changed, item=None):
     return []
 
 
+def named_bases(target):
+    """Return the base branches a pull request command names, as a list: one name, several, or none."""
+    return [] if target is None else [target] if isinstance(target, str) else list(target)
+
+
 def rule_item_base(item, target, event):
     """Rule 6: an item's pull request, and its merge, go only into the project branch item.json names."""
     where = f"the project branch {item['base']} (gh pr create --base {item['base']})"
-    if target is None:
+    bases = named_bases(target)
+    if not bases:
         return [f"item base: this {event} does not say its base branch; an item's pull request goes into {where}."]
-    if target != item["base"]:
-        return [f"item base: the pull request's base is {target}. An item merges only into {where}, "
+    if len(set(bases)) > 1:
+        return [f"item base: the command names its base branch more than once ({', '.join(dict.fromkeys(bases))}). "
+                f"Name it once: an item's pull request goes into {where}."]
+    if bases[-1] != item["base"]:
+        return [f"item base: the pull request's base is {bases[-1]}. An item merges only into {where}, "
                 "never into the default branch."]
+    return []
+
+
+def rule_base_change(item, target, default):
+    """Rule 6 for an edit: a loop branch's pull request keeps its item base, or the default branch without one."""
+    bases = named_bases(target)
+    if not bases:
+        return []
+    if not item and default is None:
+        return ["base: this changes the pull request's base, and the default branch has no remote-tracking ref here. "
+                "Fetch it, then try again."]
+    kept = item["base"] if item else default
+    tag = "item base" if item else "base"
+    stays = (f"the project branch {kept}" if item else f"the default branch {kept}")
+    if len(set(bases)) > 1:
+        return [f"{tag}: the command names its base branch more than once ({', '.join(dict.fromkeys(bases))}). "
+                f"A loop branch's pull request stays on {stays}."]
+    if bases[-1] != kept:
+        return [f"{tag}: this changes the pull request's base to {bases[-1]}. A loop branch's pull request stays "
+                f"on {stays}."]
     return []
 
 
@@ -430,20 +523,27 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         return []
     paths = specs_paths(repo)
     folder = loop_paths.spec_dir(paths, number)
-    item = item_of(folder)
+    try:
+        history = check_tests_locked.history_of(folder) if folder else None
+    except check_tests_locked.HistoryUnreadable as error:
+        raise CannotCheck(str(error)) from error
+    item, fixed = item_of(folder, paths, history)
+    if event == "base":
+        ref = default_remote_ref(repo, paths)
+        return fixed + rule_base_change(item, target, ref.split("/", 1)[1] if ref else None)
     base = base_commit(repo, paths, head, item)
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
-        findings += rule_lock_kept(folder, repo=repo)
+        findings = fixed + rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
+        findings += rule_lock_kept(folder, history, repo=repo)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))
-    findings = rule_lock_kept(folder, repo=repo)
+    findings = fixed + rule_lock_kept(folder, history, repo=repo)
     findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
                  else rule_tests_locked(repo, base, True, head))
     findings += rule_no_loop_files(changed)
@@ -888,7 +988,8 @@ def named_branches(kind, args):
             value = args[index + 1]
         elif token.startswith("--head="):
             value = token.split("=", 1)[1]
-        elif kind == "merge" and not token.startswith("-") and (index == 0 or args[index - 1] not in MERGE_VALUE_FLAGS):
+        elif kind in ("merge", "edit") and not token.startswith("-") and (
+                index == 0 or args[index - 1] not in (MERGE_VALUE_FLAGS if kind == "merge" else EDIT_VALUE_FLAGS)):
             value = token
         named = LOOP_REF.match(value) if value else None
         if named:
@@ -969,13 +1070,47 @@ def merge_target(args):
 
 
 def pr_base(args):
-    """Return the base branch a gh pr create names with --base or -B, else None."""
+    """Return every base branch a gh pr create or edit names with --base or -B, in the order named."""
+    found = []
     for index, token in enumerate(args):
         if token in ("--base", "-B") and index + 1 < len(args):
-            return args[index + 1]
-        if token.startswith("--base="):
-            return token.split("=", 1)[1]
+            found.append(args[index + 1])
+        elif token.startswith("--base="):
+            found.append(token.split("=", 1)[1])
+        elif re.match(r"^-B[^-]", token):
+            found.append(token[2:].lstrip("="))
+    return found
+
+
+def edit_target(args):
+    """Return the pull request a gh pr edit names (a number, a URL or a branch), or None when it names none."""
+    for index, token in enumerate(args):
+        if not token.startswith("-") and (index == 0 or args[index - 1] not in EDIT_VALUE_FLAGS):
+            return token
     return None
+
+
+def api_bases(args, files):
+    """Return the base values a gh api command sets: -f/-F/--field/--raw-field base=..., or a base in a JSON body."""
+    found = []
+    for index, token in enumerate(args):
+        field = None
+        if token in ("-f", "-F", "--field", "--raw-field") and index + 1 < len(args):
+            field = args[index + 1]
+        elif re.match(r"^--(?:raw-)?field=", token):
+            field = token.split("=", 1)[1]
+        elif re.match(r"^-[fF][^-]", token):
+            field = token[2:]
+        if field and field.startswith("base="):
+            found.append(field[5:])
+    for text in files:
+        try:
+            body = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(body, dict) and isinstance(body.get("base"), str):
+            found.append(body["base"])
+    return found
 
 
 def commit_event(word, args):
@@ -1647,7 +1782,7 @@ class Judge:
     def pull_request(self, event, folder, text, branches, reference, repo, base=None):
         """Return the findings for a pull request, or a merge, judged against the branch it is about.
 
-        base is the base branch a pull request create names; a merge's base is asked of gh when the rules need it.
+        base is every base branch a pull request create or edit names; a merge's base is asked of gh when needed.
         """
         other = named_elsewhere(folder, branches)
         if other:
@@ -1661,7 +1796,9 @@ class Judge:
                              "branch, or check that gh can reach it.")
             elif BRANCH.match(head) and head != current:
                 return [f"{head} is not the branch checked out here. Run it from the branch, so it can be checked."]
-        if event == "pr":
+            elif event == "base" and not BRANCH.match(head):
+                return []
+        if event in ("pr", "base"):
             target = base
         else:
             def target():
@@ -1698,6 +1835,11 @@ class Judge:
             at, kind = subcommand(after, GH_VALUE_FLAGS)
             if kind is not None and (EXPANSION.search(kind) or BRACES.search(kind)):
                 return self.unreadable(folder, "gh's subcommand is built at run time")
+            if kind == "edit" and pr_base(after[at + 1:]):
+                args = after[at + 1:]
+                reference = edit_target(args)
+                return self.lost_folder(folder, "gh pr edit") + self.pull_request(
+                    "base", folder, text, named_branches("edit", args), reference, repo, pr_base(args))
             if kind in ("create", "merge"):
                 lost = self.lost_folder(folder, f"gh pr {kind}")
                 args = after[at + 1:]
@@ -1710,6 +1852,8 @@ class Judge:
             blob = " ".join(after) + " " + " ".join(self.query_files(after, folder))
             if "graphql" in after and GRAPHQL_MERGE.search(blob):
                 return self.graphql_merge(blob, folder, text, repo)
+            if "graphql" in after and GRAPHQL_UPDATE.search(blob) and "baseRefName" in blob:
+                return self.unreadable(folder, "a GraphQL update changes a pull request's base branch")
             method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
             method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
             method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
@@ -1718,6 +1862,11 @@ class Judge:
                 reference, where = (found.group(2), found.group(1)) if found else ("?", repo)
                 lost = self.lost_folder(folder, "gh api")
                 return lost + self.pull_request("merge", folder, text, [], reference, where)
+            edited = next((PULL_EDIT.search(token) for token in after if PULL_EDIT.search(token)), None)
+            bases = api_bases(after, self.query_files(after, folder)) if edited and method != "GET" else []
+            if bases:
+                return self.lost_folder(folder, "gh api") + self.pull_request(
+                    "base", folder, text, [], edited.group(2), edited.group(1), bases)
         return []
 
     @staticmethod
@@ -1924,15 +2073,26 @@ def hook_state(path):
     return "ours" if HOOK_MARK in text else "foreign"
 
 
+def hook_text(name):
+    """Return the exact text git-hooks install writes for a hook: the same script, pointing at this plugin's gate."""
+    text = HOOK_SCRIPT.replace("__MARK__", HOOK_MARK).replace("__GATE__", shlex.quote(os.path.abspath(__file__)))
+    return text.replace("__ARGS__", HOOK_CHECKS[name])
+
+
 def hooks_installed(repo):
-    """Say whether this clone has all of the loop's git hooks, written by this script and pointing at it."""
+    """Say whether each of the loop's git hooks in this clone is byte for byte what git-hooks install writes here."""
     try:
         folder = hooks_folder(repo)
     except CannotCheck:
         return False
-    gate = f"GATE={shlex.quote(os.path.abspath(__file__))}\n"
-    return all(hook_state(os.path.join(folder, name)) == "ours" and gate in (read(os.path.join(folder, name)) or "")
-               for name in HOOK_CHECKS)
+    for name in HOOK_CHECKS:
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8", newline="") as handle:
+                if handle.read() != hook_text(name):
+                    return False
+        except (OSError, ValueError):
+            return False
+    return True
 
 
 def git_hooks(args):
@@ -1960,11 +2120,10 @@ def git_hooks(args):
                   f"Chain it yourself: add 'python3 {gate} {HOOK_CHECKS[name]}' to it.", file=sys.stderr)
         return 1
     os.makedirs(folder, exist_ok=True)
-    for name, checking in HOOK_CHECKS.items():
-        text = HOOK_SCRIPT.replace("__MARK__", HOOK_MARK).replace("__GATE__", shlex.quote(gate))
+    for name in HOOK_CHECKS:
         path = os.path.join(folder, name)
         with open(path, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(text.replace("__ARGS__", checking))
+            handle.write(hook_text(name))
         os.chmod(path, 0o755)
         print(f"installed {path}")
     print(HOOKS_LIMIT)

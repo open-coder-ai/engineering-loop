@@ -201,12 +201,22 @@ The loop stops at an open, verified pull request unless all three hold, in which
 not edit the settings file's merge policy, branch protection or the hook file. A requirement that is "cannot tell"
 is a pull request for a person, never a merge by the loop.
 
-**Item merges (project mode).** A run with `item.json` in its spec folder is an item of a project. Its pull request
-goes into the `project/` branch `item.json` names, never into the default branch, and the gate refuses any other
-base. The merge policy for it is "auto" only when all of these hold: the settings say "Item merges: auto"; GitHub
-requires status checks on that project branch; the loop's git hooks are installed in this clone; the gate has
-recorded a hook call in the last 12 hours. Otherwise it prints "pr-only" and the item is parked. The default
-branch keeps the three conditions above. Never edit the "Item merges" line.
+**Item merges (project mode).** A run whose spec folder has an `item.json` in the specs repo's history is an item
+of a project. Its pull request goes into the `project/` branch `item.json` names, never into the default branch, and
+the gate refuses any other base, a base named twice with different values, and any later change of the pull
+request's base (`gh pr edit --base`, `gh api -X PATCH`). `item.json` is fixed once reserved: deleting or editing it,
+or an `approval` that is not the sha256 of the committed `project/approval.json`, is refused ("item.json may not
+change after reserve"). The merge policy for an item is read only from the approved project folder, never from the
+settings file: it is "auto" only when `project/preflight.md` says `Item merges: auto`, `approval.json` lists
+`preflight.md` with the sha256 of the committed file, GitHub requires status checks on that project branch, the
+loop's git hooks are installed exactly as `git-hooks install` writes them, and the gate has recorded a hook call
+in the last 12 hours. Otherwise it prints "pr-only" and the item is parked. The default branch keeps the three
+conditions above. Never edit `preflight.md`, `approval.json` or `item.json`.
+
+The limit, stated plainly: an agent with write access to the specs repo can still rewrite `approval.json` and
+`preflight.md` together, and nothing in the loop can stop that. It would take a person-only protection on the specs
+repo (a ruleset or CODEOWNERS on `*/project/**`), which a free private GitHub repo does not offer. The final pull
+request to the default branch, merged by a person, stays the control.
 
 ## Check packs: checks chosen by what the change touches
 A check pack is a file of specific checks for one kind of change. There are seven, in `checks/` beside this file,
