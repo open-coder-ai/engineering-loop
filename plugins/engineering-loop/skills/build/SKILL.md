@@ -47,9 +47,9 @@ Documentation, README and changelog changes are tasks like any other: they are b
      (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`), then
      `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.
-     A wrong entry (build output such as `.pyc`, or a file never committed on the branch) is removed only with
+     A wrong entry (build output such as `.pyc`; nothing else) is removed only with
      `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why] --approved-by [agent]`;
-     the drop is recorded, and a committed test is never dropped.
+     the drop is recorded; a real file is never dropped, and one locked by mistake needs a person.
      The approver is the test author agent or the reviewer agent, never the agent that wrote the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. A changed
      lock makes any verification record stale.
 4. **Code.**

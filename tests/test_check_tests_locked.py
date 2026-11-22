@@ -245,6 +245,54 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.lock("--task", "T01", "--commit", self.tests)
         self.assertEqual(self.verify()[0], 0)
 
+    def edit_by_hand(self, junk=None):
+        """Set the lock's hash of the test file to the working file's content, by hand."""
+        data = self.saved()
+        with open(os.path.join(self.repo, "tests/test_export.py"), "rb") as handle:
+            data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(handle.read()).hexdigest()
+        if junk is not None:
+            data["changes"] = [{"task": "T01", "file": "x", "from": "0" * 64, "to": "0" * 64, "reason": str(junk),
+                                "approved_by": "bob"}]
+        write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
+
+    def test_the_lock_history_is_read_in_full_not_through_a_window_of_fifty_commits(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        for number in range(52):
+            self.edit_by_hand(number)
+            self.commit_specs(f"001 edit {number}")
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1, out)
+        self.assertIn("tests/test_export.py has had another hash in the lock", out)
+
+    def test_a_spec_folder_renamed_with_git_mv_keeps_its_lock_history_by_spec_number(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        moved = os.path.join(self.project, "001-renamed")
+        self.git("mv", self.spec, moved, repo=self.specs)
+        self.spec = moved
+        self.edit_by_hand()
+        self.commit_specs("001 renamed and edited")
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1, out)
+        self.assertIn("another hash in the lock", out)
+
+    def test_an_entry_dropped_on_a_branch_that_a_merge_took_the_other_side_of_is_still_named(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        self.git("checkout", "-q", "-b", "side", repo=self.specs)
+        self.lock("--task", "T02", "--also", "pytest.ini")
+        self.commit_specs("001 second task locked on a side branch")
+        self.git("checkout", "-q", "main", repo=self.specs)
+        write(self.specs, "notes.txt", "main moves on\n")
+        self.commit_specs("main moves on")
+        self.git("merge", "-q", "-s", "ours", "--no-edit", "side", repo=self.specs)
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1, out)
+        self.assertIn("T02 no longer locks pytest.ini", out)
+
     def test_nothing_to_lock_and_no_lock_to_verify_are_input_errors(self):
         self.assertEqual(self.lock("--task", "T01")[0], 2)
         self.assertEqual(self.verify()[0], 2)
@@ -369,7 +417,8 @@ class BuildOutputNeverLocked(RepoCase):
         write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
         code, out, _ = self.tool("verify-lock", self.spec)
         self.assertEqual((code, "no longer locks " + self.PYC in out), (1, True))
-        data["changes"].append({"task": "T01", "file": self.PYC, "from": "0" * 64, "dropped": True})
+        data["changes"].append({"task": "T01", "file": self.PYC, "from": "0" * 64, "dropped": True,
+                                "reason": "", "approved_by": ""})
         write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
         self.assertEqual(self.tool("verify-lock", self.spec)[0], 1)
         data["changes"][0].update(reason="r", approved_by="implementer-agent")
@@ -386,7 +435,7 @@ class BuildOutputNeverLocked(RepoCase):
         code, out, _ = self.tool("lock", self.spec, "--task", "T01", "--drop", "tests/test_export.py", "--reason", "r",
                                  "--approved-by", "reviewer-agent")
         self.assertEqual(code, 1)
-        self.assertIn("a real test is never dropped", out)
+        self.assertIn("only build output can be dropped", out)
         self.assertIn("tests/test_export.py", self.saved()["tasks"]["T01"]["files"])
         data = self.saved()
         del data["tasks"]["T01"]["files"]["tests/test_export.py"]
@@ -397,15 +446,119 @@ class BuildOutputNeverLocked(RepoCase):
         self.assertEqual(code, 1)
         self.assertIn("T01 no longer locks tests/test_export.py", out)
 
-    def test_a_file_never_committed_on_the_branch_may_be_dropped_and_an_unlocked_one_may_not(self):
+    def test_a_file_that_is_not_build_output_is_not_dropped_even_if_never_committed_and_an_unlocked_one_may_not(self):
         write(self.repo, "notes.txt", "scratch\n")
         self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--also", "notes.txt")[0], 0)
         base = ("lock", self.spec, "--task", "T01", "--reason", "scratch file", "--approved-by", "reviewer-agent")
         code, out, _ = self.tool(*base, "--drop", "other.txt")
         self.assertEqual(code, 1)
         self.assertIn("other.txt is not locked by T01", out)
-        self.assertEqual(self.tool(*base, "--drop", "notes.txt")[0], 0)
-        self.assertEqual(self.saved()["tasks"]["T01"]["files"], {})
+        code, out, _ = self.tool(*base, "--drop", "notes.txt")
+        self.assertEqual(code, 1)
+        self.assertIn("only build output can be dropped", out)
+        self.assertEqual(list(self.saved()["tasks"]["T01"]["files"]), ["notes.txt"])
+
+
+class OnlyBuildOutputIsDropped(RepoCase):
+    """A real file whose commit the branch history no longer shows is still never droppable."""
+
+    REAL = "tests/test_real.py"
+
+    def setUp(self):
+        """Create a specs repo and a spec folder."""
+        super().setUp()
+        self.specs, self.project = self.specs_repo()
+        self.spec = os.path.join(self.project, "001-x")
+        sys.path.insert(0, SCRIPTS)
+
+    def tool(self, command, *args):
+        """Run a check_tests_locked.py command."""
+        return run_script("check_tests_locked.py", command, *args, "--repo", self.repo)
+
+    def lock_file(self):
+        """Return the path of the kept lock."""
+        return os.path.join(self.spec, "tests-lock.json")
+
+    def lock_commit(self, commit):
+        """Lock the files of a tests commit and commit the specs repo."""
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--commit", commit)[0], 0)
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "001 lock", repo=self.specs)
+
+    def side_branch_merged_with_ours(self):
+        """Commit the real test on a side branch and merge it with -s ours, so HEAD lacks it; return the commit."""
+        self.git("checkout", "-q", "-b", "side")
+        write(self.repo, self.REAL, "assert 1\n")
+        self.git("add", self.REAL)
+        self.git("commit", "-q", "-m", "[001] T01 tests: real")
+        commit = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "--no-ff", "-s", "ours", "side", "-m", "merge side")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, self.REAL)))
+        return commit
+
+    def branch_moved_back(self):
+        """Commit the real test, then force the branch back before it; return the commit."""
+        write(self.repo, self.REAL, "assert 1\n")
+        commit = self.commit("[001] T01 tests: real")
+        self.git("reset", "-q", "--hard", self.base)
+        return commit
+
+    def hand_written_drop(self, name="tests/test_real.py"):
+        """Rewrite the lock as a hand edit would: the entry gone and a drop recorded for it."""
+        with open(self.lock_file(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["changes"].append({"task": "T01", "file": name, "from": data["tasks"]["T01"]["files"].pop(name),
+                                "dropped": True, "reason": "r", "approved_by": "reviewer-agent"})
+        write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
+
+    def assert_drop_refused(self, commit):
+        """The drop command is refused, and so is a hand-written drop, in verify-lock and the local gate."""
+        self.lock_commit(commit)
+        code, out, _ = self.tool("lock", self.spec, "--task", "T01", "--drop", self.REAL, "--reason", "r",
+                                 "--approved-by", "reviewer-agent")
+        self.assertEqual(code, 1, out)
+        self.assertIn("only build output can be dropped", out)
+        with open(self.lock_file(), encoding="utf-8") as handle:
+            self.assertIn(self.REAL, json.load(handle)["tasks"]["T01"]["files"])
+        self.hand_written_drop()
+        self.assertEqual(self.tool("verify-lock", self.spec)[0], 1)
+        import loop_gate
+        for repo in (self.repo, None):
+            found = loop_gate.rule_lock_kept(self.spec, repo=repo)
+            self.assertTrue(any(f"T01 no longer locks {self.REAL}" in line for line in found), (repo, found))
+
+    def test_a_merge_with_ours_does_not_make_a_committed_test_droppable(self):
+        self.assert_drop_refused(self.side_branch_merged_with_ours())
+
+    def test_a_branch_forced_back_does_not_make_a_committed_test_droppable(self):
+        self.assert_drop_refused(self.branch_moved_back())
+
+    def test_a_hand_written_drop_of_a_file_never_committed_is_refused_with_and_without_repo(self):
+        write(self.repo, "notes.txt", "scratch\n")
+        self.assertEqual(self.tool("lock", self.spec, "--task", "T01", "--also", "notes.txt")[0], 0)
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "001 lock", repo=self.specs)
+        self.hand_written_drop("notes.txt")
+        import loop_gate
+        for repo in (self.repo, None):
+            self.assertTrue(loop_gate.rule_lock_kept(self.spec, repo=repo), repo)
+
+    def test_a_locked_path_with_glob_characters_is_matched_literally(self):
+        write(self.repo, "tests/t[1].py", "a = 1\n")
+        write(self.repo, "tests/s*.py", "a = 2\n")
+        commit = self.commit("[001] T01 tests: odd names")
+        write(self.repo, "tests/t1.py", "other\n")
+        write(self.repo, "tests/sx.py", "other\n")
+        self.commit("add unrelated files")
+        code, out, err = self.tool("check", "--commit", commit, "--head", "HEAD")
+        self.assertEqual(code, 0, out + err)
+        import loop_gate
+        self.assertEqual(loop_gate.rule_tests_locked(self.repo, self.base, True), [])
+        self.lock_commit(commit)
+        code, out, err = self.tool("verify-lock", self.spec, "--head", "HEAD")
+        self.assertEqual(code, 0, out + err)
+
 
 if __name__ == "__main__":
     unittest.main()

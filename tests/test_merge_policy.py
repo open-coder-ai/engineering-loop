@@ -159,6 +159,34 @@ class MergePolicy(RepoCase):
         self.assertEqual(code, 2)
         self.assertIn("not inside a git repository", err)
 
+    def test_F7_a_default_branch_name_that_would_leave_the_api_path_is_not_used_and_gh_is_never_asked(self):
+        log = os.path.join(self.home, "gh.log")
+        with open(self.gh, "w", encoding="utf-8") as handle:
+            handle.write(f"#!{sys.executable}\nimport sys\n"
+                         f"open({log!r}, 'a').write(sys.argv[2] + '\\n')\nsys.exit(1)\n")
+        for name in ("../../..", "a/../b", "-x", "/main", "a//b", "a/./b", "ma\u00efn"):
+            write(self.project, "engineering-loop.md", f"- Default branch: [{name}]\n- Merge policy: [auto]\n")
+            self.assertEqual(self.policy(branch=CLASSIC), "merge policy: pr-only (the default branch name in the "
+                                                          "settings file is not usable)", name)
+        self.assertFalse(os.path.exists(log))
+        write(self.project, "engineering-loop.md", "- Default branch: [release/1.x]\n- Merge policy: [auto]\n")
+        self.policy(branch=CLASSIC)
+        with open(log, encoding="utf-8") as handle:
+            self.assertEqual(handle.read().split(), ["repos/some-owner/reports/branches/release/1.x",
+                                                     "repos/some-owner/reports/rules/branches/release/1.x"])
+
+    def test_R7_an_owner_or_name_that_is_dot_dot_or_odd_in_the_key_is_refused_before_gh_is_asked(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins",
+                                        "engineering-loop", "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import merge_policy
+
+        for key in ("github.com/../reports", "github.com/some-owner/..", "github.com/./x", "github.com/some%2fowner/x",
+                    "github.com/some owner/x", "github.com/a/b?x=1"):
+            enforced, why = merge_policy.github_enforces(key, "main")
+            self.assertEqual((enforced, why), (False, "the origin remote's owner or name is not usable, so GitHub "
+                                                      "could not be asked"), key)
+
 
 if __name__ == "__main__":
     import unittest

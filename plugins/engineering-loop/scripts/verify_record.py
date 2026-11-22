@@ -1,11 +1,19 @@
 """Read verify.md by one schema and one policy: is it well formed, is it about the current candidate, may it merge."""
 import argparse
+import collections
+import contextlib
 import hashlib
+import io
+import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import unicodedata
 
+import check_tests_locked
+import loop_paths
 from loop_md import requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
@@ -22,11 +30,27 @@ COMMAND = re.compile(r"^`?command:\s*\S")
 COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
 SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
+BRANCH_NAME = re.compile(r"loop/(\d+-[a-z0-9]+(?:-[a-z0-9]+)*)")
+FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
+SUMMARY_LIMIT = 140
+HISTORY_NOTE = "lock history: not available in this checkout"
+MOVED_NOTE = "locked test changed, see record"
 TAIL = "Verified by a fresh agent that took no part in the build"
+MAX_BYTES = 2 * 1024 * 1024
+NET_TIMEOUT = 120
+MAX_ROWS = 500
 
 
 class CannotCheck(Exception):
     """The record could not be compared with the repository, so there is no verdict."""
+
+
+class CannotJudge(Exception):
+    """The CI inputs could not be read, so there is no verdict; the text is fit for a status line."""
+
+
+class TooManyRows(CannotJudge, CannotCheck):
+    """A record or spec has more requirement rows than one judgement reads."""
 
 
 def read(path):
@@ -38,6 +62,32 @@ def read(path):
         return None
 
 
+def refuse_unsafe(path):
+    """Raise CannotJudge when a file is a symbolic link, not a regular file, or over 2 MB; an absent file passes."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise CannotJudge(f"{os.path.basename(path)} cannot be read: {error.strerror}") from error
+    name = os.path.basename(path)
+    if stat.S_ISLNK(info.st_mode):
+        raise CannotJudge(f"{name} is a symbolic link")
+    if not stat.S_ISREG(info.st_mode):
+        raise CannotJudge(f"{name} is not a regular file")
+    if info.st_size > MAX_BYTES:
+        raise CannotJudge(f"{name} is over 2 MB")
+
+
+def claim_of(folder):
+    """Return a project folder's production key after the file checks; CannotJudge when it cannot be read."""
+    refuse_unsafe(os.path.join(folder, loop_paths.CLAIM))
+    try:
+        return loop_paths.folder_claim(folder)
+    except (loop_paths.NotSet, ValueError) as error:
+        raise CannotJudge("a project folder's production key could not be read") from error
+
+
 def sha256(path):
     """Return the sha256 of a file's bytes, or None when it is absent."""
     try:
@@ -47,17 +97,19 @@ def sha256(path):
         return None
 
 
-def head(repo):
-    """Return the production repo's current commit."""
-    result = subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True, check=False)
+def head(repo, rev="HEAD"):
+    """Return the production repo's current commit, or the commit a revision names."""
+    result = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", f"{rev}^{{commit}}"],
+                            capture_output=True, text=True, check=False, timeout=NET_TIMEOUT)
     if result.returncode != 0:
-        raise CannotCheck(f"git rev-parse HEAD in {repo}: {result.stderr.strip()}")
+        raise CannotCheck(f"git rev-parse {rev} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()
 
 
 def in_repo(repo):
     """Say whether the folder is inside a git repository that has a commit."""
-    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, check=False).returncode == 0
+    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, check=False,
+                          timeout=NET_TIMEOUT).returncode == 0
 
 
 def lock_hash(spec_dir):
@@ -75,23 +127,29 @@ def rows(text):
     return [cells + [""] * (7 - len(cells)) for cells in table_rows(section(text, "Every requirement")) if cells[0]]
 
 
-def tracked(repo):
-    """Return the paths the production repo has at HEAD."""
-    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", "HEAD"], capture_output=True,
-                            text=True, check=False)
-    return [name for name in result.stdout.split("\0") if name] if result.returncode == 0 else []
+def tracked(repo, rev="HEAD"):
+    """Return the paths the production repo has at HEAD, or at the given commit."""
+    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", rev], capture_output=True,
+                            check=False, timeout=NET_TIMEOUT)
+    names = result.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return [name for name in names if name] if result.returncode == 0 else []
 
 
-def names_evidence(cell, repo):
+def tracked_index(repo, rev="HEAD"):
+    """Return (paths, base names, stems) of the files the production repo has at a commit; listed once."""
+    paths = tracked(repo, rev)
+    return set(paths), {os.path.basename(path) for path in paths}, {
+        os.path.splitext(os.path.basename(path))[0] for path in paths}
+
+
+def names_evidence(cell, repo, rev="HEAD", index=None):
     """Say whether a 'Tests that prove it' cell names a file the production repo has, or the command that was run."""
     if COMMAND.search(cell.strip()):
         return True
     named = [name.lstrip("./") for name in FILE.findall(cell)]
     if repo is None:
         return bool(named)
-    paths = tracked(repo)
-    stems = {os.path.splitext(os.path.basename(path))[0] for path in paths}
-    bases = {os.path.basename(path) for path in paths}
+    paths, bases, stems = index or tracked_index(repo, rev)
     for name in named:
         if name in paths or ("/" not in name and name in bases):
             return True
@@ -100,7 +158,7 @@ def names_evidence(cell, repo):
     return False
 
 
-def problems(spec_dir, repo=None):
+def problems(spec_dir, repo=None, rev="HEAD"):
     """Return what is wrong with the form of verify.md against spec.md; nothing when it is well formed."""
     spec, verify = read(os.path.join(spec_dir, "spec.md")), read(os.path.join(spec_dir, "verify.md"))
     if spec is None:
@@ -108,7 +166,10 @@ def problems(spec_dir, repo=None):
     ids = [req_id for req_id, _ in requirement_rows(spec, "Requirements")]
     if not ids:
         return ["spec.md has no requirement rows (R1, R2, ...) under '## Requirements', so nothing can be verified."]
-    found = [f"spec.md lists {req_id} more than once." for req_id in sorted({i for i in ids if ids.count(i) > 1})]
+    if len(ids) > MAX_ROWS:
+        raise TooManyRows(f"more than {MAX_ROWS} requirement rows")
+    found = [f"spec.md lists {req_id} more than once." for req_id, n in sorted(collections.Counter(ids).items())
+             if n > 1]
     if verify is None:
         return [*found, f"{spec_dir} has no verify.md. Run the verify stage first."]
     commit, spec_hash, lock = header(verify)
@@ -119,15 +180,19 @@ def problems(spec_dir, repo=None):
     if lock is None or not (lock == "none" or re.fullmatch(r"[0-9a-f]{64}", lock)):
         found.append("verify.md: 'Tests lock: sha256' must be followed by the hash of tests-lock.json, or none.")
     table = rows(verify)
+    if len(table) > MAX_ROWS:
+        raise TooManyRows(f"more than {MAX_ROWS} requirement rows")
     seen = [cells[0] for cells in table]
-    found += [f"verify.md: {req_id} has no row." for req_id in ids if req_id not in seen]
-    found += [f"verify.md: {req_id} has more than one row." for req_id in sorted({i for i in seen if seen.count(i) > 1})]
-    found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(set(seen) - set(ids))]
+    counts, have = collections.Counter(seen), set(seen)
+    found += [f"verify.md: {req_id} has no row." for req_id in ids if req_id not in have]
+    found += [f"verify.md: {req_id} has more than one row." for req_id, n in sorted(counts.items()) if n > 1]
+    found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
+    index = tracked_index(repo, rev) if repo else None
     for cells in table:
         req_id, tests, ran, result, reason = cells[0], cells[2], cells[3].lower(), cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
-        elif result == "pass" and not names_evidence(tests, repo):
+        elif result == "pass" and not names_evidence(tests, repo, rev, index):
             found.append(
                 f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file"
                 f"{' the production repo has at this commit' if repo else ''}; name the test file, or start the "
@@ -156,10 +221,10 @@ def ran_and_passed(cell):
     return bool(PASSED.search(text)) or bool(ran and int(ran.group(1)) > 0)
 
 
-def stale(spec_dir, repo):
+def stale(spec_dir, repo, rev="HEAD"):
     """Return why the record is not about the current candidate; nothing when it is. Needs a well-formed header."""
     commit, spec_hash, lock = header(read(os.path.join(spec_dir, "verify.md")) or "")
-    found, now = [], head(repo)
+    found, now = [], head(repo, rev)
     if commit != now:
         found.append(
             f"verify.md verified commit {str(commit)[:12]}, but the branch is now at {now[:12]}. "
@@ -207,18 +272,158 @@ def stamp_line(spec_dir, repo):
     return f"- Commit verified: {head(repo)} · Spec: sha256 {spec_hash} · Tests lock: sha256 {lock_hash(spec_dir)} · {TAIL}"
 
 
+def clean(text, hidden=()):
+    """Return text as one plain line: runner paths replaced by their names, control characters and backticks gone."""
+    for name, path in sorted(hidden, key=lambda item: -len(item[1])):
+        text = text.replace(path, name) if len(path) > 1 else text
+    text = "".join(" " if unicodedata.category(char)[0] == "C" else "'" if char == "`" else char for char in text)
+    return " ".join(text.split())
+
+
+def summary(outcome, detail=""):
+    """Return the one-line verdict for a commit status: at most 140 characters, no path."""
+    line = f"engineering-loop: {outcome}" + (f" {detail}" if detail else "")
+    return line if len(line) <= SUMMARY_LIMIT else line[: SUMMARY_LIMIT - 3].rstrip() + "..."
+
+
+def ci_spec_folder(args, specs):
+    """Return the spec folder the CI arguments name: given directly, or found from the branch and production key."""
+    if args.spec_folder:
+        parts = args.spec_folder.replace("\\", "/").split("/")
+        found = os.path.join(specs, *parts)
+        inside = not os.path.isabs(args.spec_folder) and ".." not in parts
+        links = any(os.path.islink(os.path.join(specs, *parts[:count])) for count in range(1, len(parts) + 1))
+        if inside and not links and os.path.isdir(found) and os.path.realpath(found).startswith(
+                os.path.realpath(specs) + os.sep):
+            return found
+        raise CannotJudge("spec folder not found")
+    named = BRANCH_NAME.fullmatch(args.branch)
+    if named is None:
+        raise CannotJudge("the branch is not loop/NNN-slug")
+    key = args.production_key.strip().lower()
+    projects = []
+    for name in sorted(os.listdir(specs)):
+        folder = os.path.join(specs, name)
+        if name.startswith(".") or os.path.islink(folder) or not os.path.isdir(folder):
+            continue
+        claim = claim_of(folder)
+        if claim and claim.lower() == key:
+            projects.append(folder)
+    if len(projects) != 1:
+        raise CannotJudge(f"{len(projects)} project folders hold the production key, not one")
+    found = os.path.join(projects[0], named.group(1))
+    if not os.path.isdir(found) or os.path.islink(found):
+        raise CannotJudge("no spec folder is named by the branch")
+    return found
+
+
+def ci_findings(folder, production, commit, merge, history=None):
+    """Return the findings, prefixed as the local checks do, and three notes: no lock history, changed, unreadable."""
+    import loop_gate
+
+    for name in ("spec.md", "verify.md", "tests-lock.json"):
+        refuse_unsafe(os.path.join(folder, name))
+    found = [f"verified: {item}" for item in problems(folder, production, commit)]
+    if not found:
+        found = [f"verified: {item}" for item in stale(folder, production, commit)]
+        found += [f"verified: {item}" for item in not_all_pass(folder, cannot_tell=not merge)]
+    try:
+        if history is None:
+            history = check_tests_locked.history_of(folder)
+        with contextlib.redirect_stderr(io.StringIO()):
+            _, changed = check_tests_locked.lock_problems(production, folder, commit)
+        found += [
+            f"tests locked: {name} {why} at commit {commit[:12]}. Restore it; a locked test "
+            "changes only through check_tests_locked.py lock with --reason and --approved-by."
+            for name, why in sorted(changed.items())
+        ]
+        locks = check_tests_locked.committed_locks(folder, history) if history else []
+        lost = loop_gate.rule_lock_kept(folder, history, unreadable=False)
+        found += lost
+        moved = bool(lost or check_tests_locked.changed_in_history(folder, locks))
+        cannot = history is not None and history.unreadable_in(os.path.basename(os.path.abspath(folder)))
+    except check_tests_locked.HistoryUnreadable as error:
+        raise CannotJudge(str(error)) from error
+    except (SystemExit, loop_gate.CannotCheck) as error:
+        raise CannotJudge("tests-lock.json is not a valid tests lock") from error
+    if moved and merge:
+        found.append("tests locked: a locked test changed after it was locked; a person must look")
+    if cannot and merge:
+        found.append(f"tests locked: {check_tests_locked.LOCK_UNREADABLE}; a person must look")
+    found += loop_gate.rule_no_loop_files(tracked(production, commit))
+    kept = os.path.exists(check_tests_locked.lock_path(folder))
+    return found, kept and (history is None or history.shallow or not locks), moved and not merge, cannot and not merge
+
+
+def ci(args):
+    """Judge a record from two plain checkouts against a commit; print the findings, then one summary line."""
+    specs, production = os.path.abspath(args.specs), os.path.abspath(args.production)
+    hidden = [(name, path) for name, base in (("specs", specs), ("production", production))
+              for path in {base, os.path.realpath(base)}]
+    try:
+        if bool(args.spec_folder) == bool(args.branch) or (args.branch and not args.production_key):
+            raise CannotJudge("give --spec-folder, or --branch with --production-key")
+        if not FULL_COMMIT.fullmatch(args.head):
+            raise CannotJudge("--head is not a full 40-character commit")
+        if not os.path.isdir(specs) or not os.path.isdir(production):
+            raise CannotJudge("a checkout was not found")
+        commit = args.head.lower()
+        try:
+            known = head(production, commit)
+        except CannotCheck as error:
+            raise CannotJudge("the commit is not in the production repo") from error
+        if known != commit:
+            raise CannotJudge("the commit is not in the production repo")
+        found, no_history, moved, cannot = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge)
+    except CannotJudge as error:
+        print(summary("could not judge:", str(error)))
+        return 2
+    except subprocess.TimeoutExpired:
+        print(summary("could not judge:", "git timed out"))
+        return 2
+    lines = [clean(item, hidden) for item in found]
+    for line in lines:
+        print(line)
+    note = f"; {HISTORY_NOTE}" if no_history else ""
+    if no_history:
+        print(f"engineering-loop: note: {HISTORY_NOTE}")
+    if lines:
+        print(summary("not verified:", f"{len(lines)} finding(s){note}; first: {lines[0]}"))
+        return 1
+    notes = [text for text, said in ((HISTORY_NOTE, no_history), (MOVED_NOTE, moved),
+                                     (check_tests_locked.LOCK_UNREADABLE, cannot)) if said]
+    print(summary("verified", f"({'; '.join(notes)})" if notes else ""))
+    return 0
+
+
 def main(argv=None):
-    """Run check or stamp; exit 0 when the record stands, 1 when it does not, 2 when it could not be checked."""
+    """Run check, stamp or ci; exit 0 when the record stands, 1 when it does not, 2 when not checkable."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     chk = commands.add_parser("check", help="is verify.md well formed and about the current commit, spec and tests")
     chk.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     chk.add_argument("--pr", action="store_true", help="also refuse a fail; cannot tell may open a pull request")
     stp = commands.add_parser("stamp", help="print the header line verify.md must carry for the current candidate")
+    cis = commands.add_parser("ci", help="judge a pull request from a specs checkout and a production clone, in CI")
+    cis.add_argument("--specs", required=True, help="a checkout of the specs repo")
+    cis.add_argument("--production", required=True, help="a clone of the production repo that has the commit")
+    cis.add_argument("--head", required=True, help="the full 40-character commit the pull request points at")
+    cis.add_argument("--spec-folder", help="the spec folder, relative to --specs")
+    cis.add_argument("--branch", help="instead of --spec-folder: the pull request branch, loop/NNN-slug")
+    cis.add_argument("--production-key", help="with --branch: the key a project folder's .production-key holds")
+    cis.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
+    cis.set_defaults(run=ci)
     for sub in (chk, stp):
         sub.add_argument("spec_dir", help="the spec folder in the specs repo")
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as refused:
+        if refused.code and (sys.argv[1:] if argv is None else list(argv))[:1] == ["ci"]:
+            print(summary("could not judge:", "the arguments were not understood"))
+        raise
+    if args.command == "ci":
+        return args.run(args)
     try:
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))

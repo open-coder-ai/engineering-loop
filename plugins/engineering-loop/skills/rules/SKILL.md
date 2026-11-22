@@ -247,6 +247,8 @@ person's agent in every repo, hook only), at both, or at neither. Which, if any,
   against `.chock/dependency-allowlist.txt` when `verify-dependency-exists` is installed), CI workflow changes,
   removed or rewritten tests, agent or MCP configuration, deletes, large diffs. Anything only a person can clear is
   asked once, at the plan stage, not discovered mid-build.
+- **No agent posts or edits a commit status, changes branch rules, or edits the specs repo's `.github/`
+  folder.** Only a person does; the loop reads the check a person set up and never writes it.
 - **Sub-agents get no extra permissions.** Never start an agent with permissions bypassed or wildcard tool grants.
 - The loop's own files live in the specs repo, so a production repo's Chock never meets them.
 - Count refusals per policy in the run summary: which policy, which agent, fixed in how many rounds.

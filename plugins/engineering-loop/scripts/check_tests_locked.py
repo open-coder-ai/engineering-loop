@@ -4,18 +4,52 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import time
 
 from loop_md import git, is_build_output, read_text, stop, untracked
 
 LOCK = "tests-lock.json"
 CODE_WRITERS = ("implementer", "builder", "orchestrator")
-HISTORY = 200
+MAX_BYTES = 2 * 1024 * 1024
+GIT_TIMEOUT = 120
+HISTORY_SECONDS = 120
+HISTORY_BYTES = 128 * 1024 * 1024
+BLOB_BATCH = 50
+BLOB_MODES = ("100644", "100755", "120000")
+UNREADABLE = "the specs history could not be read in full"
+LOCK_UNREADABLE = "this spec's lock history holds a version that cannot be read"
+REGULAR_MODES = ("100644", "100755")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+CHANGE_FIELDS = {"task", "file", "from", "to", "reason", "approved_by"}
+DROP_FIELDS = CHANGE_FIELDS - {"to"} | {"dropped"}
+DIFFERS, NOT_REGULAR = "differs from the tests lock", "is no longer a regular file"
+
+
+def present(repo, name):
+    """Say whether anything, a link included, is at a path of the working tree."""
+    return os.path.lexists(os.path.join(repo, name))
+
+
+def regular_in_tree(repo, name):
+    """Say whether a path is a regular file in the working tree, with no symbolic link along the way."""
+    parts = name.split("/")
+    try:
+        for count in range(1, len(parts) + 1):
+            info = os.lstat(os.path.join(repo, *parts[:count]))
+            if stat.S_ISLNK(info.st_mode) or (count < len(parts) and not stat.S_ISDIR(info.st_mode)):
+                return False
+        return stat.S_ISREG(info.st_mode)
+    except OSError:
+        return False
 
 
 def digest(repo, name):
-    """Return the sha256 of a file in the repo, or None when it is absent."""
+    """Return the sha256 of a regular file in the repo, or None when it is absent or not a regular file."""
+    if not regular_in_tree(repo, name):
+        return None
     try:
         with open(os.path.join(repo, name), "rb") as handle:
             return hashlib.sha256(handle.read()).hexdigest()
@@ -81,7 +115,8 @@ def changed_since_commit(repo, commit, head):
     if not locked:
         stop(f"commit {commit} changed no files")
     revisions = [commit, head] if head else [commit]
-    return len(locked), sorted(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", *locked))
+    literal = [f":(literal){name}" for name in locked]
+    return len(locked), sorted(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", *literal))
 
 
 def check(args):
@@ -106,19 +141,65 @@ def lock_path(spec_dir):
     return os.path.join(spec_dir, LOCK)
 
 
+class InvalidLock(ValueError):
+    """A tests lock is not exactly what 'lock' writes."""
+
+
+def unique_keys(pairs):
+    """Return the object a JSON object reads as; InvalidLock when a key is there twice."""
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise InvalidLock("a key is there twice")
+    return found
+
+
+def plain_path(name):
+    """Say whether a locked path is a plain relative path: no absolute, drive, '.', '..' or empty part, no control."""
+    return (isinstance(name, str) and "\\" not in name and not re.match(r"[A-Za-z]:", name)
+            and not any(part in ("", ".", "..") for part in name.split("/"))
+            and not any(ord(char) < 32 or ord(char) == 127 for char in name))
+
+
+def valid_change(change):
+    """Say whether a change entry is exactly what 'lock' writes: a changed file, or a dropped one with dropped true."""
+    if not isinstance(change, dict):
+        return False
+    dropped = change.get("dropped")
+    if set(change) == DROP_FIELDS:
+        return dropped is True and all(isinstance(value, str) for key, value in change.items() if key != "dropped")
+    return set(change) == CHANGE_FIELDS and all(isinstance(value, str) for value in change.values())
+
+
+def parse_lock(content):
+    """Return the one reading of a tests lock, {'tasks': {task: {'files': {path: sha256}}}, 'changes': [...]}."""
+    try:
+        data = json.loads(content.decode("utf-8") if isinstance(content, bytes) else content,
+                          object_pairs_hook=unique_keys)
+    except (ValueError, RecursionError) as error:
+        raise InvalidLock("not JSON this reader accepts") from error
+    changes = data.get("changes", []) if isinstance(data, dict) else None
+    tasks = data.get("tasks") if isinstance(data, dict) else None
+    if (not isinstance(tasks, dict) or not set(data) <= {"tasks", "changes"} or not isinstance(changes, list)
+            or not all(valid_change(change) for change in changes)):
+        raise InvalidLock("the top level is not a lock")
+    for held in tasks.values():
+        files = held.get("files") if isinstance(held, dict) and set(held) == {"files"} else None
+        if not isinstance(files, dict) or not all(
+                plain_path(name) and isinstance(value, str) and SHA256.fullmatch(value)
+                for name, value in files.items()):
+            raise InvalidLock("a task does not hold a files object of path and sha256")
+    return {"tasks": tasks, "changes": changes}
+
+
 def load_lock(spec_dir):
     """Return the tests lock of a spec folder, empty when it has none; stop when the file is not a lock."""
     path = lock_path(spec_dir)
     if not os.path.exists(path):
         return {"tasks": {}, "changes": []}
     try:
-        data = json.loads(read_text(path))
-        data["tasks"], data["changes"] = dict(data["tasks"]), list(data["changes"])
-        for task in data["tasks"].values():
-            dict(task["files"])
-    except (ValueError, KeyError, TypeError):
+        return parse_lock(read_text(path))
+    except (InvalidLock, UnicodeDecodeError):
         stop(f"{path} is not a tests lock written by 'lock'")
-    return data
 
 
 def locked_files(data):
@@ -129,17 +210,43 @@ def locked_files(data):
     return files
 
 
+def mode_and_blob_at(repo, revision, name):
+    """Return (git mode, blob id) of a path at a commit, or (None, None) when that commit does not have it."""
+    result = subprocess.run(["git", "--literal-pathspecs", "-C", repo, "ls-tree", "-z", revision, "--", name],
+                            capture_output=True, check=False, timeout=GIT_TIMEOUT)
+    fields = result.stdout.split(b"\0")[0].partition(b"\t")[0].split()
+    if result.returncode != 0 or len(fields) != 3:
+        return None, None
+    return fields[0].decode(), fields[2].decode()
+
+
 def digest_at(repo, revision, name):
-    """Return the sha256 of a file as it is at a commit, or None when that commit does not have it."""
-    result = subprocess.run(["git", "-C", repo, "show", f"{revision}:{name}"], capture_output=True, check=False)
+    """Return the sha256 of a regular file as it is at a commit, or None when it has none there (a link is none)."""
+    mode, blob = mode_and_blob_at(repo, revision, name)
+    if mode not in REGULAR_MODES:
+        return None
+    result = subprocess.run(["git", "-C", repo, "cat-file", "blob", blob], capture_output=True, check=False,
+                            timeout=GIT_TIMEOUT)
     return hashlib.sha256(result.stdout).hexdigest() if result.returncode == 0 else None
 
 
-def lock_differences(repo, spec_dir, head=None):
-    """Return (locked file count, locked files whose content differs in the working tree or at head)."""
+def lock_problems(repo, spec_dir, head=None):
+    """Return (locked file count, {file: why} for locked files that differ or are no longer regular files)."""
     files = locked_files(load_lock(spec_dir))
-    now = (lambda name: digest_at(repo, head, name)) if head else (lambda name: digest(repo, name))
-    return len(files), sorted(name for name, value in files.items() if now(name) != value)
+    found = {}
+    for name, value in files.items():
+        now = digest_at(repo, head, name) if head else digest(repo, name)
+        if now is None:
+            found[name] = NOT_REGULAR
+        elif now != value:
+            found[name] = DIFFERS
+    return len(files), found
+
+
+def lock_differences(repo, spec_dir, head=None):
+    """Return (locked file count, locked files whose content differs in the working tree or at head), sorted."""
+    count, found = lock_problems(repo, spec_dir, head)
+    return count, sorted(found)
 
 
 def writes_code(agent):
@@ -148,64 +255,173 @@ def writes_code(agent):
     return name in CODE_WRITERS or name in tuple(f"{writer}agent" for writer in CODE_WRITERS)
 
 
-def committed_locks(spec_dir, count):
-    """Return the lock as it was in each of its last commits in the specs repo, newest first; empty when never committed."""
-    path = os.path.abspath(lock_path(spec_dir))
-    folder = os.path.dirname(path)
-    if not os.path.isdir(folder):
-        return []
+class HistoryUnreadable(Exception):
+    """The specs history could not be read in full: out of time, a blob over 2 MB, too much data, or git failed."""
 
-    def run(where, *args):
-        """Run git in a folder of the specs repo."""
-        return subprocess.run(["git", "-C", where, *args], capture_output=True, text=True, check=False)
 
-    top = run(folder, "rev-parse", "--show-toplevel")
-    if top.returncode != 0:
-        return []
-    root = os.path.realpath(top.stdout.strip())
-    relative = os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
-    commits = run(root, "log", f"-n{count}", "--format=%H", "--", relative)
-    locks = []
-    for commit in commits.stdout.split() if commits.returncode == 0 else []:
-        shown = run(root, "show", f"{commit}:{relative}")
-        if shown.returncode != 0:
-            continue
+def spec_key(folder):
+    """Return the spec number (the NNN- prefix, as an int) of a folder name, or the whole name when it has none."""
+    found = re.match(r"(\d+)-", folder)
+    return int(found.group(1)) if found else folder
+
+
+class History:
+    """Every blob that was ever at project/**/tests-lock.json in a commit reachable from HEAD."""
+
+    def __init__(self, root, project):
+        """Read the history of one project folder completely."""
+        self.deadline = time.monotonic() + HISTORY_SECONDS
+        self.root, self.used = root, 0
+        self.locks, self.unreadable = [], []
+        self.shallow = self.run("rev-parse", "--is-shallow-repository").decode().strip() == "true"
+        self.read(self.listing(project))
+
+    def run(self, *args, data=None):
+        """Run git in the specs checkout within what is left of the budget; HistoryUnreadable when it cannot."""
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise HistoryUnreadable(UNREADABLE)
         try:
-            data = json.loads(shown.stdout)
-            {name for held in data["tasks"].values() for name in held["files"]}
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
-        locks.append(data)
-    return locks
+            done = subprocess.run(["git", "-c", "core.quotepath=off", "--literal-pathspecs", "-C", self.root, *args],
+                                  input=data, capture_output=True, check=False, timeout=left)
+        except (subprocess.TimeoutExpired, OSError) as error:
+            raise HistoryUnreadable(UNREADABLE) from error
+        if done.returncode != 0:
+            raise HistoryUnreadable(UNREADABLE)
+        return done.stdout
+
+    def listing(self, project):
+        """Return {blob: [path, ...]} for every blob any commit, merges and renames included, put at a wanted path."""
+        prefix = re.escape(project) + "/" if project else ""
+        wanted = re.compile(prefix + r"(?:.*/)?tests-lock\.json")
+        out = self.run("log", "--full-history", "-m", "--raw", "--no-abbrev", "--no-renames", "-z", "--format=",
+                       "HEAD", "--", project or ".")
+        found, tokens, at = {}, out.split(b"\0"), 0
+        while at < len(tokens) - 1:
+            fields = tokens[at].split()
+            if not tokens[at].startswith(b":") or len(fields) != 5:
+                at += 1
+                continue
+            path = tokens[at + 1].decode("utf-8", "surrogateescape")
+            at += 2
+            blob = fields[3].decode()
+            if fields[1].decode() in BLOB_MODES and set(blob) != {"0"} and wanted.fullmatch(path):
+                found.setdefault(blob, []).append(path)
+        return found
+
+    def read(self, listing):
+        """Read each listed blob once: every lock version into self.locks."""
+        blobs = list(listing)
+        for start in range(0, len(blobs), BLOB_BATCH):
+            chunk = blobs[start:start + BLOB_BATCH]
+            sizes = self.run("cat-file", "--batch-check", data="\n".join(chunk).encode() + b"\n").splitlines()
+            if len(sizes) != len(chunk) or any(not line.split()[-1:] or not line.split()[-1].isdigit()
+                                               for line in sizes):
+                raise HistoryUnreadable(UNREADABLE)
+            if any(int(line.split()[-1]) > MAX_BYTES for line in sizes):
+                raise HistoryUnreadable(UNREADABLE)
+            self.used += sum(int(line.split()[-1]) for line in sizes)
+            if self.used > HISTORY_BYTES:
+                raise HistoryUnreadable(UNREADABLE)
+            data, at = self.run("cat-file", "--batch", data="\n".join(chunk).encode() + b"\n"), 0
+            for blob in chunk:
+                end = data.index(b"\n", at)
+                size = int(data[at:end].split()[2])
+                self.take(listing[blob], data[end + 1:end + 1 + size])
+                at = end + 1 + size + 1
+
+    def take(self, paths, content):
+        """Keep the lock a blob holds under the spec number of each path it was at; note it when it is not a lock."""
+        for path in paths:
+            key = spec_key(path.rsplit("/", 2)[-2] if path.count("/") else "")
+            try:
+                self.locks.append((key, {"tasks": parse_lock(content)["tasks"]}))
+            except InvalidLock:
+                self.unreadable.append(key)
+
+    def unreadable_in(self, folder):
+        """Say whether any historical version of this spec's lock could not be read."""
+        return spec_key(folder) in self.unreadable
+
+    def locks_of(self, folder):
+        """Return the lock of every historical version in any folder with this folder's spec number, newest first."""
+        key = spec_key(folder)
+        return [data for found, data in self.locks if found == key]
 
 
-def committed_entries(spec_dir):
-    """Return every (task, file) a committed version of the lock has held; empty when it was never committed."""
+def history_of(spec_dir):
+    """Return the History of the project folder a spec folder is in; None when it is in no git repository."""
+    folder = os.path.dirname(os.path.abspath(spec_dir))
+    if not os.path.isdir(folder):
+        return None
+    try:
+        top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             errors="surrogateescape", check=False, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise HistoryUnreadable(UNREADABLE) from error
+    if top.returncode != 0:
+        return None
+    root = os.path.realpath(top.stdout.strip())
+    project = os.path.relpath(os.path.realpath(folder), root).replace(os.sep, "/")
+    return History(root, "" if project == "." else project)
+
+
+def history_for(spec_dir, history=None):
+    """Return the given History, or read the one of the spec folder's project; None when it is in no git repository."""
+    if history is None:
+        try:
+            history = history_of(spec_dir)
+        except HistoryUnreadable as error:
+            stop(str(error))
+    return history
+
+
+def committed_locks(spec_dir, history=None):
+    """Return the lock as it was in every committed version at any path with this spec number, newest first."""
+    history = history_for(spec_dir, history)
+    return [] if history is None else history.locks_of(os.path.basename(os.path.abspath(spec_dir)))
+
+
+def entries_of(locks):
+    """Return every (task, file) any of the lock versions held."""
+    return {(task, name) for data in locks for task, held in data["tasks"].items() for name in held["files"]}
+
+
+def approved_changes(data):
+    """Return the (file, new hash) pairs the lock's own change record says a person approved."""
     return {
-        (task, name)
-        for data in committed_locks(spec_dir, HISTORY)
-        for task, held in data["tasks"].items()
-        for name in held["files"]
-    }
-
-
-def edited_in_lock(spec_dir):
-    """Return the locked files that have had a hash, now or in a committed lock, that no approved change accounts for."""
-    history = committed_locks(spec_dir, HISTORY)
-    if not history or not os.path.exists(lock_path(spec_dir)):
-        return []
-    data = load_lock(spec_dir)
-    approved = {
-        (change.get("file"), change.get("to"))
+        (change["file"], change["to"])
         for change in data["changes"]
-        if isinstance(change, dict) and change.get("reason") and change.get("approved_by")
-        and not writes_code(str(change["approved_by"]))
+        if "to" in change and change["reason"] and change["approved_by"] and not writes_code(change["approved_by"])
     }
+
+
+def hashes_held(history, data):
+    """Return ({file: first hash held}, {file: every hash held}) over the old lock versions, oldest first, and now."""
     first, held = {}, {}
     for lock_was in [*reversed(history), data]:
         for name, value in locked_files(lock_was).items():
             first.setdefault(name, value)
             held.setdefault(name, set()).add(value)
+    return first, held
+
+
+def changed_in_history(spec_dir, locks=None):
+    """Return the locked files that hold, now, a hash other than one an old lock version held, or dropped; sorted."""
+    history = committed_locks(spec_dir) if locks is None else locks
+    if not history or not os.path.exists(lock_path(spec_dir)):
+        return []
+    return sorted(name for name, values in hashes_held(history, load_lock(spec_dir))[1].items() if len(values) > 1)
+
+
+def edited_in_lock(spec_dir, locks=None):
+    """Return the locked files that have had a hash, now or in a committed lock, no approved change accounts for."""
+    history = committed_locks(spec_dir) if locks is None else locks
+    if not history or not os.path.exists(lock_path(spec_dir)):
+        return []
+    data = load_lock(spec_dir)
+    approved = approved_changes(data)
+    first, held = hashes_held(history, data)
     return [
         f"{name} has had another hash in the lock than the one first committed, with no approved change recorded"
         for name in sorted(held)
@@ -213,44 +429,51 @@ def edited_in_lock(spec_dir):
     ]
 
 
-def approved_drops(data, repo):
-    """Return the (task, file) entries the lock records as dropped with a reason and an approver, and that qualify."""
+def approved_drops(data):
+    """Return the (task, file) entries the lock records as dropped with a reason and an approver, for build output."""
     return {
-        (change.get("task"), change["file"])
+        (change["task"], change["file"])
         for change in data["changes"]
-        if isinstance(change, dict) and change.get("dropped") and change.get("reason") and change.get("approved_by")
-        and not writes_code(str(change["approved_by"])) and isinstance(change.get("file"), str)
-        and (is_build_output(change["file"]) or repo is not None and not tracked_in_history(repo, change["file"]))
+        if change.get("dropped") and change["reason"] and change["approved_by"]
+        and not writes_code(change["approved_by"])
+        and is_build_output(change["file"])
     }
 
 
-def dropped_from_lock(spec_dir, repo=None):
+def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
     """Return what the lock no longer holds that a committed version of it did, bar recorded and qualifying drops."""
-    was = committed_entries(spec_dir)
+    history = history_for(spec_dir, history)
+    name = os.path.basename(os.path.abspath(spec_dir))
+    locks = [] if history is None else history.locks_of(name)
+    was = entries_of(locks)
+    cannot = [LOCK_UNREADABLE] if unreadable and history is not None and history.unreadable_in(name) else []
     if not was:
-        return []
+        return cannot
     if not os.path.exists(lock_path(spec_dir)):
-        return [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
+        return cannot + [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
     data = load_lock(spec_dir)
-    allowed = approved_drops(data, repo)
+    allowed = approved_drops(data)
     gone = [
         f"{task} no longer locks {name}"
         for task, name in sorted(was)
         if name not in data["tasks"].get(task, {}).get("files", {}) and (task, name) not in allowed
     ]
-    return gone + edited_in_lock(spec_dir)
+    return cannot + gone + edited_in_lock(spec_dir, locks)
 
 
 def files_to_lock(args):
     """Return ({file: sha256}, build-output files skipped) for what lock names, or (None, exit code) to refuse."""
-    files, skipped = {}, 0
+    files, loose, absent, skipped = {}, [], [], 0
     if args.commit:
         touched = git(args.repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
                       args.commit)
         skipped = sum(1 for name in touched if is_build_output(name))
-        files.update({name: digest_at(args.repo, args.commit, name) for name in touched if not is_build_output(name)})
-        files = {name: value for name, value in files.items() if value is not None}
-        if not files:
+        modes = {name: mode_and_blob_at(args.repo, args.commit, name)[0] for name in touched
+                 if not is_build_output(name)}
+        files.update({name: digest_at(args.repo, args.commit, name) for name, mode in modes.items()
+                      if mode in REGULAR_MODES})
+        loose += [name for name, mode in modes.items() if mode is not None and mode not in REGULAR_MODES]
+        if not files and not loose:
             stop(f"commit {args.commit} holds no files to lock")
     if args.manifest:
         try:
@@ -261,31 +484,28 @@ def files_to_lock(args):
         if refused:
             return None, refused
         files.update(listed)
+        loose += [name for name in listed if digest(args.repo, name) is None and present(args.repo, name)]
     refused = refuse_build_output(args.also, "--also")
     if refused:
         return None, refused
     extra = {name: digest(args.repo, name) for name in args.also}
-    absent = [name for name, value in extra.items() if value is None]
+    absent += [name for name in extra if not present(args.repo, name)]
+    loose += [name for name, value in extra.items() if value is None and present(args.repo, name)]
     if absent:
         stop(f"cannot read: {', '.join(absent)}")
+    if loose:
+        stop(f"not a regular file, so it cannot be locked: {', '.join(loose)}")
     files.update(extra)
     if not files and not args.drop:
         stop("nothing to lock: give --commit, --manifest, --also or --drop")
+    unfit = [name for name in files if not plain_path(name)]
+    if unfit:
+        stop(f"not a plain relative path, so it cannot be locked: {', '.join(unfit)}")
     return files, skipped
 
 
-def tracked_in_history(repo, name):
-    """Say whether git tracks a file now or has it in any commit of the checked-out branch."""
-    return bool(git(repo, "ls-files", "-z", "--", name) or git(repo, "log", "-1", "--format=%H", "HEAD", "--", name))
-
-
-def qualifies_for_drop(repo, name):
-    """Say whether a lock entry may be dropped: the file is build output, or was never committed on this branch."""
-    return is_build_output(name) or not tracked_in_history(repo, name)
-
-
 def drop_entries(data, args):
-    """Drop the named entries from the task's files when each qualifies; return an exit code on refusal, else None."""
+    """Drop the named build-output entries from the task's files; return an exit code on refusal, else None."""
     if not (args.reason and args.approved_by):
         print("tests locked: REFUSED (--drop needs --reason and --approved-by)")
         return 1
@@ -294,8 +514,8 @@ def drop_entries(data, args):
         return 1
     held = data["tasks"].get(args.task, {}).get("files", {})
     problems = [f"{name} is not locked by {args.task}" for name in args.drop if name not in held]
-    problems += [f"{name} is a committed file that is not build output: a real test is never dropped"
-                 for name in args.drop if name in held and not qualifies_for_drop(args.repo, name)]
+    problems += [f"{name} is not build output: only build output can be dropped, and a wrongly locked real file "
+                 "needs a person" for name in args.drop if name in held and not is_build_output(name)]
     if problems:
         print(f"tests locked: REFUSED ({len(problems)} drop(s) not allowed)")
         for problem in problems:
@@ -336,6 +556,10 @@ def lock(args):
                 if name in task["files"]:
                     task["files"][name] = files[name]
     data["tasks"].setdefault(args.task, {"files": {}})["files"].update(files)
+    try:
+        parse_lock(json.dumps(data))
+    except InvalidLock:
+        stop("the lock would not be a tests lock: a file's hash is not a sha256")
     os.makedirs(args.spec_dir, exist_ok=True)
     with open(lock_path(args.spec_dir), "w", encoding="utf-8", newline="\n") as handle:
         json.dump(data, handle, indent=2, sort_keys=True)
@@ -350,7 +574,7 @@ def lock(args):
 
 def verify_lock(args):
     """Compare every locked file with the working tree or a commit; exit 1 when any differs."""
-    dropped = dropped_from_lock(args.spec_dir, args.repo)
+    dropped = dropped_from_lock(args.spec_dir, repo=args.repo)
     if dropped:
         print(f"tests locked: THE LOCK WAS CHANGED BY HAND ({len(dropped)} entr{'y' if len(dropped) == 1 else 'ies'})")
         for entry in dropped:
@@ -358,12 +582,12 @@ def verify_lock(args):
         return 1
     if not os.path.exists(lock_path(args.spec_dir)):
         stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
-    count, changed = lock_differences(args.repo, args.spec_dir, args.head)
+    count, changed = lock_problems(args.repo, args.spec_dir, args.head)
     where = args.head or "the working tree"
     if changed:
         print(f"tests locked: CHANGED ({len(changed)} of {count} locked file(s) differ in {where})")
-        for name in changed:
-            print(f"- {name}")
+        for name, why in sorted(changed.items()):
+            print(f"- {name}" + ("" if why == DIFFERS else f" {why}"))
         return 1
     print(f"tests locked: ok ({count} locked file(s) unchanged in {where})")
     return 0
@@ -391,7 +615,7 @@ def main(argv=None):
     lck.add_argument("--also", nargs="+", default=[], metavar="PATH",
                      help="more files to lock: fixtures the tests read, the test runner's configuration")
     lck.add_argument("--drop", nargs="+", default=[], metavar="PATH",
-                     help="remove a wrong entry of --task: build output, or a file never committed on this branch")
+                     help="remove a wrong build-output entry of --task; a wrongly locked real file needs a person")
     lck.add_argument("--reason", help="why an already locked file has new content, or why an entry is dropped")
     lck.add_argument("--approved-by", help="the agent that approved it; not one that writes the code")
     lck.set_defaults(run=lock)

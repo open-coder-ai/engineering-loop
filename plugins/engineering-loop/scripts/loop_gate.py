@@ -34,7 +34,8 @@ class CannotCheck(Exception):
 
 def git(repo, *args, check=True):
     """Return a git command's output, or None when it fails and check is off."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                            errors="surrogateescape", check=False, timeout=120)
     if result.returncode != 0:
         if check:
             raise CannotCheck(f"git {' '.join(args)}: {result.stderr.strip()}")
@@ -102,13 +103,13 @@ def tests_locks(repo, base):
 def rule_lock_file(repo, folder, against_head):
     """Tests stay as they were locked: every file in the spec folder's tests lock still has its recorded content."""
     try:
-        _, changed = check_tests_locked.lock_differences(repo, folder, "HEAD" if against_head else None)
+        _, changed = check_tests_locked.lock_problems(repo, folder, "HEAD" if against_head else None)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
-        f"tests locked: {name} differs from the tests lock. Restore it; a locked test changes only through "
+        f"tests locked: {name} {why}. Restore it; a locked test changes only through "
         "check_tests_locked.py lock with --reason and --approved-by, and then verification is run again."
-        for name in changed
+        for name, why in sorted(changed.items())
     ]
 
 
@@ -122,7 +123,7 @@ def rule_tests_locked(repo, base, against_head):
     findings = []
     for name, commit in sorted(tests_locks(repo, base).items()):
         revisions = [commit, "HEAD"] if against_head else [commit]
-        if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", name)):
+        if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")):
             findings.append(
                 f"tests locked: {name} differs from the tests commit {commit[:7]} that locked it. "
                 "Restore it; a test changes only in a new '[nnn] T[nn] tests: ...' commit."
@@ -246,12 +247,12 @@ def mark_hook_seen(repo):
         return
 
 
-def rule_lock_kept(folder, repo=None):
-    """A tests lock that was committed in the specs repo cannot be removed or emptied."""
+def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
+    """A tests lock that was committed in the specs repo cannot be removed or emptied, or have a version unreadable."""
     if folder is None:
         return []
     try:
-        dropped = check_tests_locked.dropped_from_lock(folder, repo)
+        dropped = check_tests_locked.dropped_from_lock(folder, history, unreadable, repo)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
@@ -274,14 +275,15 @@ def check(repo, event, command="", tests_commit=False, asked=False):
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending) + rule_lock_kept(folder, repo)
+        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
+        findings += rule_lock_kept(folder, repo=repo)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
-    findings = rule_lock_kept(folder, repo)
+    findings = rule_lock_kept(folder, repo=repo)
     findings += rule_lock_file(repo, folder, True) if has_lock(folder) else rule_tests_locked(repo, base, True)
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)

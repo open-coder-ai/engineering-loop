@@ -81,8 +81,8 @@ It holds:
   cases are unit-tested (a `next_token` function, an `authors.py` file), no more.
 - The budget default of 80 agent runs is a starting number, not a measurement.
 - No language-specific rule packs for the reviewer agent were built.
-- `merge_policy.py` asks GitHub whether the default branch has required status checks. That question has only
-  been run against a stand-in for `gh`, never against a real repository.
+- `merge_policy.py` asks GitHub whether the default branch requires status checks. That question has only been run
+  against a stand-in for `gh`, never against a real repository.
 - The marker the gate leaves when it runs as a hook (`~/.engineering-loop/hook-seen.json`) has not been seen in a
   real session since it was added. It is not proof: an agent with file access can write it.
 - `loop_paths.py reserve` has been run against a local bare remote in tests, never against a real one.
@@ -154,7 +154,8 @@ What the run showed, and what was done:
 | Agents decide and log; the user is asked only for ambiguous intent or architectural impact, once, in a batch | No babysitting |
 | Small or full path per task from a sizing block of facts (five files, one module, no public interface, data or config) ; escalate upward only | Agents only when the work needs them |
 | Every test really run, CI watched and fixed. A new setup is `pr-only`: the run ends at an open, verified pull request. `auto` merges only when all hold: the settings file says auto; GitHub enforces required status checks on the default branch; the gate has recorded a hook call for this production repo in the last 12 hours (a marker in the person's own folder, which tells an agent with no hook from one with a hook and does not stop a hostile agent). This replaces the earlier decision "auto-merge by default (`pr-only` available)" | The external review of 2026-11-21: nothing outside the session checks what the loop merges, and the loop has not had a real run. Jothi, 2026-11-22 |
-| Verification is bound to the exact commit, the spec and the tests lock, and checked by the loop's own gate, locally. A check that GitHub itself enforces on the verification record is open work, to design after the first real run | The external review of 2026-11-21 asked for a GitHub-side check; the record lives in the specs repo, which a production pull request cannot see. Jothi, 2026-11-22 |
+| Verification is bound to the exact commit, the spec and the tests lock, and checked by the loop's own gate, locally | The external review of 2026-11-21 asked for a check outside the session. Jothi, 2026-11-22 |
+| The GitHub status check is parked; keep `verify_record.py ci` and the lock hardening | Jothi, 2026-11-22 |
 | Research and discovery go into `open-coder-ai/org-plan` as dated records under `discovery/`, without being asked, so later work can refer to them. This repo holds the decisions; org-plan holds the research behind them | Jothi, 2026-11-21: store any research and discovery items in org-plan for future reference |
 | A dry run takes one built-in use case through the whole loop in a local sandbox and never pushes to a git host | Jothi, 2026-11-22 |
 | The four findings agents (spec critic, plan challenger, reviewer, security reviewer) are read-only: no `Write`, no `Edit`. Their reply is the findings; the orchestrator agent saves it unchanged | Jothi, 2026-11-22: an instruction is not a limit; a missing tool is |
@@ -216,8 +217,8 @@ What the run showed, and what was done:
    - consider language rule packs for the reviewer agent, and a second review lens beside the security reviewer
      agent, only where a run shows a gap.
 9. **After the first real run, what the external review left open** (see "External review"):
-   - design a check GitHub itself enforces for the verification record, and decide where it lives, since the
-     record is in the specs repo; raise it with Jothi before building;
+   - a check GitHub itself enforces on the verification record: parked (see "Verification status check (parked)"); if taken up
+     again, judge at merge time (merge queue or a required workflow), not by posting and revoking statuses;
    - separate credentials, file permissions or network access for sub-agents, in whichever agents allow it;
    - decide how long working handoffs may stay in the specs repo's history;
    - run real workflow evaluations in a disposable repository, small path against full path;
@@ -229,7 +230,7 @@ branch `review-remediation`:
 
 | Finding | Status |
 | --- | --- |
-| H1. Verification is not bound to the merge candidate | Partly. Bound locally: commit, spec, tests lock, pushed branch, base not moved. Open: a check GitHub itself enforces |
+| H1. Verification is not bound to the merge candidate | Partly. Bound locally: commit, spec, tests lock, pushed branch, base not moved. A status posted from the specs repo was built and parked (see "Verification status check (parked)"); a person merging the pull request is the control |
 | H2. Requirement checks accept malformed or incomplete evidence | Remediated: one strict schema, used by verify, the gate and `check_coverage.py`. Open: only that a pass's evidence cells are filled is checked, not that they are true |
 | H3. Untrusted inputs share a session with write authority | Partly. `pr-only` by default; rules that content is data and that sub-agents never push or merge; the plugin README says what is enforced where. Open: separate credentials or permissions for sub-agents |
 | H4. Test integrity does not persist through Ship | Remediated locally: `tests-lock.json` lasts to the merge, cannot be removed or emptied once committed, and with it a commit subject authorises nothing (the skills create it for every task; a run that never had one falls back to the older commit-subject rule). The approver is a name the caller gives; only that it is not the code-writing agent is checked. Open: CI in the production repo cannot see the lock |
@@ -238,7 +239,8 @@ branch `review-remediation`:
 | M3. Run state, budget and end-to-end claims | Partly. Working files kept to the end of the run, a pull request is looked for before one is opened, agent slots are reserved at start. Open: real workflow evaluations in a disposable repository |
 
 Open after this branch:
-- A check GitHub itself enforces for the verification record.
+- A check GitHub itself enforces on the verification record: parked on 2026-11-22; if taken up again, judge at merge time
+  (merge queue or a required workflow), not by posting and revoking statuses.
 - Separate credentials, file permissions or network access for sub-agents, in any agent.
 - Retention of working handoffs in the specs repo's history: removing `.run/` leaves earlier copies in history.
 - Real workflow evaluations in a disposable repository, comparing the small and full paths.
@@ -293,6 +295,60 @@ run by a script file, is not seen.
 
 What it marked NOT MET and stays open: H3's isolation. No agent has been verified to keep a sub-agent from
 pushing or merging; that is instruction only, and it is why unattended merge is off by default.
+
+## Verification status check (parked)
+A check that GitHub itself enforces on the verification record was built and parked on 2026-11-22 after four
+independent security reviews each found new ways to leave an undeserved `success` (a status stays on its commit, and
+what to revoke had to be read from a history the agent writes). The design and the reviews are recorded in org-plan
+`discovery/2026-11-22-engineering-loop-github-status-check-parked.md`. The posting, its workflow template and its
+tests are removed.
+- What stays: `verify_record.py ci` (judges a record from two plain checkouts against a given commit; for a person, or
+  a CI job they write themselves) and the stricter tests-lock rules (one strict parser for every lock, a regular file
+  at the commit and in the working tree, the lock history read completely, and a hand-written change entry never makes
+  a changed locked file acceptable to `ci`).
+- Auto-merge remains as before: `pr-only` by default, and a person merging the pull request is the control.
+- If it is taken up again: judge at merge time (a merge queue or a required workflow), not by posting and revoking statuses.
+
+The three entries below are history; each describes the posting that was parked.
+
+### Independent security review of the status check, 2026-11-22
+(History: the posting was parked the same day; see above.)
+Found: F1 a record could name any commit, and `.production-key` (agent-written) chose the repo the token posts to;
+F2 the secret was reachable from a workflow on any branch and a manual run skipped the default-branch condition; F3
+`spec.md` was not a trigger and an old commit kept its success; F4 a dropped middle run left a record unjudged; F5 a
+symlink to `/dev/zero` killed the job, no cap on work; F6 a non-UTF-8 file name ended the run with nothing posted; F7
+`merge_policy.py` put an unchecked default branch name in a `gh api` path. Fixed: allow-list variable and the
+record judged against the loop branch tip (F1, F4); environment secret and default-branch condition for both events,
+`spec.md` and `.production-key` as triggers, old commits marked superseded, unjudgeable tip marked `error` (F2, F3);
+symlink, size, time limits (F5); surrogate-escaped git output and a per-target catch (F6); branch name validation and
+quoting (F7). All tested against stand-ins only; none run on GitHub.
+A second review the same day added: R1 every loop tip always gets a status; R2 revoke every commit any record ever
+named, no exemption, no 20-version cap; R3 forced push posts `error` on all tips, history and workflow protection
+as prerequisites; R4 a record on someone else's commit still gets `success` (documented); R5 limit 1 reworded; R6
+size and version caps on old lock reads, timeouts on every git call; R7 owner and name of the production key
+validated in `merge_policy.py`.
+
+### Third independent security review of the status check, 2026-11-22
+(History: the posting was parked the same day; see above.)
+Its ten findings: (1) `git log` without `--full-history -m` let a merge commit hide a record version (stale success)
+and a dropped lock entry; (2) the lock history looked at 50 commits only, so 51 commits later an edited hash got
+`success`; (3) it did not follow a `git mv` of the spec folder; (4) `-n2001` counted commits that touch the project,
+not record versions, so 2,100 trivial commits pushed an old record out of view; (5) with 205 loop branches the post
+cap cut the real tip's post and every revocation while successes went out; (6) the deadline did the same; (7)
+`success` was posted before the failure for the same commit, so a 5xx midway left it standing; (8) an edited
+`.production-key` or a renamed project folder posted nothing, so the stale success stayed, and `revoke` treated any
+4xx as fine; (9) a hand-written `changes` entry with any `approved_by` gave `success` on an edited hash; (10)
+`names_evidence` listed the tree once per row and `problems` was quadratic: 18,000 rows took 440 s for one tip.
+What changed, as three rules rather than patches. History is read completely or the run fails closed (one listing
+of every blob ever at the project's `verify.md` and `tests-lock.json` paths, a lock history by spec number, a 120 s
+budget and a 2 MB blob limit instead of windows). Revocations first, successes last, all or nothing (a refused
+project gets `error` on tips and `failure` on named commits; only an unknown-commit answer, taken to be 422 and not
+checked, may skip a revocation; identical states are not posted again). A changed locked test never got the stricter
+of the two statuses from the check, whatever the change record says. Also: the tree is listed once per judgement, a record of more than
+500 rows cannot be judged, and the deadline is checked inside a target's work. Residuals: when the history cannot be
+read, old successes cannot be revoked in that run and every tip shows `error` until a person acts; when a revocation
+post fails the old `success` stays until a later run. Not checked on GitHub: the 422 answer for an unknown SHA, and
+the limit I believe GitHub keeps of 1,000 statuses per commit and context. A fourth review found further ways to the same undeserved `success`; the posting was parked.
 
 ## Research behind the decisions
 Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable

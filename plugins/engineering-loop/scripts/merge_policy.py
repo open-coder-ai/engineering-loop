@@ -7,12 +7,15 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 
 import loop_paths
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
+PART = re.compile(r"[A-Za-z0-9_.-]+")
+SAFE_BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
 MARKER = "hook-seen.json"
 FRESH = datetime.timedelta(hours=12)
@@ -111,12 +114,15 @@ def protected_by_rules(answer):
 def github_enforces(key, branch):
     """Return (True, None) when GitHub requires status checks on the branch, else (False, why not)."""
     repo = GITHUB.match(key)
+    if repo and not all(PART.fullmatch(part) and set(part) != {"."} for part in repo.groups()):
+        return False, "the origin remote's owner or name is not usable, so GitHub could not be asked"
     if not repo:
         return False, "the origin remote is not a github.com repository, so GitHub cannot be asked"
     gh = shutil.which("gh")
     if gh is None:
         return False, "the gh command is not installed, so GitHub could not be asked"
-    base = f"repos/{repo.group(1)}/{repo.group(2)}"
+    base = "repos/" + "/".join(urllib.parse.quote(part, safe="") for part in repo.groups())
+    branch = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
     by_branch = protected_by_branch(gh_json(gh, f"{base}/branches/{branch}"))
     if by_branch:
         return True, None
@@ -126,6 +132,12 @@ def github_enforces(key, branch):
     if by_branch is None or by_rules is None:
         return False, "GitHub could not be asked about the default branch's required checks"
     return False, f"GitHub requires no status checks on {branch}"
+
+
+def usable(branch):
+    """Say whether a branch name is safe to put in an API path: no '..', no leading '-' or '/', no '//'."""
+    return bool(SAFE_BRANCH.fullmatch(branch)) and ".." not in branch and "//" not in branch and not (
+        branch.startswith(("-", "/")) or "." in branch.split("/"))
 
 
 def decide(repo, pr_only):
@@ -148,6 +160,8 @@ def decide(repo, pr_only):
     branch = DEFAULT_BRANCH.search(text)
     if not branch:
         return "pr-only", "the settings file names no default branch"
+    if not usable(branch.group(1)):
+        return "pr-only", "the default branch name in the settings file is not usable"
     enforced, why = github_enforces(paths["key"], branch.group(1))
     return ("auto", None) if enforced else ("pr-only", why)
 
