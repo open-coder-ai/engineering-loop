@@ -183,19 +183,33 @@ reading the scripts and attacking them in throwaway repos. It found nine defects
    person's own folder, is tied to the production repo and expires after 12 hours. It is still not proof.
 2. `check pr` and `check merge` said "ok" on a branch that is not a loop branch. They now say nothing was checked.
 3. The hook missed several spellings of a commit or a merge (`cd x && git commit`, flags before the subcommand,
-   the merge endpoint through `gh api`). More are recognised; a command built from a variable or an alias is not.
+   the merge endpoint through `gh api`). The hook now parses the command into words and judges the real subcommand. See the re-check below for what
+   it still cannot see.
 4. Two clones reserving the same slug both got the same number. `reserve` now checks its own token after a pull.
 5. Two repos with the same name shared a folder until the settings file carried a key. The folder is now claimed
    on first use.
 6. The hook recreated its marker under `.run/` after the working files were removed. See 1.
-7. Deleting or emptying the lock file and stamping again passed. The gate now compares the lock with what the
-   specs repo has committed.
+7. Deleting or emptying the lock file and stamping again passed. The gate now compares each locked path's hash
+   with the last committed version of the lock, and refuses a differing hash unless the lock's change list records
+   a reason and an approver for that path; a removed file, task or path is refused too.
 8. The budget stopped one agent early. A limit of N now allows N.
 9. `merge_policy.py` crashed on unexpected JSON and let `--settings` point at another file. Both fixed; the flag
    is gone.
 
 It also tightened two partly-met lines: a pass must say it passed (a count with a failure or a skip is refused),
 and `check pr` refuses a `fail` row and an unpushed branch.
+
+**Re-check, 2026-11-22.** The same reviewer reran each defect after the fixes. Four were fixed outright (4, 5,
+6, 8, and 9 with them). Four were narrowed, not closed (1, 2, 3, 7): a marker written by hand with the right
+shape still passed; the hook still missed a subshell, `pushd` and `gh pr merge` by number from another branch; a
+hand-edited hash in the lock passed; an approver named with its plugin prefix was accepted. It also found three
+regressions, all fixed: a pull request whose body contained the word "merge" was refused as a merge; real runner
+output (`Ran 3 tests in 0.01s OK`) was refused as evidence while `yes` passed; and command text was split on `;`
+and `&&` inside quotes. The approver is now compared without its plugin prefix, case or separators, and the
+implementer, builder and orchestrator agents are refused.
+
+What stays as a stated limit: the marker can be written by hand; `gh pr merge` by number, or with no argument,
+from a branch that is not the loop branch is not judged; a command built from a variable or an alias is not seen.
 
 What it marked NOT MET and stays open: H3's isolation. No agent has been verified to keep a sub-agent from
 pushing or merging; that is instruction only, and it is why unattended merge is off by default.

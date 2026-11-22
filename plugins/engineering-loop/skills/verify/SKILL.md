@@ -27,7 +27,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
 4. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read their output. Both read
    verify.md by the same rules: exactly one row per requirement and no others; a result that is exactly pass, fail
-   or cannot tell; a pass that names its tests and says they ran and passed; a reason for a fail or a cannot tell;
+   or cannot tell; a pass that names a test file that exists (or `command:` and the command) and quotes the runner's line showing
+   the tests passed, with no failure or error count and not zero passed; a reason for a fail or a cannot tell;
    and a record about the current commit, spec and lock file. A refusal goes back to the same verifier agent. Then
    re-run the full suite yourself and compare with the output the verifier agent recorded, and open the tests and
    code lines it cites.

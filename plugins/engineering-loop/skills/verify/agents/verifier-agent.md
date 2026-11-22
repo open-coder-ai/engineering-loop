@@ -40,8 +40,13 @@ spec and the tests lock you are verifying.
 
 ## Return
 `verify.md` in the template's format, with counts. The stamp line you were given goes in unchanged as the first
-line under the title. Exactly one row per requirement in the spec, and no other rows. A **pass** names its tests
-in "Tests that prove it" and, in "Ran and passed", quotes the line of real output that shows they ran and passed.
+line under the title. Exactly one row per requirement in the spec, and no other rows. For a **pass**:
+"Tests that prove it" names a test file that exists in the production repo (or starts with `command:` when
+the requirement was proven by running the program), and "Ran and passed" quotes the runner's own line showing the
+tests passed, with no failure or error count and not zero passed.
+- Accepted: `tests/export.test.ts: empty report` with `Ran 3 tests in 0.01s OK`; `command: ./app export --empty`
+  with `4 passed in 0.12s`.
+- Refused: `the export tests` with `yes`; `tests/export.test.ts` with `0 passed, 3 failed`.
 A **fail** or a **cannot tell** gives its reason in "Reason". A row that lacks these is refused by a script.
 Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
 line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.

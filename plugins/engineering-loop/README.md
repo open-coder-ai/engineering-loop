@@ -159,7 +159,7 @@ on `loop/` branches only; on any other branch the plugin says and does nothing.
 
 | Rule | Refused |
 | --- | --- |
-| Tests are locked, and stay locked to the merge | a commit, pull request or merge where a file in the spec folder's `tests-lock.json` no longer matches its recorded content. A locked file changes only through `check_tests_locked.py lock` with a reason and an approver that did not write the code. Once a lock file exists a commit subject authorises nothing, and the skills create one for every task; a lock file that was committed cannot be removed or emptied. Only where a run never had a lock file does the older rule apply: a file from a "[nnn] T[nn] tests: …" commit must still match it |
+| Tests are locked, and stay locked to the merge | a commit, pull request or merge where a file in the spec folder's `tests-lock.json` no longer matches its recorded content. A locked file changes only through `check_tests_locked.py lock` with a reason and an approver that did not write the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. The gate compares each locked path's hash with the last committed version of the lock and refuses a differing hash unless the lock's change list records a reason and an approver for that path. Once a lock file exists a commit subject authorises nothing, and the skills create one for every task; a lock file that was committed cannot be removed or emptied. Only where a run never had a lock file does the older rule apply: a file from a "[nnn] T[nn] tests: …" commit must still match it |
 | Loop files never enter the production repo | a commit, pull request or merge that puts a spec, plan, verify record, run summary, settings file or working file in the production repo; and a merge while the specs repo's record is not committed |
 | No code without a spec | a commit, pull request or merge that changes the production repo with no `spec.md` and `plan.md` in the specs repo |
 | Verified before merge | a pull request without a well-formed, current `verify.md`, with a `fail` row, or from a branch that is not pushed or differs from its upstream; a merge where any requirement is not `pass`, the branch is not pushed or differs from its upstream, or the default branch has moved since the branch was last brought up to date |
@@ -169,8 +169,9 @@ sha256 of `tests-lock.json`. If the branch gains a commit, the spec changes or t
 is stale and the gate refuses until the record is stamped again for the new commit. The skills require a fresh
 verifier agent to verify again before that stamp; nothing checks who wrote it. So a CI fix or a base update after
 verify always means another verify. What "well-formed" means: exactly one row per requirement, a result of `pass`,
-`fail` or `cannot tell` and nothing else, a reason for anything but a pass, and for a pass a test file named and a
-"Ran and passed" cell that says it passed with no failure or skip in it. That the cells are true is not checked. A
+`fail` or `cannot tell` and nothing else, a reason for anything but a pass, and for a pass a test file that exists in
+the production repo (or `command:` and the command that was run) and a "Ran and passed" cell quoting the runner's
+line that shows the tests passed, with no failure or error count and not zero passed. That the cells are true is not checked. A
 `cannot tell` may open a pull request; the loop never merges it.
 
 Working files (`.run/`) stay until the run is over, after the merge or once the pull request is handed over, so
@@ -204,7 +205,7 @@ Not tested: the question to GitHub has only been run against a stand-in for `gh`
 ## What is enforced, and where
 | Where | What holds there | What does not |
 | --- | --- | --- |
-| The loop's gate as a hook | In Claude Code only: `git commit`, `gh pr create` and `gh pr merge` on a `loop/` branch are refused when a rule above is broken | Any other agent; a commit made outside the agent. The hook reads the command's text, so a command built from a variable or an alias is not seen. The skills rely on the direct `check` calls in the next row, not on the hook |
+| The loop's gate as a hook | In Claude Code only: `git commit`, `gh pr create` and `gh pr merge` on a `loop/` branch are refused when a rule above is broken | Any other agent; a commit made outside the agent. The hook parses the command into words and judges the real subcommand. It does not see a command built from a variable or an alias (`git ci`), and `gh pr merge` by number, or with no argument, run from a branch that is not the loop branch cannot be tied to a spec and is not judged. The skills rely on the direct `check` calls in the next row, not on the hook |
 | The orchestrator agent's script calls | In every agent: the same gate and every check script, run because the skills say so | Nothing forces the agent to run them or to act on the result. This is instruction, not enforcement |
 | GitHub | Only what the production repo's own branch protection and CI enforce: its required checks on the commit being merged | The loop's verification record. It lives in the specs repo, which a production pull request cannot see, so GitHub cannot refuse a merge for a stale or missing record |
 | Nothing, yet | | Separate credentials, file permissions or network access for sub-agents: in no agent has this been verified, and the build and review agents share the session's. A check GitHub itself enforces on the verification record: open work, to design after the first real run |

@@ -41,11 +41,12 @@ Documentation, README and changelog changes are tasks like any other: they are b
    - Commit the specs repo: the lock file is part of the record.
    - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong) is never
      changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate compares
-     it with what the specs repo has committed. The test author agent corrects it; record the corrected files
+     each locked path's hash with the last committed version of the lock, and refuses a differing hash unless the
+     lock's change list records a reason and an approver for that path; a removed file, task or path is refused too. The test author agent corrects it; record the corrected files
      (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`), then
      `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.
-     The approver is the test author agent or the reviewer agent, never the agent that wrote the code. A changed
+     The approver is the test author agent or the reviewer agent, never the agent that wrote the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. A changed
      lock makes any verification record stale.
 4. **Code.**
    - Full: start a fresh `engineering-loop:implementer-agent`.
