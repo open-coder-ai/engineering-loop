@@ -115,7 +115,8 @@ def changed_since_commit(repo, commit, head):
     if not locked:
         stop(f"commit {commit} changed no files")
     revisions = [commit, head] if head else [commit]
-    return len(locked), sorted(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", *locked))
+    literal = [f":(literal){name}" for name in locked]
+    return len(locked), sorted(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", *literal))
 
 
 def check(args):
@@ -428,14 +429,14 @@ def edited_in_lock(spec_dir, locks=None):
     ]
 
 
-def approved_drops(data, repo):
-    """Return the (task, file) entries the lock records as dropped with a reason and an approver, and that qualify."""
+def approved_drops(data):
+    """Return the (task, file) entries the lock records as dropped with a reason and an approver, for build output."""
     return {
         (change["task"], change["file"])
         for change in data["changes"]
         if change.get("dropped") and change["reason"] and change["approved_by"]
         and not writes_code(change["approved_by"])
-        and (is_build_output(change["file"]) or repo is not None and not tracked_in_history(repo, change["file"]))
+        and is_build_output(change["file"])
     }
 
 
@@ -451,7 +452,7 @@ def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
     if not os.path.exists(lock_path(spec_dir)):
         return cannot + [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
     data = load_lock(spec_dir)
-    allowed = approved_drops(data, repo)
+    allowed = approved_drops(data)
     gone = [
         f"{task} no longer locks {name}"
         for task, name in sorted(was)
@@ -503,18 +504,8 @@ def files_to_lock(args):
     return files, skipped
 
 
-def tracked_in_history(repo, name):
-    """Say whether git tracks a file now or has it in any commit of the checked-out branch."""
-    return bool(git(repo, "ls-files", "-z", "--", name) or git(repo, "log", "-1", "--format=%H", "HEAD", "--", name))
-
-
-def qualifies_for_drop(repo, name):
-    """Say whether a lock entry may be dropped: the file is build output, or was never committed on this branch."""
-    return is_build_output(name) or not tracked_in_history(repo, name)
-
-
 def drop_entries(data, args):
-    """Drop the named entries from the task's files when each qualifies; return an exit code on refusal, else None."""
+    """Drop the named build-output entries from the task's files; return an exit code on refusal, else None."""
     if not (args.reason and args.approved_by):
         print("tests locked: REFUSED (--drop needs --reason and --approved-by)")
         return 1
@@ -523,8 +514,8 @@ def drop_entries(data, args):
         return 1
     held = data["tasks"].get(args.task, {}).get("files", {})
     problems = [f"{name} is not locked by {args.task}" for name in args.drop if name not in held]
-    problems += [f"{name} is a committed file that is not build output: a real test is never dropped"
-                 for name in args.drop if name in held and not qualifies_for_drop(args.repo, name)]
+    problems += [f"{name} is not build output: only build output can be dropped, and a wrongly locked real file "
+                 "needs a person" for name in args.drop if name in held and not is_build_output(name)]
     if problems:
         print(f"tests locked: REFUSED ({len(problems)} drop(s) not allowed)")
         for problem in problems:
@@ -624,7 +615,7 @@ def main(argv=None):
     lck.add_argument("--also", nargs="+", default=[], metavar="PATH",
                      help="more files to lock: fixtures the tests read, the test runner's configuration")
     lck.add_argument("--drop", nargs="+", default=[], metavar="PATH",
-                     help="remove a wrong entry of --task: build output, or a file never committed on this branch")
+                     help="remove a wrong build-output entry of --task; a wrongly locked real file needs a person")
     lck.add_argument("--reason", help="why an already locked file has new content, or why an entry is dropped")
     lck.add_argument("--approved-by", help="the agent that approved it; not one that writes the code")
     lck.set_defaults(run=lock)

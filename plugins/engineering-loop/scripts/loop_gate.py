@@ -123,7 +123,7 @@ def rule_tests_locked(repo, base, against_head):
     findings = []
     for name, commit in sorted(tests_locks(repo, base).items()):
         revisions = [commit, "HEAD"] if against_head else [commit]
-        if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", name)):
+        if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")):
             findings.append(
                 f"tests locked: {name} differs from the tests commit {commit[:7]} that locked it. "
                 "Restore it; a test changes only in a new '[nnn] T[nn] tests: ...' commit."
