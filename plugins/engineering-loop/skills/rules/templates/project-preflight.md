@@ -1,0 +1,15 @@
+# Preflight: [project]
+- Production repo: [owner/name] · Default branch: [main]
+- Project branch: project/[slug] · Status checks required on it: [yes]
+- Install: `[command]` · Unit tests: `[command]` · Integration tests: `[command or none]`
+- Lint / format / type check: `[commands]` · Rule tests: `[command]`
+- CI: [workflow names] · Runs on pull requests into: [main, project/**]
+- Outside programs: [name, minimum version, needed locally and in CI]
+- Keys and accounts: [names only, never values]
+- Guardrails: [repo | agent | none] · Policies: [ids] · Dependency allowlist: [in place | not used]
+- Git hooks: [installed]
+- Agent tool: [name and version] · Commands allowed without a prompt: [list]
+- Models: explore [inherit] · write [inherit] · review [inherit]
+- Budget: per item [80] agent runs · project [n] agent runs · [n or none] tokens · [n or none] hours
+- Stop after: [3] items failed or parked in a row
+- Feasibility tests done at intake: [what, result, date]

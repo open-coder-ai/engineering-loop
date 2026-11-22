@@ -312,3 +312,8 @@ starting again. Before repeating anything, compare what it says with what is tru
 (`git rev-parse HEAD`), whether that head is pushed (`git status -sb`), and whether a pull request already exists
 for the branch (`gh pr list --head loop/[nnn]-[slug] --state all`). Where they differ, the repo and GitHub are
 right: correct progress.md, then carry on from the first step that is not done. Never open a second pull request.
+
+## Project folder (project mode, in progress)
+A project folder is checked with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]`. A person
+approves it in their own terminal with `approve --by [name]`, which writes `approval.json`; `verify-approval [project]`
+refuses a folder edited after that. An agent never runs `approve` and never edits an approved folder.

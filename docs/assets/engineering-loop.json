@@ -23,7 +23,9 @@
       "id": "spec", "loop": "start, check it yourself, send fixes back: at most 2 rounds", "name": "1 Spec",
       "line": "Writes the requirements, each with an ID and a way to test it. No design.",
       "groups": [{"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]}],
-      "checks": [],
+      "checks": [
+        {"label": "backlog check", "script": "check_backlog.py"}
+      ],
       "repo": {"name": "spec.md", "line": "what to build", "where": "specs repo"}
     },
     {

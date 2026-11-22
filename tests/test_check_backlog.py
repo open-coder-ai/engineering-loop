@@ -1,0 +1,340 @@
+"""Tests for check_backlog.py: each fault the check lists is refused by name; approve and verify-approval."""
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+from helpers import run_script, write
+
+TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop",
+                         "skills", "rules", "templates")
+PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+
+BRIEF = """# Brief: Demo
+
+- Source: an idea · Date: 2026-11-22
+- Production repo: acme/demo · Project branch: project/demo
+- Phase: single
+
+## Goal
+A small tool.
+
+## Users
+| Who | What they do with it |
+| --- | --- |
+| A person | runs it |
+
+## Goals
+| ID | Goal | Milestone |
+| --- | --- | --- |
+| G1 | The tool starts | M1 |
+| G2 | The tool locks a key | M1 |
+
+## Not doing
+- A web screen
+
+## Milestones
+| ID | Name | What it proves | After |
+| --- | --- | --- | --- |
+| M1 | Core | it works | none |
+"""
+RULES = """# Rules: Demo
+| ID | Rule | Enforced by | Rule test (path) | From item |
+| --- | --- | --- | --- | --- |
+| P1 | Only one module calls the model | test · check pack: model-gate | tests/test_model.py | W002 |
+| P2 | No secret in a log | sensitive path | | |
+
+## Sensitive paths
+src/keys/*
+
+## Paths the loop must not change
+none
+"""
+DECISIONS = """# Decisions: Demo
+| ID | Decision | Options rejected | Why | Basis |
+| --- | --- | --- | --- | --- |
+| D1 | Python only | Go | one stack | owner said |
+
+## Stack
+| Part | Choice | Fixed or swappable |
+| --- | --- | --- |
+| language | Python | fixed |
+
+## Allowed dependencies
+none
+"""
+BACKLOG = """# Backlog: Demo
+
+## M1: Core
+
+### W001: Skeleton
+- After: none
+- Kind: skeleton
+- Goal: A package and one passing test.
+- Must:
+  - The unit test command runs one test and passes.
+- Not doing: the key lock (W002).
+- Goals: G1 · Rules: P2 · Decisions: D1
+- Areas: none
+- Human checks: none
+- Size: about 2 tasks
+
+### W002: Lock a key
+- After: W001
+- Kind: feature
+- Goal: A private key is stored locked.
+- Must:
+  - With the right phrase one value decrypts.
+  - With a wrong phrase none does.
+- Not doing: the screen.
+- Goals: G2 · Rules: P1, P2 · Decisions: D1
+- Areas: security, model-gate
+- Human checks: H1
+- Size: about 4 tasks
+"""
+PREFLIGHT = """# Preflight: Demo
+- Production repo: acme/demo · Default branch: main
+- Project branch: project/demo · Status checks required on it: yes
+- Install: `pip install -e .` · Unit tests: `python -m unittest` · Integration tests: none
+- CI: ci · Runs on pull requests into: main, project/**
+- Budget: per item 80 agent runs · project 400 agent runs · none tokens · none hours
+- Stop after: 3 items failed or parked in a row
+"""
+HUMAN = """# Human checks: Demo
+| ID | Check | Why only a person | Items | When |
+| --- | --- | --- | --- | --- |
+| H1 | Open it on a phone | needs a real phone | W002 | before the final merge |
+"""
+PACK = "# Checks: model-gate\n\n## Plan\n- a\n\n## Tests\n- a\n\n## Code\n- a\n\n## Review\n- a\n\n## Verify\n- a\n"
+VALID = {"brief.md": BRIEF, "rules.md": RULES, "decisions.md": DECISIONS, "backlog.md": BACKLOG,
+         "preflight.md": PREFLIGHT, "human-checks.md": HUMAN, "checks/model-gate.md": PACK}
+
+
+class Folder(unittest.TestCase):
+    """A temporary project folder (with its settings file beside it) built from VALID with changes."""
+
+    def build(self, **changes):
+        """Write the folder with each named file replaced (None removes it); return the project folder."""
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.root = os.path.realpath(root.name)
+        named = {k.replace("__", "/").replace("_md", ".md").replace("_", "-"): v for k, v in changes.items()}
+        for name, text in {**VALID, **named}.items():
+            if text is not None:
+                write(self.root, "demo/project/" + name, text)
+        return os.path.join(self.root, "demo", "project")
+
+    def check(self, folder):
+        """Run check and return (exit code, output)."""
+        code, out, err = run_script("check_backlog.py", "check", folder, env=PERSON)
+        return code, out + err
+
+
+def edit(text, old, new):
+    """Return the text with one exact piece replaced; the piece must be there."""
+    assert old in text, old
+    return text.replace(old, new, 1)
+
+
+class CheckFaults(Folder):
+    """A valid folder passes and each fault is refused with a line that names it."""
+
+    def refused(self, line, **changes):
+        """Assert the folder is refused with exit 1 and a line holding the text."""
+        code, out = self.check(self.build(**changes))
+        self.assertEqual(code, 1, out)
+        self.assertTrue(any(line in each for each in out.splitlines()), out)
+
+    def test_a_valid_folder_passes(self):
+        code, out = self.check(self.build())
+        self.assertEqual((code, out.startswith("check_backlog: ok")), (0, True), out)
+
+    def test_the_project_folder_above_project_is_accepted_too(self):
+        self.build()
+        self.assertEqual(self.check(os.path.join(self.root, "demo"))[0], 0)
+
+    def test_the_templates_hold_every_section_and_label_the_check_requires(self):
+        names = ("brief", "rules", "decisions", "backlog", "preflight", "human-checks")
+        files = {f"{name}_md".replace("-", "_"): read_template(name) for name in names}
+        code, out = self.check(self.build(**files))
+        self.assertEqual([line for line in out.splitlines() if "missing" in line or "needs a milestone" in line], [])
+
+    def test_a_missing_file(self):
+        self.refused("human-checks.md: the file is missing", human_checks_md=None)
+
+    def test_a_missing_section(self):
+        self.refused("decisions.md: section '## Stack' is missing", decisions_md=edit(DECISIONS, "## Stack", "## Other"))
+
+    def test_a_malformed_id(self):
+        self.refused("'G-3' is not a G ID", brief_md=edit(BRIEF, "| G2 |", "| G-3 |"))
+        self.refused("'W2' is not a W ID", backlog_md=edit(BACKLOG, "### W002:", "### W2:"))
+
+    def test_a_repeated_id_of_each_kind(self):
+        self.refused("brief.md: G1 is used more than once", brief_md=edit(BRIEF, "| G2 |", "| G1 |"))
+        self.refused("rules.md: P1 is used more than once", rules_md=edit(RULES, "| P2 |", "| P1 |"))
+        self.refused("decisions.md: D1 is used more than once", decisions_md=edit(DECISIONS, "owner said |\n", "owner said |\n| D1 | x | y | z | w |\n"))
+        self.refused("backlog.md: W001 is used more than once", backlog_md=edit(BACKLOG, "### W002:", "### W001:"))
+        self.refused("human-checks.md: H1 is used more than once", human_checks_md=HUMAN + "| H1 | x | y | W002 | z |\n")
+
+    def test_an_item_lacking_a_field(self):
+        self.refused("W002 lacks the field 'Not doing'", backlog_md=edit(BACKLOG, "- Not doing: the screen.\n", ""))
+
+    def test_an_item_with_no_must_line(self):
+        text = edit(BACKLOG, "  - With the right phrase one value decrypts.\n  - With a wrong phrase none does.\n", "")
+        self.refused("W002 has no 'Must' line", backlog_md=text)
+
+    def test_an_item_over_the_size_limit(self):
+        musts = "".join(f"  - Line {n}.\n" for n in range(7))
+        text = edit(BACKLOG, "  - With the right phrase one value decrypts.\n", musts)
+        self.refused("W002 has 8 'Must' lines, over the limit of 6", backlog_md=text)
+        self.refused("W002 is about 9 tasks, over the limit of 6", backlog_md=edit(BACKLOG, "about 4 tasks", "about 9 tasks"))
+
+    def test_the_limit_comes_from_the_settings_file_when_it_has_one(self):
+        folder = self.build(backlog_md=edit(BACKLOG, "about 4 tasks", "about 9 tasks"))
+        write(self.root, "demo/engineering-loop.md", "- Item size limit: [6] Must lines · [10] tasks\n")
+        self.assertEqual(self.check(folder)[0], 0)
+
+    def test_an_after_naming_an_item_that_does_not_exist(self):
+        self.refused("W002 comes after W009, which does not exist", backlog_md=edit(BACKLOG, "After: W001", "After: W009"))
+
+    def test_a_dependency_cycle(self):
+        text = edit(edit(BACKLOG, "After: none", "After: W002"), "After: W001", "After: W001, W002")
+        self.refused("dependencies form a cycle", backlog_md=text)
+        self.refused("dependencies form a cycle", backlog_md=edit(BACKLOG, "After: W001", "After: W001, W002"))
+
+    def test_no_test_command_and_no_skeleton_first(self):
+        no_tests = edit(PREFLIGHT, "Unit tests: `python -m unittest`", "Unit tests: none")
+        self.refused("the repo has no working test command", preflight_md=no_tests,
+                     backlog_md=edit(BACKLOG, "Kind: skeleton", "Kind: feature"))
+        self.refused("the repo has no working test command", preflight_md=no_tests,
+                     backlog_md=edit(edit(BACKLOG, "After: none", "After: W002"), "After: W001", "After: none"))
+        code, out = self.check(self.build(preflight_md=no_tests))
+        self.assertEqual(code, 0, out)
+
+    def test_a_goal_named_by_no_item(self):
+        self.refused("goal G3 is named by no item", brief_md=edit(BRIEF, "| G2 | The tool locks a key | M1 |\n",
+                                                                  "| G2 | The tool locks a key | M1 |\n| G3 | x | M1 |\n"))
+
+    def test_an_item_naming_no_goal(self):
+        self.refused("W001 names no goal", backlog_md=edit(BACKLOG, "Goals: G1 ·", "Goals: none ·"))
+
+    def test_a_rule_with_no_enforcement(self):
+        self.refused("P2 names no enforcement", rules_md=edit(RULES, "| sensitive path |", "| |"))
+        self.refused("P2 names 'vibes', which is not an enforcement", rules_md=edit(RULES, "| sensitive path |", "| vibes |"))
+
+    def test_a_test_rule_without_a_from_item_that_exists(self):
+        self.refused("P1 names test but its 'From item' (W009) is not an item", rules_md=edit(RULES, "| W002 |", "| W009 |"))
+        self.refused("P1 names test but its 'From item' (blank) is not an item", rules_md=edit(RULES, "| W002 |", "| |"))
+
+    def test_an_item_naming_something_that_does_not_exist(self):
+        self.refused("W001 names rule P9, which does not exist", backlog_md=edit(BACKLOG, "Rules: P2 ·", "Rules: P9 ·"))
+        self.refused("W001 names decision D9, which does not exist",
+                     backlog_md=edit(BACKLOG, "Decisions: D1\n- Areas: none", "Decisions: D9\n- Areas: none"))
+        self.refused("W001 names goal G9, which does not exist", backlog_md=edit(BACKLOG, "Goals: G1 ·", "Goals: G9 ·"))
+        self.refused("W002 names human check H9, which does not exist",
+                     backlog_md=edit(BACKLOG, "Human checks: H1", "Human checks: H9"))
+
+    def test_an_area_that_is_neither_built_in_nor_a_pack(self):
+        self.refused("W002 area 'vibes' is neither a built-in area nor a pack", backlog_md=edit(BACKLOG, "model-gate", "vibes"))
+        self.refused("rules.md: P1 names check pack 'model-gate', neither built in nor in checks/", checks__model_gate_md=None)
+
+    def test_a_project_check_pack_lacking_a_section(self):
+        self.refused("checks/model-gate.md: section '## Verify' is missing",
+                     checks__model_gate_md=edit(PACK, "## Verify\n- a\n", ""))
+
+    def test_an_unreadable_folder_is_exit_2(self):
+        code, _, _ = run_script("check_backlog.py", "check", os.path.join(tempfile.gettempdir(), "no-such-folder-x"),
+                                env=PERSON)
+        self.assertEqual(code, 2)
+
+
+def read_template(name):
+    """Return a project template's text."""
+    with open(os.path.join(TEMPLATES, f"project-{name}.md"), encoding="utf-8") as handle:
+        return handle.read()
+
+
+class Approval(Folder):
+    """approve writes approval.json; verify-approval refuses what changed after."""
+
+    def approve(self, folder, env=PERSON, who="Jothi"):
+        """Run approve --by and return (exit code, output)."""
+        code, out, err = run_script("check_backlog.py", "approve", folder, "--by", who, env=env)
+        return code, out + err
+
+    def verify(self, folder):
+        """Run verify-approval and return (exit code, output)."""
+        code, out, err = run_script("check_backlog.py", "verify-approval", folder, env=PERSON)
+        return code, out + err
+
+    def test_approve_writes_the_hashes_and_verify_passes(self):
+        folder = self.build()
+        self.assertEqual(self.approve(folder)[0], 0)
+        with open(os.path.join(folder, "approval.json"), encoding="utf-8") as handle:
+            record = json.load(handle)
+        self.assertEqual((record["approved_by"], record["phase"]), ("Jothi", "single"))
+        self.assertRegex(record["approved_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
+        self.assertEqual(sorted(record["files"]), sorted(VALID))
+        self.assertTrue(all(len(value) == 64 for value in record["files"].values()))
+        self.assertEqual(self.verify(folder)[0], 0)
+
+    def test_approve_refuses_a_folder_that_fails_the_check_and_writes_nothing(self):
+        folder = self.build(rules_md=edit(RULES, "| sensitive path |", "| |"))
+        self.assertEqual(self.approve(folder)[0], 1)
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def test_approve_refuses_in_an_agents_shell_whichever_marker_is_set(self):
+        folder = self.build()
+        for env in ({"CLAUDECODE": "1"}, {"AI_AGENT": "claude-code_1.0_agent"}, {"CHOCK_AGENT_COMMIT": "1"}):
+            code, out = self.approve(folder, env={**PERSON, **env})
+            self.assertEqual(code, 1)
+            self.assertIn("REFUSED", out)
+            self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def test_a_marker_that_says_no_is_a_persons_shell(self):
+        self.assertEqual(self.approve(self.build(), env={**PERSON, "CHOCK_AGENT_COMMIT": "0", "CLAUDECODE": "0"})[0], 0)
+
+    def test_verify_refuses_each_file_edited_after_approval(self):
+        folder = self.build()
+        self.approve(folder)
+        for name in VALID:
+            path = os.path.join(folder, name)
+            with open(path, encoding="utf-8") as handle:
+                original = handle.read()
+            write(folder, name, original + "\nan edit\n")
+            code, out = self.verify(folder)
+            self.assertEqual(code, 1, name)
+            self.assertIn(f"- {name} was changed after approval", out)
+            write(folder, name, original)
+            self.assertEqual(self.verify(folder)[0], 0, name)
+
+    def test_verify_refuses_a_file_removed_or_added_after_approval(self):
+        folder = self.build()
+        self.approve(folder)
+        write(folder, "reference/screen.txt", "new\n")
+        self.assertIn("- reference/screen.txt was added after approval", self.verify(folder)[1])
+        os.remove(os.path.join(folder, "reference", "screen.txt"))
+        shutil.rmtree(os.path.join(folder, "checks"))
+        self.assertIn("- checks/model-gate.md was approved and is now missing", self.verify(folder)[1])
+
+    def test_verify_refuses_a_folder_never_approved_and_cannot_read_a_broken_record(self):
+        folder = self.build()
+        code, out = self.verify(folder)
+        self.assertEqual(code, 1)
+        self.assertIn("approval.json is missing", out)
+        write(folder, "approval.json", "not json")
+        self.assertEqual(self.verify(folder)[0], 2)
+
+    def test_line_endings_do_not_change_a_hash(self):
+        folder = self.build()
+        self.approve(folder)
+        with open(os.path.join(folder, "brief.md"), "rb") as handle:
+            data = handle.read()
+        with open(os.path.join(folder, "brief.md"), "wb") as handle:
+            handle.write(data.replace(b"\n", b"\r\n"))
+        self.assertEqual(self.verify(folder)[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()
