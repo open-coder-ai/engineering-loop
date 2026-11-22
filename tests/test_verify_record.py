@@ -70,7 +70,12 @@ class VerifyRecord(RepoCase):
             ((R1, R2, R2.replace("R2", "R5")), "R5 is not a requirement in the spec"),
             ((R1, R2.replace("| pass |", "|  |")), "result is ''"),
             ((R1, R2.replace("| pass |", "| PASSED |")), "must be exactly pass, fail or cannot tell"),
-            ((R1, R2.replace("tests/test_export.py, empty", "")), "nothing under 'Tests that prove it'"),
+            ((R1, R2.replace("tests/test_export.py, empty", "")), "names no file"),
+            ((R1, R2.replace("tests/test_export.py, empty", "the unit tests")), "names no file"),
+            ((R1, R2.replace("| yes |", "| 0 passed, 3 failed |")), "'Ran and passed' says '0 passed, 3 failed'"),
+            ((R1, R2.replace("| yes |", "| 2 passed, 1 skipped |")), "'Ran and passed' says '2 passed, 1 skipped'"),
+            ((R1, R2.replace("| yes |", "| skipped |")), "'Ran and passed' says 'skipped'"),
+            ((R1, R2.replace("| yes |", "| . |")), "'Ran and passed' says '.'"),
             ((R1, R2.replace("| yes |", "|  |")), "'Ran and passed' says ''"),
             ((R1, R2.replace("| yes |", "| not run |")), "'Ran and passed' says 'not run'"),
             ((R1, R2.replace("| pass | |", "| fail | |")), "'fail' with no reason"),
@@ -79,6 +84,17 @@ class VerifyRecord(RepoCase):
         for rows, says in cases:
             self.record(rows)
             self.refused(says)
+
+    def test_a_passed_count_with_no_failure_beside_it_is_evidence(self):
+        for cell in ("3 passed", "3 passed, 0 failed, 0 skipped", "yes, 12 passed in 0.4s", "Yes: no failures"):
+            self.record((R1, R2.replace("| yes |", f"| {cell} |")))
+            self.assertEqual(self.check("--merge")[0], 0, cell)
+
+    def test_a_fail_may_not_open_a_pull_request_and_cannot_tell_may(self):
+        self.record((R1, R2.replace("| pass | |", "| cannot tell | prod only |")))
+        self.assertEqual(self.check("--pr")[0], 0)
+        self.record((R1, R2.replace("| pass | |", "| fail | returns JSON |")))
+        self.refused("R2 is 'fail'", "--pr")
 
     def test_result_is_read_trimmed_and_without_regard_to_case(self):
         self.record((R1, R2.replace("| pass |", "|   Pass  |")))

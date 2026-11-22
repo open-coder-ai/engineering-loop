@@ -394,11 +394,13 @@ class WholeRun(RepoCase):
 
         project = os.path.basename(run.project)
         kept = self.git("ls-files", project, repo=run.specs).splitlines()
-        self.assertEqual(sorted(kept), [f"{project}/001-export/{name}" for name in
+        self.assertEqual(sorted(kept), [f"{project}/.production-key"] + [f"{project}/001-export/{name}" for name in
                                         ("plan.md", "run-summary.md", "spec.md", "tests-lock.json", "verify.md")]
                          + [f"{project}/engineering-loop.md"])
         self.assertFalse(os.path.exists(os.path.join(run.folder, ".run")))
         self.assertEqual(self.git("status", "--porcelain", repo=run.specs), "")
+        with open(os.path.join(run.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
+            self.assertGreater(json.load(handle)["repos"][self.repo]["calls"], 0)
 
         self.assertIn("# Run summary 001: Report export", summary)
         self.assertIn("Decisions made: 2 (1 low confidence: D2)", summary)
@@ -491,7 +493,7 @@ class WrongMoves(RepoCase):
         run.verify(VERIFY.replace("src/auth/login.py | pass | |", "src/auth/login.py | fail | lets a wrong token in |"))
         run.ship()
         self.assertEqual(run.script("check_coverage.py", run.folder)[0], 0)
-        self.assertEqual(run.script("loop_gate.py", "check", "pr")[0], 0)
+        self.refused(run, "loop_gate.py", "check", "pr", says="verified: R3 is 'fail'")
         self.refused(run, "loop_gate.py", "check", "merge", says="verified: R3 is 'fail'")
         self.assertIn("R3 is 'fail'", run.hook("gh pr merge --squash")["permissionDecisionReason"])
 
@@ -587,9 +589,11 @@ class WrongMoves(RepoCase):
     def test_a_run_that_has_used_its_agent_runs_is_stopped_by_the_budget(self):
         run = self.run_to("spec", budget="2")
         self.assertEqual(run.script("collect_run_summary.py", "budget", run.folder)[0], 0)
-        run.ok("collect_run_summary.py", "record", run.folder, "agent", "--stage", "plan", "--agent", "planner-agent")
+        run.ok("collect_run_summary.py", "record", run.folder, "start", "--stage", "plan", "--agent", "explorer-agent")
+        self.assertEqual(run.script("collect_run_summary.py", "budget", run.folder)[0], 0)
+        run.ok("collect_run_summary.py", "record", run.folder, "start", "--stage", "plan", "--agent", "planner-agent")
         self.refused(run, "collect_run_summary.py", "budget", run.folder,
-                     says="budget: REACHED (2 agent runs, limit 2)")
+                     says="budget: REACHED (3 agent runs, limit 2)")
 
 
 if __name__ == "__main__":

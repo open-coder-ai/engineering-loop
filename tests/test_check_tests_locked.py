@@ -168,7 +168,8 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.lock("--task", "T01", "--commit", self.tests)
         write(self.repo, "tests/test_export.py", "assert True\n")
         later = self.commit("[001] T02 tests: weaker")
-        for agent in ("implementer-agent", "builder-agent"):
+        for agent in ("implementer-agent", "builder-agent", "Implementer-Agent", "implementer agent", "BUILDER_AGENT",
+                      "orchestrator", "Orchestrator Agent"):
             code, out, _ = self.lock("--task", "T02", "--commit", later, "--reason", "r", "--approved-by", agent)
             self.assertEqual(code, 1)
             self.assertIn("cannot approve", out)
@@ -185,6 +186,32 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.assertEqual((change["file"], change["reason"], change["approved_by"], change["task"]),
                          ("tests/test_export.py", "R2 had no negative case", "reviewer-agent", "T02"))
         self.assertEqual(saved["tasks"]["T01"]["files"]["tests/test_export.py"], change["to"])
+        self.assertEqual(self.verify()[0], 0)
+
+    def commit_specs(self, message):
+        """Commit the specs repo."""
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", message, repo=self.specs)
+
+    def test_a_committed_lock_that_is_removed_is_named(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        os.remove(os.path.join(self.spec, "tests-lock.json"))
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("was committed in the specs repo and is gone", out)
+
+    def test_a_committed_lock_that_is_emptied_names_what_it_dropped(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.spec, "tests-lock.json", '{"changes": [], "tasks": {}}\n')
+        self.commit_specs("001 empty lock")
+        code, out, _ = self.verify()
+        self.assertEqual(code, 1)
+        self.assertIn("T01 no longer locks tests/test_export.py", out)
+
+    def test_a_lock_that_was_never_committed_has_no_history_to_hold_it_to(self):
+        self.lock("--task", "T01", "--commit", self.tests)
         self.assertEqual(self.verify()[0], 0)
 
     def test_nothing_to_lock_and_no_lock_to_verify_are_input_errors(self):

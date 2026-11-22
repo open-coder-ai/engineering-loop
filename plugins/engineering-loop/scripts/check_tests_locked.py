@@ -3,13 +3,15 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 
 from loop_md import git, read_text, stop
 
 LOCK = "tests-lock.json"
-CODE_WRITERS = ("implementer-agent", "builder-agent", "orchestrator-agent")
+CODE_WRITERS = ("implementer", "builder", "orchestrator")
+HISTORY = 200
 
 
 def digest(repo, name):
@@ -121,6 +123,57 @@ def lock_differences(repo, spec_dir, head=None):
     return len(files), sorted(name for name, value in files.items() if now(name) != value)
 
 
+def writes_code(agent):
+    """Say whether a named approver is an agent that writes or commits the code, however the name is spelled."""
+    name = re.sub(r"[\s_-]", "", agent).lower()
+    return name in CODE_WRITERS or name in tuple(f"{writer}agent" for writer in CODE_WRITERS)
+
+
+def committed_entries(spec_dir):
+    """Return every (task, file) a committed version of the lock has held; empty when it was never committed."""
+    path = os.path.abspath(lock_path(spec_dir))
+    folder = os.path.dirname(path)
+    if not os.path.isdir(folder):
+        return set()
+
+    def run(where, *args):
+        """Run git in a folder of the specs repo."""
+        return subprocess.run(["git", "-C", where, *args], capture_output=True, text=True, check=False)
+
+    top = run(folder, "rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        return set()
+    root = os.path.realpath(top.stdout.strip())
+    relative = os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
+    commits = run(root, "log", f"-n{HISTORY}", "--format=%H", "--", relative)
+    entries = set()
+    for commit in commits.stdout.split() if commits.returncode == 0 else []:
+        shown = run(root, "show", f"{commit}:{relative}")
+        if shown.returncode != 0:
+            continue
+        try:
+            tasks = json.loads(shown.stdout)["tasks"]
+            entries.update((task, name) for task, held in tasks.items() for name in held["files"])
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+    return entries
+
+
+def dropped_from_lock(spec_dir):
+    """Return what the lock no longer holds that a committed version of it did: the whole file, or entries."""
+    was = committed_entries(spec_dir)
+    if not was:
+        return []
+    if not os.path.exists(lock_path(spec_dir)):
+        return [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
+    tasks = load_lock(spec_dir)["tasks"]
+    return [
+        f"{task} no longer locks {name}"
+        for task, name in sorted(was)
+        if name not in tasks.get(task, {}).get("files", {})
+    ]
+
+
 def files_to_lock(args):
     """Return {file: sha256} for the files a lock call names: a tests commit, a hand-over manifest, extra files."""
     files = {}
@@ -158,7 +211,7 @@ def lock(args):
                 print(f"- {name}")
             print("A locked test changes only with --reason and --approved-by, from an agent that did not write the code.")
             return 1
-        if args.approved_by in CODE_WRITERS:
+        if writes_code(args.approved_by):
             print(f"tests locked: REFUSED ({args.approved_by} writes or commits the code and cannot approve a changed test)")
             return 1
         for name in moved:
@@ -179,6 +232,12 @@ def lock(args):
 
 def verify_lock(args):
     """Compare every locked file with the working tree or a commit; exit 1 when any differs."""
+    dropped = dropped_from_lock(args.spec_dir)
+    if dropped:
+        print(f"tests locked: REMOVED FROM THE LOCK ({len(dropped)} entr{'y' if len(dropped) == 1 else 'ies'})")
+        for entry in dropped:
+            print(f"- {entry}")
+        return 1
     if not os.path.exists(lock_path(args.spec_dir)):
         stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
     count, changed = lock_differences(args.repo, args.spec_dir, args.head)

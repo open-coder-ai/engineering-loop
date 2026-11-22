@@ -22,10 +22,10 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV | t | yes | e | pass | |
-| R2 | When the report is empty, the system returns a header row only | t | yes | e | pass | |
+| R1 | When a user clicks Export, the system returns a CSV | tests/test_export.py | yes | src/export.py | pass | |
+| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | yes | src/export.py | pass | |
 """
-R2 = "| R2 | When the report is empty, the system returns a header row only | t | yes | e | pass | |"
+R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | yes | src/export.py | pass | |"
 
 
 class LoopGate(RepoCase):
@@ -37,7 +37,10 @@ class LoopGate(RepoCase):
         self.git("checkout", "-q", "-b", "loop/001-export")
         self.specs, self.project = self.specs_repo()
         self.spec = os.path.join(self.project, "001-export")
-        self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = home.name
+        self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
 
     def gate(self, event):
         """Run the check for an event."""
@@ -107,8 +110,49 @@ class LoopGate(RepoCase):
         self.git("checkout", "-q", "main")
         write(self.repo, "src/anything.py", "x = 1\n")
         self.assertEqual(self.gate("commit")[0], 0)
-        self.assertEqual(self.gate("merge")[0], 0)
         self.assertIsNone(self.hook("git commit -m 'no spec here'"))
+        self.assertIsNone(self.hook("gh pr merge 12 --squash"))
+
+    def test_a_pull_request_or_merge_check_off_a_loop_branch_says_nothing_was_checked(self):
+        self.git("checkout", "-q", "main")
+        for event in ("pr", "merge"):
+            code, out, err = self.gate(event)
+            self.assertEqual(code, 2, out)
+            self.assertIn("not on a loop branch: nothing was checked", err)
+        self.git("checkout", "-q", "--detach")
+        self.assertEqual(self.gate("merge")[0], 2)
+
+    def test_the_hook_refuses_a_pull_request_command_for_a_loop_branch_run_from_another_branch(self):
+        self.small_task()
+        self.finish()
+        self.git("checkout", "-q", "main")
+        for command in ("gh pr merge loop/001-export --squash", "gh pr create --head loop/001-export --fill"):
+            self.assertIn("Run it from the branch", self.hook(command)["permissionDecisionReason"])
+        self.git("checkout", "-q", "loop/001-export")
+        self.assertIsNone(self.hook("gh pr merge loop/001-export --squash"))
+
+    def test_the_hook_reads_the_folder_and_the_event_however_the_command_spells_them(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        elsewhere, name = os.path.dirname(self.repo), os.path.basename(self.repo)
+        commands = (
+            f"cd {name} && git commit -am wip",
+            f"cd {name}; git commit -am wip",
+            f"git --git-dir={name}/.git --work-tree={name} commit -am wip",
+            f"git --git-dir {name}/.git commit -am wip",
+            f"git -C . -C {name} commit -am wip",
+        )
+        for command in commands:
+            answer = self.hook(command, cwd=elsewhere)
+            self.assertIsNotNone(answer, command)
+            self.assertIn("spec first", answer["permissionDecisionReason"])
+        self.spec_and_plan()
+        self.commit("[001] T01: export")
+        for command in ("gh pr --repo o/r merge 5", "gh api -X PUT repos/o/r/pulls/5/merge", "gh pr -R o/r create"):
+            self.assertIn("no verify.md", self.hook(command)["permissionDecisionReason"], command)
+
+    def test_a_command_built_from_a_variable_is_not_seen_by_the_hook(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.assertIsNone(self.hook("g=git; $g commit -am wip"))
 
     def test_nothing_of_the_loop_is_needed_in_the_production_repo(self):
         self.small_task()
@@ -248,6 +292,24 @@ class LoopGate(RepoCase):
         self.finish()
         self.refused("merge", "tests locked: pytest.ini")
 
+    def test_a_committed_tests_lock_cannot_be_removed_or_emptied(self):
+        self.full_task()
+        self.record("001 lock")
+        lock = os.path.join(self.spec, "tests-lock.json")
+        with open(lock, encoding="utf-8") as handle:
+            kept = handle.read()
+        os.remove(lock)
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.refused("commit", "was committed in the specs repo and is gone")
+        write(self.spec, "tests-lock.json", '{"changes": [], "tasks": {}}\n')
+        self.record("001 emptied lock")
+        self.commit("[001] T01: weaker test")
+        self.finish()
+        for event in ("pr", "merge"):
+            self.refused(event, "T01 no longer locks tests/test_export.py")
+        write(self.spec, "tests-lock.json", kept)
+        self.refused("merge", "tests locked: tests/test_export.py differs from the tests lock")
+
     def test_a_tests_commit_subject_does_not_authorise_a_changed_locked_test(self):
         self.full_task()
         write(self.repo, "tests/test_export.py", "assert export() in (1, 2)\n")
@@ -296,23 +358,28 @@ class LoopGate(RepoCase):
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         self.refused("merge", "base: the default branch has no remote-tracking ref")
 
-    def test_the_hook_leaves_its_mark_on_a_loop_branch_and_nowhere_else(self):
-        marker = os.path.join(self.spec, ".run", "gate-hook.json")
-        self.assertIsNone(self.hook("ls"))
-        self.assertFalse(os.path.exists(marker))
+    def test_the_hook_notes_that_it_ran_in_the_home_folder_and_never_under_the_working_files(self):
+        marker = os.path.join(self.home, "hook-seen.json")
         self.spec_and_plan()
         self.assertIsNone(self.hook("ls"))
         self.assertIsNone(self.hook("git status"))
         with open(marker, encoding="utf-8") as handle:
-            seen = json.load(handle)
+            seen = json.load(handle)["repos"][self.repo]
         self.assertEqual(seen["calls"], 2)
         self.assertRegex(seen["seen"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.assertEqual(os.listdir(os.path.join(self.spec, ".run")), ["progress.md"])
         self.git("checkout", "-q", "main")
         self.assertIsNone(self.hook("ls"))
         with open(marker, encoding="utf-8") as handle:
-            self.assertEqual(json.load(handle)["calls"], 2)
+            self.assertEqual(json.load(handle)["repos"][self.repo]["calls"], 2)
         self.assertEqual(self.git("status", "--porcelain"), "")
-        self.assertEqual(run_script("loop_gate.py", "check", "commit", "--repo", self.repo, env=self.env)[0], 0)
+        self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")
+
+    def test_working_files_removed_are_not_brought_back_by_the_hook(self):
+        self.spec_and_plan()
+        shutil.rmtree(os.path.join(self.spec, ".run"))
+        self.assertIsNone(self.hook("ls"))
+        self.assertFalse(os.path.exists(os.path.join(self.spec, ".run")))
 
     def test_a_tests_lock_that_is_not_one_cannot_be_checked(self):
         self.small_task()
@@ -375,8 +442,8 @@ class LoopGate(RepoCase):
         self.verify()
         shutil.rmtree(os.path.join(self.spec, ".run"))
         self.record("001 verify")
-        self.assertEqual(self.gate("pr")[0], 0)
-        self.refused("merge", "Push the branch first")
+        for event in ("pr", "merge"):
+            self.refused(event, "Push the branch first")
 
     def test_a_branch_that_differs_from_its_remote_is_refused_at_merge(self):
         self.small_task()
@@ -386,7 +453,8 @@ class LoopGate(RepoCase):
         self.verify()
         shutil.rmtree(os.path.join(self.spec, ".run"))
         self.record("001 verify")
-        self.refused("merge", "local and remote differ")
+        for event in ("pr", "merge"):
+            self.refused(event, "local and remote differ")
 
     def test_malformed_or_incomplete_evidence_is_refused(self):
         cases = (
@@ -394,8 +462,11 @@ class LoopGate(RepoCase):
             (R2.replace("| pass |", "| passed with notes |"), "must be exactly pass, fail or cannot tell"),
             (R2 + "\n" + R2, "R2 has more than one row"),
             (R2 + "\n" + R2.replace("R2", "R7"), "R7 is not a requirement in the spec"),
-            (R2.replace("| t | yes |", "|  | yes |"), "nothing under 'Tests that prove it'"),
-            (R2.replace("| t | yes |", "| t | no |"), "'Ran and passed' says 'no'"),
+            (R2.replace("| tests/test_export.py | yes |", "| the unit tests | yes |"), "names no file"),
+            (R2.replace("| yes |", "| no |"), "'Ran and passed' says 'no'"),
+            (R2.replace("| yes |", "| 0 passed, 3 failed |"), "'Ran and passed' says '0 passed, 3 failed'"),
+            (R2.replace("| yes |", "| skipped |"), "'Ran and passed' says 'skipped'"),
+            (R2.replace("| yes |", "| . |"), "'Ran and passed' says '.'"),
             (R2.replace("| pass | |", "| fail | |"), "'fail' with no reason"),
         )
         self.small_task()
@@ -438,7 +509,7 @@ class LoopGate(RepoCase):
         code, out, _ = self.gate("merge")
         self.assertEqual(code, 1)
         self.assertIn("R1 is 'fail'", out)
-        self.assertEqual(self.gate("pr")[0], 0)
+        self.refused("pr", "R1 is 'fail'")
 
     def test_a_requirement_missing_from_verify_is_refused_at_merge(self):
         self.small_task()

@@ -9,7 +9,10 @@ import sys
 from loop_md import requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
-NEGATIVE = ("", "no", "not run", "failed", "fail", "n/a", "none", "-")
+PASSED = re.compile(r"^yes\b|\b[1-9]\d*\s+passed\b")
+NOTHING_WRONG = re.compile(r"\b(0|no)\s+(fail\w*|error\w*|skip\w*)")
+WRONG = re.compile(r"\b(fail\w*|error\w*|skip\w*|not run)\b")
+FILE = re.compile(r"[\w./-]*\w\.\w+")
 COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
 SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
@@ -88,13 +91,21 @@ def problems(spec_dir):
         req_id, tests, ran, result, reason = cells[0], cells[2], cells[3].lower(), cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
-        elif result == "pass" and not tests:
-            found.append(f"verify.md: {req_id} is a pass with nothing under 'Tests that prove it'.")
-        elif result == "pass" and (ran in NEGATIVE or ran.startswith("no ")):
-            found.append(f"verify.md: {req_id} is a pass but 'Ran and passed' says '{cells[3]}'.")
+        elif result == "pass" and not FILE.search(tests):
+            found.append(f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file.")
+        elif result == "pass" and not ran_and_passed(ran):
+            found.append(
+                f"verify.md: {req_id} is a pass but 'Ran and passed' says '{cells[3]}'; it must start with yes or "
+                "give a passed count, and mention no failure or skip."
+            )
         elif result != "pass" and not reason:
             found.append(f"verify.md: {req_id} is '{result}' with no reason.")
     return found
+
+
+def ran_and_passed(cell):
+    """Say whether a 'Ran and passed' cell says the tests ran and passed, with no failure or skip beside it."""
+    return bool(PASSED.search(cell)) and not WRONG.search(NOTHING_WRONG.sub("", cell))
 
 
 def stale(spec_dir, repo):
@@ -113,14 +124,14 @@ def stale(spec_dir, repo):
     return found
 
 
-def not_all_pass(spec_dir):
-    """Return why the record may not merge: every requirement must be a pass."""
+def not_all_pass(spec_dir, cannot_tell=False):
+    """Return why the record may not go on: a fail never may, and to merge every requirement must be a pass."""
     found = []
     for cells in rows(read(os.path.join(spec_dir, "verify.md")) or ""):
         result = cells[5].lower()
         if result == "fail":
             found.append(f"{cells[0]} is 'fail' in verify.md. Fix it in the build stage and verify again.")
-        elif result == "cannot tell":
+        elif result == "cannot tell" and not cannot_tell:
             found.append(
                 f"{cells[0]} is 'cannot tell' in verify.md. The loop may not merge this itself: "
                 "leave the pull request open for a person."
@@ -128,13 +139,15 @@ def not_all_pass(spec_dir):
     return found
 
 
-def findings(spec_dir, repo, merge=False):
-    """Return every reason the record does not stand: form first, then staleness, then the merge policy."""
+def findings(spec_dir, repo, merge=False, pull_request=False):
+    """Return every reason the record does not stand: form, staleness, then the pull request or merge policy."""
     found = problems(spec_dir)
     if found:
         return found
     found = stale(spec_dir, repo)
-    return found + not_all_pass(spec_dir) if merge else found
+    if merge or pull_request:
+        found += not_all_pass(spec_dir, cannot_tell=not merge)
+    return found
 
 
 def stamp_line(spec_dir, repo):
@@ -151,6 +164,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     chk = commands.add_parser("check", help="is verify.md well formed and about the current commit, spec and tests")
     chk.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
+    chk.add_argument("--pr", action="store_true", help="also refuse a fail; cannot tell may open a pull request")
     stp = commands.add_parser("stamp", help="print the header line verify.md must carry for the current candidate")
     for sub in (chk, stp):
         sub.add_argument("spec_dir", help="the spec folder in the specs repo")
@@ -160,7 +174,7 @@ def main(argv=None):
         if args.command == "stamp":
             print(stamp_line(args.spec_dir, args.repo))
             return 0
-        found = findings(args.spec_dir, args.repo, args.merge)
+        found = findings(args.spec_dir, args.repo, args.merge, args.pr)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

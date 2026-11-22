@@ -35,8 +35,8 @@ VERIFY = """# Verify 001: Export
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | t | yes | e | pass | |
-| R2 | When the report is empty, the system returns a header row only | t | yes | e | pass | |
+| R1 | When a user clicks Export, the system returns a CSV within 2 s | tests/test_export.py | yes | src/export.py | pass | |
+| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | yes | src/export.py | pass | |
 """
 
 
@@ -83,9 +83,9 @@ class CheckCoverage(unittest.TestCase):
 
     def test_verify_is_held_to_the_same_schema_as_the_gate(self):
         cases = (
-            (VERIFY.replace("| t | yes | e | pass | |", "| t | yes | e | done | |", 1), "must be exactly pass, fail or cannot tell"),
+            (VERIFY.replace("| tests/test_export.py | yes | src/export.py | pass | |", "| tests/test_export.py | yes | src/export.py | done | |", 1), "must be exactly pass, fail or cannot tell"),
             (VERIFY.replace("Tests lock: sha256 none · ", ""), "'Tests lock: sha256'"),
-            (VERIFY + "| R9 | Extra | t | yes | e | pass | |\n", "R9 is not a requirement in the spec"),
+            (VERIFY + "| R9 | Extra | tests/test_export.py | yes | src/export.py | pass | |\n", "R9 is not a requirement in the spec"),
         )
         for verify, says in cases:
             code, out, _ = run_script("check_coverage.py", self.folder(verify=verify))
