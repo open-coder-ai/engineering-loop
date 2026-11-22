@@ -41,8 +41,8 @@ VERIFY = """# Verify 001: Export
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV within 2 s | tests/test_export.py | yes | src/export.py | pass | |
-| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | yes | src/export.py | pass | |
+| R1 | When a user clicks Export, the system returns a CSV within 2 s | tests/test_export.py | 1 passed | src/export.py | pass | |
+| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |
 """
 
 
@@ -109,9 +109,9 @@ class CheckCoverage(unittest.TestCase):
 
     def test_verify_is_held_to_the_same_schema_as_the_gate(self):
         cases = (
-            (VERIFY.replace("| tests/test_export.py | yes | src/export.py | pass | |", "| tests/test_export.py | yes | src/export.py | done | |", 1), "must be exactly pass, fail or cannot tell"),
+            (VERIFY.replace("| tests/test_export.py | 1 passed | src/export.py | pass | |", "| tests/test_export.py | 1 passed | src/export.py | done | |", 1), "must be exactly pass, fail or cannot tell"),
             (VERIFY.replace("Tests lock: sha256 none · ", ""), "'Tests lock: sha256'"),
-            (VERIFY + "| R9 | Extra | tests/test_export.py | yes | src/export.py | pass | |\n", "R9 is not a requirement in the spec"),
+            (VERIFY + "| R9 | Extra | tests/test_export.py | 1 passed | src/export.py | pass | |\n", "R9 is not a requirement in the spec"),
         )
         for verify, says in cases:
             code, out, _ = cover(self.folder(verify=verify))
@@ -177,7 +177,7 @@ class SameDecisionAsTheGate(RepoCase):
     def decisions(self, tests, ran, result="pass", reason=""):
         """Write a record whose R2 row holds the given cells and return (coverage exit, gate exit)."""
         stamp = run_script("verify_record.py", "stamp", self.spec, "--repo", self.repo)[1].strip()
-        rows = ("| R1 | w | tests/test_export.py | yes | e | pass | |",
+        rows = ("| R1 | w | tests/test_export.py | 1 passed | e | pass | |",
                 f"| R2 | w | {tests} | {ran} | e | {result} | {reason} |")
         write(self.spec, "verify.md", "# Verify 001: Export\n\n" + stamp + "\n" + TABLE + "\n".join(rows) + "\n")
         coverage = run_script("check_coverage.py", self.spec, "--repo", self.repo)[0]
@@ -185,21 +185,26 @@ class SameDecisionAsTheGate(RepoCase):
 
     def test_both_refuse_and_both_accept_the_same_records(self):
         records = (
+            ("tests/test_export.py", "3 passed"),
             ("tests/test_export.py", "yes"),
+            ("tests/test_export.py", "not passed"),
+            ("tests/test_export.py", "tests run: 4, skipped: 4"),
             ("tests/test_export.py::test_empty", "Tests run: 5, Failures: 0, Errors: 0, Skipped: 0"),
-            ("x.y", "yes"),
+            ("x.y", "3 passed"),
             ("tests/test_missing.py", "3 passed"),
             ("tests/test_export.py", "0 passed, 3 failed"),
             ("tests/test_export.py", "."),
-            ("tests/test_export.py", "yes", "maybe"),
-            ("tests/test_export.py", "yes", "cannot tell"),
-            ("tests/test_export.py", "yes", "cannot tell", "needs production"),
+            ("tests/test_export.py", "3 passed", "maybe"),
+            ("tests/test_export.py", "3 passed", "cannot tell"),
+            ("tests/test_export.py", "3 passed", "cannot tell", "needs production"),
         )
         for record in records:
             coverage, gate = self.decisions(*record)
             self.assertEqual(coverage, gate, record)
-        self.assertEqual(self.decisions("tests/test_export.py", "yes"), (0, 0))
-        self.assertEqual(self.decisions("x.y", "yes"), (1, 1))
+        self.assertEqual(self.decisions("tests/test_export.py", "3 passed"), (0, 0))
+        self.assertEqual(self.decisions("x.y", "3 passed"), (1, 1))
+        self.assertEqual(self.decisions("tests/test_export.py", "yes"), (1, 1))
+        self.assertEqual(self.decisions("tests/test_export.py", "tests run: 4, skipped: 4"), (1, 1))
 
 if __name__ == "__main__":
     unittest.main()

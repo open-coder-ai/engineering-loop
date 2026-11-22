@@ -334,7 +334,7 @@ class CiVerify(RepoCase):
         spec = SPEC + "".join(f"| R{n} | When {n}, the system does {n} | unit |\n" for n in range(3, 18001))
         write(self.spec, "spec.md", spec)
         self.record()
-        extra = [f"| R{n} | When {n}, the system does {n} | tests/test_export.py, n{n} | yes | e | pass | |"
+        extra = [f"| R{n} | When {n}, the system does {n} | tests/test_export.py, n{n} | 1 passed | e | pass | |"
                  for n in range(3, 18001)]
         with open(os.path.join(self.spec, "verify.md"), "a", encoding="utf-8") as handle:
             handle.write("\n".join(extra) + "\n")

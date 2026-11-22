@@ -37,8 +37,8 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When --top N is given, wordcount prints only the N most frequent words | tests/test_top.py | yes | wordcount/__main__.py | pass | |
-| R2 | When N is below 1, wordcount prints an error and exits with status 2 | tests/test_top.py | yes | wordcount/__main__.py | pass | |
+| R1 | When --top N is given, wordcount prints only the N most frequent words | tests/test_top.py | 1 passed | wordcount/__main__.py | pass | |
+| R2 | When N is below 1, wordcount prints an error and exits with status 2 | tests/test_top.py | 1 passed | wordcount/__main__.py | pass | |
 """
 STAGES = """
 | Stage | Agents run | Agents skipped (why) | Findings per agent | Wrong reports | Fix rounds | Spend |

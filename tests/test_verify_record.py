@@ -12,7 +12,7 @@ SPEC = """# Spec 001: Export
 | R2 | When the report is empty, the system returns a header row only | unit |
 """
 R1 = "| R1 | When a user clicks Export, the system returns a CSV | tests/test_export.py, csv | yes: 1 passed | e | pass | |"
-R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py, empty | yes | e | pass | |"
+R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py, empty | 1 passed | e | pass | |"
 TABLE = """
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
@@ -74,18 +74,18 @@ class VerifyRecord(RepoCase):
             ((R1, R2.replace("| pass |", "| PASSED |")), "must be exactly pass, fail or cannot tell"),
             ((R1, R2.replace("tests/test_export.py, empty", "")), "names no file"),
             ((R1, R2.replace("tests/test_export.py, empty", "the unit tests")), "names no file"),
-            ((R1, R2.replace("| yes |", "| 0 passed, 3 failed |")), "'Ran and passed' says '0 passed, 3 failed'"),
+            ((R1, R2.replace("| 1 passed |", "| 0 passed, 3 failed |")), "'Ran and passed' says '0 passed, 3 failed'"),
             ((R1, R2.replace("tests/test_export.py, empty", "x.y")), "names no file the production repo has"),
-            ((R1, R2.replace("| yes |", "| 2 passed, 1 failed |")), "'Ran and passed' says '2 passed, 1 failed'"),
-            ((R1, R2.replace("| yes |", "| 3 passed, 1 error |")), "'Ran and passed' says '3 passed, 1 error'"),
-            ((R1, R2.replace("| yes |", "| FAILED |")), "'Ran and passed' says 'FAILED'"),
-            ((R1, R2.replace("| yes |", "| yes (0 passed) |")), "'Ran and passed' says 'yes (0 passed)'"),
-            ((R1, R2.replace("| yes |", "| no |")), "'Ran and passed' says 'no'"),
-            ((R1, R2.replace("| yes |", "| not ok 1 - export |")), "'Ran and passed' says 'not ok 1 - export'"),
-            ((R1, R2.replace("| yes |", "| skipped |")), "'Ran and passed' says 'skipped'"),
-            ((R1, R2.replace("| yes |", "| . |")), "'Ran and passed' says '.'"),
-            ((R1, R2.replace("| yes |", "|  |")), "'Ran and passed' says ''"),
-            ((R1, R2.replace("| yes |", "| not run |")), "'Ran and passed' says 'not run'"),
+            ((R1, R2.replace("| 1 passed |", "| 2 passed, 1 failed |")), "'Ran and passed' says '2 passed, 1 failed'"),
+            ((R1, R2.replace("| 1 passed |", "| 3 passed, 1 error |")), "'Ran and passed' says '3 passed, 1 error'"),
+            ((R1, R2.replace("| 1 passed |", "| FAILED |")), "'Ran and passed' says 'FAILED'"),
+            ((R1, R2.replace("| 1 passed |", "| yes (0 passed) |")), "'Ran and passed' says 'yes (0 passed)'"),
+            ((R1, R2.replace("| 1 passed |", "| no |")), "'Ran and passed' says 'no'"),
+            ((R1, R2.replace("| 1 passed |", "| not ok 1 - export |")), "'Ran and passed' says 'not ok 1 - export'"),
+            ((R1, R2.replace("| 1 passed |", "| skipped |")), "'Ran and passed' says 'skipped'"),
+            ((R1, R2.replace("| 1 passed |", "| . |")), "'Ran and passed' says '.'"),
+            ((R1, R2.replace("| 1 passed |", "|  |")), "'Ran and passed' says ''"),
+            ((R1, R2.replace("| 1 passed |", "| not run |")), "'Ran and passed' says 'not run'"),
             ((R1, R2.replace("| pass | |", "| fail | |")), "'fail' with no reason"),
             ((R1, R2.replace("| pass | |", "| cannot tell | |")), "'cannot tell' with no reason"),
         )
@@ -93,22 +93,48 @@ class VerifyRecord(RepoCase):
             self.record(rows)
             self.refused(says)
 
+    def ran(self, cell):
+        """Record R2 with the given 'Ran and passed' cell."""
+        self.record((R1, R2.replace("| 1 passed |", f"| {cell} |")))
+
     def test_a_test_runners_own_passing_line_is_evidence(self):
-        cells = ("3 passed", "3 passed, 0 failed, 0 skipped", "yes, 12 passed in 0.4s", "Yes: no failures", "PASS",
-                 "passed", "OK", "ok  pkg 0.2s", "Ran 3 tests in 0.01s OK", "4 tests passed", "12 passed",
-                 "3 passed, 2 skipped", "0 errors, 5 passed", "Tests run: 5, Failures: 0, Errors: 0, Skipped: 0",
-                 "BUILD SUCCESSFUL in 3s", "ok  github.com/acme/errors 0.2s", "tests/errors_test.py::test_x PASSED")
+        cells = (
+            "4 passed, 0 failed", "3 passed", "3 passed, 0 failed, 0 skipped", "yes, 12 passed in 0.4s",
+            "yes: 1 passed", "3 passed, 2 skipped", "0 errors, 5 passed", "4 tests passed", "12 passed in 0.4s",
+            "Ran 3 tests in 0.01s OK", "Ran 5 tests in 0.01s OK (skipped=4)", "3 passed, exit 0",
+            "Tests run: 5, Failures: 0, Errors: 0, Skipped: 0", "Tests run: 5, Failures: 0, Errors: 0, Skipped: 4",
+            "Tests: 1 skipped, 2 passed, 3 total", "Test Suites: 1 passed, 1 total Tests: 3 passed, 3 total",
+            "test result: ok. 3 passed; 0 failed; 0 ignored", "ok  pkg 0.2s", "ok  github.com/acme/errors 0.2s",
+            "3 passing", "5 examples, 0 failures", "5 examples, 0 failures, 2 pending",
+            "tests/errors_test.py::test_x PASSED",
+        )
         for cell in cells:
-            self.record((R1, R2.replace("| yes |", f"| {cell} |")))
+            self.ran(cell)
             self.assertEqual(self.check("--merge")[0], 0, cell)
 
-    def test_a_failure_count_a_failed_build_no_passes_and_skipped_alone_are_not_evidence(self):
-        cells = ("Tests run: 5, Failures: 1, Errors: 0, Skipped: 0", "Tests run: 5, Failures: 0, Errors: 2",
-                 "Tests run: 0, Failures: 0, Errors: 0", "BUILD FAILED in 3s", "FAILED", "3 passed, 1 failed",
-                 "1 error", "0 passed", "yes (0 passed)", "skipped", "5 skipped", ".", "not run")
+    def test_a_negation_no_pass_a_failure_a_nonzero_exit_or_no_count_is_not_evidence(self):
+        cells = (
+            "not passed", "did not pass", "no tests ran", "nothing ran", "0 passed", "passed: 0",
+            "tests run: 4, skipped: 4", "Ran 4 tests in 0.01s OK (skipped=4)", "Tests run: 0, Failures: 0, Errors: 0",
+            "5 skipped", "5 examples, 0 failures, 5 pending", "3 passed, 1 failed", "3 passed, 1 error",
+            "Tests run: 5, Failures: 1, Errors: 0, Skipped: 0", "Tests run: 5, Failures: 0, Errors: 2",
+            "FAILED (failures=1)", "FAIL github.com/acme/errors 0.2s", "BUILD FAILED in 3s", "FAILED", "1 error",
+            "4 passed, 0 failed, exit 1", "3 passed, exit status 1", "3 passed, returned 2", "3 passed, 4 passed",
+            "Tests run: 5, Failures: 0, Errors: 0 and 3 passed", "Ran 3 tests in 0.01s",
+            "yes", "Yes: no failures", "PASS", "passed", "OK", "ok", "BUILD SUCCESSFUL in 3s", "skipped",
+            "yes (0 passed)", ".", "not run",
+        )
         for cell in cells:
-            self.record((R1, R2.replace("| yes |", f"| {cell} |")))
+            self.ran(cell)
             self.refused("'Ran and passed' says", "--merge")
+
+    def test_a_bare_yes_is_refused_as_insufficient_and_the_cell_is_quoted_to_60_characters(self):
+        self.ran("yes")
+        self.refused("'Ran and passed' says 'yes'; no test count found; say what ran: the runner's summary line")
+        self.ran("x" * 90)
+        code, out = self.check()
+        self.assertIn("says '" + "x" * 60 + "...'", out)
+        self.assertNotIn("x" * 61, out)
 
     def test_a_tests_cell_may_name_the_test_inside_the_file_or_a_class_whose_file_exists(self):
         write(self.repo, "src/test/java/com/acme/LoginTest.java", "class LoginTest {}\n")
