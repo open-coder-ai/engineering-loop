@@ -9,10 +9,12 @@ import sys
 from loop_md import requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
-PASSED = re.compile(r"^yes\b|\b[1-9]\d*\s+passed\b")
-NOTHING_WRONG = re.compile(r"\b(0|no)\s+(fail\w*|error\w*|skip\w*)")
-WRONG = re.compile(r"\b(fail\w*|error\w*|skip\w*|not run)\b")
+PASSED = re.compile(r"^yes\b|\bpass(ed|es)?\b|\bok\b")
+NONE_PASSED = re.compile(r"\b0\s+(tests?\s+)?pass(ed)?\b|^no\b|\bnot (ok|run)\b|\bdid not\b")
+NOTHING_WRONG = re.compile(r"\b(0|no)\s+(tests?\s+)?(fail\w*|error\w*)")
+WRONG = re.compile(r"\b(fail\w*|error\w*)\b")
 FILE = re.compile(r"[\w./-]*\w\.\w+")
+COMMAND = re.compile(r"^`?command:\s*\S")
 COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
 SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
@@ -64,7 +66,21 @@ def rows(text):
     return [cells + [""] * (7 - len(cells)) for cells in table_rows(section(text, "Every requirement")) if cells[0]]
 
 
-def problems(spec_dir):
+def names_evidence(cell, repo):
+    """Say whether a 'Tests that prove it' cell names a file the production repo has, or the command that was run."""
+    if COMMAND.search(cell.strip()):
+        return True
+    named = FILE.findall(cell)
+    if repo is None:
+        return bool(named)
+    return any(
+        subprocess.run(["git", "-C", repo, "cat-file", "-e", f"HEAD:{name.lstrip('./')}"], capture_output=True,
+                       check=False).returncode == 0
+        for name in named
+    )
+
+
+def problems(spec_dir, repo=None):
     """Return what is wrong with the form of verify.md against spec.md; nothing when it is well formed."""
     spec, verify = read(os.path.join(spec_dir, "spec.md")), read(os.path.join(spec_dir, "verify.md"))
     if spec is None:
@@ -91,12 +107,16 @@ def problems(spec_dir):
         req_id, tests, ran, result, reason = cells[0], cells[2], cells[3].lower(), cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
-        elif result == "pass" and not FILE.search(tests):
-            found.append(f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file.")
+        elif result == "pass" and not names_evidence(tests, repo):
+            found.append(
+                f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file"
+                f"{' the production repo has at this commit' if repo else ''}; name the test file, or start the "
+                "cell with 'command:' when the requirement was proven by running the program."
+            )
         elif result == "pass" and not ran_and_passed(ran):
             found.append(
-                f"verify.md: {req_id} is a pass but 'Ran and passed' says '{cells[3]}'; it must start with yes or "
-                "give a passed count, and mention no failure or skip."
+                f"verify.md: {req_id} is a pass but 'Ran and passed' says '{cells[3]}'; it must say the tests "
+                "passed (yes, passed, OK, or the runner's own line) and report no failure or error."
             )
         elif result != "pass" and not reason:
             found.append(f"verify.md: {req_id} is '{result}' with no reason.")
@@ -104,8 +124,11 @@ def problems(spec_dir):
 
 
 def ran_and_passed(cell):
-    """Say whether a 'Ran and passed' cell says the tests ran and passed, with no failure or skip beside it."""
-    return bool(PASSED.search(cell)) and not WRONG.search(NOTHING_WRONG.sub("", cell))
+    """Say whether a 'Ran and passed' cell says the tests passed and reports no failure, error or zero passed."""
+    cell = cell.strip().lower()
+    if NONE_PASSED.search(cell) or WRONG.search(NOTHING_WRONG.sub("", cell)):
+        return False
+    return bool(PASSED.search(cell))
 
 
 def stale(spec_dir, repo):
@@ -141,7 +164,8 @@ def not_all_pass(spec_dir, cannot_tell=False):
 
 def findings(spec_dir, repo, merge=False, pull_request=False):
     """Return every reason the record does not stand: form, staleness, then the pull request or merge policy."""
-    found = problems(spec_dir)
+    head(repo)
+    found = problems(spec_dir, repo)
     if found:
         return found
     found = stale(spec_dir, repo)

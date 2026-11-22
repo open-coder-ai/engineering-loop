@@ -15,13 +15,13 @@ import verify_record
 BRANCH = re.compile(r"^loop/(\d+)-")
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/))")
-LOOP_REF = re.compile(r"\bloop/\d+-[\w.-]+")
-SEGMENT = re.compile(r"&&|\|\||;|\n")
-EVENTS = (
-    ("merge", re.compile(r"\bgh\b.*\bpr\b.*\bmerge\b|\bgh\b.*\bapi\b.*\bpulls/\d+/merge\b")),
-    ("pr", re.compile(r"\bgh\b.*\bpr\b.*\bcreate\b")),
-    ("commit", re.compile(r"\bgit\b.*\bcommit\b")),
-)
+LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
+MERGE_ENDPOINT = re.compile(r"pulls/\d+/merge\b")
+WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup")
+GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
+GH_VALUE_FLAGS = ("-R", "--repo")
+MERGE_VALUE_FLAGS = ("-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email",
+                     "--match-head-commit", *GH_VALUE_FLAGS)
 
 
 class CannotCheck(Exception):
@@ -251,7 +251,8 @@ def rule_lock_kept(folder):
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
-        f"tests locked: {entry}. A committed tests lock is never removed or emptied; restore it from the specs repo."
+        f"tests locked: {entry}. A committed tests lock is never removed, emptied or edited by hand; restore it "
+        "from the specs repo, and change a locked test only through check_tests_locked.py lock."
         for entry in dropped
     ]
 
@@ -301,6 +302,51 @@ def words(text):
         return text.split()
 
 
+def simple_commands(command):
+    """Return (depth change, text) pieces: the command cut at unquoted ; && || | & newlines and parentheses."""
+    pieces, text, quote, index = [], "", None, 0
+    while index < len(command):
+        char = command[index]
+        if quote:
+            if char == "\\" and quote == '"' and index + 1 < len(command):
+                text += command[index:index + 2]
+                index += 2
+                continue
+            if char == quote:
+                quote = None
+            text += char
+        elif char in "'\"":
+            quote = char
+            text += char
+        elif char == "\\" and index + 1 < len(command):
+            text += command[index:index + 2]
+            index += 1
+        elif char in ";|&\n()":
+            pieces.append((0, text))
+            if char in "()":
+                pieces.append((1 if char == "(" else -1, ""))
+            text = ""
+        else:
+            text += char
+        index += 1
+    pieces.append((0, text))
+    return pieces
+
+
+def subcommand(tokens, value_flags):
+    """Return (index of the first word that is not a flag or a flag's value, that word); (len, None) when none."""
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token in value_flags:
+            index += 2
+        elif token.startswith("-"):
+            index += 1
+        else:
+            return index, token
+    return len(tokens), None
+
+
 def git_folder(cwd, tokens):
     """Return the folder a git command acts on: every -C in turn, then --work-tree or the folder of --git-dir."""
     folder, work_tree, git_dir, index = cwd, None, None, 0
@@ -324,25 +370,84 @@ def git_folder(cwd, tokens):
     return folder
 
 
-def events(command, cwd):
-    """Return (event, folder, text) for each commit, pull request or merge the command text shows, following cd."""
+def moved_to(cwd, target):
+    """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set."""
+    path = os.path.expanduser(os.path.expandvars(target))
+    return cwd if "$" in path else os.path.join(cwd, path)
+
+
+def named_branches(kind, args):
+    """Return the loop branches a gh pr create or merge names: the value of --head, or a merge's own argument."""
     found = []
-    for segment in SEGMENT.split(command):
-        tokens = words(segment)
-        if len(tokens) >= 2 and tokens[0] == "cd":
-            cwd = os.path.join(cwd, os.path.expanduser(tokens[1]))
-            continue
-        event = next((name for name, pattern in EVENTS if pattern.search(segment)), None)
-        if event:
-            found.append((event, git_folder(cwd, tokens) if event == "commit" else cwd, segment))
+    for index, token in enumerate(args):
+        value = None
+        if token in ("--head", "-H") and index + 1 < len(args):
+            value = args[index + 1]
+        elif token.startswith("--head="):
+            value = token.split("=", 1)[1]
+        elif kind == "merge" and not token.startswith("-") and (index == 0 or args[index - 1] not in MERGE_VALUE_FLAGS):
+            value = token
+        named = LOOP_REF.match(value) if value else None
+        if named:
+            found.append(named.group(1))
     return found
 
 
-def named_elsewhere(repo, segment):
+def event_of(tokens, cwd):
+    """Return (event, folder, branches named) for one simple command, or None when it is not one the gate judges."""
+    while tokens and (tokens[0] in WRAPPERS or re.match(r"^\w+=", tokens[0])):
+        tokens = tokens[1:]
+    if not tokens:
+        return None
+    program, rest = os.path.basename(tokens[0]), tokens[1:]
+    if program == "git":
+        index, word = subcommand(rest, GIT_VALUE_FLAGS)
+        return ("commit", git_folder(cwd, rest[:index]), []) if word == "commit" else None
+    if program != "gh":
+        return None
+    index, word = subcommand(rest, GH_VALUE_FLAGS)
+    if word == "pr":
+        after = rest[index + 1:]
+        at, kind = subcommand(after, GH_VALUE_FLAGS)
+        if kind == "create":
+            return "pr", cwd, named_branches("create", after[at + 1:])
+        if kind == "merge":
+            return "merge", cwd, named_branches("merge", after[at + 1:])
+        return None
+    if word == "api":
+        after = rest[index + 1:]
+        method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
+        method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
+        method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
+        if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
+            return "merge", cwd, []
+    return None
+
+
+def events(command, cwd):
+    """Return (event, folder, text, branches named) for each commit, pull request or merge among the simple commands."""
+    found, stack = [], []
+    for depth, text in simple_commands(command):
+        if depth == 1:
+            stack.append(cwd)
+            continue
+        if depth == -1:
+            cwd = stack.pop() if stack else cwd
+            continue
+        tokens = words(text)
+        if len(tokens) >= 2 and tokens[0] in ("cd", "pushd"):
+            cwd = moved_to(cwd, tokens[1])
+            continue
+        event = event_of(tokens, cwd)
+        if event:
+            found.append((event[0], event[1], text, event[2]))
+    return found
+
+
+def named_elsewhere(repo, branches):
     """Return the loop branch a pull request command names when the repo is not on it, else None."""
-    named = LOOP_REF.search(segment)
     current = (git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
-    return named.group(0) if named and named.group(0) != current else None
+    return next((name for name in branches if name != current), None)
 
 
 def hook():
@@ -355,8 +460,8 @@ def hook():
         return 0
     mark_hook_seen(repo)
     findings = []
-    for event, folder, segment in events(command, repo):
-        other = named_elsewhere(folder, segment) if event != "commit" else None
+    for event, folder, segment, branches in events(command, repo):
+        other = named_elsewhere(folder, branches) if event != "commit" else None
         if other:
             findings.append(f"{other} is not the branch checked out here. Run it from the branch, so it can be checked.")
             continue

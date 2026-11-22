@@ -125,16 +125,16 @@ def lock_differences(repo, spec_dir, head=None):
 
 def writes_code(agent):
     """Say whether a named approver is an agent that writes or commits the code, however the name is spelled."""
-    name = re.sub(r"[\s_-]", "", agent).lower()
+    name = re.sub(r"[\s_-]", "", agent.rsplit(":", 1)[-1]).lower()
     return name in CODE_WRITERS or name in tuple(f"{writer}agent" for writer in CODE_WRITERS)
 
 
-def committed_entries(spec_dir):
-    """Return every (task, file) a committed version of the lock has held; empty when it was never committed."""
+def committed_locks(spec_dir, count):
+    """Return the lock as it was in each of its last commits in the specs repo, newest first; empty when never committed."""
     path = os.path.abspath(lock_path(spec_dir))
     folder = os.path.dirname(path)
     if not os.path.isdir(folder):
-        return set()
+        return []
 
     def run(where, *args):
         """Run git in a folder of the specs repo."""
@@ -142,21 +142,56 @@ def committed_entries(spec_dir):
 
     top = run(folder, "rev-parse", "--show-toplevel")
     if top.returncode != 0:
-        return set()
+        return []
     root = os.path.realpath(top.stdout.strip())
     relative = os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
-    commits = run(root, "log", f"-n{HISTORY}", "--format=%H", "--", relative)
-    entries = set()
+    commits = run(root, "log", f"-n{count}", "--format=%H", "--", relative)
+    locks = []
     for commit in commits.stdout.split() if commits.returncode == 0 else []:
         shown = run(root, "show", f"{commit}:{relative}")
         if shown.returncode != 0:
             continue
         try:
-            tasks = json.loads(shown.stdout)["tasks"]
-            entries.update((task, name) for task, held in tasks.items() for name in held["files"])
+            data = json.loads(shown.stdout)
+            {name for held in data["tasks"].values() for name in held["files"]}
         except (ValueError, KeyError, TypeError, AttributeError):
             continue
-    return entries
+        locks.append(data)
+    return locks
+
+
+def committed_entries(spec_dir):
+    """Return every (task, file) a committed version of the lock has held; empty when it was never committed."""
+    return {
+        (task, name)
+        for data in committed_locks(spec_dir, HISTORY)
+        for task, held in data["tasks"].items()
+        for name in held["files"]
+    }
+
+
+def edited_in_lock(spec_dir):
+    """Return the locked files that have had a hash, now or in a committed lock, that no approved change accounts for."""
+    history = committed_locks(spec_dir, HISTORY)
+    if not history or not os.path.exists(lock_path(spec_dir)):
+        return []
+    data = load_lock(spec_dir)
+    approved = {
+        (change.get("file"), change.get("to"))
+        for change in data["changes"]
+        if isinstance(change, dict) and change.get("reason") and change.get("approved_by")
+        and not writes_code(str(change["approved_by"]))
+    }
+    first, held = {}, {}
+    for lock_was in [*reversed(history), data]:
+        for name, value in locked_files(lock_was).items():
+            first.setdefault(name, value)
+            held.setdefault(name, set()).add(value)
+    return [
+        f"{name} has had another hash in the lock than the one first committed, with no approved change recorded"
+        for name in sorted(held)
+        if any(value != first[name] and (name, value) not in approved for value in held[name])
+    ]
 
 
 def dropped_from_lock(spec_dir):
@@ -167,11 +202,12 @@ def dropped_from_lock(spec_dir):
     if not os.path.exists(lock_path(spec_dir)):
         return [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
     tasks = load_lock(spec_dir)["tasks"]
-    return [
+    gone = [
         f"{task} no longer locks {name}"
         for task, name in sorted(was)
         if name not in tasks.get(task, {}).get("files", {})
     ]
+    return gone + edited_in_lock(spec_dir)
 
 
 def files_to_lock(args):
@@ -234,7 +270,7 @@ def verify_lock(args):
     """Compare every locked file with the working tree or a commit; exit 1 when any differs."""
     dropped = dropped_from_lock(args.spec_dir)
     if dropped:
-        print(f"tests locked: REMOVED FROM THE LOCK ({len(dropped)} entr{'y' if len(dropped) == 1 else 'ies'})")
+        print(f"tests locked: THE LOCK WAS CHANGED BY HAND ({len(dropped)} entr{'y' if len(dropped) == 1 else 'ies'})")
         for entry in dropped:
             print(f"- {entry}")
         return 1

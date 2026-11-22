@@ -1,4 +1,5 @@
 """Tests for check_tests_locked.py."""
+import hashlib
 import json
 import os
 import unittest
@@ -169,7 +170,8 @@ class TestsLockKeptToTheMerge(RepoCase):
         write(self.repo, "tests/test_export.py", "assert True\n")
         later = self.commit("[001] T02 tests: weaker")
         for agent in ("implementer-agent", "builder-agent", "Implementer-Agent", "implementer agent", "BUILDER_AGENT",
-                      "orchestrator", "Orchestrator Agent"):
+                      "orchestrator", "Orchestrator Agent", "engineering-loop:implementer-agent",
+                      "engineering-loop:builder-agent"):
             code, out, _ = self.lock("--task", "T02", "--commit", later, "--reason", "r", "--approved-by", agent)
             self.assertEqual(code, 1)
             self.assertIn("cannot approve", out)
@@ -192,6 +194,33 @@ class TestsLockKeptToTheMerge(RepoCase):
         """Commit the specs repo."""
         self.git("add", "-A", repo=self.specs)
         self.git("commit", "-q", "-m", message, repo=self.specs)
+
+    def test_a_hash_edited_by_hand_is_named_even_after_the_edit_is_committed(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        data = self.saved()
+        data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(b"assert True\n").hexdigest()
+        write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
+        for committed in (False, True):
+            if committed:
+                self.commit_specs("001 edited lock")
+            code, out, _ = self.verify()
+            self.assertEqual(code, 1, out)
+            self.assertIn("tests/test_export.py has had another hash in the lock", out)
+
+    def test_an_approved_change_stays_accepted_after_it_is_committed(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        self.commit_specs("001 lock")
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        later = self.commit("[001] T02 tests: export again")
+        self.lock("--task", "T02", "--commit", later, "--reason", "no negative case", "--approved-by",
+                  "engineering-loop:reviewer-agent")
+        for committed in (False, True):
+            if committed:
+                self.commit_specs("001 lock changed")
+            code, out, err = self.verify()
+            self.assertEqual(code, 0, out + err)
 
     def test_a_committed_lock_that_is_removed_is_named(self):
         self.lock("--task", "T01", "--commit", self.tests)

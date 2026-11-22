@@ -1,4 +1,5 @@
 """Tests for loop_gate.py: the loop's own four rules, as a check and as a pre-tool hook."""
+import hashlib
 import json
 import os
 import shutil
@@ -153,6 +154,56 @@ class LoopGate(RepoCase):
     def test_a_command_built_from_a_variable_is_not_seen_by_the_hook(self):
         write(self.repo, "src/export.py", "def export(): return 1\n")
         self.assertIsNone(self.hook("g=git; $g commit -am wip"))
+
+    def test_a_merge_named_only_by_number_from_another_branch_is_not_judged(self):
+        self.small_task()
+        self.git("checkout", "-q", "main")
+        for command in ("gh pr merge 5 --squash", "gh pr merge"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_the_hook_follows_a_subshell_a_pushd_and_a_variable_that_is_set(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        elsewhere, name = os.path.dirname(self.repo), os.path.basename(self.repo)
+        self.env["WORK"] = elsewhere
+        commands = (
+            f"( cd {name}; git commit -am wip )",
+            f"(cd {name} && git commit -am wip)",
+            f"pushd {name}; git commit -am wip",
+            f"cd $WORK/{name} && git commit -am wip",
+            f"cd ${{WORK}}/{name} && git commit -am wip",
+            f"sudo git -C {name} commit -am wip",
+        )
+        for command in commands:
+            answer = self.hook(command, cwd=elsewhere)
+            self.assertIsNotNone(answer, command)
+            self.assertIn("spec first", answer["permissionDecisionReason"])
+        self.assertIsNone(self.hook(f"( cd {name}; ls ); git status", cwd=elsewhere))
+        self.assertIsNone(self.hook(f"cd $NOT_SET_ANYWHERE/{name} && git commit -am wip", cwd=elsewhere))
+
+    def test_the_hook_judges_a_command_by_its_subcommand_and_never_by_a_word_in_its_text(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        silent = (
+            'gh pr list --search "merge conflict"',
+            "gh pr view 5",
+            "gh pr checks --watch",
+            'gh pr comment 5 --body "do not merge; create a follow-up"',
+            "gh api repos/o/r/pulls/5/merge",
+            'echo "git commit -am wip"',
+            "git log --grep commit",
+            "git show HEAD -- commit.txt",
+            'git status; echo "then: git commit && gh pr merge"',
+        )
+        for command in silent:
+            self.assertIsNone(self.hook(command), command)
+        self.assertIsNotNone(self.hook('git commit -am "ok; gh pr list && done"'))
+
+    def test_opening_a_pull_request_whose_text_says_merge_is_a_pull_request_and_not_a_merge(self):
+        self.small_task()
+        self.finish(VERIFY.replace(R2, R2.replace("| pass | |", "| cannot tell | prod only |")))
+        self.push()
+        create = 'gh pr create --title "[001] x" --body "Not proven by the loop: R2. A person decides whether to merge."'
+        self.assertIsNone(self.hook(create))
+        self.assertIn("may not merge", self.hook("gh pr merge --squash")["permissionDecisionReason"])
 
     def test_nothing_of_the_loop_is_needed_in_the_production_repo(self):
         self.small_task()
@@ -309,6 +360,23 @@ class LoopGate(RepoCase):
             self.refused(event, "T01 no longer locks tests/test_export.py")
         write(self.spec, "tests-lock.json", kept)
         self.refused("merge", "tests locked: tests/test_export.py differs from the tests lock")
+
+    def test_a_locked_hash_edited_by_hand_is_refused(self):
+        self.full_task()
+        self.record("001 lock")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        head = self.commit("[001] T01: weaker test")
+        lock = os.path.join(self.spec, "tests-lock.json")
+        with open(lock, encoding="utf-8") as handle:
+            data = json.load(handle)
+        new = hashlib.sha256(b"assert True\n").hexdigest()
+        self.assertNotEqual(data["tasks"]["T01"]["files"]["tests/test_export.py"], new)
+        data["tasks"]["T01"]["files"]["tests/test_export.py"] = new
+        write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
+        self.finish()
+        self.assertTrue(head)
+        for event in ("commit", "pr", "merge"):
+            self.refused(event, "tests/test_export.py has had another hash in the lock than the one first committed")
 
     def test_a_tests_commit_subject_does_not_authorise_a_changed_locked_test(self):
         self.full_task()

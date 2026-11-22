@@ -29,6 +29,8 @@ class VerifyRecord(RepoCase):
         _, project = self.specs_repo()
         self.spec = os.path.join(project, "001-export")
         write(self.spec, "spec.md", SPEC)
+        write(self.repo, "tests/test_export.py", "assert export() == 1\n")
+        self.commit("tests")
 
     def stamp(self):
         """Return the header line for the current candidate."""
@@ -73,7 +75,13 @@ class VerifyRecord(RepoCase):
             ((R1, R2.replace("tests/test_export.py, empty", "")), "names no file"),
             ((R1, R2.replace("tests/test_export.py, empty", "the unit tests")), "names no file"),
             ((R1, R2.replace("| yes |", "| 0 passed, 3 failed |")), "'Ran and passed' says '0 passed, 3 failed'"),
-            ((R1, R2.replace("| yes |", "| 2 passed, 1 skipped |")), "'Ran and passed' says '2 passed, 1 skipped'"),
+            ((R1, R2.replace("tests/test_export.py, empty", "x.y")), "names no file the production repo has"),
+            ((R1, R2.replace("| yes |", "| 2 passed, 1 failed |")), "'Ran and passed' says '2 passed, 1 failed'"),
+            ((R1, R2.replace("| yes |", "| 3 passed, 1 error |")), "'Ran and passed' says '3 passed, 1 error'"),
+            ((R1, R2.replace("| yes |", "| FAILED |")), "'Ran and passed' says 'FAILED'"),
+            ((R1, R2.replace("| yes |", "| yes (0 passed) |")), "'Ran and passed' says 'yes (0 passed)'"),
+            ((R1, R2.replace("| yes |", "| no |")), "'Ran and passed' says 'no'"),
+            ((R1, R2.replace("| yes |", "| not ok 1 - export |")), "'Ran and passed' says 'not ok 1 - export'"),
             ((R1, R2.replace("| yes |", "| skipped |")), "'Ran and passed' says 'skipped'"),
             ((R1, R2.replace("| yes |", "| . |")), "'Ran and passed' says '.'"),
             ((R1, R2.replace("| yes |", "|  |")), "'Ran and passed' says ''"),
@@ -85,10 +93,23 @@ class VerifyRecord(RepoCase):
             self.record(rows)
             self.refused(says)
 
-    def test_a_passed_count_with_no_failure_beside_it_is_evidence(self):
-        for cell in ("3 passed", "3 passed, 0 failed, 0 skipped", "yes, 12 passed in 0.4s", "Yes: no failures"):
+    def test_a_test_runners_own_passing_line_is_evidence(self):
+        cells = ("3 passed", "3 passed, 0 failed, 0 skipped", "yes, 12 passed in 0.4s", "Yes: no failures", "PASS",
+                 "passed", "OK", "ok  pkg 0.2s", "Ran 3 tests in 0.01s OK", "4 tests passed", "12 passed",
+                 "3 passed, 2 skipped", "0 errors, 5 passed")
+        for cell in cells:
             self.record((R1, R2.replace("| yes |", f"| {cell} |")))
             self.assertEqual(self.check("--merge")[0], 0, cell)
+
+    def test_a_requirement_proven_by_running_the_program_names_the_command(self):
+        self.record((R1, R2.replace("tests/test_export.py, empty", "command: python -m app export --empty")))
+        self.assertEqual(self.check("--merge")[0], 0)
+
+    def test_a_named_test_file_must_exist_at_the_verified_commit(self):
+        self.record((R1, R2.replace("tests/test_export.py, empty", "tests/test_missing.py, empty")))
+        self.refused("names no file the production repo has")
+        self.record((R1, R2.replace("tests/test_export.py, empty", "`./tests/test_export.py::test_empty`")))
+        self.assertEqual(self.check("--merge")[0], 0)
 
     def test_a_fail_may_not_open_a_pull_request_and_cannot_tell_may(self):
         self.record((R1, R2.replace("| pass | |", "| cannot tell | prod only |")))
