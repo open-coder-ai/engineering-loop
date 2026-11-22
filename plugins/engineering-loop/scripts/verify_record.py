@@ -7,8 +7,10 @@ import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -39,13 +41,17 @@ HISTORY_NOTE = "lock history: not available in this checkout"
 TAIL = "Verified by a fresh agent that took no part in the build"
 STATUS_TOKEN = "ENGINEERING_LOOP_STATUS_TOKEN"
 GIT_BASE = "ENGINEERING_LOOP_GIT_BASE"  # tests only: where the production repos are fetched from instead of GitHub
-GITHUB_KEY = re.compile(r"github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
-FOREIGN_KEY = re.compile(r"(?:[A-Za-z]:[\\/].*|/.*|[a-z0-9-]+(?:\.[a-z0-9-]+)+/[^/\s]+/[^/\s]+)")
-RECORD_FILE = re.compile(r"([^/]+)/(\d+-[^/]+)/(?:verify\.md|tests-lock\.json)")
-ZEROS = re.compile(r"0*")
+ENV_PROJECTS = "ENGINEERING_LOOP_PROJECTS"
+OWNER_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+LOOP_REF = re.compile(r"loop/([0-9]{3,})-([a-z0-9][a-z0-9-]*)")
 CONTEXTS = (("engineering-loop/verified", False), ("engineering-loop/all-pass", True))
 STATES = {0: "success", 1: "failure", 2: "error"}
-ALL_CAP = 20
+SUPERSEDED = "engineering-loop: not verified: superseded by a newer record"
+MAX_BYTES = 2 * 1024 * 1024
+NET_TIMEOUT = 120
+RUN_SECONDS = 480
+BRANCH_CAP = 30
+HISTORY = 20
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
@@ -64,6 +70,32 @@ def read(path):
             return handle.read()
     except OSError:
         return None
+
+
+def refuse_unsafe(path):
+    """Raise CannotJudge when a file is a symbolic link, not a regular file, or over 2 MB; an absent file passes."""
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        raise CannotJudge(f"{os.path.basename(path)} cannot be read: {error.strerror}") from error
+    name = os.path.basename(path)
+    if stat.S_ISLNK(info.st_mode):
+        raise CannotJudge(f"{name} is a symbolic link")
+    if not stat.S_ISREG(info.st_mode):
+        raise CannotJudge(f"{name} is not a regular file")
+    if info.st_size > MAX_BYTES:
+        raise CannotJudge(f"{name} is over 2 MB")
+
+
+def claim_of(folder):
+    """Return a project folder's production key after the file checks; CannotJudge when it cannot be read."""
+    refuse_unsafe(os.path.join(folder, loop_paths.CLAIM))
+    try:
+        return loop_paths.folder_claim(folder)
+    except (loop_paths.NotSet, ValueError) as error:
+        raise CannotJudge("a project folder's production key could not be read") from error
 
 
 def sha256(path):
@@ -107,8 +139,9 @@ def rows(text):
 def tracked(repo, rev="HEAD"):
     """Return the paths the production repo has at HEAD, or at the given commit."""
     result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", rev], capture_output=True,
-                            text=True, check=False)
-    return [name for name in result.stdout.split("\0") if name] if result.returncode == 0 else []
+                            check=False)
+    names = result.stdout.decode("utf-8", "surrogateescape").split("\0")
+    return [name for name in names if name] if result.returncode == 0 else []
 
 
 def names_evidence(cell, repo, rev="HEAD"):
@@ -256,7 +289,9 @@ def ci_spec_folder(args, specs):
         parts = args.spec_folder.replace("\\", "/").split("/")
         found = os.path.join(specs, *parts)
         inside = not os.path.isabs(args.spec_folder) and ".." not in parts
-        if inside and os.path.isdir(found) and os.path.realpath(found).startswith(os.path.realpath(specs) + os.sep):
+        links = any(os.path.islink(os.path.join(specs, *parts[:count])) for count in range(1, len(parts) + 1))
+        if inside and not links and os.path.isdir(found) and os.path.realpath(found).startswith(
+                os.path.realpath(specs) + os.sep):
             return found
         raise CannotJudge("spec folder not found")
     named = BRANCH_NAME.fullmatch(args.branch)
@@ -268,10 +303,7 @@ def ci_spec_folder(args, specs):
         folder = os.path.join(specs, name)
         if name.startswith(".") or os.path.islink(folder) or not os.path.isdir(folder):
             continue
-        try:
-            claim = loop_paths.folder_claim(folder)
-        except loop_paths.NotSet as error:
-            raise CannotJudge("a project folder's production key could not be read") from error
+        claim = claim_of(folder)
         if claim and claim.lower() == key:
             projects.append(folder)
     if len(projects) != 1:
@@ -286,6 +318,8 @@ def ci_findings(folder, production, commit, merge):
     """Return the findings, prefixed as the local checks prefix them, and whether lock history was unavailable."""
     import loop_gate
 
+    for name in ("spec.md", "verify.md", "tests-lock.json"):
+        refuse_unsafe(os.path.join(folder, name))
     found = [f"verified: {item}" for item in problems(folder, production, commit)]
     if not found:
         found = [f"verified: {item}" for item in stale(folder, production, commit)]
@@ -344,10 +378,6 @@ def ci(args):
     return 0
 
 
-class Skipped(Exception):
-    """A spec folder has nothing to post: its production repo is not on GitHub."""
-
-
 def redact(text, token):
     """Return text with the token, and the form git sends it in, replaced."""
     for form in ([token, base64.b64encode(f"x-access-token:{token}".encode()).decode()] if token else []):
@@ -360,60 +390,93 @@ def say(text, token=""):
     print(f"engineering-loop: {redact(clean(text), token)}")
 
 
-def changed_folders(specs, since):
-    """Return the 'project/NNN-slug' folders whose verify.md or tests-lock.json changed since a commit; else all."""
-    known = since and FULL_COMMIT.fullmatch(since) and not ZEROS.fullmatch(since)
-    if known:
-        diff = ["git", "-C", specs, "diff", "--name-only", "--no-renames", "-z", since.lower(), "HEAD"]
-        result = subprocess.run(diff, capture_output=True, text=True, check=False)
-        if result.returncode == 0:
-            names = {"/".join(found.groups()[:2]) for found in map(RECORD_FILE.fullmatch, result.stdout.split("\0"))
-                     if found}
-            return sorted((name for name in names if os.path.isfile(os.path.join(specs, name, "verify.md"))),
-                          key=lambda name: (-int(name.split("/")[1].split("-")[0]), name))
-    found = []
-    for project in sorted(os.listdir(specs)):
-        folder = os.path.join(specs, project)
-        if project.startswith(".") or os.path.islink(folder) or not os.path.isdir(folder):
+def parse_allow(pairs, text):
+    """Return {project folder: 'owner/name'} from --allow values and the variable's text; CannotJudge when malformed."""
+    found = {}
+    for item in [*pairs, *re.split(r"[,\n]", text)]:
+        if not item.strip():
             continue
-        found += [(-number, project, name) for number, name in loop_paths.numbered(folder)
-                  if os.path.isfile(os.path.join(folder, name, "verify.md"))]
-    found.sort()
-    if len(found) > ALL_CAP:
-        say(f"{len(found)} records found; judging the newest {ALL_CAP}")
-    return [f"{project}/{name}" for _, project, name in found[:ALL_CAP]]
+        project, _, repo = (part.strip() for part in item.partition("="))
+        if (not project or project.startswith(".") or re.search(r"[/\\\x00-\x1f]", project)
+                or not OWNER_NAME.fullmatch(repo) or any(set(part) == {"."} for part in repo.split("/"))):
+            raise CannotJudge("an allow-list entry is not project=owner/name")
+        if found.setdefault(project, repo).lower() != repo.lower():
+            raise CannotJudge(f"{project} is listed for two repositories")
+    return found
 
 
-def production_repo(folder):
-    """Return 'owner/name' from the project folder's production key; Skipped when it is not a GitHub repo."""
-    try:
-        key = loop_paths.folder_claim(os.path.dirname(folder))
-    except loop_paths.NotSet as error:
-        raise CannotJudge("the production key could not be read") from error
-    if key is None:
-        raise CannotJudge("the project folder has no production key")
-    found = GITHUB_KEY.fullmatch(key)
-    if found and not any(set(part) == {"."} for part in found.groups()):
-        return "/".join(found.groups())
-    if FOREIGN_KEY.fullmatch(key) and not key.startswith("github.com/"):
-        raise Skipped("the production key is not a GitHub repository")
-    raise CannotJudge("the production key is not github.com/owner/name")
+def git_base():
+    """Return where production repos are fetched from: GitHub, or the test stand-in."""
+    return (os.environ.get(GIT_BASE) or "https://github.com").rstrip("/")
 
 
-def fetch_commit(work, repo, commit, token):
-    """Fetch the one commit into a new repository at work; the token goes in git's environment, never in an argument."""
-    base = (os.environ.get(GIT_BASE) or "https://github.com").rstrip("/")
+def git_env(token):
+    """Return git's environment; the token goes in git's config environment, never in an argument."""
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GIT_CONFIG_COUNT": "0"}
     if token:
         login = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"http.{base}/.extraheader",
+        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"http.{git_base()}/.extraheader",
                    GIT_CONFIG_VALUE_0=f"Authorization: Basic {login}")
+    return env
+
+
+def run_net(args, token):
+    """Run a git command that talks to the remote, with a 120 second limit; CannotJudge when it fails."""
+    try:
+        result = subprocess.run(["git", *args], capture_output=True, check=False, env=git_env(token),
+                                timeout=NET_TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise CannotJudge("git timed out") from error
+    if result.returncode != 0:
+        raise CannotJudge(f"git failed: {result.stderr.decode('utf-8', 'replace').strip()[:100]}")
+    return result.stdout.decode("utf-8", "surrogateescape")
+
+
+def fetch_commit(work, repo, commit, token):
+    """Fetch the one commit into a new repository at work."""
     os.makedirs(work, exist_ok=True)
-    fetch = ["-C", work, "fetch", "-q", "--depth", "1", "--no-tags", f"{base}/{repo}", commit]
-    for args in (["init", "-q", work], fetch):
-        result = subprocess.run(["git", *args], capture_output=True, text=True, check=False, env=env, timeout=600)
-        if result.returncode != 0:
-            raise CannotJudge(f"could not fetch {commit[:12]} of {repo}: {result.stderr.strip()[:100]}")
+    run_net(["init", "-q", work], token)
+    run_net(["-C", work, "fetch", "-q", "--depth", "1", "--no-tags", f"{git_base()}/{repo}", commit], token)
+
+
+def remote_heads(repo, token):
+    """Return ({loop branch: tip}, every commit that is the head of a branch or pull request) in one listing."""
+    out = run_net(["ls-remote", f"{git_base()}/{repo}", "HEAD", "refs/heads/*", "refs/pull/*/head"], token)
+    tips, heads = {}, set()
+    for line in out.split("\n"):
+        sha, _, ref = line.partition("\t")
+        if not FULL_COMMIT.fullmatch(sha):
+            continue
+        if ref == "HEAD" or ref.startswith("refs/heads/") or re.fullmatch(r"refs/pull/[0-9]+/head", ref):
+            heads.add(sha.lower())
+        if ref.startswith("refs/heads/") and LOOP_REF.fullmatch(ref[len("refs/heads/"):]):
+            tips[ref[len("refs/heads/"):]] = sha.lower()
+    return tips, heads
+
+
+def agrees(specs, project, repo):
+    """Raise CannotJudge unless the project folder is real and its .production-key names the allowed repo."""
+    folder = os.path.join(specs, project)
+    if os.path.islink(folder) or not os.path.isdir(folder):
+        raise CannotJudge("there is no such project folder")
+    if (claim_of(folder) or "").lower() != f"github.com/{repo}".lower():
+        raise CannotJudge(".production-key does not agree with the allow-list")
+
+
+def project_targets(specs, project, tips, only=None):
+    """Return [(spec folder name, branch, tip)] for loop branches that have a verify.md, highest number first."""
+    found = []
+    for branch, tip in tips.items():
+        name = branch[len("loop/"):]
+        folder = os.path.join(specs, project, name)
+        if (only and name != only) or os.path.islink(folder) or not os.path.isdir(folder):
+            continue
+        if os.path.lexists(os.path.join(folder, "verify.md")):
+            found.append((-int(name.split("-")[0]), name, branch, tip))
+    found.sort()
+    if len(found) > BRANCH_CAP:
+        say(f"{project}: {len(found)} loop branches have a record; judging the newest {BRANCH_CAP}")
+    return [(name, branch, tip) for _, name, branch, tip in found[:BRANCH_CAP]]
 
 
 def judge(specs, production, rel, commit, merge):
@@ -456,28 +519,91 @@ def post_status(repo, commit, status, token):
         return f"the post failed: {getattr(error, 'reason', error)}"
 
 
-def status_target(specs, rel, work, token):
-    """Judge one spec folder at the commit its record names; return (repo, commit, [status bodies])."""
-    parts = rel.replace("\\", "/").split("/")
-    if len(parts) != 2:
-        raise CannotJudge("the spec folder is not project/NNN-slug")
-    folder = ci_spec_folder(argparse.Namespace(spec_folder="/".join(parts), branch=None), specs)
-    repo = production_repo(folder)
-    commit = (header(read(os.path.join(folder, "verify.md")) or "")[0] or "")
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
-        raise CannotJudge("verify.md names no full commit")
-    fetch_commit(work, repo, commit, token)
+def bodies_for(description, state, target):
+    """Return the two status bodies, one per context, all with one state and one description."""
+    return [{"state": state, "description": description, "context": context, **target} for context, _ in CONTEXTS]
+
+
+def deliver(rel, repo, commit, bodies, token, posting, lenient=False):
+    """Post (or print) status bodies on a commit; return how many posts failed. A lenient 4xx is not a failure."""
+    failed = 0
+    for body in bodies:
+        if not posting:
+            print(json.dumps({"repo": repo, "commit": commit, **body}, sort_keys=True))
+            continue
+        why = post_status(repo, commit, body, token)
+        say(f"{rel}: {body['context']} {body['state']}" + (f": not posted: {why}" if why else ": posted"), token)
+        failed += bool(why) and not (lenient and why.startswith("GitHub answered 4"))
+    return failed
+
+
+def earlier_commits(specs, rel):
+    """Return the commits the last 20 versions of the spec folder's verify.md named, newest first."""
+    path = f"{rel}/verify.md"
+    try:
+        log = subprocess.run(["git", "--literal-pathspecs", "-C", specs, "log", "-n", str(HISTORY), "--format=%H",
+                              "--", path], capture_output=True, text=True, check=False, timeout=60)
+        found = []
+        for rev in log.stdout.split() if log.returncode == 0 else []:
+            with subprocess.Popen(["git", "-C", specs, "cat-file", "blob", f"{rev}:{path}"], stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL) as proc:
+                data = proc.stdout.read(MAX_BYTES + 1)
+                proc.kill()
+            named = header(data.decode("utf-8", "replace"))[0] if len(data) <= MAX_BYTES else None
+            if named and FULL_COMMIT.fullmatch(named):
+                found.append(named)
+        return found
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def judge_target(ctx, name, tip, number):
+    """Judge one loop branch's record at its tip and post; then mark the commits older records named as superseded."""
+    rel, failed = f"{ctx['project']}/{name}", 0
     link = os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_RUN_ID")
     target = {"target_url": f"{link[0]}/{link[1]}/actions/runs/{link[2]}"} if all(link) else {}
-    bodies = []
-    for context, merge in CONTEXTS:
-        code, line = judge(specs, work, "/".join(parts), commit, merge)
-        bodies.append({"state": STATES[code], "description": line, "context": context, **target})
-    return repo, commit, bodies
+    try:
+        if time.monotonic() > ctx["deadline"]:
+            bodies = bodies_for(summary("ran out of time"), "error", target)
+        else:
+            fetch_commit(os.path.join(ctx["work"], f"p{number}"), ctx["repo"], tip, ctx["token"])
+            bodies = []
+            for context, merge in CONTEXTS:
+                code, line = judge(ctx["specs"], os.path.join(ctx["work"], f"p{number}"), rel, tip, merge)
+                bodies.append({"state": STATES[code], "description": line, "context": context, **target})
+    except CannotJudge as error:
+        say(f"{rel}: could not judge: {error}", ctx["token"])
+        bodies = bodies_for(summary("could not judge:", str(error)), "error", target)
+    except Exception as error:  # noqa: BLE001 - one target's surprise must not end the run
+        say(f"{rel}: could not judge: unexpected {type(error).__name__}", ctx["token"])
+        bodies = bodies_for(summary("could not judge:", "an unexpected error"), "error", target)
+    failed += deliver(rel, ctx["repo"], tip, bodies, ctx["token"], ctx["posting"])
+    if time.monotonic() > ctx["deadline"]:
+        return failed
+    older = [commit for commit in dict.fromkeys(earlier_commits(ctx["specs"], rel)) if commit not in ctx["keep"]]
+    for commit in older:
+        if commit != tip:
+            failed += deliver(rel, ctx["repo"], commit, bodies_for(SUPERSEDED, "failure", target), ctx["token"],
+                              ctx["posting"], lenient=True)
+    return failed
+
+
+def judge_project(ctx, only=None):
+    """Judge every loop branch of one allowed project; return how many things failed."""
+    agrees(ctx["specs"], ctx["project"], ctx["repo"])
+    try:
+        tips, ctx["keep"] = remote_heads(ctx["repo"], ctx["token"])
+    except CannotJudge as error:
+        raise CannotJudge(f"{error}; no status posted for this project, superseded ones included") from error
+    targets = project_targets(ctx["specs"], ctx["project"], tips, only)
+    if not targets:
+        say(f"{ctx['project']}: no loop branch with a verification record; nothing to judge")
+        return 1 if only else 0
+    return sum(judge_target(ctx, name, tip, next(ctx["count"])) for name, _, tip in targets)
 
 
 def ci_status(args):
-    """Post the verification record's verdict as two commit statuses on the commit it names; exit 1 on any failure."""
+    """Post each allowed project's loop-branch records as two statuses on each branch tip; exit 1 on a failure."""
     specs, work = os.path.abspath(args.specs), os.path.abspath(args.work)
     token = os.environ.get(STATUS_TOKEN, "").strip()
     if args.post and not token:
@@ -486,32 +612,33 @@ def ci_status(args):
     if re.search(r"\s", token):
         say(f"nothing posted: {STATUS_TOKEN} is not a token")
         return 1
-    posting = args.post or (bool(token) and not args.print)
     try:
-        targets = [args.spec_folder] if args.spec_folder else changed_folders(specs, args.changed_since)
-    except (OSError, CannotCheck) as error:
-        say(f"could not list the changed records: {error}", token)
+        allow = parse_allow(args.allow or [], os.environ.get(ENV_PROJECTS, ""))
+    except CannotJudge as error:
+        say(f"nothing judged: {error}")
         return 1
-    if not targets:
-        say("no verification record changed; nothing to judge")
+    if not allow:
+        say(f"nothing judged: no project allow-list; give --allow project=owner/name or set {ENV_PROJECTS}")
+        return 1
+    only = None
+    if args.spec_folder:
+        parts = args.spec_folder.replace("\\", "/").split("/")
+        if len(parts) != 2 or parts[0] not in allow:
+            say("nothing judged: the spec folder is not project/NNN-slug of an allowed project")
+            return 1
+        allow, only = {parts[0]: allow[parts[0]]}, parts[1]
+    base = {"specs": specs, "work": work, "token": token, "posting": args.post or (bool(token) and not args.print),
+            "deadline": time.monotonic() + RUN_SECONDS, "count": iter(range(10 ** 6))}
     failed = 0
-    for number, rel in enumerate(targets):
+    for project, repo in sorted(allow.items()):
         try:
-            repo, commit, bodies = status_target(specs, rel, os.path.join(work, f"p{number}"), token)
-        except Skipped as error:
-            say(f"{rel}: skipped: {error}", token)
-            continue
-        except (CannotJudge, CannotCheck, OSError, subprocess.SubprocessError) as error:
-            say(f"{rel}: could not judge: {error}", token)
+            failed += judge_project({**base, "project": project, "repo": repo}, only)
+        except CannotJudge as error:
+            say(f"{project}: refused: {error}", token)
             failed += 1
-            continue
-        for body in bodies:
-            if not posting:
-                print(json.dumps({"repo": repo, "commit": commit, **body}, sort_keys=True))
-                continue
-            why = post_status(repo, commit, body, token)
-            say(f"{rel}: {body['context']} {body['state']}" + (f": not posted: {why}" if why else ": posted"), token)
-            failed += bool(why)
+        except Exception as error:  # noqa: BLE001 - one project's surprise must not end the run
+            say(f"{project}: refused: unexpected {type(error).__name__}", token)
+            failed += 1
     return 1 if failed else 0
 
 
@@ -532,12 +659,12 @@ def main(argv=None):
     cis.add_argument("--production-key", help="with --branch: the key a project folder's .production-key holds")
     cis.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     cis.set_defaults(run=ci)
-    sts = commands.add_parser("ci-status", help="post the record's verdict as two commit statuses on its commit")
+    sts = commands.add_parser("ci-status", help="post each loop branch record's verdict as two statuses on its tip")
     sts.add_argument("--specs", required=True, help="a checkout of the specs repo, with its history")
-    sts.add_argument("--work", required=True, help="a folder for the fetched production commits")
-    where = sts.add_mutually_exclusive_group(required=True)
-    where.add_argument("--changed-since", help="judge each record changed since this specs commit (zeros: the newest)")
-    where.add_argument("--spec-folder", help="judge this one spec folder, project/NNN-slug")
+    sts.add_argument("--work", required=True, help="a folder for the fetched branch tips")
+    sts.add_argument("--allow", action="append", metavar="PROJECT=OWNER/NAME",
+                     help=f"bind a project folder to its production repo (repeatable; also {ENV_PROJECTS})")
+    sts.add_argument("--spec-folder", help="judge only this spec folder, project/NNN-slug, by the same rules")
     how = sts.add_mutually_exclusive_group()
     how.add_argument("--post", action="store_true", help=f"post the statuses; needs {STATUS_TOKEN} in the environment")
     how.add_argument("--print", action="store_true", help="print what would be posted, as JSON lines")

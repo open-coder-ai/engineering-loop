@@ -7,12 +7,14 @@ import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 
 import loop_paths
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
+SAFE_BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
 NEEDED = "engineering-loop/all-pass"
 MARKER = "hook-seen.json"
@@ -125,7 +127,8 @@ def github_enforces(key, branch):
     gh = shutil.which("gh")
     if gh is None:
         return False, "the gh command is not installed, so GitHub could not be asked"
-    base = f"repos/{repo.group(1)}/{repo.group(2)}"
+    base = "repos/" + "/".join(urllib.parse.quote(part, safe="") for part in repo.groups())
+    branch = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
     by_branch = branch_contexts(gh_json(gh, f"{base}/branches/{branch}"))
     if NEEDED in (by_branch or ()):
         return True, None
@@ -137,6 +140,12 @@ def github_enforces(key, branch):
     if not by_branch | by_rules:
         return False, f"GitHub requires no status checks on {branch}, so {NEEDED} is not required"
     return False, f"the required status checks on {branch} do not include {NEEDED}"
+
+
+def usable(branch):
+    """Say whether a branch name is safe to put in an API path: no '..', no leading '-' or '/', no '//'."""
+    return bool(SAFE_BRANCH.fullmatch(branch)) and ".." not in branch and "//" not in branch and not (
+        branch.startswith(("-", "/")) or "." in branch.split("/"))
 
 
 def decide(repo, pr_only):
@@ -159,6 +168,8 @@ def decide(repo, pr_only):
     branch = DEFAULT_BRANCH.search(text)
     if not branch:
         return "pr-only", "the settings file names no default branch"
+    if not usable(branch.group(1)):
+        return "pr-only", "the default branch name in the settings file is not usable"
     enforced, why = github_enforces(paths["key"], branch.group(1))
     return ("auto", None) if enforced else ("pr-only", why)
 

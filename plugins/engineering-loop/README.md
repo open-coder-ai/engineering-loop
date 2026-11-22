@@ -233,35 +233,64 @@ Not tested: the question to GitHub has only been run against a stand-in for `gh`
 
 ## A check GitHub enforces: built, never run on GitHub
 The record lives in the specs repo, which a production pull request cannot see. So the specs repo posts the verdict
-where the production repo can see it: a commit status on the production commit the record names. The workflow
+where the production repo can see it: a commit status on the tip of the loop's branch. The workflow
 `skills/setup/templates/verify-status.yml` is installed by a person in the **specs repo**; nothing is added to the
-production repo. On a push that changes a `verify.md` or `tests-lock.json` it runs
-`verify_record.py ci-status --specs [checkout] --work [folder] --post --changed-since [commit before the push]`,
-which for each changed spec folder reads `[project]/.production-key` (only `github.com/owner/name` is posted to),
-fetches that one commit of the production repo, judges the record and posts two statuses on it:
-`engineering-loop/verified` (the record is well formed, current and bound to the commit, spec and tests lock, with no
-`fail` row) and `engineering-loop/all-pass` (every requirement is a `pass`). `--print` shows what would be posted and
-posts nothing. The token `ENGINEERING_LOOP_STATUS_TOKEN` (a fine-grained token on the production repo: Contents read,
-Commit statuses write) reaches git through git's environment-based config and the API in a header; it is never put on
-a command line, in a URL or in a file, and never printed. One commit is enough: the lock check reads the locked
-files' content at that commit and the commit's file list, nothing older. The scripts are checked out from a pinned
-commit of this plugin's repo, never from the specs repo.
+production repo. On a push that changes a `verify.md`, `spec.md`, `tests-lock.json` or `.production-key` it runs
+`verify_record.py ci-status --specs [checkout] --work [folder] --post`. Each run judges the whole state, so a dropped
+or reordered run leaves nothing unjudged.
 
-**Why a newer commit is safe.** A status sits on one commit. A commit pushed after verification has no status, so the
-required check is missing and GitHub refuses the merge until the loop verifies that commit.
+**What is bound, and by whom.**
+- Project to production repo: by a person's allow-list, the repository variable `ENGINEERING_LOOP_PROJECTS`
+  (`project=owner/name`, one per line or comma-separated; or `--allow project=owner/name`). With no allow-list nothing
+  is judged. `[project]/.production-key` must agree with its entry (case aside), else the project is refused and
+  nothing is posted for it.
+- Record to commit: for each allowed project the run lists the production repo's `loop/[nnn]-[slug]` branches
+  (`git ls-remote`; other names are ignored), and for each one that has a spec folder with a `verify.md` it fetches
+  the branch **tip**. The record must name exactly that tip. Two statuses are posted on the tip:
+  `engineering-loop/verified` (well formed, current, bound to the tip, the spec and the tests lock, no `fail` row)
+  and `engineering-loop/all-pass` (every requirement is a `pass`). A tip that was looked at but cannot be judged
+  gets `error`, never a standing success. At most 30 branches per project per run, highest number first; the run
+  says when it cut some. A run that passes 8 minutes marks the rest `error` ("ran out of time").
+- Old commits: a commit that an earlier version of the record (last 20 versions in the specs history) named, and
+  that is not the tip, gets `failure` "superseded by a newer record", unless it is the head of any branch or pull
+  request of the production repo.
+- Files: a symbolic link among the spec folder's files or `.production-key`, or a file over 2 MB, cannot be judged.
+  Each fetch and listing has a 120 second limit. An unexpected error in one target posts `error` for it and the run
+  goes on. `--print` shows what would be posted and posts nothing; `--spec-folder [project]/[nnn]-[slug]` judges one
+  folder by the same rules.
 
-**Status: built, never run on GitHub.** Tested against a local stand-in for the API and a local bare repository. Not
-seen on GitHub: the workflow, the fine-grained token's rights, a fetch of one commit by hash from github.com, the
-status appearing on a pull request, or a ruleset requiring it.
+The token `ENGINEERING_LOOP_STATUS_TOKEN` (a fine-grained token on the production repo: Contents read, Commit
+statuses write) reaches git through git's environment-based config and the API in a header; it is never put on a
+command line, in a URL or in a file, and never printed. The scripts are checked out from a pinned commit of this
+plugin's repo, never from the specs repo.
+
+**Where the token lives.** The job declares `environment: engineering-loop` and runs only on the specs repo's default
+branch, for a push and for a manual run alike. A person creates the environment `engineering-loop`, restricts its
+deployment branches to the default branch only, and stores the token there, not as a repository secret. The stronger
+choice is to add themselves as a required reviewer, so every posting run waits for a person. None of this is checked
+by the scripts, and none has been checked on GitHub.
+
+**Why a newer commit is safe.** A status sits on one commit. A commit pushed to the loop branch after verification is
+the new tip, the record names the old one, and the tip is judged `failure` until the loop verifies it.
+
+**Status: built, never run on GitHub.** Tested against a local stand-in for the API and local bare repositories. Not
+seen on GitHub: the workflow, the environment and its branch rule, the `**/.production-key` path filter, the
+fine-grained token's rights, `git ls-remote` and a fetch by hash from github.com, the status appearing on a pull
+request, or a ruleset requiring it.
 
 **Limits.**
 1. Requiring the status makes the production repo refuse every pull request that is not a verified loop run, unless
    the person lists bypass actors in the branch rules.
 2. Anyone who holds a credential that can write commit statuses on the production repo, or can edit the workflow in
-   the specs repo, or is a bypass actor, can defeat it. It holds only where the agent's own credential has none of
-   those.
-3. It proves the record is well formed, current and bound to the commit, the spec and the tests lock. It does not
-   prove the verifier's judgement was right.
+   the specs repo, or is a bypass actor, can defeat it. The agent commits directly to the specs repo's default
+   branch, so unless a person protects the `.github/` folder there (a push rule on file paths, where the plan offers
+   it; not checked) or sets a required reviewer on the environment, the agent can change the workflow itself and post
+   any status.
+3. It proves the record is well formed, current and bound to the tip, the spec and the tests lock. It does not prove
+   the verifier's judgement was right.
+4. The agent controls which commit an old record names, so it can have `failure` posted on a commit that no branch or
+   pull request currently points at. A commit that is the head of any `refs/heads/*` or `refs/pull/*/head` in the
+   same `git ls-remote` listing is left alone; if that listing fails, no status is posted for the project.
 
 ## What is enforced, and where
 | Where | What holds there | What does not |

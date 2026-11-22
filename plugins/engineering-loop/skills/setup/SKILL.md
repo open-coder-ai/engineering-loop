@@ -115,18 +115,26 @@ filled template, and nothing more. Do not create the secret, do not change branc
 workflow or write to the specs repo's `.github/` folder.
 1. Print `templates/verify-status.yml` with `__ENGINEERING_LOOP_REF__` replaced by the full commit of the
    engineering-loop plugin the person wants pinned (ask them for it; never write a branch or tag name there).
-2. Tell the person to copy it into the **specs repo** as `.github/workflows/engineering-loop-verify.yml`, and to add
-   the secret `ENGINEERING_LOOP_STATUS_TOKEN` there: a fine-grained token on the production repo with Contents read
-   and Commit statuses write, and nothing else. It must not be the token this agent uses.
-3. Tell the person to require the status `engineering-loop/verified` in the production repo's branch rules, and
+2. Tell the person to copy it into the **specs repo** as `.github/workflows/engineering-loop-verify.yml`.
+3. Tell the person to create the repository variable `ENGINEERING_LOOP_PROJECTS` in the specs repo: one
+   `project=owner/name` per line, the project folder and the production repo it belongs to. Nothing is judged for a
+   project not listed, and its `.production-key` must agree with its line.
+4. Tell the person to create the environment `engineering-loop` in the specs repo, restrict its deployment branches
+   to the default branch only, and store `ENGINEERING_LOOP_STATUS_TOKEN` there, not as a repository secret: a
+   fine-grained token on the production repo with Contents read and Commit statuses write, and nothing else. It
+   must not be the token this agent uses. The stronger choice: add themselves as a required reviewer of the
+   environment, so every posting run waits for a person.
+5. Tell the person to require the status `engineering-loop/verified` in the production repo's branch rules, and
    `engineering-loop/all-pass` as well if the loop may auto-merge (the merge policy asks for it).
-4. Tell the person what this costs: the production repo then refuses every pull request that is not a verified loop
-   run, unless they list bypass actors; and it holds only where this agent's credential cannot write commit
-   statuses, edit that workflow or bypass the rules.
+6. Tell the person what this costs and where it stops: the production repo then refuses every pull request that is
+   not a verified loop run, unless they list bypass actors. The agent commits directly to the specs repo's default
+   branch, so unless a person protects the `.github/` folder there (a push rule on file paths, where the plan offers
+   it; not checked) or sets a required reviewer on the environment, the agent can change the workflow itself and
+   post any status. Do not say either protection is in place: you have not checked GitHub.
 To see what the workflow would post, without posting, from the specs repo checkout:
 `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" ci-status --specs [specs repo] --work [empty folder]
---spec-folder [project]/[nnn]-[slug] --print`. It needs no token for a public production repo; it fetches the
-record's commit into the folder it is given.
+--allow [project]=[owner]/[name] --spec-folder [project]/[nnn]-[slug] --print`. It needs no token for a public
+production repo; it lists the repo's `loop/` branches and fetches the branch tip into the folder it is given.
 
 ## 6. Commit and report
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.

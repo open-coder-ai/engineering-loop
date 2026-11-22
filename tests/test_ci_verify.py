@@ -296,6 +296,34 @@ class CiVerify(RepoCase):
         outcomes.add(self.ci()[0])
         self.assertEqual(outcomes, {0, 1, 2})
 
+    def test_F5_a_symlink_among_the_files_read_or_an_oversize_one_could_not_be_judged_and_nothing_is_read(self):
+        self.finished()
+        for name in ("spec.md", "verify.md", "tests-lock.json"):
+            path = os.path.join(self.spec, name)
+            os.rename(path, path + ".saved")
+            os.symlink("/dev/zero", path)
+            code, lines = self.ci()
+            self.assertEqual((code, lines), (2, [f"engineering-loop: could not judge: {name} is a symbolic link"]))
+            os.remove(path)
+            os.rename(path + ".saved", path)
+        write(self.spec, "spec.md", "x" * (2 * 1024 * 1024 + 1))
+        self.assertEqual(self.ci(), (2, ["engineering-loop: could not judge: spec.md is over 2 MB"]))
+        write(self.spec, "spec.md", SPEC)
+        os.remove(os.path.join(self.project, ".production-key"))
+        os.symlink("/dev/zero", os.path.join(self.project, ".production-key"))
+        code, lines = self.ci("--branch", "loop/001-export", "--production-key", KEY, folder=False)
+        self.assertEqual((code, lines), (2, ["engineering-loop: could not judge: .production-key is a symbolic link"]))
+
+    def test_F6_a_file_name_that_is_not_utf8_in_the_production_commit_is_still_judged(self):
+        self.finished()
+        with open(os.path.join(os.fsencode(self.repo), b"src\xff\xfe.py"), "w", encoding="utf-8") as handle:
+            handle.write("x = 1\n")
+        self.commit("a name that is not utf-8")
+        self.record()
+        self.save("verified again")
+        code, lines = self.ci()
+        self.assertEqual((code, lines[-1]), (0, "engineering-loop: verified"), lines)
+
 
 if __name__ == "__main__":
     import unittest

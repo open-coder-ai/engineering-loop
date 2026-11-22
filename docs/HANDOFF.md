@@ -84,9 +84,9 @@ It holds:
 - `merge_policy.py` asks GitHub whether the default branch requires the status `engineering-loop/all-pass`. That
   question has only been run against a stand-in for `gh`, never against a real repository.
 - The verification status workflow (`skills/setup/templates/verify-status.yml`, `verify_record.py ci-status`) has
-  only run against a local stand-in for the API and a local bare repository. Not seen on GitHub: the workflow, the
-  fine-grained token's rights, fetching one commit by hash from github.com, the status on a pull request, a
-  ruleset requiring it.
+  only run against a local stand-in for the API and local bare repositories. Not seen on GitHub: the workflow, the
+  environment, the fine-grained token's rights, listing branches and fetching by hash from github.com, the status on
+  a pull request, a ruleset requiring it.
 - The marker the gate leaves when it runs as a hook (`~/.engineering-loop/hook-seen.json`) has not been seen in a
   real session since it was added. It is not proof: an agent with file access can write it.
 - `loop_paths.py reserve` has been run against a local bare remote in tests, never against a real one.
@@ -233,7 +233,7 @@ branch `review-remediation`:
 
 | Finding | Status |
 | --- | --- |
-| H1. Verification is not bound to the merge candidate | Partly. Bound locally: commit, spec, tests lock, pushed branch, base not moved. Built, never run on GitHub: a status posted from the specs repo (see "Verification status check") |
+| H1. Verification is not bound to the merge candidate | Partly. Bound locally: commit, spec, tests lock, pushed branch, base not moved. Built, never run on GitHub: a status posted from the specs repo on the loop branch tip (see "Verification status check") |
 | H2. Requirement checks accept malformed or incomplete evidence | Remediated: one strict schema, used by verify, the gate and `check_coverage.py`. Open: only that a pass's evidence cells are filled is checked, not that they are true |
 | H3. Untrusted inputs share a session with write authority | Partly. `pr-only` by default; rules that content is data and that sub-agents never push or merge; the plugin README says what is enforced where. Open: separate credentials or permissions for sub-agents |
 | H4. Test integrity does not persist through Ship | Remediated locally: `tests-lock.json` lasts to the merge, cannot be removed or emptied once committed, and with it a commit subject authorises nothing (the skills create it for every task; a run that never had one falls back to the older commit-subject rule). The approver is a name the caller gives; only that it is not the code-writing agent is checked. Open: CI in the production repo cannot see the lock |
@@ -303,20 +303,40 @@ Owner decision, 2026-11-22: GitHub itself enforces the verification record, and 
 repo. Nothing is added to the production repo. Read the plugin README's "A check GitHub enforces" for how it works.
 - Install, by a person: copy `skills/setup/templates/verify-status.yml` to the specs repo as
   `.github/workflows/engineering-loop-verify.yml`, fill `__ENGINEERING_LOOP_REF__` with a full commit of this
-  plugin's repo, add the secret `ENGINEERING_LOOP_STATUS_TOKEN` (fine-grained, on the production repo: Contents read,
-  Commit statuses write), and require `engineering-loop/verified` (and `engineering-loop/all-pass` for auto-merge)
-  in the production repo's branch rules. While this plugin's repo is private, its checkout needs a token that can
-  read it.
-- A status sits on one commit, so a commit pushed after verification has no status: the required check is missing
-  and GitHub refuses the merge until the loop verifies again.
+  plugin's repo, create the repository variable `ENGINEERING_LOOP_PROJECTS` (`project=owner/name` lines), create the
+  environment `engineering-loop` limited to the default branch and store `ENGINEERING_LOOP_STATUS_TOKEN` there
+  (fine-grained, on the production repo: Contents read, Commit statuses write; not a repository secret), and require
+  `engineering-loop/verified` (and `engineering-loop/all-pass` for auto-merge) in the production repo's branch rules.
+  Stronger: add yourself as a required reviewer of the environment. While this plugin's repo is private, its
+  checkout needs a token that can read it.
+- What is bound: project to production repo by that person's allow-list (and `.production-key` must agree); record
+  to the loop branch's tip (every run lists the `loop/[nnn]-[slug]` branches and judges each tip that has a record);
+  old commits an earlier record named are marked `failure` "superseded". Every run judges the whole state, so a
+  dropped run leaves nothing unjudged.
 - Limits: (a) requiring the status makes the production repo refuse every pull request that is not a verified loop
   run, unless bypass actors are listed in the branch rules; (b) anyone holding a credential that can write commit
   statuses on the production repo, or that can edit the workflow in the specs repo, or that is a bypass actor, can
-  defeat it, so it holds only where the agent's own credential has none of those; (c) it proves the record is well
-  formed, current and bound to the commit, the spec and the tests lock, not that the verifier's judgement was right.
-- Not checked against GitHub: that a fine-grained token with only those two rights can fetch a commit by hash and
-  post a status; that `x-access-token` as the user name works for it over HTTPS; that a ruleset or branch
-  protection accepts a status context no workflow in the production repo produces.
+  defeat it. The agent commits directly to the specs repo's default branch, so unless a person protects the
+  `.github/` folder there (a push rule on file paths, where the plan offers it; not checked) or sets a required
+  reviewer on the environment, the agent can change the workflow itself and post any status; (c) it proves the record
+  is well formed, current and bound to the tip, the spec and the tests lock, not that the verifier's judgement was
+  right; (d) the agent can have `failure` posted, by naming it in an old record, on a commit no branch or
+  pull request head points at; a head of any `refs/heads/*` or `refs/pull/*/head` is never marked.
+- Not checked against GitHub: that a fine-grained token with only those two rights can list branches, fetch a commit
+  by hash and post a status; that `x-access-token` as the user name works for it over HTTPS; that a ruleset or
+  branch protection accepts a status context no workflow in the production repo produces; that the environment's
+  branch rule and required reviewer behave as described; that the `**/.production-key` path filter matches.
+
+### Independent security review of the status check, 2026-11-22
+Found: F1 a record could name any commit, and `.production-key` (agent-written) chose the repo the token posts to;
+F2 the secret was reachable from a workflow on any branch and a manual run skipped the default-branch condition; F3
+`spec.md` was not a trigger and an old commit kept its success; F4 a dropped middle run left a record unjudged; F5 a
+symlink to `/dev/zero` killed the job, no cap on work; F6 a non-UTF-8 file name ended the run with nothing posted; F7
+`merge_policy.py` put an unchecked default branch name in a `gh api` path. Fixed: allow-list variable and the
+record judged against the loop branch tip (F1, F4); environment secret and default-branch condition for both events,
+`spec.md` and `.production-key` as triggers, old commits marked superseded, unjudgeable tip marked `error` (F2, F3);
+symlink, size, time limits (F5); surrogate-escaped git output and a per-target catch (F6); branch name validation and
+quoting (F7). All tested against stand-ins only; none run on GitHub.
 
 ## Research behind the decisions
 Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable

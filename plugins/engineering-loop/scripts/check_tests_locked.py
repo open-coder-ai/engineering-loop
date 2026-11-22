@@ -138,7 +138,8 @@ def committed_locks(spec_dir, count):
 
     def run(where, *args):
         """Run git in a folder of the specs repo."""
-        return subprocess.run(["git", "-C", where, *args], capture_output=True, text=True, check=False)
+        return subprocess.run(["git", "-C", where, *args], capture_output=True, text=True,
+                errors="surrogateescape", check=False)
 
     top = run(folder, "rev-parse", "--show-toplevel")
     if top.returncode != 0:

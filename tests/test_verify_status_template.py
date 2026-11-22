@@ -74,9 +74,22 @@ class VerifyStatusTemplate(unittest.TestCase):
         for block in run_blocks():
             self.assertNotRegex(block, r"echo|printenv|\benv\b|set -x|STATUS_TOKEN")
 
+    def test_F2_the_job_uses_the_environment_and_runs_only_on_the_default_branch_for_both_events(self):
+        text = "\n".join(lines())
+        self.assertEqual(len(re.findall(r"^\s+environment: engineering-loop$", text, re.MULTILINE)), 1)
+        conditions = re.findall(r"^\s+if: (.*)$", text, re.MULTILINE)
+        self.assertEqual(conditions, ["github.ref_name == github.event.repository.default_branch"])
+        self.assertNotIn("workflow_dispatch ||", text)
+        job = text[text.index("verify-status:"):]
+        self.assertLess(job.index("environment: engineering-loop"), job.index("secrets."))
+        self.assertEqual(text[: text.index("verify-status:")].count("secrets."), 0)
+        self.assertIn("ENGINEERING_LOOP_PROJECTS: ${{ vars.ENGINEERING_LOOP_PROJECTS }}", text)
+        self.assertNotIn("--changed-since", text)
+
     def test_it_runs_on_a_push_of_the_records_and_by_hand_with_one_folder(self):
         text = "\n".join(lines())
-        self.assertRegex(text, r'paths:\n\s+- "\*\*/verify\.md"\n\s+- "\*\*/tests-lock\.json"')
+        paths = ["**/verify.md", "**/tests-lock.json", "**/spec.md", "**/.production-key"]
+        self.assertRegex(text, r"paths:\n" + r"\n".join(rf'\s+- "{re.escape(path)}"' for path in paths))
         self.assertIn("workflow_dispatch:", text)
         self.assertIn("spec_folder:", text)
         self.assertIn("github.event.repository.default_branch", text)

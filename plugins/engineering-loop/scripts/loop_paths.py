@@ -32,13 +32,15 @@ def home():
 
 def git(repo, *args):
     """Return a git command's output stripped, or None when it fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+            errors="surrogateescape", check=False)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
 def run_git(repo, *args):
     """Run a git command and return (exit code, output, error text), so a failure is never read as an empty answer."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+            errors="surrogateescape", check=False)
     return result.returncode, result.stdout.strip(), result.stderr.strip()
 
 

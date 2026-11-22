@@ -51,8 +51,10 @@ operation under "In progress" before you start it, and clear it when you have co
    request number, the merge policy line, the commit verified) into `run-summary.md`, remove `.run/`, and commit
    and push the specs repo. If the run stopped for any other reason, keep `.run/` so it can resume.
 8. **Verification status.** Only when the project uses the status check (its production repo requires
-   `engineering-loop/verified`): after the specs repo is pushed, wait for the status on the commit the record names,
-   with `gh api repos/[owner]/[name]/commits/[sha]/status` (read-only; repeat every 30 seconds, up to 10 minutes),
-   and report each `engineering-loop/` context's state. Never post a status yourself.
-   `failure` or `error` is a finding to report, not something to work round.
+   `engineering-loop/verified`): after the specs repo is pushed, wait for the status on the tip of the loop branch
+   (the commit the record names; the workflow judges the branch tip, and only for a project a person listed in
+   `ENGINEERING_LOOP_PROJECTS`), with `gh api repos/[owner]/[name]/commits/[sha]/status` (read-only; repeat every
+   30 seconds, up to 10 minutes), and report each `engineering-loop/` context's state. Never post a status yourself.
+   `failure` or `error` is a finding to report, not something to work round; a push to the loop branch after the
+   record was written makes the record name an old commit, so verify again.
 9. Report as the `engineering-loop:run` skill says.
