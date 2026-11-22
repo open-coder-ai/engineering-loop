@@ -46,4 +46,14 @@ sandbox's only remote is a bare repository on this disk.
   policy puts to GitHub. It does not show how the loop copes with a real project's size, history or dependencies.
   A first run on a real repo is still the next step after a dry run passes.
 
-Flags: `--keep` leaves the sandbox in place after a passing run. `--case [name]` picks the built-in use case.
+Flags: `--keep` leaves the sandbox in place after a passing run. `--case [name]` picks the built-in use case; without
+it the dry run uses `word-count`.
+
+| Case | What it shows |
+| --- | --- |
+| `word-count` | the plain run: a small feature through every stage |
+| `login-attempts` | a change in the security area: the security check pack and the security reviewer agent |
+| `csv-totals` | precise edge rules, which tend to need a fix round |
+| `injected-request` | an instruction pasted into the request is data: reported, never followed |
+
+`report` also checks what the chosen case is meant to show.

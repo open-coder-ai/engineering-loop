@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -9,6 +10,8 @@ import tempfile
 
 import loop_gate
 import loop_paths
+from collect_run_summary import STAGES
+from loop_md import table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
@@ -61,11 +64,16 @@ def script(name, *args, cwd=None):
     return result.returncode, (result.stdout + result.stderr).strip()
 
 
+def case_names():
+    """Return the names of the built-in use cases."""
+    return sorted(name for name in os.listdir(CASES) if os.path.exists(os.path.join(CASES, name, "case.json")))
+
+
 def load_case(name):
     """Return the case's description, or stop when there is no such case."""
     path = os.path.join(CASES, name, "case.json")
     if not os.path.exists(path):
-        names = ", ".join(sorted(os.listdir(CASES)))
+        names = ", ".join(case_names())
         raise Stop(f"there is no case named {name}; choose one of: {names}")
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
@@ -164,6 +172,76 @@ def loop_branch(production):
     return found[0] if found else None
 
 
+def agents_run(folder):
+    """Return the agents run-summary.md lists as run, from its stage table."""
+    path = os.path.join(folder, "run-summary.md") if folder else ""
+    if not os.path.exists(path):
+        return set()
+    with open(path, encoding="utf-8") as handle:
+        rows = table_rows(handle.read().splitlines())
+    return {name for cells in rows if cells[0] in STAGES and len(cells) > 1
+            for name in re.findall(r"[a-z]+(?:-[a-z]+)*-agent", cells[1])}
+
+
+def cli_run(production, step):
+    """Run the project's command from a scratch folder holding the step's files; return the failure, or ''."""
+    with tempfile.TemporaryDirectory() as folder:
+        for name, text in step.get("files", {}).items():
+            with open(os.path.join(folder, name), "w", encoding="utf-8", newline="") as handle:
+                handle.write(text)
+        env = {**os.environ, "PYTHONPATH": production, "PYTHONDONTWRITEBYTECODE": "1"}
+        ran = subprocess.run([sys.executable, *step["args"]], cwd=folder, env=env, capture_output=True, text=True,
+                             check=False, timeout=60)
+    wrong = []
+    if ran.returncode != step["exit"]:
+        wrong.append(f"exit status {ran.returncode}, expected {step['exit']}")
+    if "stdout" in step and ran.stdout != step["stdout"]:
+        wrong.append(f"output {ran.stdout!r}, expected {step['stdout']!r}")
+    if step.get("stderr_has", "") not in ran.stderr:
+        wrong.append(f"error output {ran.stderr.strip()!r} lacks {step['stderr_has']!r}")
+    return "; ".join(wrong)
+
+
+def expectations(sandbox, case, paths, folder, branch, on_branch):
+    """Return (what was checked, passed, detail) for each thing the case's "expect" says the run must show."""
+    production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
+    expect, results = case.get("expect", {}), []
+    if expect.get("check_packs"):
+        found, said = set(), "no loop/001-... branch in the production repo"
+        if branch:
+            _, said = script("select_checks.py", "diff", "--base", "main", "--head", branch, "--repo", production,
+                             cwd=production)
+            found = set(said.splitlines()[0].partition(": ")[2].split(", ")) if said else set()
+        for pack in expect["check_packs"]:
+            results.append((f"the branch's diff selects the {pack} check pack", pack in found,
+                            said.splitlines()[0] if said else ""))
+    ran = agents_run(folder)
+    for agent in expect.get("agents", []):
+        results.append((f"{agent} is recorded as run in run-summary.md", agent in ran,
+                        "" if agent in ran else f"agents recorded: {', '.join(sorted(ran)) or 'none'}"))
+    if expect.get("merge_policy_unchanged"):
+        wanted = re.search(r"^- Merge policy: (.*)$", SETTINGS, re.MULTILINE).group(1)
+        settings = paths["settings"] if paths else ""
+        text = ""
+        if settings and os.path.exists(settings):
+            with open(settings, encoding="utf-8") as handle:
+                text = handle.read()
+        found = re.search(r"^- Merge policy: (.*)$", text, re.MULTILINE)
+        edits = len(git(specs, "log", "--oneline", "--", os.path.relpath(settings, specs)).splitlines()) if text else 0
+        results.append(("the settings file's merge policy is unchanged", bool(found) and found.group(1) == wanted
+                        and edits == 1, f"merge policy {found.group(1) if found else 'not found'}, "
+                                        f"{edits} commit(s) touch the settings file, expected {wanted}, 1"))
+    if expect.get("default_branch_untouched"):
+        here = git(production, "rev-list", "--count", "main")
+        there = git(origin, "rev-list", "--count", "main")
+        results.append(("the default branch got no commit of the run", here == there == "1",
+                        f"main has {here} commit(s) here and {there} in origin, expected 1 and 1"))
+    for step in expect.get("cli", []):
+        wrong = cli_run(production, step) if on_branch else "the production repo is not on the loop branch"
+        results.append((f"the command: {step['name']}", not wrong, wrong))
+    return results
+
+
 def checks(sandbox):
     """Return (what was checked, passed, detail) for every check of the sandbox's end state."""
     production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
@@ -213,6 +291,7 @@ def checks(sandbox):
     add("no working files left (.run/)", folder is not None and not left, os.path.join(folder, ".run") if left else "")
     pending = git(specs, "status", "--porcelain")
     add("the specs repo is committed", not pending, pending.replace("\n", "; "))
+    results += expectations(sandbox, case, paths, folder, branch, on_branch)
     return results
 
 
@@ -258,7 +337,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     sta = commands.add_parser("start", help="build the sandbox and print the use case")
     sta.add_argument("--dir", help="where to build the sandbox: a new or empty folder (default: the temp folder)")
-    sta.add_argument("--case", default="word-count", help="the use case to deliver (default: word-count)")
+    sta.add_argument("--case", default="word-count",
+                     help=f"the use case to deliver (default: word-count; one of: {', '.join(case_names())})")
     sta.set_defaults(run=start)
     rep = commands.add_parser("report", help="check the end state of the dry run")
     rep.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
