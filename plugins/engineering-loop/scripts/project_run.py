@@ -20,10 +20,18 @@ FINAL = ("merged", "failed", "parked")
 ENDED = ("failed", "parked", "blocked")
 ITEM = re.compile(r"^###\s+(W\d+):\s*(.*?)\s*$")
 AFTER = re.compile(r"\bAfter:\s*([^·\n]*)")
-COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{7,40})")
+COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{40})(?![0-9a-fA-F])")
+FULL = re.compile(r"^[0-9a-f]{40}$")
 SETTING = r"^\s*-\s*{}:\s*(.*)$"
+GRACE = 5
+MAX_OUTPUT = 16 * 1024 * 1024
 SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
-TOOL_RULE = re.compile(r"^[A-Z][A-Za-z]*(\(.*\))?$")
+PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
+WRAPPED = re.compile(r"^Bash\((.*) \*\)$")
+TOOLS = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
+         "notebookedit", "todowrite")
+BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
+PROJECT_BRANCH = re.compile(r"^project/[A-Za-z0-9][A-Za-z0-9._-]*$")
 BACKLOG_CHECK = [sys.executable, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
 PREFLIGHT = [sys.executable, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
 
@@ -101,8 +109,14 @@ def alive(pid):
 
 
 def setting(text, name):
-    """Return a settings line's value without its comment, brackets and quotes, or None when the line is missing."""
+    """Return a line's value (the rest of the line) without its comment, or None when the line is missing."""
     found = re.search(SETTING.format(re.escape(name)), text, re.MULTILINE)
+    return found.group(1).split("<!--")[0].strip() if found else None
+
+
+def field(text, name):
+    """Return the value of a preflight segment (a line, or a part of one between dots) without brackets."""
+    found = re.search(rf"(?:^\s*-\s*|\u00b7\s*){re.escape(name)}:\s*([^\u00b7\n]*)", text, re.MULTILINE)
     return found.group(1).split("<!--")[0].strip() if found else None
 
 
@@ -114,31 +128,34 @@ def count(value, unit):
     return None if found.group(1).lower() == "none" else float(found.group(1))
 
 
-def read_settings(text):
-    """Return the settings the driver acts on, or raise Refused naming the line that is missing or unreadable."""
-    branch = (setting(text, "Project branch") or "").strip("[]` ")
-    if not branch or branch.lower() == "none" or "|" in branch:
-        raise Refused("the settings file has no 'Project branch:' line naming a branch such as project/[slug]")
-    hours = re.search(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", setting(text, "Time limit per item") or "")
+def read_preflight(text):
+    """Return what the driver acts on from the approved preflight.md, or raise Refused naming what is wrong."""
+    branch = (field(text, "Project branch") or "").strip("[]` ")
+    if not PROJECT_BRANCH.match(branch):
+        raise Refused("preflight.md has no 'Project branch:' naming a branch such as project/demo")
+    default = (field(text, "Default branch") or "main").strip("[]` ")
+    if not BRANCH.match(default):
+        raise Refused(f"preflight.md names the default branch {default!r}, which is not a plain branch name")
+    hours = re.search(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", field(text, "Time limit per item") or "")
     if not hours or float(hours.group(1)) <= 0:
-        raise Refused("the settings file has no 'Time limit per item: [n] hours' line")
-    budget = setting(text, "Project budget")
-    limits = {unit: count(budget, unit) for unit in ("agent runs", "tokens", "hours")}
+        raise Refused("preflight.md has no 'Time limit per item: [n] hours' line")
+    budget = setting(text, "Budget")
+    limits = {unit: count(budget, unit) for unit in ("sessions", "tokens", "hours")}
     if budget is None or "missing" in limits.values():
-        raise Refused("the settings file has no 'Project budget: [n] agent runs · [n or none] tokens · [n or none] "
-                      "hours' line")
-    after = re.search(r"\d+", setting(text, "Stop after") or "")
-    default = (setting(text, "Default branch") or "main").strip("[]` ")
+        raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n or none] sessions \u00b7 "
+                      "[n or none] tokens \u00b7 [n or none] hours' line")
+    after = re.search(r"\d+", field(text, "Stop after") or "")
     suite = []
     for name in SUITE:
-        suite += [] if (setting(text, name) or "").strip("[]` .").lower() in ("", "none") else [
-            command.strip() for command in re.findall(r"`([^`]+)`", setting(text, name))]
+        value = field(text, name) or ""
+        suite += [] if value.strip("[]` .").lower() in ("", "none") else [
+            command.strip() for command in re.findall(r"`([^`]+)`", value)]
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
             "stop_after": int(after.group()) if after else 3, "suite": suite}
 
 
 def allowed_commands(preflight):
-    """Return the commands preflight.md allows without a prompt, or raise Refused when it names none."""
+    """Return the commands preflight.md allows without a prompt; raise Refused when none is named or one is unsafe."""
     found = re.search(r"Commands allowed without a prompt:\s*(.*)$", preflight or "", re.MULTILINE)
     text = found.group(1).split("<!--")[0] if found else ""
     names = re.findall(r"`([^`]+)`", text) or [part.strip(" []") for part in text.split(",")]
@@ -146,12 +163,22 @@ def allowed_commands(preflight):
     if not names:
         raise Refused("preflight.md lists no 'Commands allowed without a prompt'; a session with nobody to answer "
                       "needs an explicit list")
+    tool_rules(names)
     return names
 
 
 def tool_rules(commands):
-    """Return the entries as permission rules: a ready rule stays, a command becomes Bash(command *)."""
-    return [name if TOOL_RULE.match(name) else f"Bash({name} *)" for name in commands]
+    """Return each command as a Bash(prefix *) rule; raise Refused naming anything that is more than a plain prefix."""
+    rules = []
+    for name in commands:
+        wrapped = WRAPPED.match(name)
+        prefix = wrapped.group(1) if wrapped else name
+        word = prefix.split(" ")[0]
+        if not PREFIX.match(prefix) or word.startswith("-") or word.lower() in TOOLS or word.startswith("mcp__"):
+            raise Refused(f"preflight.md allows {name!r} without a prompt: only a plain command such as `git status` "
+                          "(a program name and plain words, no wildcard, no flag first) is accepted")
+        rules.append(f"Bash({prefix} *)")
+    return rules
 
 
 def parse_backlog(text):
@@ -182,8 +209,8 @@ def session_argv(agent, prompt, commands, override=None):
     return [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
 
 
-def tokens_of(output):
-    """Return the tokens a session's JSON output reports (input plus output), or None when it reports none."""
+def usage_of(output):
+    """Return (input plus output tokens, cache-read tokens) a session's JSON output reports, or None when none."""
     try:
         data = json.loads(output)
     except ValueError:
@@ -191,18 +218,44 @@ def tokens_of(output):
     for item in reversed(data if isinstance(data, list) else [data]):
         usage = item.get("usage") if isinstance(item, dict) else None
         counts = [usage.get(key) for key in ("input_tokens", "output_tokens")] if isinstance(usage, dict) else [None]
-        if all(isinstance(number, int) for number in counts):
-            return sum(counts)
+        if all(type(number) is int for number in counts):
+            cache = usage.get("cache_read_input_tokens")
+            return sum(counts), cache if type(cache) is int else 0
     return None
 
 
-def kill(process):
-    """End a session and everything it started."""
-    with contextlib.suppress(OSError):
-        if os.name == "nt":
-            process.kill()
-        else:
+def tokens_of(output):
+    """Return the tokens (input plus output) a session's JSON output reports, or None when it reports none."""
+    found = usage_of(output)
+    return found[0] if found else None
+
+
+def end_group(process, grace=True):
+    """End a session and its process group: TERM, a grace period, then KILL; never wait without a limit."""
+    if os.name == "nt":
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=30)
+    else:
+        if grace:
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, signal.SIGTERM)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.wait(timeout=GRACE)
+        with contextlib.suppress(OSError):
             os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.wait(timeout=GRACE)
+
+
+def output_of(path):
+    """Return a session's captured output, or an empty text when it is missing or larger than the limit."""
+    try:
+        if os.path.getsize(path) > MAX_OUTPUT:
+            return ""
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
 
 
 def run_command(argv, folder):
@@ -231,23 +284,21 @@ def ask_gh(ctx, *args):
 
 
 def context(args):
-    """Return everything a command needs: paths, settings, the commands for the checks and sessions."""
+    """Return everything a command needs: paths, the backlog, the commands for the checks and sessions."""
     try:
         paths = loop_paths.resolve(args.repo, args.specs)
     except loop_paths.NotSet as error:
         raise Refused(str(error))
-    text = read(paths["settings"])
-    if text is None:
-        raise Refused(f"cannot read the settings file {paths['settings']}")
     folder = os.path.join(paths["folder"], "project")
     run_dir = os.path.join(loop_paths.home(), "project-run")
     tag = hashlib.sha256(paths["folder"].encode("utf-8")).hexdigest()[:10]
     return {
-        **paths, "settings_text": text, "cfg": read_settings(text), "project_dir": folder, "agent": args.agent,
+        **paths, "project_dir": folder, "agent": args.agent,
         "agent_command": args.agent_command, "gh": shlex.split(args.gh),
         "backlog_check": shlex.split(args.backlog_check) if args.backlog_check else BACKLOG_CHECK,
         "preflight": shlex.split(args.preflight) if args.preflight else PREFLIGHT,
         "lock": os.path.join(run_dir, f"{paths['project']}-{tag}.lock"),
+        "sessions_dir": os.path.join(run_dir, f"{paths['project']}-{tag}-sessions"),
         "stop_file": os.path.join(run_dir, f"{paths['project']}-{tag}.stop"),
         "status": os.path.join(folder, "status.json"), "status_md": os.path.join(folder, "status.md"),
     }
@@ -283,13 +334,15 @@ def render(status):
     """Return status.md: one line of totals and a table of the items."""
     totals = status["totals"]
     lines = [f"# Project status: {status['project']}", "",
-             f"Branch: {status['branch']} · started {totals['started_at']} · agent runs {totals['agent_runs']} · "
-             f"tokens {totals['tokens'] if totals['tokens'] is not None else 'unmeasured'}"]
+             f"Branch: {status['branch']} · started {totals['started_at']} · sessions {totals['sessions']} · tokens "
+             f"{totals['tokens'] if totals['tokens'] is not None else 'unmeasured'} (cache reads "
+             f"{totals.get('cache_read_tokens', 0)}) · agent runs "
+             f"{totals['agent_runs']} (self-reported, never a limit)"]
     if status["stopped"]:
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("final_pr"):
         lines += ["", f"Final pull request: #{status['final_pr']}" + (" (incomplete)" if status["incomplete"] else "")]
-    lines += ["", "| Item | State | Spec | Pull request | Commit | Agent runs | Reason |",
+    lines += ["", "| Item | State | Spec | Pull request | Commit | Agent runs (self-reported) | Reason |",
               "| --- | --- | --- | --- | --- | --- | --- |"]
     for name, item in status["items"].items():
         cells = [name, item["state"], item["spec"], item["pr"], item["commit"], item["agent_runs"], item["reason"]]
@@ -326,13 +379,27 @@ def load_status(ctx):
     return status
 
 
-def spec_for(ctx, item):
-    """Return the spec folder whose item.json names this item, or None."""
-    for _, name in loop_paths.numbered(ctx["folder"]):
-        data = read_json(os.path.join(ctx["folder"], name, "item.json"))
-        if data and data.get("item") == item:
-            return os.path.join(ctx["folder"], name)
-    return None
+def highest_spec(ctx):
+    """Return the highest spec number in the project folder, 0 when there is none."""
+    return max([number for number, _ in loop_paths.numbered(ctx["folder"])] or [0])
+
+
+def committed_item(ctx, name):
+    """Return the item named in a spec folder's item.json as committed in the specs repo's HEAD, or None."""
+    relative = os.path.relpath(os.path.join(ctx["folder"], name, "item.json"), ctx["specs"]).replace(os.sep, "/")
+    code, text = run_git(ctx["specs"], "show", f"HEAD:{relative}")
+    try:
+        data = json.loads(text) if code == 0 else None
+    except ValueError:
+        return None
+    return data.get("item") if isinstance(data, dict) else None
+
+
+def spec_for(ctx, item, floor):
+    """Return the one spec folder after `floor` whose committed item.json names this item; None for none or many."""
+    found = [name for number, name in loop_paths.numbered(ctx["folder"]) if number > floor
+             and committed_item(ctx, name) == item]
+    return os.path.join(ctx["folder"], found[0]) if len(found) == 1 else None
 
 
 def result_of(spec, item):
@@ -344,7 +411,7 @@ def result_of(spec, item):
 
 
 def agent_runs(spec):
-    """Return how many agent runs the spec folder's run log records."""
+    """Return how many agent runs the spec folder's run log says (self-reported: shown, never a limit)."""
     total = 0
     for line in ((read(os.path.join(spec, ".run", "run-log.jsonl")) if spec else "") or "").splitlines():
         with contextlib.suppress(ValueError, AttributeError):
@@ -360,6 +427,7 @@ def check_project(ctx, expected):
         raise Refused(f"{approval} is missing: the project is not approved")
     if expected and seen != expected:
         raise Stopped("approval.json changed after the run began", "a person to check the project folder")
+    load_preflight(ctx)
     for argv, label in ((ctx["backlog_check"], "check_backlog.py verify-approval"), (ctx["preflight"], "preflight")):
         code = run_command(argv, ctx["folder"])
         if code == 2:
@@ -369,12 +437,27 @@ def check_project(ctx, expected):
     return seen
 
 
+def load_preflight(ctx):
+    """Set the settings and allowed commands from preflight.md, read once and hash-checked against approval.json."""
+    path = os.path.join(ctx["project_dir"], "preflight.md")
+    try:
+        with open(path, "rb") as handle:
+            raw = handle.read()
+    except OSError as error:
+        raise Refused(f"cannot read {path}: {error.strerror}")
+    files = (read_json(os.path.join(ctx["project_dir"], "approval.json")) or {}).get("files")
+    approved = files.get("preflight.md") if isinstance(files, dict) else None
+    if hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != approved:
+        raise Stopped("preflight.md does not match approval.json", "a person to check the project folder")
+    text = raw.decode("utf-8", errors="replace")
+    ctx["cfg"], ctx["commands"] = read_preflight(text), allowed_commands(text)
+
+
 def budget_stop(ctx, status):
     """Raise Stopped when the project budget is reached."""
     limits, totals = ctx["cfg"]["limits"], status["totals"]
-    if limits["agent runs"] is not None and totals["agent_runs"] >= limits["agent runs"]:
-        raise Stopped(f"the project budget of {int(limits['agent runs'])} agent runs is reached",
-                      "a person to raise it")
+    if limits["sessions"] is not None and totals["sessions"] >= limits["sessions"]:
+        raise Stopped(f"the project budget of {int(limits['sessions'])} sessions is reached", "a person to raise it")
     if limits["tokens"] is not None:
         if totals["sessions_measured"] < totals["sessions"]:
             raise Stopped("a session did not report its tokens, so the token budget cannot be checked",
@@ -388,13 +471,13 @@ def budget_stop(ctx, status):
 
 
 def suite_state(ctx, status):
-    """Fetch, run the settings' commands on the project branch in a temporary worktree; return the failing command."""
+    """Fetch, run the approved test commands on the project branch in a temporary worktree; return the failing one."""
     repo, branch = ctx["production"], status["branch"]
     run_git(repo, "fetch", "--quiet", "origin")
     remote = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")[0] == 0
     ref = f"origin/{branch}" if remote else branch
     if not ctx["cfg"]["suite"]:
-        raise Refused("the settings file names no test command to run on the project branch")
+        raise Refused("preflight.md names no test command to run on the project branch")
     with tempfile.TemporaryDirectory() as folder:
         tree = os.path.join(folder, "tree")
         code, output = run_git(repo, "worktree", "add", "--detach", tree, ref)
@@ -433,53 +516,71 @@ def settle(status, backlog):
 def new_item():
     """Return the status entry of an item that has not run."""
     return {"state": "waiting", "spec": None, "pr": None, "commit": None, "agent_runs": 0, "reason": None,
-            "attempts": 0}
+            "attempts": 0, "floor": None}
 
 
 def run_session(ctx, status, prompt):
-    """Start one session, wait up to the item time limit, and return whether it ended by itself (not timed out)."""
+    """Start one session in its own process group, wait up to the item time limit; return whether it ended itself."""
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"])
+    os.makedirs(ctx["sessions_dir"], exist_ok=True)
+    totals = status["totals"]
+    totals["sessions"] += 1
+    stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions']:04d}")
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
-        process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, text=True, start_new_session=os.name != "nt")
+        with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
+            process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                       **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
     status["session"] = {"pid": process.pid, "started_at": now()}
     save(ctx, status)
     finished = True
     try:
-        output, _ = process.communicate(timeout=ctx["cfg"]["hours"] * 3600)
+        process.wait(timeout=ctx["cfg"]["hours"] * 3600)
+        end_group(process, grace=False)
     except subprocess.TimeoutExpired:
-        kill(process)
-        output, _ = process.communicate()
+        end_group(process)
         finished = False
     status["session"] = None
-    totals = status["totals"]
-    totals["sessions"] += 1
-    measured = tokens_of(output or "")
+    measured = usage_of(output_of(stem + ".out"))
     if measured is not None:
         totals["sessions_measured"] += 1
-        totals["tokens"] = (totals["tokens"] or 0) + measured
+        totals["tokens"] = (totals["tokens"] or 0) + measured[0]
+        totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + measured[1]
     return finished
 
 
-def confirm_merged(ctx, status, result, spec):
-    """Return None when the pull request is merged into the project branch at the verified commit, else why not."""
+def confirm_merged(ctx, status, item, result, spec):
+    """Return None when GitHub and git agree the item's pull request merged into the project branch; else why not."""
     number = result.get("pr")
-    if not isinstance(number, int):
+    if type(number) is not int:
         return "result.json names no pull request"
-    found = ask_gh(ctx, "pr", "view", str(number), "--json", "state,baseRefName,headRefOid")
+    found = ask_gh(ctx, "pr", "view", str(number), "--json", "state,baseRefName,headRefName,headRefOid,mergeCommit")
     if found is None:
         raise Refused(f"GitHub could not be asked about pull request {number}")
     named = COMMIT.search(read(os.path.join(spec, "verify.md")) or "")
-    claimed = str(result.get("verified_commit") or "")
-    head = str(found.get("headRefOid") or "")
+    head = str(found.get("headRefOid") or "").lower()
+    merge = str((found.get("mergeCommit") or {}).get("oid") or "").lower()
+    holder = next((name for name, other in status["items"].items() if name != item and other.get("pr") == number), None)
     if found.get("state") != "MERGED":
         return f"pull request {number} is {found.get('state')}, not merged"
     if found.get("baseRefName") != status["branch"]:
         return f"pull request {number} merged into {found.get('baseRefName')}, not {status['branch']}"
-    if not claimed or not head.startswith(claimed[:7]) or not named or not head.startswith(named.group(1)[:7]):
-        return f"the head of pull request {number} is not the commit that result.json and verify.md name"
+    if found.get("headRefName") != f"loop/{os.path.basename(spec)}":
+        return f"the head ref of pull request {number} is {found.get('headRefName')}, not loop/{os.path.basename(spec)}"
+    if holder:
+        return f"pull request {number} is already held by {holder}"
+    if not FULL.match(head) or not named or named.group(1).lower() != head or \
+            str(result.get("verified_commit") or "").lower() != head:
+        return (f"the head of pull request {number} is not the full 40-hex commit that result.json and verify.md name")
+    if not FULL.match(merge):
+        return f"GitHub reports no merge commit for pull request {number}"
+    run_git(ctx["production"], "fetch", "--quiet", "origin")
+    remote = run_git(ctx["production"], "rev-parse", "--verify", "--quiet", f"origin/{status['branch']}")[0] == 0
+    tip = f"origin/{status['branch']}" if remote else status["branch"]
+    if run_git(ctx["production"], "merge-base", "--is-ancestor", merge, tip)[0] != 0:
+        return f"the merge commit of pull request {number} is not in {status['branch']}"
     return None
 
 
@@ -487,21 +588,23 @@ def drive_item(ctx, status, item, prompt):
     """Run sessions for one item until it has a result or has ended twice without one; set its state."""
     entry = status["items"][item]
     entry["state"] = "running"
+    if entry.get("floor") is None:
+        entry["floor"] = highest_spec(ctx)
     save(ctx, status)
-    spec = spec_for(ctx, item)
+    spec = spec_for(ctx, item, entry["floor"])
     while not result_of(spec, item):
         if entry["attempts"] >= 2:
             entry.update(state="failed", reason="ended twice without a result")
             break
         print(f"{item}: starting a session (attempt {entry['attempts'] + 1})")
         run_session(ctx, status, prompt)
-        spec = spec_for(ctx, item)
+        spec = spec_for(ctx, item, entry["floor"])
         if not result_of(spec, item):
             entry["attempts"] += 1
         save(ctx, status)
     else:
         result = result_of(spec, item)
-        problem = confirm_merged(ctx, status, result, spec) if result["state"] == "merged" else None
+        problem = confirm_merged(ctx, status, item, result, spec) if result["state"] == "merged" else None
         entry.update(pr=result.get("pr"), commit=result.get("verified_commit"), reason=result.get("reason"))
         entry["state"] = "failed" if problem else result["state"]
         entry["reason"] = f"result.json says merged but {problem}" if problem else entry["reason"]
@@ -594,9 +697,8 @@ def loop(ctx, status, backlog):
 
 
 def prepare(args):
-    """Return the context, with the allowed commands and the backlog read, for start and resume."""
+    """Return the context, with the backlog read, for start and resume."""
     ctx = context(args)
-    ctx["commands"] = allowed_commands(read(os.path.join(ctx["project_dir"], "preflight.md")))
     backlog = parse_backlog(read(os.path.join(ctx["project_dir"], "backlog.md")) or "")
     if not backlog:
         raise Refused("backlog.md has no items")
@@ -630,7 +732,8 @@ def start(args):
                 raise Refused(f"git {command[0]} failed: {output}")
         status = {"project": ctx["project"], "branch": branch, "approval": approval,
                   "items": {item["id"]: new_item() for item in backlog},
-                  "totals": {"agent_runs": 0, "tokens": None, "sessions": 0, "sessions_measured": 0,
+                  "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
+                             "sessions_measured": 0,
                              "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
                   "incomplete": False, "final_pr": None}
         save(ctx, status)
@@ -655,6 +758,8 @@ def resume(args):
             raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
         for entry in status["items"].values():
             entry.setdefault("attempts", 0)
+            entry.setdefault("floor", None)
+        status["totals"].setdefault("cache_read_tokens", 0)
         return loop(ctx, status, backlog)
     finally:
         drop_lock(ctx)

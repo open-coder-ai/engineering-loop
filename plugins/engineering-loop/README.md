@@ -433,6 +433,31 @@ you invoke the loop (in Claude Code, `/model`, or `--model` when starting it). W
 another model, the run carries on with the session's model and the run summary records that the choice was not applied.
 Passing a model to a sub-agent has not been tried in any tool. The run summary's `Models` line shows what was recorded.
 
+## Project driver (`project_run.py`)
+
+A person runs it in their own terminal: `start`, `resume`, `status`, `stop`, `finish`. It starts one fresh session per
+backlog item and never merges, never edits the project folder apart from `status.json` and `status.md`.
+
+- **What it trusts.** The unit-test commands, the budget, the time limit and the project branch come only from
+  `preflight.md`, whose hash is checked against `approval.json` before every item. The settings file is not read for
+  them. Each test command runs through a shell because a person approved its exact text; no other value goes into it.
+  Only plain `Bash(<command> *)` prefixes from "Commands allowed without a prompt" reach `--allowedTools`; `Bash(*)`,
+  a bare tool name, `*` or a flag is refused with exit 2.
+- **What it accepts as a result.** One spec folder made during the item's session (a higher number than any before it)
+  whose committed `item.json` names the item. Two or more such folders, or none, is no result: the item is started once
+  more, then failed. A `merged` result also needs GitHub and git to agree: the pull request's head ref is that folder's
+  `loop/[nnn]-[slug]`, it is merged into the project branch, its full 40-hex head commit is the one `verify.md` names,
+  its merge commit is in the project branch, and no other item holds that pull request.
+- **Budget.** Enforced only on what the driver sees: `project [n] sessions` in the `Budget:` line, wall-clock hours, and
+  tokens (input plus output) from each session's own `--output-format json`; cache reads are reported separately. Agent
+  runs from a session's run log are shown as "self-reported" and never stop the run.
+- **Time limit.** Each session runs in its own process group with its output in files in the loop's home folder. At
+  the limit the driver sends TERM, waits five seconds, then KILL to the whole group, and never waits without a limit.
+  A child that left the group with its own `setsid` cannot be killed by the driver; it cannot hang the driver, but it
+  can keep running until a person stops it.
+- **Lock and stop files** live in the loop's home folder. A session with file access could remove them, so the stop
+  request is a convenience, not a control; stop a project by ending the driver process.
+
 ## Hard stops
 The loop never pushes to the production repo's default branch directly, force-pushes, deletes data, touches secrets, weakens tests,
 disables CI checks, bypasses a guardrail tool such as Chock, or publishes, releases or deploys unless

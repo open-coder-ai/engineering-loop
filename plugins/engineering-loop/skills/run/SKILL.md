@@ -56,4 +56,6 @@ in your own tool before you start the loop (in Claude Code, `/model`, or `--mode
 
 A person starts a project from the production repo, in their own terminal, with
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start`. The driver starts one fresh session per backlog
-item and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`.
+item and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`. The driver takes its commands, budget, time limit and project branch only
+from the approved `preflight.md`, never from the settings file, and judges an item only by the one spec folder made
+during its session, confirmed with GitHub and git.
