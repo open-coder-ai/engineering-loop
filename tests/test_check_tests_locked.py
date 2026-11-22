@@ -249,7 +249,8 @@ class TestsLockKeptToTheMerge(RepoCase):
         with open(os.path.join(self.repo, "tests/test_export.py"), "rb") as handle:
             data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(handle.read()).hexdigest()
         if junk is not None:
-            data["junk"] = junk
+            data["changes"] = [{"task": "T01", "file": "x", "from": "0" * 64, "to": "0" * 64, "reason": str(junk),
+                                "approved_by": "bob"}]
         write(self.spec, "tests-lock.json", json.dumps(data) + "\n")
 
     def test_the_lock_history_is_read_in_full_not_through_a_window_of_fifty_commits(self):

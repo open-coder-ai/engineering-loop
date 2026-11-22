@@ -12,7 +12,7 @@ import tempfile
 import threading
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, bad_locks, run_script, write
 from test_verify_record import R1, R2, SPEC, TABLE
 
 TOKEN = "ghp_SECRET0123456789tokenvalue"
@@ -768,7 +768,8 @@ class CiStatus(RepoCase):
         self.save("lock")
         self.weaken()
         for number in range(52):
-            self.edit_lock(folder, junk=number)
+            self.edit_lock(folder, changes=[{"task": "T01", "file": "x", "from": "0" * 64, "to": "0" * 64,
+                                             "reason": str(number), "approved_by": "bob"}])
             self.save(f"lock edit {number}")
         self.finish(folder)
         code, out, err = self.run_status()
@@ -929,6 +930,102 @@ class CiStatus(RepoCase):
         code, out, err = self.run_status()
         self.assertEqual(code, 1, out)
         self.assertEqual([state for _, state, _ in self.on(self.tips["001-export"])], ["error", "error"])
+
+
+    def lock_text(self, folder):
+        """Return the text of a spec folder's tests lock."""
+        with open(os.path.join(folder, "tests-lock.json"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def states(self, commit):
+        """Return {context: (state, description)} of the posts made on one commit."""
+        return {context: (state, text) for context, state, text in self.on(commit)}
+
+    def test_D1_a_current_lock_outside_the_strict_schema_is_error_on_both_statuses_never_success(self):
+        folder = self.spec()
+        self.lock(folder)
+        sha = hashlib.sha256(b"assert export() == 1\n").hexdigest()
+        for name in ("tasks as pairs", "duplicate file", "number hash", "path inner parent", "unknown top-level key"):
+            self.server.seen.clear()
+            write(folder, "tests-lock.json", bad_locks("tests/test_export.py", sha)[name])
+            self.finish(folder)
+            code, out, err = self.run_status()
+            self.assertEqual(code, 0, (name, out, err))
+            self.assertEqual([(c, state) for c, state, _ in self.on(self.tips["001-export"])],
+                             [(c, "error") for c in CONTEXTS], name)
+            self.assertIn("tests-lock.json is not a valid tests lock", self.on(self.tips["001-export"])[0][2])
+            self.assertClean(out, err)
+
+    def test_D1_a_historical_pair_form_lock_hid_a_weakened_test_now_all_pass_fails_and_verified_says_so(self):
+        folder = self.spec()
+        self.lock(folder)
+        valid = self.lock_text(folder)
+        sha = hashlib.sha256(b"assert export() == 1\n").hexdigest()
+        write(folder, "tests-lock.json", bad_locks("tests/test_export.py", sha)["tasks as pairs"])
+        self.save("lock as pairs")
+        self.weaken()
+        write(folder, "tests-lock.json", valid)
+        self.edit_lock(folder)
+        self.finish(folder)
+        code, out, err = self.run_status()
+        self.assertEqual(code, 0, out + err)
+        note = "this spec's lock history holds a version that cannot be read"
+        found = self.states(self.tips["001-export"])
+        self.assertEqual(found["engineering-loop/verified"], ("success", f"engineering-loop: verified ({note})"))
+        self.assertEqual(found["engineering-loop/all-pass"][0], "failure")
+        self.assertIn(note, found["engineering-loop/all-pass"][1])
+        self.assertClean(out, err)
+
+    def test_D2_a_locked_test_replaced_by_a_symlink_with_the_same_text_is_failure_on_both_statuses(self):
+        folder = self.spec()
+        self.lock(folder)
+        self.save("lock")
+        os.remove(os.path.join(self.repo, "tests/test_export.py"))
+        os.symlink("assert export() == 1\n", os.path.join(self.repo, "tests/test_export.py"))
+        self.commit("symlink")
+        self.publish("loop/001-export")
+        self.finish(folder)
+        code, out, err = self.run_status()
+        self.assertEqual(code, 0, out + err)
+        found = self.states(self.tips["001-export"])
+        self.assertEqual({state for state, _ in found.values()}, {"failure"})
+        self.assertIn("tests/test_export.py is no longer a regular file", found[CONTEXTS[0]][1])
+
+    def test_D3_a_lock_blob_nested_a_hundred_thousand_deep_is_an_unreadable_version_not_a_crash(self):
+        folder = self.spec()
+        self.lock(folder)
+        valid = self.lock_text(folder)
+        write(folder, "tests-lock.json", "[" * 100000)
+        self.save("a deep lock")
+        write(folder, "tests-lock.json", valid)
+        self.finish(folder)
+        code, out, err = self.run_status()
+        self.assertNotIn("Traceback", out + err)
+        self.assertEqual(code, 0, out + err)
+        found = self.states(self.tips["001-export"])
+        self.assertEqual(found["engineering-loop/all-pass"][0], "failure")
+        self.assertIn("cannot be read", found["engineering-loop/verified"][1])
+        self.assertClean(out, err)
+
+    def test_D3_any_exception_while_planning_a_project_is_error_on_every_tip_exit_1_and_no_traceback(self):
+        folder = self.spec()
+        self.lock(folder)
+        self.finish(folder)
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import check_tests_locked
+
+        for error in (RecursionError, ValueError, KeyError):
+            self.server.seen.clear()
+            with mock.patch.object(check_tests_locked.History, "take", side_effect=error):
+                code, out = self.run_inside()
+            self.assertEqual(code, 1, (error, out))
+            self.assertEqual([(c, state) for c, state, _ in self.on(self.tips["001-export"])],
+                             [(c, "error") for c in CONTEXTS], error)
+            self.assertNotIn("success", [state for _, _, state in self.posts()])
+            self.assertNotIn("Traceback", out)
+            self.assertNotIn(TOKEN, out)
+            self.assertEqual(len([line for line in out.splitlines() if "unexpected" in line]), 1, out)
 
 
 if __name__ == "__main__":

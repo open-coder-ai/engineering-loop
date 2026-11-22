@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 import time
@@ -19,10 +20,35 @@ HISTORY_BYTES = 128 * 1024 * 1024
 BLOB_BATCH = 50
 BLOB_MODES = ("100644", "100755", "120000")
 UNREADABLE = "the specs history could not be read in full"
+LOCK_UNREADABLE = "this spec's lock history holds a version that cannot be read"
+REGULAR_MODES = ("100644", "100755")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+CHANGE_FIELDS = {"task", "file", "from", "to", "reason", "approved_by"}
+DIFFERS, NOT_REGULAR = "differs from the tests lock", "is no longer a regular file"
+
+
+def present(repo, name):
+    """Say whether anything, a link included, is at a path of the working tree."""
+    return os.path.lexists(os.path.join(repo, name))
+
+
+def regular_in_tree(repo, name):
+    """Say whether a path is a regular file in the working tree, with no symbolic link along the way."""
+    parts = name.split("/")
+    try:
+        for count in range(1, len(parts) + 1):
+            info = os.lstat(os.path.join(repo, *parts[:count]))
+            if stat.S_ISLNK(info.st_mode) or (count < len(parts) and not stat.S_ISDIR(info.st_mode)):
+                return False
+        return stat.S_ISREG(info.st_mode)
+    except OSError:
+        return False
 
 
 def digest(repo, name):
-    """Return the sha256 of a file in the repo, or None when it is absent."""
+    """Return the sha256 of a regular file in the repo, or None when it is absent or not a regular file."""
+    if not regular_in_tree(repo, name):
+        return None
     try:
         with open(os.path.join(repo, name), "rb") as handle:
             return hashlib.sha256(handle.read()).hexdigest()
@@ -94,19 +120,56 @@ def lock_path(spec_dir):
     return os.path.join(spec_dir, LOCK)
 
 
+class InvalidLock(ValueError):
+    """A tests lock is not exactly what 'lock' writes."""
+
+
+def unique_keys(pairs):
+    """Return the object a JSON object reads as; InvalidLock when a key is there twice."""
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise InvalidLock("a key is there twice")
+    return found
+
+
+def plain_path(name):
+    """Say whether a locked path is a plain relative path: no absolute, drive, '.', '..' or empty part, no control."""
+    return (isinstance(name, str) and "\\" not in name and not re.match(r"[A-Za-z]:", name)
+            and not any(part in ("", ".", "..") for part in name.split("/"))
+            and not any(ord(char) < 32 or ord(char) == 127 for char in name))
+
+
+def parse_lock(content):
+    """Return the one reading of a tests lock, {'tasks': {task: {'files': {path: sha256}}}, 'changes': [...]}."""
+    try:
+        data = json.loads(content.decode("utf-8") if isinstance(content, bytes) else content,
+                          object_pairs_hook=unique_keys)
+    except (ValueError, RecursionError) as error:
+        raise InvalidLock("not JSON this reader accepts") from error
+    changes = data.get("changes", []) if isinstance(data, dict) else None
+    tasks = data.get("tasks") if isinstance(data, dict) else None
+    if (not isinstance(tasks, dict) or not set(data) <= {"tasks", "changes"} or not isinstance(changes, list)
+            or not all(isinstance(change, dict) and set(change) == CHANGE_FIELDS
+                       and all(isinstance(value, str) for value in change.values()) for change in changes)):
+        raise InvalidLock("the top level is not a lock")
+    for held in tasks.values():
+        files = held.get("files") if isinstance(held, dict) and set(held) == {"files"} else None
+        if not isinstance(files, dict) or not all(
+                plain_path(name) and isinstance(value, str) and SHA256.fullmatch(value)
+                for name, value in files.items()):
+            raise InvalidLock("a task does not hold a files object of path and sha256")
+    return {"tasks": tasks, "changes": changes}
+
+
 def load_lock(spec_dir):
     """Return the tests lock of a spec folder, empty when it has none; stop when the file is not a lock."""
     path = lock_path(spec_dir)
     if not os.path.exists(path):
         return {"tasks": {}, "changes": []}
     try:
-        data = json.loads(read_text(path))
-        data["tasks"], data["changes"] = dict(data["tasks"]), list(data["changes"])
-        for task in data["tasks"].values():
-            dict(task["files"])
-    except (ValueError, KeyError, TypeError):
+        return parse_lock(read_text(path))
+    except (InvalidLock, UnicodeDecodeError):
         stop(f"{path} is not a tests lock written by 'lock'")
-    return data
 
 
 def locked_files(data):
@@ -117,18 +180,43 @@ def locked_files(data):
     return files
 
 
+def mode_and_blob_at(repo, revision, name):
+    """Return (git mode, blob id) of a path at a commit, or (None, None) when that commit does not have it."""
+    result = subprocess.run(["git", "--literal-pathspecs", "-C", repo, "ls-tree", "-z", revision, "--", name],
+                            capture_output=True, check=False, timeout=GIT_TIMEOUT)
+    fields = result.stdout.split(b"\0")[0].partition(b"\t")[0].split()
+    if result.returncode != 0 or len(fields) != 3:
+        return None, None
+    return fields[0].decode(), fields[2].decode()
+
+
 def digest_at(repo, revision, name):
-    """Return the sha256 of a file as it is at a commit, or None when that commit does not have it."""
-    result = subprocess.run(["git", "-C", repo, "show", f"{revision}:{name}"], capture_output=True, check=False,
+    """Return the sha256 of a regular file as it is at a commit, or None when it has none there (a link is none)."""
+    mode, blob = mode_and_blob_at(repo, revision, name)
+    if mode not in REGULAR_MODES:
+        return None
+    result = subprocess.run(["git", "-C", repo, "cat-file", "blob", blob], capture_output=True, check=False,
                             timeout=GIT_TIMEOUT)
     return hashlib.sha256(result.stdout).hexdigest() if result.returncode == 0 else None
 
 
-def lock_differences(repo, spec_dir, head=None):
-    """Return (locked file count, locked files whose content differs in the working tree or at head)."""
+def lock_problems(repo, spec_dir, head=None):
+    """Return (locked file count, {file: why} for locked files that differ or are no longer regular files)."""
     files = locked_files(load_lock(spec_dir))
-    now = (lambda name: digest_at(repo, head, name)) if head else (lambda name: digest(repo, name))
-    return len(files), sorted(name for name, value in files.items() if now(name) != value)
+    found = {}
+    for name, value in files.items():
+        now = digest_at(repo, head, name) if head else digest(repo, name)
+        if now is None:
+            found[name] = NOT_REGULAR
+        elif now != value:
+            found[name] = DIFFERS
+    return len(files), found
+
+
+def lock_differences(repo, spec_dir, head=None):
+    """Return (locked file count, locked files whose content differs in the working tree or at head), sorted."""
+    count, found = lock_problems(repo, spec_dir, head)
+    return count, sorted(found)
 
 
 def writes_code(agent):
@@ -154,7 +242,7 @@ class History:
         """Read the history of one project folder completely; record(text) names a commit or None for a verify.md."""
         self.deadline = time.monotonic() + (HISTORY_SECONDS if budget is None else budget)
         self.root, self.record, self.used = root, record, 0
-        self.locks, self.named = [], []
+        self.locks, self.named, self.unreadable = [], [], []
         self.shallow = self.run("rev-parse", "--is-shallow-repository").decode().strip() == "true"
         self.read(self.listing(project))
         self.named = list(dict.fromkeys(self.named))
@@ -216,21 +304,22 @@ class History:
 
     def take(self, paths, content):
         """Keep what a blob says: its lock when it was a tests-lock.json, the commit it names when a verify.md."""
-        text = content.decode("utf-8", "replace")
         for path in paths:
             folder, name = path.rsplit("/", 1)[0] if "/" in path else "", path.rsplit("/", 1)[-1]
             if name == "verify.md":
-                named = self.record(text)
+                named = self.record(content.decode("utf-8", "replace"))
                 if named:
                     self.named.append(named)
                 continue
+            key = spec_key(folder.rsplit("/", 1)[-1])
             try:
-                data = json.loads(text)
-                tasks = {task: dict(held["files"]) for task, held in data["tasks"].items()}
-            except (ValueError, KeyError, TypeError, AttributeError):
-                continue
-            kept = {"tasks": {task: {"files": files} for task, files in tasks.items()}}
-            self.locks.append((spec_key(folder.rsplit("/", 1)[-1]), kept))
+                self.locks.append((key, {"tasks": parse_lock(content)["tasks"]}))
+            except InvalidLock:
+                self.unreadable.append(key)
+
+    def unreadable_in(self, folder):
+        """Say whether any historical version of this spec's lock could not be read."""
+        return spec_key(folder) in self.unreadable
 
     def locks_of(self, folder):
         """Return the lock of every historical version in any folder with this folder's spec number, newest first."""
@@ -255,13 +344,19 @@ def history_of(spec_dir, record=None):
     return History(root, "" if project == "." else project, record)
 
 
-def committed_locks(spec_dir, history=None):
-    """Return the lock as it was in every committed version at any path with this spec number, newest first."""
+def history_for(spec_dir, history=None):
+    """Return the given History, or read the one of the spec folder's project; None when it is in no git repository."""
     if history is None:
         try:
             history = history_of(spec_dir)
         except HistoryUnreadable as error:
             stop(str(error))
+    return history
+
+
+def committed_locks(spec_dir, history=None):
+    """Return the lock as it was in every committed version at any path with this spec number, newest first."""
+    history = history_for(spec_dir, history)
     return [] if history is None else history.locks_of(os.path.basename(os.path.abspath(spec_dir)))
 
 
@@ -313,45 +408,58 @@ def edited_in_lock(spec_dir, locks=None):
     ]
 
 
-def dropped_from_lock(spec_dir, history=None):
+def dropped_from_lock(spec_dir, history=None, unreadable=True):
     """Return what the lock no longer holds that a committed version of it did: the whole file, or entries."""
-    locks = committed_locks(spec_dir, history)
+    history = history_for(spec_dir, history)
+    name = os.path.basename(os.path.abspath(spec_dir))
+    locks = [] if history is None else history.locks_of(name)
     was = entries_of(locks)
+    cannot = [LOCK_UNREADABLE] if unreadable and history is not None and history.unreadable_in(name) else []
     if not was:
-        return []
+        return cannot
     if not os.path.exists(lock_path(spec_dir)):
-        return [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
+        return cannot + [f"{lock_path(spec_dir)} was committed in the specs repo and is gone"]
     tasks = load_lock(spec_dir)["tasks"]
     gone = [
         f"{task} no longer locks {name}"
         for task, name in sorted(was)
         if name not in tasks.get(task, {}).get("files", {})
     ]
-    return gone + edited_in_lock(spec_dir, locks)
+    return cannot + gone + edited_in_lock(spec_dir, locks)
 
 
 def files_to_lock(args):
     """Return {file: sha256} for the files a lock call names: a tests commit, a hand-over manifest, extra files."""
-    files = {}
+    files, loose, absent = {}, [], []
     if args.commit:
         touched = git(args.repo, "diff-tree", "--no-commit-id", "--name-only", "--no-renames", "-r", "-z", "--root",
                       args.commit)
-        files.update({name: digest_at(args.repo, args.commit, name) for name in touched})
-        files = {name: value for name, value in files.items() if value is not None}
-        if not files:
+        modes = {name: mode_and_blob_at(args.repo, args.commit, name)[0] for name in touched}
+        files.update({name: digest_at(args.repo, args.commit, name) for name, mode in modes.items()
+                      if mode in REGULAR_MODES})
+        loose += [name for name, mode in modes.items() if mode is not None and mode not in REGULAR_MODES]
+        if not files and not loose:
             stop(f"commit {args.commit} holds no files to lock")
     if args.manifest:
         try:
-            files.update(json.loads(read_text(args.manifest))["files"])
+            held = json.loads(read_text(args.manifest))["files"]
+            files.update(held)
         except (ValueError, KeyError, TypeError):
             stop(f"{args.manifest} is not a manifest written by 'record'")
+        loose += [name for name in held if digest(args.repo, name) is None and present(args.repo, name)]
     extra = {name: digest(args.repo, name) for name in args.also}
-    absent = [name for name, value in extra.items() if value is None]
+    absent += [name for name in extra if not present(args.repo, name)]
+    loose += [name for name, value in extra.items() if value is None and present(args.repo, name)]
     if absent:
         stop(f"cannot read: {', '.join(absent)}")
+    if loose:
+        stop(f"not a regular file, so it cannot be locked: {', '.join(loose)}")
     files.update(extra)
     if not files:
         stop("nothing to lock: give --commit, --manifest or --also")
+    unfit = [name for name in files if not plain_path(name)]
+    if unfit:
+        stop(f"not a plain relative path, so it cannot be locked: {', '.join(unfit)}")
     return files
 
 
@@ -377,6 +485,10 @@ def lock(args):
                 if name in task["files"]:
                     task["files"][name] = files[name]
     data["tasks"].setdefault(args.task, {"files": {}})["files"].update(files)
+    try:
+        parse_lock(json.dumps(data))
+    except InvalidLock:
+        stop("the lock would not be a tests lock: a file's hash is not a sha256")
     os.makedirs(args.spec_dir, exist_ok=True)
     with open(lock_path(args.spec_dir), "w", encoding="utf-8", newline="\n") as handle:
         json.dump(data, handle, indent=2, sort_keys=True)
@@ -396,12 +508,12 @@ def verify_lock(args):
         return 1
     if not os.path.exists(lock_path(args.spec_dir)):
         stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
-    count, changed = lock_differences(args.repo, args.spec_dir, args.head)
+    count, changed = lock_problems(args.repo, args.spec_dir, args.head)
     where = args.head or "the working tree"
     if changed:
         print(f"tests locked: CHANGED ({len(changed)} of {count} locked file(s) differ in {where})")
-        for name in changed:
-            print(f"- {name}")
+        for name, why in sorted(changed.items()):
+            print(f"- {name}" + ("" if why == DIFFERS else f" {why}"))
         return 1
     print(f"tests locked: ok ({count} locked file(s) unchanged in {where})")
     return 0

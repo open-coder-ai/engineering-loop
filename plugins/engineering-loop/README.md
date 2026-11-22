@@ -284,6 +284,9 @@ or reordered run leaves nothing unjudged.
    must look", whatever reason or approver is recorded; `engineering-loop/verified` can still be `success` and says
    "locked test changed, see record". An unrecorded change stays a failure on both. The local gate is unchanged: it
    still accepts a change with a recorded reason and an approver that does not write code.
+   One strict schema reads every lock (current, working tree, historical blob): a lock outside it, or a locked
+   path that is not a regular file at the judged commit, is refused; a current lock outside it is `error`, and a
+   historical one is "this spec's lock history holds a version that cannot be read", `failure` on `all-pass`.
 
 - Files: a symbolic link among the spec folder's files or `.production-key`, or a file over 2 MB, cannot be judged.
   Each fetch and listing has a 120 second limit and the run checks its deadline inside a target's work too. An

@@ -1,4 +1,5 @@
 """Shared helpers for the script tests: run a script, build a spec folder, build a git repo."""
+import json
 import os
 import subprocess
 import sys
@@ -62,3 +63,30 @@ class RepoCase(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
         return self.git("rev-parse", "HEAD")
+
+
+def bad_locks(path, sha):
+    """Return {name: text} of tests lock files the strict schema refuses, each about one file and its sha256."""
+    one = json.dumps(sha)
+    files = f'{{"{path}": {one}}}'
+    good = f'"T01": {{"files": {files}}}'
+    texts = {
+        "tasks as pairs": f'{{"changes": [], "tasks": [["T01", {{"files": {files}}}]]}}',
+        "files as pairs": f'{{"changes": [], "tasks": {{"T01": {{"files": [["{path}", {one}]]}}}}}}',
+        "duplicate task": f'{{"changes": [], "tasks": {{{good}, {good}}}}}',
+        "duplicate file": f'{{"changes": [], "tasks": {{"T01": {{"files": {{"{path}": {one}, "{path}": {one}}}}}}}}}',
+        "duplicate tasks key": f'{{"changes": [], "tasks": {{{good}}}, "tasks": {{{good}}}}}',
+        "tasks is a list": '{"changes": [], "tasks": []}',
+        "top level is a list": "[]",
+        "short hash": f'{{"changes": [], "tasks": {{"T01": {{"files": {{"{path}": "abc"}}}}}}}}',
+        "number hash": f'{{"changes": [], "tasks": {{"T01": {{"files": {{"{path}": 7}}}}}}}}',
+        "task is a list": '{"changes": [], "tasks": {"T01": []}}',
+        "task has another key": f'{{"changes": [], "tasks": {{"T01": {{"files": {files}, "x": 1}}}}}}',
+        "changes is an object": f'{{"changes": {{}}, "tasks": {{{good}}}}}',
+        "change is not an object": f'{{"changes": ["x"], "tasks": {{{good}}}}}',
+        "unknown top-level key": f'{{"changes": [], "extra": 1, "tasks": {{{good}}}}}',
+    }
+    for name, bad in {"absolute": "/etc/x", "parent": "../x", "inner parent": "a/../b", "backslash": "a\\\\b",
+                      "dot slash": "./tests/x", "control": "tests/a\\nb"}.items():
+        texts[f"path {name}"] = f'{{"changes": [], "tasks": {{"T01": {{"files": {{"{bad}": {one}}}}}}}}}'
+    return texts

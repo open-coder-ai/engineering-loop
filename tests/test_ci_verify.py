@@ -6,7 +6,7 @@ import re
 import tempfile
 import time
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, bad_locks, run_script, write
 from test_verify_record import R1, R2, SPEC, TABLE
 
 KEY = "github.com/acme/app"
@@ -281,13 +281,18 @@ class CiVerify(RepoCase):
 
     def test_hostile_text_in_a_locked_file_name_does_not_break_the_last_line(self):
         digest = hashlib.sha256(b"assert export() == 1\n").hexdigest()
-        name = "tests/`x`\n::error::boom\n::set-output name=a::b"
+        name = "tests/`x`::error::boom::set-output name=a::b"
         write(self.spec, "tests-lock.json", lock_json({"tests/test_export.py": digest, name: "0" * 64}))
         self.record()
         self.save("hostile lock")
         lines = self.refused("tests locked: ")
         self.assertTrue(lines[-1].startswith(PREFIXES[1]))
         self.assertTrue(any("::error::boom" in line and line.startswith("tests locked: ") for line in lines))
+        broken = f"{name[:8]}\n{name[8:]}"
+        write(self.spec, "tests-lock.json", lock_json({"tests/test_export.py": digest, broken: "0" * 64}))
+        self.record()
+        self.save("hostile lock with a line break in a name")
+        self.assertEqual(self.ci()[0], 2)
 
     def test_the_summary_prefix_and_length_hold_in_all_three_outcomes(self):
         self.finished()
@@ -350,13 +355,48 @@ class CiVerify(RepoCase):
             data = json.load(handle)
         data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(b"assert True\n").hexdigest()
         data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
-                                "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
+                                "from": "0" * 64, "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
         write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
         self.record()
         self.save("edited lock with a hand-written change")
         self.assertEqual(self.ci(head=newer), (0, ["engineering-loop: verified (locked test changed, see record)"]))
         lines = self.refused("a locked test changed after it was locked; a person must look", "--merge", head=newer)
         self.assertEqual(len(lines), 2)
+
+    def test_a_current_lock_outside_the_strict_schema_is_could_not_judge_never_success(self):
+        self.finished()
+        sha = hashlib.sha256(b"assert export() == 1\n").hexdigest()
+        for name in ("tasks as pairs", "files as pairs", "duplicate file", "number hash", "path parent",
+                     "unknown top-level key", "path backslash"):
+            write(self.spec, "tests-lock.json", bad_locks("tests/test_export.py", sha)[name])
+            self.record()
+            self.save(name)
+            for extra in ((), ("--merge",)):
+                self.assertEqual(self.ci(*extra), (2, ["engineering-loop: could not judge: tests-lock.json is not a "
+                                                       "valid tests lock"]), name)
+
+    def test_a_historical_lock_outside_the_schema_is_all_pass_failure_and_noted_on_verified(self):
+        sha = hashlib.sha256(b"assert export() == 1\n").hexdigest()
+        write(self.spec, "tests-lock.json", bad_locks("tests/test_export.py", sha)["tasks as pairs"])
+        self.save("lock as pairs")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        newer = self.commit("weaken the test")
+        weak = hashlib.sha256(b"assert True\n").hexdigest()
+        write(self.spec, "tests-lock.json", lock_json({"tests/test_export.py": weak}))
+        self.record()
+        self.save("the lock again, in the right form, with the weakened test")
+        note = "this spec's lock history holds a version that cannot be read"
+        self.assertEqual(self.ci(head=newer), (0, [f"engineering-loop: verified ({note})"]))
+        self.refused(note, "--merge", head=newer)
+
+    def test_a_locked_test_replaced_by_a_symlink_with_the_same_text_is_a_failure_at_the_commit(self):
+        self.finished()
+        os.remove(os.path.join(self.repo, "tests/test_export.py"))
+        os.symlink("assert export() == 1\n", os.path.join(self.repo, "tests/test_export.py"))
+        newer = self.commit("symlink")
+        self.record()
+        self.save("verified again")
+        self.refused("tests/test_export.py is no longer a regular file at commit", head=newer)
 
     def test_the_run_deadline_is_checked_inside_one_targets_work_not_only_between_targets(self):
         import sys

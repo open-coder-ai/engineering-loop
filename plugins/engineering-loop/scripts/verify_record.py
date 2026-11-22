@@ -339,7 +339,7 @@ def ci_spec_folder(args, specs):
 
 
 def ci_findings(folder, production, commit, merge, history=None, until=None):
-    """Return the findings, prefixed as the local checks prefix them, and two notes: no lock history, lock changed."""
+    """Return the findings, prefixed as the local checks do, and three notes: no lock history, changed, unreadable."""
     import loop_gate
 
     for name in ("spec.md", "verify.md", "tests-lock.json"):
@@ -352,25 +352,28 @@ def ci_findings(folder, production, commit, merge, history=None, until=None):
         if history is None:
             history = check_tests_locked.history_of(folder)
         with contextlib.redirect_stderr(io.StringIO()):
-            _, changed = check_tests_locked.lock_differences(production, folder, commit)
+            _, changed = check_tests_locked.lock_problems(production, folder, commit)
         found += [
-            f"tests locked: {name} differs from the tests lock at commit {commit[:12]}. Restore it; a locked test "
+            f"tests locked: {name} {why} at commit {commit[:12]}. Restore it; a locked test "
             "changes only through check_tests_locked.py lock with --reason and --approved-by."
-            for name in changed
+            for name, why in sorted(changed.items())
         ]
         locks = check_tests_locked.committed_locks(folder, history) if history else []
-        lost = loop_gate.rule_lock_kept(folder, history)
+        lost = loop_gate.rule_lock_kept(folder, history, unreadable=False)
         found += lost
         moved = bool(lost or check_tests_locked.changed_in_history(folder, locks))
+        cannot = history is not None and history.unreadable_in(os.path.basename(os.path.abspath(folder)))
     except check_tests_locked.HistoryUnreadable as error:
         raise CannotJudge(str(error)) from error
     except (SystemExit, loop_gate.CannotCheck) as error:
         raise CannotJudge("tests-lock.json is not a valid tests lock") from error
     if moved and merge:
         found.append("tests locked: a locked test changed after it was locked; a person must look")
+    if cannot and merge:
+        found.append(f"tests locked: {check_tests_locked.LOCK_UNREADABLE}; a person must look")
     found += loop_gate.rule_no_loop_files(tracked(production, commit))
     kept = os.path.exists(check_tests_locked.lock_path(folder))
-    return found, kept and (history is None or history.shallow or not locks), moved and not merge
+    return found, kept and (history is None or history.shallow or not locks), moved and not merge, cannot and not merge
 
 
 def ci(args):
@@ -392,7 +395,7 @@ def ci(args):
             raise CannotJudge("the commit is not in the production repo") from error
         if known != commit:
             raise CannotJudge("the commit is not in the production repo")
-        found, no_history, moved = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge,
+        found, no_history, moved, cannot = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge,
                                                getattr(args, "history", None), getattr(args, "until", None))
     except CannotJudge as error:
         print(summary("could not judge:", str(error)))
@@ -409,7 +412,8 @@ def ci(args):
     if lines:
         print(summary("not verified:", f"{len(lines)} finding(s){note}; first: {lines[0]}"))
         return 1
-    notes = [text for text, said in ((HISTORY_NOTE, no_history), (MOVED_NOTE, moved)) if said]
+    notes = [text for text, said in ((HISTORY_NOTE, no_history), (MOVED_NOTE, moved),
+                                     (check_tests_locked.LOCK_UNREADABLE, cannot)) if said]
     print(summary("verified", f"({'; '.join(notes)})" if notes else ""))
     return 0
 
@@ -660,6 +664,10 @@ def plan_project(ctx, only, plan):
     except CannotJudge as error:
         ctx["refused"], failed = str(error), 1
         say(f"{project}: refused: {error}", token)
+    except (Exception, RecursionError) as error:  # noqa: BLE001 - any surprise fails the project closed
+        ctx["history"], ctx["refused"], failed = None, "an unexpected error", 1
+        say(f"{project}: refused: unexpected {type(error).__name__}; every tip gets error, no success is posted",
+            token)
     for _, name, tip in chosen:
         rel = f"{project}/{name}"
         if ctx["refused"] is None:

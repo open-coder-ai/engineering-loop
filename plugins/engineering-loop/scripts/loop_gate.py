@@ -102,13 +102,13 @@ def tests_locks(repo, base):
 def rule_lock_file(repo, folder, against_head):
     """Tests stay as they were locked: every file in the spec folder's tests lock still has its recorded content."""
     try:
-        _, changed = check_tests_locked.lock_differences(repo, folder, "HEAD" if against_head else None)
+        _, changed = check_tests_locked.lock_problems(repo, folder, "HEAD" if against_head else None)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
-        f"tests locked: {name} differs from the tests lock. Restore it; a locked test changes only through "
+        f"tests locked: {name} {why}. Restore it; a locked test changes only through "
         "check_tests_locked.py lock with --reason and --approved-by, and then verification is run again."
-        for name in changed
+        for name, why in sorted(changed.items())
     ]
 
 
@@ -246,12 +246,12 @@ def mark_hook_seen(repo):
         return
 
 
-def rule_lock_kept(folder, history=None):
-    """A tests lock that was committed in the specs repo cannot be removed or emptied."""
+def rule_lock_kept(folder, history=None, unreadable=True):
+    """A tests lock that was committed in the specs repo cannot be removed or emptied, or have a version unreadable."""
     if folder is None:
         return []
     try:
-        dropped = check_tests_locked.dropped_from_lock(folder, history)
+        dropped = check_tests_locked.dropped_from_lock(folder, history, unreadable)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
