@@ -224,12 +224,39 @@ What the run showed, and what was done:
    - decide how long working handoffs may stay in the specs repo's history;
    - run real workflow evaluations in a disposable repository, small path against full path;
    - check a pass's evidence, not only that the cell is filled; fetch before judging whether the base moved.
-   - 2026-11-22: the hook's blind spots were closed as far as text can: `gh pr merge` by number or URL is now judged by
-     the branch gh reports (item 4 done); built-at-run-time commands, script files and aliases are read or refused as
-     unreadable; optional git hooks exist. What remains: other interpreters and binaries that call git, `ssh` or
-     `docker` launchers, a script over 256 KB that names no git, and the git hooks' own limit (`--no-verify` and file
-     access). Not tried in a real session with a real `gh` and GitHub: the stand-in `gh` in the tests answers
-     `pr view` only.
+   - 2026-11-22: the hook's blind spots were narrowed, not closed (item 4 of that review: `gh pr merge` by number or URL
+     is judged by the branch gh reports; built-at-run-time commands, script files and aliases are read or refused as
+     unreadable). A second independent review the same day found the text hook can be passed by many command shapes
+     and that one cannot be fixed by design: it judges the tree before the command runs, so
+     `echo x >> tests/test_a.py && git commit -am x` is judged on the earlier tree. Decision: stop trying to make the
+     text hook complete. Findings and what changed, one line each:
+     - passed by `cd -P .`, `cd -- dir`, `pushd -n`: options are skipped when finding the folder;
+     - passed by `bash -euo pipefail x.sh`, `bash -c -e 'cmd'`, `sh -ec 'cmd'`: shell options are parsed properly;
+     - passed by `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout` and wrappers given by absolute path:
+       unwrapped with their options;
+     - passed by `git merge`, `cherry-pick`, `revert`, `rebase --continue`, `am`, `commit-tree`, `update-ref`: judged
+       like `git commit` (`stash pop|apply` is not a commit);
+     - passed by an alias defined in the same command (`git config alias.x`, `gh alias set`): expanded;
+     - passed by `git config core.hooksPath`, `rm`, `mv` or `chmod -x` of a hook file: refused in a known production
+       repo on a loop branch ("may only be changed by a person");
+     - passed by `gh api graphql` with `mergePullRequest` or `enablePullRequestAutoMerge`: judged as a merge, refused as
+       unreadable when the pull request cannot be tied to a branch;
+     - passed by `$(git commit)` or backticks inside an argument or an assignment: the inner command is judged;
+     - passed by `GIT_DIR=` and `GIT_WORK_TREE=`: used to find the repo;
+     - `bash < x.sh` and `cat x.sh | bash` with a readable file: the file is read like a script argument;
+     - the installed git hooks exited 1 on a loop branch where the loop knows no specs repo (reviewer finding 8): a hook is
+       now silent where the loop does not know the repo;
+     - `pre-push` judged only HEAD's tree: it now reads the refs being pushed and judges each loop branch at the commit
+       sent (so `cherry-pick`, `commit-tree` plus `update-ref`, `rebase`, `revert`, `merge --squash` are covered at push);
+       `pre-merge-commit` was added, to judge a merge's tree.
+     What stays a stated limit, listed in the README: changes made earlier in the same command; a program that reads
+     its commands from stdin or a file the text does not name or cannot read; brace expansion, `IFS` tricks, `trap`,
+     `coproc` and functions that hide git (refused as unreadable only where the git or gh word is plain); values built
+     from command substitution; gh aliases in the person's own gh config; other interpreters and binaries that call git;
+     `ssh` and `docker` launchers; a script over 256 KB that names no git. The git hooks are the boundary that judges
+     real content, and a person can still lose them to an agent with file access (delete, edit, another hooks path
+     outside what the text hook sees). Setup now recommends installing them, still only with the person's yes. Not tried
+     in a real session with a real `gh` and GitHub: the stand-in `gh` in the tests answers `pr view` only.
 
 ## External review, 2026-11-21
 An outside agent reviewed the repo at `3692ace`. Its findings were checked against the code and hold. Status on
@@ -297,23 +324,24 @@ off until GitHub enforces the record.
 
 What stays as a stated limit: the marker can be written by hand; the lock's change record is written by whoever
 calls `lock`, so it records a claim of approval and does not prove one. (The hook's own limits were narrowed on
-2026-11-22, after this review; see the next paragraph.)
+2026-11-22, after this review; see the next paragraphs.)
 
-**What the hook reads now, 2026-11-22.** A command built from a variable the command sets or the environment holds
-is read as written out; an alias (the repo's config, `-c alias.x=...`, chains, `!` aliases) is expanded; a shell
-script a command runs is read and judged like a typed command (256 KB, three scripts deep, no symlink out of its
-folder); `xargs`, `parallel`, `find -exec` and `env -S` are read through; `gh pr merge <number|url>` and `gh api -X
-PUT .../pulls/<n>/merge` ask `gh pr view` which branch the pull request is for, and are refused when gh cannot say
-or the branch is a loop branch the repo is not on; `--no-verify`, `-n` and `core.hooksPath` on a commit or push
-are refused. In a known production repo on a loop branch it refuses as unreadable (write git and gh out in full) a
-program or git or gh subcommand it cannot resolve, a shell fed from a pipe or a heredoc that names git, and a
-script it cannot read unless the script's name and text show no `git` or `gh` word. Still not seen: another
-interpreter or a binary that calls git (Python, Node, make), a script over the size limit that holds no `git` or
-`gh` word (silent by design), `ssh`, `docker` and `timeout` launchers, and shell aliases (they do not expand in a
-non-interactive shell). `gh pr merge` with no argument from a branch that is not the loop branch is still not
-judged. Optional git hooks (`loop_gate.py git-hooks install`, a person's choice) run the same checks for every tool
-and a person at a terminal; `--no-verify` and anyone who can write files get round them, so they are defence in
-depth and not a guarantee.
+**Three layers, 2026-11-22, and what each does.**
+1. The PreToolUse hook (Claude Code only) reads the command's text before it runs. It stops the ordinary wrong
+   commands early and refuses some it cannot read. It judges the tree as it was before the command and cannot see
+   every way of building a command, so it is a guard against mistakes, not a boundary. It reads through `cd` and
+   `pushd` options, shell options, wrappers (also by absolute path), `bash -c`, `eval`, `xargs`, `parallel`,
+   `find -exec`, variables the command sets, `GIT_DIR` and `GIT_WORK_TREE`, command substitution, git aliases and
+   gh aliases (also one defined earlier in the same command), a heredoc's body (as data), a readable script or
+   stdin file, and `gh pr merge <number|url>` or a GraphQL merge (tied to its branch by `gh pr view`). It judges
+   `git merge`, `cherry-pick`, `revert`, `rebase --continue`, `am`, `commit-tree` and `update-ref` of HEAD or a loop
+   branch like `git commit`. `--no-verify`, `-n`, `core.hooksPath`, and removing or `chmod -x` of a hook are refused.
+   In a known production repo on a loop branch it refuses as unreadable what it cannot resolve.
+2. The git hooks (optional; a person installs them) judge what is actually committed, merged and pushed, by any
+   program: `pre-commit`, `commit-msg`, `pre-merge-commit` and `pre-push`. `pre-push` judges each loop branch it
+   sends, at the commit sent, against its base. An agent with file access can still remove them or set another hooks
+   path outside what the text hook sees.
+3. The direct `check pr|merge` calls in the skills, and the person merging a `pr-only` pull request.
 
 What it marked NOT MET and stays open: H3's isolation. No agent has been verified to keep a sub-agent from
 pushing or merging; that is instruction only, and it is why unattended merge is off by default.

@@ -25,9 +25,21 @@ GITWORD = re.compile(r"(?<![\w-])(?:git|gh)(?![\w-])", re.IGNORECASE)
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 SHELL_SHEBANG = re.compile(rb"\b(?:ba|z|da|k)?sh\b")
-WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup")
+WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup", "nice", "ionice", "setsid", "stdbuf", "chrt", "taskset",
+            "timeout")
 WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"),
-                  "env": ("-u", "-C", "--unset", "--chdir")}
+                  "env": ("-u", "-C", "--unset", "--chdir"), "nice": ("-n", "--adjustment"), "time": ("-f", "-o"),
+                  "ionice": ("-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"),
+                  "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "taskset": ("-c", "--cpu-list"),
+                  "timeout": ("-s", "-k", "--signal", "--kill-after")}
+WRAPPER_POSITIONAL = re.compile(r"^(?:\d+|0x[0-9a-fA-F,]+|[\d.]+[smhd])$")
+BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
+MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
+EXEC_OFF = re.compile(r"^[ugoa]*-[rwXst]*x|^[ugoa]*=[rwXst]*(?:,|$)")
+GRAPHQL_MERGE = re.compile(r"mergePullRequest|enablePullRequestAutoMerge")
+HOOKS_REFUSAL = "the loop's git hooks may only be changed by a person (core.hooksPath or a file in the hooks folder)"
+GIT_ENV = (("GIT_WORK_TREE", "--work-tree"), ("GIT_DIR", "--git-dir"))
+ZEROS = re.compile(r"^0+$")
 XARGS_VALUES = ("-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "-J", "--max-args", "--max-procs", "--delimiter",
                 "--arg-file", "--max-lines", "--replace", "--eof", "--max-chars")
 PARALLEL_VALUES = ("-j", "-n", "-N", "-S", "-a", "-I", "--jobs", "--max-args", "--sshlogin", "--arg-file", "--colsep")
@@ -92,8 +104,8 @@ def read(path):
         return None
 
 
-def base_commit(repo, paths):
-    """Return the commit where the branch left the default branch."""
+def base_commit(repo, paths, head="HEAD"):
+    """Return the commit where the branch (at head) left the default branch."""
     candidates = []
     found = re.search(r"Default branch:\s*\[?([\w./-]+)", read(paths["settings"]) or "")
     if found:
@@ -102,16 +114,16 @@ def base_commit(repo, paths):
     if remote_head:
         candidates.append(remote_head.strip())
     for ref in [*candidates, "origin/main", "main", "origin/master", "master"]:
-        base = git(repo, "merge-base", "HEAD", ref, check=False)
+        base = git(repo, "merge-base", head, ref, check=False)
         if base:
             return base.strip()
     raise CannotCheck(f"cannot find the default branch to compare with (set 'Default branch' in {paths['settings']})")
 
 
-def tests_locks(repo, base):
+def tests_locks(repo, base, head="HEAD"):
     """Return {file: the last '[nnn] T[nn] tests:' commit on the branch that changed it}."""
     locks = {}
-    log = git(repo, "log", "--reverse", "--format=%H%x09%s", f"{base}..HEAD")
+    log = git(repo, "log", "--reverse", "--format=%H%x09%s", f"{base}..{head}")
     for line in log.splitlines():
         commit, _, subject = line.partition("\t")
         if TESTS_COMMIT.match(subject):
@@ -120,10 +132,10 @@ def tests_locks(repo, base):
     return locks
 
 
-def rule_lock_file(repo, folder, against_head):
+def rule_lock_file(repo, folder, against_head, head="HEAD"):
     """Tests stay as they were locked: every file in the spec folder's tests lock still has its recorded content."""
     try:
-        _, changed = check_tests_locked.lock_problems(repo, folder, "HEAD" if against_head else None)
+        _, changed = check_tests_locked.lock_problems(repo, folder, head if against_head else None)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
@@ -138,11 +150,11 @@ def has_lock(folder):
     return folder is not None and os.path.exists(check_tests_locked.lock_path(folder))
 
 
-def rule_tests_locked(repo, base, against_head):
+def rule_tests_locked(repo, base, against_head, head="HEAD"):
     """Without a tests lock: a file from a tests commit must still match that commit."""
     findings = []
-    for name, commit in sorted(tests_locks(repo, base).items()):
-        revisions = [commit, "HEAD"] if against_head else [commit]
+    for name, commit in sorted(tests_locks(repo, base, head).items()):
+        revisions = [commit, head] if against_head else [commit]
         if names(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions, "--", f":(literal){name}")):
             findings.append(
                 f"tests locked: {name} differs from the tests commit {commit[:7]} that locked it. "
@@ -282,16 +294,20 @@ def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
     ]
 
 
-def check(repo, event, command="", tests_commit=False, asked=False, message_known=True):
-    """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for."""
-    number = loop_branch(repo)
+def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None):
+    """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for.
+
+    A push check may judge any commit (head) as the named branch, so what is pushed is judged, not what is checked out.
+    """
+    named = BRANCH.match(branch or "")
+    number = loop_branch(repo) if branch is None else named.group(1) if named else None
     if number is None:
         if asked and event in ("pr", "merge"):
             raise CannotCheck("not on a loop branch: nothing was checked")
         return []
     paths = specs_paths(repo)
     folder = loop_paths.spec_dir(paths, number)
-    base = base_commit(repo, paths)
+    base = base_commit(repo, paths, head)
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
@@ -302,9 +318,10 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
-    changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
+    changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, head))
     findings = rule_lock_kept(folder, repo=repo)
-    findings += rule_lock_file(repo, folder, True) if has_lock(folder) else rule_tests_locked(repo, base, True)
+    findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
+                 else rule_tests_locked(repo, base, True, head))
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)
     if event == "push":
@@ -433,13 +450,20 @@ def assigned(tokens):
     return found or None
 
 
-def unwrapped(tokens):
-    """Return the words of a simple command without leading shell keywords, wrappers, their flags and assignments."""
+def unwrapped(tokens, env=None):
+    """Return a simple command's words without leading shell keywords, wrappers, their flags and assignments.
+
+    The NAME=value words it drops are noted in env when one is given.
+    """
     while tokens:
+        name = os.path.basename(tokens[0]) if "/" in tokens[0] else tokens[0]
         if tokens[0] in KEYWORDS or re.match(r"^\w+=", tokens[0]):
+            match = ASSIGN.match(tokens[0])
+            if match and env is not None:
+                env[match.group(1)] = match.group(2)
             tokens = tokens[1:]
-        elif tokens[0] in WRAPPERS:
-            wrapper, tokens = tokens[0], tokens[1:]
+        elif name in WRAPPERS:
+            wrapper, tokens, options = name, tokens[1:], []
             while tokens and tokens[0].startswith("-"):
                 flag = tokens[0]
                 if wrapper == "env" and flag.startswith(("-S", "--split-string")):
@@ -447,16 +471,21 @@ def unwrapped(tokens):
                         "-S", "--split-string") else (re.sub(r"^(-S|--split-string=)", "", flag), tokens[1:])
                     tokens = words(value) + tokens
                     break
+                options.append(flag)
                 tokens = tokens[2:] if flag in WRAPPER_VALUES.get(wrapper, ()) else tokens[1:]
+            lists_cpus = any(flag.startswith(("-c", "--cpu-list")) for flag in options)
+            if wrapper in ("chrt", "taskset", "timeout") and not (wrapper == "taskset" and lists_cpus):
+                if tokens and (wrapper != "chrt" or tokens[0].isdigit()) and WRAPPER_POSITIONAL.match(tokens[0]):
+                    tokens = tokens[1:]
         else:
             break
     return tokens
 
 
-def settled(tokens, variables):
+def settled(tokens, variables, env=None):
     """Return a command's words unwrapped, with its program word and every $NAME that is known filled in."""
     for _ in range(4):
-        tokens = unwrapped(tokens)
+        tokens = unwrapped(tokens, env)
         if not tokens or "$" not in tokens[0] or "$(" in tokens[0]:
             break
         value = expand(tokens[0], variables)
@@ -486,15 +515,36 @@ def carried(tokens):
     return found
 
 
+def shell_arguments(rest):
+    """Return (index of the first word after a shell's options, whether -c was given, whether -s was given)."""
+    index, command, stdin = 0, False, False
+    while index < len(rest):
+        token = rest[index]
+        if token == "--":
+            index += 1
+            break
+        if len(token) < 2 or token[0] not in "-+":
+            break
+        index += 1
+        if token.startswith("--"):
+            index += 1 if token in ("--rcfile", "--init-file") else 0
+            continue
+        for letter in token[1:]:
+            index += 1 if letter in "oO" else 0
+            command = command or letter == "c" and token[0] == "-"
+            stdin = stdin or letter == "s" and token[0] == "-"
+    return index, command, stdin
+
+
 def inner_command(tokens):
     """Return the command text a shell -c or an eval runs, or None when the words are neither."""
     program, rest = os.path.basename(tokens[0]), tokens[1:]
     if program == "eval":
         return " ".join(rest)
     if program in SHELLS:
-        for index, token in enumerate(rest[:-1]):
-            if re.fullmatch(r"-[a-zA-Z]*c", token):
-                return rest[index + 1]
+        index, command, _ = shell_arguments(rest)
+        if command and index < len(rest):
+            return rest[index]
     return None
 
 
@@ -539,6 +589,69 @@ def git_folder(cwd, tokens):
     return folder, resolved
 
 
+def cd_target(tokens):
+    """Return the folder a cd or pushd names, past its options and a --; None when it names none."""
+    rest = tokens[1:]
+    for index, token in enumerate(rest):
+        if token == "--":
+            return rest[index + 1] if index + 1 < len(rest) else None
+        if not token.startswith("-") or token == "-":
+            return token
+    return None
+
+
+def closing(text, start):
+    """Return where the parenthesis opened just before start closes, quotes respected; the end when it never does."""
+    depth, quote, index = 1, None, start
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and quote != "'":
+            index += 1
+        elif quote:
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char in "()":
+            depth += 1 if char == "(" else -1
+            if depth == 0:
+                return index
+        index += 1
+    return len(text)
+
+
+def substitutions(text):
+    """Return the command texts inside $( ) and backticks of a command fragment, except within single quotes."""
+    found, index, single, double = [], 0, False, False
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and not single:
+            index += 1
+        elif single:
+            single = char != "'"
+        elif char == "'" and not double:
+            single = True
+        elif char == '"':
+            double = not double
+        elif char == "$" and text[index + 1:index + 2] == "(" and text[index + 2:index + 3] != "(":
+            end = closing(text, index + 2)
+            found.append(text[index + 2:end])
+            index = end
+        elif char == "`":
+            end = text.find("`", index + 1)
+            end = len(text) if end < 0 else end
+            found.append(text[index + 1:end])
+            index = end
+        index += 1
+    return found
+
+
+def with_git_env(tokens, env, variables):
+    """Return a git command's words with GIT_WORK_TREE and GIT_DIR, set for it or before, as the options they are."""
+    given = [f"{flag}={expand(env.get(name) or variables.get(name), variables)}"
+             for name, flag in GIT_ENV if env.get(name) or variables.get(name)]
+    return [tokens[0], *given, *tokens[1:]]
+
+
 def moved_to(cwd, target):
     """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set."""
     path = os.path.expanduser(os.path.expandvars(target))
@@ -563,7 +676,11 @@ def named_branches(kind, args):
 
 
 def programs(command, cwd, variables=None):
-    """Return (words, folder, text) for each simple command, following cd, pushd, subshells, shell -c and launchers."""
+    """Return (words, folder, text) for each simple command, following cd, pushd, subshells, shell -c and launchers.
+
+    A cd whose folder a command substitution builds is returned too, with its words, so the caller can say it lost the
+    folder. A command substitution inside a piece is read as a command of its own, in the folder the piece runs in.
+    """
     found, stack = [], []
     variables = {} if variables is None else variables
 
@@ -587,15 +704,24 @@ def programs(command, cwd, variables=None):
         if depth == -1:
             cwd = stack.pop() if stack else cwd
             continue
+        for inside in substitutions(text):
+            found.extend(programs(inside, cwd, dict(variables)))
         raw = words(text)
         setting = assigned(raw)
         if setting:
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
             continue
-        tokens = settled(raw, variables)
-        if len(tokens) >= 2 and tokens[0] in ("cd", "pushd"):
-            cwd = moved_to(cwd, tokens[1])
+        env = {}
+        tokens = settled(raw, variables, env)
+        target = cd_target(tokens) if tokens[:1] in (["cd"], ["pushd"]) else None
+        if target is not None:
+            built = "$(" in target or "`" in target
+            if built:
+                found.append((tokens, cwd, text))
+            cwd = cwd if target == "-" or built else moved_to(cwd, target)
         elif tokens:
+            if os.path.basename(tokens[0]) == "git":
+                tokens = with_git_env(tokens, env, variables)
             add(tokens, cwd, text)
     return found
 
@@ -616,6 +742,60 @@ def merge_target(args):
         if not token.startswith("-") and (index == 0 or args[index - 1] not in MERGE_VALUE_FLAGS):
             return token if re.fullmatch(r"\d+", token) or PULL_URL.match(token) else None
     return None
+
+
+def commit_event(word, args):
+    """Say whether a git subcommand makes a commit or moves HEAD or a loop branch to one: judged like git commit."""
+    flags = {token for token in args if token.startswith("--")}
+    if word in ("commit", "commit-tree"):
+        return True
+    if word in ("merge", "cherry-pick", "revert", "am"):
+        return not flags & {"--abort", "--quit"}
+    if word == "rebase":
+        return "--continue" in flags
+    if word == "update-ref":
+        named = [token for at, token in enumerate(args) if not token.startswith("-") and args[at - 1:at] != ["-m"]]
+        ref = named[0] if named else ""
+        return "--stdin" in flags or "-d" not in args and (ref == "HEAD" or ref.startswith("refs/heads/loop/"))
+    return False
+
+
+def config_pairs(args):
+    """Return the non-option words of a git config command, an option's own value left out."""
+    found, index = [], 0
+    while index < len(args):
+        token = args[index]
+        index += 2 if token in ("-f", "--file", "--blob", "--type") else 1
+        if not token.startswith("-"):
+            found.append(token)
+    return found
+
+
+def config_alias(args):
+    """Return (name, expansion) when a git config command defines an alias, else None."""
+    given = config_pairs(args)
+    found = re.fullmatch(r"alias\.(.+)", given[0], re.IGNORECASE) if len(given) >= 2 else None
+    return (found.group(1).lower(), given[1]) if found else None
+
+
+def sets_hooks_path(args):
+    """Say whether a git config command writes core.hooksPath: sets, adds, replaces or unsets it."""
+    keys = config_pairs(args)
+    if not keys or keys[0].lower() != "core.hookspath":
+        return False
+    if any(token in ("--unset", "--unset-all", "--replace-all", "--add", "-e", "--edit") for token in args):
+        return True
+    return len(keys) >= 2 and not any(token in ("--get", "--get-all", "--get-regexp", "-l", "--list") for token in args)
+
+
+def removes_exec(args):
+    """Say whether a chmod command takes the execute bit away: -x, a=rw, or an octal mode without it."""
+    for token in args:
+        if EXEC_OFF.search(token):
+            return True
+        if re.fullmatch(r"[0-7]{3,4}", token) and all(int(digit) % 2 == 0 for digit in token[-3:]):
+            return True
+    return False
 
 
 def skips_hooks(word, args):
@@ -663,8 +843,31 @@ def refusable(folder):
     return loop_branch(folder) is not None and known(folder)
 
 
-def alias_of(folder, options, word):
-    """Return what the git alias for a subcommand says, from -c alias.NAME=... on the line or the repo's config."""
+def nearest_folder(folder, token):
+    """Return the folder that exists nearest to a path an argument names, from the folder a command runs in."""
+    path = os.path.realpath(os.path.join(folder, token))
+    parts = path.split(os.sep)
+    if ".git" in parts:
+        path = os.sep.join(parts[:parts.index(".git")]) or os.sep
+    while path and not os.path.isdir(path) and path != os.path.dirname(path):
+        path = os.path.dirname(path)
+    return path
+
+
+def hooks_folders(repo):
+    """Return the folders git looks for hooks in for a repo: its own, and core.hooksPath when that is set."""
+    found = []
+    own = (git(repo, "rev-parse", "--git-path", "hooks", check=False) or "").strip()
+    configured = (git(repo, "config", "--get", "core.hooksPath", check=False) or "").strip()
+    top = (git(repo, "rev-parse", "--show-toplevel", check=False) or "").strip()
+    for path, base in ((own, repo), (os.path.expanduser(configured), top or repo)):
+        if path:
+            found.append(os.path.realpath(os.path.join(base, path)))
+    return found
+
+
+def alias_of(folder, options, word, defined=None):
+    """Return what the git alias for a subcommand says: -c alias.NAME=..., one defined earlier, or the repo's config."""
     wanted = word.lower()
     for index, token in enumerate(options[:-1]):
         key, _, value = options[index + 1].partition("=")
@@ -672,6 +875,8 @@ def alias_of(folder, options, word):
             return value
     if word in builtins() or not re.fullmatch(r"[\w.-]+", word):
         return None
+    if defined and wanted in defined:
+        return defined[wanted]
     value = git(folder, "config", "--get", f"alias.{word}", check=False)
     return value.strip() if value and value.strip() else None
 
@@ -680,20 +885,14 @@ def script_of(tokens):
     """Return (kind, word) when a command runs a shell script: a shell's file, source, or a path; stdin has no word."""
     program, rest = os.path.basename(tokens[0]), tokens[1:]
     if program in SHELLS:
-        index = 0
-        while index < len(rest):
-            token = rest[index]
-            if token in ("--version", "--help"):
-                return None
-            if token in ("-o", "+o", "-O", "+O"):
-                index += 2
-            elif token != "--" and token[:1] in "-+" and len(token) > 1:
-                index += 1
-            else:
-                return ("shell", rest[index + 1] if token == "--" and index + 1 < len(rest) else token)
-        return ("stdin", None)
+        index, command, stdin = shell_arguments(rest)
+        if any(token in ("--version", "--help") for token in rest[:index]) or command:
+            return None
+        if stdin or index >= len(rest) or rest[index] == "/dev/stdin":
+            return ("stdin", None)
+        return ("shell", rest[index])
     if tokens[0] in ("source", ".") and rest:
-        return ("shell", rest[0])
+        return ("stdin", None) if rest[0] == "/dev/stdin" else ("shell", rest[0])
     return ("exec", tokens[0]) if "/" in tokens[0] else None
 
 
@@ -737,15 +936,26 @@ class Judge:
     """Judge one shell command text: every commit, pull request and merge in it, and every part it cannot read."""
 
     def __init__(self):
-        """Keep what gh already said about each pull request."""
+        """Keep what gh already said about each pull request, the aliases a command defines, and a lost folder."""
         self.heads = {}
+        self.git_aliases, self.gh_aliases = {}, {}
+        self.lost = False
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
         for tokens, folder, text in programs(command, cwd):
-            found += self.simple(tokens, folder, text, depth, hops, command)
+            if tokens[0] in ("cd", "pushd"):
+                self.lost = True
+            else:
+                found += self.simple(tokens, folder, text, depth, hops, command)
         return found
+
+    def lost_folder(self, folder, word):
+        """Return the refusal for a commit, push or pull request after a cd the gate could not follow."""
+        if self.lost:
+            return self.unreadable(folder, f"{word} runs after a cd to a folder that a command substitution builds")
+        return []
 
     def unreadable(self, folder, why):
         """Return the refusal for a command the gate cannot read, when the loop would judge a commit in that folder."""
@@ -764,7 +974,13 @@ class Judge:
         if program == "git":
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
-            return self.gh(tokens[1:], folder, text)
+            return self.gh(tokens[1:], folder, text, depth, hops)
+        if program in ("rm", "mv", "chmod"):
+            return self.hook_files(program, tokens[1:], folder)
+        if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
+            return self.unreadable(folder, f"{program} runs a command later")
+        if BRACES.search(tokens[0]) and GITWORD.search(tokens[0]):
+            return self.unreadable(folder, "a brace list builds the program")
         if EXPANSION.search(tokens[0]) and "\n" not in tokens[0]:
             args = [token for token in tokens[1:] if not token.startswith("-")]
             shaped = args[:1] == ["commit"] or args[:1] == ["pr"] and args[1:2] in (["create"], ["merge"])
@@ -782,9 +998,15 @@ class Judge:
         target, resolved = git_folder(folder, options)
         if word is None:
             return []
-        if EXPANSION.search(word):
+        if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
-        alias = alias_of(target, options, word) if resolved and word not in trail else None
+        if word == "config":
+            defined = config_alias(args)
+            if defined:
+                self.git_aliases[defined[0]] = defined[1]
+            if sets_hooks_path(args) and refusable(target if resolved else folder):
+                return [HOOKS_REFUSAL + "."]
+        alias = alias_of(target, options, word, self.git_aliases) if resolved and word not in trail else None
         if alias is not None:
             if hops >= ALIAS_DEPTH:
                 return self.unreadable(target, "git aliases nest too deep")
@@ -792,14 +1014,34 @@ class Judge:
                 return self.run(alias[1:], target, depth, hops + 1)
             return self.git(options + words(alias) + args, folder, text, depth, hops + 1, (*trail, word))
         found = []
-        if word in ("commit", "push") and refusable(target if resolved else folder):
+        event = commit_event(word, args)
+        if (event or word == "push") and refusable(target if resolved else folder):
             hooks_path = any(token == "-c" and option.lower().startswith("core.hookspath=")
                              for token, option in zip(options, options[1:]))
-            if skips_hooks(word, args) or hooks_path:
+            if word in ("commit", "push", "merge", "am") and skips_hooks(word, args) or hooks_path:
                 found.append(f"git {word} skips git hooks (--no-verify, -n or core.hooksPath). Run it without.")
-        if word == "commit" and not resolved:
+            found += self.lost_folder(folder, f"git {word}")
+        if event and not resolved:
             return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
-        return found + (self.verdict("commit", target, text) if word == "commit" else [])
+        return found + (self.verdict("commit", target, text) if event else [])
+
+    def hook_files(self, program, args, folder):
+        """Return the refusal for an rm, mv or chmod -x of a file in the hooks folder of a repo the loop judges."""
+        if program == "chmod" and not removes_exec(args):
+            return []
+        paths = [os.path.expanduser(token) for token in args if token[:1] != "-" and not MODE_WORD.fullmatch(token)]
+        paths = [token for token in paths if not EXPANSION.search(token)]
+        repos = {folder, *(nearest_folder(folder, token) for token in paths if re.search(r"hooks|\.git", token))}
+        for repo in sorted(repos):
+            if not refusable(repo):
+                continue
+            for hooks in hooks_folders(repo):
+                for token in paths:
+                    path = os.path.realpath(os.path.join(folder, token))
+                    below = path == hooks or path.startswith(hooks + os.sep)
+                    if below or hooks.startswith(path.rstrip(os.sep) + os.sep):
+                        return [HOOKS_REFUSAL + f" ({program} {token})."]
+        return []
 
     def head_of(self, folder, reference, repo):
         """Return the branch a pull request comes from, asked of gh in the folder; None when gh cannot say."""
@@ -830,36 +1072,76 @@ class Judge:
                 return [f"{head} is not the branch checked out here. Run it from the branch, so it can be checked."]
         return found + self.verdict(event, folder, text)
 
-    def gh(self, rest, folder, text):
+    def gh(self, rest, folder, text, depth=0, hops=0):
         """Return the findings for a gh command that opens or merges a pull request."""
         index, word = subcommand(rest, GH_VALUE_FLAGS)
         after, repo = rest[index + 1:], gh_repo(rest)
         if word is None:
             return []
-        if EXPANSION.search(word):
+        if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(folder, "gh's subcommand is built at run time")
+        if word == "alias":
+            at, kind = subcommand(after, GH_VALUE_FLAGS)
+            named = [token for token in after[at + 1:] if not token.startswith("-")]
+            if kind == "set" and len(named) >= 2:
+                self.gh_aliases[named[0]] = (named[1], any(token in ("-s", "--shell") for token in after))
+            return []
+        if word in self.gh_aliases:
+            expansion, shell = self.gh_aliases[word]
+            if hops >= ALIAS_DEPTH:
+                return self.unreadable(folder, "gh aliases nest too deep")
+            if shell:
+                return self.run(expansion, folder, depth, hops + 1)
+            return self.gh(words(expansion) + after, folder, text, depth, hops + 1)
         if word == "pr":
             at, kind = subcommand(after, GH_VALUE_FLAGS)
-            if kind is not None and EXPANSION.search(kind):
+            if kind is not None and (EXPANSION.search(kind) or BRACES.search(kind)):
                 return self.unreadable(folder, "gh's subcommand is built at run time")
-            if kind == "create":
-                return self.pull_request("pr", folder, text, named_branches("create", after[at + 1:]), None, repo)
-            if kind == "merge":
+            if kind in ("create", "merge"):
+                lost = self.lost_folder(folder, f"gh pr {kind}")
                 args = after[at + 1:]
-                return self.pull_request("merge", folder, text, named_branches("merge", args), merge_target(args), repo)
+                if kind == "create":
+                    return lost + self.pull_request("pr", folder, text, named_branches("create", args), None, repo)
+                return lost + self.pull_request("merge", folder, text, named_branches("merge", args),
+                                                merge_target(args), repo)
         if word == "api":
+            blob = " ".join(after) + " " + " ".join(self.query_files(after, folder))
+            if "graphql" in after and GRAPHQL_MERGE.search(blob):
+                return self.graphql_merge(blob, folder, text, repo)
             method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
             method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
             method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
             if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
                 found = next((PULL_ENDPOINT.search(token) for token in after if PULL_ENDPOINT.search(token)), None)
                 reference, where = (found.group(2), found.group(1)) if found else ("?", repo)
-                return self.pull_request("merge", folder, text, [], reference, where)
+                lost = self.lost_folder(folder, "gh api")
+                return lost + self.pull_request("merge", folder, text, [], reference, where)
         return []
 
-    def stdin_shell(self, folder, text, source):
-        """Return the refusal for a shell fed from stdin, when its own line or its heredoc says git or gh."""
+    @staticmethod
+    def query_files(args, folder):
+        """Return the text of each file a gh api command reads its fields or body from (name=@file, --input file)."""
+        names = [token.split("=@", 1)[1] for token in args if re.match(r"^\w+=@.", token)]
+        names += [args[i + 1] for i, token in enumerate(args[:-1]) if token == "--input"]
+        return [read(os.path.join(folder, os.path.expanduser(name))) or "" for name in names]
+
+    def graphql_merge(self, blob, folder, text, repo):
+        """Return the findings for a GraphQL merge: judged as a merge when the query names its pull request."""
+        found = re.search(r"pull/(\d+)", blob)
+        if found:
+            return self.pull_request("merge", folder, text, [], found.group(1), repo)
+        if known(folder):
+            return [f"{UNREADABLE} (a GraphQL merge names its pull request by an id the gate cannot tie to a branch)."]
+        return []
+
+    def stdin_shell(self, folder, text, source, depth=0, hops=0):
+        """Return the findings for a shell fed from stdin: a file named as its input is read, else git or gh refuses."""
         line = next((line for line in source.splitlines() if text.strip() and text.strip() in line), source)
+        named = re.findall(r"(?<![<\d(])<\s*([^\s;|&<>()]+)", line) or re.findall(r"\bcat\s+([^\s;|&<>()]+)\s*\|", line)
+        if len(named) == 1 and not EXPANSION.search(named[0]):
+            path = os.path.join(folder, os.path.expanduser(named[0]))
+            if os.path.isfile(path):
+                return self.script(("shell", named[0]), text, folder, depth, hops, source)
         if GITWORD.search(line) or GITWORD.search("\n".join(split_heredocs(source)[1])):
             return self.unreadable(folder, "a shell reads its commands from a pipe or a heredoc")
         return []
@@ -875,7 +1157,7 @@ class Judge:
         """Return the findings for a shell script a command runs: judge its text, or refuse what cannot be read."""
         kind, word = script
         if kind == "stdin":
-            return self.stdin_shell(folder, text, source)
+            return self.stdin_shell(folder, text, source, depth, hops)
         if EXPANSION.search(word):
             named = GITWORD.search(source if depth == 0 else word)
             return self.unreadable(folder, f"{word} is a script named by a variable") if named else []
@@ -1020,10 +1302,11 @@ done
 echo "engineering-loop: no python on PATH; the loop's git hook did not run" >&2
 exit 0
 """
-HOOK_CHECKS = {"pre-commit": "check commit --before-message", "commit-msg": 'check commit --message-file "$1"',
-               "pre-push": "check push"}
+HOOK_CHECKS = {"pre-commit": "check commit --before-message --git-hook",
+               "commit-msg": 'check commit --message-file "$1" --git-hook',
+               "pre-push": "check push --git-hook", "pre-merge-commit": "check commit --git-hook"}
 HOOKS_LIMIT = ("These hooks are defence in depth, not a guarantee: git commit --no-verify skips them, and anyone "
-               "who can write files can delete or edit them.")
+               "who can write files can delete or edit them, or set another hooks path.")
 
 
 def hooks_folder(repo):
@@ -1080,6 +1363,29 @@ def git_hooks(args):
     return 0
 
 
+def pushed_loop_branches(text):
+    """Return (branch, commit) for each line of a pre-push hook's input that pushes a loop branch; deletions skip."""
+    found = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or ZEROS.match(parts[1]):
+            continue
+        named = [re.sub(r"^refs/heads/", "", ref) for ref in (parts[2], parts[0])]
+        branch = next((name for name in named if BRANCH.match(name)), None)
+        if branch:
+            found.append((branch, parts[1]))
+    return found
+
+
+def check_push(repo, lines):
+    """Return the findings for every loop branch a push sends, each judged at the commit it sends."""
+    findings = []
+    for branch, commit in pushed_loop_branches(lines):
+        if git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}", check=False):
+            findings += [f"{branch}: {finding}" for finding in check(repo, "push", head=commit, branch=branch)]
+    return findings
+
+
 def main(argv=None):
     """Run as a hook, or check one event; exit 0 when allowed, 1 when refused, 2 when it could not check."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -1093,6 +1399,8 @@ def main(argv=None):
     chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
     chk.add_argument("--before-message", action="store_true",
                      help="with commit: the message is not known yet (a pre-commit hook)")
+    chk.add_argument("--git-hook", action="store_true",
+                     help="run from a git hook: say nothing where the loop does not know this repo; a push reads stdin")
     hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
     hooks.add_argument("action", choices=("install", "status"))
     hooks.add_argument("--repo", default=".", help="the production clone (default: current directory)")
@@ -1101,10 +1409,15 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
+    if args.git_hook and not known(args.repo):
+        return 0
     try:
-        message = read(args.message_file) if args.message_file else ""
-        findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
-                         message_known=not args.before_message)
+        if args.git_hook and args.event == "push":
+            findings = check_push(args.repo, sys.stdin.read())
+        else:
+            message = read(args.message_file) if args.message_file else ""
+            findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
+                             message_known=not args.before_message)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

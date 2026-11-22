@@ -158,17 +158,19 @@ Four rules exist only because of the loop, so the plugin enforces them itself, o
    lock file as it is now, has exactly one row per requirement, and every row is "pass".
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
-commit, `check pr` before opening the pull request and `check merge` before merging. In Claude Code the plugin also
-runs it as a hook on `git commit`, `gh pr create` and `gh pr merge`, and refuses the command. The hook parses the
-command into words and judges the real subcommand. It reads through `cd` and `pushd`, subshells, `bash -c`, `eval`,
-`env -S`, `xargs`, `find -exec`, git aliases, variables the command sets, a heredoc's body (as data) and the text of a
-shell script it runs (up to 256 KB and three scripts deep). A pull request named by number or URL is tied to its
-branch by asking `gh pr view`. In a known production repo on a loop branch it refuses what it cannot read: a program
-or git subcommand built at run time, a shell fed from a pipe, a script it cannot open that may hold git. The refusal
-says to write git and gh out in full; do that, never route round it. It does not see other interpreters (Python, Node,
-make, a binary) that call git, or shell aliases. A person may also install git hooks
-(`loop_gate.py git-hooks install`) that run the same checks; they are defence in depth, and `--no-verify` and deleting
-them get round them, so neither is ever done. The `check` calls above are what holds, and you run them every time.
+commit, `check pr` before opening the pull request and `check merge` before merging. There are three layers, and each
+has a limit:
+- In Claude Code the plugin runs the gate as a hook on shell commands (`git commit`, the other commands that make a
+  commit, `gh pr create`, `gh pr merge`) and refuses the command. It reads the command's text before it runs, so it
+  stops the ordinary wrong commands early and refuses some it cannot read. It judges the tree as it was before the
+  command, and it cannot see every way of building a command: it is a guard against mistakes, not a boundary. In a
+  known production repo on a loop branch it refuses what it cannot read; the refusal says to write git and gh out
+  in full: do that, never route round it. It does not see other interpreters or binaries that call git, or changes
+  made earlier in the same command.
+- Git hooks, which a person may install (`loop_gate.py git-hooks install`), judge what is actually committed, merged
+  and pushed, by any program. `--no-verify`, deleting them and setting another hooks path get round them, so none of
+  these is ever done, and a hook file or `core.hooksPath` is changed only by a person.
+- The `check` calls above, which you run every time, and the person who merges a `pr-only` pull request.
 On a branch that is not `loop/[nnn]-…`, `check pr` and `check merge` answer "not on a loop branch: nothing was
 checked" (exit 2): that is not a pass. A refusal names its fix: handle it like any guardrail refusal below, by fixing
 the work, never by leaving the branch, renaming it, committing another way or editing the plugin. These four are not
