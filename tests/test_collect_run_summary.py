@@ -109,6 +109,47 @@ class CollectRunSummary(unittest.TestCase):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(self.budget()[0], 1)
 
+    def test_agents_started_count_against_the_budget_before_they_finish(self):
+        for agent in ("reviewer-agent", "security-reviewer-agent"):
+            self.record("start", "--stage", "build", "--agent", agent, "--task", "T01")
+        code, out, _ = self.budget("--runs", "3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 of 3 agent runs", out)
+        self.assertIn("2 agent run(s) in flight", out)
+        self.record("start", "--stage", "build", "--agent", "implementer-agent")
+        code, out, _ = self.budget("--runs", "3")
+        self.assertEqual(code, 1)
+        self.assertIn("3 agent runs, limit 3", out)
+
+    def test_budget_prints_runs_in_flight_and_runs_with_no_token_count_separately(self):
+        for _ in range(3):
+            self.record("start", "--stage", "build", "--agent", "implementer-agent")
+        self.record("agent", "--stage", "build", "--agent", "implementer-agent", "--tokens", "500")
+        self.record("agent", "--stage", "build", "--agent", "implementer-agent")
+        _, out, _ = self.budget("--runs", "10")
+        self.assertIn("3 of 10 agent runs; 500 of no limit tokens", out)
+        self.assertIn("1 agent run(s) in flight", out)
+        self.assertIn("1 agent run(s) reported no token count", out)
+
+    def test_runs_recorded_without_a_start_still_count(self):
+        self.record("start", "--stage", "spec", "--agent", "spec-critic-agent")
+        for _ in range(2):
+            self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.assertIn("2 of 5 agent runs", self.budget("--runs", "5")[1])
+
+    def test_the_summary_tables_ignore_start_events(self):
+        self.record("start", "--stage", "plan", "--agent", "planner-agent")
+        self.record("start", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        text = self.summary()
+        self.assertEqual(self.row(text, "spec")[1], "spec-critic-agent ×1")
+        self.assertEqual(self.row(text, "plan")[1:], ["", "", "", "", "", ""])
+
+    def test_a_start_needs_its_stage_and_agent(self):
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "start", "--stage", "build")
+        self.assertEqual(code, 2)
+        self.assertIn("--agent", err)
+
     def test_event_missing_a_field_is_an_input_error(self):
         code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "refusal", "--policy", "x")
         self.assertEqual(code, 2)
