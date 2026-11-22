@@ -34,7 +34,7 @@ class CannotCheck(Exception):
 def git(repo, *args, check=True):
     """Return a git command's output, or None when it fails and check is off."""
     result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-            errors="surrogateescape", check=False)
+                            errors="surrogateescape", check=False, timeout=120)
     if result.returncode != 0:
         if check:
             raise CannotCheck(f"git {' '.join(args)}: {result.stderr.strip()}")

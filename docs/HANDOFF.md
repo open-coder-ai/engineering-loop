@@ -233,7 +233,7 @@ branch `review-remediation`:
 
 | Finding | Status |
 | --- | --- |
-| H1. Verification is not bound to the merge candidate | Partly. Bound locally: commit, spec, tests lock, pushed branch, base not moved. Built, never run on GitHub: a status posted from the specs repo on the loop branch tip (see "Verification status check") |
+| H1. Verification is not bound to the merge candidate | Partly. Bound locally: commit, spec, tests lock, pushed branch, base not moved. Built, never run on GitHub: a status posted from the specs repo on every loop branch tip (see "Verification status check") |
 | H2. Requirement checks accept malformed or incomplete evidence | Remediated: one strict schema, used by verify, the gate and `check_coverage.py`. Open: only that a pass's evidence cells are filled is checked, not that they are true |
 | H3. Untrusted inputs share a session with write authority | Partly. `pr-only` by default; rules that content is data and that sub-agents never push or merge; the plugin README says what is enforced where. Open: separate credentials or permissions for sub-agents |
 | H4. Test integrity does not persist through Ship | Remediated locally: `tests-lock.json` lasts to the merge, cannot be removed or emptied once committed, and with it a commit subject authorises nothing (the skills create it for every task; a run that never had one falls back to the older commit-subject rule). The approver is a name the caller gives; only that it is not the code-writing agent is checked. Open: CI in the production repo cannot see the lock |
@@ -309,19 +309,29 @@ repo. Nothing is added to the production repo. Read the plugin README's "A check
   `engineering-loop/verified` (and `engineering-loop/all-pass` for auto-merge) in the production repo's branch rules.
   Stronger: add yourself as a required reviewer of the environment. While this plugin's repo is private, its
   checkout needs a token that can read it.
+- Prerequisites, all a person's, none checked by the code, none tried on GitHub: (1) forbid force pushes and deletion
+  on the specs repo's default branch (the lock rules and the revocation read that history; an agent that can rewrite
+  it can get `success` for a weakened locked test); (2) protect the workflow (the `.github/` folder, or a required
+  reviewer on the environment); (3) make sure the agent's credential cannot write commit statuses on the production
+  repo or bypass its rules. A forced push is passed as `github.event.forced` and posts `error` on every loop tip
+  (`--history-rewritten`); that covers only the run the rewriting push triggers.
 - What is bound: project to production repo by that person's allow-list (and `.production-key` must agree); record
-  to the loop branch's tip (every run lists the `loop/[nnn]-[slug]` branches and judges each tip that has a record);
-  old commits an earlier record named are marked `failure` "superseded". Every run judges the whole state, so a
-  dropped run leaves nothing unjudged.
-- Limits: (a) requiring the status makes the production repo refuse every pull request that is not a verified loop
-  run, unless bypass actors are listed in the branch rules; (b) anyone holding a credential that can write commit
+  to the loop branch's tip: every run lists the `loop/[nnn]-[slug]` branches and posts on every tip, `success` when
+  the record validates, else `failure` or `error` (no spec folder, no record included: a new branch is red until
+  verified); every commit any version of any `verify.md` of the project ever named (history, up to 2,000 versions)
+  that is not a tip posted this run gets `failure` "no current record". Every run judges the whole state, capped at
+  400 posts.
+- Limits: (a) a required status refuses a head commit with no `success` status, unless bypass actors are listed in the
+  branch rules, and a status follows the commit to any branch or pull request; (b) anyone holding a credential that can write commit
   statuses on the production repo, or that can edit the workflow in the specs repo, or that is a bypass actor, can
   defeat it. The agent commits directly to the specs repo's default branch, so unless a person protects the
   `.github/` folder there (a push rule on file paths, where the plan offers it; not checked) or sets a required
   reviewer on the environment, the agent can change the workflow itself and post any status; (c) it proves the record
   is well formed, current and bound to the tip, the spec and the tests lock, not that the verifier's judgement was
-  right; (d) the agent can have `failure` posted, by naming it in an old record, on a commit no branch or
-  pull request head points at; a head of any `refs/heads/*` or `refs/pull/*/head` is never marked.
+  right; (d) the agent can have `failure` posted on any commit it names in a record, a branch or pull request head
+  included; where the status is required that changes nothing GitHub would merge, it is a red mark; (e) a loop
+  branch pointed at a commit someone else wrote, with an agent-written record, gets `success`: the check does not
+  prove who wrote the commit or that the verifier's judgement was right.
 - Not checked against GitHub: that a fine-grained token with only those two rights can list branches, fetch a commit
   by hash and post a status; that `x-access-token` as the user name works for it over HTTPS; that a ruleset or
   branch protection accepts a status context no workflow in the production repo produces; that the environment's
@@ -337,6 +347,11 @@ record judged against the loop branch tip (F1, F4); environment secret and defau
 `spec.md` and `.production-key` as triggers, old commits marked superseded, unjudgeable tip marked `error` (F2, F3);
 symlink, size, time limits (F5); surrogate-escaped git output and a per-target catch (F6); branch name validation and
 quoting (F7). All tested against stand-ins only; none run on GitHub.
+A second review the same day added: R1 every loop tip always gets a status; R2 revoke every commit any record ever
+named, no exemption, no 20-version cap; R3 forced push posts `error` on all tips, history and workflow protection
+as prerequisites; R4 a record on someone else's commit still gets `success` (documented); R5 limit 1 reworded; R6
+size and version caps on old lock reads, timeouts on every git call; R7 owner and name of the production key
+validated in `merge_policy.py`.
 
 ## Research behind the decisions
 Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable

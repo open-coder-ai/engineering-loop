@@ -126,11 +126,17 @@ workflow or write to the specs repo's `.github/` folder.
    environment, so every posting run waits for a person.
 5. Tell the person to require the status `engineering-loop/verified` in the production repo's branch rules, and
    `engineering-loop/all-pass` as well if the loop may auto-merge (the merge policy asks for it).
-6. Tell the person what this costs and where it stops: the production repo then refuses every pull request that is
-   not a verified loop run, unless they list bypass actors. The agent commits directly to the specs repo's default
-   branch, so unless a person protects the `.github/` folder there (a push rule on file paths, where the plan offers
-   it; not checked) or sets a required reviewer on the environment, the agent can change the workflow itself and
-   post any status. Do not say either protection is in place: you have not checked GitHub.
+6. Say these three are PREREQUISITES, alongside the two above, and that the check holds only when a person has
+   done all of them: (1) forbidden force pushes and deletion on the specs repo's default branch, because the lock
+   rules and the revoking of old commits read that history and an agent that can rewrite it can get success for a
+   weakened locked test; (2) protected the workflow, the `.github/` folder (a push rule on file paths, where the plan
+   offers it) or a required reviewer on the environment, because the agent commits directly to that branch and could
+   otherwise change the workflow and post any status; (3) made sure the agent's credential cannot write commit
+   statuses on the production repo or bypass its rules. None is checked by the code and none has been tried on
+   GitHub: do not say any is in place. A force push posts error on every loop tip, but only for the run that the
+   rewriting push triggers.
+7. Tell the person what it costs: a required status refuses a head commit with no success status unless they list
+   bypass actors, and a status follows the commit to any branch. A new loop branch shows failure until verified.
 To see what the workflow would post, without posting, from the specs repo checkout:
 `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" ci-status --specs [specs repo] --work [empty folder]
 --allow [project]=[owner]/[name] --spec-folder [project]/[nnn]-[slug] --print`. It needs no token for a public

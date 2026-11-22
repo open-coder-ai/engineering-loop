@@ -11,7 +11,9 @@ from loop_md import git, read_text, stop
 
 LOCK = "tests-lock.json"
 CODE_WRITERS = ("implementer", "builder", "orchestrator")
-HISTORY = 200
+HISTORY = 50
+MAX_BYTES = 2 * 1024 * 1024
+GIT_TIMEOUT = 120
 
 
 def digest(repo, name):
@@ -112,7 +114,8 @@ def locked_files(data):
 
 def digest_at(repo, revision, name):
     """Return the sha256 of a file as it is at a commit, or None when that commit does not have it."""
-    result = subprocess.run(["git", "-C", repo, "show", f"{revision}:{name}"], capture_output=True, check=False)
+    result = subprocess.run(["git", "-C", repo, "show", f"{revision}:{name}"], capture_output=True, check=False,
+                            timeout=GIT_TIMEOUT)
     return hashlib.sha256(result.stdout).hexdigest() if result.returncode == 0 else None
 
 
@@ -138,8 +141,11 @@ def committed_locks(spec_dir, count):
 
     def run(where, *args):
         """Run git in a folder of the specs repo."""
-        return subprocess.run(["git", "-C", where, *args], capture_output=True, text=True,
-                errors="surrogateescape", check=False)
+        try:
+            return subprocess.run(["git", "-C", where, *args], capture_output=True, text=True,
+                                  errors="surrogateescape", check=False, timeout=GIT_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            stop("git timed out reading the tests lock history")
 
     top = run(folder, "rev-parse", "--show-toplevel")
     if top.returncode != 0:
@@ -149,6 +155,9 @@ def committed_locks(spec_dir, count):
     commits = run(root, "log", f"-n{count}", "--format=%H", "--", relative)
     locks = []
     for commit in commits.stdout.split() if commits.returncode == 0 else []:
+        size = run(root, "cat-file", "-s", f"{commit}:{relative}")
+        if size.returncode == 0 and size.stdout.strip().isdigit() and int(size.stdout) > MAX_BYTES:
+            stop("a committed version of tests-lock.json is over 2 MB")
         shown = run(root, "show", f"{commit}:{relative}")
         if shown.returncode != 0:
             continue

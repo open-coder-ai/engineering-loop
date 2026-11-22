@@ -56,5 +56,7 @@ operation under "In progress" before you start it, and clear it when you have co
    `ENGINEERING_LOOP_PROJECTS`), with `gh api repos/[owner]/[name]/commits/[sha]/status` (read-only; repeat every
    30 seconds, up to 10 minutes), and report each `engineering-loop/` context's state. Never post a status yourself.
    `failure` or `error` is a finding to report, not something to work round; a push to the loop branch after the
-   record was written makes the record name an old commit, so verify again.
+   record was written makes the record name an old commit, so verify again. Every loop branch tip gets a status, so a
+   brand-new loop branch shows `failure` ("no spec folder" or "no verification record") until its record is pushed and
+   judged: that is intended, not a defect to work round.
 9. Report as the `engineering-loop:run` skill says.

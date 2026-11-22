@@ -46,12 +46,14 @@ OWNER_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 LOOP_REF = re.compile(r"loop/([0-9]{3,})-([a-z0-9][a-z0-9-]*)")
 CONTEXTS = (("engineering-loop/verified", False), ("engineering-loop/all-pass", True))
 STATES = {0: "success", 1: "failure", 2: "error"}
-SUPERSEDED = "engineering-loop: not verified: superseded by a newer record"
+NO_CURRENT = "engineering-loop: not verified: no current record"
+REWRITTEN = "engineering-loop: the specs repo's history was rewritten"
 MAX_BYTES = 2 * 1024 * 1024
 NET_TIMEOUT = 120
 RUN_SECONDS = 480
-BRANCH_CAP = 30
-HISTORY = 20
+MAX_POSTS = 400
+VERSIONS = 2000
+BLOB_BATCH = 50
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
@@ -110,7 +112,7 @@ def sha256(path):
 def head(repo, rev="HEAD"):
     """Return the production repo's current commit, or the commit a revision names."""
     result = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", f"{rev}^{{commit}}"],
-                            capture_output=True, text=True, check=False)
+                            capture_output=True, text=True, check=False, timeout=NET_TIMEOUT)
     if result.returncode != 0:
         raise CannotCheck(f"git rev-parse {rev} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()
@@ -118,7 +120,8 @@ def head(repo, rev="HEAD"):
 
 def in_repo(repo):
     """Say whether the folder is inside a git repository that has a commit."""
-    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, check=False).returncode == 0
+    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, check=False,
+                          timeout=NET_TIMEOUT).returncode == 0
 
 
 def lock_hash(spec_dir):
@@ -139,7 +142,7 @@ def rows(text):
 def tracked(repo, rev="HEAD"):
     """Return the paths the production repo has at HEAD, or at the given commit."""
     result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", rev], capture_output=True,
-                            check=False)
+                            check=False, timeout=NET_TIMEOUT)
     names = result.stdout.decode("utf-8", "surrogateescape").split("\0")
     return [name for name in names if name] if result.returncode == 0 else []
 
@@ -338,7 +341,7 @@ def ci_findings(folder, production, commit, merge):
     found += loop_gate.rule_no_loop_files(tracked(production, commit))
     kept = os.path.exists(check_tests_locked.lock_path(folder))
     shallow = subprocess.run(["git", "-C", folder, "rev-parse", "--is-shallow-repository"], capture_output=True,
-                             text=True, check=False).stdout.strip() == "true"
+                             text=True, check=False, timeout=NET_TIMEOUT).stdout.strip() == "true"
     return found, kept and (shallow or not check_tests_locked.committed_locks(folder, check_tests_locked.HISTORY))
 
 
@@ -364,6 +367,9 @@ def ci(args):
         found, no_history = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge)
     except CannotJudge as error:
         print(summary("could not judge:", str(error)))
+        return 2
+    except subprocess.TimeoutExpired:
+        print(summary("could not judge:", "git timed out"))
         return 2
     lines = [clean(item, hidden) for item in found]
     for line in lines:
@@ -440,18 +446,14 @@ def fetch_commit(work, repo, commit, token):
 
 
 def remote_heads(repo, token):
-    """Return ({loop branch: tip}, every commit that is the head of a branch or pull request) in one listing."""
-    out = run_net(["ls-remote", f"{git_base()}/{repo}", "HEAD", "refs/heads/*", "refs/pull/*/head"], token)
-    tips, heads = {}, set()
+    """Return {loop branch: tip} from the production repo's listing; names are validated, others ignored."""
+    out = run_net(["ls-remote", f"{git_base()}/{repo}", "refs/heads/loop/*"], token)
+    tips = {}
     for line in out.split("\n"):
         sha, _, ref = line.partition("\t")
-        if not FULL_COMMIT.fullmatch(sha):
-            continue
-        if ref == "HEAD" or ref.startswith("refs/heads/") or re.fullmatch(r"refs/pull/[0-9]+/head", ref):
-            heads.add(sha.lower())
-        if ref.startswith("refs/heads/") and LOOP_REF.fullmatch(ref[len("refs/heads/"):]):
+        if FULL_COMMIT.fullmatch(sha) and ref.startswith("refs/heads/") and LOOP_REF.fullmatch(ref[11:]):
             tips[ref[len("refs/heads/"):]] = sha.lower()
-    return tips, heads
+    return tips
 
 
 def agrees(specs, project, repo):
@@ -461,22 +463,6 @@ def agrees(specs, project, repo):
         raise CannotJudge("there is no such project folder")
     if (claim_of(folder) or "").lower() != f"github.com/{repo}".lower():
         raise CannotJudge(".production-key does not agree with the allow-list")
-
-
-def project_targets(specs, project, tips, only=None):
-    """Return [(spec folder name, branch, tip)] for loop branches that have a verify.md, highest number first."""
-    found = []
-    for branch, tip in tips.items():
-        name = branch[len("loop/"):]
-        folder = os.path.join(specs, project, name)
-        if (only and name != only) or os.path.islink(folder) or not os.path.isdir(folder):
-            continue
-        if os.path.lexists(os.path.join(folder, "verify.md")):
-            found.append((-int(name.split("-")[0]), name, branch, tip))
-    found.sort()
-    if len(found) > BRANCH_CAP:
-        say(f"{project}: {len(found)} loop branches have a record; judging the newest {BRANCH_CAP}")
-    return [(name, branch, tip) for _, name, branch, tip in found[:BRANCH_CAP]]
 
 
 def judge(specs, production, rel, commit, merge):
@@ -524,47 +510,85 @@ def bodies_for(description, state, target):
     return [{"state": state, "description": description, "context": context, **target} for context, _ in CONTEXTS]
 
 
-def deliver(rel, repo, commit, bodies, token, posting, lenient=False):
-    """Post (or print) status bodies on a commit; return how many posts failed. A lenient 4xx is not a failure."""
+def deliver(ctx, rel, commit, bodies, lenient=False):
+    """Post (or print) status bodies on a commit, never twice and never a better state over a worse one this run."""
     failed = 0
     for body in bodies:
-        if not posting:
-            print(json.dumps({"repo": repo, "commit": commit, **body}, sort_keys=True))
+        key, rank = (ctx["repo"].lower(), commit, body["context"]), list(STATES.values()).index(body["state"])
+        if ctx["done"].get(key, -1) >= rank:
             continue
-        why = post_status(repo, commit, body, token)
-        say(f"{rel}: {body['context']} {body['state']}" + (f": not posted: {why}" if why else ": posted"), token)
+        if key not in ctx["done"] and len(ctx["done"]) >= MAX_POSTS:
+            ctx["cut"].append(key)
+            continue
+        ctx["done"][key] = rank
+        if not ctx["posting"]:
+            print(json.dumps({"repo": ctx["repo"], "commit": commit, **body}, sort_keys=True))
+            continue
+        why = post_status(ctx["repo"], commit, body, ctx["token"])
+        say(f"{rel}: {body['context']} {body['state']}" + (f": not posted: {why}" if why else ": posted"),
+            ctx["token"])
         failed += bool(why) and not (lenient and why.startswith("GitHub answered 4"))
     return failed
 
 
-def earlier_commits(specs, rel):
-    """Return the commits the last 20 versions of the spec folder's verify.md named, newest first."""
-    path = f"{rel}/verify.md"
-    try:
-        log = subprocess.run(["git", "--literal-pathspecs", "-C", specs, "log", "-n", str(HISTORY), "--format=%H",
-                              "--", path], capture_output=True, text=True, check=False, timeout=60)
-        found = []
-        for rev in log.stdout.split() if log.returncode == 0 else []:
-            with subprocess.Popen(["git", "-C", specs, "cat-file", "blob", f"{rev}:{path}"], stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL) as proc:
-                data = proc.stdout.read(MAX_BYTES + 1)
-                proc.kill()
-            named = header(data.decode("utf-8", "replace"))[0] if len(data) <= MAX_BYTES else None
+def record_commits(specs, project):
+    """Return every commit any version of any [project]/[nnn]-[slug]/verify.md in the specs history named."""
+    folder = project.replace("\\", "/")
+    log = subprocess.run(["git", "-c", "core.quotepath=off", "--literal-pathspecs", "-C", specs, "log",
+                          f"-n{VERSIONS + 1}", "--no-renames", "--raw", "--no-abbrev", "--format=%x01", "--", folder],
+                         capture_output=True, check=False, timeout=NET_TIMEOUT)
+    if log.returncode != 0:
+        raise CannotJudge("the specs history could not be read")
+    pattern = re.compile(re.escape(folder) + r"/[^/]+/verify\.md")
+    blobs = []
+    for line in log.stdout.decode("utf-8", "surrogateescape").split("\n"):
+        meta, _, path = line.partition("\t")
+        fields = meta.split()
+        if line.startswith(":") and len(fields) == 5 and pattern.fullmatch(path) and set(fields[3]) != {"0"}:
+            blobs.append(fields[3])
+    blobs = list(dict.fromkeys(blobs))
+    if len(blobs) > VERSIONS:
+        say(f"{project}: more than {VERSIONS} record versions in the history; reading the newest {VERSIONS}")
+        blobs = blobs[:VERSIONS]
+    found = []
+    for start in range(0, len(blobs), BLOB_BATCH):
+        chunk = blobs[start:start + BLOB_BATCH]
+        out = subprocess.run(["git", "-C", specs, "cat-file", "--batch-check"], input="\n".join(chunk) + "\n",
+                             capture_output=True, text=True, check=False, timeout=NET_TIMEOUT).stdout.splitlines()
+        small = [sha for sha, line in zip(chunk, out) if line.split()[-1:] and line.split()[-1].isdigit()
+                 and int(line.split()[-1]) <= MAX_BYTES]
+        if not small:
+            continue
+        data = subprocess.run(["git", "-C", specs, "cat-file", "--batch"], input="\n".join(small).encode() + b"\n",
+                              capture_output=True, check=False, timeout=NET_TIMEOUT).stdout
+        at = 0
+        while at < len(data):
+            end = data.index(b"\n", at)
+            parts = data[at:end].split()
+            if len(parts) != 3 or not parts[2].isdigit():
+                at = end + 1
+                continue
+            size = int(parts[2])
+            named = header(data[end + 1:end + 1 + size].decode("utf-8", "replace"))[0]
             if named and FULL_COMMIT.fullmatch(named):
                 found.append(named)
-        return found
-    except (OSError, subprocess.SubprocessError):
-        return []
+            at = end + 1 + size + 1
+    return list(dict.fromkeys(found))
 
 
-def judge_target(ctx, name, tip, number):
-    """Judge one loop branch's record at its tip and post; then mark the commits older records named as superseded."""
-    rel, failed = f"{ctx['project']}/{name}", 0
+def judge_target(ctx, name, tip):
+    """Judge one loop branch tip and post both statuses on it, always; return how many posts failed."""
+    rel, number = f"{ctx['project']}/{name}", next(ctx["count"])
     link = os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_RUN_ID")
     target = {"target_url": f"{link[0]}/{link[1]}/actions/runs/{link[2]}"} if all(link) else {}
+    folder = os.path.join(ctx["specs"], rel)
     try:
         if time.monotonic() > ctx["deadline"]:
             bodies = bodies_for(summary("ran out of time"), "error", target)
+        elif os.path.islink(folder) or not os.path.isdir(folder):
+            bodies = bodies_for(summary("not verified:", "no spec folder for this branch"), "failure", target)
+        elif not os.path.lexists(os.path.join(folder, "verify.md")):
+            bodies = bodies_for(summary("not verified:", "no verification record"), "failure", target)
         else:
             fetch_commit(os.path.join(ctx["work"], f"p{number}"), ctx["repo"], tip, ctx["token"])
             bodies = []
@@ -577,29 +601,53 @@ def judge_target(ctx, name, tip, number):
     except Exception as error:  # noqa: BLE001 - one target's surprise must not end the run
         say(f"{rel}: could not judge: unexpected {type(error).__name__}", ctx["token"])
         bodies = bodies_for(summary("could not judge:", "an unexpected error"), "error", target)
-    failed += deliver(rel, ctx["repo"], tip, bodies, ctx["token"], ctx["posting"])
-    if time.monotonic() > ctx["deadline"]:
-        return failed
-    older = [commit for commit in dict.fromkeys(earlier_commits(ctx["specs"], rel)) if commit not in ctx["keep"]]
-    for commit in older:
-        if commit != tip:
-            failed += deliver(rel, ctx["repo"], commit, bodies_for(SUPERSEDED, "failure", target), ctx["token"],
-                              ctx["posting"], lenient=True)
-    return failed
+    return deliver(ctx, rel, tip, bodies), target
 
 
 def judge_project(ctx, only=None):
-    """Judge every loop branch of one allowed project; return how many things failed."""
+    """Post on every loop branch tip of one allowed project; queue its revocations; return how many failed."""
     agrees(ctx["specs"], ctx["project"], ctx["repo"])
     try:
-        tips, ctx["keep"] = remote_heads(ctx["repo"], ctx["token"])
+        tips = remote_heads(ctx["repo"], ctx["token"])
     except CannotJudge as error:
-        raise CannotJudge(f"{error}; no status posted for this project, superseded ones included") from error
-    targets = project_targets(ctx["specs"], ctx["project"], tips, only)
-    if not targets:
-        say(f"{ctx['project']}: no loop branch with a verification record; nothing to judge")
-        return 1 if only else 0
-    return sum(judge_target(ctx, name, tip, next(ctx["count"])) for name, _, tip in targets)
+        raise CannotJudge(f"{error}; no status posted for this project") from error
+    chosen = sorted(((-int(branch[5:].split("-")[0]), branch[5:], tip) for branch, tip in tips.items()
+                     if not only or branch[5:] == only))
+    if only and not chosen:
+        say(f"{ctx['project']}: no loop branch {only} in the production repo")
+        return 1
+    failed, target = 0, {}
+    for _, name, tip in chosen:
+        more, target = judge_target(ctx, name, tip)
+        failed += more
+    if not chosen:
+        say(f"{ctx['project']}: no loop branch in the production repo")
+    if not only:
+        ctx["later"].append((ctx, {tip for _, _, tip in chosen}, target))
+    return failed
+
+
+def revoke(ctx, tips, target):
+    """Post failure 'no current record' on every commit an old record named that is not a tip posted on this run."""
+    try:
+        named = record_commits(ctx["specs"], ctx["project"])
+    except (CannotJudge, OSError, subprocess.SubprocessError) as error:
+        say(f"{ctx['project']}: old records not revoked: {error}", ctx["token"])
+        return 1
+    return sum(deliver(ctx, ctx["project"], commit, bodies_for(NO_CURRENT, "failure", target), lenient=True)
+               for commit in named if commit not in tips)
+
+
+def history_rewritten(allow, base):
+    """Post error on every loop tip of every allowed project and judge nothing; return 1."""
+    for project, repo in sorted(allow.items()):
+        ctx = {**base, "project": project, "repo": repo}
+        try:
+            for branch, tip in remote_heads(repo, base["token"]).items():
+                deliver(ctx, f"{project}/{branch[5:]}", tip, bodies_for(REWRITTEN, "error", {}))
+        except CannotJudge as error:
+            say(f"{project}: could not post: {error}", base["token"])
+    return 1
 
 
 def ci_status(args):
@@ -628,7 +676,12 @@ def ci_status(args):
             return 1
         allow, only = {parts[0]: allow[parts[0]]}, parts[1]
     base = {"specs": specs, "work": work, "token": token, "posting": args.post or (bool(token) and not args.print),
-            "deadline": time.monotonic() + RUN_SECONDS, "count": iter(range(10 ** 6))}
+            "deadline": time.monotonic() + RUN_SECONDS, "count": iter(range(10 ** 6)), "done": {}, "later": [],
+            "cut": []}
+    if args.history_rewritten:
+        say("the specs repo's history was rewritten: nothing is judged, every loop tip gets error")
+        history_rewritten(allow, base)
+        return 1
     failed = 0
     for project, repo in sorted(allow.items()):
         try:
@@ -639,6 +692,15 @@ def ci_status(args):
         except Exception as error:  # noqa: BLE001 - one project's surprise must not end the run
             say(f"{project}: refused: unexpected {type(error).__name__}", token)
             failed += 1
+    for ctx, tips, target in base["later"]:
+        if time.monotonic() > base["deadline"]:
+            say(f"{ctx['project']}: old records not revoked: ran out of time")
+            failed += 1
+            continue
+        failed += revoke(ctx, tips, target)
+    if base["cut"]:
+        say(f"the run's cap of {MAX_POSTS} status posts was reached; {len(base['cut'])} were not posted")
+        failed += 1
     return 1 if failed else 0
 
 
@@ -664,6 +726,8 @@ def main(argv=None):
     sts.add_argument("--work", required=True, help="a folder for the fetched branch tips")
     sts.add_argument("--allow", action="append", metavar="PROJECT=OWNER/NAME",
                      help=f"bind a project folder to its production repo (repeatable; also {ENV_PROJECTS})")
+    sts.add_argument("--history-rewritten", action="store_true",
+                     help="history was force-pushed: post error on every loop tip, judge nothing, exit 1")
     sts.add_argument("--spec-folder", help="judge only this spec folder, project/NNN-slug, by the same rules")
     how = sts.add_mutually_exclusive_group()
     how.add_argument("--post", action="store_true", help=f"post the statuses; needs {STATUS_TOKEN} in the environment")

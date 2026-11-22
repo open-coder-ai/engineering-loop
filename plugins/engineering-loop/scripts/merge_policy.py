@@ -14,6 +14,7 @@ import loop_paths
 BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
+PART = re.compile(r"[A-Za-z0-9_.-]+")
 SAFE_BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
 NEEDED = "engineering-loop/all-pass"
@@ -122,6 +123,8 @@ def rule_contexts(answer):
 def github_enforces(key, branch):
     """Return (True, None) when GitHub requires the loop's all-pass status on the branch, else (False, why not)."""
     repo = GITHUB.match(key)
+    if repo and not all(PART.fullmatch(part) and set(part) != {"."} for part in repo.groups()):
+        return False, "the origin remote's owner or name is not usable, so GitHub could not be asked"
     if not repo:
         return False, "the origin remote is not a github.com repository, so GitHub cannot be asked"
     gh = shutil.which("gh")

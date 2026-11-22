@@ -198,6 +198,18 @@ class MergePolicy(RepoCase):
             self.assertEqual(handle.read().split(), ["repos/some-owner/reports/branches/release/1.x",
                                                      "repos/some-owner/reports/rules/branches/release/1.x"])
 
+    def test_R7_an_owner_or_name_that_is_dot_dot_or_odd_in_the_key_is_refused_before_gh_is_asked(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins",
+                                        "engineering-loop", "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import merge_policy
+
+        for key in ("github.com/../reports", "github.com/some-owner/..", "github.com/./x", "github.com/some%2fowner/x",
+                    "github.com/some owner/x", "github.com/a/b?x=1"):
+            enforced, why = merge_policy.github_enforces(key, "main")
+            self.assertEqual((enforced, why), (False, "the origin remote's owner or name is not usable, so GitHub "
+                                                      "could not be asked"), key)
+
 
 if __name__ == "__main__":
     import unittest

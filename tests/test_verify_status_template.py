@@ -49,7 +49,7 @@ class VerifyStatusTemplate(unittest.TestCase):
         script = [line for line in lines() if "verify_record.py" in line][0]
         self.assertIn("loop-scripts/", script)
         self.assertEqual(len(re.findall(r"^\s*(?:- )?path: specs$", text, re.MULTILINE)), 1)
-        self.assertEqual(text.count("ci-status"), 2)
+        self.assertEqual(text.count("ci-status"), 3)
         self.assertNotRegex(text, r"python3? +(?!\"\$script\")(?!-)\S*specs/")
 
     def test_permissions_are_exactly_contents_read_at_the_top_and_in_the_job(self):
@@ -85,6 +85,13 @@ class VerifyStatusTemplate(unittest.TestCase):
         self.assertEqual(text[: text.index("verify-status:")].count("secrets."), 0)
         self.assertIn("ENGINEERING_LOOP_PROJECTS: ${{ vars.ENGINEERING_LOOP_PROJECTS }}", text)
         self.assertNotIn("--changed-since", text)
+
+    def test_R3_a_forced_push_is_passed_through_env_and_selects_history_rewritten_with_no_expression_in_run(self):
+        text = "\n".join(lines())
+        self.assertIn("FORCED: ${{ github.event.forced }}", text)
+        block = run_blocks()[0]
+        self.assertNotIn("${{", block)
+        self.assertRegex(block, r'if \[ "\$FORCED" = "true" \]; then\n\s+python3 "\$script" ci-status .*--history-rewritten')
 
     def test_it_runs_on_a_push_of_the_records_and_by_hand_with_one_folder(self):
         text = "\n".join(lines())

@@ -245,15 +245,18 @@ or reordered run leaves nothing unjudged.
   is judged. `[project]/.production-key` must agree with its entry (case aside), else the project is refused and
   nothing is posted for it.
 - Record to commit: for each allowed project the run lists the production repo's `loop/[nnn]-[slug]` branches
-  (`git ls-remote`; other names are ignored), and for each one that has a spec folder with a `verify.md` it fetches
-  the branch **tip**. The record must name exactly that tip. Two statuses are posted on the tip:
+  (`git ls-remote`; other names are ignored) and **every** tip gets two statuses, always. When its spec folder and
+  `verify.md` exist, the branch **tip** is fetched and the record must name exactly that tip:
   `engineering-loop/verified` (well formed, current, bound to the tip, the spec and the tests lock, no `fail` row)
-  and `engineering-loop/all-pass` (every requirement is a `pass`). A tip that was looked at but cannot be judged
-  gets `error`, never a standing success. At most 30 branches per project per run, highest number first; the run
-  says when it cut some. A run that passes 8 minutes marks the rest `error` ("ran out of time").
-- Old commits: a commit that an earlier version of the record (last 20 versions in the specs history) named, and
-  that is not the tip, gets `failure` "superseded by a newer record", unless it is the head of any branch or pull
-  request of the production repo.
+  and `engineering-loop/all-pass` (every requirement is a `pass`) are `success`, else `failure`, or `error` when it
+  cannot be judged. A branch with no spec folder ("no spec folder for this branch") or no `verify.md` ("no
+  verification record") gets `failure`: a brand-new loop branch shows failure until it is verified, by design. Runs
+  are capped at 400 posts, tips first, highest number first; a cut is said and fails the run. A run that passes 8
+  minutes marks the rest `error` ("ran out of time").
+- Old commits: every commit that any version of any `verify.md` under the project named in the specs history (one
+  `git log` pass, folders since renamed or deleted included, at most 2,000 versions, a line says when cut) and that is
+  not a tip posted on this run gets `failure` "no current record", whether or not a branch or pull request points
+  at it. A status stays on its commit and the check's only memory is that history, so this is the revocation.
 - Files: a symbolic link among the spec folder's files or `.production-key`, or a file over 2 MB, cannot be judged.
   Each fetch and listing has a 120 second limit. An unexpected error in one target posts `error` for it and the run
   goes on. `--print` shows what would be posted and posts nothing; `--spec-folder [project]/[nnn]-[slug]` judges one
@@ -270,6 +273,15 @@ deployment branches to the default branch only, and stores the token there, not 
 choice is to add themselves as a required reviewer, so every posting run waits for a person. None of this is checked
 by the scripts, and none has been checked on GitHub.
 
+**Prerequisites, all a person's; none is checked by the code and none has been tried on GitHub.** The check holds
+only when a person has (1) forbidden force pushes and deletion on the specs repo's default branch, because the lock
+rules and the revocation of old commits read that history and an agent that can rewrite it can get `success` for a
+weakened locked test; (2) protected the workflow, the `.github/` folder or a required reviewer on the environment;
+(3) made sure the agent's credential cannot write commit statuses on the production repo or bypass its rules. When a
+push is forced the workflow passes `github.event.forced` and runs `ci-status --history-rewritten`, which posts `error`
+"the specs repo's history was rewritten" on every loop tip of every allowed project, judges nothing and exits 1. That
+covers only the run the rewriting push itself triggers.
+
 **Why a newer commit is safe.** A status sits on one commit. A commit pushed to the loop branch after verification is
 the new tip, the record names the old one, and the tip is judged `failure` until the loop verifies it.
 
@@ -279,8 +291,9 @@ fine-grained token's rights, `git ls-remote` and a fetch by hash from github.com
 request, or a ruleset requiring it.
 
 **Limits.**
-1. Requiring the status makes the production repo refuse every pull request that is not a verified loop run, unless
-   the person lists bypass actors in the branch rules.
+1. What a required status refuses is a head commit with no `success` status, unless the person lists bypass actors
+   in the branch rules. A status follows the commit to any branch or pull request, so a commit with `success` is
+   accepted wherever it is pushed.
 2. Anyone who holds a credential that can write commit statuses on the production repo, or can edit the workflow in
    the specs repo, or is a bypass actor, can defeat it. The agent commits directly to the specs repo's default
    branch, so unless a person protects the `.github/` folder there (a push rule on file paths, where the plan offers
@@ -288,9 +301,12 @@ request, or a ruleset requiring it.
    any status.
 3. It proves the record is well formed, current and bound to the tip, the spec and the tests lock. It does not prove
    the verifier's judgement was right.
-4. The agent controls which commit an old record names, so it can have `failure` posted on a commit that no branch or
-   pull request currently points at. A commit that is the head of any `refs/heads/*` or `refs/pull/*/head` in the
-   same `git ls-remote` listing is left alone; if that listing fails, no status is posted for the project.
+4. The agent controls which commits its old records name, so it can have `failure` posted on any commit it names,
+   including a branch or pull request head. Where the status is required, a commit without `success` is refused
+   anyway, so that changes nothing GitHub would merge; the harm is a red mark an agent can cause on commits it names.
+5. A loop branch pointed at a commit someone else wrote, with an agent-written record, gets `success`. The check
+   binds a record to a commit, a spec and a lock; it does not prove who wrote the commit or that the verifier's
+   judgement was right.
 
 ## What is enforced, and where
 | Where | What holds there | What does not |

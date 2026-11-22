@@ -13,6 +13,11 @@ name: Engineering loop verification
 #    ENGINEERING_LOOP_STATUS_TOKEN in it, not as a repository secret: a fine-grained token on the production repo
 #    with Contents read and Commit statuses write, and nothing else. Stronger: add yourself as a required reviewer,
 #    so every posting run waits for you.
+# Prerequisites, all a person's, none checked by the scripts or tried on GitHub: (1) forbid force pushes and deletion
+# on this repo's default branch, since the lock rules and the revoking of old commits read its history; (2) protect
+# the workflow (the .github/ folder, or a required reviewer on the environment); (3) make sure the agent's credential
+# cannot write commit statuses on the production repo or bypass its rules. A forced push makes the run post error
+# on every loop tip; that covers only the run the rewriting push itself triggers.
 # Limit: the agent commits to this repo's default branch, so unless a person protects the .github/ folder here or
 # sets a required reviewer on the environment, the agent can change this workflow and post any status.
 # While open-coder-ai/engineering-loop is private, its checkout below also needs a token that can read it.
@@ -65,10 +70,13 @@ jobs:
           ENGINEERING_LOOP_STATUS_TOKEN: ${{ secrets.ENGINEERING_LOOP_STATUS_TOKEN }}
           ENGINEERING_LOOP_PROJECTS: ${{ vars.ENGINEERING_LOOP_PROJECTS }}
           EVENT: ${{ github.event_name }}
+          FORCED: ${{ github.event.forced }}
           SPEC_FOLDER: ${{ inputs.spec_folder }}
         run: |
           script=loop-scripts/plugins/engineering-loop/scripts/verify_record.py
-          if [ "$EVENT" = "workflow_dispatch" ]; then
+          if [ "$FORCED" = "true" ]; then
+            python3 "$script" ci-status --specs specs --work "$RUNNER_TEMP/production" --post --history-rewritten
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
             python3 "$script" ci-status --specs specs --work "$RUNNER_TEMP/production" --post --spec-folder "$SPEC_FOLDER"
           else
             python3 "$script" ci-status --specs specs --work "$RUNNER_TEMP/production" --post
