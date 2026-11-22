@@ -1,0 +1,359 @@
+"""Tests for loop_gate.py: how the text hook reads commands, and the git hooks that judge what is committed."""
+import os
+import subprocess
+import tempfile
+import unittest
+
+import test_loop_gate_blind_spots as base
+from helpers import run_script, write
+
+UNREADABLE = base.UNREADABLE
+
+
+class Parsing(base.Blind):
+    """The PreToolUse hook reads the common shapes of a command; each is judged like its plain form."""
+
+    def refused_from(self, command, says="spec first", cwd=None, names_repo=False):
+        """The command, run from a folder, is refused with a reason, and silent where the loop knows no repo."""
+        self.assertIn(says, self.hook(command, cwd=cwd) or "", command)
+        if not names_repo:
+            self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
+
+    def test_cd_and_pushd_options_are_skipped_when_finding_the_folder(self):
+        self.dirty()
+        for command in ("cd -P . && git commit -m x", "cd -L . && git commit -m x", "cd -- . && git commit -m x"):
+            self.refused_from(command)
+        for form in ("cd -P {}", "cd -L {}", "cd -- {}", "cd -P -- {}", "pushd -n {}", "pushd -- {}"):
+            self.refused_from(form.format(self.repo) + " && git commit -m x", cwd=self.tools, names_repo=True)
+        self.assertIsNone(self.hook(f"cd -P {self.tools} && git commit -m x"))
+
+    def test_shell_options_are_parsed_before_the_script_or_the_command_string(self):
+        commits = self.script("commits.sh", "git commit -m wip\n")
+        quiet = self.script("quiet.sh", "echo hi\n")
+        self.dirty()
+        for form in ("bash -euo pipefail {}", "bash -o errexit {}", "bash -e -o pipefail -x {}", "sh -eu {}",
+                     "bash -O extglob {}", "bash --norc {}", "bash -- {}"):
+            self.refused_from(form.format(commits))
+            self.assertIsNone(self.hook(form.format(quiet)), form)
+        for command in ("bash -c -e 'git commit -m x'", "sh -ec 'git commit -m x'", "bash -ce 'git commit -m x'",
+                        "bash -o pipefail -c 'git commit -m x'", "bash -euo pipefail -c 'git commit -m x'",
+                        "zsh -lc 'git commit -m x'", "bash -c -- 'git commit -m x'"):
+            self.refused_from(command)
+        for command in ("bash -c -e 'echo hi'", "sh -ec 'ls'", "bash -euo pipefail -c 'make'"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_wrappers_are_unwrapped_with_their_options_even_by_absolute_path(self):
+        self.dirty()
+        commands = (
+            "nice git commit -m x", "nice -n 5 git commit -m x", "nice -10 git commit -m x",
+            "/usr/bin/nice git commit -m x",
+            "ionice -c2 -n7 git commit -m x", "ionice -c 3 git commit -m x", "setsid git commit -m x",
+            "setsid -w git commit -m x", "stdbuf -oL git commit -m x", "stdbuf -o L -e0 git commit -m x",
+            "chrt -f 10 git commit -m x", "chrt --batch 0 git commit -m x", "taskset 0x3 git commit -m x",
+            "taskset -c 0,1 git commit -m x", "/usr/bin/env git commit -m x", "/usr/bin/env -u HOME git commit -m x",
+            "/usr/bin/time git commit -m x", "/usr/bin/time -f %e git commit -m x",
+            "/opt/tools/sudo -u root git commit -m x",
+            "timeout 5 git commit -m x", "timeout -s KILL 5m git commit -m x",
+            "nice -n 5 ionice -c3 setsid git commit -m x",
+            "/usr/bin/env nice /usr/bin/time -p git commit -m x",
+        )
+        for command in commands:
+            self.refused_from(command)
+        for command in ("nice make", "ionice -c3 pytest -q", "taskset -c 0 make -j2", "/usr/bin/time -p make",
+                        "timeout 5 git status", "chrt -f 10 git log -1", "setsid git fetch origin"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_merge_cherry_pick_revert_am_and_ref_move_are_commit_events(self):
+        self.dirty()
+        events = ("git merge feature", "git merge --ff-only feature", "git merge --no-ff -m x feature",
+                  "git merge --continue", "git cherry-pick abc123", "git cherry-pick --continue", "git revert HEAD",
+                  "git revert --no-edit HEAD~1", "git rebase --continue", "git am fix.patch", "git am --continue",
+                  "git commit-tree HEAD^{tree} -p HEAD -m x", "git update-ref HEAD abc123",
+                  "git update-ref -m moved HEAD abc123", "git update-ref refs/heads/loop/001-export abc123",
+                  "git -C . merge feature", "git update-ref --stdin")
+        for command in events:
+            self.refused_from(command)
+        quiet = ("git merge --abort", "git merge --quit", "git cherry-pick --abort", "git revert --abort",
+                 "git rebase main", "git rebase --abort", "git am --abort", "git stash pop", "git stash apply",
+                 "git stash",
+                 "git update-ref refs/heads/other abc123", "git update-ref -d refs/heads/loop/001-export",
+                 "git update-ref refs/tags/v1 abc123", "git merge-base HEAD main")
+        for command in quiet:
+            self.assertIsNone(self.hook(command), command)
+        for command in ("git merge --no-verify feature", "git am --no-verify x.patch"):
+            self.assertIn("skips git hooks", self.hook(command) or "", command)
+
+    def test_an_alias_defined_in_the_same_command_is_expanded(self):
+        self.dirty()
+        for command in ("git config alias.ci commit && git ci -m x",
+                        "git config --global alias.zz 'commit -am' ; git zz x",
+                        "git config alias.sc '!git commit -am' && git sc x", "git config alias.m merge; git m feature",
+                        "git -c user.name=a config alias.ci commit; git ci"):
+            self.refused_from(command)
+        self.git("config", "alias.old", "commit")
+        self.assertIn("spec first", self.hook("git old -m x"))
+        for command in ("git config alias.st status && git st", "git config alias.ci commit", "git config alias.ci",
+                        "git config --get alias.ci"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_gh_alias_defined_in_the_same_command_is_expanded(self):
+        for command in ("gh alias set mm 'pr merge' && gh mm 12", "gh alias set -s ship 'gh pr merge 12' && gh ship",
+                        "gh alias set --shell ship 'gh pr merge 12'; gh ship",
+                        "gh alias set a 'pr merge 12'; gh a --squash"):
+            self.refused_from(command, says="could not find which branch")
+        self.git("checkout", "-q", "main")
+        self.env["FAKE_GH_HEAD"] = "loop/001-export"
+        self.assertIn("Run it from the branch", self.hook("gh alias set mm 'pr merge' && gh mm 12"))
+        self.assertIsNone(self.hook("gh alias set v 'pr view' && gh v 12"))
+        self.assertIsNone(self.hook("gh alias list"))
+
+    def test_the_loops_git_hooks_may_only_be_changed_by_a_person(self):
+        says = "may only be changed by a person"
+        for command in ("git config core.hooksPath /dev/null", "git config --global core.hooksPath .githooks",
+                        "git config --local core.hookspath x", "git config --unset core.hooksPath",
+                        "git -C . config core.hooksPath x", "git config --add core.hooksPath x"):
+            self.refused_from(command, says=says)
+        for command in ("rm .git/hooks/pre-commit", "rm -f .git/hooks/pre-push", "rm -rf .git/hooks", "rm -rf .git",
+                        "mv .git/hooks/pre-commit ../x", "mv x .git/hooks/pre-push", "chmod -x .git/hooks/pre-commit",
+                        "chmod a-x .git/hooks/pre-push", "chmod 644 .git/hooks/pre-push",
+                        "chmod u=rw .git/hooks/commit-msg",
+                        f"rm {self.repo}/.git/hooks/pre-commit", "cd src && rm ../.git/hooks/pre-commit", "rm -rf ."):
+            self.refused_from(command, says=says)
+        self.assertIn(says, self.hook(f"rm {self.repo}/.git/hooks/pre-commit", cwd=self.tools) or "")
+        self.git("config", "core.hooksPath", "tracked-hooks")
+        for command in ("rm tracked-hooks/pre-commit", "chmod -x tracked-hooks/pre-push"):
+            self.assertIn(says, self.hook(command) or "", command)
+        self.git("config", "--unset", "core.hooksPath")
+        for command in ("git config core.hooksPath", "git config --get core.hooksPath", "git config user.name x",
+                        "rm src/export.py", "chmod +x .git/hooks/pre-commit", "chmod 755 .git/hooks/pre-push",
+                        "mv src/a.py src/b.py", "rm -rf build", "ls .git/hooks"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_graphql_merge_is_judged_as_a_merge(self):
+        mutation = 'mutation { mergePullRequest(input: {pullRequestId: "PR_x"}) { clientMutationId } }'
+        merge = f"gh api graphql -f query='{mutation}'"
+        auto = "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {pullRequestId: \"x\"}) { x } }'"
+        for command in (merge, auto, merge.replace("gh api graphql", "gh api -X POST graphql")):
+            self.refused_from(command, says=UNREADABLE)
+        write(self.repo, "m.graphql", mutation)
+        self.refused_from("gh api graphql -F query=@m.graphql", says=UNREADABLE)
+        self.refused_from("gh api graphql --input m.graphql", says=UNREADABLE)
+        self.git("checkout", "-q", "main")
+        self.env["FAKE_GH_HEAD"] = "loop/001-export"
+        named = merge.replace("PR_x", "https://github.com/o/r/pull/12")
+        self.assertIn("Run it from the branch", self.hook(named) or "")
+        self.git("checkout", "-q", "loop/001-export")
+        for command in ("gh api graphql -f query='{ viewer { login } }'", "gh api repos/o/r/pulls/5", "gh api graphql",
+                        "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { id } }'"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_command_substitution_or_backticks_in_an_argument_is_judged_as_a_command(self):
+        self.dirty()
+        commands = ('echo "$(git commit -m x)"', "x=`git commit -m x`", "echo `git commit -m x`",
+                    'echo "a $(echo "$(git commit -m x)")"', 'echo "$(cd . && git commit -m x)"',
+                    'git status "$(git commit -m x)"', 'x="$(git merge feature)"; echo $x',
+                    'echo "$(git push --no-verify)"')
+        for command in commands:
+            self.assertIn("skips git hooks" if "push" in command else "spec first", self.hook(command) or "", command)
+            self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
+        self.assertIn("could not find which branch", self.hook('echo "$(gh pr merge 12)"') or "")
+        for command in ('echo "$(git status)"', "echo '$(git commit -m x)'", 'echo "$(date)"', "x=`pwd`; echo $x",
+                        'git log --format="$(echo %h)"'):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_git_dir_and_git_work_tree_that_name_a_folder_find_the_repo(self):
+        self.dirty()
+        for command in (f"GIT_DIR={self.repo}/.git git commit -m x", f"GIT_WORK_TREE={self.repo} git commit -m x",
+                        f"export GIT_DIR={self.repo}/.git; git commit -m x",
+                        f"env GIT_WORK_TREE={self.repo} git commit -m x",
+                        f"GIT_DIR={self.repo}/.git GIT_WORK_TREE={self.repo} git commit -m x",
+                        f"G={self.repo}; GIT_WORK_TREE=$G git commit -m x"):
+            self.assertIn("spec first", self.hook(command, cwd=self.tools) or "", command)
+        self.assertIsNone(self.hook(f"GIT_DIR={self.plain}/.git git commit -m x", cwd=self.tools))
+        self.assertIn(UNREADABLE, self.hook("GIT_DIR=$NOWHERE/.git git commit -m x") or "")
+        self.assertIsNone(self.hook(f"GIT_DIR={self.repo}/.git git status", cwd=self.tools))
+
+    def test_a_cd_built_by_a_substitution_then_a_commit_is_refused_as_unreadable_and_the_idiom_is_not(self):
+        for command in ('cd "$(echo $R)" && git commit -m x', 'cd "$(dirname "$X")"; git push origin HEAD',
+                        "cd `echo $R` && gh pr merge 12", 'pushd "$(echo $R)" && git commit -m x'):
+            self.refused_from(command, says=UNREADABLE)
+        for command in ('cd "$(git rev-parse --show-toplevel)" && git status', 'cd "$(echo $R)" && ls',
+                        'cd "$(echo $R)" && git log -1', 'cd "$(echo $R)" && pytest'):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_trap_a_coproc_and_a_brace_list_that_name_git_are_refused_as_unreadable(self):
+        for command in ("trap 'git commit -m x' EXIT", "coproc git commit -m x", "{git,commit,-m,x}",
+                        "git {commit,status} -m x", "gh pr {merge,view} 12"):
+            self.refused_from(command, says=UNREADABLE)
+        for command in ("trap 'rm -f tmp' EXIT", "echo {a,b}", "ls {a,b}.txt", "cp x.{py,bak}", "git log -- {a,b}"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_shell_fed_a_file_that_can_be_read_is_judged_like_a_script(self):
+        commits = self.script("commits.sh", "git add -A\ngit commit -m wip\n")
+        quiet = self.script("quiet.sh", "echo hi\n")
+        self.dirty()
+        for form in ("bash < {}", "sh < {}", "bash -s < {}", "cat {} | bash", "cat {} | sh -s",
+                     "source /dev/stdin < {}",                     "bash -euo pipefail < {}"):
+            self.refused_from(form.format(commits))
+            self.assertIsNone(self.hook(form.format(quiet)), form)
+        self.assertIsNone(self.hook("bash < /nonexistent/x.sh"))
+        self.assertIsNone(self.hook("cat nothing.txt | sh"))
+        self.assertIn(UNREADABLE, self.hook("echo 'git commit -m x' | bash") or "")
+
+    def test_the_reviewers_everyday_forms_stay_silent(self):
+        write(self.repo, "src/more.py", "y = 2\n")
+        write(self.repo, "msg.txt", "[001] T02: more\n")
+        commands = (
+            'for f in a b; do git add "$f"; done; git commit -m "x"', 'git commit -F "$MSGFILE"', 'pytest -k "$EXPR"',
+            'git log --format="$FMT"', "gh pr view", "gh pr checks", "gh run watch",
+            "git commit -F - <<'EOF'\n[001] T02: more\n\nbody\nEOF", 'git commit -m "$(cat msg.txt)"',
+            "git commit -m \"$(cat <<'EOF'\n[001] T02: more\nEOF\n)\"", "cd -P . && git status", "cd -- src && ls",
+            "pushd -n src", "nice make test", "bash -euo pipefail -c 'make'", "sh -ec 'ls'", "timeout 60 pytest -q",
+            "git merge --abort", "git stash pop", "git stash apply", "git config core.hooksPath",
+            "gh api graphql -f query='{ viewer { login } }'", 'cd "$(git rev-parse --show-toplevel)" && git status',
+            'echo "$(git status --short)"', "ls .git/hooks", "chmod +x scripts/run.sh", "rm -f tmp.txt",
+            "GIT_DIR=.git git status", "git commit-tree --help",
+        )
+        for command in commands:
+            self.assertIsNone(self.hook(command), command)
+
+
+class GitHooksJudgeContent(base.Blind):
+    """The git hooks judge what is committed, merged and pushed, by whatever program made it."""
+
+    def install(self, *args):
+        """Run git-hooks with an action and return (exit code, output, error text)."""
+        return run_script("loop_gate.py", "git-hooks", *args, "--repo", self.repo, env=self.env)
+
+    def hooks(self):
+        """Return the hooks folder."""
+        return os.path.join(self.repo, ".git", "hooks")
+
+    def run_git(self, *args, env=None):
+        """Run git as a person would, with the hooks, and return (exit code, error and output text)."""
+        result = subprocess.run(["git", "-C", self.repo, "-c", "user.name=T", "-c", "user.email=t@example.com",
+                                 "-c", "commit.gpgsign=false", *args], capture_output=True, text=True,
+                                env={**os.environ, **(env or self.env)}, check=False)
+        return result.returncode, result.stderr + result.stdout
+
+    def remote(self):
+        """Add a bare remote called origin, with main pushed to it."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        bare = os.path.join(folder.name, os.path.basename(self.repo))
+        os.mkdir(bare)
+        self.git("init", "-q", "--bare", bare)
+        self.git("remote", "add", "origin", bare)
+        self.git("push", "-q", "origin", "main")
+
+    def test_the_hook_names_and_the_pre_merge_commit_hook_are_installed(self):
+        code, out, err = self.install("install")
+        self.assertEqual((code, err), (0, ""))
+        status = self.install("status")[1]
+        for name in ("pre-commit", "commit-msg", "pre-push", "pre-merge-commit"):
+            self.assertIn(f"{name}: installed", status)
+            self.assertTrue(os.access(os.path.join(self.hooks(), name), os.X_OK), name)
+
+    def test_the_pre_merge_commit_hook_refuses_a_merge_that_brings_in_a_loop_file(self):
+        self.install("install")
+        self.git("checkout", "-q", "-b", "side", "main")
+        write(self.repo, ".engineering-loop.md", "settings\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "side settings")
+        self.git("checkout", "-q", "loop/001-export")
+        code, text = self.run_git("merge", "--no-ff", "-m", "merge side", "side")
+        self.assertNotEqual(code, 0)
+        self.assertIn("loop files", text)
+        self.assertNotIn(".engineering-loop.md", self.git("ls-tree", "-r", "--name-only", "HEAD"))
+        self.git("merge", "--abort")
+        self.git("checkout", "-q", "-b", "fine", "main")
+        write(self.repo, "docs/note.txt", "fine\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "fine docs")
+        self.git("checkout", "-q", "loop/001-export")
+        self.assertEqual(self.run_git("merge", "--no-ff", "-m", "merge fine", "fine")[0], 0)
+
+    def test_a_commit_made_by_commit_tree_and_update_ref_is_refused_at_push(self):
+        self.install("install")
+        self.remote()
+        push = ("push", "-q", "-u", "origin", "HEAD")
+        self.assertEqual(self.run_git(*push)[0], 0)
+        write(self.repo, ".engineering-loop.md", "settings\n")
+        self.git("add", "-A")
+        tree = self.git("write-tree")
+        sneaky = self.git("commit-tree", tree, "-p", "HEAD", "-m", "[001] T02: settings")
+        self.git("update-ref", "HEAD", sneaky)
+        code, text = self.run_git(*push)
+        self.assertNotEqual(code, 0)
+        self.assertIn("loop files", text)
+        self.assertIn("loop/001-export", text)
+
+    def test_a_commit_made_by_commit_tree_is_judged_when_pushed_from_another_branch(self):
+        self.install("install")
+        self.remote()
+        write(self.repo, ".engineering-loop.md", "settings\n")
+        self.git("add", "-A")
+        tree = self.git("write-tree")
+        sneaky = self.git("commit-tree", tree, "-p", "HEAD", "-m", "[001] T02: settings")
+        self.git("checkout", "-q", "-f", "main")
+        code, text = self.run_git("push", "-q", "origin", f"{sneaky}:refs/heads/loop/001-export")
+        self.assertNotEqual(code, 0)
+        self.assertIn("loop files", text)
+        code, text = self.run_git("push", "-q", "origin", "HEAD:refs/heads/feature")
+        self.assertEqual((code, text), (0, ""))
+
+    def test_a_cherry_picked_loop_file_or_changed_locked_test_is_refused_at_push(self):
+        self.remote()
+        self.git("branch", "settings", "main")
+        self.git("checkout", "-q", "settings")
+        write(self.repo, ".engineering-loop.md", "settings\n")
+        loop_file = self.commit("settings in the production repo")
+        self.git("checkout", "-q", "loop/001-export")
+        self.git("branch", "edit")
+        self.git("checkout", "-q", "edit")
+        write(self.repo, "tests/test_export.py", "assert export() == 2\n")
+        edited = self.commit("edit a locked test")
+        self.git("checkout", "-q", "loop/001-export")
+        self.install("install")
+        push = ("push", "-q", "-u", "origin", "HEAD")
+        self.assertEqual(self.run_git("cherry-pick", edited)[0], 0)
+        code, text = self.run_git(*push)
+        self.assertNotEqual(code, 0)
+        self.assertIn("tests locked", text)
+        self.git("reset", "-q", "--hard", "HEAD~1")
+        self.assertEqual(self.run_git(*push)[0], 0)
+        self.assertEqual(self.run_git("cherry-pick", loop_file)[0], 0)
+        code, text = self.run_git("push", "-q")
+        self.assertNotEqual(code, 0)
+        self.assertIn("loop files", text)
+
+    def test_every_hook_is_silent_where_the_loop_does_not_know_the_repo(self):
+        self.install("install")
+        self.remote()
+        env = self.unknown()
+        env = {**self.env, **env}
+        write(self.repo, "src/other.py", "x = 1\n")
+        self.git("add", "-A")
+        self.assertEqual(self.run_git("commit", "-q", "-m", "wip", env=env), (0, ""))
+        self.git("checkout", "-q", "-b", "side", "main")
+        write(self.repo, "side.txt", "s\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "--no-verify", "-m", "side")
+        self.git("checkout", "-q", "loop/001-export")
+        self.assertEqual(self.run_git("merge", "--no-ff", "-q", "-m", "merge", "side", env=env), (0, ""))
+        self.assertEqual(self.run_git("push", "-q", "-u", "origin", "HEAD", env=env), (0, ""))
+        code, out, err = run_script("loop_gate.py", "check", "commit", "--git-hook", "--repo", self.repo, env=env)
+        self.assertEqual((code, out, err), (0, "", ""))
+        self.assertEqual(run_script("loop_gate.py", "check", "commit", "--repo", self.repo, env=env)[0], 2)
+
+    def test_a_push_that_deletes_a_branch_or_sends_a_tag_is_not_judged(self):
+        self.install("install")
+        self.remote()
+        self.assertEqual(self.run_git("push", "-q", "-u", "origin", "HEAD")[0], 0)
+        self.assertEqual(self.run_git("push", "-q", "origin", "--delete", "loop/001-export")[0], 0)
+        self.git("tag", "v1")
+        self.assertEqual(self.run_git("push", "-q", "origin", "v1"), (0, ""))
+
+
+if __name__ == "__main__":
+    unittest.main()

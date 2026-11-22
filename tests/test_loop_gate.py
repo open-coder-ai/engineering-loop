@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, fake_gh, run_script, write
 
 SPEC = """# Spec 001: Export
 
@@ -42,6 +42,7 @@ class LoopGate(RepoCase):
         self.addCleanup(home.cleanup)
         self.home = home.name
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
+        fake_gh(self, self.env)
 
     def gate(self, event):
         """Run the check for an event."""
@@ -112,6 +113,7 @@ class LoopGate(RepoCase):
         write(self.repo, "src/anything.py", "x = 1\n")
         self.assertEqual(self.gate("commit")[0], 0)
         self.assertIsNone(self.hook("git commit -m 'no spec here'"))
+        self.env["FAKE_GH_HEAD"] = "feature"
         self.assertIsNone(self.hook("gh pr merge 12 --squash"))
 
     def test_a_pull_request_or_merge_check_off_a_loop_branch_says_nothing_was_checked(self):
@@ -210,15 +212,19 @@ class LoopGate(RepoCase):
         for command in commands:
             self.assertIsNone(self.hook(command), command)
 
-    def test_a_command_built_from_a_variable_is_not_seen_by_the_hook(self):
+    def test_a_command_built_from_a_variable_the_command_sets_is_judged_as_written_out(self):
         write(self.repo, "src/export.py", "def export(): return 1\n")
-        self.assertIsNone(self.hook("g=git; $g commit -am wip"))
+        answer = self.hook("g=git; $g commit -am wip")
+        self.assertIn("spec first", answer["permissionDecisionReason"])
 
-    def test_a_merge_named_only_by_number_from_another_branch_is_not_judged(self):
+    def test_a_merge_named_by_number_from_another_branch_is_judged_by_the_branch_it_is_for(self):
         self.small_task()
         self.git("checkout", "-q", "main")
-        for command in ("gh pr merge 5 --squash", "gh pr merge"):
-            self.assertIsNone(self.hook(command), command)
+        self.env["FAKE_GH_HEAD"] = "feature"
+        self.assertIsNone(self.hook("gh pr merge 5 --squash"))
+        self.assertIsNone(self.hook("gh pr merge"))
+        self.env["FAKE_GH_HEAD"] = "loop/001-export"
+        self.assertIn("Run it from the branch", self.hook("gh pr merge 5 --squash")["permissionDecisionReason"])
 
     def test_the_hook_follows_a_subshell_a_pushd_and_a_variable_that_is_set(self):
         write(self.repo, "src/export.py", "def export(): return 1\n")

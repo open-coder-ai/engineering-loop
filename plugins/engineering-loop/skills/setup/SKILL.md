@@ -109,8 +109,24 @@ Used only to build the block the person asked for in step 5, or when they ask wh
   `.chock/dependency-allowlist.txt`), block-unapproved-egress (needs an egress allowlist), limit-diff-size,
   guard-deletion, scan-suppression-markers
 
-## 5. Commit and report
+## 5. Git hooks (recommended; only with the person's yes)
+The loop's gate also runs in Claude Code as a hook that reads the text of the agent's shell commands before they run.
+That hook is a guard against mistakes, not a boundary: it judges the tree as it was before the command and cannot see
+every way of building a command. Git hooks in the production clone judge what is actually committed, merged and
+pushed, by any program, so they are the local enforcement; recommend them. They are still not a guarantee:
+`--no-verify` skips them, and an agent that can write files can delete them or set another hooks path. Ask once, never
+install without a clear yes, and with `--no-questions` skip this step and record "not asked".
+- Show the state first: `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" git-hooks status`.
+- On a yes, run `... loop_gate.py" git-hooks install`. It writes `pre-commit`, `commit-msg`, `pre-merge-commit` and
+  `pre-push` in the clone's own hooks folder, never changes `core.hooksPath` and never touches a tracked file. It
+  refuses to replace a hook it did not write and says which file: tell the person, who chains it themselves. Do not
+  delete or edit it.
+- They are silent off a `loop/` branch and where the loop knows no specs repo for the clone. The plugin moving to
+  another folder leaves them pointing at the old path; they say so and let the commit through, and the person runs
+  install again.
+
+## 6. Commit and report
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
 Nothing is committed to the production repo.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
-they were asked, and the block for the level they chose.
+they were asked, whether git hooks were installed, and the block for the level they chose.

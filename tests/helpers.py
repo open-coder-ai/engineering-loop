@@ -1,6 +1,7 @@
 """Shared helpers for the script tests: run a script, build a spec folder, build a git repo."""
 import json
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,29 @@ def run_script(name, *args, cwd=None, env=None, stdin=None):
         env={**os.environ, **(env or {})}, input=stdin,
     )
     return result.returncode, result.stdout, result.stderr
+
+
+FAKE_GH_VIEW = """#!{python}
+import os, sys
+with open(os.environ.get("FAKE_GH_LOG", os.devnull), "a", encoding="utf-8") as log:
+    log.write(" ".join(sys.argv[1:]) + "\\n")
+if "FAKE_GH_HEAD" not in os.environ:
+    sys.exit(1)
+print(os.environ["FAKE_GH_HEAD"])
+"""
+
+
+def fake_gh(case, env):
+    """Put a stand-in gh first on PATH in env: 'gh pr view' prints FAKE_GH_HEAD, or fails when that is unset."""
+    folder = tempfile.TemporaryDirectory()
+    case.addCleanup(folder.cleanup)
+    path = os.path.join(folder.name, "gh")
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(FAKE_GH_VIEW.replace("{python}", sys.executable))
+    os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
+    env["PATH"] = folder.name + os.pathsep + os.environ["PATH"]
+    env["FAKE_GH_LOG"] = os.path.join(folder.name, "calls.log")
+    return folder.name
 
 
 def write(root, name, text):
