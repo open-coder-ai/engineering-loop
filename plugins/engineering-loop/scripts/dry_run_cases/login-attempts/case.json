@@ -1,0 +1,7 @@
+{
+  "name": "login-attempts",
+  "project": "project",
+  "tests": ["__PYTHON__", "-m", "unittest", "discover", "-s", "tests"],
+  "tests_shown": "python -m unittest discover -s tests",
+  "expect": {"check_packs": ["security"], "agents": ["security-reviewer-agent"]}
+}

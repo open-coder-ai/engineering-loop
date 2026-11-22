@@ -725,5 +725,50 @@ class LoopGate(RepoCase):
                         "gh api -X POST repos/example/app/pulls -f title=x"):
             self.assertIsNone(self.hook(command), command)
 
+    DRY_RUN_REFUSED = ("git push real loop/001-export", "git push https://github.com/example/app.git HEAD",
+                       "git remote add other https://example.com/x.git", "gh pr create --fill", "gh pr merge 3",
+                       "gh api -X POST repos/example/app/pulls -f title=x",
+                       "git config --unset engineeringloop.dryrun", "git status && git push real HEAD")
+    REDIRECTIONS = (" 2>&1", " > out.txt", " >out.txt 2>&1", " 2>/dev/null", " &> out.txt", " >> log 2>&1",
+                    " 2>&1 | tail -3", " |& tee out.txt", " < /dev/null")
+
+    def test_a_redirection_or_pipe_is_not_read_as_an_argument_of_a_push(self):
+        self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        for command in ("git push", "git push origin feature", "git push -u origin feature"):
+            for tail in self.REDIRECTIONS:
+                self.assertIsNone(self.hook(command + tail), command + tail)
+        self.assertIsNone(self.hook("git push origin feature 2>&1 | tee push.log && git status"))
+        self.assertIsNone(self.hook("2>&1 git push origin feature"))
+
+    def test_every_dry_run_refusal_still_fires_with_a_redirection_appended(self):
+        self.dry_run()
+        for command in self.DRY_RUN_REFUSED:
+            for tail in self.REDIRECTIONS:
+                answer = self.hook(command + tail)
+                self.assertIsNotNone(answer, command + tail)
+                self.assertIn("This is a dry run", answer["permissionDecisionReason"])
+        self.assertIsNotNone(self.hook("git push origin feature 2>&1; git push real HEAD 2>&1"))
+        self.assertIsNotNone(self.hook("git push origin feature | git push real HEAD"))
+
+    def test_every_loop_refusal_still_fires_with_a_redirection_appended(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        for tail in self.REDIRECTIONS:
+            answer = self.hook("git commit -am wip" + tail)
+            self.assertIn("spec first", answer["permissionDecisionReason"], tail)
+        self.spec_and_plan()
+        self.commit("[001] T01: export")
+        for command in ("gh pr merge 5", "gh pr create --fill", "gh api -X PUT repos/o/r/pulls/5/merge"):
+            for tail in self.REDIRECTIONS:
+                self.assertIn("no verify.md", self.hook(command + tail)["permissionDecisionReason"], command + tail)
+        self.git("checkout", "-q", "main")
+        answer = self.hook("gh pr merge loop/001-export --squash 2>&1")
+        self.assertIn("Run it from the branch", answer["permissionDecisionReason"])
+
+    def test_a_redirection_target_that_names_a_command_is_data_and_a_quoted_arrow_is_text(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        self.assertIsNone(self.hook("echo hi > 'git commit -am wip'"))
+        self.assertIsNotNone(self.hook('git commit -m "a > b; c" 2>&1'))
+
 if __name__ == "__main__":
     unittest.main()

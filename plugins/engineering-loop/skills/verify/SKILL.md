@@ -29,7 +29,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
    verify.md by the same rules: exactly one row per requirement and no others; a result that is exactly pass, fail
    or cannot tell; a pass that names a test file that exists (or `command:` and the command) and quotes the runner's line showing
    the tests passed, with no failure or error count and not zero passed; a reason for a fail or a cannot tell;
-   and a record about the current commit, spec and lock file. A refusal goes back to the same verifier agent. Then
+   and a record about the current commit, spec and lock file. A refusal goes back to the same verifier agent; a
+   report your check shows wrong is recorded on that return (`--wrong-report`), and the refusal as a refusal. Then
    re-run the full suite yourself and compare with the output the verifier agent recorded, and open the tests and
    code lines it cites.
 5. **Decide by the result, not by judgement:**

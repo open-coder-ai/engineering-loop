@@ -398,20 +398,6 @@ class CiVerify(RepoCase):
         self.save("verified again")
         self.refused("tests/test_export.py is no longer a regular file at commit", head=newer)
 
-    def test_the_run_deadline_is_checked_inside_one_targets_work_not_only_between_targets(self):
-        import sys
-
-        from helpers import SCRIPTS
-
-        sys.path.insert(0, SCRIPTS)
-        self.addCleanup(sys.path.remove, SCRIPTS)
-        import verify_record
-
-        self.finished()
-        with self.assertRaises(verify_record.CannotJudge):
-            verify_record.problems(self.spec, self.repo, until=time.monotonic() - 1)
-        self.assertEqual(verify_record.problems(self.spec, self.repo, until=time.monotonic() + 60), [])
-
 
 if __name__ == "__main__":
     import unittest

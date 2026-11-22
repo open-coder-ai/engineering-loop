@@ -1,0 +1,16 @@
+{
+  "patterns": [
+    "__pycache__/",
+    "*.pyc",
+    "*.pyo",
+    ".pytest_cache/",
+    "node_modules/",
+    ".mypy_cache/",
+    ".ruff_cache/",
+    "*.class",
+    "target/",
+    "dist/",
+    "build/",
+    ".DS_Store"
+  ]
+}

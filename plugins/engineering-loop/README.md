@@ -106,10 +106,10 @@ the result and does its own check: both, not one instead of the other.
 | --- | --- | --- |
 | `check_coverage.py` | every requirement ID in `spec.md` is in `plan.md`'s coverage table with identical wording; at the verify stage it reads `verify.md` with the same schema as `verify_record.py` | plan, verify |
 | `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
-| `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed | build; `verify-lock` through the gate up to the merge |
-| `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass. `ci` judges a record from two plain checkouts, and `ci-status` posts that judgement as two commit statuses (see "A check GitHub enforces") | verify; ship, again after any later commit; the workflow in the specs repo |
+| `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed. Build output (`__pycache__`, `*.pyc`, `node_modules` and the rest of `scripts/build_output.json`) is never locked; `lock --drop` removes a wrong entry only when it is build output or was never committed, and records it | build; `verify-lock` through the gate up to the merge |
+| `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass. `ci` judges a record from two plain checkouts against a given commit, for a person or a CI job they write themselves (see "A check GitHub enforces: parked") | verify; ship, again after any later commit |
 | `select_checks.py` | picks the check packs for a task: from the plan, and again from the task's real diff; an area the diff touches that the plan did not declare is a finding (see "Check packs") | plan, build, verify |
-| `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `record ... start` is written before an agent is started; `budget` counts the larger of starts and finished runs, so agents started together count before they finish | every stage, ship; `start` then `budget` before each agent is started |
+| `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `findings FILE` checks a saved findings file against the count line its agent ended with. `record ... start` is written before an agent is started; `budget` counts the larger of starts and finished runs, so agents started together count before they finish | every stage, ship; `start` then `budget` before each agent is started |
 | `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number, creates the spec folder, and commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
 | `loop_gate.py` | the loop's own four rules (see "Rules the loop enforces itself") | before every commit, pull request and merge; also a hook in Claude Code |
 | `merge_policy.py` | not a check: prints `merge policy: auto` or `merge policy: pr-only (<reason>)` (see "Merge policy") | ship, before any merge |
@@ -219,132 +219,45 @@ Everything else, general safety such as secrets, destructive commands and force-
 A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it.
 `scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all three hold:
 1. the settings file says `Merge policy: auto`;
-2. GitHub requires the status `engineering-loop/all-pass` on the production repo's default branch (branch protection or
-   a ruleset; see "A check GitHub enforces");
+2. GitHub requires status checks on the production repo's default branch (branch protection or a ruleset);
 3. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your own folder,
    `~/.engineering-loop/hook-seen.json`, never in either repo).
 
-Anything else is `pr-only`, with the reason: the settings do not ask for auto, GitHub does not require `engineering-loop/all-pass`,
-GitHub could not be asked, there is no recent hook marker, or `--pr-only` was passed. Today the third condition can
+Anything else is `pr-only`, with the reason: the settings do not ask for auto, GitHub requires no status checks on the default branch,
+GitHub could not be asked (the default branch name or the origin's owner and name is checked before any call), there is no recent hook marker, or `--pr-only` was passed. Today the third condition can
 only hold in Claude Code. The marker is not proof: an agent with file access can write the file. It tells an agent
 with no hook from one with a hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the other two hold.
 
 Not tested: the question to GitHub has only been run against a stand-in for `gh`, never against a real repository.
 
-## A check GitHub enforces: built, never run on GitHub
-The record lives in the specs repo, which a production pull request cannot see. So the specs repo posts the verdict
-where the production repo can see it: a commit status on the tip of the loop's branch. The workflow
-`skills/setup/templates/verify-status.yml` is installed by a person in the **specs repo**; nothing is added to the
-production repo. On a push that changes a `verify.md`, `spec.md`, `tests-lock.json` or `.production-key` it runs
-`verify_record.py ci-status --specs [checkout] --work [folder] --post`. Each run judges the whole state, so a dropped
-or reordered run leaves nothing unjudged.
+## A check GitHub enforces: parked
+A check that GitHub itself enforces on the verification record was built and parked on 2026-11-22, after four
+independent security reviews each found new ways to leave an undeserved `success` (a status stays on its commit, and
+what to revoke had to be read from a history the agent writes). The design and the reviews are recorded in org-plan
+`discovery/2026-11-22-engineering-loop-github-status-check-parked.md`. The posting and its workflow are removed. If it
+is taken up again, it should judge at merge time (a merge queue or a required workflow), not by posting and revoking
+statuses.
 
-**What is bound, and by whom.**
-- Project to production repo: by a person's allow-list, the repository variable `ENGINEERING_LOOP_PROJECTS`
-  (`project=owner/name`, one per line or comma-separated; or `--allow project=owner/name`). With no allow-list nothing
-  is judged. `[project]/.production-key` must agree with its entry (case aside). A project whose key disagrees, whose
-  folder is missing or renamed, or whose key is a symbolic link is refused, and the allow-list alone then decides the
-  repo: every loop tip of that repo gets `error`, and every commit the project's history ever named gets `failure`.
-- Record to commit: for each allowed project the run lists the production repo's `loop/[nnn]-[slug]` branches
-  (`git ls-remote`; other names are ignored) and **every** tip gets two statuses, always. When its spec folder and
-  `verify.md` exist, the branch **tip** is fetched and the record must name exactly that tip:
-  `engineering-loop/verified` (well formed, current, bound to the tip, the spec and the tests lock, no `fail` row)
-  and `engineering-loop/all-pass` (every requirement is a `pass`, and no locked test ever changed) are `success`, else
-  `failure`, or `error` when it cannot be judged. A branch with no spec folder or no `verify.md` gets `failure`: a
-  brand-new loop branch shows failure until it is verified, by design. A record with more than 500 requirement rows
-  cannot be judged. Two branches at one commit: the worse state wins.
-- Old commits: every commit that any record version named is marked `failure` "no current record" unless it is a
-  valid tip now, whether or not a branch or pull request points at it. A status stays on its commit and the check's
-  only memory is the specs history, so this is the revocation.
+What stays:
+- `verify_record.py ci --specs [checkout] --production [clone] --head [commit] (--spec-folder [project]/[nnn]-[slug] |
+  --branch loop/[nnn]-[slug] --production-key [key])` judges a record from two plain checkouts against a given commit, with
+  no home-folder setup, and prints its findings and one summary line (`verified`, `not verified:`, `could not judge:`;
+  exit 0, 1, 2). It is for a person, or a CI job they write themselves; nothing runs it for you. It refuses a symbolic
+  link among the spec folder's files, a file over 2 MB, and a record with more than 500 requirement rows.
+- The stricter tests-lock rules, used by the local gate and by `ci`: one strict parser reads every lock, current or
+  historical, and an invalid lock is refused, never skipped; a locked path must be a regular file at the commit and in
+  the working tree; the lock history is read completely (every historical `tests-lock.json` under the project, in any
+  folder with the same `NNN-` number, with no window of commits); and a hand-written change entry does not make a
+  changed locked file acceptable to `ci`.
 
-**Three rules the check keeps.**
-1. *The history is read completely, or the run fails closed.* For each project the run lists, once, every blob that
-   was ever at `[project]/**/verify.md` or `[project]/**/tests-lock.json` in any commit reachable from the checkout's
-   HEAD: merge commits, renames and deleted or renamed-away folders included (`git log --full-history -m --raw
-   --no-renames`, then each blob read once). There is no window of commits or versions. A lock's history is every
-   historical lock in any folder of the project with the same spec number (`NNN-`), whatever its slug or path. If the
-   listing or the reads pass 120 seconds for one project, a blob is over 2 MB, the blobs pass 128 MB together, or the
-   checkout is shallow, the project fails closed: no `success` for any of its tips, `error` "the specs history could
-   not be read in full" on each tip, exit 1. **Residual:** while the history cannot be read, old successes cannot be
-   revoked in that run, and every tip shows `error` until a person acts.
-2. *Revocations first, successes last, all or nothing.* Per project the run computes everything and posts nothing;
-   then posts every `failure` and `error` (tips that do not validate, and a revocation for every commit the history
-   named that is not a valid tip); only if every one of those was accepted does it post the `success` statuses. If
-   one failed, or the run is out of time (8 minutes), or its calls would pass a cap of 1,000 (reads and posts),
-   no success is posted for the project and the run exits 1. A cap or a deadline withholds successes; it never drops
-   a failure or a revocation. Before posting on a commit the run reads its status
-   (`GET /repos/OWNER/NAME/commits/SHA/status`) and skips a context whose newest status already has the same state;
-   a failed read means "post". A revocation answered by 401, 403, 404, 429 or 5xx is a failure; only an answer that
-   says the commit does not exist (taken to be 422 "No commit found", not checked against GitHub) counts as nothing
-   to revoke. **Residual:** when a revocation post fails, the old `success` stays on that commit until a later run
-   posts it; the run is red.
-3. *A changed locked test never gets `all-pass` from the check.* The change record in `tests-lock.json` is a claim
-   the agent writes. When a locked file's hash differs between any historical lock version and the current one, or an
-   entry was dropped, `engineering-loop/all-pass` is `failure` "a locked test changed after it was locked; a person
-   must look", whatever reason or approver is recorded; `engineering-loop/verified` can still be `success` and says
-   "locked test changed, see record". An unrecorded change stays a failure on both. The local gate is unchanged: it
-   still accepts a change with a recorded reason and an approver that does not write code.
-   One strict schema reads every lock (current, working tree, historical blob): a lock outside it, or a locked
-   path that is not a regular file at the judged commit, is refused; a current lock outside it is `error`, and a
-   historical one is "this spec's lock history holds a version that cannot be read", `failure` on `all-pass`.
-
-- Files: a symbolic link among the spec folder's files or `.production-key`, or a file over 2 MB, cannot be judged.
-  Each fetch and listing has a 120 second limit and the run checks its deadline inside a target's work too. An
-  unexpected error in one target posts `error` for it and the run goes on. `--print` shows what would be posted and
-  posts nothing; `--spec-folder [project]/[nnn]-[slug]` judges one folder by the same rules and revokes nothing.
-
-The token `ENGINEERING_LOOP_STATUS_TOKEN` (a fine-grained token on the production repo: `Commit statuses: read and
-write` and `Contents: read`, nothing else) reaches git through git's environment-based config and the API in a header; it is never put on a
-command line, in a URL or in a file, and never printed. The scripts are checked out from a pinned commit of this
-plugin's repo, never from the specs repo.
-
-**Where the token lives.** The job declares `environment: engineering-loop` and runs only on the specs repo's default
-branch, for a push and for a manual run alike. A person creates the environment `engineering-loop`, restricts its
-deployment branches to the default branch only, and stores the token there, not as a repository secret. The stronger
-choice is to add themselves as a required reviewer, so every posting run waits for a person. None of this is checked
-by the scripts, and none has been checked on GitHub.
-
-**Prerequisites, all a person's; none is checked by the code and none has been tried on GitHub.** The check holds
-only when a person has (1) forbidden force pushes and deletion on the specs repo's default branch, because the lock
-rules and the revocation of old commits read that history and an agent that can rewrite it can get `success` for a
-weakened locked test; (2) protected the workflow, the `.github/` folder or a required reviewer on the environment;
-(3) made sure the agent's credential cannot write commit statuses on the production repo or bypass its rules. When a
-push is forced the workflow passes `github.event.forced` and runs `ci-status --history-rewritten`, which posts `error`
-"the specs repo's history was rewritten" on every loop tip of every allowed project, judges nothing and exits 1. That
-covers only the run the rewriting push itself triggers.
-
-**Why a newer commit is safe.** A status sits on one commit. A commit pushed to the loop branch after verification is
-the new tip, the record names the old one, and the tip is judged `failure` until the loop verifies it.
-
-**Status: built, never run on GitHub.** Tested against a local stand-in for the API and local bare repositories. Not
-seen on GitHub: the workflow, the environment and its branch rule, the `**/.production-key` path filter, the
-fine-grained token's rights, `git ls-remote` and a fetch by hash from github.com, the status appearing on a pull
-request, or a ruleset requiring it.
-
-**Limits.**
-1. What a required status refuses is a head commit with no `success` status, unless the person lists bypass actors
-   in the branch rules. A status follows the commit to any branch or pull request, so a commit with `success` is
-   accepted wherever it is pushed.
-2. Anyone who holds a credential that can write commit statuses on the production repo, or can edit the workflow in
-   the specs repo, or is a bypass actor, can defeat it. The agent commits directly to the specs repo's default
-   branch, so unless a person protects the `.github/` folder there (a push rule on file paths, where the plan offers
-   it; not checked) or sets a required reviewer on the environment, the agent can change the workflow itself and post
-   any status.
-3. It proves the record is well formed, current and bound to the tip, the spec and the tests lock. It does not prove
-   the verifier's judgement was right.
-4. The agent controls which commits its old records name, so it can have `failure` posted on any commit it names,
-   including a branch or pull request head. Where the status is required, a commit without `success` is refused
-   anyway, so that changes nothing GitHub would merge; the harm is a red mark an agent can cause on commits it names.
-5. A loop branch pointed at a commit someone else wrote, with an agent-written record, gets `success`. The check
-   binds a record to a commit, a spec and a lock; it does not prove who wrote the commit or that the verifier's
-   judgement was right.
+Auto-merge is as before: `pr-only` by default, and a person merging the pull request is the control.
 
 ## What is enforced, and where
 | Where | What holds there | What does not |
 | --- | --- | --- |
 | The loop's gate as a hook | In Claude Code only: `git commit`, `gh pr create` and `gh pr merge` on a `loop/` branch are refused when a rule above is broken | Any other agent; a commit made outside the agent. The hook parses the command into words and judges the real subcommand. It reads through a leading `cd` or `pushd`, a subshell, `bash -c` and `eval`, shell keywords and prefixes such as `sudo` or `env`, and treats a heredoc's body as data. It does not see a command built from a variable or an alias (`git ci`), or one run by a script file, and `gh pr merge` by number, or with no argument, run from a branch that is not the loop branch cannot be tied to a spec and is not judged. The skills rely on the direct `check` calls in the next row, not on the hook |
 | The orchestrator agent's script calls | In every agent: the same gate and every check script, run because the skills say so | Nothing forces the agent to run them or to act on the result. This is instruction, not enforcement |
-| GitHub | Its own branch protection and CI, and, once a person has installed the workflow and required its statuses, the loop's verification record as a status on the commit (built, never run on GitHub) | Anything about a verification record where the workflow is not installed or the status is not required; a holder of a status-writing credential, of the workflow or of a bypass |
+| GitHub | Its own branch protection and CI. A person merging the pull request is the control | The verification record: no check on GitHub reads it (a check was built and parked; see "A check GitHub enforces: parked") |
 | Nothing, yet | | Separate credentials, file permissions or network access for sub-agents: in no agent has this been verified, and the build and review agents share the session's |
 
 The skills tell sub-agents never to push, open or merge a pull request, change settings, CI or guardrails, or read

@@ -109,42 +109,8 @@ Used only to build the block the person asked for in step 5, or when they ask wh
   `.chock/dependency-allowlist.txt`), block-unapproved-egress (needs an egress allowlist), limit-diff-size,
   guard-deletion, scan-suppression-markers
 
-## 5. Optional: a verification check that GitHub enforces
-Offer this once; with `--no-questions` skip it. A person does every part of it: you print the instructions and the
-filled template, and nothing more. Do not create the secret, do not change branch rules, and do not commit the
-workflow or write to the specs repo's `.github/` folder.
-1. Print `templates/verify-status.yml` with `__ENGINEERING_LOOP_REF__` replaced by the full commit of the
-   engineering-loop plugin the person wants pinned (ask them for it; never write a branch or tag name there).
-2. Tell the person to copy it into the **specs repo** as `.github/workflows/engineering-loop-verify.yml`.
-3. Tell the person to create the repository variable `ENGINEERING_LOOP_PROJECTS` in the specs repo: one
-   `project=owner/name` per line, the project folder and the production repo it belongs to. Nothing is judged for a
-   project not listed, and its `.production-key` must agree with its line.
-4. Tell the person to create the environment `engineering-loop` in the specs repo, restrict its deployment branches
-   to the default branch only, and store `ENGINEERING_LOOP_STATUS_TOKEN` there, not as a repository secret: a
-   fine-grained token on the production repo with `Commit statuses: read and write` and `Contents: read`, and
-   nothing else. It must not be the token this agent uses. The stronger choice: add themselves as a required
-   reviewer of the environment, so every posting run waits for a person.
-5. Tell the person to require the status `engineering-loop/verified` in the production repo's branch rules, and
-   `engineering-loop/all-pass` as well if the loop may auto-merge (the merge policy asks for it).
-6. Say these three are PREREQUISITES, alongside the two above, and that the check holds only when a person has
-   done all of them: (1) forbidden force pushes and deletion on the specs repo's default branch, because the lock
-   rules and the revoking of old commits read that history and an agent that can rewrite it can get success for a
-   weakened locked test; (2) protected the workflow, the `.github/` folder (a push rule on file paths, where the plan
-   offers it) or a required reviewer on the environment, because the agent commits directly to that branch and could
-   otherwise change the workflow and post any status; (3) made sure the agent's credential cannot write commit
-   statuses on the production repo or bypass its rules. None is checked by the code and none has been tried on
-   GitHub: do not say any is in place. A force push posts error on every loop tip, but only for the run that the
-   rewriting push triggers. Also say: when the specs history cannot be read in full, old successes cannot be revoked
-   in that run and every tip shows error until a person acts.
-7. Tell the person what it costs: a required status refuses a head commit with no success status unless they list
-   bypass actors, and a status follows the commit to any branch. A new loop branch shows failure until verified.
-To see what the workflow would post, without posting, from the specs repo checkout:
-`python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" ci-status --specs [specs repo] --work [empty folder]
---allow [project]=[owner]/[name] --spec-folder [project]/[nnn]-[slug] --print`. It needs no token for a public
-production repo; it lists the repo's `loop/` branches and fetches the branch tip into the folder it is given.
-
-## 6. Commit and report
+## 5. Commit and report
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
 Nothing is committed to the production repo.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
-they were asked, and the block for the level they chose. If you printed the verification check's instructions, say so.
+they were asked, and the block for the level they chose.

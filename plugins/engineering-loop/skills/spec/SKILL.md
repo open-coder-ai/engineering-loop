@@ -20,8 +20,14 @@ hold the user's request. Independence comes from the critic agent.
 3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed".
 4. **Critic.** Start `engineering-loop:spec-critic-agent` with spec.md and the repo (not your notes or the conversation).
    The agent cannot write files: save its reply, unchanged and in full, to `.run/handoff/findings-spec.md` before
-   acting on it; never rewrite, shorten or reorder it.
+   acting on it, written from the reply as a whole with one write; never retype, rewrite, shorten or reorder it, and
+   never overwrite an earlier round's file (name the rounds `findings-spec-round2.md`, `-round3`). Then run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings
+   [spec-folder]/.run/handoff/findings-spec.md`;
+   a refusal means save the reply again from the agent's reply, in full. It proves the count, not the wording.
 5. **Check it yourself.** Every claim about current behaviour names a file you opened; every requirement has a way to
    test it that this repo can actually run; each finding points at a real line of the spec.
-6. **Fix** from the findings file, at most two rounds, re-running the critic only on what changed.
+6. **Fix** from the findings file, at most two rounds, re-running the critic only on what changed. When spec.md
+   changes after this stage, the critic reads the changed requirements again before any work goes on, and the plan is
+   checked again with `check_coverage.py` (`--stage plan`).
 7. Commit spec.md and progress.md. Record agents, findings and rounds for the run summary. Continue to plan.

@@ -21,14 +21,9 @@ print(json.dumps(answers[kind]))
 NO_CHECKS = {"protected": False, "protection": {"enabled": False, "required_status_checks": {
     "enforcement_level": "off", "contexts": [], "checks": []}}}
 CLASSIC = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
-    "enforcement_level": "non_admins", "contexts": ["script-tests", "engineering-loop/all-pass"], "checks": []}}}
-CLASSIC_WITHOUT = {"protection": {"required_status_checks": {
-    "enforcement_level": "non_admins", "contexts": ["script-tests", "engineering-loop/verified"], "checks": []}}}
+    "enforcement_level": "non_admins", "contexts": ["script-tests"], "checks": []}}}
 RULESET = [{"type": "pull_request"}, {"type": "required_status_checks", "parameters": {
-    "required_status_checks": [{"context": "script-tests"}, {"context": "engineering-loop/all-pass"}],
-    "strict_required_status_checks_policy": True}}]
-RULESET_WITHOUT = [{"type": "required_status_checks", "parameters": {
-    "required_status_checks": [{"context": "script-tests"}]}}]
+    "required_status_checks": [{"context": "script-tests"}], "strict_required_status_checks_policy": True}}]
 AUTO = "- Default branch: [main]\n- Merge policy: [auto]\n"
 
 
@@ -78,24 +73,7 @@ class MergePolicy(RepoCase):
         self.assertEqual(self.policy(rules=RULESET), "merge policy: auto")
 
     def test_pr_only_when_github_requires_no_checks(self):
-        self.assertEqual(self.policy(), "merge policy: pr-only (GitHub requires no status checks on main, "
-                                        "so engineering-loop/all-pass is not required)")
-
-    def test_pr_only_when_the_required_checks_lack_the_loops_all_pass_status(self):
-        missing = "merge policy: pr-only (the required status checks on main do not include engineering-loop/all-pass)"
-        self.assertEqual(self.policy(branch=CLASSIC_WITHOUT), missing)
-        self.assertEqual(self.policy(rules=RULESET_WITHOUT), missing)
-        self.assertEqual(self.policy(branch=CLASSIC_WITHOUT, rules=RULESET_WITHOUT), missing)
-
-    def test_the_all_pass_status_may_come_from_either_the_branch_or_a_ruleset_and_as_a_name_or_an_object(self):
-        self.assertEqual(self.policy(branch=CLASSIC_WITHOUT, rules=RULESET), "merge policy: auto")
-        objects = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "contexts": [],
-                                                              "checks": [{"context": "engineering-loop/all-pass"}]}}}
-        self.assertEqual(self.policy(branch=objects), "merge policy: auto")
-        lookalike = dict(objects)
-        lookalike["protection"] = {"required_status_checks": {"enforcement_level": "everyone", "contexts": [
-            "engineering-loop/all-pass-not", "x/engineering-loop/all-pass"]}}
-        self.assertIn("do not include engineering-loop/all-pass", self.policy(branch=lookalike))
+        self.assertEqual(self.policy(), "merge policy: pr-only (GitHub requires no status checks on main)")
 
     def test_protection_that_is_switched_off_or_lists_no_check_does_not_count(self):
         off = {"protection": {"required_status_checks": {"enforcement_level": "off", "contexts": ["x"]}}}
@@ -180,7 +158,6 @@ class MergePolicy(RepoCase):
         code, _, err = run_script("merge_policy.py", "--repo", os.path.dirname(self.bin))
         self.assertEqual(code, 2)
         self.assertIn("not inside a git repository", err)
-
 
     def test_F7_a_default_branch_name_that_would_leave_the_api_path_is_not_used_and_gh_is_never_asked(self):
         log = os.path.join(self.home, "gh.log")

@@ -197,5 +197,58 @@ class CollectRunSummary(unittest.TestCase):
         self.assertIn("line 1", err)
 
 
+
+class Findings(unittest.TestCase):
+    """collect_run_summary.py findings: a saved findings file against the agent's own count line."""
+
+    def saved(self, text):
+        """Save a findings file and return its path."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return write(folder.name, "findings-review.md", text)
+
+    def check(self, text):
+        """Run the check on a file holding the text; return (exit code, output)."""
+        code, out, err = run_script("collect_run_summary.py", "findings", self.saved(text))
+        return code, out + err
+
+    REPLY = ("blocking: src/a.py:3 the loop never ends\n"
+             "non-blocking: src/a.py:9 a name is misleading\n"
+             "- non-blocking: src/b.py:1 no docstring\n"
+             "| blocking | src/c.py:2 | an unchecked input |\n"
+             "Could a planner work from this alone: yes\n"
+             "findings: 2 blocking, 2 non-blocking\n")
+
+    def test_a_reply_whose_rows_match_its_count_line_passes(self):
+        code, out = self.check(self.REPLY)
+        self.assertEqual(code, 0, out)
+        self.assertIn("2 blocking and 2 non-blocking", out)
+
+    def test_a_reply_with_no_findings_and_a_heading_above_it_passes(self):
+        code, out = self.check("# Findings, saved from the reviewer agent's reply\n\nWhat the diff gets right: a, b.\n"
+                               "Nothing blocking: the tests all assert.\n\nfindings: 0 blocking, 0 non-blocking\n")
+        self.assertEqual(code, 0, out)
+
+    def test_a_condensed_file_with_fewer_rows_than_the_count_is_refused(self):
+        lines = self.REPLY.splitlines()
+        code, out = self.check("\n".join(lines[:2] + lines[-2:]) + "\n")
+        self.assertEqual(code, 1)
+        self.assertIn("has 1 blocking and 1 non-blocking row(s); its last line says 2 and 2", out)
+
+    def test_labels_that_do_not_match_the_counts_are_refused(self):
+        code, out = self.check(self.REPLY.replace("2 blocking, 2 non-blocking", "3 blocking, 1 non-blocking"))
+        self.assertEqual(code, 1, out)
+
+    def test_a_file_without_the_count_line_last_is_refused(self):
+        for text in (self.REPLY.replace("findings: 2 blocking, 2 non-blocking\n", ""),
+                     self.REPLY + "Thanks.\n", self.REPLY.replace("findings:", "Findings:"), "", "\n"):
+            code, out = self.check(text)
+            self.assertEqual(code, 1, text + out)
+            self.assertIn("does not end with the line", out)
+
+    def test_a_missing_file_is_an_input_error(self):
+        code, _, _ = run_script("collect_run_summary.py", "findings", "/nonexistent/findings.md")
+        self.assertEqual(code, 2)
+
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,7 @@ MERGE_ENDPOINT = re.compile(r"pulls/\d+/merge\b")
 WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup")
 KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
+REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path")
 GH_VALUE_FLAGS = ("-R", "--repo")
@@ -246,12 +247,12 @@ def mark_hook_seen(repo):
         return
 
 
-def rule_lock_kept(folder, history=None, unreadable=True):
+def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
     """A tests lock that was committed in the specs repo cannot be removed or emptied, or have a version unreadable."""
     if folder is None:
         return []
     try:
-        dropped = check_tests_locked.dropped_from_lock(folder, history, unreadable)
+        dropped = check_tests_locked.dropped_from_lock(folder, history, unreadable, repo)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
@@ -274,14 +275,15 @@ def check(repo, event, command="", tests_commit=False, asked=False):
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending) + rule_lock_kept(folder)
+        findings = rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
+        findings += rule_lock_kept(folder, repo=repo)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
-    findings = rule_lock_kept(folder)
+    findings = rule_lock_kept(folder, repo=repo)
     findings += rule_lock_file(repo, folder, True) if has_lock(folder) else rule_tests_locked(repo, base, True)
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)
@@ -306,8 +308,34 @@ def words(text):
         return text.split()
 
 
+def redirect_end(command, index):
+    """Return where the redirection that starts at index ends, its file or word included; a bare fd copy has none."""
+    found = REDIRECT.match(command, index)
+    end = found.end()
+    if found.group(1):
+        return end
+    while end < len(command) and command[end] in " \t":
+        end += 1
+    if command[end:end + 1] == "(":
+        return found.end()
+    quote = None
+    while end < len(command):
+        char = command[end]
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char.isspace() or char in ";|&()<>":
+            break
+        end += 1
+    return end
+
+
 def simple_commands(command):
-    """Return (depth change, text) pieces: the command cut at unquoted ; && || | & newlines and parentheses."""
+    """Return (depth change, text) pieces: the command cut at unquoted ; && || | & newlines and parentheses.
+
+    Redirections (>file, 2>&1, &>file, |&) are left out: they are not the command's arguments.
+    """
     pieces, text, quote, index = [], "", None, 0
     while index < len(command):
         char = command[index]
@@ -325,6 +353,12 @@ def simple_commands(command):
         elif char == "\\" and index + 1 < len(command):
             text += command[index:index + 2]
             index += 1
+        elif char in "<>" or char == "&" and command[index + 1:index + 2] == ">" and command[index - 1:index] != "&":
+            text = re.sub(r"(?<!\S)\d+$", "", text)
+            index = redirect_end(command, index)
+            continue
+        elif char == "&" and command[index - 1:index] == "|":
+            pass
         elif char in ";|&\n()":
             pieces.append((0, text))
             if char in "()":

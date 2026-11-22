@@ -41,9 +41,12 @@ every requirement has code and a test somewhere on the branch; docs the plan req
 ## Return
 Your whole reply is the findings, in the format below; the orchestrator agent saves it, unchanged, to
 `.run/handoff/T[nn]/findings-review.md` (or `.run/handoff/branch/findings-review.md`).
-Format: one row per finding:
-blocking or non-blocking, file and line, what is wrong, and the plan section, coverage row or task it breaks
-(branch review: which task it belongs to). If there are no findings, list what the diff demonstrably gets right
-against the task and each pack; "No findings" alone is not a report.
+Format: one line per finding, starting with `blocking:` or `non-blocking:`, then file and line, what is wrong, and the
+plan section, coverage row or task it breaks (branch review: which task it belongs to). A finding is never split
+over lines or put in a table. If there are no findings, list what the diff demonstrably gets right against the task
+and each pack, in lines that do not start with those two labels; "No findings" alone is not a report.
 Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
 line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.
+
+Last line of your reply, exactly one and nothing after it: `findings: N blocking, M non-blocking` (`findings: 0
+blocking, 0 non-blocking` when there are none). The orchestrator agent checks the saved file against it.

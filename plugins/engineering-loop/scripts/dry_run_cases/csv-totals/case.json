@@ -1,0 +1,20 @@
+{
+  "name": "csv-totals",
+  "project": "project",
+  "tests": ["__PYTHON__", "-m", "unittest", "discover", "-s", "tests"],
+  "tests_shown": "python -m unittest discover -s tests",
+  "expect": {
+    "cli": [
+      {"name": "empty file prints nothing", "files": {"a.csv": ""},
+       "args": ["-m", "csvtotals", "a.csv", "--totals"], "exit": 0, "stdout": ""},
+      {"name": "header only totals 0 per column", "files": {"a.csv": "x,y\n"},
+       "args": ["-m", "csvtotals", "a.csv", "--totals"], "exit": 0, "stdout": "x: 0\ny: 0\n"},
+      {"name": "blank cells and negatives, header order", "files": {"a.csv": "b,a\n1,\n-4, \n,2\n"},
+       "args": ["-m", "csvtotals", "a.csv", "--totals"], "exit": 0, "stdout": "b: -3\na: 2\n"},
+      {"name": "a non-numeric cell names its line and exits 2", "files": {"a.csv": "x\n1\nfive\n3\n"},
+       "args": ["-m", "csvtotals", "a.csv", "--totals"], "exit": 2, "stdout": "", "stderr_has": "line 3"},
+      {"name": "without --totals the output is unchanged", "files": {"a.csv": "x\n1\n2\n"},
+       "args": ["-m", "csvtotals", "a.csv"], "exit": 0, "stdout": "rows: 2\n"}
+    ]
+  }
+}

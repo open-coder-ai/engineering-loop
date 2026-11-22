@@ -1,6 +1,5 @@
 """Read verify.md by one schema and one policy: is it well formed, is it about the current candidate, may it merge."""
 import argparse
-import base64
 import collections
 import contextlib
 import hashlib
@@ -11,11 +10,7 @@ import re
 import stat
 import subprocess
 import sys
-import time
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
 
 import check_tests_locked
 import loop_paths
@@ -41,23 +36,9 @@ SUMMARY_LIMIT = 140
 HISTORY_NOTE = "lock history: not available in this checkout"
 MOVED_NOTE = "locked test changed, see record"
 TAIL = "Verified by a fresh agent that took no part in the build"
-STATUS_TOKEN = "ENGINEERING_LOOP_STATUS_TOKEN"
-GIT_BASE = "ENGINEERING_LOOP_GIT_BASE"  # tests only: where the production repos are fetched from instead of GitHub
-ENV_PROJECTS = "ENGINEERING_LOOP_PROJECTS"
-OWNER_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
-LOOP_REF = re.compile(r"loop/([0-9]{3,})-([a-z0-9][a-z0-9-]*)")
-CONTEXTS = (("engineering-loop/verified", False), ("engineering-loop/all-pass", True))
-STATES = {0: "success", 1: "failure", 2: "error"}
-NO_CURRENT = "engineering-loop: not verified: no current record"
-REWRITTEN = "engineering-loop: the specs repo's history was rewritten"
 MAX_BYTES = 2 * 1024 * 1024
 NET_TIMEOUT = 120
-RUN_SECONDS = 480
-MAX_CALLS = 1000
 MAX_ROWS = 500
-HISTORY_SECONDS = check_tests_locked.HISTORY_SECONDS
-UNKNOWN_COMMIT = (422, "No commit found")  # not checked against GitHub: the answer for a SHA the repo does not have
-LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
 class CannotCheck(Exception):
@@ -177,7 +158,7 @@ def names_evidence(cell, repo, rev="HEAD", index=None):
     return False
 
 
-def problems(spec_dir, repo=None, rev="HEAD", until=None):
+def problems(spec_dir, repo=None, rev="HEAD"):
     """Return what is wrong with the form of verify.md against spec.md; nothing when it is well formed."""
     spec, verify = read(os.path.join(spec_dir, "spec.md")), read(os.path.join(spec_dir, "verify.md"))
     if spec is None:
@@ -208,8 +189,6 @@ def problems(spec_dir, repo=None, rev="HEAD", until=None):
     found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
     index = tracked_index(repo, rev) if repo else None
     for cells in table:
-        if until is not None and time.monotonic() > until:
-            raise CannotJudge("ran out of time")
         req_id, tests, ran, result, reason = cells[0], cells[2], cells[3].lower(), cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
@@ -338,13 +317,13 @@ def ci_spec_folder(args, specs):
     return found
 
 
-def ci_findings(folder, production, commit, merge, history=None, until=None):
+def ci_findings(folder, production, commit, merge, history=None):
     """Return the findings, prefixed as the local checks do, and three notes: no lock history, changed, unreadable."""
     import loop_gate
 
     for name in ("spec.md", "verify.md", "tests-lock.json"):
         refuse_unsafe(os.path.join(folder, name))
-    found = [f"verified: {item}" for item in problems(folder, production, commit, until)]
+    found = [f"verified: {item}" for item in problems(folder, production, commit)]
     if not found:
         found = [f"verified: {item}" for item in stale(folder, production, commit)]
         found += [f"verified: {item}" for item in not_all_pass(folder, cannot_tell=not merge)]
@@ -377,7 +356,7 @@ def ci_findings(folder, production, commit, merge, history=None, until=None):
 
 
 def ci(args):
-    """Judge a pull request from two plain checkouts; print the findings, then one summary line."""
+    """Judge a record from two plain checkouts against a commit; print the findings, then one summary line."""
     specs, production = os.path.abspath(args.specs), os.path.abspath(args.production)
     hidden = [(name, path) for name, base in (("specs", specs), ("production", production))
               for path in {base, os.path.realpath(base)}]
@@ -395,8 +374,7 @@ def ci(args):
             raise CannotJudge("the commit is not in the production repo") from error
         if known != commit:
             raise CannotJudge("the commit is not in the production repo")
-        found, no_history, moved, cannot = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge,
-                                               getattr(args, "history", None), getattr(args, "until", None))
+        found, no_history, moved, cannot = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge)
     except CannotJudge as error:
         print(summary("could not judge:", str(error)))
         return 2
@@ -418,366 +396,8 @@ def ci(args):
     return 0
 
 
-def redact(text, token):
-    """Return text with the token, and the form git sends it in, replaced."""
-    for form in ([token, base64.b64encode(f"x-access-token:{token}".encode()).decode()] if token else []):
-        text = text.replace(form, "***")
-    return text
-
-
-def say(text, token=""):
-    """Print one plain, redacted line that starts with the fixed prefix, so no log line can be a runner command."""
-    print(f"engineering-loop: {redact(clean(text), token)}")
-
-
-def parse_allow(pairs, text):
-    """Return {project folder: 'owner/name'} from --allow values and the variable's text; CannotJudge when malformed."""
-    found = {}
-    for item in [*pairs, *re.split(r"[,\n]", text)]:
-        if not item.strip():
-            continue
-        project, _, repo = (part.strip() for part in item.partition("="))
-        if (not project or project.startswith(".") or re.search(r"[/\\\x00-\x1f]", project)
-                or not OWNER_NAME.fullmatch(repo) or any(set(part) == {"."} for part in repo.split("/"))):
-            raise CannotJudge("an allow-list entry is not project=owner/name")
-        if found.setdefault(project, repo).lower() != repo.lower():
-            raise CannotJudge(f"{project} is listed for two repositories")
-    return found
-
-
-def git_base():
-    """Return where production repos are fetched from: GitHub, or the test stand-in."""
-    return (os.environ.get(GIT_BASE) or "https://github.com").rstrip("/")
-
-
-def git_env(token):
-    """Return git's environment; the token goes in git's config environment, never in an argument."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GIT_CONFIG_COUNT": "0"}
-    if token:
-        login = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0=f"http.{git_base()}/.extraheader",
-                   GIT_CONFIG_VALUE_0=f"Authorization: Basic {login}")
-    return env
-
-
-def run_net(args, token):
-    """Run a git command that talks to the remote, with a 120 second limit; CannotJudge when it fails."""
-    try:
-        result = subprocess.run(["git", *args], capture_output=True, check=False, env=git_env(token),
-                                timeout=NET_TIMEOUT)
-    except subprocess.TimeoutExpired as error:
-        raise CannotJudge("git timed out") from error
-    if result.returncode != 0:
-        raise CannotJudge(f"git failed: {result.stderr.decode('utf-8', 'replace').strip()[:100]}")
-    return result.stdout.decode("utf-8", "surrogateescape")
-
-
-def fetch_commit(work, repo, commit, token):
-    """Fetch the one commit into a new repository at work."""
-    os.makedirs(work, exist_ok=True)
-    run_net(["init", "-q", work], token)
-    run_net(["-C", work, "fetch", "-q", "--depth", "1", "--no-tags", f"{git_base()}/{repo}", commit], token)
-
-
-def remote_heads(repo, token):
-    """Return {loop branch: tip} from the production repo's listing; names are validated, others ignored."""
-    out = run_net(["ls-remote", f"{git_base()}/{repo}", "refs/heads/loop/*"], token)
-    tips = {}
-    for line in out.split("\n"):
-        sha, _, ref = line.partition("\t")
-        if FULL_COMMIT.fullmatch(sha) and ref.startswith("refs/heads/") and LOOP_REF.fullmatch(ref[11:]):
-            tips[ref[len("refs/heads/"):]] = sha.lower()
-    return tips
-
-
-def agrees(specs, project, repo):
-    """Raise CannotJudge unless the project folder is real and its .production-key names the allowed repo."""
-    folder = os.path.join(specs, project)
-    if os.path.islink(folder) or not os.path.isdir(folder):
-        raise CannotJudge("there is no such project folder")
-    if (claim_of(folder) or "").lower() != f"github.com/{repo}".lower():
-        raise CannotJudge(".production-key does not agree with the allow-list")
-
-
-def judge(specs, production, rel, commit, merge, history=None, until=None):
-    """Run the ci judgement in-process; return (exit code, its last line)."""
-    ask = argparse.Namespace(specs=specs, production=production, head=commit, spec_folder=rel, branch=None,
-                             production_key=None, merge=merge, history=history, until=until)
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = ci(ask)
-    return code, out.getvalue().splitlines()[-1]
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Refuse every redirect, so the token never follows one to another host."""
-
-    def redirect_request(self, *args, **kwargs):
-        """Return no request: the redirect is an error."""
-        return None
-
-
-def call_api(method, path, token, data=None):
-    """Send one GitHub API request; return (status code, body bytes), or (0, why) when it could not be made."""
-    api = (os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
-    parts = urllib.parse.urlsplit(api)
-    local = parts.scheme == "http" and parts.hostname in LOOPBACK
-    if parts.scheme != "https" and not local:
-        return 0, b"GITHUB_API_URL is not https"
-    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-               "User-Agent": "engineering-loop-verify", "X-GitHub-Api-Version": "2022-11-28"}
-    if data is not None:
-        headers["Content-Type"] = "application/json"
-    request = urllib.request.Request(f"{api}{path}", data=None if data is None else json.dumps(data).encode(),
-                                     method=method, headers=headers)
-    opener = urllib.request.build_opener(NoRedirect, *([urllib.request.ProxyHandler({})] if local else []))
-    try:
-        with opener.open(request, timeout=30) as answer:
-            return answer.status, answer.read(MAX_BYTES)
-    except urllib.error.HTTPError as error:
-        return error.code, error.read(200)
-    except (urllib.error.URLError, OSError, ValueError) as error:
-        return 0, f"the call failed: {getattr(error, 'reason', error)}".encode()
-
-
-def post_status(repo, commit, status, token):
-    """Post one commit status to the GitHub API; return None when it was created, else why not."""
-    code, body = call_api("POST", f"/repos/{repo}/statuses/{commit}", token, status)
-    if code == 201:
-        return None
-    if code == 0:
-        return body.decode("utf-8", "replace")
-    return f"GitHub answered {code}" + (f": {body.decode('utf-8', 'replace')}" if code >= 300 else "")
-
-
-def read_states(repo, commit, token):
-    """Return {context: newest state} of a commit's statuses, or None when they could not be read."""
-    code, body = call_api("GET", f"/repos/{repo}/commits/{commit}/status?per_page=100", token)
-    try:
-        listed = json.loads(body)["statuses"] if code == 200 else None
-        states = {}
-        for item in listed or []:
-            states.setdefault(item["context"], item["state"])
-        return states if listed is not None else None
-    except (ValueError, KeyError, TypeError):
-        return None
-
-
-def bodies_for(description, state, target):
-    """Return the two status bodies, one per context, all with one state and one description."""
-    return [{"state": state, "description": description, "context": context, **target} for context, _ in CONTEXTS]
-
-
-def add(plan, project, repo, commit, rel, bodies, revoke=False):
-    """Put status bodies into the plan for a commit: one per context, the worse state wins, nothing is posted."""
-    for body in bodies:
-        key, rank = (repo.lower(), commit, body["context"]), list(STATES.values()).index(body["state"])
-        held = plan.get(key)
-        if held is None or rank > held["rank"]:
-            plan[key] = {"repo": repo, "commit": commit, "body": body, "rel": rel, "rank": rank, "revoke": revoke,
-                         "owners": {project}}
-        elif rank == held["rank"]:
-            held["owners"].add(project)
-
-
-def named_commit(text):
-    """Return the full commit a verify.md names in its header, or None."""
-    named = header(text)[0]
-    return named if named and FULL_COMMIT.fullmatch(named) else None
-
-
-def send(ctx, entry):
-    """Post (or print) one planned status unless the commit already shows that state; return why not, or None."""
-    repo, commit, body, run = entry["repo"], entry["commit"], entry["body"], ctx["run"]
-    if not ctx["posting"]:
-        print(json.dumps({"repo": repo, "commit": commit, **body}, sort_keys=True))
-        return None
-    if (repo.lower(), commit) not in run["reads"]:
-        run["calls"] += 1
-        run["reads"][(repo.lower(), commit)] = read_states(repo, commit, ctx["token"])
-    known = run["reads"][(repo.lower(), commit)]
-    if known is not None and known.get(body["context"]) == body["state"]:
-        return None
-    run["calls"] += 1
-    why = post_status(repo, commit, body, ctx["token"])
-    if why and entry["revoke"] and why.startswith(f"GitHub answered {UNKNOWN_COMMIT[0]}:") and UNKNOWN_COMMIT[1] in why:
-        why = None
-    say(f"{entry['rel']}: {body['context']} {body['state']}" + (f": not posted: {why}" if why else ": posted"),
-        ctx["token"])
-    if known is not None and not why:
-        known[body["context"]] = body["state"]
-    return why
-
-
-def judge_target(ctx, name, tip):
-    """Judge one loop branch tip and return its two status bodies; nothing is posted."""
-    rel, number = f"{ctx['project']}/{name}", next(ctx["count"])
-    folder, target = os.path.join(ctx["specs"], rel), ctx["target"]
-    try:
-        if time.monotonic() > ctx["deadline"]:
-            ctx["clean"] = False
-            return bodies_for(summary("ran out of time"), "error", target)
-        if os.path.islink(folder) or not os.path.isdir(folder):
-            return bodies_for(summary("not verified:", "no spec folder for this branch"), "failure", target)
-        if not os.path.lexists(os.path.join(folder, "verify.md")):
-            return bodies_for(summary("not verified:", "no verification record"), "failure", target)
-        work = os.path.join(ctx["work"], f"p{number}")
-        fetch_commit(work, ctx["repo"], tip, ctx["token"])
-        bodies = []
-        for context, merge in CONTEXTS:
-            code, line = judge(ctx["specs"], work, rel, tip, merge, ctx["history"], ctx["deadline"])
-            bodies.append({"state": STATES[code], "description": line, "context": context, **target})
-        if time.monotonic() > ctx["deadline"]:
-            ctx["clean"] = False
-        return bodies
-    except CannotJudge as error:
-        say(f"{rel}: could not judge: {error}", ctx["token"])
-        return bodies_for(summary("could not judge:", str(error)), "error", target)
-    except Exception as error:  # noqa: BLE001 - one target's surprise must not end the run
-        say(f"{rel}: could not judge: unexpected {type(error).__name__}", ctx["token"])
-        return bodies_for(summary("could not judge:", "an unexpected error"), "error", target)
-
-
-def plan_project(ctx, only, plan):
-    """Compute one allowed project's statuses into the plan without posting; return how many things failed."""
-    project, repo, token = ctx["project"], ctx["repo"], ctx["token"]
-    try:
-        tips = remote_heads(repo, token)
-    except CannotJudge as error:
-        say(f"{project}: {error}; no status posted for this project", token)
-        return 1
-    chosen = sorted(((-int(branch[5:].split("-")[0]), branch[5:], tip) for branch, tip in tips.items()
-                     if not only or branch[5:] == only))
-    if only and not chosen:
-        say(f"{project}: no loop branch {only} in the production repo")
-        return 1
-    ctx["history"], ctx["refused"], failed = None, None, 0
-    try:
-        ctx["history"] = check_tests_locked.History(ctx["specs"], project, named_commit, HISTORY_SECONDS)
-        if ctx["history"].shallow:
-            ctx["history"] = None
-            raise check_tests_locked.HistoryUnreadable(check_tests_locked.UNREADABLE)
-        agrees(ctx["specs"], project, repo)
-    except check_tests_locked.HistoryUnreadable as error:
-        ctx["refused"], failed = str(error), 1
-        say(f"{project}: {error}; every tip gets error, no success is posted", token)
-    except CannotJudge as error:
-        ctx["refused"], failed = str(error), 1
-        say(f"{project}: refused: {error}", token)
-    except (Exception, RecursionError) as error:  # noqa: BLE001 - any surprise fails the project closed
-        ctx["history"], ctx["refused"], failed = None, "an unexpected error", 1
-        say(f"{project}: refused: unexpected {type(error).__name__}; every tip gets error, no success is posted",
-            token)
-    for _, name, tip in chosen:
-        rel = f"{project}/{name}"
-        if ctx["refused"] is None:
-            bodies = judge_target(ctx, name, tip)
-        else:
-            bodies = bodies_for(summary("could not judge:", ctx["refused"]), "error", ctx["target"])
-        add(plan, project, repo, tip, rel, bodies)
-    if not chosen:
-        say(f"{project}: no loop branch in the production repo")
-    if not only and ctx["history"] is not None:
-        tipset = {tip for _, _, tip in chosen}
-        for commit in ctx["history"].named:
-            if commit not in tipset:
-                add(plan, project, repo, commit, project, bodies_for(NO_CURRENT, "failure", ctx["target"]), True)
-    return failed
-
-
-def post_plan(base, plan, contexts):
-    """Post every failure and error, then each project's successes only if all its failures were accepted."""
-    failed, broken = 0, set()
-    for entry in [item for item in plan.values() if item["body"]["state"] != "success"]:
-        if send(base, entry):
-            broken |= entry["owners"]
-            failed += 1
-    for ctx in contexts:
-        project = ctx["project"]
-        wins = [item for item in plan.values() if item["body"]["state"] == "success" and project in item["owners"]]
-        if not wins:
-            continue
-        reads = len({(item["repo"].lower(), item["commit"]) for item in wins})
-        if project in broken or not ctx["clean"] or ctx["refused"]:
-            say(f"{project}: a status could not be posted or judged; no success is posted for this project")
-        elif time.monotonic() > base["deadline"]:
-            say(f"{project}: ran out of time; no success is posted for this project")
-        elif base["run"]["calls"] + reads + len(wins) > MAX_CALLS:
-            say(f"{project}: the run's cap of {MAX_CALLS} calls would be passed; no success is posted for it")
-        else:
-            for item in wins:
-                if time.monotonic() > base["deadline"]:
-                    say(f"{project}: ran out of time; the rest of its successes are not posted")
-                    failed += 1
-                    break
-                failed += bool(send(base, item))
-            continue
-        failed += 1
-    return failed
-
-
-def history_rewritten(allow, base):
-    """Post error on every loop tip of every allowed project and judge nothing; return 1."""
-    plan = {}
-    for project, repo in sorted(allow.items()):
-        try:
-            for branch, tip in remote_heads(repo, base["token"]).items():
-                add(plan, project, repo, tip, f"{project}/{branch[5:]}", bodies_for(REWRITTEN, "error", {}))
-        except CannotJudge as error:
-            say(f"{project}: could not post: {error}", base["token"])
-    post_plan(base, plan, [])
-    return 1
-
-
-def ci_status(args):
-    """Post each allowed project's loop-branch records as two statuses on each branch tip; exit 1 on a failure."""
-    specs, work = os.path.abspath(args.specs), os.path.abspath(args.work)
-    token = os.environ.get(STATUS_TOKEN, "").strip()
-    if args.post and not token:
-        say(f"nothing posted: {STATUS_TOKEN} is not set")
-        return 1
-    if re.search(r"\s", token):
-        say(f"nothing posted: {STATUS_TOKEN} is not a token")
-        return 1
-    try:
-        allow = parse_allow(args.allow or [], os.environ.get(ENV_PROJECTS, ""))
-    except CannotJudge as error:
-        say(f"nothing judged: {error}")
-        return 1
-    if not allow:
-        say(f"nothing judged: no project allow-list; give --allow project=owner/name or set {ENV_PROJECTS}")
-        return 1
-    only = None
-    if args.spec_folder:
-        parts = args.spec_folder.replace("\\", "/").split("/")
-        if len(parts) != 2 or parts[0] not in allow:
-            say("nothing judged: the spec folder is not project/NNN-slug of an allowed project")
-            return 1
-        allow, only = {parts[0]: allow[parts[0]]}, parts[1]
-    link = os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_RUN_ID")
-    base = {"specs": specs, "work": work, "token": token, "posting": args.post or (bool(token) and not args.print),
-            "deadline": time.monotonic() + RUN_SECONDS, "count": iter(range(10 ** 6)),
-            "run": {"calls": 0, "reads": {}},
-            "target": {"target_url": f"{link[0]}/{link[1]}/actions/runs/{link[2]}"} if all(link) else {}}
-    if args.history_rewritten:
-        say("the specs repo's history was rewritten: nothing is judged, every loop tip gets error")
-        return history_rewritten(allow, base)
-    failed, plan, contexts = 0, {}, []
-    for project, repo in sorted(allow.items()):
-        ctx = {**base, "project": project, "repo": repo, "clean": True, "refused": None, "history": None}
-        contexts.append(ctx)
-        try:
-            more = plan_project(ctx, only, plan)
-        except Exception as error:  # noqa: BLE001 - one project's surprise must not end the run
-            say(f"{project}: refused: unexpected {type(error).__name__}", token)
-            ctx["refused"], more = "an unexpected error", 1
-        failed += more or (0 if ctx["clean"] else 1)
-        ctx["clean"] = ctx["clean"] and not more
-    return 1 if failed + post_plan(base, plan, contexts) else 0
-
-
 def main(argv=None):
-    """Run check, stamp, ci or ci-status; exit 0 when the record stands, 1 when it does not, 2 when not checkable."""
+    """Run check, stamp or ci; exit 0 when the record stands, 1 when it does not, 2 when not checkable."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     chk = commands.add_parser("check", help="is verify.md well formed and about the current commit, spec and tests")
@@ -793,18 +413,6 @@ def main(argv=None):
     cis.add_argument("--production-key", help="with --branch: the key a project folder's .production-key holds")
     cis.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     cis.set_defaults(run=ci)
-    sts = commands.add_parser("ci-status", help="post each loop branch record's verdict as two statuses on its tip")
-    sts.add_argument("--specs", required=True, help="a checkout of the specs repo, with its history")
-    sts.add_argument("--work", required=True, help="a folder for the fetched branch tips")
-    sts.add_argument("--allow", action="append", metavar="PROJECT=OWNER/NAME",
-                     help=f"bind a project folder to its production repo (repeatable; also {ENV_PROJECTS})")
-    sts.add_argument("--history-rewritten", action="store_true",
-                     help="history was force-pushed: post error on every loop tip, judge nothing, exit 1")
-    sts.add_argument("--spec-folder", help="judge only this spec folder, project/NNN-slug, by the same rules")
-    how = sts.add_mutually_exclusive_group()
-    how.add_argument("--post", action="store_true", help=f"post the statuses; needs {STATUS_TOKEN} in the environment")
-    how.add_argument("--print", action="store_true", help="print what would be posted, as JSON lines")
-    sts.set_defaults(run=ci_status)
     for sub in (chk, stp):
         sub.add_argument("spec_dir", help="the spec folder in the specs repo")
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
@@ -814,7 +422,7 @@ def main(argv=None):
         if refused.code and (sys.argv[1:] if argv is None else list(argv))[:1] == ["ci"]:
             print(summary("could not judge:", "the arguments were not understood"))
         raise
-    if args.command in ("ci", "ci-status"):
+    if args.command == "ci":
         return args.run(args)
     try:
         if args.command == "stamp":

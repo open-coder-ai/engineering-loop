@@ -134,6 +134,18 @@ class CheckSizing(RepoCase):
         code, _, _ = run_script("check_sizing.py", self.plan, "T01", "--base", "nope", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 2)
 
+    def test_build_output_and_ignored_files_do_not_count(self):
+        write(self.repo, ".gitignore", "scratch.txt\n")
+        self.base = self.commit("ignore file")
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "src/reports/__pycache__/export.cpython-313.pyc", "bytes")
+        write(self.repo, "node_modules/a/index.js", "x\n")
+        write(self.repo, "scratch.txt", "x\n")
+        code, out, _ = self.sizing("T01")
+        self.assertEqual(code, 0, out)
+        self.assertIn("actual 1", out)
+        self.assertNotIn("pyc", out)
+
 
 if __name__ == "__main__":
     unittest.main()
