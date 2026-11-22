@@ -36,5 +36,7 @@ options; the planner agent does both and logs every decision.
 5. **Challenge.** Start `engineering-loop:plan-challenger-agent` (skip for quick work) with spec.md, plan.md and the
    pack files for the areas step 4a found. It checks coverage, attacks the approach, confirms each sizing block,
    checks each pack's Plan section is answered, and cold-reads each task.
+   The agent cannot write files: save its reply, unchanged and in full, to `.run/handoff/findings-plan.md` before
+   acting on it; never rewrite, shorten or reorder it.
 6. **Fix.** Findings go to the same planner agent, at most two rounds; re-challenge only what changed.
 7. Commit plan.md and progress.md (every task "not-started"). Record agents, findings and rounds. Continue to build.
