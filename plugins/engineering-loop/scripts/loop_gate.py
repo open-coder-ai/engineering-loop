@@ -1,6 +1,7 @@
 """Refuse a commit, pull request or merge on a loop/ branch of a production repo that breaks one of the loop's rules."""
 import argparse
 import datetime
+import functools
 import json
 import os
 import re
@@ -16,8 +17,27 @@ BRANCH = re.compile(r"^loop/(\d+)-")
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/))")
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
-MERGE_ENDPOINT = re.compile(r"pulls/\d+/merge\b")
+MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
+PULL_ENDPOINT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge\b")
+PULL_URL = re.compile(r"^https?://[^/]+/[^/]+/[^/]+/pull/\d+")
+EXPANSION = re.compile(r"\$|`")
+GITWORD = re.compile(r"(?<![\w-])(?:git|gh)(?![\w-])", re.IGNORECASE)
+ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
+VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
+SHELL_SHEBANG = re.compile(rb"\b(?:ba|z|da|k)?sh\b")
 WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup")
+WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"),
+                  "env": ("-u", "-C", "--unset", "--chdir")}
+XARGS_VALUES = ("-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "-J", "--max-args", "--max-procs", "--delimiter",
+                "--arg-file", "--max-lines", "--replace", "--eof", "--max-chars")
+PARALLEL_VALUES = ("-j", "-n", "-N", "-S", "-a", "-I", "--jobs", "--max-args", "--sshlogin", "--arg-file", "--colsep")
+FIND_RUNS = ("-exec", "-execdir", "-ok", "-okdir")
+COMMIT_VALUES = "mFcCt"
+SCRIPT_LIMIT = 256 * 1024
+SCRIPT_DEPTH = 3
+ALIAS_DEPTH = 5
+HOOK_MARK = "# engineering-loop git hook: written by loop_gate.py git-hooks install"
+UNREADABLE = "the gate cannot read this command; write git and gh out in full"
 KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
@@ -262,11 +282,11 @@ def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
     ]
 
 
-def check(repo, event, command="", tests_commit=False, asked=False):
+def check(repo, event, command="", tests_commit=False, asked=False, message_known=True):
     """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for."""
     number = loop_branch(repo)
     if number is None:
-        if asked and event != "commit":
+        if asked and event in ("pr", "merge"):
             raise CannotCheck("not on a loop branch: nothing was checked")
         return []
     paths = specs_paths(repo)
@@ -279,7 +299,7 @@ def check(repo, event, command="", tests_commit=False, asked=False):
         findings += rule_lock_kept(folder, repo=repo)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
-        elif not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
+        elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
             findings += rule_tests_locked(repo, base, against_head=False)
         return findings
     changed = names(git(repo, "diff", "--name-only", "--no-renames", "-z", base, "HEAD"))
@@ -287,6 +307,8 @@ def check(repo, event, command="", tests_commit=False, asked=False):
     findings += rule_lock_file(repo, folder, True) if has_lock(folder) else rule_tests_locked(repo, base, True)
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)
+    if event == "push":
+        return findings
     findings += rule_verified(repo, folder, changed, merge=event == "merge")
     findings += rule_pushed(repo, changed)
     if event == "merge":
@@ -371,17 +393,44 @@ def simple_commands(command):
     return pieces
 
 
-def without_heredocs(command):
-    """Return the command with every heredoc body removed: those lines are data, not commands."""
-    kept, waiting = [], []
+def split_heredocs(command):
+    """Return (the command with every heredoc body removed, those bodies): the lines are data, not commands."""
+    kept, bodies, waiting = [], [], []
     for line in command.split("\n"):
         if waiting:
             if line.strip() == waiting[0]:
                 waiting.pop(0)
+            else:
+                bodies.append(line)
             continue
         kept.append(line)
         waiting = [found.group(2) for found in HEREDOC.finditer(line.replace("<<<", "   "))]
-    return "\n".join(kept)
+    return "\n".join(kept), bodies
+
+
+def without_heredocs(command):
+    """Return the command with every heredoc body removed."""
+    return split_heredocs(command)[0]
+
+
+def expand(word, variables, home=False):
+    """Return the word with $NAME and ${NAME} filled from the command's own assignments and the environment."""
+    def fill(found):
+        value = variables.get(found.group(1) or found.group(2), os.environ.get(found.group(1) or found.group(2)))
+        return found.group(0) if value is None else value
+    word = VARIABLE.sub(fill, word)
+    return os.path.expanduser(word) if home else word
+
+
+def assigned(tokens):
+    """Return {name: value} when the words only set variables (after an optional export), else None."""
+    found = {}
+    for token in tokens[1:] if tokens[:1] == ["export"] else tokens:
+        match = ASSIGN.match(token)
+        if not match:
+            return None
+        found[match.group(1)] = match.group(2)
+    return found or None
 
 
 def unwrapped(tokens):
@@ -390,12 +439,51 @@ def unwrapped(tokens):
         if tokens[0] in KEYWORDS or re.match(r"^\w+=", tokens[0]):
             tokens = tokens[1:]
         elif tokens[0] in WRAPPERS:
-            tokens = tokens[1:]
+            wrapper, tokens = tokens[0], tokens[1:]
             while tokens and tokens[0].startswith("-"):
-                tokens = tokens[1:]
+                flag = tokens[0]
+                if wrapper == "env" and flag.startswith(("-S", "--split-string")):
+                    value, tokens = (tokens[1] if len(tokens) > 1 else "", tokens[2:]) if flag in (
+                        "-S", "--split-string") else (re.sub(r"^(-S|--split-string=)", "", flag), tokens[1:])
+                    tokens = words(value) + tokens
+                    break
+                tokens = tokens[2:] if flag in WRAPPER_VALUES.get(wrapper, ()) else tokens[1:]
         else:
             break
     return tokens
+
+
+def settled(tokens, variables):
+    """Return a command's words unwrapped, with its program word and every $NAME that is known filled in."""
+    for _ in range(4):
+        tokens = unwrapped(tokens)
+        if not tokens or "$" not in tokens[0] or "$(" in tokens[0]:
+            break
+        value = expand(tokens[0], variables)
+        if "$" in value:
+            break
+        tokens = words(value) + tokens[1:]
+    return [expand(token, variables) for token in tokens]
+
+
+def carried(tokens):
+    """Return the commands a launcher runs: what follows xargs or parallel, and each find -exec."""
+    program, rest, found = os.path.basename(tokens[0]), tokens[1:], []
+    if program in ("xargs", "parallel"):
+        values, index = XARGS_VALUES if program == "xargs" else PARALLEL_VALUES, 0
+        while index < len(rest) and rest[index].startswith("-"):
+            index += 2 if rest[index] in values else 1
+        stop = next((at for at, token in enumerate(rest) if token in (":::", "::::") and at >= index), len(rest))
+        found = [rest[index:stop]] if rest[index:stop] else []
+    elif program == "find":
+        index = 0
+        while index < len(rest):
+            if rest[index] in FIND_RUNS:
+                end = next((at for at in range(index + 1, len(rest)) if rest[at] in (";", "+")), len(rest))
+                found.append(rest[index + 1:end])
+                index = end
+            index += 1
+    return found
 
 
 def inner_command(tokens):
@@ -425,26 +513,30 @@ def subcommand(tokens, value_flags):
 
 
 def git_folder(cwd, tokens):
-    """Return the folder a git command acts on: every -C in turn, then --work-tree or the folder of --git-dir."""
-    folder, work_tree, git_dir, index = cwd, None, None, 0
+    """Return (the folder a git command acts on, whether it was readable): each -C, then --work-tree or --git-dir."""
+    folder, work_tree, git_dir, index, resolved = cwd, None, None, 0, True
     while index < len(tokens):
         token, value = tokens[index], tokens[index + 1] if index + 1 < len(tokens) else None
         for flag in ("--work-tree", "--git-dir"):
             if token.startswith(flag + "="):
                 token, value = flag, token.split("=", 1)[1]
-        if token == "-C" and value:
-            folder = os.path.join(folder, value)
-        elif token == "--work-tree" and value:
-            work_tree = value
-        elif token == "--git-dir" and value:
-            git_dir = value.rstrip("/")
+        if token in ("-C", "--work-tree", "--git-dir") and value:
+            value = os.path.expanduser(value)
+            if EXPANSION.search(value):
+                resolved = False
+            elif token == "-C":
+                folder = os.path.join(folder, value)
+            elif token == "--work-tree":
+                work_tree = value
+            else:
+                git_dir = value.rstrip("/")
         index += 1
     if work_tree:
-        return os.path.join(folder, work_tree)
+        return os.path.join(folder, work_tree), resolved
     if git_dir:
         path = os.path.join(folder, git_dir)
-        return os.path.dirname(path) if os.path.basename(path) == ".git" else path
-    return folder
+        return (os.path.dirname(path) if os.path.basename(path) == ".git" else path), resolved
+    return folder, resolved
 
 
 def moved_to(cwd, target):
@@ -470,38 +562,24 @@ def named_branches(kind, args):
     return found
 
 
-def event_of(tokens, cwd):
-    """Return (event, folder, branches named) for one simple command, or None when it is not one the gate judges."""
-    if not tokens:
-        return None
-    program, rest = os.path.basename(tokens[0]), tokens[1:]
-    if program == "git":
-        index, word = subcommand(rest, GIT_VALUE_FLAGS)
-        return ("commit", git_folder(cwd, rest[:index]), []) if word == "commit" else None
-    if program != "gh":
-        return None
-    index, word = subcommand(rest, GH_VALUE_FLAGS)
-    if word == "pr":
-        after = rest[index + 1:]
-        at, kind = subcommand(after, GH_VALUE_FLAGS)
-        if kind == "create":
-            return "pr", cwd, named_branches("create", after[at + 1:])
-        if kind == "merge":
-            return "merge", cwd, named_branches("merge", after[at + 1:])
-        return None
-    if word == "api":
-        after = rest[index + 1:]
-        method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
-        method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
-        method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
-        if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
-            return "merge", cwd, []
-    return None
-
-
-def programs(command, cwd):
-    """Return (words, folder, text) for each simple command, following cd, pushd, subshells and shell -c."""
+def programs(command, cwd, variables=None):
+    """Return (words, folder, text) for each simple command, following cd, pushd, subshells, shell -c and launchers."""
     found, stack = [], []
+    variables = {} if variables is None else variables
+
+    def add(tokens, folder, text):
+        """Record a command, or the commands it runs: a shell -c, an eval, xargs, parallel, find -exec."""
+        inner = inner_command(tokens)
+        if inner:
+            found.extend(programs(inner, folder, variables))
+        elif carried(tokens):
+            for run in carried(tokens):
+                run = settled(run, variables)
+                if run:
+                    add(run, folder, text)
+        else:
+            found.append((tokens, folder, text))
+
     for depth, text in simple_commands(without_heredocs(command)):
         if depth == 1:
             stack.append(cwd)
@@ -509,26 +587,322 @@ def programs(command, cwd):
         if depth == -1:
             cwd = stack.pop() if stack else cwd
             continue
-        tokens = unwrapped(words(text))
+        raw = words(text)
+        setting = assigned(raw)
+        if setting:
+            variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
+            continue
+        tokens = settled(raw, variables)
         if len(tokens) >= 2 and tokens[0] in ("cd", "pushd"):
             cwd = moved_to(cwd, tokens[1])
-            continue
-        inner = inner_command(tokens) if tokens else None
-        if inner:
-            found += programs(inner, cwd)
         elif tokens:
-            found.append((tokens, cwd, text))
+            add(tokens, cwd, text)
     return found
 
 
-def events(command, cwd):
-    """Return (event, folder, text, branches named) for each commit, pull request or merge among the simple commands."""
-    found = []
-    for tokens, folder, text in programs(command, cwd):
-        event = event_of(tokens, folder)
-        if event:
-            found.append((event[0], event[1], text, event[2]))
-    return found
+def gh_repo(tokens):
+    """Return the repository a gh command names with -R or --repo, else None."""
+    for index, token in enumerate(tokens):
+        if token in GH_VALUE_FLAGS and index + 1 < len(tokens):
+            return tokens[index + 1]
+        if token.startswith("--repo="):
+            return token.split("=", 1)[1]
+    return None
+
+
+def merge_target(args):
+    """Return the pull request a gh pr merge names by number or URL, or None when it names a branch or nothing."""
+    for index, token in enumerate(args):
+        if not token.startswith("-") and (index == 0 or args[index - 1] not in MERGE_VALUE_FLAGS):
+            return token if re.fullmatch(r"\d+", token) or PULL_URL.match(token) else None
+    return None
+
+
+def skips_hooks(word, args):
+    """Say whether a git commit or push is told to skip git hooks: --no-verify, or -n on a commit."""
+    index = 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            break
+        if len(token) > 4 and token.startswith("--no-v") and "--no-verify".startswith(token):
+            return True
+        if word == "commit" and token.startswith("-") and not token.startswith("--"):
+            for position, letter in enumerate(token[1:], 1):
+                if letter == "n":
+                    return True
+                if letter in COMMIT_VALUES:
+                    index += 1 if position == len(token) - 1 else 0
+                    break
+        elif token in ("-m", "-F", "--message", "--file", "--author", "--date", "-t", "--template"):
+            index += 1
+    return False
+
+
+@functools.lru_cache(maxsize=None)
+def builtins():
+    """Return the names of git's own commands, which no alias can replace."""
+    result = subprocess.run(["git", "--list-cmds=builtins"], capture_output=True, text=True, check=False, timeout=30)
+    listed = result.stdout.split() if result.returncode == 0 else []
+    return frozenset(listed) | {"commit", "push", "status", "add", "diff", "log", "checkout", "branch", "merge", "pull"}
+
+
+@functools.lru_cache(maxsize=None)
+def known(folder):
+    """Say whether the loop knows this folder as a production repo: a specs folder setting resolves for it."""
+    try:
+        loop_paths.resolve(folder)
+    except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError):
+        return False
+    return True
+
+
+def refusable(folder):
+    """Say whether the loop would judge a commit here: a known production repo, on a loop branch."""
+    return loop_branch(folder) is not None and known(folder)
+
+
+def alias_of(folder, options, word):
+    """Return what the git alias for a subcommand says, from -c alias.NAME=... on the line or the repo's config."""
+    wanted = word.lower()
+    for index, token in enumerate(options[:-1]):
+        key, _, value = options[index + 1].partition("=")
+        if token == "-c" and key.lower() == f"alias.{wanted}":
+            return value
+    if word in builtins() or not re.fullmatch(r"[\w.-]+", word):
+        return None
+    value = git(folder, "config", "--get", f"alias.{word}", check=False)
+    return value.strip() if value and value.strip() else None
+
+
+def script_of(tokens):
+    """Return (kind, word) when a command runs a shell script: a shell's file, source, or a path; stdin has no word."""
+    program, rest = os.path.basename(tokens[0]), tokens[1:]
+    if program in SHELLS:
+        index = 0
+        while index < len(rest):
+            token = rest[index]
+            if token in ("--version", "--help"):
+                return None
+            if token in ("-o", "+o", "-O", "+O"):
+                index += 2
+            elif token != "--" and token[:1] in "-+" and len(token) > 1:
+                index += 1
+            else:
+                return ("shell", rest[index + 1] if token == "--" and index + 1 < len(rest) else token)
+        return ("stdin", None)
+    if tokens[0] in ("source", ".") and rest:
+        return ("shell", rest[0])
+    return ("exec", tokens[0]) if "/" in tokens[0] else None
+
+
+def mentioned(head, handle):
+    """Say whether git or gh appears in what was read of a file, and in the rest of it up to a limit."""
+    found, tail, size = bool(GITWORD.search(head.decode("utf-8", errors="replace"))), head[-16:], len(head)
+    while not found and size < 256 * SCRIPT_LIMIT:
+        chunk = handle.read(1 << 20)
+        if not chunk:
+            return False
+        size += len(chunk)
+        found = bool(GITWORD.search((tail + chunk).decode("utf-8", errors="replace")))
+        tail = chunk[-16:]
+    return found or size >= 256 * SCRIPT_LIMIT
+
+
+def read_script(path, kind):
+    """Return (state, text, mentions): ok with its text; unread (too big, outside its folder, or not readable) with
+    whether it names git; missing; or none when it is not a shell script."""
+    try:
+        real, folder = os.path.realpath(path), os.path.realpath(os.path.dirname(path) or ".")
+        with open(real, "rb") as handle:
+            head = handle.read(SCRIPT_LIMIT + 1)
+            if kind == "exec":
+                first = head.split(b"\n", 1)[0]
+                if not (SHELL_SHEBANG.search(first) if first.startswith(b"#!") else path.endswith(".sh")):
+                    return "none", "", False
+            if b"\0" in head:
+                return "none", "", False
+            if real.startswith(folder + os.sep) and len(head) <= SCRIPT_LIMIT:
+                text = head.decode("utf-8", errors="replace")
+                return "ok", text, bool(GITWORD.search(text))
+            return "unread", "", mentioned(head, handle)
+    except (FileNotFoundError, NotADirectoryError, IsADirectoryError):
+        return "missing", "", False
+    except OSError:
+        return "unread", "", False
+
+
+class Judge:
+    """Judge one shell command text: every commit, pull request and merge in it, and every part it cannot read."""
+
+    def __init__(self):
+        """Keep what gh already said about each pull request."""
+        self.heads = {}
+
+    def run(self, command, cwd, depth=0, hops=0):
+        """Return the findings for every simple command in a command text."""
+        found = []
+        for tokens, folder, text in programs(command, cwd):
+            found += self.simple(tokens, folder, text, depth, hops, command)
+        return found
+
+    def unreadable(self, folder, why):
+        """Return the refusal for a command the gate cannot read, when the loop would judge a commit in that folder."""
+        return [f"{UNREADABLE} ({why})."] if refusable(folder) else []
+
+    def verdict(self, event, folder, text):
+        """Return what the loop's rules say about an event in a folder."""
+        try:
+            return check(folder, event, text)
+        except CannotCheck as error:
+            return [f"the gate could not check this {event}: {error}"]
+
+    def simple(self, tokens, folder, text, depth, hops, source):
+        """Return the findings for one simple command."""
+        program = os.path.basename(tokens[0])
+        if program == "git":
+            return self.git(tokens[1:], folder, text, depth, hops, ())
+        if program == "gh":
+            return self.gh(tokens[1:], folder, text)
+        if EXPANSION.search(tokens[0]) and "\n" not in tokens[0]:
+            args = [token for token in tokens[1:] if not token.startswith("-")]
+            shaped = args[:1] == ["commit"] or args[:1] == ["pr"] and args[1:2] in (["create"], ["merge"])
+            cut = (tokens[0].endswith("$") or tokens[0].startswith("`")) and GITWORD.search(source)
+            if shaped or cut or GITWORD.search(tokens[0]) or GITWORD.search(text.strip().split("\n")[0]):
+                return self.unreadable(folder, "the program is named by a variable or a substitution")
+            return []
+        script = script_of(tokens)
+        return self.script(script, text, folder, depth, hops, source) if script else []
+
+    def git(self, rest, folder, text, depth, hops, trail):
+        """Return the findings for a git command: its alias, its commit, and a bypass of git hooks."""
+        index, word = subcommand(rest, GIT_VALUE_FLAGS)
+        options, args = rest[:index], rest[index + 1:]
+        target, resolved = git_folder(folder, options)
+        if word is None:
+            return []
+        if EXPANSION.search(word):
+            return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
+        alias = alias_of(target, options, word) if resolved and word not in trail else None
+        if alias is not None:
+            if hops >= ALIAS_DEPTH:
+                return self.unreadable(target, "git aliases nest too deep")
+            if alias.startswith("!"):
+                return self.run(alias[1:], target, depth, hops + 1)
+            return self.git(options + words(alias) + args, folder, text, depth, hops + 1, (*trail, word))
+        found = []
+        if word in ("commit", "push") and refusable(target if resolved else folder):
+            hooks_path = any(token == "-c" and option.lower().startswith("core.hookspath=")
+                             for token, option in zip(options, options[1:]))
+            if skips_hooks(word, args) or hooks_path:
+                found.append(f"git {word} skips git hooks (--no-verify, -n or core.hooksPath). Run it without.")
+        if word == "commit" and not resolved:
+            return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
+        return found + (self.verdict("commit", target, text) if word == "commit" else [])
+
+    def head_of(self, folder, reference, repo):
+        """Return the branch a pull request comes from, asked of gh in the folder; None when gh cannot say."""
+        key = (folder, reference, repo)
+        if key not in self.heads:
+            command = ["gh", "pr", "view", reference, "--json", "headRefName", "--jq", ".headRefName"]
+            try:
+                result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
+                                        text=True, check=False, timeout=10)
+                self.heads[key] = result.stdout.strip() or None if result.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError):
+                self.heads[key] = None
+        return self.heads[key]
+
+    def pull_request(self, event, folder, text, branches, reference, repo):
+        """Return the findings for a pull request, or a merge, judged against the branch it is about."""
+        other = named_elsewhere(folder, branches)
+        if other:
+            return [f"{other} is not the branch checked out here. Run it from the branch, so it can be checked."]
+        found = []
+        if reference and known(folder):
+            head = None if reference == "?" else self.head_of(folder, reference, repo)
+            current = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+            if head is None:
+                found.append("the gate could not find which branch this pull request is. Run gh pr merge from its "
+                             "branch, or check that gh can reach it.")
+            elif BRANCH.match(head) and head != current:
+                return [f"{head} is not the branch checked out here. Run it from the branch, so it can be checked."]
+        return found + self.verdict(event, folder, text)
+
+    def gh(self, rest, folder, text):
+        """Return the findings for a gh command that opens or merges a pull request."""
+        index, word = subcommand(rest, GH_VALUE_FLAGS)
+        after, repo = rest[index + 1:], gh_repo(rest)
+        if word is None:
+            return []
+        if EXPANSION.search(word):
+            return self.unreadable(folder, "gh's subcommand is built at run time")
+        if word == "pr":
+            at, kind = subcommand(after, GH_VALUE_FLAGS)
+            if kind is not None and EXPANSION.search(kind):
+                return self.unreadable(folder, "gh's subcommand is built at run time")
+            if kind == "create":
+                return self.pull_request("pr", folder, text, named_branches("create", after[at + 1:]), None, repo)
+            if kind == "merge":
+                args = after[at + 1:]
+                return self.pull_request("merge", folder, text, named_branches("merge", args), merge_target(args), repo)
+        if word == "api":
+            method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
+            method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
+            method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
+            if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
+                found = next((PULL_ENDPOINT.search(token) for token in after if PULL_ENDPOINT.search(token)), None)
+                reference, where = (found.group(2), found.group(1)) if found else ("?", repo)
+                return self.pull_request("merge", folder, text, [], reference, where)
+        return []
+
+    def stdin_shell(self, folder, text, source):
+        """Return the refusal for a shell fed from stdin, when its own line or its heredoc says git or gh."""
+        line = next((line for line in source.splitlines() if text.strip() and text.strip() in line), source)
+        if GITWORD.search(line) or GITWORD.search("\n".join(split_heredocs(source)[1])):
+            return self.unreadable(folder, "a shell reads its commands from a pipe or a heredoc")
+        return []
+
+    @staticmethod
+    def written(name, source):
+        """Say whether a command text writes a file of that name and also says git or gh: the file is not read yet."""
+        target = re.escape(name)
+        writes = rf"(?:>>?|\btee\b(?:\s+-\w+)*|\b(?:cp|mv)\b\s+\S+|\bln\b(?:\s+-\w+)*\s+\S+)\s*['\"]?\S*{target}"
+        return bool(GITWORD.search(source) and re.search(writes, source))
+
+    def script(self, script, text, folder, depth, hops, source):
+        """Return the findings for a shell script a command runs: judge its text, or refuse what cannot be read."""
+        kind, word = script
+        if kind == "stdin":
+            return self.stdin_shell(folder, text, source)
+        if EXPANSION.search(word):
+            named = GITWORD.search(source if depth == 0 else word)
+            return self.unreadable(folder, f"{word} is a script named by a variable") if named else []
+        path = os.path.join(folder, os.path.expanduser(word))
+        name = os.path.basename(path)
+        if not name:
+            return []
+        state, body, mentions = read_script(path, kind)
+        if state == "none":
+            return []
+        if self.written(name, source):
+            return self.unreadable(folder, f"{name} is written and run by one command")
+        mentions = mentions or bool(GITWORD.search(name))
+        if state == "missing" or (state == "unread" and not mentions):
+            return []
+        if state == "unread":
+            return self.unreadable(folder, f"{name} is too big, outside its folder or not readable, and names git")
+        if depth >= SCRIPT_DEPTH:
+            deep = f"{name} is nested more than {SCRIPT_DEPTH} scripts deep"
+            return self.unreadable(folder, deep) if mentions else []
+        lines = [line for line in body.splitlines() if not line.lstrip().startswith("#")]
+        return self.run("\n".join(lines), folder, depth + 1, hops)
+
+
+def judge(command, cwd):
+    """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read."""
+    return Judge().run(command, cwd)
 
 
 def dry_run_sandbox(folder):
@@ -563,7 +937,7 @@ def dry_run_refusals(command, cwd):
         program, rest = os.path.basename(tokens[0]), tokens[1:]
         if program == "git":
             index, word = subcommand(rest, GIT_VALUE_FLAGS)
-            folder, args = git_folder(folder, rest[:index]), rest[index + 1:]
+            folder, args = git_folder(folder, rest[:index])[0], rest[index + 1:]
         elif program == "gh":
             index, word = subcommand(rest, GH_VALUE_FLAGS)
             args = rest[index + 1:]
@@ -621,18 +995,88 @@ def hook():
         deny("Engineering loop: refused. This is a dry run; nothing leaves this machine.\n"
              + "\n".join(f"- {reason}" for reason in dict.fromkeys(refused)))
         return 0
-    findings = []
-    for event, folder, _segment, branches in events(command, repo):
-        other = named_elsewhere(folder, branches) if event != "commit" else None
-        if other:
-            findings.append(f"{other} is not the branch checked out here. Run it from the branch, so it can be checked.")
-            continue
-        try:
-            findings += check(folder, event, command)
-        except CannotCheck as error:
-            findings.append(f"the gate could not check this {event}: {error}")
+    findings = judge(command, repo)
     if findings:
         deny("Engineering loop: refused.\n" + "\n".join(f"- {finding}" for finding in dict.fromkeys(findings)))
+    return 0
+
+
+HOOK_SCRIPT = """#!/bin/sh
+__MARK__
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
+GATE=__GATE__
+if [ ! -f "$GATE" ]; then
+  echo "engineering-loop: $GATE is missing; run loop_gate.py git-hooks install again" >&2
+  exit 0
+fi
+for PY in python3 python; do
+  if command -v "$PY" >/dev/null 2>&1; then
+    OUT=$("$PY" "$GATE" __ARGS__ 2>&1)
+    CODE=$?
+    [ "$CODE" -eq 0 ] || printf '%s\\n' "$OUT" >&2
+    exit "$CODE"
+  fi
+done
+echo "engineering-loop: no python on PATH; the loop's git hook did not run" >&2
+exit 0
+"""
+HOOK_CHECKS = {"pre-commit": "check commit --before-message", "commit-msg": 'check commit --message-file "$1"',
+               "pre-push": "check push"}
+HOOKS_LIMIT = ("These hooks are defence in depth, not a guarantee: git commit --no-verify skips them, and anyone "
+               "who can write files can delete or edit them.")
+
+
+def hooks_folder(repo):
+    """Return this clone's own hooks folder; stop when core.hooksPath points somewhere else."""
+    configured = (git(repo, "config", "--get", "core.hooksPath", check=False) or "").strip()
+    if configured:
+        raise CannotCheck(f"core.hooksPath is set to {configured}; add 'check commit', 'check commit --message-file' "
+                          "and 'check push' of this script to the hooks there yourself")
+    path = git(repo, "rev-parse", "--git-path", "hooks").strip()
+    return path if os.path.isabs(path) else os.path.join(repo, path)
+
+
+def hook_state(path):
+    """Return 'ours' for a hook this script wrote, 'foreign' for any other hook, 'absent' for none."""
+    text = read(path)
+    if text is None:
+        return "absent"
+    return "ours" if HOOK_MARK in text else "foreign"
+
+
+def git_hooks(args):
+    """Install the optional git hooks in this clone, or say which are there; the person runs this, never an agent."""
+    try:
+        folder = hooks_folder(args.repo)
+    except CannotCheck as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    states = {name: hook_state(os.path.join(folder, name)) for name in HOOK_CHECKS}
+    gate = os.path.abspath(__file__)
+    if args.action == "status":
+        for name, state in states.items():
+            shown = {"ours": "installed", "absent": "not installed", "foreign": "foreign hook present"}[state]
+            stale = "; but loop_gate.py is not at its path any more: install again" if (
+                state == "ours" and f"GATE={shlex.quote(gate)}\n" not in (read(os.path.join(folder, name)) or "")
+            ) else ""
+            print(f"{name}: {shown}{stale}")
+        print(HOOKS_LIMIT)
+        return 0
+    foreign = [name for name, state in states.items() if state == "foreign"]
+    if foreign:
+        for name in foreign:
+            print(f"refused: {os.path.join(folder, name)} is a hook this script did not write; nothing was installed. "
+                  f"Chain it yourself: add 'python3 {gate} {HOOK_CHECKS[name]}' to it.", file=sys.stderr)
+        return 1
+    os.makedirs(folder, exist_ok=True)
+    for name, checking in HOOK_CHECKS.items():
+        text = HOOK_SCRIPT.replace("__MARK__", HOOK_MARK).replace("__GATE__", shlex.quote(gate))
+        path = os.path.join(folder, name)
+        with open(path, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text.replace("__ARGS__", checking))
+        os.chmod(path, 0o755)
+        print(f"installed {path}")
+    print(HOOKS_LIMIT)
     return 0
 
 
@@ -642,15 +1086,25 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks a rule")
     chk = commands.add_parser("check", help="check the repo before a commit, a pull request or a merge")
-    chk.add_argument("event", choices=("commit", "pr", "merge"))
+    chk.add_argument("event", choices=("commit", "pr", "merge", "push"))
     chk.add_argument("--repo", default=".", help="the repository (default: current directory)")
     chk.add_argument("--tests", action="store_true",
                      help="with commit and no tests lock: this is a '[nnn] T[nn] tests: ...' commit")
+    chk.add_argument("--message-file", help="with commit: the file holding the commit message (a commit-msg hook)")
+    chk.add_argument("--before-message", action="store_true",
+                     help="with commit: the message is not known yet (a pre-commit hook)")
+    hooks = commands.add_parser("git-hooks", help="install or show the optional git hooks that run these checks")
+    hooks.add_argument("action", choices=("install", "status"))
+    hooks.add_argument("--repo", default=".", help="the production clone (default: current directory)")
     args = parser.parse_args(argv)
     if args.mode == "hook":
         return hook()
+    if args.mode == "git-hooks":
+        return git_hooks(args)
     try:
-        findings = check(args.repo, args.event, tests_commit=args.tests, asked=True)
+        message = read(args.message_file) if args.message_file else ""
+        findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
+                         message_known=not args.before_message)
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

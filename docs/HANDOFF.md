@@ -162,6 +162,7 @@ What the run showed, and what was done:
 | No terminal launcher for choosing the orchestrator agent's model; it is the session's model | Jothi, 2026-11-22 |
 | The dry run runs only in a throwaway folder, never on a branch of the current repo | Jothi, 2026-11-22 |
 | The first real run with GitHub waits until the loop has been hardened further; not yet scheduled | Jothi, 2026-11-22 |
+| A dry run in an agent other than Claude Code is skipped for now; the other agents stay untested | Jothi, 2026-11-22 |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
 | Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no loop files in the production repo, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
 | Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
@@ -223,6 +224,12 @@ What the run showed, and what was done:
    - decide how long working handoffs may stay in the specs repo's history;
    - run real workflow evaluations in a disposable repository, small path against full path;
    - check a pass's evidence, not only that the cell is filled; fetch before judging whether the base moved.
+   - 2026-11-22: the hook's blind spots were closed as far as text can: `gh pr merge` by number or URL is now judged by
+     the branch gh reports (item 4 done); built-at-run-time commands, script files and aliases are read or refused as
+     unreadable; optional git hooks exist. What remains: other interpreters and binaries that call git, `ssh` or
+     `docker` launchers, a script over 256 KB that names no git, and the git hooks' own limit (`--no-verify` and file
+     access). Not tried in a real session with a real `gh` and GitHub: the stand-in `gh` in the tests answers
+     `pr view` only.
 
 ## External review, 2026-11-21
 An outside agent reviewed the repo at `3692ace`. Its findings were checked against the code and hold. Status on
@@ -289,9 +296,24 @@ prefixes. The reviewer's judgement: safe to merge as a pull-request-only default
 off until GitHub enforces the record.
 
 What stays as a stated limit: the marker can be written by hand; the lock's change record is written by whoever
-calls `lock`, so it records a claim of approval and does not prove one; `gh pr merge` by number, or with no
-argument, from a branch that is not the loop branch is not judged; a command built from a variable or an alias, or
-run by a script file, is not seen.
+calls `lock`, so it records a claim of approval and does not prove one. (The hook's own limits were narrowed on
+2026-11-22, after this review; see the next paragraph.)
+
+**What the hook reads now, 2026-11-22.** A command built from a variable the command sets or the environment holds
+is read as written out; an alias (the repo's config, `-c alias.x=...`, chains, `!` aliases) is expanded; a shell
+script a command runs is read and judged like a typed command (256 KB, three scripts deep, no symlink out of its
+folder); `xargs`, `parallel`, `find -exec` and `env -S` are read through; `gh pr merge <number|url>` and `gh api -X
+PUT .../pulls/<n>/merge` ask `gh pr view` which branch the pull request is for, and are refused when gh cannot say
+or the branch is a loop branch the repo is not on; `--no-verify`, `-n` and `core.hooksPath` on a commit or push
+are refused. In a known production repo on a loop branch it refuses as unreadable (write git and gh out in full) a
+program or git or gh subcommand it cannot resolve, a shell fed from a pipe or a heredoc that names git, and a
+script it cannot read unless the script's name and text show no `git` or `gh` word. Still not seen: another
+interpreter or a binary that calls git (Python, Node, make), a script over the size limit that holds no `git` or
+`gh` word (silent by design), `ssh`, `docker` and `timeout` launchers, and shell aliases (they do not expand in a
+non-interactive shell). `gh pr merge` with no argument from a branch that is not the loop branch is still not
+judged. Optional git hooks (`loop_gate.py git-hooks install`, a person's choice) run the same checks for every tool
+and a person at a terminal; `--no-verify` and anyone who can write files get round them, so they are defence in
+depth and not a guarantee.
 
 What it marked NOT MET and stays open: H3's isolation. No agent has been verified to keep a sub-agent from
 pushing or merging; that is instruction only, and it is why unattended merge is off by default.

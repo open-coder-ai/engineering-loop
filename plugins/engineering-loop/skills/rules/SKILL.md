@@ -159,11 +159,20 @@ Four rules exist only because of the loop, so the plugin enforces them itself, o
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
 commit, `check pr` before opening the pull request and `check merge` before merging. In Claude Code the plugin also
-runs it as a hook on `git commit`, `gh pr create` and `gh pr merge`, and refuses the command. The hook
-parses the command into words and judges the real subcommand. It reads through a leading `cd` or `pushd`, a subshell, `bash -c` and `eval`, shell keywords and prefixes such as `sudo` or `env`, and treats a heredoc's body as data. It does not see a command built from a variable or an alias (`git ci`), or one run by a script file, and `gh pr merge` by number, or with no argument, run from a branch that is not the loop branch cannot be tied to a spec and is not judged: the `check` calls above are what holds, and you run them every time. On a branch that is not `loop/[nnn]-…`, `check pr` and `check merge` answer
-"not on a loop branch: nothing was checked" (exit 2): that is not a pass. A refusal names its
-fix: handle it like any guardrail refusal below, by fixing the work, never by leaving the branch, renaming it,
-committing another way or editing the plugin. These four are not Chock policies and need no Chock.
+runs it as a hook on `git commit`, `gh pr create` and `gh pr merge`, and refuses the command. The hook parses the
+command into words and judges the real subcommand. It reads through `cd` and `pushd`, subshells, `bash -c`, `eval`,
+`env -S`, `xargs`, `find -exec`, git aliases, variables the command sets, a heredoc's body (as data) and the text of a
+shell script it runs (up to 256 KB and three scripts deep). A pull request named by number or URL is tied to its
+branch by asking `gh pr view`. In a known production repo on a loop branch it refuses what it cannot read: a program
+or git subcommand built at run time, a shell fed from a pipe, a script it cannot open that may hold git. The refusal
+says to write git and gh out in full; do that, never route round it. It does not see other interpreters (Python, Node,
+make, a binary) that call git, or shell aliases. A person may also install git hooks
+(`loop_gate.py git-hooks install`) that run the same checks; they are defence in depth, and `--no-verify` and deleting
+them get round them, so neither is ever done. The `check` calls above are what holds, and you run them every time.
+On a branch that is not `loop/[nnn]-…`, `check pr` and `check merge` answer "not on a loop branch: nothing was
+checked" (exit 2): that is not a pass. A refusal names its fix: handle it like any guardrail refusal below, by fixing
+the work, never by leaving the branch, renaming it, committing another way or editing the plugin. These four are not
+Chock policies and need no Chock.
 
 - **The verification record goes stale.** Any commit to the production branch after verify (a CI fix, an update
   from the default branch), any change to spec.md and any change to the lock file make `verify.md` stale. The
