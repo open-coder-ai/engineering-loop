@@ -32,11 +32,18 @@ SKIPPED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+)?(?:skipped|pending|ignored
                  re.compile(r"\bexpected failures\s*=\s*(\d+)\b"))
 RUN_COUNT = (re.compile(r"\btests?\s+run\s*[:=]\s*(\d+)\b"), re.compile(r"\b(\d+)\s+(?:examples?|total)\b"))
 RAN_COUNT = re.compile(r"\bran\s+(\d+)\s+tests?\b")
-SUITES = re.compile(r"\btest suites?\s*:.*?(?=\btests?\s*:|$)")
+SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
 CASE_PASSED = re.compile(r"\S+::\S+\s+passed\b")
-GO_OK = re.compile(r"\bok\s+\S+\s+\d[\d.]*s\b")
+GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
+CARGO = re.compile(r"\btest result:\s*(\w+)\.\s*(\d+) passed;\s*(\d+) failed;?(?:\s*\d+ ignored;?)?"
+                   r"(?:\s*\d+ measured;?)?(?:\s*\d+ filtered out;?)?(?:\s*finished in [\d.]+s)?")
+MAVEN = re.compile(r"\btests run:\s*(\d+),\s*failures:\s*(\d+),\s*errors:\s*(\d+)(?:,\s*skipped:\s*(\d+))?")
+FAILURE_WORD = re.compile(
+    r"\b(?:time(?:d)?[\s-]?out|crash(?:ed)?|panic(?:ked)?|killed|aborted|segmentation fault|segfault|core dumped"
+    r"|interrupted|cancel(?:l)?ed)\b")
 UNEXPECTED = re.compile(r"\bunexpected successes\s*=\s*\d+\b")
-EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+(?:status|code))?|returned)\s*[:=]?\s*(-?\d+)\b")
+EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|return(?:ed)?(?:[\s_]+(?:status|code))?"
+                  r"|returncode|rc|status)\s*[:=]?\s*(-?\d+)\b")
 OK_WORD = re.compile(r"(?<!not )\bok\b")
 QUOTE_LIMIT = 60
 NAME = re.compile(r"[\w./\\-]*\w")
@@ -222,6 +229,28 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     return found
 
 
+def cargo_total(text):
+    """Return (passed summed over every cargo 'test result' line, why not); any non-ok result refuses."""
+    total = 0
+    for status, passed, failed in CARGO.findall(text):
+        if status != "ok" or int(failed):
+            return 0, "it reports a failed cargo test result"
+        total += int(passed)
+    return total, None if total or not CARGO.search(text) else "no test passed (none ran, or all were ignored)"
+
+
+def maven_total(text):
+    """Return (passes over several Maven 'Tests run:' lines, why not); one line is left to the general reading."""
+    found = [tuple(int(part or 0) for part in match) for match in MAVEN.findall(text)]
+    if len(found) < 2:
+        return 0, None
+    if any(failures or errors for _, failures, errors, _ in found):
+        return 0, "it reports a failure or error count"
+    ran = [run - skipped for run, _, _, skipped in found]
+    total = ran[-1] if found[-1][0] == sum(run for run, *_ in found[:-1]) else sum(ran)
+    return total, None if total >= 1 else "no test passed (all were skipped, or none ran)"
+
+
 def numbers(patterns, text):
     """Return every integer the patterns capture from the text."""
     return [int(found) for pattern in patterns for found in pattern.findall(text)]
@@ -231,6 +260,12 @@ def ran_verdict(cell):
     """Return why a 'Ran and passed' cell is not evidence of a pass, or None when it is; a count is needed."""
     text = " ".join(cell.strip().lower().split())
     text = re.sub(r"^yes\b[\s,:;.-]*", "", text)
+    cargo, why = cargo_total(text)
+    maven, why = maven_total(text) if not why else (0, why)
+    if why:
+        return why
+    text = CARGO.sub(" ", text)
+    text = MAVEN.sub(" ", text) if maven else text
     if NEGATED.search(text):
         return "it says nothing passed or that the run did not pass"
     exits = [int(code) for code in EXIT.findall(text)]
@@ -240,6 +275,12 @@ def ran_verdict(cell):
     goes = len(GO_OK.findall(text))
     text = GO_OK.sub(" ", CASE_PASSED.sub(" ", text))
     text = " ".join(word for word in text.split() if not re.search(r"[/\\]|\w\.\w|::", word))
+    if FAILURE_WORD.search(text):
+        return "it names a timeout, crash, abort or interruption"
+    for suite in SUITES.findall(text):
+        if any(int(count.replace("no", "0")) for count in COUNT_BEFORE.findall(suite)) or any(
+                int(count) for count in COUNT_AFTER.findall(suite)):
+            return "it reports a failed or errored test suite"
     text = UNEXPECTED.sub(" ", SUITES.sub(" ", text))
     skipped = numbers(SKIPPED_COUNT, text)
     text = re.sub(r"\bexpected failures\s*=\s*\d+", " ", text)
@@ -260,7 +301,7 @@ def ran_verdict(cell):
     for values in (passed, skipped, ran):
         if len(set(values)) > 1:
             return "its summaries disagree"
-    total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0)
+    total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0) + cargo + maven
     if ran and not passed and not cases:
         total = ran[0] - (skipped[0] if skipped else 0)
     elif ran and passed and ran[0] != passed[0] + (skipped[0] if skipped else 0):

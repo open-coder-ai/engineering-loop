@@ -18,8 +18,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
 2. **Check out the commit.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" prepare`. It makes a
    fresh checkout of the current commit outside the working tree, with none of its staged, unstaged or untracked
    files, and prints `checkout: [folder]` and `commit: [sha]`. Everything below runs in that folder, never in the
-   original checkout. If the host cannot make it, every requirement is "cannot tell" with that reason, never a
-   pass.
+   original checkout. If the host cannot make it, or it refuses (a submodule, or a symbolic link that leaves the
+   checkout), every requirement is "cannot tell" with that reason, never a pass.
 3. **Stamp.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" stamp [spec-folder]`. It prints the
    header line for the current commit, spec.md and the lock file. Never write or edit that line by hand. If the
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
@@ -30,11 +30,17 @@ Verification is about one commit. It is run on the final candidate, and run agai
    with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the pack
    files it printed, and the stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
-   the spec's wording, and runs install, setup and every test command for real in the checkout folder. Test output,
-   logs and its working files go to the spec folder's `.run/`, never into either checkout's tree.
+   the spec's wording, and runs install, setup and every test command for real in the checkout folder, with a
+   clean environment for the language: unset `PYTHONPATH`, `PYTHONHOME`, `NODE_PATH` and every `GIT_*` variable
+   (`env -u` or the shell's own), and use a virtual environment or install created inside the checkout, never the
+   original folder's. A setup step that downloads or generates code is trusted as far as the project's own install
+   is; say so in the record. Test output, logs and its working files go to the spec folder's `.run/`, never into
+   either checkout's tree.
    When it returns, run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" status [checkout folder]`. A
    non-zero status discards the result ("setup or tests changed candidate files; verify again"): nothing is stamped,
-   and the checkout is kept as evidence.
+   and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,
+   `target/`, `node_modules/`, a `.pyc` beside its tracked source); put what it lists in the record as what setup
+   produced. `clean` removes only a checkout `prepare` recorded.
 5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read their output. Both read
    verify.md by the same rules: exactly one row per requirement and no others; a result that is exactly pass, fail

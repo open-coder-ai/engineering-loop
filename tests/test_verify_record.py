@@ -128,6 +128,48 @@ class VerifyRecord(RepoCase):
             self.ran(cell)
             self.refused("'Ran and passed' says", "--merge")
 
+    def test_a_failed_suite_or_a_failure_word_or_any_nonzero_exit_form_is_refused(self):
+        cells = (
+            "Test Suites: 1 failed, 1 passed, 2 total Tests: 3 passed, 3 total",
+            "Test Suites: 1 errored, 1 passed, 2 total Tests: 3 passed, 3 total",
+            "Test Files  1 failed, 1 passed (2) Tests  5 passed (5)",
+            "3 passed, exit 1", "3 passed, exit code: 1", "3 passed, exit status 1", "3 passed, rc=1",
+            "3 passed, status: 1", "3 passed, returned 1", "3 passed, exited with code 2",
+            "3 passed, timeout", "3 passed, timed out", "3 passed, then crashed", "3 passed, crash",
+            "3 passed, panicked at x", "3 passed, killed", "3 passed, aborted", "3 passed, segmentation fault",
+            "3 passed, segfault", "3 passed, core dumped", "3 passed, interrupted", "3 passed, cancelled",
+            "3 PASSED, Timed Out",
+        )
+        for cell in cells:
+            self.ran(cell)
+            self.refused("'Ran and passed' says", "--merge")
+
+    def test_real_multi_line_summaries_are_evidence_and_gradle_alone_is_not(self):
+        cells = (
+            "Test Files  1 passed (1) Tests  5 passed (5)",
+            "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s "
+            "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s",
+            "test result: ok. 0 passed; 0 failed; 0 ignored test result: ok. 2 passed; 0 failed; 0 ignored",
+            "Tests run: 3, Failures: 0, Errors: 0, Skipped: 0 Tests run: 2, Failures: 0, Errors: 0, Skipped: 0",
+            "Tests run: 3, Failures: 0, Errors: 0, Skipped: 0 Tests run: 2, Failures: 0, Errors: 0, Skipped: 0 "
+            "Results: Tests run: 5, Failures: 0, Errors: 0, Skipped: 0",
+            "ok  pkg (cached)", "ok  github.com/acme/errors (cached) ok  github.com/acme/x 0.2s",
+        )
+        for cell in cells:
+            self.ran(cell)
+            self.assertEqual(self.check("--merge")[0], 0, cell)
+        for cell in (
+            "test result: FAILED. 3 passed; 1 failed; 0 ignored",
+            "test result: ok. 3 passed; 0 failed; 0 ignored test result: FAILED. 0 passed; 1 failed; 0 ignored",
+            "test result: ok. 0 passed; 0 failed; 3 ignored test result: ok. 0 passed; 0 failed; 0 ignored",
+            "Tests run: 3, Failures: 0, Errors: 0 Tests run: 2, Failures: 1, Errors: 0 "
+            "Results: Tests run: 5, Failures: 1, Errors: 0",
+            "Tests run: 3, Failures: 0, Errors: 0, Skipped: 3 Tests run: 2, Failures: 0, Errors: 0, Skipped: 2",
+            "ok  pkg (cached) FAIL other 0.1s", "BUILD SUCCESSFUL in 3s", "BUILD SUCCESSFUL",
+        ):
+            self.ran(cell)
+            self.refused("'Ran and passed' says", "--merge")
+
     def test_a_bare_yes_is_refused_as_insufficient_and_the_cell_is_quoted_to_60_characters(self):
         self.ran("yes")
         self.refused("'Ran and passed' says 'yes'; no test count found; say what ran: the runner's summary line")

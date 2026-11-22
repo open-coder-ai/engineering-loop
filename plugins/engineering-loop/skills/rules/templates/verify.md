@@ -18,7 +18,10 @@
 "Tests that prove it" names a test file that exists in the production repo (or starts with `command:` when
 the requirement was proven by running the program), and "Ran and passed" quotes the runner's own summary line:
 at least one test passed, no failure or error, and any exit status 0. Skips are fine beside a pass; a bare `yes`,
-`OK` or `BUILD SUCCESSFUL`, `not passed`, `0 passed` and an all-skipped run are refused.
+`OK` or `BUILD SUCCESSFUL`, `not passed`, `0 passed` and an all-skipped run are refused. A Gradle `BUILD
+SUCCESSFUL` alone has no count and is refused: quote the test report's totals. A failed or errored suite, a
+timeout, crash, abort or interruption, or any nonzero exit anywhere in the cell refuses it. Several `cargo test`
+result lines or Maven `Tests run:` lines are added up.
 - Accepted: `tests/export.test.ts: empty report` with `Ran 3 tests in 0.01s OK`; `command: ./app export --empty`
   with `4 passed in 0.12s`.
 - Refused: `the export tests` with `yes`; `tests/export.test.ts` with `0 passed, 3 failed` or `tests run: 4, skipped: 4`. -->

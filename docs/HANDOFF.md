@@ -404,16 +404,30 @@ the limit I believe GitHub keeps of 1,000 statuses per commit and context. A fou
 ## Follow-up external review, 2026-11-22
 A second outside review (org-plan `discovery/2026-11-22-engineering-loop-follow-up-review.md`, at `47b8842`) left
 three findings, all addressed on branch `review-2-remediation`:
-- **F1 (auto-merge eligibility):** `merge_policy.py` says `auto` only when the settings say so and name a
-  `Verification check` (optionally a `Verification app`), GitHub requires that check from that app, branches must be up
-  to date or a merge queue is required, the hook marker is fresh and the repo is on a loop branch; otherwise `pr-only`
-  with a reason. Ship checks the PR with `gh pr view` and merges with `--match-head-commit`. Tested against a stand-in
-  `gh` only; never against live GitHub.
+- **F1 (auto-merge eligibility):** `merge_policy.py` says `auto` only when the settings say so and name every
+  `Verification check` and its `Verification app`, GitHub requires each of them from that app with `strict` (or a
+  merge queue of the same ruleset) bound to that requirement, any deciding ruleset is `active` with no bypass actors,
+  classic protection applies to administrators, the settings' default branch is the repository's, the hook marker is
+  fresh and the repo is on a loop branch; otherwise `pr-only` with a reason. Ship checks the PR with `gh pr view`
+  (base is the default branch, head is the verified commit) and merges with `--match-head-commit`. Tested against a
+  stand-in `gh` only; never against live GitHub.
 - **F2 (verification outside the stamped commit):** `verify_checkout.py prepare|status|clean` runs verification in a
-  fresh clone of the exact stamped commit; `status` fails when setup or tests changed tracked files or left untracked
-  files that are not build output; the original checkout is never touched; a failed run keeps its checkout as evidence.
+  fresh clone of the exact stamped commit with no `GIT_*` variable; `status` fails when setup or tests changed tracked
+  files or left untracked files that are not build output (a `.pyc` only beside its tracked source) and lists the
+  build output it allowed; `prepare` refuses submodules and symbolic links that leave the checkout and records each
+  checkout with a token; `clean` removes only a recorded checkout with that token, never the source repo; the original
+  checkout is never touched; a failed run keeps its checkout as evidence. Verify runs setup with a clean environment.
 - **F3 (result parser):** one strict `ran_verdict` judges every "Ran and passed" cell: at least one pass, no failure or
-  error, no negation or contradiction, stated exit status 0; a bare `yes`, `PASS`, `OK` and `BUILD SUCCESSFUL` are refused.
+  error (failed suites too), no negation or contradiction, no nonzero exit in any common form, no timeout, crash or
+  abort word; cargo and Maven multi-line summaries are summed; a bare `yes`, `PASS`, `OK` and a Gradle `BUILD
+  SUCCESSFUL` alone are refused.
+
+2026-11-22, independent review of these fixes: nine defects found, all reproduced and fixed with tests (fake `gh`
+only; nothing run on GitHub). F3: a failed jest suite line was stripped; the failure vocabulary was a closed list; real
+vitest, cargo, Maven and cached Go summaries were refused. F1: `strict` and `merge_queue` were OR'd across rules and
+rulesets; the settings' default branch was never compared with GitHub's; several named checks needed only one and no
+app was required. F2: inherited `GIT_DIR` made `status` read the original repo; `clean` trusted a forgeable marker and
+a symlink crashed it; code could enter from submodules, symlinks and sourceless `.pyc` files.
 
 Status of the first review's findings, brought forward:
 

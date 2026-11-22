@@ -13,25 +13,36 @@ FAKE_GH = """#!{python}
 import json, os, sys
 answers = json.loads(os.environ["FAKE_GH"])
 path = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "api" else ""
-kind = "rules" if "/rules/branches/" in path else "branch"
-if answers.get(kind) is None:
+if "/rulesets/" in path:
+    answer = answers.get("rulesets", {}).get(path.rsplit("/", 1)[1])
+elif "/rules/branches/" in path:
+    answer = answers.get("rules")
+elif "/branches/" in path:
+    answer = answers.get("branch")
+else:
+    answer = answers.get("repo")
+if answer is None:
     sys.exit(1)
-print(json.dumps(answers[kind]))
+print(json.dumps(answer))
 """
 NO_CHECKS = {"protected": False, "protection": {"enabled": False, "required_status_checks": {
     "enforcement_level": "off", "contexts": [], "checks": []}}}
 APP = 15368
 CLASSIC = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
     "enforcement_level": "non_admins", "strict": True, "contexts": ["verify"],
-    "checks": [{"context": "verify", "app_id": APP}]}}}
+    "checks": [{"context": "verify", "app_id": APP}]}, "enforce_admins": {"enabled": True}}}
 UNRELATED = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
     "enforcement_level": "non_admins", "strict": True, "contexts": ["script-tests"], "checks": []}}}
-RULESET = [{"type": "pull_request"}, {"type": "required_status_checks", "parameters": {
+RULESET = [{"type": "pull_request", "ruleset_id": 1}, {"type": "required_status_checks", "ruleset_id": 1,
+                                                         "parameters": {
     "required_status_checks": [{"context": "verify", "integration_id": APP}],
     "strict_required_status_checks_policy": True}}]
-QUEUE = [{"type": "merge_queue", "parameters": {}}, {"type": "required_status_checks", "parameters": {
+QUEUE = [{"type": "merge_queue", "ruleset_id": 1, "parameters": {}}, {"type": "required_status_checks",
+                                                                    "ruleset_id": 1, "parameters": {
     "required_status_checks": [{"context": "verify", "integration_id": APP}],
     "strict_required_status_checks_policy": False}}]
+REPO = {"default_branch": "main"}
+SOUND = {"1": {"id": 1, "enforcement": "active", "bypass_actors": []}}
 VERIFY = "- Verification check: [verify]\n- Verification app: [15368]\n"
 AUTO = "- Default branch: [main]\n- Merge policy: [auto]\n" + VERIFY
 
@@ -66,9 +77,10 @@ class MergePolicy(RepoCase):
         marker = {"repos": {root: {"seen": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "calls": 1}}}
         return write(self.home, "hook-seen.json", json.dumps(marker) + "\n")
 
-    def policy(self, *args, branch=NO_CHECKS, rules=()):
+    def policy(self, *args, branch=NO_CHECKS, rules=(), repo=REPO, rulesets=SOUND):
         """Run merge_policy.py with the stand-in gh answering as given (None: that call fails)."""
-        answers = {"branch": branch, "rules": list(rules) if isinstance(rules, tuple) else rules}
+        answers = {"branch": branch, "rules": list(rules) if isinstance(rules, tuple) else rules, "repo": repo,
+                   "rulesets": rulesets}
         env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home,
                "PATH": self.bin, "FAKE_GH": json.dumps(answers)}
         code, out, err = run_script("merge_policy.py", "--repo", self.repo, *args, env=env)
@@ -96,26 +108,77 @@ class MergePolicy(RepoCase):
         self.assertIn("pr-only (GitHub does not require", self.policy(branch=NO_CHECKS))
 
     def test_required_check_from_another_app_is_pr_only(self):
-        other = [{"type": "required_status_checks", "parameters": {
+        other = [{"type": "required_status_checks", "ruleset_id": 1, "parameters": {
             "required_status_checks": [{"context": "verify", "integration_id": 7}],
             "strict_required_status_checks_policy": True}}]
         self.assertIn("does not come from the app 15368", self.policy(rules=other))
 
-    def test_required_check_with_no_app_reported_and_none_named_is_pr_only(self):
+    def test_no_verification_app_named_is_pr_only_whatever_github_reports(self):
         write(self.project, "engineering-loop.md", "- Default branch: [main]\n- Merge policy: [auto]\n"
                                                     "- Verification check: [verify]\n")
-        bare = [{"type": "required_status_checks", "parameters": {
-            "required_status_checks": [{"context": "verify"}], "strict_required_status_checks_policy": True}}]
-        self.assertIn("reports no app", self.policy(rules=bare))
-        self.assertEqual(self.policy(rules=RULESET), "merge policy: auto")
+        reason = "pr-only (no verification app is named in the settings; name the app that produces the check)"
+        for answers in ({"rules": RULESET}, {"branch": CLASSIC}, {"rules": [{"type": "required_status_checks",
+                        "ruleset_id": 1, "parameters": {"required_status_checks": [{"context": "verify"}],
+                                                        "strict_required_status_checks_policy": True}}]}):
+            self.assertEqual(self.policy(**answers), "merge policy: " + reason)
 
     def test_matching_check_that_is_neither_up_to_date_nor_queued_is_pr_only(self):
         loose = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "strict": False,
                                                            "checks": [{"context": "verify", "app_id": APP}]}}}
         self.assertIn("requires no up-to-date rule or merge queue", self.policy(branch=loose))
-        ruleset = [{"type": "required_status_checks", "parameters": {
+        ruleset = [{"type": "required_status_checks", "ruleset_id": 1, "parameters": {
             "required_status_checks": [{"context": "verify", "integration_id": APP}]}}]
         self.assertIn("requires no up-to-date rule or merge queue", self.policy(rules=ruleset))
+
+    def test_strict_and_queue_are_bound_to_the_rule_that_requires_the_named_check(self):
+        other_strict = {"type": "required_status_checks", "ruleset_id": 2, "parameters": {
+            "required_status_checks": [{"context": "script-tests", "integration_id": APP}],
+            "strict_required_status_checks_policy": True}}
+        loose_named = {"type": "required_status_checks", "ruleset_id": 1, "parameters": {
+            "required_status_checks": [{"context": "verify", "integration_id": APP}],
+            "strict_required_status_checks_policy": False}}
+        for rules in ([loose_named, other_strict], [loose_named, {"type": "merge_queue", "ruleset_id": 2}]):
+            self.assertIn("requires no up-to-date rule or merge queue", self.policy(rules=rules), rules)
+        self.assertEqual(self.policy(rules=[loose_named, {"type": "merge_queue", "ruleset_id": 1}]),
+                         "merge policy: auto")
+        loose = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "strict": False,
+                                                           "checks": [{"context": "verify", "app_id": APP}]},
+                                "enforce_admins": {"enabled": True}}}
+        self.assertIn("requires no up-to-date rule or merge queue", self.policy(branch=loose, rules=[other_strict]))
+
+    def test_a_ruleset_that_is_not_active_or_has_bypass_actors_or_cannot_be_read_is_pr_only(self):
+        cases = (({"1": {"enforcement": "evaluate", "bypass_actors": []}}, "ruleset 1 is not active"),
+                 ({"1": {"enforcement": "disabled", "bypass_actors": []}}, "ruleset 1 is not active"),
+                 ({"1": {"enforcement": "active", "bypass_actors": [{"actor_id": 5}]}}, "has bypass actors"),
+                 ({"1": {"enforcement": "active"}}, "has bypass actors or does not report them"),
+                 ({}, "ruleset 1 could not be read"))
+        for rulesets, says in cases:
+            self.assertIn(says, self.policy(rules=RULESET, rulesets=rulesets))
+            self.assertIn(says, self.policy(rules=QUEUE, rulesets=rulesets))
+
+    def test_classic_protection_that_does_not_bind_administrators_is_pr_only(self):
+        for admins in ({"enabled": False}, None, True):
+            answer = json.loads(json.dumps(CLASSIC))
+            answer["protection"].pop("enforce_admins")
+            if admins is not None:
+                answer["protection"]["enforce_admins"] = admins
+            self.assertIn("does not apply to administrators", self.policy(branch=answer), admins)
+
+    def test_the_settings_default_branch_must_be_the_repositorys_own(self):
+        self.assertEqual(self.policy(branch=CLASSIC, repo={"default_branch": "trunk"}), "merge policy: pr-only (the "
+                         "settings name main as the default branch; the repository's is trunk)")
+        for repo in (None, {}, {"default_branch": 3}, ["main"]):
+            self.assertIn("pr-only (GitHub could not be asked for the repository's default branch",
+                          self.policy(branch=CLASSIC, repo=repo), repo)
+
+    def test_every_named_check_must_be_required_and_from_the_named_app(self):
+        write(self.project, "engineering-loop.md", AUTO.replace("[verify]", "[verify, lint]"))
+        self.assertIn("does not require the named verification check lint", self.policy(branch=CLASSIC))
+        both = json.loads(json.dumps(CLASSIC))
+        both["protection"]["required_status_checks"]["checks"].append({"context": "lint", "app_id": APP})
+        self.assertEqual(self.policy(branch=both), "merge policy: auto")
+        both["protection"]["required_status_checks"]["checks"][1]["app_id"] = 7
+        self.assertIn("does not come from the app 15368", self.policy(branch=both))
 
     def test_the_hook_marker_and_an_auto_line_alone_are_not_enough(self):
         self.assertIn("pr-only", self.policy())
@@ -222,8 +285,9 @@ class MergePolicy(RepoCase):
         write(self.project, "engineering-loop.md", "- Default branch: [release/1.x]\n- Merge policy: [auto]\n" + VERIFY)
         self.policy(branch=CLASSIC)
         with open(log, encoding="utf-8") as handle:
-            self.assertEqual(handle.read().split(), ["repos/some-owner/reports/branches/release/1.x",
-                                                     "repos/some-owner/reports/rules/branches/release/1.x"])
+            self.assertEqual(handle.read().split(), [
+                "repos/some-owner/reports", "repos/some-owner/reports/branches/release/1.x",
+                "repos/some-owner/reports/rules/branches/release/1.x"])
 
     def test_R7_an_owner_or_name_that_is_dot_dot_or_odd_in_the_key_is_refused_before_gh_is_asked(self):
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins",

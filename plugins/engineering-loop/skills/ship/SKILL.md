@@ -45,8 +45,9 @@ operation under "In progress" before you start it, and clear it when you have co
      default branch's tip is in the branch, and the specs record is committed. "base:" means the default branch
      moved: run the verify stage again (it updates the branch first), push, wait for CI, and check again. When it
      passes and every check is green, run `gh pr view [n] --json headRefName,headRefOid,baseRefName` immediately
-     before merging. The pull request's repo and number must be this branch's and `headRefOid` must be the verified
-     40-hex commit; any mismatch stops at the pull request. Then squash-merge with
+     before merging. The pull request's repo and number must be this branch's, `baseRefName` must equal the
+     repository's default branch (`gh api repos/[owner]/[repo] --jq .default_branch`) and `headRefOid` must be the
+     verified 40-hex commit; any mismatch, or an unreadable answer, stops at the pull request. Then squash-merge with
      `gh pr merge [n] --match-head-commit [the verified 40-hex commit] --squash --delete-branch`. If branch
      protection requires a review, enable auto-merge with `gh pr merge [n] --auto --match-head-commit [the verified
      40-hex commit] --squash` (only under this same "auto" answer) and report that it waits on review. A changed
