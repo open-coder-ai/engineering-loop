@@ -121,9 +121,9 @@ workflow or write to the specs repo's `.github/` folder.
    project not listed, and its `.production-key` must agree with its line.
 4. Tell the person to create the environment `engineering-loop` in the specs repo, restrict its deployment branches
    to the default branch only, and store `ENGINEERING_LOOP_STATUS_TOKEN` there, not as a repository secret: a
-   fine-grained token on the production repo with Contents read and Commit statuses write, and nothing else. It
-   must not be the token this agent uses. The stronger choice: add themselves as a required reviewer of the
-   environment, so every posting run waits for a person.
+   fine-grained token on the production repo with `Commit statuses: read and write` and `Contents: read`, and
+   nothing else. It must not be the token this agent uses. The stronger choice: add themselves as a required
+   reviewer of the environment, so every posting run waits for a person.
 5. Tell the person to require the status `engineering-loop/verified` in the production repo's branch rules, and
    `engineering-loop/all-pass` as well if the loop may auto-merge (the merge policy asks for it).
 6. Say these three are PREREQUISITES, alongside the two above, and that the check holds only when a person has
@@ -134,7 +134,8 @@ workflow or write to the specs repo's `.github/` folder.
    otherwise change the workflow and post any status; (3) made sure the agent's credential cannot write commit
    statuses on the production repo or bypass its rules. None is checked by the code and none has been tried on
    GitHub: do not say any is in place. A force push posts error on every loop tip, but only for the run that the
-   rewriting push triggers.
+   rewriting push triggers. Also say: when the specs history cannot be read in full, old successes cannot be revoked
+   in that run and every tip shows error until a person acts.
 7. Tell the person what it costs: a required status refuses a head commit with no success status unless they list
    bypass actors, and a status follows the commit to any branch. A new loop branch shows failure until verified.
 To see what the workflow would post, without posting, from the specs repo checkout:

@@ -58,5 +58,6 @@ operation under "In progress" before you start it, and clear it when you have co
    `failure` or `error` is a finding to report, not something to work round; a push to the loop branch after the
    record was written makes the record name an old commit, so verify again. Every loop branch tip gets a status, so a
    brand-new loop branch shows `failure` ("no spec folder" or "no verification record") until its record is pushed and
-   judged: that is intended, not a defect to work round.
+   judged: that is intended, not a defect to work round. `engineering-loop/all-pass` at `failure` with "a locked test
+   changed after it was locked; a person must look" means the loop may not merge: leave the pull request open.
 9. Report as the `engineering-loop:run` skill says.

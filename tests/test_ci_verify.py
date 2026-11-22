@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tempfile
+import time
 
 from helpers import RepoCase, run_script, write
 from test_verify_record import R1, R2, SPEC, TABLE
@@ -323,6 +324,53 @@ class CiVerify(RepoCase):
         self.save("verified again")
         code, lines = self.ci()
         self.assertEqual((code, lines[-1]), (0, "engineering-loop: verified"), lines)
+
+    def test_a_record_of_18000_rows_is_refused_as_not_judgeable_in_seconds_not_minutes(self):
+        spec = SPEC + "".join(f"| R{n} | When {n}, the system does {n} | unit |\n" for n in range(3, 18001))
+        write(self.spec, "spec.md", spec)
+        self.record()
+        extra = [f"| R{n} | When {n}, the system does {n} | tests/test_export.py, n{n} | yes | e | pass | |"
+                 for n in range(3, 18001)]
+        with open(os.path.join(self.spec, "verify.md"), "a", encoding="utf-8") as handle:
+            handle.write("\n".join(extra) + "\n")
+        self.assertGreater(os.path.getsize(os.path.join(self.spec, "verify.md")), 1_000_000)
+        self.save("a huge record")
+        started = time.monotonic()
+        code, lines = self.ci()
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual((code, lines), (2, ["engineering-loop: could not judge: more than 500 requirement rows"]))
+
+    def test_a_locked_test_changed_in_the_lock_history_is_all_pass_failure_but_verified_may_stand(self):
+        self.lock("tests/test_export.py")
+        self.save("lock")
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        newer = self.commit("weaken the test")
+        path = os.path.join(self.spec, "tests-lock.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(b"assert True\n").hexdigest()
+        data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
+                                "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
+        write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
+        self.record()
+        self.save("edited lock with a hand-written change")
+        self.assertEqual(self.ci(head=newer), (0, ["engineering-loop: verified (locked test changed, see record)"]))
+        lines = self.refused("a locked test changed after it was locked; a person must look", "--merge", head=newer)
+        self.assertEqual(len(lines), 2)
+
+    def test_the_run_deadline_is_checked_inside_one_targets_work_not_only_between_targets(self):
+        import sys
+
+        from helpers import SCRIPTS
+
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import verify_record
+
+        self.finished()
+        with self.assertRaises(verify_record.CannotJudge):
+            verify_record.problems(self.spec, self.repo, until=time.monotonic() - 1)
+        self.assertEqual(verify_record.problems(self.spec, self.repo, until=time.monotonic() + 60), [])
 
 
 if __name__ == "__main__":

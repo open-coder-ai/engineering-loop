@@ -305,7 +305,7 @@ repo. Nothing is added to the production repo. Read the plugin README's "A check
   `.github/workflows/engineering-loop-verify.yml`, fill `__ENGINEERING_LOOP_REF__` with a full commit of this
   plugin's repo, create the repository variable `ENGINEERING_LOOP_PROJECTS` (`project=owner/name` lines), create the
   environment `engineering-loop` limited to the default branch and store `ENGINEERING_LOOP_STATUS_TOKEN` there
-  (fine-grained, on the production repo: Contents read, Commit statuses write; not a repository secret), and require
+  (fine-grained, on the production repo: `Commit statuses: read and write` and `Contents: read`; not a repository secret), and require
   `engineering-loop/verified` (and `engineering-loop/all-pass` for auto-merge) in the production repo's branch rules.
   Stronger: add yourself as a required reviewer of the environment. While this plugin's repo is private, its
   checkout needs a token that can read it.
@@ -318,9 +318,10 @@ repo. Nothing is added to the production repo. Read the plugin README's "A check
 - What is bound: project to production repo by that person's allow-list (and `.production-key` must agree); record
   to the loop branch's tip: every run lists the `loop/[nnn]-[slug]` branches and posts on every tip, `success` when
   the record validates, else `failure` or `error` (no spec folder, no record included: a new branch is red until
-  verified); every commit any version of any `verify.md` of the project ever named (history, up to 2,000 versions)
-  that is not a tip posted this run gets `failure` "no current record". Every run judges the whole state, capped at
-  400 posts.
+  verified); every commit any version of any `verify.md` of the project ever named (the whole history, merges and
+  renames included, no window) that is not a valid tip gets `failure` "no current record". Every run judges the whole
+  state: failures and revocations are posted first, successes only if all of them were accepted (a cap or a deadline
+  withholds successes only); a history that cannot be read in full fails the project closed (see the third review).
 - Limits: (a) a required status refuses a head commit with no `success` status, unless bypass actors are listed in the
   branch rules, and a status follows the commit to any branch or pull request; (b) anyone holding a credential that can write commit
   statuses on the production repo, or that can edit the workflow in the specs repo, or that is a bypass actor, can
@@ -352,6 +353,27 @@ named, no exemption, no 20-version cap; R3 forced push posts `error` on all tips
 as prerequisites; R4 a record on someone else's commit still gets `success` (documented); R5 limit 1 reworded; R6
 size and version caps on old lock reads, timeouts on every git call; R7 owner and name of the production key
 validated in `merge_policy.py`.
+
+### Third independent security review of the status check, 2026-11-22
+Its ten findings: (1) `git log` without `--full-history -m` let a merge commit hide a record version (stale success)
+and a dropped lock entry; (2) the lock history looked at 50 commits only, so 51 commits later an edited hash got
+`success`; (3) it did not follow a `git mv` of the spec folder; (4) `-n2001` counted commits that touch the project,
+not record versions, so 2,100 trivial commits pushed an old record out of view; (5) with 205 loop branches the post
+cap cut the real tip's post and every revocation while successes went out; (6) the deadline did the same; (7)
+`success` was posted before the failure for the same commit, so a 5xx midway left it standing; (8) an edited
+`.production-key` or a renamed project folder posted nothing, so the stale success stayed, and `revoke` treated any
+4xx as fine; (9) a hand-written `changes` entry with any `approved_by` gave `success` on an edited hash; (10)
+`names_evidence` listed the tree once per row and `problems` was quadratic: 18,000 rows took 440 s for one tip.
+What changed, as three rules rather than patches. History is read completely or the run fails closed (one listing
+of every blob ever at the project's `verify.md` and `tests-lock.json` paths, a lock history by spec number, a 120 s
+budget and a 2 MB blob limit instead of windows). Revocations first, successes last, all or nothing (a refused
+project gets `error` on tips and `failure` on named commits; only an unknown-commit answer, taken to be 422 and not
+checked, may skip a revocation; identical states are not posted again). A changed locked test never gets `all-pass`
+from the check, whatever the change record says. Also: the tree is listed once per judgement, a record of more than
+500 rows cannot be judged, and the deadline is checked inside a target's work. Residuals: when the history cannot be
+read, old successes cannot be revoked in that run and every tip shows `error` until a person acts; when a revocation
+post fails the old `success` stays until a later run. Not checked on GitHub: the 422 answer for an unknown SHA, and
+the limit I believe GitHub keeps of 1,000 statuses per commit and context. Still built, never run on GitHub.
 
 ## Research behind the decisions
 Research and discovery are kept in `open-coder-ai/org-plan` under `discovery/`, one dated file per sweep, immutable

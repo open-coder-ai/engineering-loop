@@ -1,6 +1,7 @@
 """Read verify.md by one schema and one policy: is it well formed, is it about the current candidate, may it merge."""
 import argparse
 import base64
+import collections
 import contextlib
 import hashlib
 import io
@@ -38,6 +39,7 @@ BRANCH_NAME = re.compile(r"loop/(\d+-[a-z0-9]+(?:-[a-z0-9]+)*)")
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
 SUMMARY_LIMIT = 140
 HISTORY_NOTE = "lock history: not available in this checkout"
+MOVED_NOTE = "locked test changed, see record"
 TAIL = "Verified by a fresh agent that took no part in the build"
 STATUS_TOKEN = "ENGINEERING_LOOP_STATUS_TOKEN"
 GIT_BASE = "ENGINEERING_LOOP_GIT_BASE"  # tests only: where the production repos are fetched from instead of GitHub
@@ -51,9 +53,10 @@ REWRITTEN = "engineering-loop: the specs repo's history was rewritten"
 MAX_BYTES = 2 * 1024 * 1024
 NET_TIMEOUT = 120
 RUN_SECONDS = 480
-MAX_POSTS = 400
-VERSIONS = 2000
-BLOB_BATCH = 50
+MAX_CALLS = 1000
+MAX_ROWS = 500
+HISTORY_SECONDS = check_tests_locked.HISTORY_SECONDS
+UNKNOWN_COMMIT = (422, "No commit found")  # not checked against GitHub: the answer for a SHA the repo does not have
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 
 
@@ -63,6 +66,10 @@ class CannotCheck(Exception):
 
 class CannotJudge(Exception):
     """The CI inputs could not be read, so there is no verdict; the text is fit for a status line."""
+
+
+class TooManyRows(CannotJudge, CannotCheck):
+    """A record or spec has more requirement rows than one judgement reads."""
 
 
 def read(path):
@@ -147,16 +154,21 @@ def tracked(repo, rev="HEAD"):
     return [name for name in names if name] if result.returncode == 0 else []
 
 
-def names_evidence(cell, repo, rev="HEAD"):
+def tracked_index(repo, rev="HEAD"):
+    """Return (paths, base names, stems) of the files the production repo has at a commit; listed once."""
+    paths = tracked(repo, rev)
+    return set(paths), {os.path.basename(path) for path in paths}, {
+        os.path.splitext(os.path.basename(path))[0] for path in paths}
+
+
+def names_evidence(cell, repo, rev="HEAD", index=None):
     """Say whether a 'Tests that prove it' cell names a file the production repo has, or the command that was run."""
     if COMMAND.search(cell.strip()):
         return True
     named = [name.lstrip("./") for name in FILE.findall(cell)]
     if repo is None:
         return bool(named)
-    paths = tracked(repo, rev)
-    stems = {os.path.splitext(os.path.basename(path))[0] for path in paths}
-    bases = {os.path.basename(path) for path in paths}
+    paths, bases, stems = index or tracked_index(repo, rev)
     for name in named:
         if name in paths or ("/" not in name and name in bases):
             return True
@@ -165,7 +177,7 @@ def names_evidence(cell, repo, rev="HEAD"):
     return False
 
 
-def problems(spec_dir, repo=None, rev="HEAD"):
+def problems(spec_dir, repo=None, rev="HEAD", until=None):
     """Return what is wrong with the form of verify.md against spec.md; nothing when it is well formed."""
     spec, verify = read(os.path.join(spec_dir, "spec.md")), read(os.path.join(spec_dir, "verify.md"))
     if spec is None:
@@ -173,7 +185,10 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     ids = [req_id for req_id, _ in requirement_rows(spec, "Requirements")]
     if not ids:
         return ["spec.md has no requirement rows (R1, R2, ...) under '## Requirements', so nothing can be verified."]
-    found = [f"spec.md lists {req_id} more than once." for req_id in sorted({i for i in ids if ids.count(i) > 1})]
+    if len(ids) > MAX_ROWS:
+        raise TooManyRows(f"more than {MAX_ROWS} requirement rows")
+    found = [f"spec.md lists {req_id} more than once." for req_id, n in sorted(collections.Counter(ids).items())
+             if n > 1]
     if verify is None:
         return [*found, f"{spec_dir} has no verify.md. Run the verify stage first."]
     commit, spec_hash, lock = header(verify)
@@ -184,15 +199,21 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     if lock is None or not (lock == "none" or re.fullmatch(r"[0-9a-f]{64}", lock)):
         found.append("verify.md: 'Tests lock: sha256' must be followed by the hash of tests-lock.json, or none.")
     table = rows(verify)
+    if len(table) > MAX_ROWS:
+        raise TooManyRows(f"more than {MAX_ROWS} requirement rows")
     seen = [cells[0] for cells in table]
-    found += [f"verify.md: {req_id} has no row." for req_id in ids if req_id not in seen]
-    found += [f"verify.md: {req_id} has more than one row." for req_id in sorted({i for i in seen if seen.count(i) > 1})]
-    found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(set(seen) - set(ids))]
+    counts, have = collections.Counter(seen), set(seen)
+    found += [f"verify.md: {req_id} has no row." for req_id in ids if req_id not in have]
+    found += [f"verify.md: {req_id} has more than one row." for req_id, n in sorted(counts.items()) if n > 1]
+    found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
+    index = tracked_index(repo, rev) if repo else None
     for cells in table:
+        if until is not None and time.monotonic() > until:
+            raise CannotJudge("ran out of time")
         req_id, tests, ran, result, reason = cells[0], cells[2], cells[3].lower(), cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
-        elif result == "pass" and not names_evidence(tests, repo, rev):
+        elif result == "pass" and not names_evidence(tests, repo, rev, index):
             found.append(
                 f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file"
                 f"{' the production repo has at this commit' if repo else ''}; name the test file, or start the "
@@ -317,17 +338,19 @@ def ci_spec_folder(args, specs):
     return found
 
 
-def ci_findings(folder, production, commit, merge):
-    """Return the findings, prefixed as the local checks prefix them, and whether lock history was unavailable."""
+def ci_findings(folder, production, commit, merge, history=None, until=None):
+    """Return the findings, prefixed as the local checks prefix them, and two notes: no lock history, lock changed."""
     import loop_gate
 
     for name in ("spec.md", "verify.md", "tests-lock.json"):
         refuse_unsafe(os.path.join(folder, name))
-    found = [f"verified: {item}" for item in problems(folder, production, commit)]
+    found = [f"verified: {item}" for item in problems(folder, production, commit, until)]
     if not found:
         found = [f"verified: {item}" for item in stale(folder, production, commit)]
         found += [f"verified: {item}" for item in not_all_pass(folder, cannot_tell=not merge)]
     try:
+        if history is None:
+            history = check_tests_locked.history_of(folder)
         with contextlib.redirect_stderr(io.StringIO()):
             _, changed = check_tests_locked.lock_differences(production, folder, commit)
         found += [
@@ -335,14 +358,19 @@ def ci_findings(folder, production, commit, merge):
             "changes only through check_tests_locked.py lock with --reason and --approved-by."
             for name in changed
         ]
-        found += loop_gate.rule_lock_kept(folder)
+        locks = check_tests_locked.committed_locks(folder, history) if history else []
+        lost = loop_gate.rule_lock_kept(folder, history)
+        found += lost
+        moved = bool(lost or check_tests_locked.changed_in_history(folder, locks))
+    except check_tests_locked.HistoryUnreadable as error:
+        raise CannotJudge(str(error)) from error
     except (SystemExit, loop_gate.CannotCheck) as error:
         raise CannotJudge("tests-lock.json is not a valid tests lock") from error
+    if moved and merge:
+        found.append("tests locked: a locked test changed after it was locked; a person must look")
     found += loop_gate.rule_no_loop_files(tracked(production, commit))
     kept = os.path.exists(check_tests_locked.lock_path(folder))
-    shallow = subprocess.run(["git", "-C", folder, "rev-parse", "--is-shallow-repository"], capture_output=True,
-                             text=True, check=False, timeout=NET_TIMEOUT).stdout.strip() == "true"
-    return found, kept and (shallow or not check_tests_locked.committed_locks(folder, check_tests_locked.HISTORY))
+    return found, kept and (history is None or history.shallow or not locks), moved and not merge
 
 
 def ci(args):
@@ -364,7 +392,8 @@ def ci(args):
             raise CannotJudge("the commit is not in the production repo") from error
         if known != commit:
             raise CannotJudge("the commit is not in the production repo")
-        found, no_history = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge)
+        found, no_history, moved = ci_findings(ci_spec_folder(args, specs), production, commit, args.merge,
+                                               getattr(args, "history", None), getattr(args, "until", None))
     except CannotJudge as error:
         print(summary("could not judge:", str(error)))
         return 2
@@ -380,7 +409,8 @@ def ci(args):
     if lines:
         print(summary("not verified:", f"{len(lines)} finding(s){note}; first: {lines[0]}"))
         return 1
-    print(summary("verified", f"({HISTORY_NOTE})" if no_history else ""))
+    notes = [text for text, said in ((HISTORY_NOTE, no_history), (MOVED_NOTE, moved)) if said]
+    print(summary("verified", f"({'; '.join(notes)})" if notes else ""))
     return 0
 
 
@@ -465,10 +495,10 @@ def agrees(specs, project, repo):
         raise CannotJudge(".production-key does not agree with the allow-list")
 
 
-def judge(specs, production, rel, commit, merge):
+def judge(specs, production, rel, commit, merge, history=None, until=None):
     """Run the ci judgement in-process; return (exit code, its last line)."""
     ask = argparse.Namespace(specs=specs, production=production, head=commit, spec_folder=rel, branch=None,
-                             production_key=None, merge=merge)
+                             production_key=None, merge=merge, history=history, until=until)
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
         code = ci(ask)
@@ -483,26 +513,50 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def post_status(repo, commit, status, token):
-    """Post one commit status to the GitHub API; return None when it was created, else why not."""
+def call_api(method, path, token, data=None):
+    """Send one GitHub API request; return (status code, body bytes), or (0, why) when it could not be made."""
     api = (os.environ.get("GITHUB_API_URL") or "https://api.github.com").rstrip("/")
     parts = urllib.parse.urlsplit(api)
     local = parts.scheme == "http" and parts.hostname in LOOPBACK
     if parts.scheme != "https" and not local:
-        return "GITHUB_API_URL is not https"
-    request = urllib.request.Request(
-        f"{api}/repos/{repo}/statuses/{commit}", data=json.dumps(status).encode(), method="POST",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-                 "Content-Type": "application/json", "User-Agent": "engineering-loop-verify",
-                 "X-GitHub-Api-Version": "2022-11-28"})
+        return 0, b"GITHUB_API_URL is not https"
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+               "User-Agent": "engineering-loop-verify", "X-GitHub-Api-Version": "2022-11-28"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(f"{api}{path}", data=None if data is None else json.dumps(data).encode(),
+                                     method=method, headers=headers)
     opener = urllib.request.build_opener(NoRedirect, *([urllib.request.ProxyHandler({})] if local else []))
     try:
         with opener.open(request, timeout=30) as answer:
-            return None if answer.status == 201 else f"GitHub answered {answer.status}"
+            return answer.status, answer.read(MAX_BYTES)
     except urllib.error.HTTPError as error:
-        return f"GitHub answered {error.code}: {error.read(200).decode('utf-8', 'replace')}"
+        return error.code, error.read(200)
     except (urllib.error.URLError, OSError, ValueError) as error:
-        return f"the post failed: {getattr(error, 'reason', error)}"
+        return 0, f"the call failed: {getattr(error, 'reason', error)}".encode()
+
+
+def post_status(repo, commit, status, token):
+    """Post one commit status to the GitHub API; return None when it was created, else why not."""
+    code, body = call_api("POST", f"/repos/{repo}/statuses/{commit}", token, status)
+    if code == 201:
+        return None
+    if code == 0:
+        return body.decode("utf-8", "replace")
+    return f"GitHub answered {code}" + (f": {body.decode('utf-8', 'replace')}" if code >= 300 else "")
+
+
+def read_states(repo, commit, token):
+    """Return {context: newest state} of a commit's statuses, or None when they could not be read."""
+    code, body = call_api("GET", f"/repos/{repo}/commits/{commit}/status?per_page=100", token)
+    try:
+        listed = json.loads(body)["statuses"] if code == 200 else None
+        states = {}
+        for item in listed or []:
+            states.setdefault(item["context"], item["state"])
+        return states if listed is not None else None
+    except (ValueError, KeyError, TypeError):
+        return None
 
 
 def bodies_for(description, state, target):
@@ -510,143 +564,160 @@ def bodies_for(description, state, target):
     return [{"state": state, "description": description, "context": context, **target} for context, _ in CONTEXTS]
 
 
-def deliver(ctx, rel, commit, bodies, lenient=False):
-    """Post (or print) status bodies on a commit, never twice and never a better state over a worse one this run."""
-    failed = 0
+def add(plan, project, repo, commit, rel, bodies, revoke=False):
+    """Put status bodies into the plan for a commit: one per context, the worse state wins, nothing is posted."""
     for body in bodies:
-        key, rank = (ctx["repo"].lower(), commit, body["context"]), list(STATES.values()).index(body["state"])
-        if ctx["done"].get(key, -1) >= rank:
-            continue
-        if key not in ctx["done"] and len(ctx["done"]) >= MAX_POSTS:
-            ctx["cut"].append(key)
-            continue
-        ctx["done"][key] = rank
-        if not ctx["posting"]:
-            print(json.dumps({"repo": ctx["repo"], "commit": commit, **body}, sort_keys=True))
-            continue
-        why = post_status(ctx["repo"], commit, body, ctx["token"])
-        say(f"{rel}: {body['context']} {body['state']}" + (f": not posted: {why}" if why else ": posted"),
-            ctx["token"])
-        failed += bool(why) and not (lenient and why.startswith("GitHub answered 4"))
-    return failed
+        key, rank = (repo.lower(), commit, body["context"]), list(STATES.values()).index(body["state"])
+        held = plan.get(key)
+        if held is None or rank > held["rank"]:
+            plan[key] = {"repo": repo, "commit": commit, "body": body, "rel": rel, "rank": rank, "revoke": revoke,
+                         "owners": {project}}
+        elif rank == held["rank"]:
+            held["owners"].add(project)
 
 
-def record_commits(specs, project):
-    """Return every commit any version of any [project]/[nnn]-[slug]/verify.md in the specs history named."""
-    folder = project.replace("\\", "/")
-    log = subprocess.run(["git", "-c", "core.quotepath=off", "--literal-pathspecs", "-C", specs, "log",
-                          f"-n{VERSIONS + 1}", "--no-renames", "--raw", "--no-abbrev", "--format=%x01", "--", folder],
-                         capture_output=True, check=False, timeout=NET_TIMEOUT)
-    if log.returncode != 0:
-        raise CannotJudge("the specs history could not be read")
-    pattern = re.compile(re.escape(folder) + r"/[^/]+/verify\.md")
-    blobs = []
-    for line in log.stdout.decode("utf-8", "surrogateescape").split("\n"):
-        meta, _, path = line.partition("\t")
-        fields = meta.split()
-        if line.startswith(":") and len(fields) == 5 and pattern.fullmatch(path) and set(fields[3]) != {"0"}:
-            blobs.append(fields[3])
-    blobs = list(dict.fromkeys(blobs))
-    if len(blobs) > VERSIONS:
-        say(f"{project}: more than {VERSIONS} record versions in the history; reading the newest {VERSIONS}")
-        blobs = blobs[:VERSIONS]
-    found = []
-    for start in range(0, len(blobs), BLOB_BATCH):
-        chunk = blobs[start:start + BLOB_BATCH]
-        out = subprocess.run(["git", "-C", specs, "cat-file", "--batch-check"], input="\n".join(chunk) + "\n",
-                             capture_output=True, text=True, check=False, timeout=NET_TIMEOUT).stdout.splitlines()
-        small = [sha for sha, line in zip(chunk, out) if line.split()[-1:] and line.split()[-1].isdigit()
-                 and int(line.split()[-1]) <= MAX_BYTES]
-        if not small:
-            continue
-        data = subprocess.run(["git", "-C", specs, "cat-file", "--batch"], input="\n".join(small).encode() + b"\n",
-                              capture_output=True, check=False, timeout=NET_TIMEOUT).stdout
-        at = 0
-        while at < len(data):
-            end = data.index(b"\n", at)
-            parts = data[at:end].split()
-            if len(parts) != 3 or not parts[2].isdigit():
-                at = end + 1
-                continue
-            size = int(parts[2])
-            named = header(data[end + 1:end + 1 + size].decode("utf-8", "replace"))[0]
-            if named and FULL_COMMIT.fullmatch(named):
-                found.append(named)
-            at = end + 1 + size + 1
-    return list(dict.fromkeys(found))
+def named_commit(text):
+    """Return the full commit a verify.md names in its header, or None."""
+    named = header(text)[0]
+    return named if named and FULL_COMMIT.fullmatch(named) else None
+
+
+def send(ctx, entry):
+    """Post (or print) one planned status unless the commit already shows that state; return why not, or None."""
+    repo, commit, body, run = entry["repo"], entry["commit"], entry["body"], ctx["run"]
+    if not ctx["posting"]:
+        print(json.dumps({"repo": repo, "commit": commit, **body}, sort_keys=True))
+        return None
+    if (repo.lower(), commit) not in run["reads"]:
+        run["calls"] += 1
+        run["reads"][(repo.lower(), commit)] = read_states(repo, commit, ctx["token"])
+    known = run["reads"][(repo.lower(), commit)]
+    if known is not None and known.get(body["context"]) == body["state"]:
+        return None
+    run["calls"] += 1
+    why = post_status(repo, commit, body, ctx["token"])
+    if why and entry["revoke"] and why.startswith(f"GitHub answered {UNKNOWN_COMMIT[0]}:") and UNKNOWN_COMMIT[1] in why:
+        why = None
+    say(f"{entry['rel']}: {body['context']} {body['state']}" + (f": not posted: {why}" if why else ": posted"),
+        ctx["token"])
+    if known is not None and not why:
+        known[body["context"]] = body["state"]
+    return why
 
 
 def judge_target(ctx, name, tip):
-    """Judge one loop branch tip and post both statuses on it, always; return how many posts failed."""
+    """Judge one loop branch tip and return its two status bodies; nothing is posted."""
     rel, number = f"{ctx['project']}/{name}", next(ctx["count"])
-    link = os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_RUN_ID")
-    target = {"target_url": f"{link[0]}/{link[1]}/actions/runs/{link[2]}"} if all(link) else {}
-    folder = os.path.join(ctx["specs"], rel)
+    folder, target = os.path.join(ctx["specs"], rel), ctx["target"]
     try:
         if time.monotonic() > ctx["deadline"]:
-            bodies = bodies_for(summary("ran out of time"), "error", target)
-        elif os.path.islink(folder) or not os.path.isdir(folder):
-            bodies = bodies_for(summary("not verified:", "no spec folder for this branch"), "failure", target)
-        elif not os.path.lexists(os.path.join(folder, "verify.md")):
-            bodies = bodies_for(summary("not verified:", "no verification record"), "failure", target)
-        else:
-            fetch_commit(os.path.join(ctx["work"], f"p{number}"), ctx["repo"], tip, ctx["token"])
-            bodies = []
-            for context, merge in CONTEXTS:
-                code, line = judge(ctx["specs"], os.path.join(ctx["work"], f"p{number}"), rel, tip, merge)
-                bodies.append({"state": STATES[code], "description": line, "context": context, **target})
+            ctx["clean"] = False
+            return bodies_for(summary("ran out of time"), "error", target)
+        if os.path.islink(folder) or not os.path.isdir(folder):
+            return bodies_for(summary("not verified:", "no spec folder for this branch"), "failure", target)
+        if not os.path.lexists(os.path.join(folder, "verify.md")):
+            return bodies_for(summary("not verified:", "no verification record"), "failure", target)
+        work = os.path.join(ctx["work"], f"p{number}")
+        fetch_commit(work, ctx["repo"], tip, ctx["token"])
+        bodies = []
+        for context, merge in CONTEXTS:
+            code, line = judge(ctx["specs"], work, rel, tip, merge, ctx["history"], ctx["deadline"])
+            bodies.append({"state": STATES[code], "description": line, "context": context, **target})
+        if time.monotonic() > ctx["deadline"]:
+            ctx["clean"] = False
+        return bodies
     except CannotJudge as error:
         say(f"{rel}: could not judge: {error}", ctx["token"])
-        bodies = bodies_for(summary("could not judge:", str(error)), "error", target)
+        return bodies_for(summary("could not judge:", str(error)), "error", target)
     except Exception as error:  # noqa: BLE001 - one target's surprise must not end the run
         say(f"{rel}: could not judge: unexpected {type(error).__name__}", ctx["token"])
-        bodies = bodies_for(summary("could not judge:", "an unexpected error"), "error", target)
-    return deliver(ctx, rel, tip, bodies), target
+        return bodies_for(summary("could not judge:", "an unexpected error"), "error", target)
 
 
-def judge_project(ctx, only=None):
-    """Post on every loop branch tip of one allowed project; queue its revocations; return how many failed."""
-    agrees(ctx["specs"], ctx["project"], ctx["repo"])
+def plan_project(ctx, only, plan):
+    """Compute one allowed project's statuses into the plan without posting; return how many things failed."""
+    project, repo, token = ctx["project"], ctx["repo"], ctx["token"]
     try:
-        tips = remote_heads(ctx["repo"], ctx["token"])
+        tips = remote_heads(repo, token)
     except CannotJudge as error:
-        raise CannotJudge(f"{error}; no status posted for this project") from error
+        say(f"{project}: {error}; no status posted for this project", token)
+        return 1
     chosen = sorted(((-int(branch[5:].split("-")[0]), branch[5:], tip) for branch, tip in tips.items()
                      if not only or branch[5:] == only))
     if only and not chosen:
-        say(f"{ctx['project']}: no loop branch {only} in the production repo")
+        say(f"{project}: no loop branch {only} in the production repo")
         return 1
-    failed, target = 0, {}
+    ctx["history"], ctx["refused"], failed = None, None, 0
+    try:
+        ctx["history"] = check_tests_locked.History(ctx["specs"], project, named_commit, HISTORY_SECONDS)
+        if ctx["history"].shallow:
+            ctx["history"] = None
+            raise check_tests_locked.HistoryUnreadable(check_tests_locked.UNREADABLE)
+        agrees(ctx["specs"], project, repo)
+    except check_tests_locked.HistoryUnreadable as error:
+        ctx["refused"], failed = str(error), 1
+        say(f"{project}: {error}; every tip gets error, no success is posted", token)
+    except CannotJudge as error:
+        ctx["refused"], failed = str(error), 1
+        say(f"{project}: refused: {error}", token)
     for _, name, tip in chosen:
-        more, target = judge_target(ctx, name, tip)
-        failed += more
+        rel = f"{project}/{name}"
+        if ctx["refused"] is None:
+            bodies = judge_target(ctx, name, tip)
+        else:
+            bodies = bodies_for(summary("could not judge:", ctx["refused"]), "error", ctx["target"])
+        add(plan, project, repo, tip, rel, bodies)
     if not chosen:
-        say(f"{ctx['project']}: no loop branch in the production repo")
-    if not only:
-        ctx["later"].append((ctx, {tip for _, _, tip in chosen}, target))
+        say(f"{project}: no loop branch in the production repo")
+    if not only and ctx["history"] is not None:
+        tipset = {tip for _, _, tip in chosen}
+        for commit in ctx["history"].named:
+            if commit not in tipset:
+                add(plan, project, repo, commit, project, bodies_for(NO_CURRENT, "failure", ctx["target"]), True)
     return failed
 
 
-def revoke(ctx, tips, target):
-    """Post failure 'no current record' on every commit an old record named that is not a tip posted on this run."""
-    try:
-        named = record_commits(ctx["specs"], ctx["project"])
-    except (CannotJudge, OSError, subprocess.SubprocessError) as error:
-        say(f"{ctx['project']}: old records not revoked: {error}", ctx["token"])
-        return 1
-    return sum(deliver(ctx, ctx["project"], commit, bodies_for(NO_CURRENT, "failure", target), lenient=True)
-               for commit in named if commit not in tips)
+def post_plan(base, plan, contexts):
+    """Post every failure and error, then each project's successes only if all its failures were accepted."""
+    failed, broken = 0, set()
+    for entry in [item for item in plan.values() if item["body"]["state"] != "success"]:
+        if send(base, entry):
+            broken |= entry["owners"]
+            failed += 1
+    for ctx in contexts:
+        project = ctx["project"]
+        wins = [item for item in plan.values() if item["body"]["state"] == "success" and project in item["owners"]]
+        if not wins:
+            continue
+        reads = len({(item["repo"].lower(), item["commit"]) for item in wins})
+        if project in broken or not ctx["clean"] or ctx["refused"]:
+            say(f"{project}: a status could not be posted or judged; no success is posted for this project")
+        elif time.monotonic() > base["deadline"]:
+            say(f"{project}: ran out of time; no success is posted for this project")
+        elif base["run"]["calls"] + reads + len(wins) > MAX_CALLS:
+            say(f"{project}: the run's cap of {MAX_CALLS} calls would be passed; no success is posted for it")
+        else:
+            for item in wins:
+                if time.monotonic() > base["deadline"]:
+                    say(f"{project}: ran out of time; the rest of its successes are not posted")
+                    failed += 1
+                    break
+                failed += bool(send(base, item))
+            continue
+        failed += 1
+    return failed
 
 
 def history_rewritten(allow, base):
     """Post error on every loop tip of every allowed project and judge nothing; return 1."""
+    plan = {}
     for project, repo in sorted(allow.items()):
-        ctx = {**base, "project": project, "repo": repo}
         try:
             for branch, tip in remote_heads(repo, base["token"]).items():
-                deliver(ctx, f"{project}/{branch[5:]}", tip, bodies_for(REWRITTEN, "error", {}))
+                add(plan, project, repo, tip, f"{project}/{branch[5:]}", bodies_for(REWRITTEN, "error", {}))
         except CannotJudge as error:
             say(f"{project}: could not post: {error}", base["token"])
+    post_plan(base, plan, [])
     return 1
 
 
@@ -675,33 +746,26 @@ def ci_status(args):
             say("nothing judged: the spec folder is not project/NNN-slug of an allowed project")
             return 1
         allow, only = {parts[0]: allow[parts[0]]}, parts[1]
+    link = os.environ.get("GITHUB_SERVER_URL"), os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_RUN_ID")
     base = {"specs": specs, "work": work, "token": token, "posting": args.post or (bool(token) and not args.print),
-            "deadline": time.monotonic() + RUN_SECONDS, "count": iter(range(10 ** 6)), "done": {}, "later": [],
-            "cut": []}
+            "deadline": time.monotonic() + RUN_SECONDS, "count": iter(range(10 ** 6)),
+            "run": {"calls": 0, "reads": {}},
+            "target": {"target_url": f"{link[0]}/{link[1]}/actions/runs/{link[2]}"} if all(link) else {}}
     if args.history_rewritten:
         say("the specs repo's history was rewritten: nothing is judged, every loop tip gets error")
-        history_rewritten(allow, base)
-        return 1
-    failed = 0
+        return history_rewritten(allow, base)
+    failed, plan, contexts = 0, {}, []
     for project, repo in sorted(allow.items()):
+        ctx = {**base, "project": project, "repo": repo, "clean": True, "refused": None, "history": None}
+        contexts.append(ctx)
         try:
-            failed += judge_project({**base, "project": project, "repo": repo}, only)
-        except CannotJudge as error:
-            say(f"{project}: refused: {error}", token)
-            failed += 1
+            more = plan_project(ctx, only, plan)
         except Exception as error:  # noqa: BLE001 - one project's surprise must not end the run
             say(f"{project}: refused: unexpected {type(error).__name__}", token)
-            failed += 1
-    for ctx, tips, target in base["later"]:
-        if time.monotonic() > base["deadline"]:
-            say(f"{ctx['project']}: old records not revoked: ran out of time")
-            failed += 1
-            continue
-        failed += revoke(ctx, tips, target)
-    if base["cut"]:
-        say(f"the run's cap of {MAX_POSTS} status posts was reached; {len(base['cut'])} were not posted")
-        failed += 1
-    return 1 if failed else 0
+            ctx["refused"], more = "an unexpected error", 1
+        failed += more or (0 if ctx["clean"] else 1)
+        ctx["clean"] = ctx["clean"] and not more
+    return 1 if failed + post_plan(base, plan, contexts) else 0
 
 
 def main(argv=None):

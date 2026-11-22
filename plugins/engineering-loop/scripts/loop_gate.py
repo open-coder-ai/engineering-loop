@@ -246,12 +246,12 @@ def mark_hook_seen(repo):
         return
 
 
-def rule_lock_kept(folder):
+def rule_lock_kept(folder, history=None):
     """A tests lock that was committed in the specs repo cannot be removed or emptied."""
     if folder is None:
         return []
     try:
-        dropped = check_tests_locked.dropped_from_lock(folder)
+        dropped = check_tests_locked.dropped_from_lock(folder, history)
     except SystemExit as error:
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [

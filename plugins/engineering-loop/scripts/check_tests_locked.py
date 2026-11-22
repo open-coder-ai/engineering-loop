@@ -6,14 +6,19 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 from loop_md import git, read_text, stop
 
 LOCK = "tests-lock.json"
 CODE_WRITERS = ("implementer", "builder", "orchestrator")
-HISTORY = 50
 MAX_BYTES = 2 * 1024 * 1024
 GIT_TIMEOUT = 120
+HISTORY_SECONDS = 120
+HISTORY_BYTES = 128 * 1024 * 1024
+BLOB_BATCH = 50
+BLOB_MODES = ("100644", "100755", "120000")
+UNREADABLE = "the specs history could not be read in full"
 
 
 def digest(repo, name):
@@ -132,71 +137,175 @@ def writes_code(agent):
     return name in CODE_WRITERS or name in tuple(f"{writer}agent" for writer in CODE_WRITERS)
 
 
-def committed_locks(spec_dir, count):
-    """Return the lock as it was in each of its last commits in the specs repo, newest first; empty when never committed."""
-    path = os.path.abspath(lock_path(spec_dir))
-    folder = os.path.dirname(path)
+class HistoryUnreadable(Exception):
+    """The specs history could not be read in full: out of time, a blob over 2 MB, too much data, or git failed."""
+
+
+def spec_key(folder):
+    """Return the spec number (the NNN- prefix, as an int) of a folder name, or the whole name when it has none."""
+    found = re.match(r"(\d+)-", folder)
+    return int(found.group(1)) if found else folder
+
+
+class History:
+    """Every blob that was ever at project/**/verify.md or tests-lock.json in a commit reachable from HEAD."""
+
+    def __init__(self, root, project, record=None, budget=None):
+        """Read the history of one project folder completely; record(text) names a commit or None for a verify.md."""
+        self.deadline = time.monotonic() + (HISTORY_SECONDS if budget is None else budget)
+        self.root, self.record, self.used = root, record, 0
+        self.locks, self.named = [], []
+        self.shallow = self.run("rev-parse", "--is-shallow-repository").decode().strip() == "true"
+        self.read(self.listing(project))
+        self.named = list(dict.fromkeys(self.named))
+
+    def run(self, *args, data=None):
+        """Run git in the specs checkout within what is left of the budget; HistoryUnreadable when it cannot."""
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise HistoryUnreadable(UNREADABLE)
+        try:
+            done = subprocess.run(["git", "-c", "core.quotepath=off", "--literal-pathspecs", "-C", self.root, *args],
+                                  input=data, capture_output=True, check=False, timeout=left)
+        except (subprocess.TimeoutExpired, OSError) as error:
+            raise HistoryUnreadable(UNREADABLE) from error
+        if done.returncode != 0:
+            raise HistoryUnreadable(UNREADABLE)
+        return done.stdout
+
+    def listing(self, project):
+        """Return {blob: [path, ...]} for every blob any commit, merges and renames included, put at a wanted path."""
+        names = ("tests-lock.json",) + (("verify.md",) if self.record else ())
+        prefix = re.escape(project) + "/" if project else ""
+        wanted = re.compile(prefix + r"(?:.*/)?(?:" + "|".join(re.escape(name) for name in names) + ")")
+        out = self.run("log", "--full-history", "-m", "--raw", "--no-abbrev", "--no-renames", "-z", "--format=",
+                       "HEAD", "--", project or ".")
+        found, tokens, at = {}, out.split(b"\0"), 0
+        while at < len(tokens) - 1:
+            fields = tokens[at].split()
+            if not tokens[at].startswith(b":") or len(fields) != 5:
+                at += 1
+                continue
+            path = tokens[at + 1].decode("utf-8", "surrogateescape")
+            at += 2
+            blob = fields[3].decode()
+            if fields[1].decode() in BLOB_MODES and set(blob) != {"0"} and wanted.fullmatch(path):
+                found.setdefault(blob, []).append(path)
+        return found
+
+    def read(self, listing):
+        """Read each listed blob once: every locks file into self.locks, every record's named commit into self.named."""
+        blobs = list(listing)
+        for start in range(0, len(blobs), BLOB_BATCH):
+            chunk = blobs[start:start + BLOB_BATCH]
+            sizes = self.run("cat-file", "--batch-check", data="\n".join(chunk).encode() + b"\n").splitlines()
+            if len(sizes) != len(chunk) or any(not line.split()[-1:] or not line.split()[-1].isdigit()
+                                               for line in sizes):
+                raise HistoryUnreadable(UNREADABLE)
+            if any(int(line.split()[-1]) > MAX_BYTES for line in sizes):
+                raise HistoryUnreadable(UNREADABLE)
+            self.used += sum(int(line.split()[-1]) for line in sizes)
+            if self.used > HISTORY_BYTES:
+                raise HistoryUnreadable(UNREADABLE)
+            data, at = self.run("cat-file", "--batch", data="\n".join(chunk).encode() + b"\n"), 0
+            for blob in chunk:
+                end = data.index(b"\n", at)
+                size = int(data[at:end].split()[2])
+                self.take(listing[blob], data[end + 1:end + 1 + size])
+                at = end + 1 + size + 1
+
+    def take(self, paths, content):
+        """Keep what a blob says: its lock when it was a tests-lock.json, the commit it names when a verify.md."""
+        text = content.decode("utf-8", "replace")
+        for path in paths:
+            folder, name = path.rsplit("/", 1)[0] if "/" in path else "", path.rsplit("/", 1)[-1]
+            if name == "verify.md":
+                named = self.record(text)
+                if named:
+                    self.named.append(named)
+                continue
+            try:
+                data = json.loads(text)
+                tasks = {task: dict(held["files"]) for task, held in data["tasks"].items()}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+            kept = {"tasks": {task: {"files": files} for task, files in tasks.items()}}
+            self.locks.append((spec_key(folder.rsplit("/", 1)[-1]), kept))
+
+    def locks_of(self, folder):
+        """Return the lock of every historical version in any folder with this folder's spec number, newest first."""
+        key = spec_key(folder)
+        return [data for found, data in self.locks if found == key]
+
+
+def history_of(spec_dir, record=None):
+    """Return the History of the project folder a spec folder is in; None when it is in no git repository."""
+    folder = os.path.dirname(os.path.abspath(spec_dir))
     if not os.path.isdir(folder):
-        return []
-
-    def run(where, *args):
-        """Run git in a folder of the specs repo."""
-        try:
-            return subprocess.run(["git", "-C", where, *args], capture_output=True, text=True,
-                                  errors="surrogateescape", check=False, timeout=GIT_TIMEOUT)
-        except subprocess.TimeoutExpired:
-            stop("git timed out reading the tests lock history")
-
-    top = run(folder, "rev-parse", "--show-toplevel")
+        return None
+    try:
+        top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             errors="surrogateescape", check=False, timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise HistoryUnreadable(UNREADABLE) from error
     if top.returncode != 0:
-        return []
+        return None
     root = os.path.realpath(top.stdout.strip())
-    relative = os.path.relpath(os.path.realpath(path), root).replace(os.sep, "/")
-    commits = run(root, "log", f"-n{count}", "--format=%H", "--", relative)
-    locks = []
-    for commit in commits.stdout.split() if commits.returncode == 0 else []:
-        size = run(root, "cat-file", "-s", f"{commit}:{relative}")
-        if size.returncode == 0 and size.stdout.strip().isdigit() and int(size.stdout) > MAX_BYTES:
-            stop("a committed version of tests-lock.json is over 2 MB")
-        shown = run(root, "show", f"{commit}:{relative}")
-        if shown.returncode != 0:
-            continue
+    project = os.path.relpath(os.path.realpath(folder), root).replace(os.sep, "/")
+    return History(root, "" if project == "." else project, record)
+
+
+def committed_locks(spec_dir, history=None):
+    """Return the lock as it was in every committed version at any path with this spec number, newest first."""
+    if history is None:
         try:
-            data = json.loads(shown.stdout)
-            {name for held in data["tasks"].values() for name in held["files"]}
-        except (ValueError, KeyError, TypeError, AttributeError):
-            continue
-        locks.append(data)
-    return locks
+            history = history_of(spec_dir)
+        except HistoryUnreadable as error:
+            stop(str(error))
+    return [] if history is None else history.locks_of(os.path.basename(os.path.abspath(spec_dir)))
 
 
-def committed_entries(spec_dir):
-    """Return every (task, file) a committed version of the lock has held; empty when it was never committed."""
+def entries_of(locks):
+    """Return every (task, file) any of the lock versions held."""
+    return {(task, name) for data in locks for task, held in data["tasks"].items() for name in held["files"]}
+
+
+def approved_changes(data):
+    """Return the (file, new hash) pairs the lock's own change record says a person approved."""
     return {
-        (task, name)
-        for data in committed_locks(spec_dir, HISTORY)
-        for task, held in data["tasks"].items()
-        for name in held["files"]
-    }
-
-
-def edited_in_lock(spec_dir):
-    """Return the locked files that have had a hash, now or in a committed lock, that no approved change accounts for."""
-    history = committed_locks(spec_dir, HISTORY)
-    if not history or not os.path.exists(lock_path(spec_dir)):
-        return []
-    data = load_lock(spec_dir)
-    approved = {
         (change.get("file"), change.get("to"))
         for change in data["changes"]
         if isinstance(change, dict) and change.get("reason") and change.get("approved_by")
         and not writes_code(str(change["approved_by"]))
     }
+
+
+def hashes_held(history, data):
+    """Return ({file: first hash held}, {file: every hash held}) over the old lock versions, oldest first, and now."""
     first, held = {}, {}
     for lock_was in [*reversed(history), data]:
         for name, value in locked_files(lock_was).items():
             first.setdefault(name, value)
             held.setdefault(name, set()).add(value)
+    return first, held
+
+
+def changed_in_history(spec_dir, locks=None):
+    """Return the locked files that hold, now, a hash other than one an old lock version held, or dropped; sorted."""
+    history = committed_locks(spec_dir) if locks is None else locks
+    if not history or not os.path.exists(lock_path(spec_dir)):
+        return []
+    return sorted(name for name, values in hashes_held(history, load_lock(spec_dir))[1].items() if len(values) > 1)
+
+
+def edited_in_lock(spec_dir, locks=None):
+    """Return the locked files that have had a hash, now or in a committed lock, no approved change accounts for."""
+    history = committed_locks(spec_dir) if locks is None else locks
+    if not history or not os.path.exists(lock_path(spec_dir)):
+        return []
+    data = load_lock(spec_dir)
+    approved = approved_changes(data)
+    first, held = hashes_held(history, data)
     return [
         f"{name} has had another hash in the lock than the one first committed, with no approved change recorded"
         for name in sorted(held)
@@ -204,9 +313,10 @@ def edited_in_lock(spec_dir):
     ]
 
 
-def dropped_from_lock(spec_dir):
+def dropped_from_lock(spec_dir, history=None):
     """Return what the lock no longer holds that a committed version of it did: the whole file, or entries."""
-    was = committed_entries(spec_dir)
+    locks = committed_locks(spec_dir, history)
+    was = entries_of(locks)
     if not was:
         return []
     if not os.path.exists(lock_path(spec_dir)):
@@ -217,7 +327,7 @@ def dropped_from_lock(spec_dir):
         for task, name in sorted(was)
         if name not in tasks.get(task, {}).get("files", {})
     ]
-    return gone + edited_in_lock(spec_dir)
+    return gone + edited_in_lock(spec_dir, locks)
 
 
 def files_to_lock(args):

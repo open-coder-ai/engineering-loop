@@ -242,28 +242,56 @@ or reordered run leaves nothing unjudged.
 **What is bound, and by whom.**
 - Project to production repo: by a person's allow-list, the repository variable `ENGINEERING_LOOP_PROJECTS`
   (`project=owner/name`, one per line or comma-separated; or `--allow project=owner/name`). With no allow-list nothing
-  is judged. `[project]/.production-key` must agree with its entry (case aside), else the project is refused and
-  nothing is posted for it.
+  is judged. `[project]/.production-key` must agree with its entry (case aside). A project whose key disagrees, whose
+  folder is missing or renamed, or whose key is a symbolic link is refused, and the allow-list alone then decides the
+  repo: every loop tip of that repo gets `error`, and every commit the project's history ever named gets `failure`.
 - Record to commit: for each allowed project the run lists the production repo's `loop/[nnn]-[slug]` branches
   (`git ls-remote`; other names are ignored) and **every** tip gets two statuses, always. When its spec folder and
   `verify.md` exist, the branch **tip** is fetched and the record must name exactly that tip:
   `engineering-loop/verified` (well formed, current, bound to the tip, the spec and the tests lock, no `fail` row)
-  and `engineering-loop/all-pass` (every requirement is a `pass`) are `success`, else `failure`, or `error` when it
-  cannot be judged. A branch with no spec folder ("no spec folder for this branch") or no `verify.md` ("no
-  verification record") gets `failure`: a brand-new loop branch shows failure until it is verified, by design. Runs
-  are capped at 400 posts, tips first, highest number first; a cut is said and fails the run. A run that passes 8
-  minutes marks the rest `error` ("ran out of time").
-- Old commits: every commit that any version of any `verify.md` under the project named in the specs history (one
-  `git log` pass, folders since renamed or deleted included, at most 2,000 versions, a line says when cut) and that is
-  not a tip posted on this run gets `failure` "no current record", whether or not a branch or pull request points
-  at it. A status stays on its commit and the check's only memory is that history, so this is the revocation.
-- Files: a symbolic link among the spec folder's files or `.production-key`, or a file over 2 MB, cannot be judged.
-  Each fetch and listing has a 120 second limit. An unexpected error in one target posts `error` for it and the run
-  goes on. `--print` shows what would be posted and posts nothing; `--spec-folder [project]/[nnn]-[slug]` judges one
-  folder by the same rules.
+  and `engineering-loop/all-pass` (every requirement is a `pass`, and no locked test ever changed) are `success`, else
+  `failure`, or `error` when it cannot be judged. A branch with no spec folder or no `verify.md` gets `failure`: a
+  brand-new loop branch shows failure until it is verified, by design. A record with more than 500 requirement rows
+  cannot be judged. Two branches at one commit: the worse state wins.
+- Old commits: every commit that any record version named is marked `failure` "no current record" unless it is a
+  valid tip now, whether or not a branch or pull request points at it. A status stays on its commit and the check's
+  only memory is the specs history, so this is the revocation.
 
-The token `ENGINEERING_LOOP_STATUS_TOKEN` (a fine-grained token on the production repo: Contents read, Commit
-statuses write) reaches git through git's environment-based config and the API in a header; it is never put on a
+**Three rules the check keeps.**
+1. *The history is read completely, or the run fails closed.* For each project the run lists, once, every blob that
+   was ever at `[project]/**/verify.md` or `[project]/**/tests-lock.json` in any commit reachable from the checkout's
+   HEAD: merge commits, renames and deleted or renamed-away folders included (`git log --full-history -m --raw
+   --no-renames`, then each blob read once). There is no window of commits or versions. A lock's history is every
+   historical lock in any folder of the project with the same spec number (`NNN-`), whatever its slug or path. If the
+   listing or the reads pass 120 seconds for one project, a blob is over 2 MB, the blobs pass 128 MB together, or the
+   checkout is shallow, the project fails closed: no `success` for any of its tips, `error` "the specs history could
+   not be read in full" on each tip, exit 1. **Residual:** while the history cannot be read, old successes cannot be
+   revoked in that run, and every tip shows `error` until a person acts.
+2. *Revocations first, successes last, all or nothing.* Per project the run computes everything and posts nothing;
+   then posts every `failure` and `error` (tips that do not validate, and a revocation for every commit the history
+   named that is not a valid tip); only if every one of those was accepted does it post the `success` statuses. If
+   one failed, or the run is out of time (8 minutes), or its calls would pass a cap of 1,000 (reads and posts),
+   no success is posted for the project and the run exits 1. A cap or a deadline withholds successes; it never drops
+   a failure or a revocation. Before posting on a commit the run reads its status
+   (`GET /repos/OWNER/NAME/commits/SHA/status`) and skips a context whose newest status already has the same state;
+   a failed read means "post". A revocation answered by 401, 403, 404, 429 or 5xx is a failure; only an answer that
+   says the commit does not exist (taken to be 422 "No commit found", not checked against GitHub) counts as nothing
+   to revoke. **Residual:** when a revocation post fails, the old `success` stays on that commit until a later run
+   posts it; the run is red.
+3. *A changed locked test never gets `all-pass` from the check.* The change record in `tests-lock.json` is a claim
+   the agent writes. When a locked file's hash differs between any historical lock version and the current one, or an
+   entry was dropped, `engineering-loop/all-pass` is `failure` "a locked test changed after it was locked; a person
+   must look", whatever reason or approver is recorded; `engineering-loop/verified` can still be `success` and says
+   "locked test changed, see record". An unrecorded change stays a failure on both. The local gate is unchanged: it
+   still accepts a change with a recorded reason and an approver that does not write code.
+
+- Files: a symbolic link among the spec folder's files or `.production-key`, or a file over 2 MB, cannot be judged.
+  Each fetch and listing has a 120 second limit and the run checks its deadline inside a target's work too. An
+  unexpected error in one target posts `error` for it and the run goes on. `--print` shows what would be posted and
+  posts nothing; `--spec-folder [project]/[nnn]-[slug]` judges one folder by the same rules and revokes nothing.
+
+The token `ENGINEERING_LOOP_STATUS_TOKEN` (a fine-grained token on the production repo: `Commit statuses: read and
+write` and `Contents: read`, nothing else) reaches git through git's environment-based config and the API in a header; it is never put on a
 command line, in a URL or in a file, and never printed. The scripts are checked out from a pinned commit of this
 plugin's repo, never from the specs repo.
 

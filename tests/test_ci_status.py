@@ -1,5 +1,6 @@
 """Tests for verify_record.py ci-status: loop branch tips judged and marked from the specs repo, against a stand-in."""
 import contextlib
+import hashlib
 import http.server
 import io
 import json
@@ -23,6 +24,23 @@ NO_CURRENT = "engineering-loop: not verified: no current record"
 class FakeGitHub(http.server.BaseHTTPRequestHandler):
     """Record every request and answer as the test says: 201, or an error that echoes the Authorization header."""
 
+    def do_GET(self):
+        """Answer a commit's combined status from what was posted, when the test turned reading on; else 404."""
+        match = re.fullmatch(r"/repos/[^/]+/[^/]+/commits/([0-9a-f]{40})/status\?per_page=100", self.path)
+        self.server.reads_seen.append(self.path)
+        if not self.server.reads or not match:
+            self.reply(404, b"{}")
+            return
+        state = self.server.state.get(match.group(1), {})
+        self.reply(200, json.dumps({"statuses": [{"context": c, "state": s} for c, s in state.items()]}).encode())
+
+    def reply(self, code, data):
+        """Send a response."""
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         """Record one POST."""
         body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
@@ -33,16 +51,18 @@ class FakeGitHub(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             return
         auth = self.headers.get("Authorization")
-        self.server.seen.append({"path": self.path, "auth": auth, "body": json.loads(body)})
-        if self.server.fail:
-            reply = json.dumps({"message": "bad", "echo": self.headers.get("Authorization")}).encode()
-            self.send_response(422)
-        else:
-            reply = b"{}"
-            self.send_response(201)
-        self.send_header("Content-Length", str(len(reply)))
-        self.end_headers()
-        self.wfile.write(reply)
+        self.server.count += 1
+        commit = self.path.rsplit("/", 1)[1]
+        item = {"path": self.path, "auth": auth, "body": json.loads(body), "n": self.server.count}
+        self.server.seen.append(item)
+        code = self.server.codes.get(commit) or (503 if self.server.count in self.server.fail_at else None)
+        if self.server.fail or code:
+            message = "No commit found for SHA: x" if code == 422 else "bad"
+            reply = json.dumps({"message": message, "echo": self.headers.get("Authorization")}).encode()
+            self.reply(code or 422, reply)
+            return
+        self.server.state.setdefault(commit, {})[item["body"]["context"]] = item["body"]["state"]
+        self.reply(201, b"{}")
 
     def log_message(self, *args):
         """Keep the test output quiet."""
@@ -69,6 +89,8 @@ class CiStatus(RepoCase):
         self.work = os.path.join(self.remotes, "work")
         self.server = http.server.HTTPServer(("127.0.0.1", 0), FakeGitHub)
         self.server.seen, self.server.fail = [], False
+        self.server.codes, self.server.fail_at, self.server.state = {}, set(), {}
+        self.server.reads, self.server.reads_seen, self.server.count = False, [], 0
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -200,7 +222,9 @@ class CiStatus(RepoCase):
 
     def test_a_redirect_from_the_api_is_not_followed_with_the_token(self):
         elsewhere = http.server.HTTPServer(("127.0.0.1", 0), FakeGitHub)
-        elsewhere.seen, elsewhere.fail = [], False
+        elsewhere.seen, elsewhere.fail, elsewhere.count = [], False, 0
+        elsewhere.codes, elsewhere.fail_at, elsewhere.state = {}, set(), {}
+        elsewhere.reads, elsewhere.reads_seen = False, []
         threading.Thread(target=elsewhere.serve_forever, daemon=True).start()
         self.addCleanup(elsewhere.server_close)
         self.addCleanup(elsewhere.shutdown)
@@ -214,8 +238,10 @@ class CiStatus(RepoCase):
         self.finish(self.spec(), rows=(R1, R2.replace("| pass | |", "| cannot tell | prod only |")))
         code, out, err = self.run_status()
         self.assertEqual(code, 0, out + err)
-        self.assertEqual([state for _, _, state in self.posts()], ["success", "failure"])
-        self.assertTrue(self.server.seen[1]["body"]["description"].startswith("engineering-loop: not verified:"))
+        by_context = {context: state for _, context, state in self.posts()}
+        self.assertEqual(by_context, {CONTEXTS[0]: "success", CONTEXTS[1]: "failure"})
+        self.assertEqual([item["body"]["state"] for item in self.server.seen], ["failure", "success"])
+        self.assertTrue(self.server.seen[0]["body"]["description"].startswith("engineering-loop: not verified:"))
 
     def test_a_fail_row_or_a_stale_record_is_a_failure_status_and_the_job_still_succeeds(self):
         folder = self.spec()
@@ -285,22 +311,25 @@ class CiStatus(RepoCase):
         self.assertEqual([state for _, state, _ in self.on(mine)], ["failure", "failure"])
         self.assertNotIn("success", [state for _, _, state in self.posts()])
 
-    def test_F1b_a_production_key_changed_to_another_repo_posts_nothing_anywhere(self):
+    def test_F1b_a_production_key_changed_to_another_repo_is_error_on_the_allowed_repos_tips_and_no_success(self):
         self.finish(self.spec())
         other = self.bare_repo("acme", "other")
         self.publish("loop/001-export", bare=other)
         write(self.project, ".production-key", "github.com/acme/other\n")
         self.save("the key now names another repo")
         code, out, err = self.run_status()
-        self.assertEqual((code, self.server.seen), (1, []), out + err)
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual({path for path, _, _ in self.posts()}, {f"/repos/acme/app/statuses/{self.tips['001-export']}"})
+        self.assertEqual({state for _, _, state in self.posts()}, {"error"})
         self.assertIn("does not agree with the allow-list", out)
+        self.server.seen.clear()
         self.assertEqual(self.run_status(f"--allow={self.name}=acme/other")[0], 1)
         self.assertEqual(self.server.seen, [])
         write(self.project, ".production-key", "GitHub.com/ACME/App\n")
         self.save("same repo, other case")
         self.assertEqual(self.run_status()[0], 0)
 
-    def test_a_bad_production_key_posts_nothing_and_fails_the_run(self):
+    def test_a_bad_production_key_posts_only_error_on_the_tips_and_fails_the_run(self):
         self.finish(self.spec())
         keys = ["github.com/acme/app/../../evil", "github.com/../app", "github.com/acme/app\nevil/other",
                 "github.com/acme/${{ secrets.X }}", "github.com/acme/`id`", "github.com/acme/app;id", "acme/app", "",
@@ -310,7 +339,7 @@ class CiStatus(RepoCase):
             code, out, err = self.run_status()
             self.assertEqual(code, 1, key)
             self.assertClean(out, err)
-        self.assertEqual(self.server.seen, [])
+        self.assertEqual({state for _, _, state in self.posts()}, {"error"})
 
     def test_a_record_that_names_no_valid_commit_is_a_failure_on_the_tip_and_nothing_goes_to_what_it_names(self):
         folder = self.spec()
@@ -438,7 +467,7 @@ class CiStatus(RepoCase):
                          {("error", "engineering-loop: the specs repo's history was rewritten")})
         self.assertClean(out, err)
 
-    def test_R6_an_oversize_old_lock_is_an_error_and_every_git_call_in_the_judging_path_has_a_timeout(self):
+    def test_R6_an_oversize_old_lock_is_an_error_on_every_tip_and_every_git_call_has_a_timeout(self):
         folder = self.spec()
         code, out, err = run_script("check_tests_locked.py", "lock", folder, "--task", "T01", "--also",
                                     "tests/test_export.py", "--repo", self.repo)
@@ -451,7 +480,7 @@ class CiStatus(RepoCase):
         write(folder, "tests-lock.json", lock)
         self.finish(folder)
         code, out, err = self.run_status()
-        self.assertEqual(code, 0, out + err)
+        self.assertEqual(code, 1, out + err)
         self.assertEqual([state for _, state, _ in self.on(self.tips["001-export"])], ["error", "error"])
         for name in ("verify_record.py", "check_tests_locked.py", "loop_gate.py", "loop_paths.py"):
             with open(os.path.join(SCRIPTS, name), encoding="utf-8") as handle:
@@ -534,24 +563,34 @@ class CiStatus(RepoCase):
         self.save("the key is a symlink")
         self.server.seen.clear()
         code, out, err = self.run_status()
-        self.assertEqual((code, self.server.seen), (1, []), out + err)
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual({state for _, _, state in self.posts()}, {"error"})
         self.assertIn("is a symbolic link", out)
 
-    def test_F5_a_run_out_of_time_marks_the_tip_error_and_says_so(self):
-        self.finish(self.spec())
-        tip = self.git("rev-parse", "HEAD")
+    def test_F5_a_run_out_of_time_marks_the_tip_error_posts_no_success_and_still_revokes(self):
+        folder = self.spec()
+        self.finish(folder)
+        old = self.tips["001-export"]
+        write(self.repo, "src/more.py", "y = 2\n")
+        tip = self.commit("more work")
+        self.publish("loop/001-export")
         code, out = self.run_inside(RUN_SECONDS=-1)
         self.assertEqual(code, 1, out)
         self.assertEqual(self.on(tip), [(c, "error", "engineering-loop: ran out of time") for c in CONTEXTS])
-        self.assertIn("not revoked: ran out of time", out)
+        self.assertEqual(self.on(old), [(c, "failure", NO_CURRENT) for c in CONTEXTS])
+        self.assertNotIn("success", [state for _, _, state in self.posts()])
 
-    def test_the_post_cap_serves_the_highest_numbers_first_says_it_cut_the_rest_and_fails_the_run(self):
-        self.finish(self.spec("002", "b"), self.spec("003", "c"), self.spec("004", "d"))
-        code, out = self.run_inside(MAX_POSTS=2)
+    def test_the_call_cap_withholds_successes_never_a_failure_or_a_revocation_and_fails_the_run(self):
+        self.finish(self.spec("002", "b"), self.spec("003", "c"))
+        bad = self.spec("004", "d")
+        self.record(bad, commit="e" * 40)
+        self.save("a bad record")
+        code, out = self.run_inside(MAX_CALLS=2)
         self.assertEqual(code, 1, out)
-        self.assertIn("cap of 2 status posts", out)
-        self.assertEqual([state for _, state, _ in self.on(self.tips["004-d"])], ["success", "success"])
-        self.assertEqual(self.on(self.tips["003-c"]), [])
+        self.assertIn("cap of 2 calls", out)
+        self.assertEqual([state for _, state, _ in self.on(self.tips["004-d"])], ["failure", "failure"])
+        self.assertEqual([state for _, state, _ in self.on("e" * 40)], ["failure", "failure"])
+        self.assertNotIn("success", [state for _, _, state in self.posts()])
 
     def test_F6_a_file_name_that_is_not_utf8_does_not_end_the_run(self):
         folder = self.spec()
@@ -574,12 +613,12 @@ class CiStatus(RepoCase):
 
         real, calls = verify_record.judge, []
 
-        def judge(specs, production, rel, commit, merge):
+        def judge(specs, production, rel, commit, merge, *more):
             """Fail the first target with a message that holds the token, judge the rest."""
             calls.append(rel)
             if rel.endswith("001-export"):
                 raise RuntimeError(f"boom {TOKEN}")
-            return real(specs, production, rel, commit, merge)
+            return real(specs, production, rel, commit, merge, *more)
 
         code, out = self.run_inside(judge=judge)
         self.assertNotIn(TOKEN, out)
@@ -624,6 +663,272 @@ class CiStatus(RepoCase):
         self.assertEqual(code, 2)
         code, _, _ = run_script("verify_record.py", "ci-status", *self.arguments("--print", "--post"))
         self.assertEqual(code, 2)
+
+    def many_branches(self, count):
+        """Publish count more loop branches, each at its own commit, to the bare remote in one push."""
+        refs = []
+        for number in range(count):
+            commit = self.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", f"branch {number}")
+            refs.append(f"{commit}:refs/heads/loop/{100 + number}-extra")
+        self.git("push", "-q", "-f", self.bare, *refs)
+
+    def bulk(self, count):
+        """Add count trivial commits under the project on the specs repo's main branch, with git fast-import."""
+        stream = []
+        for number in range(count):
+            data = f"note {number}\n"
+            stream += [f"commit refs/heads/main", "committer T <t@example.com> 0 +0000", "data 4", "bulk"]
+            if number == 0:
+                stream.append("from refs/heads/main^0")
+            stream += [f"M 100644 inline {self.name}/notes.txt", f"data {len(data)}", data.rstrip("\n"), ""]
+        subprocess.run(["git", "-C", self.specs, "fast-import", "--quiet"], input="\n".join(stream) + "\n",
+                       text=True, check=True)
+        self.git("reset", "-q", "--hard", repo=self.specs)
+
+    def lock(self, folder):
+        """Lock the production test file in a spec folder with the real script."""
+        code, out, err = run_script("check_tests_locked.py", "lock", folder, "--task", "T01", "--also",
+                                    "tests/test_export.py", "--repo", self.repo)
+        self.assertEqual(code, 0, out + err)
+
+    def edit_lock(self, folder, **changes):
+        """Edit the lock's hash of the test file by hand to the production file's current content, plus extra keys."""
+        path = os.path.join(folder, "tests-lock.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        with open(os.path.join(self.repo, "tests/test_export.py"), "rb") as handle:
+            data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(handle.read()).hexdigest()
+        data.update(changes)
+        write(folder, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
+
+    def weaken(self, branch="loop/001-export"):
+        """Change the locked test in the production repo and publish the loop branch at that commit."""
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        self.commit("weaken the test")
+        self.publish(branch)
+
+    def mixed(self):
+        """Set up a valid tip, a failing tip and a revocation; return (valid tip, failing tip, revoked commit)."""
+        good, bad = self.spec("001", "export"), self.spec("002", "bad")
+        self.finish(good)
+        self.record(bad, commit="e" * 40)
+        self.save("bad")
+        return self.tips["001-export"], self.tips["002-bad"], "e" * 40
+
+    def test_T1_205_loop_branches_cannot_cut_the_revocation_of_a_stale_success_and_nothing_stale_stands(self):
+        folder = self.spec()
+        self.finish(folder)
+        old = self.tips["001-export"]
+        self.assertEqual(self.run_status()[0], 0)
+        write(self.repo, "src/more.py", "y = 2\n")
+        new = self.commit("more work after the record")
+        self.publish("loop/001-export")
+        self.many_branches(205)
+        self.server.seen.clear()
+        code, out, err = self.run_status()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.on(old), [(c, "failure", NO_CURRENT) for c in CONTEXTS])
+        self.assertEqual([state for _, state, _ in self.on(new)], ["failure", "failure"])
+        self.assertNotIn("success", [state for _, _, state in self.posts()])
+        self.assertEqual(len(self.server.seen), 2 * 205 + 4)
+
+    def test_T2_a_record_version_hidden_by_a_merge_that_took_the_other_side_is_still_read(self):
+        folder = self.spec()
+        self.finish(folder)
+        self.git("checkout", "-q", "-b", "side", repo=self.specs)
+        write(self.repo, "x.txt", "x\n")
+        hidden = self.commit("a commit only the side branch's record names")
+        self.record(folder, commit=hidden)
+        self.save("a record on a side branch")
+        self.git("checkout", "-q", "main", repo=self.specs)
+        write(self.specs, "notes.txt", "main moves on\n")
+        self.save("main moves on")
+        self.git("merge", "-q", "-s", "ours", "--no-edit", "side", repo=self.specs)
+        self.git("checkout", "-q", "-b", "later", repo=self.specs)
+        only = self.spec("003", "sideonly", branch=False)
+        write(self.repo, "y.txt", "y\n")
+        side_only = self.commit("a commit a folder that only a side branch ever held names")
+        self.record(only, commit=side_only)
+        self.save("a folder on a side branch")
+        self.git("checkout", "-q", "main", repo=self.specs)
+        write(self.specs, "notes2.txt", "main moves on again\n")
+        self.save("main again")
+        self.git("merge", "-q", "--no-ff", "--no-edit", "later", repo=self.specs)
+        self.git("rm", "-rq", only, repo=self.specs)
+        self.save("the side-only folder is removed")
+        code, out, err = self.run_status()
+        self.assertEqual(code, 0, out + err)
+        for commit in (hidden, side_only):
+            self.assertEqual(self.on(commit), [(c, "failure", NO_CURRENT) for c in CONTEXTS], commit)
+        self.assertEqual([state for _, state, _ in self.on(self.tips["001-export"])], ["success", "success"])
+
+    def test_T3_an_edited_lock_hash_is_seen_though_more_than_fifty_commits_changed_the_lock_since(self):
+        folder = self.spec()
+        self.lock(folder)
+        self.save("lock")
+        self.weaken()
+        for number in range(52):
+            self.edit_lock(folder, junk=number)
+            self.save(f"lock edit {number}")
+        self.finish(folder)
+        code, out, err = self.run_status()
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual([state for _, state, _ in self.on(self.tips["001-export"])], ["failure", "failure"])
+        self.assertIn("another hash", self.on(self.tips["001-export"])[0][2])
+
+    def test_T3_more_than_2100_trivial_commits_do_not_push_an_old_record_out_of_view(self):
+        folder = self.spec()
+        write(self.repo, "old.txt", "o\n")
+        old = self.commit("an early commit")
+        self.record(folder, commit=old)
+        self.save("an early record")
+        self.bulk(2100)
+        write(self.repo, "tip.txt", "t\n")
+        self.commit("the tip")
+        self.publish("loop/001-export")
+        self.finish(folder)
+        code, out, err = self.run_status()
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.on(old), [(c, "failure", NO_CURRENT) for c in CONTEXTS])
+        self.assertNotIn("reading the newest", out)
+
+    def test_T3_a_spec_folder_renamed_with_git_mv_while_its_lock_hash_is_edited_is_seen(self):
+        folder = self.spec()
+        self.lock(folder)
+        self.save("lock")
+        self.weaken("loop/001-renamed")
+        moved = os.path.join(self.project, "001-renamed")
+        self.git("mv", folder, moved, repo=self.specs)
+        self.edit_lock(moved)
+        self.finish(moved)
+        code, out, err = self.run_status()
+        self.assertEqual(code, 0, out + err)
+        tip = self.tips["001-renamed"]
+        self.assertEqual([state for _, state, _ in self.on(tip)], ["failure", "failure"])
+        self.assertIn("another hash", self.on(tip)[0][2])
+
+    def test_T4_a_hand_written_change_entry_gives_verified_but_never_all_pass(self):
+        folder = self.spec()
+        self.lock(folder)
+        self.save("lock")
+        self.weaken()
+        change = {"task": "T01", "file": "tests/test_export.py", "reason": "x", "approved_by": "alice"}
+        self.edit_lock(folder)
+        path = os.path.join(folder, "tests-lock.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        change["from"], change["to"] = "0" * 64, data["tasks"]["T01"]["files"]["tests/test_export.py"]
+        data["changes"].append(change)
+        write(folder, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
+        self.finish(folder)
+        code, out, err = self.run_status()
+        self.assertEqual(code, 0, out + err)
+        verified, all_pass = sorted(self.on(self.tips["001-export"]))[::-1]
+        self.assertEqual(verified[:2], ("engineering-loop/verified", "success"))
+        self.assertIn("locked test changed, see record", verified[2])
+        self.assertEqual(all_pass[:2], ("engineering-loop/all-pass", "failure"))
+        self.assertIn("a locked test changed after it was locked; a person must look", all_pass[2])
+
+    def test_T5_a_refused_project_gets_error_on_its_tips_and_failure_on_every_commit_its_history_named(self):
+        folder = self.spec()
+        self.finish(folder)
+        old = self.tips["001-export"]
+        self.assertEqual(self.run_status()[0], 0)
+        write(self.repo, "src/more.py", "y = 2\n")
+        new = self.commit("more work")
+        self.publish("loop/001-export")
+        other = self.bare_repo("acme", "other")
+        self.publish("loop/001-export", bare=other)
+        for how in ("key", "renamed", "symlink"):
+            self.server.seen.clear()
+            if how == "key":
+                write(self.project, ".production-key", "github.com/acme/other\n")
+            elif how == "symlink":
+                write(self.project, ".production-key", KEY + "\n")
+                os.remove(os.path.join(self.project, ".production-key"))
+                os.symlink(os.path.join(self.specs, "README.md"), os.path.join(self.project, ".production-key"))
+            else:
+                os.remove(os.path.join(self.project, ".production-key"))
+                write(self.project, ".production-key", KEY + "\n")
+                self.git("add", "-A", repo=self.specs)
+                self.git("commit", "-q", "-m", "key restored", repo=self.specs)
+                self.git("mv", self.project, self.project + "-away", repo=self.specs)
+            self.save(how)
+            code, out, err = self.run_status()
+            self.assertEqual(code, 1, (how, out, err))
+            self.assertEqual([state for _, state, _ in self.on(new)], ["error", "error"], how)
+            self.assertEqual(self.on(old), [(c, "failure", NO_CURRENT) for c in CONTEXTS], how)
+            self.assertNotIn("success", [state for _, _, state in self.posts()])
+            self.assertClean(out, err)
+
+    def test_T6_a_failed_post_at_any_position_never_lets_a_success_go_out_after_it_and_fails_the_run(self):
+        good, bad, revoked = self.mixed()
+        self.assertEqual(self.run_status()[0], 0)
+        total = len(self.server.seen)
+        self.assertEqual(total, 6)
+        self.assertEqual([state for _, _, state in self.posts()],
+                         ["failure"] * 4 + ["success"] * 2)
+        for position in range(1, total + 1):
+            self.server.seen.clear()
+            self.server.count, self.server.fail_at = 0, {position}
+            code, out, err = self.run_status()
+            self.assertEqual(code, 1, (position, out))
+            states = [state for _, _, state in self.posts()]
+            if position <= 4:
+                self.assertNotIn("success", states, position)
+            self.assertTrue(all(good in path for path, _, state in self.posts() if state == "success"))
+            self.assertClean(out, err)
+
+    def test_T6_a_403_429_or_5xx_on_a_revocation_fails_the_run_and_no_success_is_posted(self):
+        good, bad, revoked = self.mixed()
+        for code in (401, 403, 404, 429, 500, 502):
+            self.server.seen.clear()
+            self.server.codes = {revoked: code}
+            result, out, err = self.run_status()
+            self.assertEqual(result, 1, (code, out))
+            self.assertNotIn("success", [state for _, _, state in self.posts()], code)
+        self.server.seen.clear()
+        self.server.codes = {revoked: 422}
+        result, out, err = self.run_status()
+        self.assertEqual(result, 0, out)
+        self.assertEqual([state for _, _, state in self.posts()].count("success"), 2)
+
+    def test_T7_a_status_that_already_has_the_same_state_is_not_posted_again_and_a_failed_read_posts(self):
+        self.server.reads = True
+        self.finish(self.spec())
+        self.assertEqual(self.run_status()[0], 0)
+        self.assertEqual(len(self.server.seen), 2)
+        self.assertTrue(self.server.reads_seen)
+        self.assertEqual(self.run_status()[0], 0)
+        self.assertEqual(len(self.server.seen), 2)
+        self.server.reads = False
+        self.assertEqual(self.run_status()[0], 0)
+        self.assertEqual(len(self.server.seen), 4)
+        self.server.reads = True
+        self.record(os.path.join(self.project, "001-export"), rows=(R1.replace("| pass | |", "| fail | x |"), R2))
+        self.save("now failing")
+        self.assertEqual(self.run_status()[0], 0)
+        self.assertEqual([state for _, _, state in self.posts()][4:], ["failure", "failure"])
+
+    def test_T8_history_that_cannot_be_read_in_full_is_an_error_on_every_tip_and_no_success_and_exit_1(self):
+        self.finish(self.spec())
+        code, out = self.run_inside(HISTORY_SECONDS=-1)
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.on(self.tips["001-export"]),
+                         [(c, "error", "engineering-loop: could not judge: the specs history could not be read in full")
+                          for c in CONTEXTS])
+        self.assertNotIn("success", [state for _, _, state in self.posts()])
+        self.server.seen.clear()
+        folder = os.path.join(self.project, "001-export")
+        with open(os.path.join(folder, "verify.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        write(folder, "verify.md", text + "x" * (2 * 1024 * 1024 + 1))
+        self.save("a huge version of the record")
+        write(folder, "verify.md", text)
+        self.save("restored")
+        code, out, err = self.run_status()
+        self.assertEqual(code, 1, out)
+        self.assertEqual([state for _, state, _ in self.on(self.tips["001-export"])], ["error", "error"])
 
 
 if __name__ == "__main__":

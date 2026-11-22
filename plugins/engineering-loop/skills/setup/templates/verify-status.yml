@@ -11,8 +11,8 @@ name: Engineering loop verification
 #    project folder in the specs repo and the production repo it belongs to.
 # 3. Create the environment engineering-loop, limit its deployment branches to the default branch only, and store
 #    ENGINEERING_LOOP_STATUS_TOKEN in it, not as a repository secret: a fine-grained token on the production repo
-#    with Contents read and Commit statuses write, and nothing else. Stronger: add yourself as a required reviewer,
-#    so every posting run waits for you.
+#    with Commit statuses: read and write, and Contents: read, and nothing else. Stronger: add yourself as a
+#    required reviewer, so every posting run waits for you.
 # Prerequisites, all a person's, none checked by the scripts or tried on GitHub: (1) forbid force pushes and deletion
 # on this repo's default branch, since the lock rules and the revoking of old commits read its history; (2) protect
 # the workflow (the .github/ folder, or a required reviewer on the environment); (3) make sure the agent's credential
