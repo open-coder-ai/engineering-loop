@@ -43,6 +43,36 @@ class LoopPaths(RepoCase):
         self.paths("set", "--specs", self.specs)
         self.assertEqual(self.shown(self.paths("show")[1])["project"], "billing-api")
 
+    def test_a_repo_set_before_it_had_a_remote_keeps_its_folder_when_one_is_added(self):
+        self.paths("set", "--specs", self.specs)
+        write(self.project, "001-export/spec.md", "x\n")
+        write(self.project, "engineering-loop.md", f"- Production repo: {self.repo}\n")
+        self.git("remote", "add", "origin", "git@github.com:Some-Owner/Billing-Api.git")
+        code, out, err = self.paths("show")
+        self.assertEqual(code, 0, err)
+        shown = self.shown(out)
+        self.assertEqual(shown["project folder"], self.project)
+        self.assertEqual(shown["production key"], "github.com/some-owner/billing-api")
+        self.assertEqual(shown["specs so far"], "1")
+
+    def test_setting_again_after_a_remote_is_added_keeps_the_name_and_one_entry(self):
+        self.paths("set", "--specs", self.specs)
+        self.git("remote", "add", "origin", "git@github.com:Some-Owner/Billing-Api.git")
+        self.assertEqual(self.paths("set", "--specs", self.specs)[0], 0)
+        self.assertEqual(self.shown(self.paths("show")[1])["project folder"], self.project)
+        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "repos.json"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read().count('"root"'), 1)
+
+    def test_a_repo_never_set_resolves_from_the_default_as_before(self):
+        self.paths("set", "--specs", self.specs, "--default")
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        self.git("init", "-q", repo=other.name)
+        self.git("remote", "add", "origin", "https://github.com/o/reports.git", repo=other.name)
+        code, out, _ = run_script("loop_paths.py", "show", "--repo", other.name, env=self.env)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.shown(out)["project"], "reports")
+
     def test_a_name_can_be_chosen(self):
         self.paths("set", "--specs", self.specs, "--name", "billing")
         self.assertEqual(self.shown(self.paths("show")[1])["project folder"], os.path.join(self.specs, "billing"))

@@ -84,6 +84,11 @@ def same_repo(owner, key):
     return owner == key or key.endswith("/" + owner)
 
 
+def saved_by_folder(saved, root):
+    """Return the entry saved for this folder under an earlier key (an origin remote added since), or nothing."""
+    return next((entry for entry in saved["projects"].values() if entry.get("root") == root), {})
+
+
 def resolve(repo, specs=None):
     """Return the paths for the production repo: its project name, specs repo, project folder and settings file."""
     paths = locate(repo, specs)
@@ -97,7 +102,7 @@ def locate(repo, specs=None):
     if root is None:
         raise NotSet(f"{os.path.abspath(repo)} is not inside a git repository")
     key, saved = project_key(root), load()
-    entry = saved["projects"].get(key, {})
+    entry = saved["projects"].get(key) or saved_by_folder(saved, root)
     choices = (
         (specs, "--specs"),
         (os.environ.get(ENV_SPECS), ENV_SPECS),
@@ -114,7 +119,7 @@ def locate(repo, specs=None):
     folder = os.path.join(path, name)
     settings = os.path.join(folder, SETTINGS)
     owner = folder_owner(settings)
-    if owner and not same_repo(owner, key):
+    if owner and not same_repo(owner, key) and owner != root.rstrip("/"):
         raise NotSet(
             f"{folder} belongs to the production repo {owner}, not {key}; choose another folder for this one: "
             f"loop_paths.py set --specs {path} --name <name>"
@@ -195,17 +200,17 @@ def save(args):
         print("error: the specs repo must be outside the production repo", file=sys.stderr)
         return 2
     saved, key = load(), project_key(root)
-    entry = {"specs": path}
-    if args.name:
-        entry["name"] = args.name
-    saved["projects"][key] = entry
+    earlier = saved["projects"].get(key) or saved_by_folder(saved, root)
+    name = args.name or earlier.get("name") or os.path.basename(key)
+    saved["projects"] = {k: v for k, v in saved["projects"].items() if k == key or v.get("root") != root}
+    saved["projects"][key] = {"specs": path, "name": name, "root": root}
     if args.default:
         saved["default"] = path
     os.makedirs(home(), exist_ok=True)
     with open(os.path.join(home(), "repos.json"), "w", encoding="utf-8") as handle:
         json.dump(saved, handle, indent=2, sort_keys=True)
         handle.write("\n")
-    print(f"saved: specs for {key} go to {os.path.join(path, args.name or os.path.basename(key))}")
+    print(f"saved: specs for {key} go to {os.path.join(path, name)}")
     return 0
 
 
