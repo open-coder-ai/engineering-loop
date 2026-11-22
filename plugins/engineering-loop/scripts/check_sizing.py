@@ -8,7 +8,7 @@ import re
 import sys
 
 import loop_paths
-from loop_md import git, read_text, stop
+from loop_md import git, read_text, stop, untracked
 
 FLAGS = (
     ("public interface", "public_interface"),
@@ -55,11 +55,11 @@ def parse_block(line):
 
 
 def changed_files(repo, base, head):
-    """Return the files the task changed: base to head, or base to the working tree with untracked files."""
+    """Return the files the task changed: base to head, or base to the working tree and untracked non-build files."""
     revisions = [base, head] if head else [base]
     files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions))
     if not head:
-        files.update(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
+        files.update(untracked(repo))
     return sorted(files)
 
 

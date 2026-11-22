@@ -25,6 +25,8 @@ REQUIRED = {
     "question": (),
     "guardrails": ("policies",),
 }
+COUNT_LINE = re.compile(r"^findings: (\d+) blocking, (\d+) non-blocking$")
+FINDING_ROW = re.compile(r"^\s*(?:[-*]\s+|\|\s*)?\**(blocking|non-blocking)\**\s*[:|]")
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model",
@@ -251,8 +253,26 @@ def budget(args):
     return 0
 
 
+def findings(args):
+    """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
+    lines = [line.rstrip() for line in read_text(args.file).splitlines() if line.strip()]
+    counted = COUNT_LINE.match(lines[-1]) if lines else None
+    if not counted:
+        print(f"findings: REFUSED ({args.file} does not end with the line 'findings: N blocking, M non-blocking')")
+        return 1
+    said = {"blocking": int(counted.group(1)), "non-blocking": int(counted.group(2))}
+    rows = [FINDING_ROW.match(line).group(1) for line in lines[:-1] if FINDING_ROW.match(line)]
+    found = {label: rows.count(label) for label in said}
+    if found != said:
+        print(f"findings: REFUSED ({args.file} has {found['blocking']} blocking and {found['non-blocking']} "
+              f"non-blocking row(s); its last line says {said['blocking']} and {said['non-blocking']})")
+        return 1
+    print(f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
+    return 0
+
+
 def main(argv=None):
-    """Run record, write or budget; exit 0 when done, 1 when the budget is reached, 2 when the input is wrong."""
+    """Run record, write, budget or findings; exit 0 when done, 1 when a limit or count is not met, 2 on bad input."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
@@ -290,6 +310,9 @@ def main(argv=None):
     bud.add_argument("--tokens", type=int, help="tokens allowed (default: the settings file)")
     bud.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
     bud.set_defaults(run=budget)
+    fnd = commands.add_parser("findings", help="check a saved findings file against the agent's own count line")
+    fnd.add_argument("file", help="the findings file saved from an agent's reply")
+    fnd.set_defaults(run=findings)
     args = parser.parse_args(argv)
     return args.run(args)
 

@@ -4,7 +4,7 @@ import os
 import sys
 
 import verify_record
-from loop_md import read_text, requirement_rows, stop
+from loop_md import malformed_ids, read_text, requirement_rows, stop
 
 
 def duplicates(rows):
@@ -37,7 +37,14 @@ def compare(spec_rows, other_rows, name, same_wording):
 
 def check(spec_dir, stage, repo=None):
     """Return (requirement count, findings) for the spec folder at the given stage."""
-    spec_rows = requirement_rows(read_text(os.path.join(spec_dir, "spec.md")), "Requirements")
+    spec_text = read_text(os.path.join(spec_dir, "spec.md"))
+    spec_rows = requirement_rows(spec_text, "Requirements")
+    bad = malformed_ids(spec_text, "Requirements")
+    if bad:
+        return len(spec_rows), [
+            f"spec.md: '{token}' is not a requirement ID; an ID is R and digits only (R1, R2, ...): renumber it"
+            for token in bad
+        ]
     if not spec_rows:
         stop("spec.md has no requirement rows (R1, R2, ...) under '## Requirements'")
     findings = [f"spec.md: {req_id} appears more than once" for req_id in duplicates(spec_rows)]

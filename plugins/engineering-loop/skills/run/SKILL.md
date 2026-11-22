@@ -31,6 +31,9 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 7. **Report once.** Tell the user in a few lines: what was built, the pull request link, whether it merged or why
    the merge policy left it open, what was assumed or decided at low confidence, and anything left open.
 
+Throughout, record every refusal of the loop's gate or a check script, and every wrong report your own check
+catches, in the run log as the rules say; the run summary counts only what was recorded.
+
 Do not pause between stages. Stop early only for a hard stop, a batch of questions the rules allow, or a failed task;
 then say exactly what is needed to continue, and leave `progress.md` so the run can resume.
 

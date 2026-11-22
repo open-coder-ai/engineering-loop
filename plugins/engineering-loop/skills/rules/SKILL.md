@@ -89,16 +89,21 @@ Python scripts (standard library only) in `scripts/` at the plugin root, two fol
 `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
 folder of the `SKILL.md` you are reading.
+- **Folders.** Run every command for the production repo from the production repo's folder, and every command for
+  the specs repo with the spec folder path the scripts printed; never build a relative `git -C` path by hand.
 - **Both, not one instead of the other.** Run the script, read its output, then do your own check as the stage says.
   A script that passes does not replace reading the diff or the table.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
 - **Run log.** Record what happens as it happens with `collect_run_summary.py record [spec-folder] <kind>`:
   `start` before you start an agent (stage, agent, task), so an agent counts against the budget from the moment it
-  is started, `agent` each time an agent returns (stage, agent, task, blocking and non-blocking findings, `--wrong-report` when
-  your own check showed its report was wrong, `--tokens` with the number the tool reported for that run, `--model`
+  is started, `agent` once for each return, written after your own check of that return, so that `--wrong-report`
+  lands on the return whose report the check showed wrong (stage, agent, task, blocking and non-blocking findings,
+  `--tokens` with the number the tool reported for that run, `--model`
   with the model the agent was started with, or the word inherit; on `start` too), `skip`
-  for an agent you did not start and why, `fix-round` for each fix round, `refusal` for each guardrail refusal,
+  for an agent you did not start and why, `fix-round` for each fix round, `refusal` for each refusal, whether
+  from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
+  script's name; agent: the one whose work it stopped; where),
   `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
 

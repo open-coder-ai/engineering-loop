@@ -1,9 +1,14 @@
 """Markdown helpers shared by the engineering-loop check scripts."""
+import fnmatch
+import json
+import os
 import re
 import subprocess
 import sys
 
 REQUIREMENT_ID = re.compile(r"^R\d+$")
+ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
+BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 
 
@@ -70,4 +75,36 @@ def requirement_rows(text, heading):
         (cells[0], cells[1] if len(cells) > 1 else "")
         for cells in table_rows(section(text, heading))
         if REQUIREMENT_ID.match(cells[0])
+    ]
+
+
+def is_build_output(path, patterns=None):
+    """Say whether a path is build output: a segment matches a pattern; a trailing slash means folders only."""
+    if patterns is None:
+        try:
+            with open(BUILD_OUTPUT_FILE, encoding="utf-8") as handle:
+                patterns = json.load(handle)["patterns"]
+        except (OSError, ValueError, KeyError, TypeError):
+            stop(f"{BUILD_OUTPUT_FILE} is not the build-output list")
+    segments = path.replace("\\", "/").split("/")
+    for pattern in patterns:
+        folders_only = pattern.endswith("/")
+        candidates = segments[:-1] if folders_only else segments
+        if any(fnmatch.fnmatchcase(segment, pattern.rstrip("/")) for segment in candidates):
+            return True
+    return False
+
+
+def untracked(repo, build_output=False):
+    """Return the files git does not track and no ignore file hides; build output only when asked for."""
+    found = git(repo, "ls-files", "--others", "--exclude-standard", "-z")
+    return found if build_output else [name for name in found if not is_build_output(name)]
+
+
+def malformed_ids(text, heading):
+    """Return the first-column cells under the heading that look like requirement IDs but are not R plus digits."""
+    return [
+        cells[0]
+        for cells in table_rows(section(text, heading))
+        if ID_LIKE.match(cells[0]) and not REQUIREMENT_ID.match(cells[0])
     ]
