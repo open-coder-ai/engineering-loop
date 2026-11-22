@@ -11,7 +11,12 @@ from loop_md import read_text, section, stop, table_rows, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
-EXTRA_FOLDERS = ("checks", "reference")
+RUN_FILES = ("approval.json", "status.json", "status.md", "tests-lock.json")
+ITEM_MERGES = ("pr-only", "auto")
+COMMAND_PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
+COMMAND_FORMAT = "a program name followed by plain words of letters, digits, '-', '_', '.', '/'"
+TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
+              "notebookedit", "todowrite")
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
 AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "docs")
@@ -21,7 +26,7 @@ SECTIONS = {
     "rules.md": ("Sensitive paths", "Paths the loop must not change"),
     "decisions.md": ("Stack", "Allowed dependencies"),
 }
-PREFLIGHT_LABELS = ("Production repo", "Project branch", "Unit tests", "CI", "Budget")
+PREFLIGHT_LABELS = ("Production repo", "Project branch", "Unit tests", "CI", "Budget", "Time limit per item")
 FIELDS = ("Milestone", "After", "Kind", "Goal", "Must", "Not doing", "Goals", "Rules", "Decisions", "Areas",
           "Human checks", "Size")
 REQUIRED = FIELDS[1:]
@@ -49,15 +54,66 @@ def folder_of(path):
 
 
 def tracked_files(folder):
-    """Return {relative path: sha256} for the six files and everything under checks/ and reference/."""
-    found = {name: sha256(os.path.join(folder, name)) for name in FILES if os.path.isfile(os.path.join(folder, name))}
-    for sub in EXTRA_FOLDERS:
-        for root, _, names in os.walk(os.path.join(folder, sub)):
-            for name in names:
-                if not name.startswith("."):
-                    full = os.path.join(root, name)
-                    found[os.path.relpath(full, folder).replace(os.sep, "/")] = sha256(full)
-    return dict(sorted(found.items()))
+    """Return ({relative path: sha256} of every regular file but the run's own, the symbolic links found)."""
+    found, links = {}, []
+    for root, dirs, names in os.walk(folder):
+        links += [os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/")
+                  for name in dirs + names if os.path.islink(os.path.join(root, name))]
+        for name in names:
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, folder).replace(os.sep, "/")
+            if rel not in RUN_FILES and not os.path.islink(full):
+                found[rel] = sha256(full)
+    return dict(sorted(found.items())), sorted(links)
+
+
+def link_findings(links):
+    """Return one finding per symbolic link found in the project folder."""
+    return [f"{name}: symbolic links are not allowed in the project folder" for name in links]
+
+
+def preflight_field(text, name):
+    """Return a preflight line's (or dotted segment's) value without a comment, as project_run.py reads it."""
+    found = re.search(rf"(?:^\s*-\s*|\u00b7\s*){re.escape(name)}:\s*([^\u00b7\n]*)", text, re.MULTILINE)
+    return found.group(1).split("<!--")[0].strip() if found else None
+
+
+def budget_count(value, unit):
+    """Return the number before a unit in a budget line, None for 'none', 'absent' when there is no such number."""
+    found = re.search(rf"\[?\s*(\d+(?:\.\d+)?|none)\s*\]?\s*{unit}", value or "", re.IGNORECASE)
+    if not found:
+        return "absent"
+    return None if found.group(1).lower() == "none" else float(found.group(1))
+
+
+def budget_findings(text):
+    """Return the findings for the Budget line's sessions, tokens, hours and the per-item time limit."""
+    found = []
+    line = re.search(r"^\s*-\s*Budget:\s*(.*)$", text, re.MULTILINE)
+    budget = line.group(1).split("<!--")[0].strip() if line else None
+    if budget is not None:
+        for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
+            number = budget_count(budget, unit)
+            if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0):
+                found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
+    limit = re.search(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", preflight_field(text, "Time limit per item") or "")
+    if preflight_field(text, "Time limit per item") is not None and (not limit or float(limit.group(1)) <= 0):
+        found.append("preflight.md: Time limit per item has no positive number of hours")
+    return found
+
+
+def command_findings(text):
+    """Return one finding per entry on the 'Commands allowed without a prompt' line that is not a plain prefix."""
+    found = re.search(r"Commands allowed without a prompt:\s*(.*)$", text, re.MULTILINE)
+    value = found.group(1).split("<!--")[0] if found else ""
+    entries = re.findall(r"`([^`]+)`", value) or [part.strip(" []") for part in value.split(",")]
+    result = []
+    for entry in (name for name in entries if name and name.lower() not in ("none", "list")):
+        word = entry.split(" ")[0]
+        if not COMMAND_PREFIX.match(entry) or word.startswith("-") or word.lower() in TOOL_NAMES \
+                or word.startswith("mcp__"):
+            result.append(f"preflight.md: '{entry}' is not a plain command prefix ({COMMAND_FORMAT})")
+    return result
 
 
 def ids_in(rows, letter):
@@ -262,6 +318,10 @@ def check_folder(folder, settings):
         findings += [f"{name}: section '## {title}' is missing" for title in titles if title.lower() not in have]
     findings += [f"preflight.md: the line '{label}:' is missing" for label in PREFLIGHT_LABELS
                  if preflight_value(text["preflight.md"], label) is None]
+    findings += command_findings(text["preflight.md"]) + budget_findings(text["preflight.md"])
+    merges = preflight_value(text["preflight.md"], "Item merges")
+    if merges is not None and merges not in ITEM_MERGES:
+        findings.append(f"preflight.md: Item merges '{merges}' is not pr-only or auto")
     pack_found, packs = pack_findings(folder)
     findings += pack_found
     goal_rows = table_rows(section(text["brief.md"], "Goals"))
@@ -350,11 +410,15 @@ def approve(path, who):
     if not who.strip():
         print("REFUSED: --by needs the name of the person approving")
         return 1
+    files, links = tracked_files(folder)
+    if links:
+        print("REFUSED: " + "; ".join(link_findings(links)))
+        return 1
     brief = read_text(os.path.join(folder, "brief.md"))
     phase = re.search(r"^-\s.*?\bPhase:\s*(.+?)\s*$", brief, re.MULTILINE)
     record = {"approved_by": who.strip(), "approved_at": datetime.datetime.now().astimezone().isoformat(
         timespec="seconds"), "phase": phase.group(1).strip().strip('"') if phase else "single",
-        "files": tracked_files(folder)}
+        "files": files}
     target = os.path.join(folder, APPROVAL)
     if not os.path.exists(target):
         open(target, "a", encoding="utf-8").close()
@@ -376,8 +440,9 @@ def verify(path):
             raise TypeError
     except (ValueError, KeyError, TypeError):
         stop(f"{target} is not an approval record (no 'files' hashes)")
-    now = tracked_files(folder)
-    findings = [f"{name} was approved and is now missing" for name in approved if name not in now]
+    now, links = tracked_files(folder)
+    findings = link_findings(links)
+    findings += [f"{name} was approved and is now missing" for name in approved if name not in now]
     findings += [f"{name} was changed after approval" for name in approved
                  if name in now and now[name] != approved[name]]
     findings += [f"{name} was added after approval" for name in now if name not in approved]

@@ -5,10 +5,12 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import run_script, write
+from helpers import can_symlink, run_script, write
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop",
                          "skills", "rules", "templates")
+NO_SESSIONS = "Budget has no positive number of sessions"
+ALLOWED = "Commands allowed without a prompt: "
 PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
 
 BRIEF = """# Brief: Demo
@@ -98,7 +100,8 @@ PREFLIGHT = """# Preflight: Demo
 - Project branch: project/demo · Status checks required on it: yes
 - Install: `pip install -e .` · Unit tests: `python -m unittest` · Integration tests: none
 - CI: ci · Runs on pull requests into: main, project/**
-- Budget: per item 80 agent runs · project 400 agent runs · none tokens · none hours
+- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours
+- Time limit per item: 2 hours
 - Stop after: 3 items failed or parked in a row
 """
 HUMAN = """# Human checks: Demo
@@ -223,6 +226,40 @@ class CheckFaults(Folder):
         self.refused("P2 names no enforcement", rules_md=edit(RULES, "| sensitive path |", "| |"))
         self.refused("P2 names 'vibes', which is not an enforcement", rules_md=edit(RULES, "| sensitive path |", "| vibes |"))
 
+    def test_an_allowed_command_that_is_not_a_plain_command_prefix(self):
+        for entry in ("Bash(*)", "Bash", "*", "WebFetch", "rm -rf /;", "git push --force $X"):
+            preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, {entry}\n"
+            self.refused(f"preflight.md: '{entry}' is not a plain command prefix", preflight_md=preflight)
+
+    def test_plain_command_prefixes_pass(self):
+        preflight = PREFLIGHT + (f"- Agent tool: claude 2 · {ALLOWED}"
+                                "`python3 -m unittest`, git status, ./run-tests.sh\n")
+        self.assertEqual(self.check(self.build(preflight_md=preflight))[0], 0)
+
+    def test_item_merges_accepts_pr_only_auto_and_absence_and_refuses_anything_else(self):
+        for value in ("pr-only", "auto", "`auto`", "[pr-only | auto]"):
+            code, out = self.check(self.build(preflight_md=PREFLIGHT + f"- Item merges: {value}\n"))
+            self.assertEqual(code, 0 if value != "[pr-only | auto]" else 1, (value, out))
+        self.refused("preflight.md: Item merges 'always' is not pr-only or auto",
+                     preflight_md=PREFLIGHT + "- Item merges: always\n")
+
+    def test_the_budget_and_the_item_time_limit_must_be_positive_numbers(self):
+        budget = "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours"
+        for old, new, line in (("project 400 sessions", "project none sessions", NO_SESSIONS),
+                               ("project 400 sessions", "project [n] sessions", NO_SESSIONS),
+                               ("none tokens", "0 tokens", "Budget has no positive number of tokens or none"),
+                               ("none hours", "lots hours", "Budget has no positive number of hours or none")):
+            self.refused(line, preflight_md=edit(PREFLIGHT, old, new))
+        self.refused(NO_SESSIONS, preflight_md=edit(PREFLIGHT, budget,
+                     "- Budget: per item 80 agent runs"))
+        for new in ("- Time limit per item: [n] hours", "- Time limit per item: 0 hours",
+                    "- Time limit per item: none"):
+            self.refused("Time limit per item has no positive number of hours",
+                         preflight_md=edit(PREFLIGHT, "- Time limit per item: 2 hours", new))
+        self.refused("preflight.md: the line 'Time limit per item:' is missing",
+                     preflight_md=edit(PREFLIGHT, "- Time limit per item: 2 hours\n", ""))
+        self.assertEqual(self.check(self.build(preflight_md=edit(PREFLIGHT, "none tokens", "50000 tokens")))[0], 0)
+
     def test_a_test_rule_without_a_from_item_that_exists(self):
         self.refused("P1 names test but its 'From item' (W009) is not an item", rules_md=edit(RULES, "| W002 |", "| W009 |"))
         self.refused("P1 names test but its 'From item' (blank) is not an item", rules_md=edit(RULES, "| W002 |", "| |"))
@@ -317,6 +354,30 @@ class Approval(Folder):
         os.remove(os.path.join(folder, "reference", "screen.txt"))
         shutil.rmtree(os.path.join(folder, "checks"))
         self.assertIn("- checks/model-gate.md was approved and is now missing", self.verify(folder)[1])
+
+    def test_verify_sees_a_hidden_file_a_new_root_file_and_a_symlinked_directory(self):
+        folder = self.build()
+        self.approve(folder)
+        write(folder, "reference/.hidden", "x\n")
+        write(folder, "notes.md", "x\n")
+        out = self.verify(folder)[1]
+        self.assertIn("- reference/.hidden was added after approval", out)
+        self.assertIn("- notes.md was added after approval", out)
+        if can_symlink():
+            os.symlink(self.root, os.path.join(folder, "reference", "up"))
+            code, out = self.verify(folder)
+            self.assertEqual(code, 1)
+            self.assertIn("symbolic links are not allowed in the project folder", out)
+            code, out = self.approve(folder)
+            self.assertEqual(code, 1)
+            self.assertIn("symbolic links are not allowed in the project folder", out)
+
+    def test_the_files_the_run_writes_are_not_hashed(self):
+        folder = self.build()
+        self.approve(folder)
+        for name in ("status.json", "status.md", "tests-lock.json"):
+            write(folder, name, "{}\n")
+        self.assertEqual(self.verify(folder)[0], 0)
 
     def test_verify_refuses_a_folder_never_approved_and_cannot_read_a_broken_record(self):
         folder = self.build()

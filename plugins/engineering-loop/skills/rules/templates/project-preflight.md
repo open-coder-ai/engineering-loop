@@ -8,8 +8,14 @@
 - Keys and accounts: [names only, never values]
 - Guardrails: [repo | agent | none] · Policies: [ids] · Dependency allowlist: [in place | not used]
 - Git hooks: [installed]
-- Agent tool: [name and version] · Commands allowed without a prompt: [list]
+- Agent tool: [name and version] · Commands allowed without a prompt: [prefixes, comma-separated]
+- Command prefix format: a program name and plain words of letters, digits, - _ . / (`python3 -m unittest`);
+  never a tool name, a pattern or `*`. Delete this line when you fill the file in.
+- Item merges: pr-only
+  Only a person sets this. `auto` also needs GitHub to require a status check on the project branch,
+  the loop's git hooks installed and a recent hook marker.
 - Models: explore [inherit] · write [inherit] · review [inherit]
-- Budget: per item [80] agent runs · project [n] agent runs · [n or none] tokens · [n or none] hours
+- Budget: per item [80] agent runs · project [n] sessions · [n or none] tokens · [n or none] hours
+- Time limit per item: [n] hours
 - Stop after: [3] items failed or parked in a row
 - Feasibility tests done at intake: [what, result, date]

@@ -317,3 +317,16 @@ right: correct progress.md, then carry on from the first step that is not done. 
 A project folder is checked with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]`. A person
 approves it in their own terminal with `approve --by [name]`, which writes `approval.json`; `verify-approval [project]`
 refuses a folder edited after that. An agent never runs `approve` and never edits an approved folder.
+
+What these do and do not prove, plainly:
+- `approve` refuses when `CLAUDECODE`, `AI_AGENT` or `CHOCK_AGENT_COMMIT` is set. That is a speed bump against an agent
+  running `approve` by mistake, not a lock: an agent that wants to can unset the variables, and only a person's
+  protection of the specs repo stops it.
+- `verify-approval` proves the folder matches `approval.json`, not that a person wrote `approval.json`. An agent with
+  write access to the specs repo can rewrite both. The gate's rule 5 (wave 2) adds the history check; the control is
+  the final pull request to the default branch, merged by a person.
+- Both hash every regular file under `[project]/project/` (hidden ones included, line endings read as LF) except
+  `approval.json`, `status.json`, `status.md` and `tests-lock.json`, which the run writes. A symbolic link anywhere in
+  the folder is refused.
+- `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
+  program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
