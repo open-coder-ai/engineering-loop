@@ -44,8 +44,14 @@ operation under "In progress" before you start it, and clear it when you have co
      about this exact commit, every requirement is "pass", the branch is pushed and equal to its upstream, the
      default branch's tip is in the branch, and the specs record is committed. "base:" means the default branch
      moved: run the verify stage again (it updates the branch first), push, wait for CI, and check again. When it
-     passes and every check is green, squash-merge with `gh pr merge --squash --delete-branch`. If branch
-     protection requires a review, enable auto-merge and report that it waits on review.
+     passes and every check is green, run `gh pr view [n] --json headRefName,headRefOid,baseRefName` immediately
+     before merging. The pull request's repo and number must be this branch's and `headRefOid` must be the verified
+     40-hex commit; any mismatch stops at the pull request. Then squash-merge with
+     `gh pr merge [n] --match-head-commit [the verified 40-hex commit] --squash --delete-branch`. If branch
+     protection requires a review, enable auto-merge with `gh pr merge [n] --auto --match-head-commit [the verified
+     40-hex commit] --squash` (only under this same "auto" answer) and report that it waits on review. A changed
+     target base or merge-group candidate needs a fresh verification, which only GitHub's up-to-date rule or merge
+     queue enforces; never merge around it.
 6. **After a merge.** Pull the default branch, confirm the suite passes there, close the issue if it did not close
    itself. Do not publish, release or deploy unless the settings file allows it.
 7. **End of the run**, merged or handed over as an open pull request: write the result (merged or open, the pull
