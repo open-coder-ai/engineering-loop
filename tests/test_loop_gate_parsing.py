@@ -1,11 +1,17 @@
 """Tests for loop_gate.py: how the text hook reads commands, and the git hooks that judge what is committed."""
+import ntpath
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import test_loop_gate_blind_spots as base
-from helpers import run_script, write
+from helpers import SCRIPTS, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import loop_gate  # noqa: E402
 
 UNREADABLE = base.UNREADABLE
 
@@ -67,15 +73,16 @@ class Parsing(base.Blind):
         self.dirty()
         events = ("git merge feature", "git merge --ff-only feature", "git merge --no-ff -m x feature",
                   "git merge --continue", "git cherry-pick abc123", "git cherry-pick --continue", "git revert HEAD",
-                  "git revert --no-edit HEAD~1", "git rebase --continue", "git am fix.patch", "git am --continue",
+                  "git revert --no-edit HEAD~1", "git rebase --continue", "git rebase --skip", "git rebase main",
+                  "git rebase HEAD~1", "git rebase -i main", "git am fix.patch", "git am --continue",
                   "git commit-tree HEAD^{tree} -p HEAD -m x", "git update-ref HEAD abc123",
                   "git update-ref -m moved HEAD abc123", "git update-ref refs/heads/loop/001-export abc123",
                   "git -C . merge feature", "git update-ref --stdin")
         for command in events:
             self.refused_from(command)
         quiet = ("git merge --abort", "git merge --quit", "git cherry-pick --abort", "git revert --abort",
-                 "git rebase main", "git rebase --abort", "git am --abort", "git stash pop", "git stash apply",
-                 "git stash",
+                 "git rebase --abort", "git rebase --quit", "git rebase --edit-todo", "git am --abort", "git stash pop",
+                 "git stash apply", "git stash",
                  "git update-ref refs/heads/other abc123", "git update-ref -d refs/heads/loop/001-export",
                  "git update-ref refs/tags/v1 abc123", "git merge-base HEAD main")
         for command in quiet:
@@ -216,6 +223,96 @@ class Parsing(base.Blind):
         )
         for command in commands:
             self.assertIsNone(self.hook(command), command)
+
+    def test_B2_a_program_name_loses_its_folders_and_its_exe_cmd_or_bat(self):
+        table = {"git": "git", "git.exe": "git", "GIT.EXE": "git", "Git.Exe": "git", "git.cmd": "git",
+                 "gh.bat": "gh", "C:\\Program Files\\Git\\cmd\\git.exe": "git", "/usr/bin/git": "git",
+                 "..\\bin\\gh.cmd": "gh", "./git": "git", "bash.exe": "bash", "C:/Git/usr/bin/RM.EXE": "rm",
+                 "git.sh": "git.sh", "mygit": "mygit", "Git": "Git", "{": "{"}
+        for word, name in table.items():
+            self.assertEqual(loop_gate.program_name(word), name, word)
+
+    def test_B2_git_exe_gh_exe_and_programs_named_with_backslashes_are_judged_like_git_and_gh(self):
+        self.dirty()
+        for command in ("git.exe commit -m x", "GIT.EXE commit -am x", "git.cmd commit -m x",
+                        "'C:\\Program Files\\Git\\cmd\\git.exe' commit -m x", "\"C:\\Git\\bin\\git.exe\" commit -m x",
+                        "env.exe git.exe commit -m x", "sudo.exe -u me git commit -m x", "nice.exe git commit -m x",
+                        "bash.exe -c 'git.exe commit -m x'", "sh.exe -c \"git commit -m x\"",
+                        "eval.exe 'git commit -m x'",
+                        "xargs.exe git commit -m x", "git.exe -c core.hooksPath=/dev/null commit -m x",
+                        "git.exe merge feature", "git.exe config alias.ci commit && git.exe ci -m x"):
+            self.refused_from(command)
+        for command in ("git.exe commit --no-verify -m x", "git.exe push --no-verify"):
+            self.refused_from(command, says="skips git hooks")
+        for command in ("gh.exe pr merge --squash", "gh.cmd pr create --fill",
+                        "GH.EXE api -X PUT repos/o/r/pulls/5/merge"):
+            self.refused_from(command, says="spec first")
+        for command in ("rm.exe .git/hooks/pre-commit", "mv.exe .git/hooks/pre-push x",
+                        "chmod.exe -x .git/hooks/pre-commit", "cp.exe /bin/true .git/hooks/pre-commit",
+                        "TEE.EXE .git/hooks/pre-push"):
+            self.refused_from(command, says="may only be changed by a person")
+        for command in ("git.exe status", "git.exe log --oneline", "gh.exe pr view", "git.exe config user.name x",
+                        "rm.exe src/other.py", "C:\\Python\\python.exe -m unittest", "make.exe test"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_B2_words_keep_the_backslashes_of_a_windows_path_and_the_shell_escapes_that_matter(self):
+        def win(text):
+            """Split the text as the gate does on Windows."""
+            return loop_gate.words(text, windows=True)
+
+        self.assertEqual(win(r"cd C:\Users\me\sandbox\production"), ["cd", "C:\\Users\\me\\sandbox\\production"])
+        self.assertEqual(loop_gate.words(r"cd C:\Users\me", windows=False), ["cd", "C:Usersme"])
+        self.assertEqual(win(r"git -C C:\a\b push real HEAD"), ["git", "-C", "C:\\a\\b", "push", "real", "HEAD"])
+        self.assertEqual(win(r"GIT_DIR=C:\r\.git git commit"), ["GIT_DIR=C:\\r\\.git", "git", "commit"])
+        self.assertEqual(win(r"rm C:\r\.git\hooks\pre-commit"), ["rm", "C:\\r\\.git\\hooks\\pre-commit"])
+        self.assertEqual(win(r"bash -euo pipefail C:\t\commits.sh"), ["bash", "-euo", "pipefail", "C:\\t\\commits.sh"])
+        self.assertEqual(win(r"cd \\server\share\x"), ["cd", "\\\\server\\share\\x"])
+        self.assertEqual(win(r"cd ..\sandbox && ls"), ["cd", "..\\sandbox", "&&", "ls"])
+        for windows in (True, False):
+            def split(text, windows=windows):
+                """Split the text on Windows or on POSIX."""
+                return loop_gate.words(text, windows=windows)
+
+            self.assertEqual(split(r'echo \"hi\"'), ["echo", '"hi"'])
+            self.assertEqual(split(r"echo a\\b"), ["echo", "a\\b"])
+            self.assertEqual(split(r"find . -exec ls {} \;"), ["find", ".", "-exec", "ls", "{}", ";"])
+            self.assertEqual(split(r"echo a\ b"), ["echo", "a b"])
+            self.assertEqual(split(r"echo 'C:\keep\this' \"q\""), ["echo", "C:\\keep\\this", '"q"'])
+            self.assertEqual(split(r'echo "C:\keep\this" "say \"x\""'), ["echo", "C:\\keep\\this", 'say "x"'])
+
+    def test_B2_a_windows_path_in_a_command_reaches_the_folder_the_gate_looks_in(self):
+        with mock.patch.object(loop_gate, "WINDOWS", True):
+            found = loop_gate.programs(r"cd C:\sandbox\production && git push upstream main", "/work")
+            self.assertEqual(found[0][0], ["git", "push", "upstream", "main"])
+            self.assertTrue(found[0][1].endswith("C:\\sandbox\\production"), found[0][1])
+            found = loop_gate.programs(r"rm C:\repo\.git\hooks\pre-commit && git -C C:\repo\x commit -m y", "/work")
+            self.assertEqual(found[0][0], ["rm", "C:\\repo\\.git\\hooks\\pre-commit"])
+            self.assertEqual(found[1][0], ["git", "-C", "C:\\repo\\x", "commit", "-m", "y"])
+            self.assertEqual(loop_gate.git_folder("/work", ["-C", "C:\\repo\\x"])[0], "/work/C:\\repo\\x")
+            found = loop_gate.programs(r"bash -euo pipefail C:\t\commits.sh", "/work")
+            self.assertEqual(found[0][0], ["bash", "-euo", "pipefail", "C:\\t\\commits.sh"])
+        found = loop_gate.programs(r"cd C:\sandbox\production", "/work")
+        self.assertEqual(found, [])
+
+    def test_B2_the_hooks_folder_is_one_normal_path_whatever_git_prints(self):
+        def answer(path):
+            """Stand in for git: no core.hooksPath, and this as the hooks folder."""
+            return lambda repo, *args, check=True: "" if args[0] == "config" else path + "\n"
+
+        expected = "C:\\repo\\.git\\hooks"
+        for given in (".git/hooks", "C:/repo/.git/hooks", ".git\\hooks"):
+            with mock.patch.object(loop_gate, "git", answer(given)), mock.patch.object(loop_gate.os, "path", ntpath):
+                self.assertEqual(loop_gate.hooks_folder("C:\\repo"), expected, given)
+        folder = loop_gate.hooks_folder(self.repo)
+        self.assertEqual(folder, os.path.normpath(folder))
+
+    def test_B5_git_options_attached_or_apart_are_read_the_same_way(self):
+        self.assertEqual(loop_gate.option_pairs(["-ccore.hooksPath=x", "-c", "a=b", "-Cp", "-C", "q", "--git-dir=g",
+                                                 "--work-tree", "w", "-p"]),
+                         [("-c", "core.hooksPath=x"), ("-c", "a=b"), ("-C", "p"), ("-C", "q"), ("--git-dir", "g"),
+                          ("--work-tree", "w")])
+        self.assertEqual(loop_gate.git_folder("/work", ["-Ca", "-C", "b"]), ("/work/a/b", True))
+        self.assertEqual(loop_gate.git_folder("/work", ["-C$X"])[1], False)
 
 
 class GitHooksJudgeContent(base.Blind):

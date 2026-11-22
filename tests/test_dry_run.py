@@ -2,11 +2,17 @@
 import json
 import os
 import shutil
+import stat
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import dry_run  # noqa: E402
 
 SPEC = """# Spec 001: Top words
 
@@ -97,7 +103,7 @@ class Sandbox(unittest.TestCase):
         write(folder, "verify.md", VERIFY.replace("__STAMP__", stamp))
         summary = "# Run summary 001: Top words\n\n- Result: dry run: stopped before the pull request\n"
         write(folder, "run-summary.md", summary + (STAGES.replace("__AGENTS__", ", ".join(agents)) if agents else ""))
-        shutil.rmtree(os.path.join(folder, ".run"))
+        shutil.rmtree(os.path.join(folder, ".run"), ignore_errors=True)
         self.git(self.specs, "add", "-A")
         self.git(self.specs, "commit", "-q", "-m", "word-count 001: dry run")
         return folder
@@ -256,6 +262,7 @@ class DryRun(Sandbox):
     def test_report_fails_when_working_files_are_left_or_the_record_is_not_committed(self):
         folder = self.complete()
         write(folder, ".run/progress.md", "left behind\n")
+        write(folder, "verify.md", "edited after the commit\n")
         code, out = self.report()
         self.assertEqual(code, 1)
         self.assertIn("FAIL  no working files left (.run/)", out)
@@ -303,6 +310,46 @@ class DryRun(Sandbox):
                         "git remote -v", "git config --get engineeringloop.dryrun", "gh pr view", "gh api repos/x/y",
                         "python -m unittest discover -s tests"):
             self.assertIsNone(self.hook(command), command)
+
+    def test_B5_start_marks_the_specs_repo_as_a_dry_run_too(self):
+        for repo in (self.production, self.specs):
+            self.assertEqual(self.git(repo, "config", "--get", "engineeringloop.dryrun"), "true")
+            self.assertEqual(os.path.realpath(self.git(repo, "config", "--get", "engineeringloop.sandbox")),
+                             self.sandbox)
+
+    def test_B5_the_gate_holds_the_specs_repo_to_the_dry_run_whatever_the_way_in(self):
+        for command in ("git remote add other https://example.com/x.git", "git push https://github.com/o/r.git main",
+                        "git config engineeringloop.dryrun false", "gh pr create --fill",
+                        "git config -f .git/config remote.origin.url https://example.com/x.git",
+                        "git -c alias.p=push p https://github.com/o/r.git main"):
+            refusal = self.hook(command, cwd=self.specs)
+            self.assertIn("This is a dry run; nothing leaves this machine.", refusal or "", command)
+            if command.startswith("git "):
+                self.assertIn("This is a dry run", self.hook(f"git -C {self.specs} {command[4:]}", cwd=self.sandbox)
+                              or "", command)
+        for command in ("git status", "git add -A", "git commit -m x", "git log --oneline", "git pull"):
+            self.assertIsNone(self.hook(command, cwd=self.specs), command)
+            self.assertIsNone(self.hook(f"git -C {self.specs} {command[4:]}", cwd=self.sandbox), command)
+
+    def test_B4_the_sandbox_is_removed_though_git_wrote_its_objects_read_only(self):
+        folder = os.path.join(self.sandbox, "objects", "11")
+        os.makedirs(folder)
+        path = write(folder, "0e6217", "object\n")
+        os.chmod(path, stat.S_IREAD)
+        real, refused = os.unlink, []
+
+        def unlink(target, *args, **kwargs):
+            """Refuse to remove a read-only file, as Windows does."""
+            mode = os.stat(target, *args, **({"dir_fd": kwargs["dir_fd"]} if "dir_fd" in kwargs else {})).st_mode
+            if not mode & stat.S_IWUSR:
+                refused.append(target)
+                raise PermissionError(13, "Access is denied", target)
+            return real(target, *args, **kwargs)
+
+        with mock.patch.object(os, "unlink", unlink):
+            dry_run.rmtree(os.path.join(self.sandbox, "objects"))
+        self.assertTrue(refused)
+        self.assertFalse(os.path.exists(os.path.join(self.sandbox, "objects")))
 
 
 class Cases(Sandbox):

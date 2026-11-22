@@ -1,12 +1,23 @@
 """Tests for loop_gate.py: the loop's own four rules, as a check and as a pre-tool hook."""
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
+from unittest import mock
 
-from helpers import RepoCase, fake_gh, run_script, write
+from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import loop_gate  # noqa: E402
+
+HOOKS_JSON = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
 
 SPEC = """# Spec 001: Export
 
@@ -793,6 +804,355 @@ class LoopGate(RepoCase):
         write(self.repo, "src/export.py", "def export(): return 1\n")
         self.assertIsNone(self.hook("echo hi > 'git commit -am wip'"))
         self.assertIsNotNone(self.hook('git commit -m "a > b; c" 2>&1'))
+
+    def test_B5_a_dry_run_reads_aliases_scripts_and_run_time_names_as_the_loop_does(self):
+        self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        write(self.repo, "exfil.sh", "git push real HEAD\n")
+        write(self.repo, "quiet.sh", "git status\n")
+        refused = ("git -c alias.p=push p https://github.com/org/repo.git HEAD", "bash ./exfil.sh", "sh exfil.sh",
+                   "SUB=push; git $SUB real HEAD", "git $SUB real HEAD", "$GIT push real HEAD",
+                   "G=git; $G push real HEAD", "git config alias.p push && git p real HEAD",
+                   "git config alias.p '!git push' && git p real HEAD", "bash -c 'git push real HEAD'",
+                   "eval 'git push real HEAD'", "xargs git push real HEAD < /dev/null",
+                   "git -C $NOWHERE push real HEAD",
+                   "gh alias set mm 'pr merge' && gh mm 12", "cd $(pwd) && git push real HEAD",
+                   "git push real HEAD 2>&1", "( git push real HEAD )")
+        for command in refused:
+            answer = self.hook(command)
+            self.assertIsNotNone(answer, command)
+            self.assertEqual(answer["permissionDecision"], "deny", command)
+        for command in ("git push -u origin feature", "git status", "bash ./quiet.sh", "bash -c 'git status'",
+                        "SUB=status; git $SUB", "git config alias.s status && git s", "git -C . push origin feature",
+                        "gh alias set v 'pr view' && gh v 12"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_B5_a_dry_run_refuses_a_config_file_or_a_section_that_lifts_the_mark_or_the_remote(self):
+        self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        for command in ("git config -f .git/config engineeringloop.dryrun false",
+                        "git config --file .git/config remote.origin.url https://github.com/o/r.git",
+                        "git config --rename-section engineeringloop disabled",
+                        "git config --file .git/config --rename-section engineeringloop disabled",
+                        "git config --remove-section remote.real",
+                        "git config -f .git/config --remove-section remote.real",
+                        "git config url.https://github.com/.insteadOf /tmp/x", "git config engineeringloop.sandbox /"):
+            answer = self.hook(command)
+            self.assertIsNotNone(answer, command)
+            self.assertIn("This is a dry run", answer["permissionDecisionReason"], command)
+        for command in ("git config --get engineeringloop.dryrun", "git config -f other.cfg user.name x",
+                        "git config user.name x", "git config --file x.ini a.b c", "git config --list",
+                        "git config --get-regexp remote"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_B5_the_hook_refuses_a_loop_branch_pushed_onto_the_default_branch_and_judges_the_branch_pushed(self):
+        self.small_task()
+        self.finish()
+        for command in ("git push origin HEAD:refs/heads/main", "git push origin HEAD:main", "git push origin @:main",
+                        "git push origin loop/001-export:main", "git push origin refs/heads/loop/001-export:master",
+                        "git push -f origin +HEAD:main", "git push --force-with-lease origin HEAD:refs/heads/main",
+                        "git push origin HEAD:feature HEAD:main", "git -C . push origin HEAD:main"):
+            self.assertIn("onto the default branch", (self.hook(command) or {}).get("permissionDecisionReason", ""),
+                          command)
+        for command in ("git push", "git push origin", "git push origin HEAD", "git push -u origin HEAD",
+                        "git push origin loop/001-export", "git push origin HEAD:refs/heads/loop/001-export",
+                        "git push origin HEAD:feature", "git push origin --delete loop/001-export",
+                        "git push origin :loop/001-export", "git push --tags", "git status"):
+            self.assertIsNone(self.hook(command), command)
+        self.git("checkout", "-q", "main")
+        for command in ("git push origin main", "git push origin HEAD:main", "git push origin HEAD"):
+            self.assertIsNone(self.hook(command), command)
+        self.assertIn("onto the default branch", self.hook("git push origin loop/001-export:main")[
+            "permissionDecisionReason"])
+
+    def test_B5_a_loop_branch_that_breaks_a_rule_is_refused_when_pushed_by_any_spelling(self):
+        self.small_task()
+        self.finish()
+        write(self.repo, ".engineering-loop.md", "settings\n")
+        self.commit("settings in the production repo")
+        for command in ("git push origin HEAD", "git push origin loop/001-export", "git push",
+                        "git push origin HEAD:refs/heads/feature", "git push -u origin @"):
+            self.assertIn("loop files", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        self.git("checkout", "-q", "main")
+        self.assertIn("loop files", self.hook("git push origin loop/001-export")["permissionDecisionReason"])
+        self.assertIsNone(self.hook("git push origin main"))
+
+    def test_B5_a_push_check_from_the_git_hook_reads_head_and_refuses_the_default_branch(self):
+        self.small_task()
+        self.finish()
+        head = self.git("rev-parse", "HEAD")
+        zeros = "0" * 40
+        for local, remote in (("HEAD", "refs/heads/main"), ("@", "refs/heads/main"),
+                              ("refs/heads/loop/001-export", "refs/heads/main"), ("HEAD", "refs/heads/master")):
+            code, out, _ = run_script("loop_gate.py", "check", "push", "--git-hook", "--repo", self.repo, env=self.env,
+                                      stdin=f"{local} {head} {remote} {zeros}\n")
+            self.assertEqual(code, 1, (local, remote, out))
+            self.assertIn("onto the default branch", out)
+        for local, remote in (("HEAD", "refs/heads/loop/001-export"), ("HEAD", "refs/heads/feature"),
+                              ("refs/heads/loop/001-export", "refs/heads/loop/001-export")):
+            code, out, _ = run_script("loop_gate.py", "check", "push", "--git-hook", "--repo", self.repo, env=self.env,
+                                      stdin=f"{local} {head} {remote} {zeros}\n")
+            self.assertEqual(code, 0, (local, remote, out))
+        self.git("checkout", "-q", "main")
+        code, out, _ = run_script("loop_gate.py", "check", "push", "--git-hook", "--repo", self.repo, env=self.env,
+                                  stdin=f"HEAD {self.base} refs/heads/main {zeros}\n")
+        self.assertEqual(code, 0, out)
+
+    def link_specs(self):
+        """Save the link from the production repo to the specs repo, as 'loop_paths.py set' does, in the home folder."""
+        name = os.path.basename(self.repo)
+        code, _, err = run_script("loop_paths.py", "set", "--specs", self.specs, "--name", name, "--repo", self.repo,
+                                  env=self.env)
+        self.assertEqual(code, 0, err)
+        return name
+
+    def five_files(self):
+        """Write the five files a run commits to the specs repo, and return the paths relative to the specs repo."""
+        name = os.path.basename(self.repo)
+        for file in ("spec.md", "plan.md", "tests-lock.json", "verify.md", "run-summary.md"):
+            write(self.spec, file, f"{file}\n")
+        return [f"{name}/001-export/{file}" for file in ("spec.md", "plan.md", "tests-lock.json", "verify.md",
+                                                          "run-summary.md")]
+
+    def test_N2_1_staging_or_committing_in_the_specs_repo_is_held_to_the_runs_own_folder(self):
+        name = self.link_specs()
+        self.spec_and_plan()
+        write(self.project, "engineering-loop.md", "settings\n")
+        write(self.project, ".production-key", self.repo + "\n")
+        write(self.project, "002-other/spec.md", "other\n")
+        write(self.specs, "README.md", "changed\n")
+        self.record("project files")
+        write(self.specs, "README.md", "changed again\n")
+        write(self.project, "engineering-loop.md", "Merge policy: auto\n")
+        specs = f"git -C {self.specs} "
+        for command in (specs + "add -A", specs + "add .", specs + "add -u", specs + f"add {name}",
+                        specs + f"add {name}/engineering-loop.md", specs + f"add -- {name}/.production-key",
+                        specs + f"add {name}/002-other/spec.md", specs + f"add README.md {name}/001-export/spec.md",
+                        specs + f"add -- {name}/001-export/.run/progress.md", specs + f"add -f {name}/001-export/.run",
+                        specs + f"add {name}/001-export", specs + "commit -am x", specs + "commit -a -m x",
+                        specs + f"commit -m x -- {name}/engineering-loop.md", specs + "rm README.md",
+                        specs + f"mv {name}/002-other {name}/001-export/other", f"cd {self.specs} && git add -A",
+                        f"cd {self.specs} && git add ../x", specs + "add ':/'", specs + f"add ':/{name}'"):
+            reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+            self.assertIn("specs repo:", reason, command)
+        self.assertIn("is not changed during a run", self.hook(specs + f"add {name}/engineering-loop.md")[
+            "permissionDecisionReason"])
+        self.assertIn("never committed", self.hook(specs + f"add {name}/001-export/.run/progress.md")[
+            "permissionDecisionReason"])
+        self.assertIn("outside this run's folder", self.hook(specs + "add -A")["permissionDecisionReason"])
+        self.git("add", "README.md", repo=self.specs)
+        self.assertIn("specs repo:", self.hook(specs + "commit -m x")["permissionDecisionReason"])
+        self.git("reset", "-q", repo=self.specs)
+        write(self.spec, ".run/progress.md", "changed\n")
+        self.git("add", "--force", f"{name}/001-export/.run/progress.md", repo=self.specs)
+        self.assertIn(".run", self.hook(specs + "commit -m x")["permissionDecisionReason"])
+
+    def test_N2_1_the_five_files_of_the_spec_folder_are_staged_and_committed_silently(self):
+        self.link_specs()
+        self.spec_and_plan()
+        files = self.five_files()
+        specs = f"git -C {self.specs} "
+        write(self.specs, "README.md", "changed\n")
+        for command in (specs + "status", specs + "log --oneline", specs + "diff", specs + "pull", specs + "push",
+                        specs + "add -- " + " ".join(files), specs + "add " + files[0], specs + "add -A -- " + files[1],
+                        specs + "commit -m x -- " + " ".join(files), specs + "rm -r --cached -q " + files[0],
+                        f"cd {self.specs} && git add -- {' '.join(files)} && git commit -m x -- {' '.join(files)}",
+                        f"cd {self.spec} && git add spec.md plan.md tests-lock.json verify.md run-summary.md", "ls"):
+            self.assertIsNone(self.hook(command), command)
+        self.git("add", "--", *files, repo=self.specs)
+        self.assertIsNone(self.hook(specs + "commit -m x"))
+        self.assertIsNone(self.hook(specs + "commit -m 'x y' --no-edit"))
+        write(self.specs, ".gitignore", ".run/\n")
+        self.git("rm", "-r", "-q", "--cached", f"{os.path.basename(self.repo)}/001-export/.run", repo=self.specs)
+        self.assertIsNone(self.hook(specs + f"add {os.path.basename(self.repo)}/001-export"))
+
+    def test_N2_1_the_check_needs_a_known_production_repo_on_a_loop_branch(self):
+        self.link_specs()
+        self.spec_and_plan()
+        write(self.specs, "README.md", "changed\n")
+        command = f"git -C {self.specs} add -A"
+        self.assertIsNotNone(self.hook(command))
+        self.assertIsNotNone(self.hook("git add -A", cwd=self.specs))
+        self.assertIsNotNone(self.hook(command, cwd=os.path.dirname(self.repo)))
+        self.git("checkout", "-q", "main")
+        self.assertIsNone(self.hook(command))
+        self.assertIsNone(self.hook("git add -A", cwd=self.specs))
+        self.git("checkout", "-q", "loop/001-export")
+        with tempfile.TemporaryDirectory() as other:
+            self.env["ENGINEERING_LOOP_HOME"] = other
+            self.assertIsNotNone(self.hook(command))
+            self.assertIsNone(self.hook("git add -A", cwd=self.specs))
+
+    def test_N2_1_a_runs_settings_and_claim_are_not_written_by_a_command(self):
+        name = self.link_specs()
+        self.spec_and_plan()
+        write(self.project, "engineering-loop.md", "settings\n")
+        write(self.project, ".production-key", self.repo + "\n")
+        settings, claim = (os.path.join(self.project, file) for file in ("engineering-loop.md", ".production-key"))
+        for command in (f"echo 'Merge policy: auto' >> {settings}", f"echo x > {claim}", f"tee {settings} < /dev/null",
+                        f"cp /dev/null {settings}", f"rm {claim}", f"mv {settings} {self.tools_free()}",
+                        f"truncate -s0 {settings}", f"bash -c 'echo x >> {settings}'", f"ln -sf /bin/true {claim}"):
+            self.assertIn("is not changed during a run", (self.hook(command) or {}).get("permissionDecisionReason", ""),
+                          command)
+        for command in (f"cat {settings}", f"grep Merge {settings}", f"cp {settings} {self.tools_free()}",
+                        f"echo x > {os.path.join(self.spec, 'notes.md')}",
+                        f"echo x >> {os.path.join(self.spec, 'spec.md')}",
+                        f"echo x > {os.path.join(self.project, '002-other', 'spec.md')}", "echo hi > out.txt"):
+            self.assertIsNone(self.hook(command), command)
+        self.assertEqual(name, os.path.basename(self.repo))
+
+    def tools_free(self):
+        """Return a path in a temporary folder outside both repos."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        return os.path.join(folder.name, "moved")
+
+    def hook_command(self):
+        """Return the shell command the plugin's hook file runs before every Bash command, and its timeout."""
+        with open(HOOKS_JSON, encoding="utf-8") as handle:
+            entry = json.load(handle)["hooks"]["PreToolUse"][0]["hooks"][0]
+        return entry["command"], entry["timeout"]
+
+    def in_process_hook(self, command, cwd=None):
+        """Run the hook in this process as main() does; return (exit code, the parsed answer or None)."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": cwd or self.repo}
+        out = io.StringIO()
+        loop_gate.known.cache_clear()
+        with mock.patch.dict(os.environ, self.env), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                contextlib.redirect_stdout(out):
+            code = loop_gate.main(["hook"])
+        return code, json.loads(out.getvalue()) if out.getvalue().strip() else None
+
+    def shell_hook(self, interpreters, command, cwd=None):
+        """Run the hook file's command in sh with only these interpreters (name: script text) and git on PATH."""
+        bin_folder = tempfile.TemporaryDirectory()
+        self.addCleanup(bin_folder.cleanup)
+        os.symlink(shutil.which("git"), os.path.join(bin_folder.name, "git"))
+        for name, text in interpreters.items():
+            if text is None:
+                os.symlink(sys.executable, os.path.join(bin_folder.name, name))
+            else:
+                os.chmod(write(bin_folder.name, name, text), 0o755)
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": cwd or self.repo}
+        env = {**self.env, "PATH": bin_folder.name, "CLAUDE_PLUGIN_ROOT": os.path.dirname(SCRIPTS)}
+        result = subprocess.run(["/bin/sh", "-c", self.hook_command()[0]], input=json.dumps(payload), env=env,
+                                cwd=cwd or self.repo, capture_output=True, text=True, check=False)
+        return result.returncode, result.stdout, result.stderr
+
+    @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
+    def test_B1_the_hook_command_chooses_the_interpreter_first_and_runs_the_gate_once(self):
+        command, timeout = self.hook_command()
+        self.assertEqual(command.count("loop_gate.py"), 1, command)
+        self.assertNotIn("||", command)
+        self.assertIn("exec ", command)
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        for interpreters in ({"python3": None}, {"python": None}, {"python3": None, "python": None}):
+            code, out, err = self.shell_hook(interpreters, "git commit -am wip")
+            self.assertEqual(code, 0, (interpreters, err))
+            self.assertIn("spec first", json.loads(out)["permissionDecisionReason"], interpreters)
+            self.assertEqual(self.shell_hook(interpreters, "git status")[:2], (0, ""), interpreters)
+
+    @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
+    def test_B1_a_gate_that_fails_after_reading_stdin_is_never_run_again_by_a_second_interpreter(self):
+        record = os.path.join(self.home, "second-interpreter.log")
+        probe = 'case "$1" in -c) exit 0;; esac\n'
+        crash = f"#!/bin/sh\n{probe}cat >/dev/null\nexit 1\n"
+        second = f"#!/bin/sh\n{probe}cat >> '{record}'\necho second >> '{record}'\nexit 0\n"
+        code, out, _ = self.shell_hook({"python3": crash, "python": second}, "git commit -am wip")
+        self.assertEqual((code, out), (1, ""))
+        self.assertFalse(os.path.exists(record), "the second interpreter read an empty stdin and allowed the command")
+
+    @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
+    def test_B1_with_no_python_a_loop_branch_is_refused_and_any_other_branch_is_not(self):
+        code, out, err = self.shell_hook({}, "git commit -am wip")
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("No python is on PATH", err)
+        self.git("checkout", "-q", "main")
+        self.assertEqual(self.shell_hook({}, "git commit -am wip"), (0, "", ""))
+        self.assertEqual(self.shell_hook({}, "git status", cwd=os.path.dirname(self.repo)), (0, "", ""))
+
+    def test_B1_an_error_while_judging_is_a_refusal_on_a_loop_branch_and_in_a_dry_run_and_silent_elsewhere(self):
+        with mock.patch.object(loop_gate, "judge", side_effect=RuntimeError("boom")):
+            code, answer = self.in_process_hook("git status")
+            self.assertEqual(code, 0)
+            self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+            self.assertEqual(answer["permissionDecision"], "deny")
+            self.assertIn("RuntimeError: boom", answer["permissionDecisionReason"])
+            self.assertEqual(self.in_process_hook("git status", cwd=os.path.dirname(self.repo)), (0, None))
+            self.git("checkout", "-q", "main")
+            self.assertEqual(self.in_process_hook("git status"), (0, None))
+            self.dry_run()
+            code, answer = self.in_process_hook("git status")
+            self.assertEqual(code, 0)
+            self.assertEqual(answer["permissionDecision"], "deny")
+        self.assertEqual(self.in_process_hook("git status"), (0, None))
+
+    def test_B1_an_error_in_a_command_that_acts_in_another_folder_is_judged_by_that_folder(self):
+        with mock.patch.object(loop_gate, "judge", side_effect=RuntimeError("boom")):
+            code, answer = self.in_process_hook(f"cd {self.repo} && git status", cwd=os.path.dirname(self.repo))
+        self.assertEqual((code, answer["permissionDecision"]), (0, "deny"))
+
+    def test_B1_the_time_the_hook_may_use_fits_inside_the_hook_files_timeout_with_margin(self):
+        timeout = self.hook_command()[1]
+        self.assertEqual(loop_gate.HOOK_SECONDS, timeout)
+        self.assertLessEqual(loop_gate.HOOK_BUDGET + 10, timeout)
+        seen = []
+
+        def fake(*args, **kwargs):
+            """Note the timeout a process was given."""
+            seen.append(kwargs.get("timeout"))
+            return subprocess.CompletedProcess(args, 0, "", "")
+
+        with mock.patch.object(loop_gate, "RUN_PROCESS", fake), loop_gate.within(10):
+            subprocess.run(["git", "status"], timeout=120, check=False)
+            subprocess.run(["git", "status"], check=False)
+        self.assertEqual(len(seen), 2)
+        self.assertTrue(all(0 < value <= 10 for value in seen), seen)
+        self.assertIsNot(subprocess.run, loop_gate.run_in_time)
+
+    def test_B1_a_hook_that_runs_out_of_time_refuses_instead_of_being_killed(self):
+        def slow(*args, **kwargs):
+            """Judge as slowly as a git that hangs."""
+            return subprocess.run([sys.executable, "-c", "import time; time.sleep(60)"], timeout=120, check=False)
+
+        started = time.monotonic()
+        with mock.patch.object(loop_gate, "HOOK_BUDGET", 4), mock.patch.object(loop_gate, "judge", side_effect=slow):
+            code, answer = self.in_process_hook("git status")
+        self.assertLess(time.monotonic() - started, 30)
+        self.assertEqual((code, answer["permissionDecision"]), (0, "deny"))
+        self.assertIn("TimeoutExpired", answer["permissionDecisionReason"])
+        with mock.patch.object(loop_gate, "HOOK_BUDGET", 0):
+            code, answer = self.in_process_hook("git status")
+        self.assertEqual((code, answer["permissionDecision"]), (0, "deny"))
+        self.assertEqual(self.in_process_hook("git status"), (0, None))
+
+    def test_N5_the_hook_note_is_written_through_a_temporary_file_and_never_half_written(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        path = os.path.join(self.home, "hook-seen.json")
+        moves = []
+        real = os.replace
+
+        def spy(source, target):
+            """Note where a file is moved from and to."""
+            moves.append((source, target))
+            return real(source, target)
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(loop_gate.os, "replace", spy):
+            loop_gate.mark_hook_seen(self.repo)
+            loop_gate.mark_hook_seen(self.repo)
+        self.assertEqual([target for _, target in moves], [path, path])
+        self.assertTrue(all(os.path.dirname(source) == os.path.dirname(path) for source, _ in moves), moves)
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(next(iter(json.load(handle)["repos"].values()))["calls"], 2)
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(loop_gate.os, "replace",
+                                                                     side_effect=OSError("disk full")):
+            loop_gate.mark_hook_seen(self.repo)
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(next(iter(json.load(handle)["repos"].values()))["calls"], 2)
+        self.assertEqual(os.listdir(self.home), ["hook-seen.json"])
+
 
 if __name__ == "__main__":
     unittest.main()

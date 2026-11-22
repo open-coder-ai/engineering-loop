@@ -6,8 +6,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/loop_gate.py\" hook || python \"${CLAUDE_PLUGIN_ROOT}/scripts/loop_gate.py\" hook",
-            "timeout": 30
+            "command": "for p in python3 python; do command -v \"$p\" >/dev/null 2>&1 && \"$p\" -c \"\" >/dev/null 2>&1 && exec \"$p\" \"${CLAUDE_PLUGIN_ROOT}/scripts/loop_gate.py\" hook; done; case \"$(git symbolic-ref --quiet --short HEAD 2>/dev/null)\" in loop/[0-9]*-*) echo \"Engineering loop: refused. No python is on PATH, so the gate cannot judge commands on a loop branch.\" >&2; exit 2;; esac; exit 0",
+            "timeout": 60
           }
         ]
       }

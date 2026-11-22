@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -47,6 +48,19 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 
 class Stop(Exception):
     """The dry run could not be set up, reported or cleaned."""
+
+
+def rmtree(path):
+    """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise)."""
+    def retry(function, failed, _error):
+        """Make the failed path writable and try the removal again."""
+        os.chmod(failed, stat.S_IWRITE)
+        function(failed)
+
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=retry)
+    else:
+        shutil.rmtree(path, onerror=retry)
 
 
 def git(repo, *args):
@@ -135,12 +149,11 @@ def start(args):
     git(production, "commit", "-q", "-m", f"{case['name']}: the project before the dry run")
     git(production, "remote", "add", "origin", origin)
     git(production, "push", "-q", "-u", "origin", "main")
-    git(production, "config", "engineeringloop.dryrun", "true")
-    git(production, "config", "engineeringloop.sandbox", sandbox)
-    for repo in (production, specs):
-        os.makedirs(repo, exist_ok=True)
+    os.makedirs(specs, exist_ok=True)
     git(specs, "init", "-q", "-b", "main")
     for repo in (production, specs):
+        git(repo, "config", "engineeringloop.dryrun", "true")
+        git(repo, "config", "engineeringloop.sandbox", sandbox)
         git(repo, "config", "user.name", "Engineering Loop dry run")
         git(repo, "config", "user.email", "dry-run@example.invalid")
         git(repo, "config", "commit.gpgsign", "false")
@@ -321,7 +334,7 @@ def clean(args):
         with open(path, "w", encoding="utf-8") as handle:
             json.dump(saved, handle, indent=2, sort_keys=True)
             handle.write("\n")
-    shutil.rmtree(sandbox)
+    rmtree(sandbox)
     last = os.path.join(loop_paths.home(), LAST)
     if os.path.exists(last):
         with open(last, encoding="utf-8") as handle:
