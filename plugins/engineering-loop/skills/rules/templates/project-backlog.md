@@ -1,0 +1,18 @@
+# Backlog: [project]
+<!-- Items in the order they should run. An ID is W and three digits. One item is one run.
+     In an empty repo the first item is a skeleton: Kind skeleton, After none. A repair item is made by the
+     driver, never written here. Areas: api, ui, data, security, infra, dependencies, docs, a pack in checks/, or none. -->
+
+## M1: [milestone name]
+
+### W001: [title]
+- After: none
+- Kind: [skeleton | feature]
+- Goal: [one or two sentences]
+- Must:
+  - [a statement a test in the repo can prove]
+- Not doing: [what this item leaves to another item, with its ID]
+- Goals: G1 · Rules: P1 · Decisions: D1
+- Areas: [api, ui, data, security, infra, dependencies, docs, or none]
+- Human checks: [H... or none]
+- Size: about [n] tasks
