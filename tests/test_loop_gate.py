@@ -23,10 +23,10 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a user clicks Export, the system returns a CSV | tests/test_export.py | yes | src/export.py | pass | |
-| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | yes | src/export.py | pass | |
+| R1 | When a user clicks Export, the system returns a CSV | tests/test_export.py | 1 passed | src/export.py | pass | |
+| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |
 """
-R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | yes | src/export.py | pass | |"
+R2 = "| R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |"
 
 
 class LoopGate(RepoCase):
@@ -613,11 +613,11 @@ class LoopGate(RepoCase):
             (R2.replace("| pass |", "| passed with notes |"), "must be exactly pass, fail or cannot tell"),
             (R2 + "\n" + R2, "R2 has more than one row"),
             (R2 + "\n" + R2.replace("R2", "R7"), "R7 is not a requirement in the spec"),
-            (R2.replace("| tests/test_export.py | yes |", "| the unit tests | yes |"), "names no file"),
-            (R2.replace("| yes |", "| no |"), "'Ran and passed' says 'no'"),
-            (R2.replace("| yes |", "| 0 passed, 3 failed |"), "'Ran and passed' says '0 passed, 3 failed'"),
-            (R2.replace("| yes |", "| skipped |"), "'Ran and passed' says 'skipped'"),
-            (R2.replace("| yes |", "| . |"), "'Ran and passed' says '.'"),
+            (R2.replace("| tests/test_export.py | 1 passed |", "| the unit tests | 1 passed |"), "names no file"),
+            (R2.replace("| 1 passed |", "| no |"), "'Ran and passed' says 'no'"),
+            (R2.replace("| 1 passed |", "| 0 passed, 3 failed |"), "'Ran and passed' says '0 passed, 3 failed'"),
+            (R2.replace("| 1 passed |", "| skipped |"), "'Ran and passed' says 'skipped'"),
+            (R2.replace("| 1 passed |", "| . |"), "'Ran and passed' says '.'"),
             (R2.replace("| pass | |", "| fail | |"), "'fail' with no reason"),
         )
         self.small_task()

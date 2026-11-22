@@ -17,15 +17,36 @@ import loop_paths
 from loop_md import requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
-PASSED = re.compile(r"^yes\b|\bpass(ed|es|ing)?\b|\bok\b|\bsuccess(ful|fully)?\b")
-NONE_PASSED = re.compile(
-    r"\b0\s+(tests?\s+)?pass(ed|ing)?\b|\bpass(ed|ing)?\s*[:=]\s*0\b|^no\b|\bnot (ok|run)\b|\bdid not\b"
-)
-BAD = r"(?:fail(?:ed|ures?|ing|s)?|errors?|errored)"
+BAD = r"(?:failed|failures?|failing|errors?|errored)"
 COUNT_BEFORE = re.compile(rf"\b(\d+|no)\s+(?:tests?\s+)?{BAD}\b")
 COUNT_AFTER = re.compile(rf"\b{BAD}\s*[:=]\s*(\d+)\b")
-WRONG = re.compile(rf"\b{BAD}\b")
-TESTS_RUN = re.compile(r"\btests? run\s*[:=]\s*(\d+)")
+WRONG = re.compile(rf"\b{BAD}\b|\bfail\b|\bbuild failed\b")
+NEGATED = re.compile(
+    r"\bnot\s+(?:passed|pass|ok|run)\b|\bdid not\b|\bno tests?\b(?!\s+(?:failed|failures?|errors?))|\bnothing\b"
+    r"|\bnone\b|\b0\s+(?:tests?\s+)?pass(?:ed|ing)?\b|\bpass(?:ed|ing)?\s*[:=]\s*0\b|\bno\s+passes\b"
+)
+PASSED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+|specs?\s+|examples?\s+)?(?:passed|passing)\b"),
+                re.compile(r"\bpassed\s*[:=]\s*(\d+)\b"))
+SKIPPED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+)?(?:skipped|pending|ignored|xfailed|xfail)\b"),
+                 re.compile(r"\b(?:skipped|skips|pending|ignored)\s*[:=]\s*(\d+)\b"),
+                 re.compile(r"\bexpected failures\s*=\s*(\d+)\b"))
+RUN_COUNT = (re.compile(r"\btests?\s+run\s*[:=]\s*(\d+)\b"), re.compile(r"\b(\d+)\s+(?:examples?|total)\b"))
+RAN_COUNT = re.compile(r"\bran\s+(\d+)\s+tests?\b")
+SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
+CASE_PASSED = re.compile(r"\S+::\S+\s+passed\b")
+GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
+CARGO = re.compile(r"\btest result:\s*(\w+)\.\s*(\d+) passed;\s*(\d+) failed;?(?:\s*\d+ ignored;?)?"
+                   r"(?:\s*\d+ measured;?)?(?:\s*\d+ filtered out;?)?(?:\s*finished in [\d.]+s)?")
+MAVEN = re.compile(r"\btests run:\s*(\d+),\s*failures:\s*(\d+),\s*errors:\s*(\d+)(?:,\s*skipped:\s*(\d+))?")
+FAILURE_WORDS = (r"(?:time(?:d)?[\s-]?out|crash(?:ed)?|panic(?:ked)?|killed|aborted|segmentation fault|segfault"
+                 r"|core dumped|interrupted|cancel(?:l)?ed)")
+FAILURE_WORD = re.compile(rf"\b{FAILURE_WORDS}\b")
+ZERO_FAILURE = re.compile(rf"\b0\s+{FAILURE_WORDS}\b|\b{FAILURE_WORDS}\s*[:=]\s*0\b")
+UNEXPECTED = re.compile(r"\bunexpected successes\s*=\s*\d+\b")
+EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|return(?:ed)?(?:[\s_]+(?:status|code))?"
+                  r"|returncode|rc|status)\s*[:=]?\s*(-?\d+)\b")
+OK_WORD = re.compile(r"(?<!not )\bok\b")
+QUOTE_LIMIT = 60
 NAME = re.compile(r"[\w./\\-]*\w")
 FILE = re.compile(r"[\w./-]*\w\.\w+")
 COMMAND = re.compile(r"^`?command:\s*\S")
@@ -191,7 +212,7 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
     index = tracked_index(repo, rev) if repo else None
     for cells in table:
-        req_id, tests, ran, result, reason = cells[0], cells[2], cells[3].lower(), cells[5].lower(), cells[6]
+        req_id, tests, result, reason = cells[0], cells[2], cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
         elif result == "pass" and not names_evidence(tests, repo, rev, index):
@@ -200,27 +221,102 @@ def problems(spec_dir, repo=None, rev="HEAD"):
                 f"{' the production repo has at this commit' if repo else ''}; name the test file, or start the "
                 "cell with 'command:' when the requirement was proven by running the program."
             )
-        elif result == "pass" and not ran_and_passed(ran):
-            found.append(
-                f"verify.md: {req_id} is a pass but 'Ran and passed' says '{cells[3]}'; it must say the tests "
-                "passed (yes, passed, OK, or the runner's own line) and report no failure or error."
-            )
+        elif result == "pass" and ran_verdict(cells[3]):
+            quote = " ".join(cells[3].split())
+            quote = quote if len(quote) <= QUOTE_LIMIT else quote[:QUOTE_LIMIT] + "..."
+            found.append(f"verify.md: {req_id} is a pass but 'Ran and passed' says '{quote}'; {ran_verdict(cells[3])}.")
         elif result != "pass" and not reason:
             found.append(f"verify.md: {req_id} is '{result}' with no reason.")
     return found
 
 
+def cargo_total(text):
+    """Return (passed summed over every cargo 'test result' line, why not); any non-ok result refuses."""
+    total = 0
+    for status, passed, failed in CARGO.findall(text):
+        if status != "ok" or int(failed):
+            return 0, "it reports a failed cargo test result"
+        total += int(passed)
+    return total, None if total or not CARGO.search(text) else "no test passed (none ran, or all were ignored)"
+
+
+def maven_total(text):
+    """Return (passes over several Maven 'Tests run:' lines, why not); one line is left to the general reading."""
+    found = [tuple(int(part or 0) for part in match) for match in MAVEN.findall(text)]
+    if len(found) < 2:
+        return 0, None
+    if any(failures or errors for _, failures, errors, _ in found):
+        return 0, "it reports a failure or error count"
+    ran = [run - skipped for run, _, _, skipped in found]
+    total = ran[-1] if found[-1][0] == sum(run for run, *_ in found[:-1]) else sum(ran)
+    return total, None if total >= 1 else "no test passed (all were skipped, or none ran)"
+
+
+def numbers(patterns, text):
+    """Return every integer the patterns capture from the text."""
+    return [int(found) for pattern in patterns for found in pattern.findall(text)]
+
+
+def ran_verdict(cell):
+    """Return why a 'Ran and passed' cell is not evidence of a pass, or None when it is; a count is needed."""
+    text = " ".join(cell.strip().lower().split())
+    text = re.sub(r"^yes\b[\s,:;.-]*", "", text)
+    cargo, why = cargo_total(text)
+    maven, why = maven_total(text) if not why else (0, why)
+    if why:
+        return why
+    text = CARGO.sub(" ", text)
+    text = MAVEN.sub(" ", text) if maven else text
+    if NEGATED.search(text):
+        return "it says nothing passed or that the run did not pass"
+    exits = [int(code) for code in EXIT.findall(text)]
+    if any(code != 0 for code in exits):
+        return "it names a nonzero exit status"
+    cases = len(CASE_PASSED.findall(text))
+    goes = len(GO_OK.findall(text))
+    text = GO_OK.sub(" ", CASE_PASSED.sub(" ", text))
+    text = " ".join(word for word in text.split() if not re.search(r"[/\\]|\w\.\w|::", word))
+    if FAILURE_WORD.search(ZERO_FAILURE.sub(" ", text)):
+        return "it names a timeout, crash, abort or interruption"
+    for suite in SUITES.findall(text):
+        if any(int(count.replace("no", "0")) for count in COUNT_BEFORE.findall(suite)) or any(
+                int(count) for count in COUNT_AFTER.findall(suite)):
+            return "it reports a failed or errored test suite"
+    text = UNEXPECTED.sub(" ", SUITES.sub(" ", text))
+    skipped = numbers(SKIPPED_COUNT, text)
+    text = re.sub(r"\bexpected failures\s*=\s*\d+", " ", text)
+    bad = [int(found.group(1).replace("no", "0")) for found in COUNT_BEFORE.finditer(text)]
+    bad += [int(found) for found in COUNT_AFTER.findall(text)]
+    bad += [int(found) for found in re.findall(r"\b(?:failures|errors)\s*=\s*(\d+)", text)]
+    if any(bad):
+        return "it reports a failure or error count"
+    rest = COUNT_AFTER.sub(" ", COUNT_BEFORE.sub(" ", text))
+    rest = re.sub(r"\b(?:failures|errors)\s*=\s*\d+", " ", rest)
+    if WRONG.search(rest):
+        return "it names a failure without a count"
+    passed = numbers(PASSED_COUNT, text)
+    ran, unit = numbers(RUN_COUNT, text), numbers((RAN_COUNT,), text)
+    if unit and not OK_WORD.search(text):
+        return "it gives a run count without the runner's OK"
+    ran += unit
+    for values in (passed, skipped, ran):
+        if len(set(values)) > 1:
+            return "its summaries disagree"
+    total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0) + cargo + maven
+    if ran and not passed and not cases:
+        total = ran[0] - (skipped[0] if skipped else 0)
+    elif ran and passed and ran[0] != passed[0] + (skipped[0] if skipped else 0):
+        return "its summaries disagree"
+    if total >= 1:
+        return None
+    if ran or skipped or passed:
+        return "no test passed (all were skipped, or none ran)"
+    return "no test count found; say what ran: the runner's summary line"
+
+
 def ran_and_passed(cell):
-    """Say whether a 'Ran and passed' cell says the tests passed: by counts and status words, never by a path's text."""
-    text = " ".join(word for word in cell.strip().lower().split() if not re.search(r"[/\\]|\w\.\w|::", word))
-    counts = [found.group(1) for found in COUNT_BEFORE.finditer(text)] + COUNT_AFTER.findall(text)
-    if any(count not in ("0", "no") for count in counts):
-        return False
-    text = COUNT_AFTER.sub(" ", COUNT_BEFORE.sub(" ", text)).strip()
-    if NONE_PASSED.search(text) or WRONG.search(text):
-        return False
-    ran = TESTS_RUN.search(text)
-    return bool(PASSED.search(text)) or bool(ran and int(ran.group(1)) > 0)
+    """Say whether a 'Ran and passed' cell proves a pass: at least one passed, no failure, error or nonzero exit."""
+    return ran_verdict(cell) is None
 
 
 def stale(spec_dir, repo, rev="HEAD"):

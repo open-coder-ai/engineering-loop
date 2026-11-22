@@ -14,6 +14,8 @@ import loop_paths
 BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
+CHECKS = re.compile(r"^\s*-\s*Verification check:\s*(.*)$", re.MULTILINE)
+APP = re.compile(r"^\s*-\s*Verification app:\s*(.*)$", re.MULTILINE)
 PART = re.compile(r"[A-Za-z0-9_.-]+")
 SAFE_BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
@@ -73,31 +75,46 @@ def gh_json(gh, path):
         return None
 
 
-def protected_by_branch(answer):
-    """Return whether classic branch protection requires a status check; None when the answer has another shape."""
+def required_by_branch(answer):
+    """Return (checks, strict, admins) from classic protection, checks as (name, app id or None); None if malformed."""
     if not isinstance(answer, dict):
         return None
     protection = answer.get("protection")
     if protection is None:
-        return False
+        return [], False, False
     if not isinstance(protection, dict):
         return None
-    checks = protection.get("required_status_checks")
-    if checks is None:
-        return False
-    if not isinstance(checks, dict):
+    required = protection.get("required_status_checks")
+    if required is None:
+        return [], False, False
+    if not isinstance(required, dict):
         return None
-    listed = [checks.get(name) for name in ("contexts", "checks")]
+    listed = [required.get(name) for name in ("contexts", "checks")]
     if any(value is not None and not isinstance(value, list) for value in listed):
         return None
-    return checks.get("enforcement_level", "off") != "off" and any(listed)
+    if required.get("enforcement_level", "off") == "off":
+        return [], False, False
+    checks = {(str(name), None) for name in listed[0] or []}
+    for item in listed[1] or []:
+        if not isinstance(item, dict) or not isinstance(item.get("context"), str):
+            return None
+        app = item.get("app_id")
+        checks.add((item["context"], app if isinstance(app, int) and app > 0 else None))
+    admins = protection.get("enforce_admins")
+    return sorted(checks, key=str), required.get("strict") is True, isinstance(admins, dict) and admins.get(
+        "enabled") is True
 
 
-def protected_by_rules(answer):
-    """Return whether a ruleset on the branch requires a status check; None when the answer has another shape."""
+def required_by_rules(answer):
+    """Return (requirements, queues): (ruleset id, checks, strict) per required-checks rule, ids with a queue rule."""
     if not isinstance(answer, list) or not all(isinstance(rule, dict) for rule in answer):
         return None
+    found, queues = [], set()
     for rule in answer:
+        ident = rule.get("ruleset_id")
+        ident = ident if isinstance(ident, int) and ident > 0 else None
+        if rule.get("type") == "merge_queue":
+            queues.add(ident)
         if rule.get("type") != "required_status_checks":
             continue
         parameters = rule.get("parameters")
@@ -106,13 +123,67 @@ def protected_by_rules(answer):
         required = (parameters or {}).get("required_status_checks")
         if required is not None and not isinstance(required, list):
             return None
-        if required:
-            return True
-    return False
+        checks = []
+        for item in required or []:
+            if not isinstance(item, dict) or not isinstance(item.get("context"), str):
+                return None
+            app = item.get("integration_id")
+            checks.append((item["context"], app if isinstance(app, int) and app > 0 else None))
+        found.append((ident, checks, (parameters or {}).get("strict_required_status_checks_policy") is True))
+    return found, queues
 
 
-def github_enforces(key, branch):
-    """Return (True, None) when GitHub requires status checks on the branch, else (False, why not)."""
+def ruleset_flaw(gh, base, ident):
+    """Return why a ruleset can be skipped (not active, bypass actors, unreadable), or None when it cannot."""
+    if ident is None:
+        return "a ruleset's id was not reported, so it could not be read"
+    answer = gh_json(gh, f"{base}/rulesets/{ident}")
+    if not isinstance(answer, dict):
+        return f"ruleset {ident} could not be read"
+    if answer.get("enforcement") != "active":
+        return f"ruleset {ident} is not active"
+    bypass = answer.get("bypass_actors")
+    if not isinstance(bypass, list) or bypass:
+        return f"ruleset {ident} has bypass actors or does not report them, so the check can be skipped"
+    return None
+
+
+def sources_of(name, by_branch, by_rules):
+    """Return every place that requires the check: ('classic', app, strict, admins) or ('rules', app, ok, id)."""
+    found = []
+    for check, app in by_branch[0]:
+        if check == name:
+            found.append(("classic", app, by_branch[1], by_branch[2]))
+    for ident, checks, strict in by_rules[0]:
+        for check, app in checks:
+            if check == name:
+                found.append(("rules", app, strict or ident in by_rules[1], ident))
+    return found
+
+
+def judge_name(gh, base, branch, name, app, by_branch, by_rules):
+    """Return None when one named check is required up to date by an unbypassable rule, else the reason."""
+    found = sources_of(name, by_branch, by_rules)
+    if not found:
+        return "missing"
+    found = [source for source in found if str(source[1]) == app]
+    if not found:
+        return f"the required verification check does not come from the app {app} named in the settings"
+    why = []
+    for kind, _, fresh, extra in found:
+        if not fresh:
+            why.append(f"{branch} requires no up-to-date rule or merge queue, so the check may miss the candidate")
+        elif kind == "classic" and not extra:
+            why.append("branch protection does not apply to administrators, who could merge past the check")
+        elif kind == "rules" and ruleset_flaw(gh, base, extra):
+            why.append(ruleset_flaw(gh, base, extra))
+        else:
+            return None
+    return why[0]
+
+
+def github_enforces(key, branch, names, app):
+    """Return (True, None) when GitHub requires every named check, from the named app, on an up-to-date candidate."""
     repo = GITHUB.match(key)
     if repo and not all(PART.fullmatch(part) and set(part) != {"."} for part in repo.groups()):
         return False, "the origin remote's owner or name is not usable, so GitHub could not be asked"
@@ -122,16 +193,33 @@ def github_enforces(key, branch):
     if gh is None:
         return False, "the gh command is not installed, so GitHub could not be asked"
     base = "repos/" + "/".join(urllib.parse.quote(part, safe="") for part in repo.groups())
-    branch = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
-    by_branch = protected_by_branch(gh_json(gh, f"{base}/branches/{branch}"))
-    if by_branch:
-        return True, None
-    by_rules = protected_by_rules(gh_json(gh, f"{base}/rules/branches/{branch}"))
-    if by_rules:
-        return True, None
+    quoted = "/".join(urllib.parse.quote(part, safe="") for part in branch.split("/"))
+    real = gh_json(gh, base)
+    by_branch = required_by_branch(gh_json(gh, f"{base}/branches/{quoted}"))
+    by_rules = required_by_rules(gh_json(gh, f"{base}/rules/branches/{quoted}"))
+    if not isinstance(real, dict) or not isinstance(real.get("default_branch"), str):
+        return False, "GitHub could not be asked for the repository's default branch"
+    if real["default_branch"] != branch:
+        return False, f"the settings name {branch} as the default branch; the repository's is {real['default_branch']}"
     if by_branch is None or by_rules is None:
         return False, "GitHub could not be asked about the default branch's required checks"
-    return False, f"GitHub requires no status checks on {branch}"
+    outcomes = {name: judge_name(gh, base, branch, name, app, by_branch, by_rules) for name in sorted(names)}
+    if all(why == "missing" for why in outcomes.values()):
+        return False, f"GitHub does not require any of the named verification checks on {branch}"
+    for name, why in outcomes.items():
+        if why:
+            return False, (f"GitHub does not require the named verification check {name} on {branch}; every one "
+                           "must be required" if why == "missing" else why)
+    return True, None
+
+
+def named_checks(text):
+    """Return (names, app) from the settings' 'Verification check' and 'Verification app' lines."""
+    def value(pattern):
+        found = pattern.search(text)
+        return found.group(1).split("<!--")[0].strip().strip("[]` ") if found else ""
+    names = {name.strip() for name in value(CHECKS).split(",")} - {"", "none"}
+    return names, value(APP) if value(APP).isdigit() else ""
 
 
 def usable(branch):
@@ -162,7 +250,13 @@ def decide(repo, pr_only):
         return "pr-only", "the settings file names no default branch"
     if not usable(branch.group(1)):
         return "pr-only", "the default branch name in the settings file is not usable"
-    enforced, why = github_enforces(paths["key"], branch.group(1))
+    names, app = named_checks(text)
+    if not names:
+        return "pr-only", ("no verification check is named in the settings; the loop's own GitHub check is parked, "
+                           "so the run stops at the pull request")
+    if not app:
+        return "pr-only", "no verification app is named in the settings; name the app that produces the check"
+    enforced, why = github_enforces(paths["key"], branch.group(1), names, app)
     return ("auto", None) if enforced else ("pr-only", why)
 
 

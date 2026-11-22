@@ -88,9 +88,9 @@ __STAMP__
 ## Every requirement
 | ID | Wording (from the spec) | Tests that prove it (file, name) | Ran and passed | Code (file, lines) | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
-| R1 | When a report has rows, export returns a header line and one line per row | tests/test_export.py | yes | src/reports/export.py | pass | |
-| R2 | When a report is empty, export returns the header line only | tests/test_export.py | yes | src/reports/export.py | pass | |
-| R3 | When the caller's token does not match, export is refused | tests/test_login.py | yes | src/auth/login.py | pass | |
+| R1 | When a report has rows, export returns a header line and one line per row | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
+| R2 | When a report is empty, export returns the header line only | tests/test_export.py | 1 passed | src/reports/export.py | pass | |
+| R3 | When the caller's token does not match, export is refused | tests/test_login.py | 1 passed | src/auth/login.py | pass | |
 """
 T01_TESTS = "from src.reports.export import export\n\nassert export([]) == 'id,name\\n'\n"
 T01_CODE = "def export(rows):\n    return 'id,name\\n' + ''.join(f'{a},{b}\\n' for a, b in rows)\n"
@@ -340,7 +340,13 @@ class Run:
         touched = self.check("select_checks.py", "diff", "--base", base)
         if self.checked:
             self.case.assertIn("security: changed file src/auth/login.py", touched)
+        prepared = self.ok("verify_checkout.py", "prepare").splitlines()
+        checkout = prepared[0][len("checkout: "):]
+        self.case.addCleanup(shutil.rmtree, checkout, True)
+        self.case.assertEqual(prepared[1], "commit: " + self.case.git("rev-parse", "HEAD"))
         write(self.folder, "verify.md", text.replace("__STAMP__", self.ok("verify_record.py", "stamp", self.folder).strip()))
+        self.ok("verify_checkout.py", "status", checkout)
+        self.ok("verify_checkout.py", "clean", checkout)
         self.check("check_coverage.py", self.folder)
         self.check("verify_record.py", "check", self.folder)
         self.agent("verify", "verifier-agent")
