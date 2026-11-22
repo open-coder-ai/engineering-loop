@@ -238,11 +238,13 @@ class Projects(unittest.TestCase):
         self.run_git(self.tmp, "init", "-q", "--bare", "-b", "main", self.origin)
         self.run_git(self.tmp, "init", "-q", "-b", "main", self.prod)
         self.run_git(self.prod, "remote", "add", "origin", self.origin)
+        self.set_identity(self.prod)
         write(self.prod, "check.py", "import os, sys\nsys.exit(1 if os.path.exists('BROKEN') else 0)\n")
         self.run_git(self.prod, "add", "-A")
         self.run_git(self.prod, "commit", "-q", "-m", "start")
         self.run_git(self.prod, "push", "-q", "origin", "main")
         self.run_git(self.tmp, "init", "-q", "-b", "main", self.specs)
+        self.set_identity(self.specs)
         write(self.specs, "README.md", "specs\n")
         self.run_git(self.specs, "add", "-A")
         self.run_git(self.specs, "commit", "-q", "-m", "start")
@@ -266,6 +268,12 @@ class Projects(unittest.TestCase):
         self.rc_script = write(self.tmp, "rc.py", RC)
         self.agent_command = f"{sys.executable} {agent} __PROMPT__"
         self.write_project()
+
+    def set_identity(self, repo):
+        """Give a repo its own author, as the driver commits there and CI has no global identity."""
+        self.run_git(repo, "config", "user.name", "Test")
+        self.run_git(repo, "config", "user.email", "test@example.com")
+        self.run_git(repo, "config", "commit.gpgsign", "false")
 
     def run_git(self, repo, *args):
         """Run git as a test author and return its output."""
