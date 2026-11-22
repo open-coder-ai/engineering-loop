@@ -92,9 +92,13 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(self.budget("--runs", "3")[0], 0)
         self.record("agent", "--stage", "build", "--agent", "reviewer-agent")
         code, out, _ = self.budget("--runs", "3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 of 3 agent runs", out)
+        self.record("agent", "--stage", "build", "--agent", "reviewer-agent")
+        code, out, _ = self.budget("--runs", "3")
         self.assertEqual(code, 1)
-        self.assertIn("3 agent runs, limit 3", out)
-        self.assertIn("1 agent run(s) reported no token count", out)
+        self.assertIn("4 agent runs, limit 3", out)
+        self.assertIn("2 agent run(s) reported no token count", out)
 
     def test_budget_counts_tokens_against_the_limit(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--tokens", "1200")
@@ -105,6 +109,7 @@ class CollectRunSummary(unittest.TestCase):
 
     def test_budget_reads_its_limits_from_the_settings_file_beside_the_spec_folder(self):
         write(os.path.dirname(self.spec_dir), "engineering-loop.md", "- Budget per run: [1] agent runs · [none] tokens\n")
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(self.budget()[0], 0)
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(self.budget()[0], 1)
@@ -118,8 +123,12 @@ class CollectRunSummary(unittest.TestCase):
         self.assertIn("2 agent run(s) in flight", out)
         self.record("start", "--stage", "build", "--agent", "implementer-agent")
         code, out, _ = self.budget("--runs", "3")
+        self.assertEqual(code, 0, out)
+        self.assertIn("3 of 3 agent runs", out)
+        self.record("start", "--stage", "build", "--agent", "implementer-agent")
+        code, out, _ = self.budget("--runs", "3")
         self.assertEqual(code, 1)
-        self.assertIn("3 agent runs, limit 3", out)
+        self.assertIn("4 agent runs, limit 3", out)
 
     def test_budget_prints_runs_in_flight_and_runs_with_no_token_count_separately(self):
         for _ in range(3):

@@ -1,5 +1,6 @@
 """Say whether this run may merge its own pull request (auto) or must stop at an open one (pr-only), and why."""
 import argparse
+import datetime
 import json
 import os
 import re
@@ -13,7 +14,8 @@ BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
-MARKER = os.path.join(".run", "gate-hook.json")
+MARKER = "hook-seen.json"
+FRESH = datetime.timedelta(hours=12)
 
 
 def read(path):
@@ -32,11 +34,26 @@ def asked_for(settings_text):
     return "auto" if value == "auto" else "pr-only"
 
 
-def spec_folder(repo, paths):
-    """Return the spec folder of the loop branch the production repo is on, or None."""
-    branch = loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or ""
-    number = BRANCH.match(branch)
-    return loop_paths.spec_dir(paths, number.group(1)) if number else None
+def on_loop_branch(repo):
+    """Say whether the production repo is on a loop/[nnn]-... branch."""
+    return bool(BRANCH.match(loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or ""))
+
+
+def hook_recorded(root):
+    """Say whether the gate's hook recorded a call for this production repo in the last 12 hours.
+
+    The file is in the person's own folder and an agent with file access can write it: it tells a host with no
+    hook from one with a hook, and proves nothing against an agent that forges it.
+    """
+    try:
+        saved = json.loads(read(os.path.join(loop_paths.home(), MARKER)) or "")
+        seen = datetime.datetime.fromisoformat(str(saved["repos"][root]["seen"]).replace("Z", "+00:00"))
+    except (ValueError, KeyError, TypeError):
+        return False
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=datetime.timezone.utc)
+    age = datetime.datetime.now(datetime.timezone.utc) - seen
+    return datetime.timedelta(0) <= age <= FRESH
 
 
 def gh_json(gh, path):
@@ -54,20 +71,41 @@ def gh_json(gh, path):
 
 
 def protected_by_branch(answer):
-    """Say whether classic branch protection requires at least one status check."""
-    checks = ((answer.get("protection") or {}).get("required_status_checks") or {}) if isinstance(answer, dict) else {}
-    return checks.get("enforcement_level", "off") != "off" and bool(checks.get("contexts") or checks.get("checks"))
+    """Return whether classic branch protection requires a status check; None when the answer is not the shape expected."""
+    if not isinstance(answer, dict):
+        return None
+    protection = answer.get("protection")
+    if protection is None:
+        return False
+    if not isinstance(protection, dict):
+        return None
+    checks = protection.get("required_status_checks")
+    if checks is None:
+        return False
+    if not isinstance(checks, dict):
+        return None
+    listed = [checks.get(name) for name in ("contexts", "checks")]
+    if any(value is not None and not isinstance(value, list) for value in listed):
+        return None
+    return checks.get("enforcement_level", "off") != "off" and any(listed)
 
 
 def protected_by_rules(answer):
-    """Say whether a ruleset active on the branch requires at least one status check."""
-    rules = answer if isinstance(answer, list) else []
-    return any(
-        isinstance(rule, dict)
-        and rule.get("type") == "required_status_checks"
-        and (rule.get("parameters") or {}).get("required_status_checks")
-        for rule in rules
-    )
+    """Return whether a ruleset on the branch requires a status check; None when the answer is not the shape expected."""
+    if not isinstance(answer, list) or not all(isinstance(rule, dict) for rule in answer):
+        return None
+    for rule in answer:
+        if rule.get("type") != "required_status_checks":
+            continue
+        parameters = rule.get("parameters")
+        if parameters is not None and not isinstance(parameters, dict):
+            return None
+        required = (parameters or {}).get("required_status_checks")
+        if required is not None and not isinstance(required, list):
+            return None
+        if required:
+            return True
+    return False
 
 
 def github_enforces(key, branch):
@@ -79,35 +117,34 @@ def github_enforces(key, branch):
     if gh is None:
         return False, "the gh command is not installed, so GitHub could not be asked"
     base = f"repos/{repo.group(1)}/{repo.group(2)}"
-    by_branch = gh_json(gh, f"{base}/branches/{branch}")
-    if by_branch is not None and protected_by_branch(by_branch):
+    by_branch = protected_by_branch(gh_json(gh, f"{base}/branches/{branch}"))
+    if by_branch:
         return True, None
-    by_rules = gh_json(gh, f"{base}/rules/branches/{branch}")
-    if by_rules is not None and protected_by_rules(by_rules):
+    by_rules = protected_by_rules(gh_json(gh, f"{base}/rules/branches/{branch}"))
+    if by_rules:
         return True, None
     if by_branch is None or by_rules is None:
         return False, "GitHub could not be asked about the default branch's required checks"
     return False, f"GitHub requires no status checks on {branch}"
 
 
-def decide(repo, settings, pr_only):
+def decide(repo, pr_only):
     """Return ('auto', None) or ('pr-only', reason) for the production repo."""
     if pr_only:
         return "pr-only", "asked for with --pr-only"
     try:
         paths = loop_paths.resolve(repo)
     except loop_paths.NotSet as error:
-        if settings is None:
-            return "pr-only", f"no settings file: {error}"
-        paths = None
-    text = read(settings or paths["settings"])
+        return "pr-only", f"no settings file: {error}"
+    text = read(paths["settings"])
     if text is None:
-        return "pr-only", f"the settings file {settings or paths['settings']} is missing"
+        return "pr-only", f"the settings file {paths['settings']} is missing"
     if asked_for(text) != "auto":
         return "pr-only", "the settings file does not say 'Merge policy: auto'"
-    folder = spec_folder(repo, paths) if paths else None
-    if folder is None or not os.path.exists(os.path.join(folder, MARKER)):
-        return "pr-only", "the loop's gate has not been seen running as a hook in this session"
+    if not on_loop_branch(repo):
+        return "pr-only", "the production repo is not on a loop branch"
+    if not hook_recorded(paths["production"]):
+        return "pr-only", "the loop's gate has recorded no hook call for this repo in the last 12 hours"
     branch = DEFAULT_BRANCH.search(text)
     if not branch:
         return "pr-only", "the settings file names no default branch"
@@ -119,13 +156,12 @@ def main(argv=None):
     """Print the merge policy for this run; exit 0 with a decision, 2 outside a repository."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
-    parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
     parser.add_argument("--pr-only", action="store_true", help="stop at an open pull request whatever the settings say")
     args = parser.parse_args(argv)
     if loop_paths.production_root(args.repo) is None:
         print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
         return 2
-    policy, reason = decide(args.repo, args.settings, args.pr_only)
+    policy, reason = decide(args.repo, args.pr_only)
     print(f"merge policy: {policy}" + (f" ({reason})" if reason else ""))
     return 0
 

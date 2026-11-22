@@ -201,7 +201,7 @@ def read_or_empty(path):
 
 
 def budget(args):
-    """Compare the run so far with its budget; exit 1 when a limit is reached."""
+    """Compare the run with its budget: exit 1 when more agents are started than allowed, or the tokens are used up."""
     events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
     runs = [event for event in events if event["kind"] == "agent"]
     started = sum(1 for event in events if event["kind"] == "start")
@@ -212,7 +212,7 @@ def budget(args):
     max_runs = args.runs if args.runs is not None else max_runs
     max_tokens = args.tokens if args.tokens is not None else max_tokens
     over = []
-    if max_runs is not None and used_runs >= max_runs:
+    if max_runs is not None and used_runs > max_runs:
         over.append(f"{used_runs} agent runs, limit {max_runs}")
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
