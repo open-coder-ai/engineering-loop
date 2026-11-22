@@ -109,8 +109,27 @@ Used only to build the block the person asked for in step 5, or when they ask wh
   `.chock/dependency-allowlist.txt`), block-unapproved-egress (needs an egress allowlist), limit-diff-size,
   guard-deletion, scan-suppression-markers
 
-## 5. Commit and report
+## 5. Optional: a verification check that GitHub enforces
+Offer this once; with `--no-questions` skip it. A person does every part of it: you print the instructions and the
+filled template, and nothing more. Do not create the secret, do not change branch rules, and do not commit the
+workflow or write to the specs repo's `.github/` folder.
+1. Print `templates/verify-status.yml` with `__ENGINEERING_LOOP_REF__` replaced by the full commit of the
+   engineering-loop plugin the person wants pinned (ask them for it; never write a branch or tag name there).
+2. Tell the person to copy it into the **specs repo** as `.github/workflows/engineering-loop-verify.yml`, and to add
+   the secret `ENGINEERING_LOOP_STATUS_TOKEN` there: a fine-grained token on the production repo with Contents read
+   and Commit statuses write, and nothing else. It must not be the token this agent uses.
+3. Tell the person to require the status `engineering-loop/verified` in the production repo's branch rules, and
+   `engineering-loop/all-pass` as well if the loop may auto-merge (the merge policy asks for it).
+4. Tell the person what this costs: the production repo then refuses every pull request that is not a verified loop
+   run, unless they list bypass actors; and it holds only where this agent's credential cannot write commit
+   statuses, edit that workflow or bypass the rules.
+To see what the workflow would post, without posting, from the specs repo checkout:
+`python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" ci-status --specs [specs repo] --work [empty folder]
+--spec-folder [project]/[nnn]-[slug] --print`. It needs no token for a public production repo; it fetches the
+record's commit into the folder it is given.
+
+## 6. Commit and report
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
 Nothing is committed to the production repo.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if
-they were asked, and the block for the level they chose.
+they were asked, and the block for the level they chose. If you printed the verification check's instructions, say so.

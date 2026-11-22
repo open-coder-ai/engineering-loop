@@ -1,0 +1,63 @@
+name: Engineering loop verification
+
+# A person installs this in the SPECS repo as .github/workflows/engineering-loop-verify.yml. On a push that changes
+# a verify.md or tests-lock.json it judges the record and posts two commit statuses on the production commit the
+# record names: engineering-loop/verified and engineering-loop/all-pass. Nothing is added to the production repo.
+# Fill in: __ENGINEERING_LOOP_REF__ (a full 40-character commit of open-coder-ai/engineering-loop; the scripts are
+# taken from there, never from this repo). Add the secret ENGINEERING_LOOP_STATUS_TOKEN: a fine-grained token on
+# the production repo with Contents read and Commit statuses write, and nothing else.
+# While open-coder-ai/engineering-loop is private, its checkout below also needs a token that can read it.
+on:
+  push:
+    paths:
+      - "**/verify.md"
+      - "**/tests-lock.json"
+  workflow_dispatch:
+    inputs:
+      spec_folder:
+        description: "One spec folder to judge again, as project/NNN-slug"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engineering-loop-verify
+  cancel-in-progress: false
+
+jobs:
+  verify-status:
+    if: github.event_name == 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the specs repo with its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: specs
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check out the loop's scripts at the pinned commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: open-coder-ai/engineering-loop
+          ref: __ENGINEERING_LOOP_REF__
+          path: loop-scripts
+          sparse-checkout: plugins/engineering-loop/scripts
+          persist-credentials: false
+      - name: Judge the changed records and post their statuses
+        env:
+          ENGINEERING_LOOP_STATUS_TOKEN: ${{ secrets.ENGINEERING_LOOP_STATUS_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SPEC_FOLDER: ${{ inputs.spec_folder }}
+        run: |
+          script=loop-scripts/plugins/engineering-loop/scripts/verify_record.py
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            python3 "$script" ci-status --specs specs --work "$RUNNER_TEMP/production" --post --spec-folder "$SPEC_FOLDER"
+          else
+            python3 "$script" ci-status --specs specs --work "$RUNNER_TEMP/production" --post --changed-since "$BEFORE"
+          fi

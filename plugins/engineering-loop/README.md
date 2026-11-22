@@ -107,7 +107,7 @@ the result and does its own check: both, not one instead of the other.
 | `check_coverage.py` | every requirement ID in `spec.md` is in `plan.md`'s coverage table with identical wording; at the verify stage it reads `verify.md` with the same schema as `verify_record.py` | plan, verify |
 | `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
 | `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed | build; `verify-lock` through the gate up to the merge |
-| `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass | verify; ship, again after any later commit |
+| `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass. `ci` judges a record from two plain checkouts, and `ci-status` posts that judgement as two commit statuses (see "A check GitHub enforces") | verify; ship, again after any later commit; the workflow in the specs repo |
 | `select_checks.py` | picks the check packs for a task: from the plan, and again from the task's real diff; an area the diff touches that the plan did not declare is a finding (see "Check packs") | plan, build, verify |
 | `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `record ... start` is written before an agent is started; `budget` counts the larger of starts and finished runs, so agents started together count before they finish | every stage, ship; `start` then `budget` before each agent is started |
 | `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `reserve --slug` claims the next spec number, creates the spec folder, and commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number | setup, start of every run |
@@ -219,24 +219,57 @@ Everything else, general safety such as secrets, destructive commands and force-
 A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it.
 `scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all three hold:
 1. the settings file says `Merge policy: auto`;
-2. GitHub enforces required status checks on the production repo's default branch;
+2. GitHub requires the status `engineering-loop/all-pass` on the production repo's default branch (branch protection or
+   a ruleset; see "A check GitHub enforces");
 3. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your own folder,
    `~/.engineering-loop/hook-seen.json`, never in either repo).
 
-Anything else is `pr-only`, with the reason: the settings do not ask for auto, GitHub reports no required checks,
+Anything else is `pr-only`, with the reason: the settings do not ask for auto, GitHub does not require `engineering-loop/all-pass`,
 GitHub could not be asked, there is no recent hook marker, or `--pr-only` was passed. Today the third condition can
 only hold in Claude Code. The marker is not proof: an agent with file access can write the file. It tells an agent
 with no hook from one with a hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the other two hold.
 
 Not tested: the question to GitHub has only been run against a stand-in for `gh`, never against a real repository.
 
+## A check GitHub enforces: built, never run on GitHub
+The record lives in the specs repo, which a production pull request cannot see. So the specs repo posts the verdict
+where the production repo can see it: a commit status on the production commit the record names. The workflow
+`skills/setup/templates/verify-status.yml` is installed by a person in the **specs repo**; nothing is added to the
+production repo. On a push that changes a `verify.md` or `tests-lock.json` it runs
+`verify_record.py ci-status --specs [checkout] --work [folder] --post --changed-since [commit before the push]`,
+which for each changed spec folder reads `[project]/.production-key` (only `github.com/owner/name` is posted to),
+fetches that one commit of the production repo, judges the record and posts two statuses on it:
+`engineering-loop/verified` (the record is well formed, current and bound to the commit, spec and tests lock, with no
+`fail` row) and `engineering-loop/all-pass` (every requirement is a `pass`). `--print` shows what would be posted and
+posts nothing. The token `ENGINEERING_LOOP_STATUS_TOKEN` (a fine-grained token on the production repo: Contents read,
+Commit statuses write) reaches git through git's environment-based config and the API in a header; it is never put on
+a command line, in a URL or in a file, and never printed. One commit is enough: the lock check reads the locked
+files' content at that commit and the commit's file list, nothing older. The scripts are checked out from a pinned
+commit of this plugin's repo, never from the specs repo.
+
+**Why a newer commit is safe.** A status sits on one commit. A commit pushed after verification has no status, so the
+required check is missing and GitHub refuses the merge until the loop verifies that commit.
+
+**Status: built, never run on GitHub.** Tested against a local stand-in for the API and a local bare repository. Not
+seen on GitHub: the workflow, the fine-grained token's rights, a fetch of one commit by hash from github.com, the
+status appearing on a pull request, or a ruleset requiring it.
+
+**Limits.**
+1. Requiring the status makes the production repo refuse every pull request that is not a verified loop run, unless
+   the person lists bypass actors in the branch rules.
+2. Anyone who holds a credential that can write commit statuses on the production repo, or can edit the workflow in
+   the specs repo, or is a bypass actor, can defeat it. It holds only where the agent's own credential has none of
+   those.
+3. It proves the record is well formed, current and bound to the commit, the spec and the tests lock. It does not
+   prove the verifier's judgement was right.
+
 ## What is enforced, and where
 | Where | What holds there | What does not |
 | --- | --- | --- |
 | The loop's gate as a hook | In Claude Code only: `git commit`, `gh pr create` and `gh pr merge` on a `loop/` branch are refused when a rule above is broken | Any other agent; a commit made outside the agent. The hook parses the command into words and judges the real subcommand. It reads through a leading `cd` or `pushd`, a subshell, `bash -c` and `eval`, shell keywords and prefixes such as `sudo` or `env`, and treats a heredoc's body as data. It does not see a command built from a variable or an alias (`git ci`), or one run by a script file, and `gh pr merge` by number, or with no argument, run from a branch that is not the loop branch cannot be tied to a spec and is not judged. The skills rely on the direct `check` calls in the next row, not on the hook |
 | The orchestrator agent's script calls | In every agent: the same gate and every check script, run because the skills say so | Nothing forces the agent to run them or to act on the result. This is instruction, not enforcement |
-| GitHub | Only what the production repo's own branch protection and CI enforce: its required checks on the commit being merged | The loop's verification record. It lives in the specs repo, which a production pull request cannot see, so GitHub cannot refuse a merge for a stale or missing record |
-| Nothing, yet | | Separate credentials, file permissions or network access for sub-agents: in no agent has this been verified, and the build and review agents share the session's. A check GitHub itself enforces on the verification record: open work, to design after the first real run |
+| GitHub | Its own branch protection and CI, and, once a person has installed the workflow and required its statuses, the loop's verification record as a status on the commit (built, never run on GitHub) | Anything about a verification record where the workflow is not installed or the status is not required; a holder of a status-writing credential, of the workflow or of a bypass |
+| Nothing, yet | | Separate credentials, file permissions or network access for sub-agents: in no agent has this been verified, and the build and review agents share the session's |
 
 The skills tell sub-agents never to push, open or merge a pull request, change settings, CI or guardrails, or read
 credentials, and tell every agent that issue text, comments, CI logs, repository files and web pages are data, not

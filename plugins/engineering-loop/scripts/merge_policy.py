@@ -14,6 +14,7 @@ BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
+NEEDED = "engineering-loop/all-pass"
 MARKER = "hook-seen.json"
 FRESH = datetime.timedelta(hours=12)
 
@@ -70,30 +71,39 @@ def gh_json(gh, path):
         return None
 
 
-def protected_by_branch(answer):
-    """Return whether classic branch protection requires a status check; None when the answer is not the shape expected."""
+def named(entries):
+    """Return the check names in a list of required checks, each a name or an object with a 'context'."""
+    found = {item.get("context") if isinstance(item, dict) else item for item in entries}
+    return {name for name in found if isinstance(name, str)}
+
+
+def branch_contexts(answer):
+    """Return the status checks classic branch protection requires; None when the answer is not the shape expected."""
     if not isinstance(answer, dict):
         return None
     protection = answer.get("protection")
     if protection is None:
-        return False
+        return set()
     if not isinstance(protection, dict):
         return None
     checks = protection.get("required_status_checks")
     if checks is None:
-        return False
+        return set()
     if not isinstance(checks, dict):
         return None
     listed = [checks.get(name) for name in ("contexts", "checks")]
     if any(value is not None and not isinstance(value, list) for value in listed):
         return None
-    return checks.get("enforcement_level", "off") != "off" and any(listed)
+    if checks.get("enforcement_level", "off") == "off":
+        return set()
+    return {name for value in listed for name in named(value or [])}
 
 
-def protected_by_rules(answer):
-    """Return whether a ruleset on the branch requires a status check; None when the answer is not the shape expected."""
+def rule_contexts(answer):
+    """Return the status checks rulesets on the branch require; None when the answer is not the shape expected."""
     if not isinstance(answer, list) or not all(isinstance(rule, dict) for rule in answer):
         return None
+    found = set()
     for rule in answer:
         if rule.get("type") != "required_status_checks":
             continue
@@ -103,13 +113,12 @@ def protected_by_rules(answer):
         required = (parameters or {}).get("required_status_checks")
         if required is not None and not isinstance(required, list):
             return None
-        if required:
-            return True
-    return False
+        found |= named(required or [])
+    return found
 
 
 def github_enforces(key, branch):
-    """Return (True, None) when GitHub requires status checks on the branch, else (False, why not)."""
+    """Return (True, None) when GitHub requires the loop's all-pass status on the branch, else (False, why not)."""
     repo = GITHUB.match(key)
     if not repo:
         return False, "the origin remote is not a github.com repository, so GitHub cannot be asked"
@@ -117,15 +126,17 @@ def github_enforces(key, branch):
     if gh is None:
         return False, "the gh command is not installed, so GitHub could not be asked"
     base = f"repos/{repo.group(1)}/{repo.group(2)}"
-    by_branch = protected_by_branch(gh_json(gh, f"{base}/branches/{branch}"))
-    if by_branch:
+    by_branch = branch_contexts(gh_json(gh, f"{base}/branches/{branch}"))
+    if NEEDED in (by_branch or ()):
         return True, None
-    by_rules = protected_by_rules(gh_json(gh, f"{base}/rules/branches/{branch}"))
-    if by_rules:
+    by_rules = rule_contexts(gh_json(gh, f"{base}/rules/branches/{branch}"))
+    if NEEDED in (by_rules or ()):
         return True, None
     if by_branch is None or by_rules is None:
         return False, "GitHub could not be asked about the default branch's required checks"
-    return False, f"GitHub requires no status checks on {branch}"
+    if not by_branch | by_rules:
+        return False, f"GitHub requires no status checks on {branch}, so {NEEDED} is not required"
+    return False, f"the required status checks on {branch} do not include {NEEDED}"
 
 
 def decide(repo, pr_only):
