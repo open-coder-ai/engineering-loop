@@ -14,7 +14,9 @@ Owner: Jothi (open-coder-ai). Private now; will go public after he has used it h
 `hausclerk` project, but keep that out of this repo's work for now.
 
 ## State of the repo
-Everything below is on `main` (all merged 2026-11-21). No branch is waiting. Plugin version 0.10.0.
+Everything below is on `main`. Plugin version 0.11.0.
+- Branch `dry-run`: `/engineering-loop:dry-run` and `scripts/dry_run.py`, the whole loop on a built-in use case in
+  a local sandbox, with a gate rule that refuses a push to a git host or a pull request from the sandbox.
 - **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow.
@@ -44,6 +46,8 @@ It holds:
 - `loop_paths.py`: a production key, no shared or duplicate folders, `reserve`. `collect_run_summary.py`: `start`.
 
 ## What has NOT been verified
+- The dry run itself has not yet been run by a real agent. `dry_run.py` has unit tests; nobody has followed the
+  dry-run skill from start to report, so its time and its number of agent runs are unmeasured.
 - The check scripts have unit tests but have never run inside a real loop run, and never on Windows (the CI job
   for Windows runs only when started by hand).
 - No tool has yet been seen to report a token count the orchestrator agent can pass to `--tokens`; until one does,
@@ -95,6 +99,7 @@ It holds:
 | Every test really run, CI watched and fixed. A new setup is `pr-only`: the run ends at an open, verified pull request. `auto` merges only when all hold: the settings file says auto; GitHub enforces required status checks on the default branch; the gate has recorded a hook call for this production repo in the last 12 hours (a marker in the person's own folder, which tells an agent with no hook from one with a hook and does not stop a hostile agent). This replaces the earlier decision "auto-merge by default (`pr-only` available)" | The external review of 2026-11-21: nothing outside the session checks what the loop merges, and the loop has not had a real run. Jothi, 2026-11-22 |
 | Verification is bound to the exact commit, the spec and the tests lock, and checked by the loop's own gate, locally. A check that GitHub itself enforces on the verification record is open work, to design after the first real run | The external review of 2026-11-21 asked for a GitHub-side check; the record lives in the specs repo, which a production pull request cannot see. Jothi, 2026-11-22 |
 | Research and discovery go into `open-coder-ai/org-plan` as dated records under `discovery/`, without being asked, so later work can refer to them. This repo holds the decisions; org-plan holds the research behind them | Jothi, 2026-11-21: store any research and discovery items in org-plan for future reference |
+| A dry run takes one built-in use case through the whole loop in a local sandbox and never pushes to a git host | Jothi, 2026-11-22 |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
 | Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no loop files in the production repo, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
 | Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
@@ -131,7 +136,9 @@ It holds:
    **A template repo with Chock committed**, so `/engineering-loop:setup --new <name> --template <owner/template>`
    gives a new project guardrails with no manual step. Jothi must run `python guardrails/setup_guardrails.py` in it
    himself; prepare everything else.
-5. **Next. First real run** on a small modernization-style item, then tune. Watch: fix rounds per task, wrong reports the
+5. **Next: a dry run** (`/engineering-loop:dry-run`) by a real agent, in Claude Code first. Record its time, its
+   agent runs and every place the agent had to guess, and fix the skills from that.
+   **Then the first real run** on a small modernization-style item, then tune. Watch: fix rounds per task, wrong reports the
    orchestrator agent caught, token cost per task, times it stopped to ask, guardrail refusals per policy.
 6. **Changed: the four rules are now enforced by the plugin (`scripts/loop_gate.py`), not waiting on Chock.**
    Chock policies for them would add a commit gate and a CI gate; raise that with Jothi only if the first real run
@@ -247,6 +254,8 @@ python -m unittest discover -s tests
 python tools/build_packaging.py --check
 python guardrails/setup_guardrails.py --dry-run     # in any git repo
 ```
+`setup_guardrails.py --dry-run` only prints the Chock policies it would add. The loop's own dry run is the
+`/engineering-loop:dry-run` skill, which a real agent has to follow.
 Try the plugin without installing: `claude --plugin-dir plugins/engineering-loop`.
 
 ## The README picture
