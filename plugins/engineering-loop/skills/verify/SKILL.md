@@ -55,7 +55,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    - any fail, or a scope finding → back to the build stage with a new fix task per failed requirement (the plan's
      tasks section gains T[nn] entries), then this whole stage again with a **fresh** verifier agent. At most two
      cycles;
-   - "cannot tell" (only a production environment or a person could show it) → it keeps its reason in verify.md and
+   - "cannot tell" (only a production environment or a person could show it) (with `item.json` it fails the item) → it keeps its reason in verify.md and
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
 6a. With `item.json`, "Stages in item mode" in `project-mode.md` adds the rule tests and the Project rules table.
