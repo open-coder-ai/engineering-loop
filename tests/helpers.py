@@ -23,6 +23,9 @@ FAKE_GH_VIEW = """#!{python}
 import os, sys
 with open(os.environ.get("FAKE_GH_LOG", os.devnull), "a", encoding="utf-8") as log:
     log.write(" ".join(sys.argv[1:]) + "\\n")
+if "baseRefName" in sys.argv and "FAKE_GH_BASE" in os.environ:
+    print(os.environ["FAKE_GH_BASE"])
+    sys.exit(0)
 if "FAKE_GH_HEAD" not in os.environ:
     sys.exit(1)
 print(os.environ["FAKE_GH_HEAD"])
@@ -55,7 +58,7 @@ def stand_in(folder, name, text):
 
 
 def fake_gh(case, env):
-    """Put a stand-in gh first on PATH in env: 'gh pr view' prints FAKE_GH_HEAD, or fails when that is unset."""
+    """Put a stand-in gh first on PATH in env: 'gh pr view' prints FAKE_GH_HEAD (FAKE_GH_BASE for a base query), or fails when unset."""
     folder = tempfile.TemporaryDirectory()
     case.addCleanup(folder.cleanup)
     stand_in(folder.name, "gh", FAKE_GH_VIEW)

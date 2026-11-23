@@ -50,6 +50,7 @@ have confirmed it happened.
      refuses: the pull request you hand over must carry a record for its current commit. Then leave the pull
      request open and green, and tell the user the reason the policy printed. This is the normal end of a run. Do
      not try to change the reason.
+   - Into the default branch the line is always "pr-only" and the gate refuses a merge there: open the pull request and stop; only a person merges it.
    - In item mode the line is "auto" only under the approved preflight's `Item merges: auto`, never the settings;
      "pr-only" ends the run as parked: leave the pull request open and write `result.json` with its reason, never
      merge by hand.

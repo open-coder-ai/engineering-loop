@@ -56,8 +56,9 @@ class LoopGate(RepoCase):
         fake_gh(self, self.env)
 
     def gate(self, event):
-        """Run the check for an event."""
-        return run_script("loop_gate.py", "check", event, "--repo", self.repo, env=self.env)
+        """Run the check for an event; a merge names a project branch, so the rules other than the default branch's are judged."""
+        base = ["--base", "project/demo"] if event == "merge" else []
+        return run_script("loop_gate.py", "check", event, "--repo", self.repo, *base, env=self.env)
 
     def hook(self, command, cwd=None):
         """Send a pre-tool hook event for a shell command and return the parsed answer, or None when silent."""
@@ -143,6 +144,7 @@ class LoopGate(RepoCase):
         for command in ("gh pr merge loop/001-export --squash", "gh pr create --head loop/001-export --fill"):
             self.assertIn("Run it from the branch", self.hook(command)["permissionDecisionReason"])
         self.git("checkout", "-q", "loop/001-export")
+        self.env["FAKE_GH_BASE"] = "project/demo"
         self.assertIsNone(self.hook("gh pr merge loop/001-export --squash"))
 
     def test_the_hook_reads_the_folder_and_the_event_however_the_command_spells_them(self):
@@ -694,7 +696,199 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook("git status"))
         self.small_task()
         self.finish()
+        self.env["FAKE_GH_BASE"] = "project/demo"
         self.assertIsNone(self.hook("gh pr merge --squash --delete-branch"))
+
+    def test_a_merge_into_the_default_branch_is_refused_whatever_else_holds(self):
+        self.small_task()
+        self.finish()
+        code, out, _ = run_script("loop_gate.py", "check", "merge", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 1)
+        self.assertIn("base unknown; only a person merges into the default branch", out)
+        for base in ("main", "master"):
+            code, out, _ = run_script("loop_gate.py", "check", "merge", "--repo", self.repo, "--base", base,
+                                      env=self.env)
+            self.assertEqual(code, 1, base)
+            self.assertIn("Only a person merges into it", out)
+        self.assertEqual(self.gate("merge")[0], 0)
+
+    def test_the_hook_refuses_a_merge_into_the_default_branch_on_every_path(self):
+        self.small_task()
+        self.finish()
+        for base in ("main", None):
+            if base:
+                self.env["FAKE_GH_BASE"] = base
+            for command in ("gh pr merge --squash", "gh pr merge loop/001-export --squash",
+                            "gh api -X PUT repos/o/r/pulls/5/merge", "gh pr merge 5 --auto --squash",
+                            "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) "
+                            "{ x } }'"):
+                answer = self.hook(command)
+                self.assertIsNotNone(answer, (base, command))
+        self.env["FAKE_GH_BASE"] = "main"
+        self.assertIn("Only a person merges into it", self.hook("gh pr merge --squash")["permissionDecisionReason"])
+        self.env["FAKE_GH_BASE"] = "project/demo"
+        self.assertIsNone(self.hook("gh pr merge --squash"))
+
+    def test_the_hook_refuses_a_merge_into_the_default_branch_of_a_pull_request_from_another_branch(self):
+        self.small_task()
+        self.git("checkout", "-q", "main")
+        self.env["FAKE_GH_HEAD"] = "feature"
+        self.env["FAKE_GH_BASE"] = "main"
+        self.assertIn("Only a person merges into it", self.hook("gh pr merge 5 --squash")["permissionDecisionReason"])
+        self.env["FAKE_GH_BASE"] = "project/demo"
+        self.assertIsNone(self.hook("gh pr merge 5 --squash"))
+
+    def test_default_merge_the_hook_refuses_a_merge_into_the_default_branch_with_no_operand_or_a_branch_operand(self):
+        self.git("checkout", "-q", "main")
+        self.env["FAKE_GH_HEAD"] = "feature"
+        for base in ("main", "master"):
+            self.env["FAKE_GH_BASE"] = base
+            for command in ("gh pr merge --squash", "gh pr merge feature --squash", "gh pr merge --auto",
+                            "gh pr merge feature -R o/r --squash"):
+                answer = self.hook(command)
+                self.assertIn("Only a person merges into it", (answer or {}).get("permissionDecisionReason", ""),
+                              (base, command))
+        self.env["FAKE_GH_BASE"] = "feature/base"
+        for command in ("gh pr merge --squash", "gh pr merge feature --squash"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_default_merge_an_unknown_base_is_refused_and_said_to_be_unknown(self):
+        self.git("checkout", "-q", "main")
+        for command in ("gh pr merge --squash", "gh pr merge feature --squash", "gh pr merge 5 --squash"):
+            answer = self.hook(command)
+            reason = (answer or {}).get("permissionDecisionReason", "")
+            self.assertTrue("base unknown; only a person merges into the default branch" in reason
+                            or "could not find which branch" in reason, (command, reason))
+        reason = self.hook("gh pr merge --squash")["permissionDecisionReason"]
+        self.assertIn("base unknown; only a person merges into the default branch", reason)
+        self.assertNotIn("is the default branch", reason)
+
+    def test_default_merge_the_hook_refuses_the_api_and_graphql_paths_into_the_default_branch(self):
+        self.git("checkout", "-q", "main")
+        refused = (
+            "gh api graphql -f query='mutation { enqueuePullRequest(input: {pullRequestId: \"x\"}) { x } }'",
+            "gh api graphql -f query='mutation { mergeBranch(input: {repositoryId: \"r\", base: \"main\", "
+            "head: \"x\"}) { x } }'",
+            "gh api graphql -f query='mutation { updateRef(input: {refId: \"r\", oid: \"o\"}) { x } }' "
+            "-f name=refs/heads/main",
+            "gh api graphql -f query='mutation { createRef(input: {name: \"refs/heads/master\"}) { x } }'",
+            "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc",
+            "gh api --method PATCH repos/o/r/git/refs/heads/master -f sha=abc -F force=true",
+            "gh api -X DELETE repos/o/r/git/refs/heads/main",
+            "gh api repos/o/r/git/refs -f ref=refs/heads/main -f sha=abc",
+            "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/master -f sha=abc",
+            "gh api repos/o/r/merges -f base=main -f head=x",
+            "gh api -X POST repos/o/r/merges -F base=master -F head=x")
+        allowed = (
+            "gh api graphql -f query='mutation { mergeBranch(input: {repositoryId: \"r\", base: \"topic\", "
+            "head: \"x\"}) { x } }'",
+            "gh api -X PATCH repos/o/r/git/refs/heads/topic -f sha=abc",
+            "gh api repos/o/r/git/refs -f ref=refs/heads/topic -f sha=abc",
+            "gh api repos/o/r/merges -f base=topic -f head=x",
+            "gh api repos/o/r/git/refs/heads/main", "gh api repos/o/r/merges")
+        for branch in ("main", "feature"):
+            if branch == "feature":
+                self.git("checkout", "-q", "-b", "feature")
+            for command in refused:
+                reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+                self.assertTrue("default branch" in reason or "cannot tie" in reason or "cannot be read" in reason
+                                or "default-merge" in reason, (branch, command, reason))
+            for command in allowed:
+                self.assertIsNone(self.hook(command), (branch, command))
+
+    def test_default_merge_the_hook_refuses_graphql_ref_moves_whatever_the_ref(self):
+        for branch in ("main", "feature"):
+            if branch == "feature":
+                self.git("checkout", "-q", "-b", "feature")
+            for name in ("updateRef", "updateRefs", "deleteRef"):
+                command = ("gh api graphql -f query='mutation { %s(input: {refId: \"r\"}) { x } }' "
+                           "-f name=refs/heads/topic" % name)
+                reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+                self.assertIn("Only a person moves branches that way", reason, (branch, command))
+
+    def test_default_merge_the_hook_refuses_a_contents_write_to_the_default_branch_or_none(self):
+        refused = (
+            "gh api -X PUT repos/o/r/contents/a.txt -f branch=main -f message=m -f content=YQ==",
+            "gh api --method PUT repos/o/r/contents/a.txt -f branch=master -f message=m",
+            "gh api -X PUT repos/o/r/contents/a.txt -F branch=main -F message=m",
+            "gh api -X PUT repos/o/r/contents/a.txt -f message=m -f content=YQ==",
+            "gh api -X DELETE repos/o/r/contents/a.txt -f message=m -f sha=s",
+            "gh api -X DELETE repos/o/r/contents/a.txt -f branch=main -f message=m -f sha=s",
+            "gh api -X DELETE repos/o/r/contents/a.txt?branch=main -f message=m")
+        allowed = (
+            "gh api -X PUT repos/o/r/contents/a.txt -f branch=project/x -f message=m",
+            "gh api -X PUT repos/o/r/contents/a.txt -f branch=loop/item-1 -f message=m",
+            "gh api -X DELETE repos/o/r/contents/a.txt -f branch=project/x -f message=m",
+            "gh api repos/o/r/contents/a.txt")
+        body = os.path.join(self.repo, "body.json")
+        for text in ({"branch": "main", "message": "m"}, {"message": "m"}):
+            write(self.repo, "body.json", json.dumps(text))
+            command = "gh api -X PUT repos/o/r/contents/a.txt --input body.json"
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), text)
+        write(self.repo, "body.json", json.dumps({"branch": "project/x", "message": "m"}))
+        self.assertIsNone(self.hook("gh api -X PUT repos/o/r/contents/a.txt --input body.json"))
+        for branch in ("main", "feature"):
+            if branch == "feature":
+                self.git("checkout", "-q", "-b", "feature")
+            for command in refused:
+                reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+                self.assertIn("default-merge", reason, (branch, command))
+            for command in allowed:
+                self.assertIsNone(self.hook(command), (branch, command))
+
+    def test_default_merge_the_hook_refuses_any_push_onto_the_default_branch_whatever_the_source(self):
+        self.git("checkout", "-q", "main")
+        for command in ("git push origin HEAD:main", "git push origin main", "git push", "git push origin",
+                        "git push origin feature:main", "git push origin HEAD:refs/heads/master",
+                        "git push -f origin +HEAD:main", "git -C . push origin main"):
+            reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+            self.assertIn("default-merge", reason, command)
+        self.git("checkout", "-q", "-b", "feature")
+        for command in ("git push origin HEAD:main", "git push origin feature:main", "git push origin main"):
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        for command in ("git push origin feature", "git push -u origin HEAD", "git push origin HEAD:topic", "git push",
+                        "git push origin :topic", "git push origin --delete topic"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_default_merge_the_hook_refuses_the_pushes_that_move_the_default_branch_without_naming_it(self):
+        self.push()
+        self.git("checkout", "-q", "-b", "feature", "main")
+        for command in ("git push --all", "git push --mirror origin", "git push origin --all",
+                        "git push origin 'refs/heads/*:refs/heads/*'", "git push origin '+refs/heads/*:refs/heads/*'",
+                        "git push origin :main", "git push origin --delete main", "git push -d origin master",
+                        "git push -f origin x:main", "git push origin +HEAD:refs/heads/main"):
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        for command in ("git push --tags", "git push origin --tags", "git push origin :topic",
+                        "git push origin --delete topic"):
+            self.assertIsNone(self.hook(command), command)
+        self.git("branch", "-q", "--set-upstream-to=origin/main")
+        for command in ("git push", "git push origin"):
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        self.assertIsNone(self.hook("git push origin feature"))
+        self.git("config", "branch.feature.merge", "refs/heads/feature")
+        self.assertIsNone(self.hook("git push"))
+
+    def test_default_merge_a_merge_then_push_on_the_default_branch_is_refused_at_the_push(self):
+        self.git("checkout", "-q", "main")
+        for command in ("git merge feature && git push", "git merge --no-ff feature; git push origin main"):
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+
+    def test_default_merge_a_persons_push_of_a_non_loop_branch_to_the_default_branch_is_not_refused(self):
+        self.push()
+        self.git("checkout", "-q", "-b", "feature", "main")
+        write(self.repo, "notes.txt", "x\n")
+        self.commit("a person's change")
+        head, zeros = self.git("rev-parse", "HEAD"), "0" * 40
+        for local, remote in (("HEAD", "refs/heads/main"), ("refs/heads/feature", "refs/heads/main"),
+                              ("refs/heads/feature", "refs/heads/master")):
+            code, out, err = run_script("loop_gate.py", "check", "push", "--git-hook", "--repo", self.repo,
+                                        env=self.env, stdin=f"{local} {head} {remote} {zeros}\n")
+            self.assertEqual(code, 0, (local, remote, out, err))
+        code, out, err = run_script("loop_gate.py", "git-hooks", "install", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        result = subprocess.run(["git", "push", "origin", "feature:main"], cwd=self.repo, capture_output=True,
+                                text=True, check=False, env={**os.environ, **self.env})
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_the_hook_is_silent_outside_a_repository_and_on_a_broken_event(self):
         self.assertIsNone(self.hook("git commit -m x", cwd=os.path.dirname(self.repo)))
@@ -860,8 +1054,9 @@ class LoopGate(RepoCase):
                         "git push origin :loop/001-export", "git push --tags", "git status"):
             self.assertIsNone(self.hook(command), command)
         self.git("checkout", "-q", "main")
+        self.assertIsNone(self.hook("git push origin HEAD:feature"))
         for command in ("git push origin main", "git push origin HEAD:main", "git push origin HEAD"):
-            self.assertIsNone(self.hook(command), command)
+            self.assertIn("default-merge", self.hook(command)["permissionDecisionReason"], command)
         self.assertIn("onto the default branch", self.hook("git push origin loop/001-export:main")[
             "permissionDecisionReason"])
 
@@ -875,7 +1070,7 @@ class LoopGate(RepoCase):
             self.assertIn("loop files", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
         self.git("checkout", "-q", "main")
         self.assertIn("loop files", self.hook("git push origin loop/001-export")["permissionDecisionReason"])
-        self.assertIsNone(self.hook("git push origin main"))
+        self.assertIn("default-merge", self.hook("git push origin main")["permissionDecisionReason"])
 
     def test_B5_a_push_check_from_the_git_hook_reads_head_and_refuses_the_default_branch(self):
         self.small_task()

@@ -267,7 +267,7 @@ on Windows has not been seen to run it.
 Everything else, general safety such as secrets, destructive commands and force-pushes, is Chock's, and optional.
 
 ## Merge policy
-A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it.
+A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it. Into the default branch the policy is always `pr-only` and the gate refuses an agent's merge there; the conditions below apply to an item into a project branch.
 `scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all of these hold:
 1. the settings file says `Merge policy: auto`;
 2. the settings file names the verification check or checks, as `- Verification check: [name]`, and the app that

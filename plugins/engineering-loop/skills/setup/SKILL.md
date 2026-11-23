@@ -45,11 +45,7 @@ and record only commands that work.
 - **Production repo:** the "production key" line `loop_paths.py show` printed, exactly. The project folder is
   claimed by the first repo that reserves a spec in it; another repo with the same name is then refused it.
 - **Merge policy: pr-only.** Always, for a new settings file: the loop stops at an open, verified pull request.
-  Do not write auto, and do not offer it. Tell the person in the report that they can change the line to auto
-  themselves, and that the loop then merges only where GitHub requires a verification check the person named
-  (up to date or queued) and the loop's gate has recently run as a hook on this machine; otherwise it still stops at
-  the pull request. Do not offer the `- Verification check: [name]` line (and `- Verification app: [id]`) by
-  default; mention it in one sentence for people who have their own trusted check.
+  Do not write auto, and do not offer it: only a person merges into the default branch, whatever the line says.
   An existing settings file keeps what it says.
 - **Models:** write `explore [inherit] · write [inherit] · review [inherit]`. Do not ask: the person changes it
   later, or passes a flag on run.
