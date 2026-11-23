@@ -519,9 +519,22 @@ def changed_in_history(spec_dir, locks=None):
     return sorted(name for name, values in hashes_held(history, load_lock(spec_dir))[1].items() if len(values) > 1)
 
 
-def starts_elsewhere(change, first):
-    """Say whether a change starts from a hash other than the first one committed, and does not end at it either."""
-    return change["from"] != first and change.get("to") != first
+def starts_elsewhere(change, first, known=()):
+    """Say whether a change starts from a hash other than the first one committed, bar a project correction.
+
+    A correction of an earlier item's test is first locked at its new hash; its `from` is then one the project held.
+    """
+    return change["from"] != first and not (change.get("to") == first and change["from"] in known)
+
+
+def project_hashes(spec_dir, names):
+    """Return {file: hashes the project lock held, now or committed} for an item's spec folder; {} for a single run."""
+    if not names or item_of(spec_dir) is None:
+        return {}
+    project = project_dir_of(spec_dir)
+    data, _ = project_lock(project)
+    versions = ([data] if data else []) + committed_locks(project)
+    return {name: {files[name] for files in map(locked_files, versions) if name in files} for name in names}
 
 
 def edited_in_lock(spec_dir, locks=None):
@@ -532,6 +545,7 @@ def edited_in_lock(spec_dir, locks=None):
     data = load_lock(spec_dir)
     approved = approved_changes(data)
     first, held = hashes_held(history, data)
+    known = project_hashes(spec_dir, {change["file"] for change in data["changes"]})
     return [
         f"{name} has had another hash in the lock than the one first committed, with no approved change recorded"
         for name in sorted(held)
@@ -540,7 +554,7 @@ def edited_in_lock(spec_dir, locks=None):
         f"{name} has a change recorded that starts from a hash the lock never held first"
         for name in sorted({change["file"] for change in data["changes"]})
         if name in first and starts_elsewhere(next(change for change in data["changes"] if change["file"] == name),
-                                              first[name])
+                                              first[name], known.get(name, ()))
     ]
 
 
@@ -758,7 +772,40 @@ def accepted_hashes(held, corrections):
         accepted |= more
 
 
-def project_lock_problems(repo, project_dir, head=None):
+def committed_verified(folder, spec):
+    """Return the commit the spec folder's committed verify.md says was verified, None when there is none."""
+    top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                         check=False, timeout=GIT_TIMEOUT)
+    if top.returncode != 0:
+        return None
+    root = os.path.realpath(top.stdout.strip())
+    relative = os.path.relpath(os.path.join(os.path.realpath(folder), spec, "verify.md"), root).replace(os.sep, "/")
+    shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{relative}"], capture_output=True, text=True,
+                           errors="replace", check=False, timeout=GIT_TIMEOUT)
+    found = re.search(r"Commit verified:\s*\[?([0-9a-fA-F]{40})\b", shown.stdout) if shown.returncode == 0 else None
+    return found.group(1).lower() if found else None
+
+
+def unlocked_merged_items(repo, project_dir, head, before):
+    """Return finding lines for earlier items whose verified commit is in head's history but not in the project lock."""
+    folder, data, found = os.path.dirname(os.path.abspath(project_dir)), project_lock(project_dir)[0], []
+    for number, name in loop_paths.numbered(folder):
+        spec = os.path.join(folder, name)
+        item = loop_paths.read_item(spec) if number < before and os.path.exists(os.path.join(spec, ITEM)) else None
+        commit = committed_verified(folder, name) if item and os.path.exists(lock_path(spec)) else None
+        if not commit or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", commit, head or "HEAD"],
+                                        capture_output=True, check=False, timeout=GIT_TIMEOUT).returncode != 0:
+            continue
+        for task, body in sorted(load_lock(spec)["tasks"].items()):
+            held = data["tasks"].get(f"{item['item']}:{task}", {}).get("files", {}) if data else {}
+            if any(file not in held for file in body["files"]):
+                found.append(f"{item['item']} ({name}) is merged but its tests are not in the project lock: "
+                             f"run project-add {name}")
+                break
+    return found
+
+
+def project_lock_problems(repo, project_dir, head=None, before=None):
     """Return the finding lines for earlier items' locked tests that differ in the working tree or at head."""
     data, bad = project_lock(project_dir)
     if bad:
@@ -777,7 +824,7 @@ def project_lock_problems(repo, project_dir, head=None):
         elif now not in accepted_hashes(value, corrections.get(name, [])):
             found.append(f"{name} differs from the project tests lock: an earlier item locked it, and no approved "
                          "correction records the change")
-    return found
+    return found + (unlocked_merged_items(repo, project_dir, head, before) if before else [])
 
 
 def verify_lock(args):
@@ -786,7 +833,8 @@ def verify_lock(args):
     if item_of(args.spec_dir) is None:
         return code
     project_dir, where = project_dir_of(args.spec_dir), args.head or "the working tree"
-    found = project_lock_problems(args.repo, project_dir, args.head)
+    number = loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.abspath(args.spec_dir)))
+    found = project_lock_problems(args.repo, project_dir, args.head, int(number.group(1)) if number else None)
     if found:
         print(f"tests locked: PROJECT LOCK CHANGED ({len(found)} problem(s) with tests of earlier items in {where})")
         for line in found:

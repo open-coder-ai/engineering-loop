@@ -260,6 +260,69 @@ class ProjectCorrection(ProjectCase):
         self.assertEqual(code, 1, out)
         self.assertIn("no approved change recorded", out)
 
+    def test_a_correction_committed_in_the_first_version_of_the_lock_passes(self):
+        self.assertEqual(self.correct()[0], 0)
+        self.save("lock with a correction")
+        code, out, err = self.verify(self.second)
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_forged_correction_from_a_hash_the_project_never_held_is_refused(self):
+        self.assertEqual(self.correct()[0], 0)
+        path = os.path.join(self.second, "tests-lock.json")
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["changes"][0]["from"] = "1" * 64
+        write(self.second, "tests-lock.json", json.dumps(data))
+        self.save("forged lock")
+        code, out, _ = self.verify(self.second)
+        self.assertEqual(code, 1, out)
+        self.assertIn("starts from a hash the lock never held first", out)
+
+
+class MergedItemsAreInTheProjectLock(ProjectCase):
+    """An earlier item merged into the history of the checked commit must be in the project lock."""
+
+    def setUp(self):
+        """Start W002 after W001, whose verify.md names a commit."""
+        super().setUp()
+        self.second = self.item("002-b", "W002", TEST_B)
+
+    def verified(self, commit):
+        """Commit a verify.md in W001's spec folder that names this verified commit."""
+        write(self.first, "verify.md", f"- Commit verified: {commit} · Spec: sha256 {'0' * 64}\n")
+        self.save("verify")
+
+    def test_a_merged_item_missing_from_the_project_lock_is_refused_until_it_is_added(self):
+        self.verified(self.tests)
+        code, out, _ = self.verify(self.second)
+        self.assertEqual(code, 1, out)
+        self.assertIn("W001 (001-a) is merged but its tests are not in the project lock", out)
+        self.assertEqual(self.add(self.first)[0], 0)
+        self.assertEqual(self.verify(self.second)[0], 0)
+
+    def test_a_status_that_says_unmerged_does_not_hide_a_merged_item(self):
+        self.verified(self.tests)
+        self.status(W001=("failed", "001-a"))
+        self.assertEqual(self.verify(self.second)[0], 1)
+
+    def test_an_item_whose_verified_commit_is_not_in_the_history_is_silent(self):
+        self.verified("0" * 40)
+        code, out, _ = self.verify(self.second)
+        self.assertEqual(code, 0, out)
+
+    def test_an_item_with_no_committed_verify_md_is_silent(self):
+        write(self.first, "verify.md", f"- Commit verified: {self.tests}\n")
+        code, out, _ = self.verify(self.second)
+        self.assertEqual(code, 0, out)
+
+    def test_a_single_run_is_silent(self):
+        spec = os.path.join(self.project, "003-single")
+        os.makedirs(spec)
+        run_script(SCRIPT, "lock", spec, "--task", "T01", "--also", TEST_B, "--repo", self.repo)
+        self.verified(self.tests)
+        code, out, _ = self.verify(spec)
+        self.assertEqual((code, "project" in out), (0, False), out)
+
 
 if __name__ == "__main__":
     unittest.main()
