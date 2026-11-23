@@ -87,6 +87,7 @@
         {"label": "run summary", "script": "collect_run_summary.py"},
         {"label": "merge policy", "script": "merge_policy.py"},
         {"label": "project driver", "script": "project_run.py"},
+        {"label": "project preflight", "script": "preflight.py"},
         {"label": "gate: before the pull request", "script": "loop_gate.py", "gate": true},
         {"label": "gate: before the merge", "script": "loop_gate.py", "gate": true}
       ],
