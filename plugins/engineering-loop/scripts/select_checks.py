@@ -59,13 +59,16 @@ def pack_header(path):
 
 
 def load_packs(folder, built_in):
-    """Return {name: area entry} for every pack in the project's checks folder; a built-in's name is refused."""
-    found = {}
+    """Return {name: area entry} for every pack in the project's checks folder; a built-in's name is refused.
+
+    A symbolic link is no pack; a name that differs from a built-in's only in letter case is that built-in's.
+    """
+    found, taken = {}, {name.lower() for name in built_in}
     for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
-        if not name.endswith(".md") or not os.path.isfile(path):
+        if not name.endswith(".md") or os.path.islink(path) or not os.path.isfile(path):
             continue
-        if name[:-3] in built_in:
+        if name[:-3].lower() in taken:
             stop(f"check pack {path}: {name[:-3]} is a built-in area; name the pack differently")
         found[name[:-3]] = {**pack_header(path), "pack": path}
     return found

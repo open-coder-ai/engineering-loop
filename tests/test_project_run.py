@@ -591,6 +591,21 @@ class Projects(unittest.TestCase):
         self.assertIn("no longer passes", self.status()["stopped"]["reason"])
         self.assertEqual(self.events_seen().count("session W002"), 0)
 
+    def test_the_preflight_runs_once_per_start_and_once_per_resume_not_once_per_item(self):
+        counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
+        calls = os.path.join(self.tmp, "preflight-calls")
+        use = ["--preflight", f"{sys.executable} {counter} {calls}"]
+        self.set_plan({"W002": "stop"})
+        self.driver("start", *use)
+        self.assertEqual(self.states()["W001"], "merged")
+        self.assertEqual(self.states()["W002"], "merged")
+        self.assertEqual(open(calls, encoding="utf-8").read(), "x")
+        self.set_plan({})
+        code, out, err = self.driver("resume", *use)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(set(self.states().values()), {"merged"})
+        self.assertEqual(open(calls, encoding="utf-8").read(), "xx")
+
     def test_a_check_that_cannot_run_is_never_read_as_a_pass(self):
         code, _, err = self.driver("start", "--backlog-check", "no-such-command-xyz __FOLDER__")
         self.assertEqual(code, 2)
@@ -711,7 +726,7 @@ class Projects(unittest.TestCase):
     def test_a_gate_refusal_on_the_item_tip_fails_the_item_and_pushes_nothing(self):
         write(self.tmp, "gate-rc", "1")
         before = self.run_git(self.prod, "rev-parse", "main")
-        self.refused("merge", "failed", "loop_gate.py check commit refuses")
+        self.refused("merge", "failed", "loop_gate.py check merge refuses")
         self.assertEqual(self.project_tip(), before)
 
     def test_a_gate_check_that_cannot_run_stops_the_driver_with_exit_2(self):

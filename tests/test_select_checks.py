@@ -1,7 +1,7 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
 
-from helpers import RepoCase, run_script, write
+from helpers import SYMLINKS, RepoCase, run_script, write
 
 PLAN = """# Plan 001: Export
 
@@ -236,6 +236,24 @@ class SelectChecks(RepoCase):
             code, out, err = self.diff("--project-checks", folder)
             self.assertEqual(code, 2, (name, out, err))
             self.assertIn(os.path.join(folder, name), out + err)
+
+    def test_a_pack_named_like_a_built_in_in_another_letter_case_is_refused(self):
+        for name in ("Security.md", "SECURITY.md", "Data.md"):
+            folder = self.pack(name, '<!-- area: {"paths": ["a"], "signals": []} -->', folder="case-" + name)
+            code, out, err = self.diff("--project-checks", folder)
+            self.assertEqual(code, 2, (name, out, err))
+            self.assertIn(os.path.join(folder, name), out + err)
+
+    @SYMLINKS
+    def test_a_symbolic_link_in_the_packs_folder_is_no_pack(self):
+        folder = self.pack("model-gate.md", '<!-- area: {"paths": ["src/gate/*"], "signals": []} -->')
+        outside = write(self.specs, "elsewhere/linked.md", '<!-- area: {"paths": ["src/gate/*"], "signals": []} -->\n')
+        os.symlink(outside, os.path.join(folder, "linked.md"))
+        write(self.repo, "src/gate/model.py", "x = 1\n")
+        code, out, err = self.diff("--project-checks", folder)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks (diff): model-gate", out)
+        self.assertNotIn("linked", out)
 
     def test_without_project_packs_the_built_in_areas_alone_are_read(self):
         write(self.repo, "migrations/0002_add.sql", "select 1;\n")

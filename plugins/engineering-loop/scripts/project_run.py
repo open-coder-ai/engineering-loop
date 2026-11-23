@@ -33,7 +33,8 @@ BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 PROJECT_BRANCH = re.compile(r"^project/[A-Za-z0-9][A-Za-z0-9._-]*$")
 BACKLOG_CHECK = [sys.executable, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
 PREFLIGHT = [sys.executable, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
-GATE_CHECK = [sys.executable, os.path.join(HERE, "loop_gate.py"), "check", "commit", "--repo", "__FOLDER__"]
+GATE_CHECK = [sys.executable, os.path.join(HERE, "loop_gate.py"), "check", "merge", "--base", "__BASE__", "--repo",
+              "__FOLDER__"]
 OLD_KEYS = ("pr", "verified_commit")
 
 
@@ -258,11 +259,11 @@ def output_of(path):
         return ""
 
 
-def run_command(argv, folder):
-    """Run an external check with __FOLDER__ filled in; return its exit code, 2 when it is not found or cannot run."""
-    argv = [word.replace("__FOLDER__", folder) for word in argv]
+def run_command(argv, folder, env=None, base=""):
+    """Run an external check with __FOLDER__ and __BASE__ filled in; return its exit code, 2 when it cannot run."""
+    argv = [word.replace("__FOLDER__", folder).replace("__BASE__", base) for word in argv]
     try:
-        return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=600).returncode
+        return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=600, env=env).returncode
     except (OSError, subprocess.TimeoutExpired):
         return 2
 
@@ -420,8 +421,8 @@ def agent_runs(spec):
     return total
 
 
-def check_project(ctx, expected):
-    """Check the approval and preflight; raise Stopped when one fails and Refused when one could not run."""
+def check_project(ctx, expected, preflight=False):
+    """Check the approval, and the preflight when asked; raise Stopped when one fails, Refused when one cannot run."""
     approval = os.path.join(ctx["project_dir"], "approval.json")
     seen = sha256(approval)
     if seen is None:
@@ -429,7 +430,8 @@ def check_project(ctx, expected):
     if expected and seen != expected:
         raise Stopped("approval.json changed after the run began", "a person to check the project folder")
     load_preflight(ctx)
-    for argv, label in ((ctx["backlog_check"], "check_backlog.py verify-approval"), (ctx["preflight"], "preflight")):
+    checks = [(ctx["backlog_check"], "check_backlog.py verify-approval")]
+    for argv, label in checks + [(ctx["preflight"], "preflight")] * preflight:
         code = run_command(argv, ctx["folder"])
         if code == 2:
             raise Refused(f"{label} could not run")
@@ -580,6 +582,19 @@ def is_ancestor(repo, older, newer):
     return run_git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
 
 
+def prepare_gate(ctx, tree, branch, tip):
+    """Make the fresh checkout look like the production repo to the gate: its origin, and the project branch at tip."""
+    repo = ctx["production"]
+    code, url = run_git(repo, "remote", "get-url", "origin")
+    if code != 0:
+        raise Refused("loop_gate.py check merge needs the production repo to have an origin")
+    for command in (("remote", "set-url", "origin", url),
+                    ("fetch", "--quiet", repo, f"+{tip}:refs/remotes/origin/{branch}")):
+        code, output = run_git(tree, *command)
+        if code != 0:
+            raise Refused(f"cannot prepare the checkout for the gate: {output}")
+
+
 def deliver(ctx, status, item, result, spec):
     """Check a merged claim from git, run the checks on a fresh checkout, fast-forward the project branch.
 
@@ -612,19 +627,20 @@ def deliver(ctx, status, item, result, spec):
         code, output = run_git(folder, "clone", "--quiet", "--no-checkout", repo, tree)
         if code != 0:
             raise Refused(f"cannot make a fresh checkout: {output}")
-        for command in (("fetch", "--quiet", repo, f"refs/remotes/origin/loop/{name}"),
-                        ("checkout", "--quiet", "-B", f"loop/{name}", "FETCH_HEAD")):
+        for command in (("fetch", "--quiet", repo, f"+refs/remotes/origin/loop/{name}:refs/remotes/origin/loop/{name}"),
+                        ("checkout", "--quiet", "-B", f"loop/{name}", f"refs/remotes/origin/loop/{name}")):
             code, output = run_git(tree, *command)
             if code != 0:
                 raise Refused(f"cannot check out the item tip: {output}")
         failing = run_suite(ctx, tree)
         if failing:
             return "failed", f"the suite fails on the item tip: {failing}"
-        gate = run_command(ctx["gate_check"], tree)
+        prepare_gate(ctx, tree, branch, tip)
+        gate = run_command(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, branch)
         if gate == 2:
-            raise Refused("loop_gate.py check commit could not run")
+            raise Refused("loop_gate.py check merge could not run")
         if gate != 0:
-            return "failed", "loop_gate.py check commit refuses the item tip"
+            return "failed", "loop_gate.py check merge refuses the item tip"
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
         code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
     else:
@@ -702,8 +718,11 @@ def finish(ctx, status):
     return 1 if status["stopped"] else 0
 
 
-def loop(ctx, status, backlog):
-    """Run the loop once per item until the project is done or a stop condition holds; return the exit code."""
+def loop(ctx, status, backlog, preflight=False):
+    """Run the loop once per item until the project is done or a stop condition holds; return the exit code.
+
+    The preflight (a whole-suite run and an agent session) runs once, before the first item when asked.
+    """
     while True:
         status["stopped"] = None
         try:
@@ -711,7 +730,8 @@ def loop(ctx, status, backlog):
                 with contextlib.suppress(OSError):
                     os.remove(ctx["stop_file"])
                 raise Stopped("a stop request was left", "a person to resume")
-            check_project(ctx, status["approval"])
+            check_project(ctx, status["approval"], preflight)
+            preflight = False
             budget_stop(ctx, status)
             if status["streak"] >= ctx["cfg"]["stop_after"]:
                 raise Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
@@ -771,7 +791,7 @@ def start(args):
         if os.path.exists(ctx["status"]):
             raise Refused("a status file exists: use resume, not start")
         try:
-            approval = check_project(ctx, None)
+            approval = check_project(ctx, None, preflight=True)
         except Stopped as stop:
             raise Refused(f"{stop.reason}; {stop.needs}")
         branch, repo, default = ctx["cfg"]["branch"], ctx["production"], ctx["cfg"]["default"]
@@ -818,7 +838,7 @@ def resume(args):
             entry.setdefault("floor", None)
             entry.setdefault("base", None)
         status["totals"].setdefault("cache_read_tokens", 0)
-        return loop(ctx, status, backlog)
+        return loop(ctx, status, backlog, preflight=True)
     finally:
         drop_lock(ctx)
 
@@ -850,7 +870,7 @@ def final(args):
         status = load_status(ctx)
         status["stopped"] = None
         try:
-            check_project(ctx, status["approval"])
+            check_project(ctx, status["approval"], preflight=True)
         except Stopped as halt:
             raise Refused(f"{halt.reason}; {halt.needs}")
         return finish(ctx, status)
@@ -878,8 +898,8 @@ def main(argv=None):
         sub.add_argument("--gh", default="gh", help="the gh command line")
         sub.add_argument("--backlog-check", help="command line of the approval check; __FOLDER__ is the project folder")
         sub.add_argument("--preflight", help="command line of the preflight check; __FOLDER__ is the project folder")
-        sub.add_argument("--gate-check", help="command line of the commit check run on an item's tip; __FOLDER__ is "
-                                              "the fresh checkout")
+        sub.add_argument("--gate-check", help="command line of the merge check run on an item's tip; __FOLDER__ is "
+                                              "the fresh checkout, __BASE__ the project branch")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
     try:

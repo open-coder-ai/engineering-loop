@@ -482,9 +482,11 @@ folder apart from `status.json` and `status.md`.
 - **How an item is delivered.** For a `merged` result the driver itself checks that `loop/[nnn]-[slug]` is pushed and
   its tip is the `commit` named, that the committed `verify.md` names that full 40-hex commit, that no other item holds
   it, and that the item descends from the project branch tip it started from (else the item is parked, "project branch
-  moved"; nothing is rebased). It then runs the approved test commands and `loop_gate.py check commit` on a fresh
-  checkout of the tip, and only when both pass fast-forwards `project/[slug]` with a plain push, never forced. A red
-  suite or a refusal fails the item with the reason.
+  moved"; nothing is rebased). It then runs the approved test commands and `loop_gate.py check merge --base
+  project/[slug]` (the whole range, the verify record and the locked tests) on a fresh checkout of the tip, set up with
+  the production repo's origin and the project branch as `origin/project/[slug]`, and only when both pass fast-forwards
+  `project/[slug]` with a plain push, never forced. A red suite or a refusal fails the item with the reason. The
+  preflight runs at `start`, `resume` and `finish`, not per item; each item re-checks only the approval.
 - **Budget.** Enforced only on what the driver sees: `project [n] sessions` in the `Budget:` line, wall-clock hours, and
   tokens (input plus output) from each session's own `--output-format json`; cache reads are reported separately. Agent
   runs from a session's run log are shown as "self-reported" and never stop the run.
