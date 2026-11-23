@@ -28,8 +28,11 @@ def expected():
     source = json.loads(read(os.path.join(PLUGIN, SOURCE)))
     vendors = json.loads(read(os.path.join(ROOT, "tools", "vendors.json")))
     files = {}
+    headless = {name: vendor["headless"] for name, vendor in vendors.items() if "headless" in vendor}
+    if headless:
+        files["plugins/engineering-loop/scripts/headless.json"] = as_json(headless)
     for vendor in vendors.values():
-        if vendor.get("build_only"):
+        if vendor.get("build_only") or "manifest" not in vendor:
             continue
         manifest = {key: source[key] for key in vendor.get("keys", SHARED)}
         manifest.update(vendor["fields"])
