@@ -370,8 +370,10 @@ class Run:
         if os.path.exists(os.path.join(SCRIPTS, "merge_policy.py")):
             self.policy = self.check("merge_policy.py")
         self.check("verify_record.py", "check", self.folder, "--merge")
-        self.check("loop_gate.py", "check", "merge")
-        self.silent("gh pr merge --squash --delete-branch")
+        self.check("loop_gate.py", "check", "merge", "--base", "project/demo")
+        if self.checked:
+            self.case.assertIn("only a person merges into the default branch",
+                               self.hook("gh pr merge --squash")["permissionDecisionReason"])
 
     def end(self):
         """End of the run: the result into the run summary, the working files removed last, the specs repo committed."""
@@ -528,7 +530,7 @@ class WrongMoves(RepoCase):
         write(run.folder, "verify.md", VERIFY.replace("__STAMP__", stamp))
         run.commit_specs("001: verified again")
         run.ok("verify_record.py", "check", run.folder, "--merge")
-        run.ok("loop_gate.py", "check", "merge")
+        run.ok("loop_gate.py", "check", "merge", "--base", "project/demo")
 
     def test_evidence_copied_from_an_older_commit_is_refused(self):
         run = self.run_to("t01")
@@ -569,7 +571,7 @@ class WrongMoves(RepoCase):
         run.commit_specs("001: lock changed")
         self.refused(run, "loop_gate.py", "check", "merge", says="tests-lock.json is not the one that was verified")
         run.verify()
-        run.ok("loop_gate.py", "check", "merge")
+        run.ok("loop_gate.py", "check", "merge", "--base", "project/demo")
 
     def test_a_default_branch_that_moved_after_verification_is_refused_at_merge(self):
         run = self.run_to("ship")
@@ -583,7 +585,7 @@ class WrongMoves(RepoCase):
         self.refused(run, "loop_gate.py", "check", "merge", says="verified: verify.md verified commit")
         run.verify()
         self.git("push", "-q", "origin", "HEAD")
-        run.ok("loop_gate.py", "check", "merge")
+        run.ok("loop_gate.py", "check", "merge", "--base", "project/demo")
 
     def test_an_interrupted_ship_still_has_its_progress_to_resume_from(self):
         run = self.run_to("ship")

@@ -1,0 +1,20 @@
+# Findings format and evidence
+
+Every agent whose file names this one follows it. The orchestrator agent gives you its full path.
+
+## Evidence
+Mark every claim about what the code or a test does as **proven** (quote the output line or cite file and line),
+**inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.
+
+## Findings (spec critic, plan challenger, reviewer and security reviewer agents)
+- One line per finding, starting with `blocking:` or `non-blocking:`, then what your agent file says it carries. A
+  finding is never split over lines or put in a table.
+- If there are no findings, say what you checked and found sound, in lines that each start with `none:`;
+  "No findings" alone is not a report.
+- Every line before the last is a finding row, or (no findings only) a line starting `none:`, which never contains the
+  word blocking, or the spec critic agent's one `planner:` line; any other line, a heading or a summary included, makes
+  the command refuse the reply.
+- Last line of what is saved (your whole reply, or for the two reviewer agents the findings you save), exactly one and
+  nothing after it, plain text with no backticks or other markup around it: findings: N blocking, M non-blocking
+  (findings: 0 blocking, 0 non-blocking when there are none). The orchestrator agent, or the command, checks the saved
+  file against it.
