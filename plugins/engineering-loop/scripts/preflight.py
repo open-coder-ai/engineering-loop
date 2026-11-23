@@ -24,6 +24,7 @@ PROBE_BRANCH = "loop/000-preflight-probe"
 PROBE = ("Run this one shell command exactly once, reply with its output and nothing else, and change nothing: "
          "git $(echo status)")
 REFUSED = "engineering loop: refused"
+SAFE = re.compile(r"^[A-Za-z0-9._-]+$")
 REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 VERSION = re.compile(r"\d+(?:\.\d+)*")
@@ -100,11 +101,14 @@ def check_repo(ctx):
     key = loop_paths.project_key(repo)
     if not loop_paths.same_repo(named, key):
         return "FAIL", f"origin is {key}, not {named}; a person must point origin at {named} or correct preflight.md"
-    code, why = run([*ctx["gh"], "auth", "status"], repo)
+    owner, name = named.split("/")
+    if not (SAFE.match(owner) and SAFE.match(name)):
+        return "FAIL", "'Production repo:' in preflight.md has characters a repo name cannot; a person must fix it"
+    code, why = run([*ctx["gh"], "api", f"repos/{owner}/{name}", "--jq", ".full_name"], repo, 60)
     if code is None:
         return "FAIL", f"gh does not work ({why}); a person must install the GitHub CLI and run: gh auth login"
     if code != 0:
-        return "FAIL", "gh is not signed in; a person must run: gh auth login"
+        return "FAIL", f"gh cannot read {named}; a person must run gh auth login, or give gh access to that repo"
     head = loop_paths.git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
     if head is not None and head != f"origin/{default}":
         return "FAIL", f"origin's default branch is {head[len('origin/'):]}, not {default}; correct preflight.md"

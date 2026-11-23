@@ -17,8 +17,11 @@ import preflight  # noqa: E402
 GH = """#!{python}
 import os, sys
 args = sys.argv[1:]
-if args[:2] == ["auth", "status"]:
-    sys.exit(int(os.environ.get("FAKE_GH_AUTH", "0")))
+if args[:1] == ["api"]:
+    if os.environ.get("FAKE_GH_AUTH", "0") != "0":
+        sys.exit(1)
+    print(args[1])
+    sys.exit(0)
 if args[:2] == ["secret", "list"]:
     print(os.environ.get("FAKE_GH_SECRETS", "[]"))
     sys.exit(0)
@@ -164,6 +167,17 @@ class Repo(Case):
 
     def test_fails_without_an_origin(self):
         self.git("remote", "remove", "origin")
+        self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")
+
+    def test_gh_is_tried_with_api_on_the_named_repo(self):
+        log = os.path.join(self.tools, "gh.log")
+        spy = stand_in(self.tools, "gh2", "#!{python}\nimport sys\nopen(r'" + log + "', 'a').write(' '.join(sys.argv[1:]))\n")
+        self.assertEqual(self.status(preflight.check_repo, gh=[spy])[0], "PASS")
+        with open(log, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "api repos/o/demo --jq .full_name")
+
+    def test_fails_when_the_repo_name_has_odd_characters(self):
+        self.set_preflight(**{"Production repo": "o/de;mo"})
         self.assertEqual(self.status(preflight.check_repo)[0], "FAIL")
 
     def test_fails_when_gh_is_not_signed_in(self):
