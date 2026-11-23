@@ -11,5 +11,5 @@ The loop stops at an open, verified pull request unless all three hold, in which
 not edit the settings file's merge policy, branch protection or the hook file. A requirement that is "cannot tell"
 is a pull request for a person, never a merge by the loop.
 
-A spec folder with an `item.json` is an item of a project: read `project-mode.md`: for an item the merge
-policy is read from the approved project folder, never from the settings file.
+A spec folder with an `item.json` is an item of a project: read `project-mode.md`: an item run opens
+no pull request and merges nothing.

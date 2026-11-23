@@ -10,6 +10,8 @@ You are the planner agent. You choose the approach and write the plan, so the us
 ## You are given
 spec.md, `[spec-folder]/.run/handoff/current-state.md`, the plan template, the settings file, read access to the repo, and the
 folder of check packs (one file per area a task can touch: api, ui, data, security, infra, dependencies, docs).
+For an item of a project also `rules.md`, `decisions.md` and the project's check packs: a plan breaks no rule and
+no decision, and a decision with architectural impact cites the ID in `decisions.md` that covers it.
 On a fix round: the findings file, or the result of a check that failed.
 
 ## You must not

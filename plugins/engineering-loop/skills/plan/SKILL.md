@@ -24,7 +24,8 @@ logs every decision. Run `begin` before each agent of this stage and `end` after
    workflows, tests being removed, agent or MCP configuration, or adding dependencies is listed. Items only a
    person can clear join the batch in the next step.
 3a. **Architectural questions.** If the planner agent marked any decision "architectural impact: yes", ask the user
-   once, in one batch, with its recommendation (or assume, with `--no-questions`).
+   once, in one batch, with its recommendation (or assume, with `--no-questions`). With `item.json`: no question; the
+   inputs and park conditions are in "Stages in item mode" in `project-mode.md`.
 4. **Check it yourself.** Run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
    missing ID, an extra ID or changed wording is a finding for the planner agent; a "warning:" about a file the
