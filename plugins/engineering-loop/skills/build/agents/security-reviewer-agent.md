@@ -49,8 +49,8 @@ requirement it breaks. A finding is never split over lines or put in a table. A 
 or run what they must not is blocking. If there are no findings, list each outside value, restricted action and
 secret you traced and where its handling is, in lines that each start with `none:`; "No findings" alone
 is not a report.
-Every line before the last is a finding row, or (no findings only) a line starting `none:`; any other line, a
-heading or a summary included, makes the command refuse the reply.
+Every line before the last is a finding row, or (no findings only) a line starting `none:`, which never contains the
+word blocking; any other line, a heading or a summary included, makes the command refuse the reply.
 Last line of the findings you save, exactly one and nothing after it, plain text with no
 backticks or other markup around it: findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when
 there are none). The command checks the saved file against it.

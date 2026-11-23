@@ -437,6 +437,15 @@ class Findings(unittest.TestCase):
             self.assertIn("line 2 is not a finding row", out, line)
             self.assertIn(repr(line[:80]), out)
 
+    def test_a_finding_hidden_in_a_none_or_planner_line_is_refused(self):
+        for line, said in (("none: blocking: rce in a.py:3", "the word 'blocking'"),
+                           ("none: Non-Blocking a.py:9 name", "the word 'blocking'"),
+                           ("planner: yes blocking rce", "is not a finding row"),
+                           ("planner: no, but a.py:3 runs exec", "is not a finding row")):
+            code, out = self.check(f"none: checked\n{line}\nfindings: 0 blocking, 0 non-blocking\n")
+            self.assertEqual(code, 1, line + out)
+            self.assertIn(said, out, line)
+
     def test_a_none_line_beside_finding_rows_is_refused(self):
         code, out = self.check("blocking: a.py:1 x\nnone: all fine\nfindings: 1 blocking, 0 non-blocking\n")
         self.assertEqual(code, 1, out)

@@ -31,7 +31,8 @@ REQUIRED = {
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
-PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\b", re.IGNORECASE)
+PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
+LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
@@ -456,6 +457,9 @@ def check_findings(text, name):
         row = FINDING_ROW.match(line)
         if row:
             rows.append(row.group(1).lower())
+        elif NONE_LINE.match(line) and LABEL_WORD.search(line):
+            return None, (f"findings: REFUSED ({name} line {number} is a 'none:' line with the word 'blocking' in it; "
+                          f"a finding goes on its own 'blocking:' or 'non-blocking:' row: {line[:80]!r})")
         elif not (NONE_LINE.match(line) or PLANNER_LINE.match(line)):
             return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
                           f"'non-blocking:' first), a 'none:' line or a 'planner:' line: {line[:80]!r})")
