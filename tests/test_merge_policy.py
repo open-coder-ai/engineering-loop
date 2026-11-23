@@ -3,7 +3,6 @@ import datetime
 import json
 import os
 import shutil
-import sys
 import tempfile
 
 from helpers import RepoCase, can_symlink, run_script, stand_in, write
@@ -30,8 +29,6 @@ APP = 15368
 CLASSIC = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
     "enforcement_level": "non_admins", "strict": True, "contexts": ["verify"],
     "checks": [{"context": "verify", "app_id": APP}]}, "enforce_admins": {"enabled": True}}}
-UNRELATED = {"protected": True, "protection": {"enabled": True, "required_status_checks": {
-    "enforcement_level": "non_admins", "strict": True, "contexts": ["script-tests"], "checks": []}}}
 RULESET = [{"type": "pull_request", "ruleset_id": 1}, {"type": "required_status_checks", "ruleset_id": 1,
                                                          "parameters": {
     "required_status_checks": [{"context": "verify", "integration_id": APP}],
@@ -89,180 +86,19 @@ class MergePolicy(RepoCase):
         self.assertEqual(code, 0, err)
         return out.strip()
 
-    def test_auto_when_branch_protection_requires_the_named_check_up_to_date(self):
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_auto_when_a_ruleset_requires_the_named_check_up_to_date(self):
-        self.assertEqual(self.policy(rules=RULESET), PERSON)
-
-    def test_auto_when_a_merge_queue_rule_is_required(self):
-        self.assertEqual(self.policy(rules=QUEUE), PERSON)
-
-    def test_only_an_unrelated_required_check_is_pr_only(self):
-        self.assertEqual(self.policy(branch=UNRELATED), PERSON)
-
-    def test_no_verification_check_named_is_pr_only_with_the_reason(self):
-        write(self.project, "engineering-loop.md", "- Default branch: [main]\n- Merge policy: [auto]\n")
-        self.assertEqual(self.policy(branch=UNRELATED), PERSON)
-
-    def test_named_check_that_is_not_required_is_pr_only(self):
-        self.assertEqual(self.policy(branch=NO_CHECKS), PERSON)
-
-    def test_required_check_from_another_app_is_pr_only(self):
-        other = [{"type": "required_status_checks", "ruleset_id": 1, "parameters": {
-            "required_status_checks": [{"context": "verify", "integration_id": 7}],
-            "strict_required_status_checks_policy": True}}]
-        self.assertEqual(self.policy(rules=other), PERSON)
-
-    def test_no_verification_app_named_is_pr_only_whatever_github_reports(self):
-        write(self.project, "engineering-loop.md", "- Default branch: [main]\n- Merge policy: [auto]\n"
-                                                    "- Verification check: [verify]\n")
-        for answers in ({"rules": RULESET}, {"branch": CLASSIC}, {"rules": [{"type": "required_status_checks",
-                        "ruleset_id": 1, "parameters": {"required_status_checks": [{"context": "verify"}],
-                                                        "strict_required_status_checks_policy": True}}]}):
-            self.assertEqual(self.policy(**answers), PERSON)
-
-    def test_matching_check_that_is_neither_up_to_date_nor_queued_is_pr_only(self):
-        loose = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "strict": False,
-                                                           "checks": [{"context": "verify", "app_id": APP}]}}}
-        self.assertEqual(self.policy(branch=loose), PERSON)
-        ruleset = [{"type": "required_status_checks", "ruleset_id": 1, "parameters": {
-            "required_status_checks": [{"context": "verify", "integration_id": APP}]}}]
-        self.assertEqual(self.policy(rules=ruleset), PERSON)
-
-    def test_strict_and_queue_are_bound_to_the_rule_that_requires_the_named_check(self):
-        other_strict = {"type": "required_status_checks", "ruleset_id": 2, "parameters": {
-            "required_status_checks": [{"context": "script-tests", "integration_id": APP}],
-            "strict_required_status_checks_policy": True}}
-        loose_named = {"type": "required_status_checks", "ruleset_id": 1, "parameters": {
-            "required_status_checks": [{"context": "verify", "integration_id": APP}],
-            "strict_required_status_checks_policy": False}}
-        for rules in ([loose_named, other_strict], [loose_named, {"type": "merge_queue", "ruleset_id": 2}]):
-            self.assertEqual(self.policy(rules=rules), PERSON)
-        self.assertEqual(self.policy(rules=[loose_named, {"type": "merge_queue", "ruleset_id": 1}]),
-                         PERSON)
-        loose = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "strict": False,
-                                                           "checks": [{"context": "verify", "app_id": APP}]},
-                                "enforce_admins": {"enabled": True}}}
-        self.assertEqual(self.policy(branch=loose, rules=[other_strict]), PERSON)
-
-    def test_a_ruleset_that_is_not_active_or_has_bypass_actors_or_cannot_be_read_is_pr_only(self):
-        cases = (({"1": {"enforcement": "evaluate", "bypass_actors": []}}, "ruleset 1 is not active"),
-                 ({"1": {"enforcement": "disabled", "bypass_actors": []}}, "ruleset 1 is not active"),
-                 ({"1": {"enforcement": "active", "bypass_actors": [{"actor_id": 5}]}}, "has bypass actors"),
-                 ({"1": {"enforcement": "active"}}, "has bypass actors or does not report them"),
-                 ({}, "ruleset 1 could not be read"))
-        for rulesets, says in cases:
-            self.assertEqual(self.policy(rules=RULESET, rulesets=rulesets), PERSON)
-            self.assertEqual(self.policy(rules=QUEUE, rulesets=rulesets), PERSON)
-
-    def test_classic_protection_that_does_not_bind_administrators_is_pr_only(self):
-        for admins in ({"enabled": False}, None, True):
-            answer = json.loads(json.dumps(CLASSIC))
-            answer["protection"].pop("enforce_admins")
-            if admins is not None:
-                answer["protection"]["enforce_admins"] = admins
-            self.assertEqual(self.policy(branch=answer), PERSON)
-
-    def test_the_settings_default_branch_must_be_the_repositorys_own(self):
-        self.assertEqual(self.policy(branch=CLASSIC, repo={"default_branch": "trunk"}), PERSON)
-        for repo in (None, {}, {"default_branch": 3}, ["main"]):
-            self.assertEqual(self.policy(branch=CLASSIC, repo=repo), PERSON, repo)
-
-    def test_every_named_check_must_be_required_and_from_the_named_app(self):
-        write(self.project, "engineering-loop.md", AUTO.replace("[verify]", "[verify, lint]"))
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-        both = json.loads(json.dumps(CLASSIC))
-        both["protection"]["required_status_checks"]["checks"].append({"context": "lint", "app_id": APP})
-        self.assertEqual(self.policy(branch=both), PERSON)
-        both["protection"]["required_status_checks"]["checks"][1]["app_id"] = 7
-        self.assertEqual(self.policy(branch=both), PERSON)
-
-    def test_the_hook_marker_and_an_auto_line_alone_are_not_enough(self):
-        self.assertEqual(self.policy(), PERSON)
-
-    def test_pr_only_when_github_requires_no_checks(self):
-        self.assertEqual(self.policy(), PERSON)
-
-    def test_protection_that_is_switched_off_or_lists_no_check_does_not_count(self):
-        off = {"protection": {"required_status_checks": {"enforcement_level": "off", "contexts": ["x"]}}}
-        empty = {"protection": {"required_status_checks": {"enforcement_level": "everyone", "contexts": []}}}
-        self.assertEqual(self.policy(branch=off), PERSON)
-        no_rule = [{"type": "required_status_checks", "parameters": {}}]
-        self.assertEqual(self.policy(branch=empty, rules=no_rule), PERSON)
-
-    def test_pr_only_when_gh_is_missing(self):
-        for leftover in (self.gh, self.gh + ".cmd"):
-            if os.path.exists(leftover):
-                os.remove(leftover)
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_pr_only_when_gh_fails(self):
-        self.assertEqual(self.policy(branch=None, rules=None), PERSON)
-        self.assertEqual(self.policy(branch=NO_CHECKS, rules=None), PERSON)
-
-    def test_pr_only_when_the_remote_is_not_github(self):
-        self.git("remote", "set-url", "origin", "https://gitlab.com/some-owner/reports.git")
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_pr_only_when_the_settings_file_is_missing(self):
-        os.remove(self.settings)
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_pr_only_when_the_settings_say_so_or_are_left_as_the_template(self):
-        for line in ("- Merge policy: [pr-only]", "- Merge policy: [auto | pr-only]", "- Merge policy: automatic"):
-            write(self.project, "engineering-loop.md", f"- Default branch: [main]\n{line}\n")
-            self.assertEqual(self.policy(branch=CLASSIC), PERSON, line)
-
-    def test_auto_is_read_with_a_trailing_comment(self):
-        write(self.project, "engineering-loop.md", "- Default branch: main\n- Merge policy: auto   <!-- note -->\n"
-              + VERIFY)
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_pr_only_when_the_gate_has_recorded_no_hook_call(self):
-        os.remove(self.marker)
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_a_marker_in_the_spec_folder_does_not_count(self):
-        os.remove(self.marker)
-        write(self.project, "001-export/.run/gate-hook.json", '{"seen": "now", "calls": 1}\n')
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_a_hook_call_for_another_repo_or_more_than_twelve_hours_old_does_not_count(self):
-        self.seen(os.path.dirname(self.repo))
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-        self.seen(self.repo, hours_ago=13)
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-        self.seen(self.repo, hours_ago=11)
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_a_marker_that_is_not_what_the_gate_writes_does_not_count(self):
-        for text in ("", "{}", '{"repos": "yes"}', '{"repos": {"%s": {"seen": "now"}}}' % self.repo):
-            write(self.home, "hook-seen.json", text)
-            self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_pr_only_off_a_loop_branch(self):
-        self.git("checkout", "-q", "main")
-        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
-
-    def test_an_answer_that_is_not_the_shape_expected_is_could_not_be_asked(self):
-        for branch in ({"protection": "yes"}, {"protection": {"required_status_checks": "all"}}, ["x"], "text",
-                       {"protection": {"required_status_checks": {"enforcement_level": "everyone", "contexts": "x"}}}):
-            self.assertEqual(self.policy(branch=branch), PERSON)
-        for rules in ({"type": "required_status_checks"}, ["text"],
-                      [{"type": "required_status_checks", "parameters": "all"}],
-                      [{"type": "required_status_checks", "parameters": {"required_status_checks": "all"}}]):
-            self.assertEqual(self.policy(rules=rules), PERSON)
-
-    def test_the_flag_overrides_auto(self):
-        self.assertEqual(self.policy("--pr-only", branch=CLASSIC), PERSON)
-
     def test_another_settings_file_cannot_be_named(self):
         write(self.project, "engineering-loop.md", "- Default branch: [main]\n- Merge policy: [pr-only]\n")
         elsewhere = write(self.specs, "elsewhere.md", AUTO)
         env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
         code, out, _ = run_script("merge_policy.py", "--repo", self.repo, "--settings", elsewhere, env=env)
         self.assertEqual((code, out), (2, ""))
+        self.assertEqual(self.policy(branch=CLASSIC), PERSON)
+
+    def test_the_default_branch_is_pr_only_whatever_the_settings_and_github_say(self):
+        for answers in ({"branch": CLASSIC}, {"rules": RULESET}, {"rules": QUEUE}, {"branch": None, "rules": None}):
+            self.assertEqual(self.policy(**answers), PERSON, answers)
+        self.assertEqual(self.policy("--pr-only", branch=CLASSIC), PERSON)
+        self.git("checkout", "-q", "main")
         self.assertEqual(self.policy(branch=CLASSIC), PERSON)
 
     def test_outside_a_repository_is_an_error(self):
@@ -280,18 +116,6 @@ class MergePolicy(RepoCase):
         write(self.project, "engineering-loop.md", "- Default branch: [release/1.x]\n- Merge policy: [auto]\n" + VERIFY)
         self.assertEqual(self.policy(branch=CLASSIC), PERSON)
         self.assertFalse(os.path.exists(log))
-
-    def test_R7_an_owner_or_name_that_is_dot_dot_or_odd_in_the_key_is_refused_before_gh_is_asked(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "plugins",
-                                        "engineering-loop", "scripts"))
-        self.addCleanup(sys.path.pop, 0)
-        import merge_policy
-
-        for key in ("github.com/../reports", "github.com/some-owner/..", "github.com/./x", "github.com/some%2fowner/x",
-                    "github.com/some owner/x", "github.com/a/b?x=1"):
-            enforced, why = merge_policy.github_enforces(key, "main", {"verify"}, "")
-            self.assertEqual((enforced, why), (False, "the origin remote's owner or name is not usable, so GitHub "
-                                                      "could not be asked"), key)
 
 
 if __name__ == "__main__":

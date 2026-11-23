@@ -372,7 +372,8 @@ class Run:
         self.check("verify_record.py", "check", self.folder, "--merge")
         self.check("loop_gate.py", "check", "merge", "--base", "project/demo")
         if self.checked:
-            self.case.assertIn("Only a person merges into it", self.hook("gh pr merge --squash")["permissionDecisionReason"])
+            self.case.assertIn("only a person merges into the default branch",
+                               self.hook("gh pr merge --squash")["permissionDecisionReason"])
 
     def end(self):
         """End of the run: the result into the run summary, the working files removed last, the specs repo committed."""
