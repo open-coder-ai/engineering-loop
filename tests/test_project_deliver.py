@@ -151,15 +151,29 @@ class ProjectLock(DeliverCase):
         self.assertEqual(outcome[0], "failed")
         self.assertEqual(self.project_head(), self.first_tip)
 
-    def test_an_edit_with_a_recorded_approved_correction_is_delivered(self):
+    def correct_earlier_test(self, approver):
+        """Edit the earlier locked test and record a correction approved by the given name."""
         write(self.repo, "tests/test_export.py", "assert True  # corrected\n")
         self.commit(f"[{self.number}] T01 tests: corrected")
         code, out, err = run_script("check_tests_locked.py", "lock", self.second_spec, "--task", "T01", "--also",
                                     "tests/test_export.py", "--repo", self.repo, "--reason", "the test was wrong",
-                                    "--approved-by", "reviewer-agent", env=self.env)
+                                    "--approved-by", approver, env=self.env)
         self.assertEqual(code, 0, out + err)
-        self.assertIsNone(self.finish(self.second_spec))
-        self.assertEqual(self.project_head(), self.tip)
+
+    def test_an_edit_with_a_recorded_approved_correction_is_parked(self):
+        self.correct_earlier_test("reviewer-agent")
+        outcome = self.finish(self.second_spec)
+        self.assertEqual(outcome[0], "parked")
+        self.assertIn("a person must approve the correction", outcome[1])
+        self.assertIn("tests/test_export.py", outcome[1])
+        self.assertEqual(self.project_head(), self.first_tip)
+
+    def test_a_self_recorded_owner_approval_is_parked(self):
+        self.correct_earlier_test("owner")
+        outcome = self.finish(self.second_spec)
+        self.assertEqual(outcome[0], "parked")
+        self.assertIn("changes an earlier item's locked test tests/test_export.py", outcome[1])
+        self.assertEqual(self.project_head(), self.first_tip)
 
     def test_an_item_that_edits_an_earlier_items_source_is_delivered(self):
         write(self.repo, "src/export.py", "def export(): return 'changed by W002'\n")

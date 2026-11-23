@@ -609,6 +609,18 @@ def lock_refusal(ctx, spec, commit):
     return "; ".join(found) or None
 
 
+def locked_test_changed(ctx, spec, tip, commit):
+    """Return the first project-locked file the item's range changes, else None; no person is present to approve it."""
+    lock, bad = check_tests_locked.project_lock(os.path.join(os.path.dirname(spec), "project"))
+    if bad:
+        raise Refused(bad)
+    code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "-z", f"{tip}..{commit}")
+    if code != 0:
+        raise Refused(f"cannot list the files the item changes: {output}")
+    held = check_tests_locked.locked_files(lock)
+    return next((name for name in sorted(output.split("\0")) if name in held), None)
+
+
 def add_to_project_lock(ctx, spec, name):
     """Copy the delivered item's lock entries into the project lock and commit that file in the specs repo."""
     if not os.path.exists(os.path.join(spec, "tests-lock.json")):
@@ -629,7 +641,7 @@ def add_to_project_lock(ctx, spec, name):
 def deliver(ctx, status, item, result, spec):
     """Check a merged claim from git, run the checks on a fresh checkout, fast-forward the project branch.
 
-    Return None when the item is delivered, else (state, reason): failed, or parked when the project branch moved.
+    Return None when the item is delivered, else (state, reason): failed, or parked (branch moved, locked test changed).
     """
     repo, branch, name = ctx["production"], status["branch"], os.path.basename(spec)
     if branch == ctx["cfg"]["default"]:
@@ -675,6 +687,9 @@ def deliver(ctx, status, item, result, spec):
     broken = lock_refusal(ctx, spec, commit)
     if broken:
         return "failed", f"the project tests lock refuses the item tip: {broken}"
+    changed = locked_test_changed(ctx, spec, tip, commit)
+    if changed:
+        return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
         code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
     else:
