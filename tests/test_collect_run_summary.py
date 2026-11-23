@@ -236,6 +236,79 @@ class CollectRunSummary(unittest.TestCase):
             self.record("agent", "--stage", "verify", "--agent", "verifier-agent")
         self.assertIn("verifier-agent ×2", self.row(self.summary(), "verify")[1])
 
+    def test_write_refuses_a_committed_task_with_no_build_agent_run_and_names_the_stage(self):
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.assertIn("stage build: task T01", out)
+        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
+
+    def test_write_refuses_a_task_whose_agents_were_recorded_for_another_task(self):
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T02")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.assertIn("task T01 is recorded", out)
+
+    def test_write_passes_a_small_path_task_with_a_builder_and_a_reviewer_run(self):
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T01", "--model", "inherit")
+        self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--model", "inherit")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        text = self.summary()
+        self.assertEqual(self.row(text, "build")[1], "builder-agent ×1, reviewer-agent ×1")
+        self.assertIn("- Models: explore not recorded · write inherit · review inherit", text)
+
+    def test_a_build_agent_with_no_task_covers_the_only_task_but_not_two(self):
+        self.ran("--stage", "build", "--agent", "builder-agent")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        self.assertEqual(self.row(self.summary(), "build")[1], "builder-agent ×1")
+        self.record("task", "--task", "T02", "--path", "small", "--declared", "2", "--actual", "2")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.assertIn("task T01", out)
+
+    def test_full_path_log_with_two_tasks_and_a_verifier_still_passes(self):
+        write(self.spec_dir, "verify.md", "# Verify\n")
+        for task in ("T01", "T02"):
+            for agent in ("test-author-agent", "implementer-agent", "reviewer-agent"):
+                self.ran("--stage", "build", "--agent", agent, "--task", task, "--model", "inherit")
+            self.record("task", "--task", task, "--path", "full", "--declared", "2", "--actual", "2")
+        self.ran("--stage", "verify", "--agent", "verifier-agent", "--model", "inherit")
+        self.assertEqual(self.row(self.summary(), "verify")[1], "verifier-agent ×1")
+
+    def test_write_refuses_a_committed_verify_md_with_no_verifier_run(self):
+        write(self.spec_dir, "verify.md", "# Verify\n")
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T01")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.assertIn("stage verify", out)
+        self.ran("--stage", "verify", "--agent", "verifier-agent")
+        self.summary()
+
+    def test_a_stage_that_ran_without_an_agent_gets_a_row(self):
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent")
+        self.assertEqual(self.row(self.summary(), "ship")[1:], ["", "", "", "", "", ""])
+        self.record("stage", "--stage", "ship")
+        self.assertEqual(self.row(self.summary(), "ship")[1:], ["none", "", "", "", "0", ""])
+
+    def test_a_ci_fix_round_and_agent_in_ship_fill_its_row(self):
+        self.record("stage", "--stage", "ship")
+        self.record("fix-round", "--stage", "ship")
+        self.ran("--stage", "ship", "--agent", "implementer-agent", "--model", "sonnet", "--tokens", "900")
+        self.assertEqual(self.row(self.summary(), "ship")[1:], ["implementer-agent ×1", "", "implementer-agent 0 / 0",
+                                                              "0", "1", "900 tokens"])
+
+    def test_write_says_when_agent_runs_have_no_model(self):
+        self.ran("--stage", "spec", "--agent", "spec-critic-agent")
+        _, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertIn("1 agent run(s) have no model recorded", out)
+        self.ran("--stage", "plan", "--agent", "explorer-agent", "--model", "inherit")
+        _, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertIn("1 agent run(s) have no model recorded", out)
+        self.assertIn("explore inherit", self.models())
+
     def test_a_start_needs_its_stage_and_agent(self):
         code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "start", "--stage", "build")
         self.assertEqual(code, 2)

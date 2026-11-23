@@ -15,9 +15,10 @@ agents, run things, check, route and commit.
 Before starting any agent, check the budget and then record its start, as the rules say:
 `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`; on exit 1 start nothing and
 record no `start`. Otherwise `... collect_run_summary.py" record [spec-folder] start --stage build --agent
-[name] --task T[nn]`.
+[name] --task T[nn] --model [model, or inherit]`.
 After each return and your own check of it, record `... collect_run_summary.py" record [spec-folder] agent --stage
-build --agent [name] --task T[nn]`. A fix round or a resumed agent is another start before and another `agent` after.
+build --agent [name] --task T[nn] --model [model, or inherit]` (and `--tokens`). The small path records the builder
+agent and the reviewer agent the same way; the run summary is refused for a committed task with none. A fix round or a resumed agent is another start before and another `agent` after.
 Give every agent the full spec folder path: it writes its notes and hand-overs there, never into the production repo.
 Documentation, README and changelog changes are tasks like any other: they are built here, never added in ship.
 1. **Check the task against the plan.** Read the task, its approach sections and coverage rows. Where they differ,

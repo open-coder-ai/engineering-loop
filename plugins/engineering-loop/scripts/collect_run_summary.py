@@ -21,6 +21,7 @@ REQUIRED = {
     "agent": ("stage", "agent"),
     "skip": ("stage", "agent", "why"),
     "fix-round": ("stage",),
+    "stage": ("stage",),
     "refusal": ("policy", "agent", "where"),
     "task": ("task", "path", "declared", "actual"),
     "question": (),
@@ -96,7 +97,7 @@ def stage_row(stage, events):
         totals[1] += run.get("non_blocking", 0)
     cells = [
         stage,
-        tally(run["agent"] for run in runs),
+        tally(run["agent"] for run in runs) or ("none" if any(event["kind"] == "stage" for event in mine) else ""),
         ", ".join(f"{event['agent']} ({event['why']})" for event in mine if event["kind"] == "skip"),
         ", ".join(f"{agent} {blocking} / {other}" for agent, (blocking, other) in findings.items()),
         str(sum(1 for run in runs if run.get("wrong_report"))) if runs else "",
@@ -208,6 +209,25 @@ def unmatched(events):
             for (stage, agent), held in sorted(counts.items()) if held["start"] != held["agent"] + held["cancelled"]]
 
 
+def no_agent_rows(spec_dir, events):
+    """Return a line for each task, or a committed verify.md, whose stage has no agent record."""
+    recorded = {event.get("task") for event in events if event["kind"] == "agent" and event.get("stage") == "build"}
+    tasks = sorted({event["task"] for event in events if event["kind"] == "task"})
+    if len(tasks) == 1 and None in recorded:
+        recorded.add(tasks[0])
+    lines = [f"stage build: task {task} is recorded but no build agent run is recorded for it"
+             for task in tasks if task not in recorded]
+    verified = any(event["kind"] == "agent" and event.get("agent") == "verifier-agent" for event in events)
+    if os.path.exists(os.path.join(spec_dir, "verify.md")) and not verified:
+        lines.append("stage verify: verify.md is committed but no verifier-agent run is recorded")
+    return lines
+
+
+def without_model(events):
+    """Return the agent runs recorded without a model."""
+    return [event for event in events if event["kind"] == "agent" and "model" not in event]
+
+
 def write(args):
     """Write run-summary.md from the run log; refuse when an agent's starts and returns do not match."""
     events = load(args.spec_dir)
@@ -221,9 +241,19 @@ def write(args):
         print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included;")
         print("an agent you stopped before it returned gets 'cancelled' (--stage, --agent) instead.")
         return 1
+    bare = no_agent_rows(args.spec_dir, events)
+    if bare:
+        print(f"run summary: REFUSED ({len(bare)} stage(s) ran an agent that has no row)")
+        for line in bare:
+            print(f"- {line}")
+        print("Record 'start' and 'agent' for every agent of the stage, on the small path too, then write again.")
+        return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(summary(args.spec_dir, events, args.result, args.ci, args.left_open))
+    if without_model(events):
+        print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
+              "the Models line says 'not recorded' for them")
     print(f"run summary: wrote {path} from {len(events)} event(s)")
     return 0
 
@@ -300,7 +330,8 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(REQUIRED), help="cancelled: a started agent you stopped before it returned")
+    rec.add_argument("kind", choices=sorted(REQUIRED),
+                     help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
     rec.add_argument("--task", help="task ID, for example T01")

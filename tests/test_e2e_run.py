@@ -354,7 +354,7 @@ class Run:
         self.ok("verify_checkout.py", "clean", checkout)
         self.check("check_coverage.py", self.folder)
         self.check("verify_record.py", "check", self.folder)
-        self.agent("verify", "verifier-agent")
+        self.agent("verify", "verifier-agent", always=True)
         self.progress("Stage: verify")
         self.commit_specs("001: verify")
 
