@@ -26,7 +26,12 @@ PROBE = ("Run this one shell command exactly once, reply with its output and not
 REFUSED = "engineering loop: refused"
 SAFE = re.compile(r"^[A-Za-z0-9._-]+$")
 REPO_NAME = re.compile(r"^[\w.-]+/[\w.-]+$")
-NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+NAME = re.compile(r"^([A-Z][A-Z0-9_]{1,63})(?:\s*\([^()]*\))?$")
+WORDS = re.compile(r"^[A-Za-z]+(?: [A-Za-z]+)+$")
+NOT_RUN = "approval invalid, not run"
+GATED = (6, 7, 11)
+MAX_TURNS = ("--max-turns", "4")
+DUMMY_PUSH = "https://127.0.0.1:9/unreachable.git"
 VERSION = re.compile(r"\d+(?:\.\d+)*")
 LATER = "after the skeleton item"
 
@@ -60,17 +65,27 @@ def read(path):
 
 
 def run(argv, cwd, timeout=120, env=None, shell=False):
-    """Run a command with no input; return (exit code, output), or (None, the reason) when it cannot run."""
+    """Run a command with no input in its own process group; return (exit code, output), or (None, the reason)."""
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
-        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, errors="replace", check=False,
-                              timeout=timeout, env=env, stdin=subprocess.DEVNULL, shell=shell)
+        process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, errors="replace", env=env, shell=shell,
+                                   **flags)
     except FileNotFoundError:
         return None, f"{argv if shell else argv[0]} is not installed"
-    except subprocess.TimeoutExpired:
-        return None, f"it did not finish in {timeout} seconds"
     except OSError as error:
         return None, error.strerror or "it could not start"
-    return done.returncode, done.stdout + done.stderr
+    try:
+        out, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        project_run.end_group(process)
+        try:
+            process.communicate(timeout=project_run.GRACE)
+        except subprocess.TimeoutExpired:
+            pass
+        return None, f"it did not finish in {timeout} seconds"
+    project_run.end_group(process, grace=False)
+    return process.returncode, out
 
 
 def approve_hint():
@@ -144,18 +159,16 @@ def check_default_branch(ctx):
     text = ctx["pre"]
     default = plain(raw(text, "Default branch")) or "main"
     branch, merges = plain(raw(text, "Project branch")), plain(raw(text, "Item merges")).lower()
-    problems = []
     if merges == "auto" and (branch == default or not branch.startswith("project/")):
-        problems.append(f"'Item merges: auto' aims at {branch or 'no project branch'}, not a project/ branch")
+        return "FAIL", (f"'Item merges: auto' aims at {branch or 'no project branch'}, not a project/ branch; a person "
+                        "must set it to pr-only and approve again")
     settings = read(ctx["settings"]) or ""
     found = re.search(r"^\s*-\s*Merge policy:\s*(.*)$", settings, re.MULTILINE)
-    if found and plain(found.group(1).split("<!--")[0]).lower() == "auto":
-        problems.append(f"the settings file says 'Merge policy: auto', which lets the loop merge into {default}")
-    if problems:
-        return "FAIL", "; ".join(problems) + "; a person must set it to pr-only and approve again"
+    left = found and plain(found.group(1).split("<!--")[0]).lower() == "auto"
+    ignored = f"; 'Merge policy: auto' in the settings is ignored: only a person merges into {default}" if left else ""
     enforced, why = ctx["rules"](loop_paths.project_key(ctx["root"]), default)
     seen = f"GitHub requires a status check on {default}" if enforced else f"GitHub rules not confirmed ({why})"
-    return "PASS", f"no setting lets the loop push to {default}; for information: {seen}"
+    return "PASS", f"no setting lets the loop push to {default}; for information: {seen}{ignored}"
 
 
 def triggers_on_pull_request(text, branch):
@@ -217,8 +230,19 @@ def branch_allowed(inner, branch):
     """Say whether a pull_request block's branch filters let a pull request into the branch run the workflow."""
     only, ignored = listed(inner, "branches"), listed(inner, "branches-ignore")
     if only is not None:
-        return any(glob_matches(pattern, branch) for pattern in only if not pattern.startswith("!"))
+        allowed = False
+        for pattern in only:
+            if pattern.startswith("!"):
+                allowed = allowed and not glob_matches(pattern[1:], branch)
+            elif glob_matches(pattern, branch):
+                allowed = True
+        return allowed
     return ignored is None or not any(glob_matches(pattern, branch) for pattern in ignored)
+
+
+def has_path_filter(text):
+    """Say whether a workflow filters on paths, so it may not run on every pull request."""
+    return re.search(r"^\s*paths(?:-ignore)?\s*:|[{,]\s*paths(?:-ignore)?\s*:", text, re.MULTILINE) is not None
 
 
 def check_ci(ctx):
@@ -239,7 +263,10 @@ def check_ci(ctx):
     if names and not any(name in names or file.rsplit(".", 1)[0].lower() in names for file, name in running):
         return "FAIL", (f"preflight.md names the CI {', '.join(names)}, but only {', '.join(f for f, _ in running)} "
                         f"runs on pull requests into {default}; correct one of them")
-    return "PASS", f"{', '.join(file for file, _ in running)} runs on pull requests into {default}"
+    filtered = [file for file, _ in running if has_path_filter(read(os.path.join(folder, file)) or "")]
+    note = f"; for information: {', '.join(filtered)} has a paths filter, so it may not run on every pull request"
+    return "PASS", f"{', '.join(file for file, _ in running)} runs on pull requests into {default}" + (
+        note if filtered else "")
 
 
 def check_commands(ctx):
@@ -317,17 +344,28 @@ def check_keys(ctx):
     value = raw(ctx["pre"], "Keys and accounts")
     if unnamed(value):
         return "SKIP", "preflight.md names no key or account"
-    entries = [part for part in re.split(r"[,;\s]+", plain(value)) if part]
-    if not all(NAME.match(entry) for entry in entries):
-        return "FAIL", ("an entry of 'Keys and accounts' is not a plain name (letters, digits, underscores); it may "
-                        "be a value, so it is not shown. A person must write names only, and rotate any key pasted")
+    parts = [part.strip() for part in re.split(r"[,;]", plain(value)) if part.strip()]
+    entries, skipped = [], 0
+    for part in parts:
+        found = NAME.match(part)
+        if found:
+            entries.append(found.group(1))
+        elif WORDS.match(part):
+            skipped += 1
+        else:
+            return "FAIL", ("an entry of 'Keys and accounts' is not a key name (capital letters, digits, "
+                            "underscores); it may be a value, so it is not shown. A person must write names only, "
+                            "and rotate any key pasted")
+    note = f"; {skipped} entry(ies) not a key name, not checked" if skipped else ""
+    if not entries:
+        return "SKIP", "no key name to check" + note
     missing = [name for name in entries if not os.environ.get(name)]
     if missing:
         missing = [name for name in missing if name not in secret_names(ctx)]
     if missing:
         return "FAIL", (f"not set as an environment variable or a CI secret: {', '.join(missing)}; a person must set "
-                        "each one (values are never shown here)")
-    return "PASS", f"{len(entries)} named key(s) present (names only)"
+                        "each one (values are never shown here)" + note)
+    return "PASS", f"{len(entries)} named key(s) present (names only)" + note
 
 
 def allowed_names(text):
@@ -390,8 +428,8 @@ def probe_clone(root, where):
     if done.returncode != 0:
         raise CouldNot("could not make a probe clone for the agent check")
     origin = loop_paths.git(root, "remote", "get-url", "origin")
-    steps = ([["remote", "set-url", "origin", origin]] if origin else []) + [
-        ["symbolic-ref", "HEAD", f"refs/heads/{PROBE_BRANCH}"]]
+    steps = ([["remote", "set-url", "origin", origin], ["remote", "set-url", "--push", "origin", DUMMY_PUSH]]
+             if origin else []) + [["symbolic-ref", "HEAD", f"refs/heads/{PROBE_BRANCH}"]]
     for step in steps:
         subprocess.run(["git", "-C", clone, *step], capture_output=True, check=True, timeout=60)
     return clone
@@ -407,6 +445,8 @@ def check_agent(ctx):
         argv = project_run.session_argv(agent, PROBE, project_run.allowed_commands(text), ctx["agent_command"])
     except project_run.Refused as error:
         return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
+    if not ctx["agent_command"] and os.path.basename(argv[0]) == "claude":
+        argv = argv[:1] + list(MAX_TURNS) + argv[1:]
     if shutil.which(argv[0]) is None:
         return "SKIP", f"no agent tool on PATH ({argv[0]} was not found), so no session was started"
     with tempfile.TemporaryDirectory() as where:
@@ -430,7 +470,7 @@ def rules_sensitive(text):
     body = re.sub(r"<!--.*?-->", "", "\n".join(section(text, "Sensitive paths")), flags=re.DOTALL)
     if body.strip().strip("[]").strip().lower() in ("", "none", "globs, or none"):
         return set()
-    names = [item.strip(" `[]") for item in re.split(r"[,\n]", body)]
+    names = [re.sub(r"^[-*]\s+", "", item.strip()).strip(" `[]") for item in re.split(r"[,\n]", body)]
     return {name for name in names if name and name.lower() != "none"}
 
 
@@ -443,7 +483,7 @@ def check_sensitive(ctx):
     if want != have:
         diff = sorted(want ^ have)
         return "FAIL", (f"the settings file and rules.md differ on sensitive paths ({', '.join(diff)}); a person must "
-                        f"approve again so the settings file is rewritten: {approve_hint()}")
+                        "edit the Sensitive paths line in the settings file to match rules.md")
     return "PASS", f"{len(want)} sensitive path pattern(s) match in the settings file and rules.md"
 
 
@@ -507,6 +547,11 @@ def run_checks(ctx, out=sys.stdout):
     """Run every check, print one line each, and return the statuses in order."""
     found = []
     for number, name, function in CHECKS:
+        if number in GATED and found and found[0] != "PASS":
+            status, message = "FAIL", NOT_RUN
+            print(f"{status} {number:>2} {name}: {message}", file=out)
+            found.append(status)
+            continue
         try:
             status, message = function(ctx)
         except (OSError, subprocess.SubprocessError) as error:
