@@ -21,6 +21,7 @@ CODE_WRITERS = ("implementer", "builder", "orchestrator")
 MAX_BYTES = 2 * 1024 * 1024
 GIT_TIMEOUT = 120
 HISTORY_SECONDS = 120
+HISTORY_COMMITS = 500
 HISTORY_BYTES = 128 * 1024 * 1024
 BLOB_BATCH = 50
 BLOB_MODES = ("100644", "100755", "120000")
@@ -772,31 +773,43 @@ def accepted_hashes(held, corrections):
         accepted |= more
 
 
-def committed_verified(folder, spec):
-    """Return the commit the spec folder's committed verify.md says was verified, None when there is none."""
+def committed_lock(folder, spec):
+    """Return the tests lock of a spec folder as committed in the specs repo's HEAD, None when there is none."""
     top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                          check=False, timeout=GIT_TIMEOUT)
     if top.returncode != 0:
         return None
     root = os.path.realpath(top.stdout.strip())
-    relative = os.path.relpath(os.path.join(os.path.realpath(folder), spec, "verify.md"), root).replace(os.sep, "/")
-    shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{relative}"], capture_output=True, text=True,
-                           errors="replace", check=False, timeout=GIT_TIMEOUT)
-    found = re.search(r"Commit verified:\s*\[?([0-9a-fA-F]{40})\b", shown.stdout) if shown.returncode == 0 else None
-    return found.group(1).lower() if found else None
+    relative = os.path.relpath(os.path.join(os.path.realpath(folder), spec, LOCK), root).replace(os.sep, "/")
+    shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{relative}"], capture_output=True, check=False,
+                           timeout=GIT_TIMEOUT)
+    try:
+        return parse_lock(shown.stdout) if shown.returncode == 0 else None
+    except InvalidLock:
+        return None
+
+
+def reached(repo, head, files):
+    """Say whether any (path, sha256) of a lock is the content of that path in a commit reachable from head."""
+    for name, value in sorted(files.items()):
+        log = subprocess.run(["git", "--literal-pathspecs", "-C", repo, "log", f"--max-count={HISTORY_COMMITS}",
+                              "--format=%H", head or "HEAD", "--", name], capture_output=True, text=True,
+                             check=False, timeout=GIT_TIMEOUT)
+        if any(digest_at(repo, commit, name) == value for commit in log.stdout.split()):
+            return True
+    return False
 
 
 def unlocked_merged_items(repo, project_dir, head, before):
-    """Return finding lines for earlier items whose verified commit is in head's history but not in the project lock."""
+    """Return finding lines for earlier items whose locked tests reached head but are not in the project lock."""
     folder, data, found = os.path.dirname(os.path.abspath(project_dir)), project_lock(project_dir)[0], []
     for number, name in loop_paths.numbered(folder):
         spec = os.path.join(folder, name)
         item = loop_paths.read_item(spec) if number < before and os.path.exists(os.path.join(spec, ITEM)) else None
-        commit = committed_verified(folder, name) if item and os.path.exists(lock_path(spec)) else None
-        if not commit or subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", commit, head or "HEAD"],
-                                        capture_output=True, check=False, timeout=GIT_TIMEOUT).returncode != 0:
+        kept = committed_lock(folder, name) if item else None
+        if not kept or not reached(repo, head, locked_files(kept)):
             continue
-        for task, body in sorted(load_lock(spec)["tasks"].items()):
+        for task, body in sorted(kept["tasks"].items()):
             held = data["tasks"].get(f"{item['item']}:{task}", {}).get("files", {}) if data else {}
             if any(file not in held for file in body["files"]):
                 found.append(f"{item['item']} ({name}) is merged but its tests are not in the project lock: "

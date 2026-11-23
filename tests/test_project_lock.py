@@ -280,20 +280,15 @@ class ProjectCorrection(ProjectCase):
 
 
 class MergedItemsAreInTheProjectLock(ProjectCase):
-    """An earlier item merged into the history of the checked commit must be in the project lock."""
+    """An earlier item whose locked tests reached the checked head must be in the project lock."""
 
     def setUp(self):
-        """Start W002 after W001, whose verify.md names a commit."""
+        """Start W002 after W001, and commit W001's lock in the specs repo."""
         super().setUp()
         self.second = self.item("002-b", "W002", TEST_B)
+        self.save("locks")
 
-    def verified(self, commit):
-        """Commit a verify.md in W001's spec folder that names this verified commit."""
-        write(self.first, "verify.md", f"- Commit verified: {commit} · Spec: sha256 {'0' * 64}\n")
-        self.save("verify")
-
-    def test_a_merged_item_missing_from_the_project_lock_is_refused_until_it_is_added(self):
-        self.verified(self.tests)
+    def test_a_squash_merged_item_missing_from_the_project_lock_is_refused_until_it_is_added(self):
         code, out, _ = self.verify(self.second)
         self.assertEqual(code, 1, out)
         self.assertIn("W001 (001-a) is merged but its tests are not in the project lock", out)
@@ -301,25 +296,30 @@ class MergedItemsAreInTheProjectLock(ProjectCase):
         self.assertEqual(self.verify(self.second)[0], 0)
 
     def test_a_status_that_says_unmerged_does_not_hide_a_merged_item(self):
-        self.verified(self.tests)
         self.status(W001=("failed", "001-a"))
         self.assertEqual(self.verify(self.second)[0], 1)
 
-    def test_an_item_whose_verified_commit_is_not_in_the_history_is_silent(self):
-        self.verified("0" * 40)
-        code, out, _ = self.verify(self.second)
+    def test_an_item_whose_tests_never_reached_the_head_is_silent(self):
+        self.add(self.first)
+        self.add(self.second)
+        failed = os.path.join(self.project, "003-c")
+        os.makedirs(failed)
+        write(failed, "item.json", json.dumps({"item": "W003", "base": "project/demo", "approval": "a" * 64}))
+        write(failed, "tests-lock.json", json.dumps({"tasks": {"T01": {"files": {TEST_A: sha("never merged\n")}}}}))
+        self.save("failed item lock")
+        fourth = self.item("004-d", "W004", TEST_B)
+        code, out, _ = self.verify(fourth)
         self.assertEqual(code, 0, out)
 
-    def test_an_item_with_no_committed_verify_md_is_silent(self):
-        write(self.first, "verify.md", f"- Commit verified: {self.tests}\n")
-        code, out, _ = self.verify(self.second)
-        self.assertEqual(code, 0, out)
+    def test_an_item_with_no_committed_lock_is_silent(self):
+        self.git("rm", "-q", "-r", "--cached", "001-a", repo=self.project)
+        self.git("commit", "-q", "-m", "drop", repo=self.specs)
+        self.assertEqual(self.verify(self.second)[0], 0)
 
     def test_a_single_run_is_silent(self):
         spec = os.path.join(self.project, "003-single")
         os.makedirs(spec)
         run_script(SCRIPT, "lock", spec, "--task", "T01", "--also", TEST_B, "--repo", self.repo)
-        self.verified(self.tests)
         code, out, _ = self.verify(spec)
         self.assertEqual((code, "project" in out), (0, False), out)
 
