@@ -10,10 +10,13 @@ import sys
 import tempfile
 import time
 
+import loop_paths
 from loop_md import git, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 LOCK = "tests-lock.json"
 ITEM = "item.json"
+PROJECT = "project"
+STATUS = "status.json"
 CODE_WRITERS = ("implementer", "builder", "orchestrator")
 MAX_BYTES = 2 * 1024 * 1024
 GIT_TIMEOUT = 120
@@ -516,6 +519,11 @@ def changed_in_history(spec_dir, locks=None):
     return sorted(name for name, values in hashes_held(history, load_lock(spec_dir))[1].items() if len(values) > 1)
 
 
+def starts_elsewhere(change, first):
+    """Say whether a change starts from a hash other than the first one committed, and does not end at it either."""
+    return change["from"] != first and change.get("to") != first
+
+
 def edited_in_lock(spec_dir, locks=None):
     """Return the locked files that have had a hash, now or in a committed lock, no approved change accounts for."""
     history = committed_locks(spec_dir) if locks is None else locks
@@ -531,8 +539,8 @@ def edited_in_lock(spec_dir, locks=None):
     ] + [
         f"{name} has a change recorded that starts from a hash the lock never held first"
         for name in sorted({change["file"] for change in data["changes"]})
-        if name in first and next(change for change in data["changes"] if change["file"] == name)["from"]
-        != first[name]
+        if name in first and starts_elsewhere(next(change for change in data["changes"] if change["file"] == name),
+                                              first[name])
     ]
 
 
@@ -644,6 +652,8 @@ def lock(args):
         if refused:
             return refused
     known = locked_files(data)
+    if item_of(args.spec_dir):
+        known = {**locked_files(load_lock(project_dir_of(args.spec_dir))), **known}
     moved = sorted(name for name, value in files.items() if name in known and known[name] != value)
     if moved:
         if not (args.reason and args.approved_by):
@@ -678,8 +688,8 @@ def lock(args):
     return 0
 
 
-def verify_lock(args):
-    """Compare every locked file with the working tree or a commit; exit 1 when any differs."""
+def verify_spec_lock(args):
+    """Compare every file the spec folder's lock holds with the working tree or a commit; exit 1 when any differs."""
     dropped = dropped_from_lock(args.spec_dir, repo=args.repo)
     if dropped:
         print(f"tests locked: THE LOCK WAS CHANGED BY HAND ({len(dropped)} entr{'y' if len(dropped) == 1 else 'ies'})")
@@ -699,8 +709,204 @@ def verify_lock(args):
     return 0
 
 
+def item_of(spec_dir):
+    """Return the item.json of a spec folder, None for a single run; stop when it is not a valid one."""
+    try:
+        return loop_paths.read_item(spec_dir)
+    except loop_paths.NotSet as error:
+        stop(str(error))
+
+
+def project_dir_of(spec_dir):
+    """Return the project folder's own 'project' folder, beside the spec folder."""
+    return os.path.join(os.path.dirname(os.path.abspath(spec_dir)), PROJECT)
+
+
+def project_lock(project_dir):
+    """Return (the project lock, None), or (None, a finding line) when the file is not a tests lock."""
+    path = lock_path(project_dir)
+    if not os.path.exists(path):
+        return {"tasks": {}, "changes": []}, None
+    try:
+        return parse_lock(read_text(path)), None
+    except (InvalidLock, UnicodeDecodeError):
+        return None, f"{path} is not a project tests lock written by 'project-add'"
+
+
+def approved_corrections(project_dir):
+    """Return {file: [(from, to)]} for the approved changes any spec folder's lock records."""
+    found, folder = {}, os.path.dirname(os.path.abspath(project_dir))
+    for _, name in loop_paths.numbered(folder):
+        path = lock_path(os.path.join(folder, name))
+        try:
+            data = parse_lock(read_text(path)) if os.path.exists(path) else None
+        except (InvalidLock, UnicodeDecodeError):
+            continue
+        for change in data["changes"] if data else []:
+            if "to" in change and change["reason"] and change["approved_by"] and not writes_code(change["approved_by"]):
+                found.setdefault(change["file"], []).append((change["from"], change["to"]))
+    return found
+
+
+def accepted_hashes(held, corrections):
+    """Return the hashes a project-locked file may have: the one held, and what approved corrections lead to."""
+    accepted = {held}
+    while True:
+        more = {end for start, end in corrections if start in accepted} - accepted
+        if not more:
+            return accepted
+        accepted |= more
+
+
+def project_lock_problems(repo, project_dir, head=None):
+    """Return the finding lines for earlier items' locked tests that differ in the working tree or at head."""
+    data, bad = project_lock(project_dir)
+    if bad:
+        return [bad]
+    try:
+        history = history_of(project_dir)
+    except HistoryUnreadable as error:
+        return [str(error)]
+    found = dropped_from_lock(project_dir, history=history, repo=repo)
+    files, corrections = locked_files(data), approved_corrections(project_dir)
+    current = {} if head else digests(repo, files)
+    for name, value in sorted(files.items()):
+        now = digest_at(repo, head, name) if head else current[name]
+        if now is None:
+            found.append(f"{name} is no longer a regular file, and an earlier item locked it in the project lock")
+        elif now not in accepted_hashes(value, corrections.get(name, [])):
+            found.append(f"{name} differs from the project tests lock: an earlier item locked it, and no approved "
+                         "correction records the change")
+    return found
+
+
+def verify_lock(args):
+    """Verify the spec folder's lock and, for an item of a project, the project lock; exit 1 when any differs."""
+    code = verify_spec_lock(args)
+    if item_of(args.spec_dir) is None:
+        return code
+    project_dir, where = project_dir_of(args.spec_dir), args.head or "the working tree"
+    found = project_lock_problems(args.repo, project_dir, args.head)
+    if found:
+        print(f"tests locked: PROJECT LOCK CHANGED ({len(found)} problem(s) with tests of earlier items in {where})")
+        for line in found:
+            print(f"- {line}")
+        return 1
+    count = len(locked_files(project_lock(project_dir)[0]))
+    print(f"tests locked: ok ({count} project-locked file(s) unchanged in {where})")
+    return code
+
+
+def merge_item(project, item_id, spec_lock):
+    """Copy an item's lock entries into the project lock; return (entries added, refusal lines)."""
+    approved = {}
+    for change in spec_lock["changes"]:
+        if "to" in change and change["reason"] and change["approved_by"] and not writes_code(change["approved_by"]):
+            approved[(change["file"], change["to"])] = change
+    added, refused, held = 0, [], locked_files(project)
+    for task, body in sorted(spec_lock["tasks"].items()):
+        mine = project["tasks"].setdefault(f"{item_id}:{task}", {"files": {}})["files"]
+        for name, value in sorted(body["files"].items()):
+            if mine.get(name) == value:
+                continue
+            old, hops = held.get(name), []
+            at = value
+            while old not in (None, at) and (name, at) in approved and len(hops) <= len(spec_lock["changes"]):
+                hops.insert(0, approved[(name, at)])
+                at = approved[(name, at)]["from"]
+            if old not in (None, value) and at != old:
+                refused.append(f"{item_id} {name}: locked by an earlier item with other content, and no approved "
+                               "change in the item's lock leads from it")
+                continue
+            for hop in hops:
+                project["changes"].append({"task": f"{item_id}:{task}", "file": name, "from": hop["from"],
+                                           "to": hop["to"], "reason": hop["reason"], "approved_by": hop["approved_by"]})
+                for other in project["tasks"].values():
+                    if name in other["files"]:
+                        other["files"][name] = hop["to"]
+            mine[name] = value
+            held[name] = value
+            added += 1
+    return added, refused
+
+
+def save_project_lock(project_dir, project):
+    """Write the project lock after checking it is still a tests lock."""
+    try:
+        parse_lock(json.dumps(project))
+    except InvalidLock:
+        stop("the project lock would not be a tests lock: a correction does not chain")
+    os.makedirs(project_dir, exist_ok=True)
+    write_atomic(lock_path(project_dir), json.dumps(project, indent=2, sort_keys=True) + "\n")
+
+
+def project_add(args):
+    """Copy a merged item's lock entries into the project lock; a no-op when they are all there already."""
+    item = item_of(args.spec_dir)
+    if item is None:
+        stop(f"{args.spec_dir} has no {ITEM}: only an item of a project is added to the project lock")
+    if not os.path.exists(lock_path(args.spec_dir)):
+        stop(f"{lock_path(args.spec_dir)} does not exist: nothing was locked with 'lock'")
+    project_dir = project_dir_of(args.spec_dir)
+    project = load_lock(project_dir)
+    added, refused = merge_item(project, item["item"], load_lock(args.spec_dir))
+    if refused:
+        print(f"project tests locked: REFUSED ({len(refused)} file(s) of {item['item']} cannot be added)")
+        for line in refused:
+            print(f"- {line}")
+        return 1
+    if added:
+        save_project_lock(project_dir, project)
+    if added:
+        print(f"project tests locked: {item['item']} adds {added} entr{'y' if added == 1 else 'ies'} to "
+              f"{lock_path(project_dir)}")
+    else:
+        print(f"project tests locked: {item['item']} already held, nothing added")
+    return 0
+
+
+def merged_specs(project_dir):
+    """Return [(spec number, spec folder, item id)] for each item status.json says is merged, in spec order."""
+    path = os.path.join(project_dir, STATUS)
+    try:
+        items = json.loads(read_text(path)).get("items", {}) if os.path.exists(path) else {}
+    except (ValueError, AttributeError):
+        stop(f"{path} is not a status.json")
+    folder, found = os.path.dirname(os.path.abspath(project_dir)), []
+    for item_id, entry in sorted(items.items()):
+        name = entry.get("spec") if isinstance(entry, dict) and entry.get("state") == "merged" else None
+        if not isinstance(name, str) or os.path.basename(name) != name or not loop_paths.SPEC_FOLDER.match(name):
+            continue
+        spec = os.path.join(folder, name)
+        if (item_of(spec) or {}).get("item") == item_id:
+            found.append((int(loop_paths.SPEC_FOLDER.match(name).group(1)), spec, item_id))
+    return sorted(found)
+
+
+def project_sync(args):
+    """Add the lock entries of every merged item the project lock is missing; a no-op the second time."""
+    project_dir = os.path.abspath(args.project_dir)
+    project, total, refused, synced = load_lock(project_dir), 0, [], 0
+    for _, spec, item_id in merged_specs(project_dir):
+        if not os.path.exists(lock_path(spec)):
+            continue
+        added, problems = merge_item(project, item_id, load_lock(spec))
+        total, refused, synced = total + added, refused + problems, synced + bool(added)
+    if refused:
+        print(f"project tests locked: REFUSED ({len(refused)} file(s) cannot be added)")
+        for line in refused:
+            print(f"- {line}")
+        return 1
+    if total:
+        save_project_lock(project_dir, project)
+        print(f"project tests locked: synced {synced} item(s), {total} entr{'y' if total == 1 else 'ies'} added")
+    else:
+        print("project tests locked: nothing to add")
+    return 0
+
+
 def main(argv=None):
-    """Run record, check, lock or verify-lock; exit 0 when unchanged, 1 when changed, 2 when it could not check."""
+    """Run one of the commands; exit 0 when unchanged, 1 when changed, 2 when it could not check."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="full path: record the handed-over test files before the code is written")
@@ -729,6 +935,12 @@ def main(argv=None):
     ver.add_argument("spec_dir", help="the spec folder in the specs repo")
     ver.add_argument("--head", help="compare this commit instead of the working tree")
     ver.set_defaults(run=verify_lock)
+    add = commands.add_parser("project-add", help="project mode: copy a merged item's lock into the project lock")
+    add.add_argument("spec_dir", help="the item's spec folder in the specs repo")
+    add.set_defaults(run=project_add)
+    syn = commands.add_parser("project-sync", help="project mode: add every merged item the project lock is missing")
+    syn.add_argument("project_dir", help="the 'project' folder in the project's folder of the specs repo")
+    syn.set_defaults(run=project_sync)
     for sub in (rec, chk, lck, ver):
         sub.add_argument("--repo", default=".", help="the repository (default: current directory)")
     args = parser.parse_args(argv)
