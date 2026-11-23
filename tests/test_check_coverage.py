@@ -206,5 +206,86 @@ class SameDecisionAsTheGate(RepoCase):
         self.assertEqual(self.decisions("tests/test_export.py", "yes"), (1, 1))
         self.assertEqual(self.decisions("tests/test_export.py", "tests run: 4, skipped: 4"), (1, 1))
 
+
+TASK_PLAN = """# Plan 001: Export
+
+## Approach
+### 2.1 Export rows
+Stream the rows, never buffer them.
+
+### 2.2 Empty report
+Return the header row only.
+
+### 2.2.1 Header
+The header is fixed.
+
+### 3 Other
+Unrelated text that a task must not receive.
+
+## Requirement coverage
+| ID | Requirement (exact wording from the spec) | Where | Tests to write |
+| --- | --- | --- | --- |
+| R1 | When a user clicks Export, the system returns a CSV within 2 s | export.py | unit: normal |
+| R2 | When the report is empty, the system returns a header row only | export.py | unit: empty |
+| R3 | Never shown to T01 | other.py | unit: x |
+
+## Tasks
+### T01: export
+- Requirements: R1 · Approach sections: [2.1] · After: none
+- Do: stream
+
+### T02: empty
+- Requirements: R2 · Approach sections: 2.2 · After: T01
+- Do: header
+"""
+
+
+class ShowOneTask(unittest.TestCase):
+    """check_coverage.py --task prints one task's entry, approach sections and coverage rows, and no more of the plan."""
+
+    def show(self, task, plan=TASK_PLAN):
+        """Run --task over a spec folder holding only plan.md."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "plan.md", plan)
+        return cover(folder.name, "--task", task)
+
+    def test_it_prints_the_entry_its_approach_section_and_its_coverage_row_only(self):
+        code, out, _ = self.show("T01")
+        self.assertEqual(code, 0, out)
+        self.assertIn("### T01: export", out)
+        self.assertIn("Stream the rows, never buffer them.", out)
+        self.assertIn("| R1 | When a user clicks Export, the system returns a CSV within 2 s | export.py | unit: normal |", out)
+        for left_out in ("T02", "Return the header row only", "Unrelated text", "R2 ", "R3"):
+            self.assertNotIn(left_out, out)
+
+    def test_a_section_includes_its_sub_sections_but_not_the_next_one(self):
+        code, out, _ = self.show("T02")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Return the header row only.", out)
+        self.assertIn("The header is fixed.", out)
+        self.assertNotIn("Stream the rows", out)
+        self.assertNotIn("Unrelated text", out)
+
+    def test_a_requirement_with_no_coverage_row_and_a_missing_section_are_findings(self):
+        plan = TASK_PLAN.replace("Requirements: R2 · Approach sections: 2.2", "Requirements: R2, R7 · Approach sections: 2.2, 8")
+        code, out, _ = self.show("T02", plan)
+        self.assertEqual(code, 1)
+        self.assertIn("- missing: R7 has no coverage row", out)
+        self.assertIn("- missing: approach section 8 is not in plan.md", out)
+
+    def test_a_task_the_plan_does_not_have_is_an_input_error_and_a_task_without_requirements_fails(self):
+        code, _, err = self.show("T09")
+        self.assertEqual(code, 2)
+        self.assertIn("no task T09", err)
+        code, out, _ = self.show("T01", TASK_PLAN.replace("Requirements: R1", "Requirements: none"))
+        self.assertEqual(code, 1)
+        self.assertIn("lists no requirements", out)
+
+    def test_the_task_view_needs_no_spec_md(self):
+        code, out, err = self.show("T01")
+        self.assertEqual((code, err), (0, ""), out)
+
+
 if __name__ == "__main__":
     unittest.main()

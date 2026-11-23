@@ -63,6 +63,7 @@
         {"label": "tests-locked check", "script": "check_tests_locked.py"},
         {"label": "sizing check", "script": "check_sizing.py"},
         {"label": "checks picked by what it touches", "script": "select_checks.py"},
+        {"label": "all three in one call", "script": "check_task.py"},
         {"label": "gate: before each commit", "script": "loop_gate.py", "gate": true}
       ],
       "repo": {"name": "commits", "line": "code and tests, one per task", "where": "production repo"}

@@ -12,16 +12,18 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. Here you ne
 agents, run things, check, route and commit.
 
 ## For each task whose "After" tasks are done
-Before starting any agent, check the budget and then record its start, as the rules say:
-`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`; on exit 1 start nothing and
-record no `start`. Otherwise `... collect_run_summary.py" record [spec-folder] start --stage build --agent
-[name] --task T[nn] --model [model, or inherit]`.
-After each return and your own check of it, record `... collect_run_summary.py" record [spec-folder] agent --stage
-build --agent [name] --task T[nn] --model [model, or inherit]` (and `--tokens`). The small path records the builder
-agent and the reviewer agent the same way; the run summary is refused for a committed task with none. A fix round or a resumed agent is another start before and another `agent` after.
+Before starting any agent, check the budget and record its start in one call, as the rules say:
+`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage build --agent [name]
+--task T[nn] --model [model, or inherit]`; on exit 1 start nothing: it recorded no `start`.
+After each return and your own check of it, `... collect_run_summary.py" end [spec-folder] --stage build --agent
+[name] --task T[nn] --model [model, or inherit]` records the `agent` return (add `--tokens`; `--wrong-report` when
+your check showed it wrong). The small path records the builder agent and the reviewer agent the same way; the run
+summary is refused for a committed task with none. A fix round or a resumed agent is another `begin` before and another `end` after.
 Give every agent the full spec folder path: it writes its notes and hand-overs there, never into the production repo.
 Documentation, README and changelog changes are tasks like any other: they are built here, never added in ship.
-1. **Check the task against the plan.** Read the task, its approach sections and coverage rows. Where they differ,
+1. **Check the task against the plan.** Read the task with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py"
+   [spec-folder] --task T[nn]`: it prints the task, its approach sections and its coverage rows, and no more of the
+   plan. Hand each agent the plan path and the task ID with that command, never the plan's text. Where they differ,
    the plan's approach and coverage rows win; correct the hand-off and note it. If spec.md changed after the spec
    stage, the spec critic agent re-reads the changed requirements first and `check_coverage.py` re-checks the plan.
 2. **Choose the path** from the sizing block and the task's risk (rules: small or full). **Pick the check packs:**
@@ -64,41 +66,46 @@ Documentation, README and changelog changes are tasks like any other: they are b
    - Full: start a fresh `engineering-loop:implementer-agent`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
-   task touches them), lint and type checks; read the real output. Then run the three scripts and read their output:
-   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]`. A locked file
-     that changed (a test, a fixture, the runner's configuration) is a wrong report: it goes back to the same agent
-     to restore, as a fix round.
-   - `python "${CLAUDE_SKILL_DIR}/../../scripts/check_sizing.py" [spec-folder]/plan.md T[nn] --base [commit the task
-     started from]`. "EXCEEDED" means escalate small → full. It sees only what paths show; a changed public
-     interface inside an ordinary source file is yours to find.
-   - `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [commit the task started from] --plan
-     [spec-folder]/plan.md --task T[nn]`. It prints the areas the diff really touches. Exit 1 ("UNDECLARED by the
-     plan") is a finding: handle it as the rules say, and use the packs it printed, not the plan's, from here on.
+   task touches them), lint and type checks; read the real output. Then run the three scripts in one call and read
+   its three lines:
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
+   started from]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
+   prints one line each, the full text only for one that fails.
+   - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
+     goes back to the same agent to restore, as a fix round.
+   - sizing: "EXCEEDED" means escalate small → full. It sees only what paths show; a changed public interface inside
+     an ordinary source file is yours to find. Where the line says more lines are held back, read them with
+     `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
+   - select_checks: its line names the areas the diff really touches and their pack files. "UNDECLARED by the plan"
+     is a finding: handle it as the rules say, and use the packs it printed, not the plan's, from here on.
 
    Then confirm by reading the diff that test files are unchanged since they were handed over and that the diff
    stays inside the task and its sizing block; escalate if it does not. Confirm new dependencies resolve and install.
-6. **Review.** Start `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
+6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
+   `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
    the pack files for the areas the diff touches, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
    pack, and the dependencies pack when a dependency changed → `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
-   neither reviewer the other's findings. Neither agent can write files: save each reply, unchanged and in full, to
-   `[spec-folder]/.run/handoff/T[nn]/findings-review.md` and `findings-security.md` before acting on it, each written from the
-   reply as a whole with one write; never retype, rewrite, shorten or reorder it, and never overwrite an earlier
-   round's file (`findings-review-round2.md`, `-round3`). Then run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings
-   [spec-folder]/.run/handoff/T[nn]/findings-review.md` (and the same for `findings-security.md`); a refusal means
-   save the reply again from the agent's reply, in full. It proves the count,
-   not the wording. Confirm each finding's file and line exist, in both files.
+   neither reviewer the other's findings. Both have Bash and write their own findings file, so you never retype a
+   reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
+   save-findings [spec-folder] [spec-folder]/.run/handoff/T[nn]/findings-review.md` (`findings-security.md` for the
+   security reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten; name it at
+   that round's `begin`), and tell it to give the findings on stdin and reply with only the line that prints. The
+   script refuses any other file, checks every line and the count, writes nothing on a refusal (the agent runs it
+   again) and records nothing: the return is yours, below. When each returns, run `... collect_run_summary.py" end
+   [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit] --findings-file [that file]`
+   (add `--tokens`): it checks the count again and prints whether to read the file. Read it only when blocking is more
+   than 0, and confirm each finding's file and line exist. It proves the count, not the wording.
 7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings files or the real
    output of a failed check. A security finding is routed exactly like the reviewer's; you never waive one. Re-run
    step 5; each reviewer re-reviews only what changed, from its own earlier findings.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
-   its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", update
-   progress.md, and record the task in the run log (`collect_run_summary.py record ... task`, with the declared and
-   actual file counts `check_sizing.py` printed) beside the agents, findings, wrong reports caught and rounds
-   already recorded.
+   its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", record the task in
+   the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
+   printed) beside the agents, findings, wrong reports caught and rounds already recorded, then run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage build`.
 
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
@@ -122,8 +129,8 @@ Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
   branch]`) and give them to it; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
-  Save each reply, unchanged and in full, to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
-  alongside it, as above) and run the same `findings` check on each.
+  Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
+  alongside it), through `save-findings` and `end --findings-file`, as above.
 - Run the full suite once more on the finished branch, and
   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more. Continue to
   verify. If any task is failed, stop and report.

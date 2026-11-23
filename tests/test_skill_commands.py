@@ -186,15 +186,28 @@ class ScriptInvocations(unittest.TestCase):
 class FindingsFiles(unittest.TestCase):
     """The findings agents end with a count line, and the stages check the saved file against it."""
 
-    def test_each_stage_that_saves_findings_runs_the_findings_check_on_them(self):
+    def test_each_stage_that_saves_findings_does_it_with_save_findings_which_checks_the_count(self):
         for stage in ("spec", "plan", "build"):
             text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
-            self.assertRegex(text, r"collect_run_summary\.py\" findings \[spec-folder\]/\.run/handoff/\S*findings-",
-                             stage)
-            self.assertIn("save the reply again", text, stage)
+            self.assertRegex(text, r"collect_run_summary\.py\" save-findings \[spec-folder\] "
+                                   r"\[spec-folder\]/\.run/handoff/\S*findings-", stage)
             self.assertIn("the count, not the wording", text, stage)
-            self.assertIn("one write", text, stage)
             self.assertIn("-round2", text, stage)
+        for stage in ("spec", "plan"):
+            text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+            self.assertIn("save the reply again, in full", text, stage)
+            self.assertIn("never retype, rewrite, shorten or reorder", text.lower(), stage)
+
+    def test_the_two_reviewers_write_their_own_findings_file_and_reply_with_one_line(self):
+        for name in ("reviewer-agent", "security-reviewer-agent"):
+            text = " ".join(read(os.path.join(SKILLS, "build", "agents", name + ".md")).split())
+            self.assertIn("tools: Read, Grep, Glob, Bash", text, name)
+            self.assertIn("except through the `save-findings` command", text, name)
+            self.assertIn("Your reply is only the one line it prints", text, name)
+        build = " ".join(read(os.path.join(SKILLS, "build", "SKILL.md")).split())
+        self.assertIn("you never retype a reply", build)
+        self.assertIn("--findings-file [that file]", build)
+        self.assertIn("Read it only when blocking is more than 0", build)
 
     def test_the_four_findings_agents_end_with_the_count_line_and_label_every_finding(self):
         for name in ("spec/agents/spec-critic-agent", "plan/agents/plan-challenger-agent",
@@ -204,9 +217,9 @@ class FindingsFiles(unittest.TestCase):
             self.assertNotIn("`findings: N", text, name)
             self.assertIn("starting with `blocking:` or `non-blocking:`", text, name)
 
-    def test_every_findings_invocation_is_accepted_by_the_script(self):
+    def test_every_save_findings_invocation_is_accepted_by_the_script(self):
         shown = [(path, words) for path, script, words in invocations()
-                 if script == "collect_run_summary.py" and words[:1] == ["findings"]]
+                 if script == "collect_run_summary.py" and words[:1] == ["save-findings"]]
         self.assertGreaterEqual(len(shown), 3)
         for path, words in shown:
             self.assertEqual(problems("collect_run_summary.py", words), [], path)
@@ -241,8 +254,9 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("record `cancelled` for it", rules)
         for stage in ("build", "verify"):
             text = self.text(stage)
-            self.assertLess(text.index("budget"), text.index("record `start`") if "record `start`" in text
-                            else text.index("record [spec-folder] start"), stage)
+            self.assertRegex(text, r"budget and record (?:its|the) start in one call", stage)
+            self.assertIn("collect_run_summary.py\" begin [spec-folder] --stage " + stage, text, stage)
+            self.assertIn("on exit 1 start nothing", text, stage)
 
     def test_build_and_ship_say_a_changed_locked_test_always_needs_a_person_at_merge(self):
         for stage in ("build", "ship"):
