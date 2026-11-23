@@ -731,7 +731,7 @@ class Command(Case):
         self.assertEqual(code, 1)
         fails = [line for line in out.splitlines() if line.startswith("FAIL")]
         self.assertTrue(fails)
-        self.assertTrue(all("a person must" in line or line.endswith("not run") for line in fails), fails)
+        self.assertTrue(all("a person must" in line or line.endswith(": " + preflight.NOT_RUN) for line in fails), fails)
 
     def test_the_driver_contract_holds(self):
         """The driver refuses to start on exit 1 and on exit 2 (project_run.check_project)."""

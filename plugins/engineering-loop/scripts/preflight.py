@@ -428,8 +428,8 @@ def probe_clone(root, where):
     if done.returncode != 0:
         raise CouldNot("could not make a probe clone for the agent check")
     origin = loop_paths.git(root, "remote", "get-url", "origin")
-    steps = ([["remote", "set-url", "origin", origin], ["remote", "set-url", "--push", "origin", DUMMY_PUSH]]
-             if origin else []) + [["symbolic-ref", "HEAD", f"refs/heads/{PROBE_BRANCH}"]]
+    steps = ([["remote", "set-url", "origin", origin]] if origin else []) + [
+        ["remote", "set-url", "--push", "origin", DUMMY_PUSH], ["symbolic-ref", "HEAD", f"refs/heads/{PROBE_BRANCH}"]]
     for step in steps:
         subprocess.run(["git", "-C", clone, *step], capture_output=True, check=True, timeout=60)
     return clone
