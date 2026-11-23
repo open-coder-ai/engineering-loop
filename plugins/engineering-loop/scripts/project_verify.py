@@ -220,8 +220,8 @@ def header_problems(text, status, repo, inner):
     return found
 
 
-def item_problems(text, status, repo):
-    """Return what is wrong with the item table: equal to status.json, a merged commit on the branch."""
+def item_problems(text, status):
+    """Return what is wrong with the item table: each row equal to status.json."""
     found, table_ = [], rows_of(text, "Every item")
     seen = [cells[0] for cells in table_]
     found += [f"item table: {name} is listed more than once." for name in dict.fromkeys(seen) if seen.count(name) > 1]
@@ -236,12 +236,65 @@ def item_problems(text, status, repo):
         if got != want:
             found.append(f"item table: the row of {name} differs from status.json ({state}, "
                          f"{commit[:12] or 'no commit'}{', ' + reason if reason else ''}).")
-        elif state == "merged":
-            tip_ = tip(repo, status["branch"])
-            if not FULL.match(commit) or run_git(repo, "merge-base", "--is-ancestor", commit, tip_)[0] != 0:
-                found.append(f"item table: {name} says merged, but its commit is not on {status['branch']} in git.")
     found += [f"item table: {name} is not in status.json." for name in dict.fromkeys(seen)
               if name not in status["items"]]
+    return found
+
+
+def delivery_problems(status, repo):
+    """Return what is wrong with the merged commits: on the branch, one per item, in the line the driver pushed."""
+    found, tip_, kept = [], tip(repo, status["branch"]), {}
+    for name, item in status["items"].items():
+        commit = str(item.get("commit") or "")
+        if item["state"] != "merged":
+            continue
+        if not FULL.match(commit) or run_git(repo, "merge-base", "--is-ancestor", commit, tip_)[0] != 0:
+            found.append(f"item table: {name} says merged, but its commit is not on {status['branch']} in git.")
+        elif commit in kept.values():
+            holder = next(other for other, held in kept.items() if held == commit)
+            found.append(f"item table: {name} and {holder} name the same commit {commit[:12]}; each item is delivered "
+                         "at a tip of its own.")
+        else:
+            kept[name] = commit
+    names = list(kept)
+    for at, one in enumerate(names):
+        for other in names[at + 1:]:
+            if not any(run_git(repo, "merge-base", "--is-ancestor", a, b)[0] == 0
+                       for a, b in ((kept[one], kept[other]), (kept[other], kept[one]))):
+                found.append(f"item table: the commits of {one} and {other} are not in one line on {status['branch']}; "
+                             "the driver fast-forwards the branch, so each delivered tip contains the one before.")
+    return found
+
+
+def backlog_problems(text, status, inner):
+    """Return what is missing or invented: every approved backlog item listed, extras only R### repair items."""
+    import project_run
+    wanted = [item["id"] for item in project_run.parse_backlog(read(os.path.join(inner, "backlog.md")) or "")]
+    found = []
+    for where, names in (("status.json", list(status["items"])), ("item table", [row[0] for row in rows_of(
+            text, "Every item")])):
+        found += [f"{where}: {name} is in the approved backlog but is not listed." for name in wanted
+                  if name not in names]
+        found += [f"{where}: {name} is not in the approved backlog and is not a repair item (R001, R002, ...)."
+                  for name in dict.fromkeys(names) if name not in wanted and not re.fullmatch(r"R\d+", name)]
+    return found
+
+
+def stub_problems(text):
+    """Return the rows that are still the template's or the driver's stub: a placeholder or 'not yet' left unjudged."""
+    found = []
+    for name in SECTIONS:
+        for cells in rows_of(text, name):
+            if any(re.fullmatch(r"\[[^\]]*\]", one) for one in cells):
+                found.append(f"{name.lower()}: the row of {cells[0]} still holds the template's placeholder text.")
+    found += [f"every goal: {cells[0]} is still the driver's stub; the verifier must judge it." for cells in
+              rows_of(text, "Every goal") if NOT_YET in cells]
+    found += [f"every rule: {cells[0]} is still the driver's stub (cannot tell, nothing ran); write why it cannot be "
+              "told, or run its test." for cells in rows_of(text, "Every rule")
+              if len(cells) > 4 and cells[4].lower() == "cannot tell" and not cells[3]]
+    if any("not yet checked" in line or re.search(r"\[[^\]]*\]", line) for line in section(text, "Scope")):
+        found.append("scope: the line is still the stub; say what was built outside the items and what \"Not doing\" "
+                     "built.")
     return found
 
 
@@ -283,8 +336,8 @@ def judged_problems(text, inner):
     return found
 
 
-def findings(path, repo, saved=True):
-    """Return every reason the record does not stand; with saved, status.json and the record must be committed too."""
+def findings(path, repo, saved=True, stubs=True):
+    """Return every reason the record does not stand; saved: status.json and the record committed; stubs: judged."""
     folder, inner = folders(path)
     status, record = read_status(folder), os.path.join(folder, RECORD)
     try:
@@ -306,8 +359,9 @@ def findings(path, repo, saved=True):
     except (ValueError, SystemExit) as error:
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
-    return found + header_problems(text, status, repo, inner) + item_problems(text, status, repo) + judged_problems(
-        text, inner)
+    found += header_problems(text, status, repo, inner) + item_problems(text, status) + delivery_problems(status, repo)
+    found += backlog_problems(text, status, inner) + judged_problems(text, inner)
+    return found + (stub_problems(text) if stubs else [])
 
 
 def read_bytes(path):

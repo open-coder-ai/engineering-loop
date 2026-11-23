@@ -30,6 +30,7 @@ LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
 PULL_ENDPOINT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge\b")
+PULL_CREATE = re.compile(r"repos/[^/\s]+/[^/\s]+/pulls/?(?:\?\S*)?$")
 PULL_EDIT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)(?:\?\S*)?$")
 GRAPHQL_UPDATE = re.compile(r"updatePullRequest\b")
 PULL_URL = re.compile(r"^https?://[^/]+/[^/]+/[^/]+/pull/\d+")
@@ -2004,6 +2005,13 @@ class Judge:
                 found = self.default_api_write(after, folder, method)
                 if found:
                     return found
+            if (method or ("POST" if fields else "GET")) == "POST" and any(PULL_CREATE.search(t) for t in after):
+                files, heads = self.query_files(after, folder), []
+                for value in api_values(after, files, "head"):
+                    heads += named_branches("create", ["--head", value.rpartition(":")[2]])
+                heads = [name for name in heads if not name.startswith("project/") or known(folder)]
+                return self.lost_folder(folder, "gh api") + self.pull_request(
+                    "pr", folder, text, heads, None, repo, api_bases(after, files))
             if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
                 found = next((PULL_ENDPOINT.search(token) for token in after if PULL_ENDPOINT.search(token)), None)
                 reference, where = (found.group(2), found.group(1)) if found else ("?", repo)

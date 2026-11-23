@@ -778,7 +778,7 @@ def record_stands(ctx, status):
     """Say whether the record on disk is current for the branch head, so a filled-in one is never overwritten."""
     try:
         return os.path.exists(os.path.join(ctx["folder"], project_verify.RECORD)) and not project_verify.findings(
-            ctx["folder"], ctx["production"], saved=False)
+            ctx["folder"], ctx["production"], saved=False, stubs=False)
     except project_verify.CannotCheck:
         return False
 
@@ -818,7 +818,7 @@ def loop(ctx, status, backlog, preflight=False):
                 continue
             failing = suite_state(ctx, status)
             if failing is None:
-                status["repair"] = None
+                status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
             elif repair:
                 raise Stopped(f"the project branch is red ({failing}) after a repair run",
                               "a person to fix the project branch")
@@ -940,7 +940,7 @@ def stop(args):
 
 
 def final(args):
-    """Start the final session for a project whose items have run."""
+    """Write the final record for a project whose items have run and print the pull request command; open nothing."""
     ctx, _ = prepare(args)
     take_lock(ctx)
     try:

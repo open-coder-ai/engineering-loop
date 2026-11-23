@@ -20,6 +20,7 @@ RULES = ("# Rules\n| ID | Rule | Enforced by | Rule test (path) | From item |\n|
          "| P1 | Exports stay CSV | test | tests/test_p1.py | W001 |\n\n## Sensitive paths\nnone\n")
 HUMAN = "# Human checks\n| ID | Check | Why only a person | Items | When |\n| --- | --- | --- | --- | --- |\n" \
         "| H1 | Open the export | taste | W001 | before the final merge |\n"
+BACKLOG_TWO = "\n### W002: Second\n- After: W001\n- Goals: G1 · Rules: P1\n"
 BACKLOG_ONE = "# Backlog\n\n## M1: one\n\n### W001: Export\n- After: none\n- Goals: G1 · Rules: P1\n"
 SUITE = "python check.py"
 FILES = {"brief.md": BRIEF, "rules.md": RULES, "human-checks.md": HUMAN, "backlog.md": BACKLOG_ONE}
@@ -56,10 +57,19 @@ class FinalRepo(ItemRepo):
         write(self.project_dir, "status.json", json.dumps({"project": "demo", "branch": BASE,
                                                            "approval": self.approval_hash, "items": entries}))
 
-    def draft(self, commands=((SUITE, "ok"),)):
+    def draft(self, commands=((SUITE, "ok"),), stub=False):
         """Write the record the driver would write now, and commit the specs repo."""
-        write(self.folder, RECORD, project_verify.build(self.folder, self.repo, list(commands)))
+        text = project_verify.build(self.folder, self.repo, list(commands))
+        write(self.folder, RECORD, text if stub else self.judged(text))
         self.save()
+
+    @staticmethod
+    def judged(text):
+        """Return a drafted record with the verifier's judgement filled in over every stub row."""
+        text = text.replace(f"| cannot tell | {project_verify.NOT_YET} |", "| pass | checked |")
+        text = text.replace("| tests/test_p1.py |  | cannot tell |",
+                            "| tests/test_p1.py | Ran 3 tests in 0.1s OK | pass |")
+        return text.replace("not yet checked", "none")
 
     def save(self):
         """Commit everything in the specs repo."""
@@ -157,11 +167,11 @@ class ProjectVerify(FinalRepo):
         write(self.folder, RECORD, original.replace("| G1 | It exports", "| G7 | It exports"))
         self.save()
         self.refused("every goal: G1 has no row")
-        write(self.folder, RECORD, original.replace("cannot tell | not yet", "perhaps | not yet"))
+        write(self.folder, RECORD, original.replace("| pass | checked |", "| perhaps | checked |"))
         self.save()
         self.refused("every goal: G1 result is 'perhaps'")
-        write(self.folder, RECORD, original.replace("| P1 | Exports stay CSV | tests/test_p1.py |  | cannot tell |",
-                                                     "| P1 | Exports stay CSV | tests/test_p1.py | yes | pass |"))
+        write(self.folder, RECORD, original.replace("| tests/test_p1.py | Ran 3 tests in 0.1s OK | pass |",
+                                                     "| tests/test_p1.py | yes | pass |"))
         self.save()
         self.refused("every rule: P1 is a pass but names no rule test")
 
@@ -169,6 +179,55 @@ class ProjectVerify(FinalRepo):
         write(self.folder, RECORD, self.record().replace("## Scope", "## Elsewhere"))
         self.save()
         self.refused("the section '## Scope' is missing")
+
+    def approve_two(self):
+        """Approve a backlog of W001 and W002 and point status.json at the new approval."""
+        write(self.project_dir, "backlog.md", BACKLOG_ONE + BACKLOG_TWO)
+        self.approval_hash = self.approve_all()
+
+    def test_an_item_dropped_from_status_and_the_record_is_refused_and_an_extra_one_is_too(self):
+        self.approve_two()
+        self.set_status(W002={"state": "failed", "commit": None, "reason": "no"})
+        self.draft()
+        self.assertEqual(self.check()[0], 0, self.check()[1])
+        self.set_status()
+        self.draft()
+        self.refused("status.json: W002 is in the approved backlog but is not listed")
+        self.refused("item table: W002 is in the approved backlog but is not listed")
+        self.set_status(W002={"state": "failed", "commit": None, "reason": "no"},
+                        W009={"state": "failed", "commit": None, "reason": "no"})
+        self.draft()
+        self.refused("W009 is not in the approved backlog and is not a repair item")
+
+    def test_a_repair_item_beside_the_backlog_is_accepted(self):
+        self.set_status(R001={"state": "failed", "commit": None, "reason": "no"})
+        self.draft()
+        code, out = self.check()
+        self.assertEqual((code, out.strip()), (0, "project verify: ok"))
+
+    def test_two_items_naming_one_commit_are_refused_and_so_are_commits_not_in_one_line(self):
+        self.approve_two()
+        self.set_status(W002={"state": "merged", "commit": self.tip, "reason": None})
+        self.draft()
+        self.refused("W002 and W001 name the same commit")
+        self.git("checkout", "-q", "-b", "side", f"{self.tip}~1")
+        write(self.repo, "src/side.py", "x = 3\n")
+        side = self.commit("side")
+        self.git("checkout", "-q", BASE)
+        self.git("merge", "-q", "--no-edit", "side")
+        self.git("push", "-q", "origin", BASE)
+        self.set_status(W002={"state": "merged", "commit": side, "reason": None})
+        self.draft()
+        self.refused("are not in one line")
+
+    def test_a_record_that_still_holds_stub_rows_is_refused(self):
+        self.draft(stub=True)
+        for text in ("every goal: G1 is still the driver's stub", "every rule: P1 is still the driver's stub",
+                     "scope: the line is still the stub"):
+            self.refused(text)
+        write(self.folder, RECORD, self.record().replace("| W001 | merged |", "| [W001] | merged |"))
+        self.save()
+        self.refused("still holds the template's placeholder text")
 
 
 class FinalPullRequest(FinalRepo):
@@ -199,6 +258,23 @@ class FinalPullRequest(FinalRepo):
         write(self.folder, RECORD, self.record().replace("| W001 | merged", "| W001 | failed"))
         self.save()
         self.assertEqual(self.final()[0], 1)
+
+    def test_a_gh_api_pull_request_create_is_judged_like_gh_pr_create(self):
+        os.remove(os.path.join(self.folder, RECORD))
+        self.save()
+        post = f"gh api repos/o/r/pulls -f title=t -f head={BASE}"
+        for command in (f"{post} -f base=main",
+                        f"gh api -X POST repos/o/r/pulls -F base=main -f head={BASE} -f title=t",
+                        f"gh api --method=POST repos/o/r/pulls?x=1 --raw-field base=main -f title=t"):
+            self.assertIn("final pull request:", self.hook(command)["permissionDecisionReason"], command)
+        self.assertIsNone(self.hook(f"{post} -f base=release"))
+        self.assertIsNone(self.hook("gh api repos/o/r/pulls"))
+        write(self.repo, ".git/info/exclude", "pr.json\n")
+        write(self.repo, "pr.json", json.dumps({"title": "t", "head": BASE, "base": "main"}))
+        refused = self.hook("gh api repos/o/r/pulls --input pr.json")
+        self.assertIn("final pull request:", refused["permissionDecisionReason"])
+        self.draft()
+        self.assertIsNone(self.hook(f"{post} -f base=main"))
 
     def test_a_pull_request_into_another_branch_is_not_judged(self):
         os.remove(os.path.join(self.folder, RECORD))

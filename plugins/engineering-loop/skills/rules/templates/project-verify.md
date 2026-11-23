@@ -1,7 +1,8 @@
 # Project verify: [project]
 
 <!-- The next two lines are checked, not read: `project_run.py finish` writes them, or print them with `project_verify.py stamp [project folder]`.
-     This file is [project folder]/project-verify.md, beside the project/ folder, so the approval hash never sees it. -->
+     This file is [project folder]/project-verify.md, beside the project/ folder, so the approval hash never sees it.
+     `project_verify.py check` vouches for: the head, the approval hash, the lock hash, the item table against the approved backlog and status.json, and the merged commits on the branch. The Commands, goal and rule rows are self-reported: a person reads them before merging. Any [bracketed] placeholder or driver stub left in a row refuses the record. -->
 - Commit verified: [full 40-character hash of the project branch head] · Approval: sha256 [hash of approval.json] · Project lock: sha256 [hash of tests-lock.json, or none]
 - Items: [n] · Merged: [n] · Failed: [n] · Parked: [n] · Blocked: [n]
 
