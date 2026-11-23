@@ -796,6 +796,46 @@ class LoopGate(RepoCase):
             for command in allowed:
                 self.assertIsNone(self.hook(command), (branch, command))
 
+    def test_default_merge_the_hook_refuses_graphql_ref_moves_whatever_the_ref(self):
+        for branch in ("main", "feature"):
+            if branch == "feature":
+                self.git("checkout", "-q", "-b", "feature")
+            for name in ("updateRef", "updateRefs", "deleteRef"):
+                command = ("gh api graphql -f query='mutation { %s(input: {refId: \"r\"}) { x } }' "
+                           "-f name=refs/heads/topic" % name)
+                reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+                self.assertIn("Only a person moves branches that way", reason, (branch, command))
+
+    def test_default_merge_the_hook_refuses_a_contents_write_to_the_default_branch_or_none(self):
+        refused = (
+            "gh api -X PUT repos/o/r/contents/a.txt -f branch=main -f message=m -f content=YQ==",
+            "gh api --method PUT repos/o/r/contents/a.txt -f branch=master -f message=m",
+            "gh api -X PUT repos/o/r/contents/a.txt -F branch=main -F message=m",
+            "gh api -X PUT repos/o/r/contents/a.txt -f message=m -f content=YQ==",
+            "gh api -X DELETE repos/o/r/contents/a.txt -f message=m -f sha=s",
+            "gh api -X DELETE repos/o/r/contents/a.txt -f branch=main -f message=m -f sha=s",
+            "gh api -X DELETE repos/o/r/contents/a.txt?branch=main -f message=m")
+        allowed = (
+            "gh api -X PUT repos/o/r/contents/a.txt -f branch=project/x -f message=m",
+            "gh api -X PUT repos/o/r/contents/a.txt -f branch=loop/item-1 -f message=m",
+            "gh api -X DELETE repos/o/r/contents/a.txt -f branch=project/x -f message=m",
+            "gh api repos/o/r/contents/a.txt")
+        body = os.path.join(self.repo, "body.json")
+        for text in ({"branch": "main", "message": "m"}, {"message": "m"}):
+            write(self.repo, "body.json", json.dumps(text))
+            command = "gh api -X PUT repos/o/r/contents/a.txt --input body.json"
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), text)
+        write(self.repo, "body.json", json.dumps({"branch": "project/x", "message": "m"}))
+        self.assertIsNone(self.hook("gh api -X PUT repos/o/r/contents/a.txt --input body.json"))
+        for branch in ("main", "feature"):
+            if branch == "feature":
+                self.git("checkout", "-q", "-b", "feature")
+            for command in refused:
+                reason = (self.hook(command) or {}).get("permissionDecisionReason", "")
+                self.assertIn("default-merge", reason, (branch, command))
+            for command in allowed:
+                self.assertIsNone(self.hook(command), (branch, command))
+
     def test_default_merge_the_hook_refuses_any_push_onto_the_default_branch_whatever_the_source(self):
         self.git("checkout", "-q", "main")
         for command in ("git push origin HEAD:main", "git push origin main", "git push", "git push origin",

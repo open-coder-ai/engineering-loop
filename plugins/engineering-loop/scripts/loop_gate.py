@@ -49,6 +49,8 @@ MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst
 EXEC_OFF = re.compile(r"^[ugoa]*-[rwXst]*x|^[ugoa]*=[rwXst]*(?:,|$)")
 GRAPHQL_MERGE = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest")
 GRAPHQL_REF = re.compile(r"\b(?:updateRef|createRef|mergeBranch)\b")
+GRAPHQL_REF_ANY = re.compile(r"\b(?:updateRefs?|deleteRef)\b")
+CONTENTS_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/contents/[^\s?]+(?:\?(\S*))?$")
 REF_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/git/refs(?:/heads/([^\s?]+))?(?:\?\S*)?$")
 MERGES_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/merges(?:\?\S*)?$")
 HOOKS_REFUSAL = "the loop's git hooks may only be changed by a person (core.hooksPath or a file in the hooks folder)"
@@ -1935,6 +1937,9 @@ class Judge:
             blob = " ".join(after) + " " + " ".join(self.query_files(after, folder))
             if "graphql" in after and GRAPHQL_MERGE.search(blob):
                 return self.graphql_merge(blob, folder, text, repo)
+            if "graphql" in after and GRAPHQL_REF_ANY.search(blob):
+                return ["default-merge: GraphQL updateRef, updateRefs and deleteRef take an opaque ref id, so the gate "
+                        "cannot tell which branch they move. Only a person moves branches that way."]
             if "graphql" in after and GRAPHQL_REF.search(blob) and known(folder) and self.names_default(blob, folder):
                 return ["default-merge: this GraphQL call writes a ref of the default branch. Only a person changes "
                         "or merges into it."]
@@ -1945,7 +1950,7 @@ class Judge:
             method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
             fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in after)
             if (method or ("POST" if fields else "GET")) != "GET" and known(folder):
-                found = self.default_api_write(after, folder)
+                found = self.default_api_write(after, folder, method)
                 if found:
                     return found
             if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
@@ -1966,11 +1971,19 @@ class Judge:
         bare = text.replace("refs/heads/", "")
         return any(re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w./-])", bare) for name in default_names(folder))
 
-    def default_api_write(self, args, folder):
+    def default_api_write(self, args, folder, method=None):
         """Return the refusal for a gh api write that moves a ref of, or merges into, the default branch."""
         files = self.query_files(args, folder)
         names = default_names(folder)
         for token in args:
+            contents = CONTENTS_ENDPOINT.search(token) if method in ("PUT", "DELETE") else None
+            if contents:
+                queried = re.findall(r"(?:^|&)branch=([^&]*)", contents.group(1) or "")
+                named = api_values(args, files, "branch") + queried
+                if not named or any(name in names for name in named):
+                    return ["default-merge: this gh api contents write commits to the default branch (or names no "
+                            "branch, which GitHub reads as the default). Only a person changes it."]
+                continue
             ref, merges = REF_ENDPOINT.search(token), MERGES_ENDPOINT.search(token)
             if ref and ref.group(1):
                 targets = [ref.group(1)]
