@@ -6,7 +6,8 @@ import os
 import re
 import sys
 
-from loop_md import read_text, section, stop, table_rows
+import loop_paths
+from loop_md import read_text, section, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 MODEL_GROUPS = {
@@ -40,16 +41,27 @@ def log_path(spec_dir):
     return os.path.join(spec_dir, ".run", "run-log.jsonl")
 
 
+def add_event(spec_dir, kind, values):
+    """Append one event of a kind to the run log, refusing it when a field the kind needs is missing."""
+    missing = [name for name in REQUIRED[kind] if values.get(name) is None]
+    if missing:
+        stop(f"{kind} needs: {', '.join('--' + name.replace('_', '-') for name in missing)}")
+    event = {"kind": kind, "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
+    event.update({name: values.get(name) for name in FIELDS if values.get(name) not in (None, False, [])})
+    os.makedirs(os.path.dirname(log_path(spec_dir)), exist_ok=True)
+    with open(log_path(spec_dir), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event, sort_keys=True) + "\n")
+    return event
+
+
+def given(args):
+    """Return the event fields a command line set."""
+    return {name: getattr(args, name, None) for name in FIELDS}
+
+
 def record(args):
     """Append one event to the run log."""
-    missing = [name for name in REQUIRED[args.kind] if getattr(args, name) is None]
-    if missing:
-        stop(f"{args.kind} needs: {', '.join('--' + name.replace('_', '-') for name in missing)}")
-    event = {"kind": args.kind, "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
-    event.update({name: getattr(args, name) for name in FIELDS if getattr(args, name) not in (None, False, [])})
-    os.makedirs(os.path.dirname(log_path(args.spec_dir)), exist_ok=True)
-    with open(log_path(args.spec_dir), "a", encoding="utf-8") as handle:
-        handle.write(json.dumps(event, sort_keys=True) + "\n")
+    add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")
     return 0
 
@@ -276,28 +288,34 @@ def read_or_empty(path):
         return ""
 
 
-def budget(args):
-    """Say whether one more agent may start: exit 1 when the agent runs used reach the limit, or the tokens do."""
-    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
-    runs = [event for event in events if event["kind"] == "agent"]
+def budget_state(spec_dir, runs, tokens, settings):
+    """Return (what is over its limit, the usage line) for the run so far."""
+    events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
+    done = [event for event in events if event["kind"] == "agent"]
     started = sum(1 for event in events if event["kind"] == "start") - sum(
         1 for event in events if event["kind"] == "cancelled")
-    used_runs = max(started, len(runs))
-    used_tokens = sum(run.get("tokens", 0) for run in runs)
-    unmeasured = sum(1 for run in runs if "tokens" not in run)
-    max_runs, max_tokens = limits(args.spec_dir, args.settings)
-    max_runs = args.runs if args.runs is not None else max_runs
-    max_tokens = args.tokens if args.tokens is not None else max_tokens
+    used_runs = max(started, len(done))
+    used_tokens = sum(run.get("tokens", 0) for run in done)
+    unmeasured = sum(1 for run in done if "tokens" not in run)
+    max_runs, max_tokens = limits(spec_dir, settings)
+    max_runs = runs if runs is not None else max_runs
+    max_tokens = tokens if tokens is not None else max_tokens
     over = []
     if max_runs is not None and used_runs >= max_runs:
         over.append(f"{used_runs} agent runs, limit {max_runs}")
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
     shown = f"{used_runs} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {max_tokens or 'no limit'} tokens"
-    if used_runs > len(runs):
-        shown += f" ({used_runs - len(runs)} agent run(s) in flight, their tokens not yet known)"
+    if used_runs > len(done):
+        shown += f" ({used_runs - len(done)} agent run(s) in flight, their tokens not yet known)"
     if unmeasured:
         shown += f" ({unmeasured} agent run(s) reported no token count)"
+    return over, shown
+
+
+def budget(args):
+    """Say whether one more agent may start: exit 1 when the agent runs used reach the limit, or the tokens do."""
+    over, shown = budget_state(args.spec_dir, args.runs, args.tokens, args.settings)
     if over:
         print(f"budget: REACHED ({'; '.join(over)})")
         print(f"- {shown}")
@@ -306,21 +324,269 @@ def budget(args):
     return 0
 
 
-def findings(args):
-    """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
-    lines = [line.rstrip() for line in read_text(args.file).splitlines() if line.strip()]
+def where(args):
+    """Return 'stage agent task' for the agent a command line names."""
+    return " ".join(part for part in (args.stage, args.agent, args.task) if part)
+
+
+def begin(args):
+    """Check the budget and, only when there is room, record the start of one agent run: one call, one line."""
+    over, shown = budget_state(args.spec_dir, args.runs, args.tokens, args.settings)
+    if over:
+        print(f"begin: REFUSED, budget REACHED ({'; '.join(over)}); start no agent and record no start")
+        print(f"- {shown}")
+        return 1
+    add_event(args.spec_dir, "start", given(args))
+    print(f"begin: {where(args)} recorded; budget ok ({shown})")
+    return 0
+
+
+def finish(args, counts, file=None):
+    """Record the return of one agent run, with its findings counts when it has them; return the line to print."""
+    values = given(args)
+    if counts:
+        values["blocking"], values["non_blocking"] = counts
+    add_event(args.spec_dir, "agent", values)
+    line = f"{where(args)} recorded"
+    if counts:
+        line += f" (findings: {counts[0]} blocking, {counts[1]} non-blocking)"
+        line += f"; read {file}" if counts[0] and file else "; nothing blocking, the file need not be read"
+    return line
+
+
+def amend(args):
+    """Mark the latest recorded return of a stage, agent and task as a wrong report, after your own check showed it."""
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    mine = [event for event in events if event["kind"] == "agent" and all(
+        event.get(name) == getattr(args, name) for name in ("stage", "agent", "task"))]
+    if not mine:
+        print(f"end: REFUSED, no recorded return of {where(args)} to amend")
+        return 1
+    mine[-1]["wrong_report"] = True
+    write_atomic(log_path(args.spec_dir), "".join(json.dumps(event, sort_keys=True) + "\n" for event in events))
+    print(f"end: {where(args)}: its latest return is now a wrong report")
+    return 0
+
+
+def end(args):
+    """Record the return of one agent run; with its findings file, check the count first and refuse a mismatch."""
+    if args.amend:
+        if not args.wrong_report:
+            stop("--amend needs --wrong-report")
+        return amend(args)
+    counts = None
+    if args.findings_file:
+        if args.blocking is not None or args.non_blocking is not None:
+            stop("end takes --findings-file or --blocking and --non-blocking, not both")
+        counts, message = check_findings(read_text(args.findings_file), args.findings_file)
+        if counts is None:
+            print(message)
+            print(f"end: REFUSED, nothing recorded for {where(args)}; save the reply again, in full, then end again")
+            return 1
+    print(f"end: {finish(args, counts, args.findings_file)}")
+    return 0
+
+
+def findings_target(spec_dir, file):
+    """Return a findings file's real path, or stop when it is not findings-*.md under the spec folder's .run/handoff."""
+    base = os.path.realpath(os.path.join(spec_dir, ".run", "handoff"))
+    target = os.path.realpath(file)
+    inside = target.startswith(base + os.sep)
+    if not inside or not re.fullmatch(r"findings-[\w.-]*\.md", os.path.basename(target)):
+        stop(f"save-findings writes only findings-*.md under {base}, not {file}")
+    return target
+
+
+def save_findings(args):
+    """Save a stdin reply as a findings file once its count is checked; with --agent, record the return too."""
+    target = findings_target(args.spec_dir, args.file)
+    text = sys.stdin.read().rstrip() + "\n"
+    counts, message = check_findings(text, args.file)
+    if counts is None:
+        print(message)
+        print("save-findings: REFUSED, nothing written; correct the count line or the labels, then run it again")
+        return 1
+    if os.path.exists(target):
+        print(f"save-findings: REFUSED ({args.file} exists; an earlier round's file is never overwritten, "
+              "name this one -round2, -round3)")
+        return 1
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
+    saved = f"saved {args.file}: findings: {counts[0]} blocking, {counts[1]} non-blocking"
+    if args.agent:
+        print(f"save-findings: {saved}; {finish(args, counts, args.file)}")
+    else:
+        print(f"save-findings: {saved}")
+    return 0
+
+
+def check_findings(text, name):
+    """Return ((blocking, non-blocking), message) when the text ends with its count line and holds that many rows."""
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
     counted = COUNT_LINE.match(lines[-1]) if lines else None
     if not counted:
-        print(f"findings: REFUSED ({args.file} does not end with the line 'findings: N blocking, M non-blocking')")
-        return 1
+        return None, f"findings: REFUSED ({name} does not end with the line 'findings: N blocking, M non-blocking')"
     said = {"blocking": int(counted.group(1)), "non-blocking": int(counted.group(2))}
     rows = [FINDING_ROW.match(line).group(1) for line in lines[:-1] if FINDING_ROW.match(line)]
     found = {label: rows.count(label) for label in said}
     if found != said:
-        print(f"findings: REFUSED ({args.file} has {found['blocking']} blocking and {found['non-blocking']} "
-              f"non-blocking row(s); its last line says {said['blocking']} and {said['non-blocking']})")
+        return None, (f"findings: REFUSED ({name} has {found['blocking']} blocking and {found['non-blocking']} "
+                      f"non-blocking row(s); its last line says {said['blocking']} and {said['non-blocking']})")
+    return (said["blocking"], said["non-blocking"]), (
+        f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
+
+
+def findings(args):
+    """Check a saved findings file: it ends with the agent's count line and holds exactly that many labelled rows."""
+    counts, message = check_findings(read_text(args.file), args.file)
+    print(message)
+    return 0 if counts else 1
+
+
+TASK_STATES = ("not-started", "in-progress", "done", "failed", "blocked")
+HEAD_FIELDS = ("Production repo", "Branch", "Head commit", "Pushed", "Stage", "State", "Build↔verify cycle",
+               "Verification", "Pull request", "Merge policy")
+TASK_HEADING = re.compile(r"^### (T\d+)\b.*$", re.MULTILINE)
+
+
+def progress_path(spec_dir):
+    """Return the path of progress.md inside the spec folder's working files."""
+    return os.path.join(spec_dir, ".run", "progress.md")
+
+
+def read_progress(spec_dir):
+    """Return (header fields, in-progress text, task rows by ID) of the progress.md already there; empty when none."""
+    text = read_or_empty(progress_path(spec_dir))
+    fields, busy, tasks = {}, "", {}
+    for line in text.splitlines():
+        if line.startswith("- In progress:"):
+            busy = line.split(":", 1)[1].strip()
+        elif line.startswith("- "):
+            for part in line[2:].split(" · "):
+                label, _, value = part.partition(":")
+                if label.strip() in HEAD_FIELDS:
+                    fields[label.strip()] = value.strip()
+    for cells in table_rows(text.splitlines()):
+        if re.match(r"^T\d+$", cells[0]) and len(cells) >= 7:
+            tasks[cells[0]] = cells[1:7]
+    return fields, busy, tasks
+
+
+def live_facts(repo):
+    """Return the production key, branch, short head commit and whether the head is pushed, as git says now."""
+    root = loop_paths.production_root(repo)
+    if root is None:
+        stop(f"{os.path.abspath(repo)} is not inside a git repository")
+    head = loop_paths.git(root, "rev-parse", "--short=7", "HEAD") or "none"
+    upstream = loop_paths.git(root, "rev-parse", "@{u}")
+    pushed = "yes" if upstream and upstream == loop_paths.git(root, "rev-parse", "HEAD") else "no"
+    return {"Production repo": loop_paths.project_key(root),
+            "Branch": loop_paths.git(root, "rev-parse", "--abbrev-ref", "HEAD") or "none",
+            "Head commit": head, "Pushed": pushed}
+
+
+def plan_tasks(spec_dir):
+    """Return (task ID, After, path) for each task of plan.md, in plan order; none when there is no plan."""
+    text = read_or_empty(os.path.join(spec_dir, "plan.md"))
+    found = []
+    for match in TASK_HEADING.finditer(text):
+        body = text[match.end():].split("\n### ", 1)[0]
+        after = re.search(r"After:\s*\[?([^\]·\n]*)", body)
+        path = re.search(r"→\s*\[?(small|full)", body)
+        found.append((match.group(1), after.group(1).strip() if after else "", path.group(1) if path else ""))
+    return found
+
+
+def task_table(spec_dir, events, previous, args):
+    """Return the task table rows: plan order, state kept from before, 'done' from the run log, then --state."""
+    logged = {event["task"]: event for event in events if event["kind"] == "task"}
+    order = [item[0] for item in plan_tasks(spec_dir)] or sorted(previous)
+    after = {name: follows for name, follows, _ in plan_tasks(spec_dir)}
+    planned = {name: way for name, _, way in plan_tasks(spec_dir)}
+    if args.task and args.task not in order:
+        order.append(args.task)
+    rows = []
+    for name in order:
+        old = previous.get(name, [after.get(name, ""), planned.get(name, ""), "not-started", "", "", ""])
+        event = logged.get(name)
+        state = "done" if event else old[2]
+        if name == args.task and args.state:
+            state = args.state
+        rounds = sum(1 for other in events if other["kind"] == "fix-round" and other.get("task") == name)
+        note = args.note if name == args.task and args.note is not None else old[5]
+        commit = ", ".join(event.get("commit", [])) if event else old[3]
+        way = event["path"] if event else (old[1] or planned.get(name, ""))
+        rows.append(f"| {name} | {old[0] or after.get(name, '')} | {way} | {state} | {commit} | "
+                    f"{rounds if rounds or event else old[4]} | {note} |")
+    return rows
+
+
+def compare_progress(args):
+    """Print what progress.md says against what git says; exit 1 for each difference."""
+    fields, _, _ = read_progress(args.spec_dir)
+    if not fields:
+        print(f"progress: no {progress_path(args.spec_dir)}; start from the first stage")
         return 1
-    print(f"findings: ok ({said['blocking']} blocking and {said['non-blocking']} non-blocking row(s) match the count)")
+    live = live_facts(args.repo)
+    differ = [f"{name.lower()}: progress.md says {fields.get(name, 'nothing')}, the repo has {live[name]}"
+              for name in ("Branch", "Head commit", "Pushed")
+              if not (fields.get(name, "")[:7] == live[name][:7] if name == "Head commit"
+                      else fields.get(name) == live[name])]
+    if differ:
+        print(f"progress: DIFFERS ({len(differ)}); the repo is right, run 'progress' to correct the file")
+        for line in differ:
+            print(f"- {line}")
+        return 1
+    print(f"progress: matches the repo (branch {live['Branch']}, head {live['Head commit']}, pushed {live['Pushed']}); "
+          f"stage {fields.get('Stage', '?')}, pull request {fields.get('Pull request', 'none')}")
+    return 0
+
+
+def progress(args):
+    """Render .run/progress.md from the run log, git and the last file; fields not given are kept from the last."""
+    if args.compare:
+        return compare_progress(args)
+    if (args.state or args.note) and not args.task:
+        stop("--state and --note need --task")
+    if args.state and args.state not in TASK_STATES:
+        stop(f"--state is one of {', '.join(TASK_STATES)}")
+    old, busy, previous = read_progress(args.spec_dir)
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    live = live_facts(args.repo)
+    stage = args.stage or old.get("Stage")
+    if not stage:
+        stop("progress needs --stage the first time")
+    head = live["Head commit"]
+    kept = old.get("Verification", "none")
+    verification = args.verification or kept.split(" for ")[0]
+    commit = head if verification == "current" else kept.rsplit(" ", 1)[-1]
+    verified = "none" if verification == "none" else f"{verification} for commit {commit}"
+    number = re.match(r"\d+", os.path.basename(os.path.abspath(args.spec_dir)))
+    doing = args.in_progress if args.in_progress is not None else busy or "nothing"
+    rows = task_table(args.spec_dir, events, previous, args)
+    lines = [
+        f"# Progress {number.group() if number else '[nnn]'}",
+        "",
+        f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · Head commit: {head} "
+        f"· Pushed: {live['Pushed']}",
+        f"- Stage: {stage} · State: {args.run_state or old.get('State', 'running')} "
+        f"· Build↔verify cycle: {args.cycle or old.get('Build↔verify cycle', '0 of 2').split(' ')[0]} of 2",
+        f"- Verification: {verified} · Pull request: {args.pr or old.get('Pull request', 'none')} "
+        f"· Merge policy: {args.merge_policy or old.get('Merge policy', 'not decided')}",
+        f"- In progress: {doing}",
+        "",
+        "| Task | After | Path | State | Commit | Rounds | Notes |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        *rows,
+        "",
+        f"States: {' · '.join(TASK_STATES)}",
+    ]
+    os.makedirs(os.path.dirname(progress_path(args.spec_dir)), exist_ok=True)
+    write_atomic(progress_path(args.spec_dir), "\n".join(lines) + "\n")
+    finished = sum(1 for row in rows if "| done |" in row)
+    print(f"progress: wrote {progress_path(args.spec_dir)}: stage {stage}, {finished} of {len(rows)} task(s) done, "
+          f"head {head}, pushed {live['Pushed']}")
     return 0
 
 
@@ -367,6 +633,46 @@ def main(argv=None):
     fnd = commands.add_parser("findings", help="check a saved findings file against the agent's own count line")
     fnd.add_argument("file", help="the findings file saved from an agent's reply")
     fnd.set_defaults(run=findings)
+    bgn = commands.add_parser("begin", help="check the budget, then record an agent's start; exit 1 if reached")
+    end_ = commands.add_parser("end", help="record an agent's return; with --findings-file check its count first")
+    sav = commands.add_parser("save-findings", help="save a findings reply read from stdin after checking its count")
+    for command in (bgn, end_, sav):
+        command.add_argument("spec_dir", help="the spec folder in the specs repo")
+        need = command is not sav
+        command.add_argument("--stage", choices=STAGES, required=need)
+        command.add_argument("--agent", required=need, help="agent name, for example reviewer-agent")
+        command.add_argument("--task", help="task ID, for example T01")
+        command.add_argument("--model", help="the model the agent was started with, or 'inherit'")
+    sav.add_argument("file", help="the findings file to write: findings-*.md under [spec-folder]/.run/handoff/")
+    sav.set_defaults(run=save_findings)
+    bgn.add_argument("--runs", type=int, help="agent runs allowed (default: the settings file)")
+    bgn.add_argument("--tokens", type=int, help="tokens allowed (default: the settings file)")
+    bgn.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
+    bgn.set_defaults(run=begin)
+    for command in (end_, sav):
+        command.add_argument("--tokens", type=int, help="tokens the tool reported for the run; omit if none")
+        command.add_argument("--wrong-report", action="store_true", help="your own check showed its report was wrong")
+    end_.add_argument("--amend", action="store_true",
+                      help="record no return; mark the latest one of this agent a wrong report (--wrong-report)")
+    end_.add_argument("--findings-file", help="a saved findings file: its count is checked and recorded")
+    end_.add_argument("--blocking", type=int, help="blocking findings, when there is no findings file")
+    end_.add_argument("--non-blocking", type=int, help="non-blocking findings, when there is no findings file")
+    end_.set_defaults(run=end)
+    prg = commands.add_parser("progress", help="render .run/progress.md from the run log and git")
+    prg.add_argument("spec_dir", help="the spec folder in the specs repo")
+    prg.add_argument("--repo", default=".", help="the production repo (default: current directory)")
+    prg.add_argument("--stage", choices=STAGES, help="the stage now running (kept from the last file when omitted)")
+    prg.add_argument("--run-state", help="running, or 'stopped: reason'")
+    prg.add_argument("--cycle", type=int, help="build-verify cycle number")
+    prg.add_argument("--verification", choices=("none", "current", "stale"))
+    prg.add_argument("--pr", help="the pull request number")
+    prg.add_argument("--merge-policy", help="the merge policy line")
+    prg.add_argument("--in-progress", help="the one operation started and not yet confirmed; 'nothing' clears it")
+    prg.add_argument("--task", help="task ID whose state or note is set")
+    prg.add_argument("--state", help=f"that task's state: {', '.join(TASK_STATES)}")
+    prg.add_argument("--note", help="that task's note")
+    prg.add_argument("--compare", action="store_true", help="compare the file with git; write nothing")
+    prg.set_defaults(run=progress)
     args = parser.parse_args(argv)
     return args.run(args)
 

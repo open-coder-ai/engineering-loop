@@ -13,6 +13,7 @@ PERSONAS = ("you are a senior", "senior backend", "senior frontend", "years of e
 APPLY_PACKS = (
     "planner", "plan-challenger", "test-author", "builder", "implementer", "reviewer", "verifier", "security-reviewer",
 )
+SAVES_ITS_OWN = ("reviewer", "security-reviewer")
 SIZING_FLAGS = {"public_interface", "data_or_migration", "config_or_ci"}
 
 
@@ -59,7 +60,7 @@ class CheckPacks(unittest.TestCase):
             self.assertIn(name, agents)
             self.assertIn("check pack", read(agents[name]).lower(), name)
 
-    def test_findings_agents_are_read_only_and_the_orchestrator_saves_their_reply(self):
+    def test_findings_agents_are_read_only_and_their_reply_is_saved_by_the_orchestrator_or_by_save_findings(self):
         agents = agent_files()
         for name in ("spec-critic", "plan-challenger", "security-reviewer", "reviewer"):
             text = read(agents[name])
@@ -68,8 +69,14 @@ class CheckPacks(unittest.TestCase):
             granted = {tool.strip() for tool in tools.group(1).split(",")}
             self.assertNotIn("Edit", granted, name)
             self.assertNotIn("Write", granted, name)
-            self.assertIn("your whole reply is the findings", text.lower(), name)
-            self.assertIn("the orchestrator agent saves it", text, name)
+            if name in SAVES_ITS_OWN:
+                self.assertIn("Bash", granted, name)
+                flat = " ".join(text.split())
+                self.assertIn("Write or edit any file except through the `save-findings` command", flat, name)
+                self.assertIn("Your reply is only the one line it prints", flat, name)
+            else:
+                self.assertIn("your whole reply is the findings", text.lower(), name)
+                self.assertIn("the orchestrator agent saves it", text, name)
             self.assertRegex(text, r"findings-\w+\.md", name)
 
     def tools_of(self, name):

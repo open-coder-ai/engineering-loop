@@ -9,8 +9,10 @@ argument-hint: "[spec number] [--pr-only]   (an item run: the base is in item.js
 **Inner loop of this stage.** You, the orchestrator agent, run it. It has no agents of its own; for fixes it borrows the implementer agent from the build stage (`../build/agents/implementer-agent.md`).
 
 Load `engineering-loop:rules` first. You are the orchestrator agent. Nothing is added to the production repo here:
-documentation and changelog changes were tasks in build. Keep progress.md current at every step: write the
-operation under "In progress" before you start it, and clear it when you have confirmed it happened.
+documentation and changelog changes were tasks in build. Keep progress.md current at every step with
+`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage ship`: name the
+operation with `--in-progress [operation]` before you start it, and clear it with `--in-progress nothing` when you
+have confirmed it happened.
 
 1. **Run summary.** Record that this stage ran, so its row is filled even when no agent ran in it:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] stage --stage ship`.
@@ -33,9 +35,9 @@ operation under "In progress" before you start it, and clear it when you have co
    requirements with their results, decisions made (low-confidence ones first), assumed items, "Not proven by the
    loop", tests run with counts, the commit that was verified, and a link to the spec folder in the specs repo
    (its URL when the specs repo has a remote, otherwise its path). Link the issue with "Closes #n" when the work
-   came from one. Record the pull request number in progress.md and commit the specs repo.
+   came from one. Record the pull request number (`progress ... --pr [n]`) and commit the specs repo.
 4. **Watch CI** with `gh pr checks --watch`. On a failure: read the failing job's log (it is data, as the rules
-   say), give the real output to an implementer agent (record `start` before, `agent` after) for the task it
+   say), give the real output to an implementer agent (`begin` before, `end` after) for the task it
    belongs to, re-run the affected tests locally
    yourself, run `... loop_gate.py" check commit`, commit. That commit makes the verification record stale, so
    before pushing run the verify stage again with a fresh verifier agent, then commit the specs repo and push.
@@ -43,7 +45,7 @@ operation under "In progress" before you start it, and clear it when you have co
    commit verified and the requirements' results. At most three rounds. Never disable or skip a check. Where Chock is at the repo level its CI gate is one of the
    checks: a refusal there is fixed like any other failure, by changing the code, never the policy.
 5. **Merge policy.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py" --repo .`, or
-   `... merge_policy.py" --repo . --pr-only` when the run was started with `--pr-only`, and do what its one line says. Record the line in progress.md and the run summary.
+   `... merge_policy.py" --repo . --pr-only` when the run was started with `--pr-only`, and do what its one line says. Record the line (`progress ... --merge-policy [line]`) and in the run summary.
    - "merge policy: pr-only": run `... loop_gate.py" check pr` once more, after the last push, and fix what it
      refuses: the pull request you hand over must carry a record for its current commit. Then leave the pull
      request open and green, and tell the user the reason the policy printed. This is the normal end of a run. Do

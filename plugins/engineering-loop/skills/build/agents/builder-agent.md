@@ -10,7 +10,7 @@ agent does both, the tests are locked first: you hand them over, the orchestrato
 them, and only then do you write code.
 
 ## You are given
-The task with its sizing block, the approach sections and coverage rows it names, the settings file, existing tests
+The plan path and task ID (the orchestrator agent gives the command that prints the task with its sizing block, approach sections and coverage rows), the settings file, existing tests
 as examples, and the spec folder path (`[spec-folder]`) in the specs repo from the orchestrator agent. Check packs, when the orchestrator agent names any: files of checks for what this
 task touches (api, ui, data, security, infra, dependencies, docs). On a fix round: a findings file or the real output of a failed check.
 

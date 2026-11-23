@@ -5,8 +5,10 @@ import re
 import sys
 
 import verify_record
-from loop_md import malformed_ids, read_text, requirement_rows, section, stop
+from loop_md import malformed_ids, read_text, requirement_rows, section, stop, table_rows
 
+NUMBER = r"\d+(?:\.\d+)*"
+SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
 FILE_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,7}(?![\w])|(?<![\w.-])[\w.-]+/[\w.-]+")
 
 
@@ -69,6 +71,67 @@ def check(spec_dir, stage, repo=None):
     return len(spec_rows), findings
 
 
+def task_entry(plan_text, task):
+    """Return the lines of one task's entry under '## Tasks', from its '### T01' heading to the next one."""
+    lines, inside = [], False
+    for line in section(plan_text, "Tasks"):
+        if re.match(r"^### T\d+\b", line):
+            inside = re.match(rf"^### {re.escape(task)}\b", line) is not None
+        if inside:
+            lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+def approach_text(plan_text, number):
+    """Return the lines of the numbered approach section, its sub-sections included; empty when it is not there."""
+    lines, inside = [], False
+    for line in section(plan_text, "Approach"):
+        start = SECTION_START.match(line)
+        if start:
+            inside = start.group(1) == number or (inside and start.group(1).startswith(number + "."))
+        if inside:
+            lines.append(line)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+def show_task(spec_dir, task):
+    """Print one task's entry, the approach sections it cites and its coverage rows; return 1 when one is missing."""
+    plan_text = read_text(os.path.join(spec_dir, "plan.md"))
+    entry = task_entry(plan_text, task)
+    if not entry:
+        stop(f"plan.md has no task {task} under '## Tasks'")
+    text = "\n".join(entry)
+    cited = re.search(r"Requirements:\s*([^·\n]*)", text)
+    wanted = re.findall(r"\bR\d+\b", cited.group(1)) if cited else []
+    numbers = re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1])
+    print(f"task {task} in plan.md")
+    print(text)
+    findings = []
+    for number in numbers:
+        found = approach_text(plan_text, number)
+        print(f"\napproach section {number}:")
+        print("\n".join(found) if found else "(not found: read '## Approach' in plan.md)")
+        if not found:
+            findings.append(f"approach section {number} is not in plan.md")
+    rows = {cells[0]: cells for cells in table_rows(section(plan_text, "Requirement coverage"))}
+    print("\ncoverage rows:")
+    for req_id in wanted:
+        if req_id in rows:
+            print("| " + " | ".join(rows[req_id]) + " |")
+        else:
+            findings.append(f"{req_id} has no coverage row")
+    for finding in findings:
+        print(f"- missing: {finding}")
+    if not wanted:
+        print(f"- missing: {task} lists no requirements")
+        return 1
+    return 1 if findings else 0
+
+
 def main(argv=None):
     """Run the check; exit 0 when covered, 1 when not, 2 when the files cannot be read."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -80,7 +143,10 @@ def main(argv=None):
         help="plan: spec.md against plan.md only; verify (default): verify.md as well",
     )
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
+    parser.add_argument("--task", help="print one task's entry, approach sections and coverage rows only")
     args = parser.parse_args(argv)
+    if args.task:
+        return show_task(args.spec_dir, args.task)
     repo = args.repo if args.stage == "verify" and verify_record.in_repo(args.repo) else None
     count, findings = check(args.spec_dir, args.stage, repo)
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"

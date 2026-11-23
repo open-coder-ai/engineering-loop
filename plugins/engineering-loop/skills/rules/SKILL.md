@@ -95,7 +95,15 @@ folder of the `SKILL.md` you are reading.
   A script that passes does not replace reading the diff or the table.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
-- **Run log.** Record what happens as it happens with `collect_run_summary.py record [spec-folder] <kind>`:
+- **Run log.** For an agent run, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin
+  [spec-folder] --stage [stage] --agent [name] --task T[nn] --model [model, or inherit]` checks the budget and
+  records the `start` in one call (exit 1: start nothing), and `... collect_run_summary.py" end [spec-folder] --stage
+  [stage] --agent [name] --task T[nn] --model [model, or inherit] --findings-file [file] --tokens [n]` records the
+  `agent` return, checking a findings file's count first; `... collect_run_summary.py" save-findings [spec-folder]
+  [file] --stage [stage] --agent [name]` writes a reply read from stdin, checks it and records the return in one
+  call. If your own check later shows that return wrong, `... collect_run_summary.py" end [spec-folder] --stage
+  [stage] --agent [name] --task T[nn] --amend --wrong-report`. Everything else is recorded as it happens with
+  `collect_run_summary.py record [spec-folder] <kind>`:
   `start` after the budget check and before you start an agent (stage, agent, task), so an agent counts against
   the budget from the moment it is started, `cancelled` for a started agent that was then not run, `agent` once for each return, written after your own
   check of that return, so that `--wrong-report`
@@ -134,9 +142,8 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   tool reports them, tokens. Before starting each agent, run
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" budget [spec-folder]`. On exit 1 ("budget:
   REACHED") start no more agents and record no `start`: update progress.md, commit the specs repo, and report to the
-  user what was used and what is left to do. On exit 0, record its start
-  (`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] start --stage [stage]
-  --agent [name]`) and start the agent. Agents started together are each checked and recorded in turn, so the
+  user what was used and what is left to do. `begin` makes this check and, on exit 0, records the start in the same
+  call; use it in place of the two, then start the agent. Agents started together are each checked and recorded in turn, so the
   count includes the ones still running. A run with a limit of N may start N agents. If you recorded a `start` and
   then did not run the agent, record `cancelled` for it (same stage, agent and task) so the run summary is not
   refused. Never raise the limit yourself, and never stop recording agent runs to stay under it.
@@ -312,8 +319,10 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Never committed: git-ignore it in the specs
     repo and stage only the files above. It is deleted from disk at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
-    supported: `.run/` exists only on the machine that ran it. `progress.md` has no script: write it from
-    `templates/progress.md` and keep it current yourself, above all before and after anything you push or open. A path an agent file writes as `.run/…` is
+    supported: `.run/` exists only on the machine that ran it. `progress.md` is rendered, never written by hand:
+    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage [stage]` (add
+    `--in-progress [operation]` before anything you push or open, and `--in-progress nothing` once it is confirmed)
+    fills it from the run log, git and its last version, and prints one line. A path an agent file writes as `.run/…` is
     inside the spec folder: give each agent the full path.
 - **Committing the specs repo.** When a stage says to commit a spec, plan, verify record, run summary or progress
   file, that is a commit in the specs repo, directly on its default branch, pushed at once:
@@ -330,7 +339,8 @@ If `[spec-folder]/.run/progress.md` exists for a `loop/` branch of the productio
 starting again. Before repeating anything, compare what it says with what is true: the branch and its head commit
 (`git rev-parse HEAD`), whether that head is pushed (`git status -sb`), and whether a pull request already exists
 for the branch (`gh pr list --head loop/[nnn]-[slug] --state all`). Where they differ, the repo and GitHub are
-right: correct progress.md, then carry on from the first step that is not done. Never open a second pull request.
+right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; correct progress.md with
+`progress`, then carry on from the first step that is not done. Never open a second pull request.
 
 ## Project folder (project mode, in progress)
 A project folder is checked with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]`. A person

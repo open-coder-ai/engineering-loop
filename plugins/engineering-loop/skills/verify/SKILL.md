@@ -25,9 +25,10 @@ Verification is about one commit. It is run on the final candidate, and run agai
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
 4. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
-   branch]` (`git merge-base HEAD [default branch]`). Check the budget (on exit 1 start nothing and
-   record no `start`), record `start` (`collect_run_summary.py record [spec-folder]
-   start --stage verify --agent verifier-agent --model [model, or inherit]`), and start `engineering-loop:verifier-agent`
+   branch]` (`git merge-base HEAD [default branch]`). Check the budget and record the start in one call (on exit 1
+   start nothing: no `start` is recorded): `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin
+   [spec-folder] --stage verify --agent verifier-agent --model [model, or inherit]`. Then start
+   `engineering-loop:verifier-agent`
    with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the pack
    files it printed, and the stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
@@ -50,8 +51,10 @@ Verification is about one commit. It is run on the final candidate, and run agai
    and a record about the current commit, spec and lock file. A refusal goes back to the same verifier agent; a
    report your check shows wrong is recorded on that return (`--wrong-report`), and the refusal as a refusal. Then
    re-run the full suite yourself, in the checkout folder, and compare with the output the verifier agent recorded,
-   and open the tests and code lines it cites. Then record `agent` for that return, with `--model`. Sending a refusal back to the
-   same verifier agent resumes it: record `start` before, and `agent` after its next return, as for any other run.
+   and open the tests and code lines it cites. Then record that return: `... collect_run_summary.py" end [spec-folder]
+   --stage verify --agent verifier-agent --model [model, or inherit]` (add `--tokens`, and `--wrong-report` as above).
+   Sending a refusal back to the same verifier agent resumes it: `begin` before, and `end` after its next return, as
+   for any other run.
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
    - any fail, or a scope finding → back to the build stage with a new fix task per failed requirement (the plan's
@@ -62,8 +65,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
      loop never merges that pull request itself: a person decides.
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
 8. Check that every verifier run has one `start` and one `agent` record (the run summary is refused
-   otherwise), record the findings and cycles for the run summary, set "Verification: current" in progress.md, and
-   commit the specs repo. At the end, on pass, fail or interruption alike, run
+   otherwise), record the findings and cycles for the run summary, run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage verify
+   --verification current`, and commit the specs repo. At the end, on pass, fail or interruption alike, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. On a failure, or a
    non-zero status, keep the checkout and tell the person where it is: never remove evidence of a failure.
 

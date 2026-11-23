@@ -20,8 +20,10 @@ options; the planner agent does both and logs every decision.
    block, a risk and the areas it touches. Each task's tests go in test files that no other task's tests are added to:
    a shared test file changes a locked hash and forces a correction. Documentation, README and
    changelog changes the work calls for are tasks in the plan: nothing is added to the production repo after verify.
-   Check the budget, then record `start` before each agent in this stage and `agent` after each return, fix-round
-   re-runs included.
+   Run `begin` before each agent in this stage (`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
+   begin [spec-folder] --stage plan --agent [name] --model [model, or inherit]`: the budget check and the `start`
+   record in one call; exit 1: start nothing) and `end` after each return (`... collect_run_summary.py" end
+   [spec-folder] --stage plan --agent [name] --model [model, or inherit]`, with `--tokens`), fix-round re-runs included.
    When the planner agent chooses different files than the spec's Size line names, it updates that line, through
    the spec stage's re-read rule, and the spec critic agent reads the changed lines again.
 2a. **spec.md changed?** If it changed since the spec stage, the spec critic agent reads the changed requirements
@@ -45,11 +47,13 @@ options; the planner agent does both and logs every decision.
 5. **Challenge.** Start `engineering-loop:plan-challenger-agent` (skip for quick work) with spec.md, plan.md and the
    pack files for the areas step 4a found. It checks coverage, attacks the approach, confirms each sizing block,
    checks each pack's Plan section is answered, and cold-reads each task.
-   The agent cannot write files: save its reply, unchanged and in full, to `[spec-folder]/.run/handoff/findings-plan.md` before
-   acting on it, written from the reply as a whole with one write; never retype, rewrite, shorten or reorder it, and
-   never overwrite an earlier round's file (`findings-plan-round2.md`, `-round3`). Then run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" findings
-   [spec-folder]/.run/handoff/findings-plan.md`;
-   a refusal means save the reply again from the agent's reply, in full. It proves the count, not the wording.
+   The agent cannot write files: save its reply, unchanged and in full, before acting on it, with one call, the
+   reply as a whole on stdin: `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings
+   [spec-folder] [spec-folder]/.run/handoff/findings-plan.md --stage plan --agent plan-challenger-agent --model
+   [model, or inherit]` (add `--tokens`). Never retype, rewrite, shorten or reorder the reply, and never overwrite
+   an earlier round's file (`findings-plan-round2.md`, `-round3`). It checks the count, writes the file and records
+   the `agent` return, preceded by `begin` for the agent; a refusal wrote nothing: save the reply again, in full. It
+   proves the count, not the wording.
 6. **Fix.** Findings go to the same planner agent, at most two rounds; re-challenge only what changed.
-7. Commit plan.md and progress.md (every task "not-started"). Record agents, findings and rounds. Continue to build.
+7. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage plan`: it
+   lists every task of plan.md "not-started". Commit plan.md. Continue to build.

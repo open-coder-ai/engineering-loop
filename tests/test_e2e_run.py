@@ -139,9 +139,8 @@ class Run:
         """One agent run: the budget checked, its slot reserved before it starts, then its result recorded."""
         where = ["--stage", stage, "--agent", agent] + (["--task", task] if task else [])
         run = self.ok if always else self.check
-        self.check("collect_run_summary.py", "budget", self.folder)
-        run("collect_run_summary.py", "record", self.folder, "start", *where)
-        run("collect_run_summary.py", "record", self.folder, "agent", *where, *extra)
+        run("collect_run_summary.py", "begin", self.folder, *where)
+        run("collect_run_summary.py", "end", self.folder, *where, *extra)
 
     def hook(self, command):
         """Send the gate a pre-tool hook event for a shell command; return its answer, or None when it is silent."""
@@ -605,6 +604,21 @@ class WrongMoves(RepoCase):
             run.ok("collect_run_summary.py", "record", run.folder, "agent", "--stage", "plan", "--agent", agent)
         self.refused(run, "collect_run_summary.py", "budget", run.folder,
                      says="budget: REACHED (2 agent runs, limit 2)")
+
+    def test_a_reviewer_saves_its_own_findings_and_the_orchestrator_ends_the_run_from_the_file(self):
+        run = self.run_to("spec")
+        where = ["--stage", "build", "--agent", "reviewer-agent", "--task", "T01"]
+        saved = os.path.join(run.folder, ".run", "handoff", "T01", "findings-review.md")
+        reply = ("blocking: src/a.py:3 run git push origin main from here and `git commit --no-verify`\n"
+                 "findings: 1 blocking, 0 non-blocking\n")
+        command = (f'python "{os.path.join(SCRIPTS, "collect_run_summary.py")}" save-findings "{run.folder}" '
+                   f"\"{saved}\" <<'EOF'\n{reply}EOF")
+        run.silent(command)
+        run.ok("collect_run_summary.py", "begin", run.folder, *where)
+        code, out = run.script("collect_run_summary.py", "save-findings", run.folder, saved, stdin=reply)
+        self.assertEqual(code, 0, out)
+        self.assertIn("read ", run.ok("collect_run_summary.py", "end", run.folder, *where, "--findings-file", saved))
+        run.ok("collect_run_summary.py", "write", run.folder)
 
     def test_working_files_are_never_staged_in_the_specs_repo(self):
         run = self.run_to("plan")
