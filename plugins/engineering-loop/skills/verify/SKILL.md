@@ -12,7 +12,8 @@ orchestrator agent. The agents that built the code take no part here.
 Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.
 
 1. **Bring the branch up to date first.** `git fetch`, then merge the default branch into the branch with a merge
-   commit (never rebase pushed history). Conflicts go to an implementer agent. Run the full suite yourself. Nothing
+   commit (never rebase pushed history). Conflicts go to an implementer agent. Do not run the suite here: the verifier
+   runs it once in the fresh checkout (step 4). Nothing
    is committed to the production branch after this step without verifying again.
 2. **Check out the commit.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" prepare`. It makes a
    fresh checkout of the current commit outside the working tree, with none of its staged, unstaged or untracked
@@ -29,7 +30,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
    [spec-folder] --stage verify --agent verifier-agent --model [model, or inherit]`. Then start
    `engineering-loop:verifier-agent`
    with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the pack
-   files it printed, the path of `findings-format.md`, and the stamp line to put at the top of verify.md.
+   files it printed, the path of `findings-format.md`, the path of `templates/verify.md` (in the rules skill), and the
+   stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs install, setup and every test command for real in the checkout folder, with a
    clean environment for the language: unset `PYTHONPATH`, `PYTHONHOME`, `NODE_PATH` and every `GIT_*` variable
@@ -42,19 +44,21 @@ Verification is about one commit. It is run on the final candidate, and run agai
    and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,
    `target/`, `node_modules/`, a `.pyc` beside its tracked source); put what it lists in the record as what setup
    produced. `clean` removes only a checkout `prepare` recorded.
-5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read their output. Read
-   `templates/verify.md`: both read verify.md by the rules in its comment, and by the stamp (the current commit, spec and lock
-   file). A refusal goes back to the same verifier agent as a fix round; a report your check shows wrong is recorded on
-   that return (`--wrong-report`), and the refusal as a refusal. Then re-run the full suite yourself, in the checkout
-   folder, and compare with the output the verifier agent recorded, and open the tests and code lines it cites. Then
+5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and read
+   its output; it is the one record check (form, then the stamp: current commit, spec and lock file) and the same
+   decision the gate makes. Do not read `templates/verify.md`; the check says what is wrong. A refusal goes back to
+   the same verifier agent as a fix round; a report your check shows wrong is recorded on that return
+   (`--wrong-report`), and the refusal as a refusal. Then re-run the full suite once yourself, in the checkout
+   folder, and compare with the output the verifier agent recorded (this and the verifier's run are the only two
+   suite runs of a verify cycle), and open the tests and code lines it cites. Then
    record that return: `... collect_run_summary.py" end [spec-folder] --stage verify --agent verifier-agent --model
    [model, or inherit]` (add `--tokens`, and `--wrong-report` as above).
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
-   - any fail, or a scope finding → back to the build stage with a new fix task per failed requirement (the plan's
-     tasks section gains T[nn] entries), then this whole stage again with a **fresh** verifier agent. At most two
-     cycles;
+   - any fail, or a scope finding → back to the plan stage: the planner agent adds one fix task per failed
+     requirement (sizing block, risk, approach) and the plan challenger agent checks only those tasks, as the plan
+     stage says; you write none. Then the build stage builds them, then this whole stage again with a **fresh**
+     verifier agent. At most two cycles;
    - "cannot tell" (only a production environment or a person could show it) (with `item.json` it fails the item) → it keeps its reason in verify.md and
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
