@@ -32,9 +32,10 @@ def relative(path):
 
 
 def instruction_files():
-    """Return every stage skill and agent file: the files that tell an agent what to run or start."""
-    files = glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
-    return sorted(files)
+    """Return every stage skill, agent file and rules section file: the files that tell an agent what to run or start."""
+    files = (glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + glob.glob(os.path.join(SKILLS, "*", "agents", "*.md"))
+             + glob.glob(os.path.join(SKILLS, "rules", "*.md")))
+    return sorted(set(files))
 
 
 def shipped_scripts():
@@ -191,12 +192,16 @@ class FindingsFiles(unittest.TestCase):
             text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
             self.assertRegex(text, r"collect_run_summary\.py\" save-findings \[spec-folder\] "
                                    r"\[spec-folder\]/\.run/handoff/\S*findings-", stage)
-            self.assertIn("the count, not the wording", text, stage)
             self.assertIn("-round2", text, stage)
+        self.assertIn("the count, not the wording", " ".join(read(os.path.join(SKILLS, "build", "SKILL.md")).split()))
         for stage in ("spec", "plan"):
             text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
-            self.assertIn("save the reply again, in full", text, stage)
-            self.assertIn("never retype, rewrite, shorten or reorder", text.lower(), stage)
+            self.assertIn("Saving a reply", text, stage)
+        rules = " ".join(read(os.path.join(SKILLS, "rules", "SKILL.md")).split())
+        self.assertIn("the count, not the wording", rules)
+        self.assertIn("save the reply again, in full", rules)
+        self.assertIn("never retype, rewrite, shorten or reorder", rules.lower())
+        self.assertIn("never overwrite an earlier round's file", rules)
 
     def test_the_two_reviewers_write_their_own_findings_file_and_reply_with_one_line(self):
         for name in ("reviewer-agent", "security-reviewer-agent"):
@@ -210,12 +215,14 @@ class FindingsFiles(unittest.TestCase):
         self.assertIn("Read it only when blocking is more than 0", build)
 
     def test_the_four_findings_agents_end_with_the_count_line_and_label_every_finding(self):
+        shared = " ".join(read(os.path.join(SKILLS, "rules", "findings-format.md")).split())
+        self.assertIn("findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when", shared)
+        self.assertNotIn("`findings: N", shared)
+        self.assertIn("starting with `blocking:` or `non-blocking:`", shared)
         for name in ("spec/agents/spec-critic-agent", "plan/agents/plan-challenger-agent",
                      "build/agents/reviewer-agent", "build/agents/security-reviewer-agent"):
             text = " ".join(read(os.path.join(SKILLS, name + ".md")).split())
-            self.assertIn("findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when", text, name)
-            self.assertNotIn("`findings: N", text, name)
-            self.assertIn("starting with `blocking:` or `non-blocking:`", text, name)
+            self.assertIn("findings format of `findings-format.md`", text, name)
 
     def test_every_save_findings_invocation_is_accepted_by_the_script(self):
         shown = [(path, words) for path, script, words in invocations()
@@ -258,11 +265,12 @@ class SpecsRepoAndBudget(unittest.TestCase):
             self.assertIn("collect_run_summary.py\" begin [spec-folder] --stage " + stage, text, stage)
             self.assertIn("on exit 1 start nothing", text, stage)
 
-    def test_build_and_ship_say_a_changed_locked_test_always_needs_a_person_at_merge(self):
-        for stage in ("build", "ship"):
-            text = self.text(stage)
-            self.assertIn("`verify_record.py ci --merge` refuses any such change", text, stage)
-            self.assertIn("always needs a person at merge", text, stage)
+    def test_the_rules_say_once_that_a_changed_locked_test_always_needs_a_person_at_merge(self):
+        rules = self.text("rules")
+        self.assertEqual(rules.count("`verify_record.py ci --merge` refuses any such change"), 1)
+        self.assertEqual(rules.count("always needs a person at merge"), 1)
+        self.assertIn("always needs a person at merge", self.text("build"))
+        self.assertNotIn("always needs a person at merge", self.text("ship"))
 
 
 class AgentsTemplatesAndPacks(unittest.TestCase):

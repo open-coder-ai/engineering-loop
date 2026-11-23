@@ -6,26 +6,20 @@ argument-hint: "[spec number]"
 
 # Engineering loop: build
 
-**Inner loop of this stage.** You, the orchestrator agent, run it. Its agents are in `agents/` beside this file: test author agent, implementer agent, builder agent, reviewer agent, security reviewer agent.
-
-Load `engineering-loop:rules` first. You are the orchestrator agent. Here you never write or fix code or tests: you start
-agents, run things, check, route and commit.
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `findings-format.md` beside it. You are the
+orchestrator agent. Here you never write or fix code or tests: you start agents, run things, check, route and commit.
 
 ## For each task whose "After" tasks are done
-Before starting any agent, check the budget and record its start in one call, as the rules say:
+Before starting any agent, check the budget and record its start in one call:
 `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage build --agent [name]
---task T[nn] --model [model, or inherit]`; on exit 1 start nothing: it recorded no `start`.
-After each return and your own check of it, `... collect_run_summary.py" end [spec-folder] --stage build --agent
-[name] --task T[nn] --model [model, or inherit]` records the `agent` return (add `--tokens`; `--wrong-report` when
-your check showed it wrong). The small path records the builder agent and the reviewer agent the same way; the run
-summary is refused for a committed task with none. A fix round or a resumed agent is another `begin` before and another `end` after.
-Give every agent the full spec folder path: it writes its notes and hand-overs there, never into the production repo.
-Documentation, README and changelog changes are tasks like any other: they are built here, never added in ship.
+--task T[nn] --model [model, or inherit]`; on exit 1 start nothing. After each return and your own check of it,
+`... collect_run_summary.py" end [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit]`
+(add `--tokens`; `--wrong-report` when your check showed it wrong). The small path records the builder agent and the
+reviewer agent the same way; the run summary is refused for a committed task with none.
 1. **Check the task against the plan.** Read the task with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py"
    [spec-folder] --task T[nn]`: it prints the task, its approach sections and its coverage rows, and no more of the
    plan. Hand each agent the plan path and the task ID with that command, never the plan's text. Where they differ,
-   the plan's approach and coverage rows win; correct the hand-off and note it. If spec.md changed after the spec
-   stage, the spec critic agent re-reads the changed requirements first and `check_coverage.py` re-checks the plan.
+   the plan's approach and coverage rows win; correct the hand-off and note it.
 2. **Choose the path** from the sizing block and the task's risk (rules: small or full). **Pick the check packs:**
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn]`. Every
    agent you start for this task gets the pack files it printed, by full path.
@@ -59,11 +53,9 @@ Documentation, README and changelog changes are tasks like any other: they are b
      the drop is recorded; a real file is never dropped, and one locked by mistake needs a person.
      The approver is the test author agent or the reviewer agent, never the agent that wrote the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. A changed
      lock makes any verification record stale.
-     The local merge check accepts a locked test changed with a recorded reason and approver;
-     `verify_record.py ci --merge` refuses any such change, because CI cannot trust an approval written locally. A
-     changed locked test therefore always needs a person at merge.
+     A changed locked test always needs a person at merge (the rules, rule 1).
 4. **Code.**
-   - Full: start a fresh `engineering-loop:implementer-agent`.
+   - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `findings-format.md`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks; read the real output. Then run the three scripts in one call and read
@@ -83,10 +75,12 @@ Documentation, README and changelog changes are tasks like any other: they are b
    stays inside the task and its sizing block; escalate if it does not. Confirm new dependencies resolve and install.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
-   the pack files for the areas the diff touches, and one line: "tests and code by: one agent / separate agents".
+   the pack files for the areas the diff touches, the path of `findings-format.md`, and one line: "tests and code by:
+   one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
-   pack, and the dependencies pack when a dependency changed → `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
+   pack, the dependencies pack when a dependency changed, and the path of `findings-format.md` →
+   `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
    neither reviewer the other's findings. Both have Bash and write their own findings file, so you never retype a
    reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
    save-findings [spec-folder] [spec-folder]/.run/handoff/T[nn]/findings-review.md` (`findings-security.md` for the
@@ -97,9 +91,9 @@ Documentation, README and changelog changes are tasks like any other: they are b
    [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit] --findings-file [that file]`
    (add `--tokens`): it checks the count again and prints whether to read the file. Read it only when blocking is more
    than 0, and confirm each finding's file and line exist. It proves the count, not the wording.
-7. **Fix rounds**, at most three, by the same implementer or builder agent, from the findings files or the real
-   output of a failed check. A security finding is routed exactly like the reviewer's; you never waive one. Re-run
-   step 5; each reviewer re-reviews only what changed, from its own earlier findings.
+7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round), from the findings
+   files or the real output of a failed check. A security finding is routed exactly like the reviewer's; you never
+   waive one. Re-run step 5; each reviewer re-reviews only what changed, from its own earlier findings.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
    its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", record the task in
@@ -109,8 +103,8 @@ Documentation, README and changelog changes are tasks like any other: they are b
 
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
-a Chock refusal at a tool call or at commit is handled as the rules say: its text goes to the same agent as a fix
-round; one that needs a person parks the task. Never commit with hooks skipped. Every one is recorded with
+a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md` and `gate-layers.md`. Its text goes
+to the same agent as a fix round; one that needs a person parks the task. Never commit with hooks skipped. Every one is recorded with
 `collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
 ## When a task keeps failing
@@ -131,6 +125,5 @@ Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
   alongside it), through `save-findings` and `end --findings-file`, as above.
-- Run the full suite once more on the finished branch, and
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more. Continue to
-  verify. If any task is failed, stop and report.
+- Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more; the
+  full suite runs again at the start of verify. Continue to verify. If any task is failed, stop and report.
