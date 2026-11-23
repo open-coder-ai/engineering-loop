@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 
+import check_tests_locked
 import loop_paths
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -595,6 +596,36 @@ def prepare_gate(ctx, tree, branch, tip):
             raise Refused(f"cannot prepare the checkout for the gate: {output}")
 
 
+LOCKER = os.path.join(HERE, "check_tests_locked.py")
+
+
+def lock_refusal(ctx, spec, commit):
+    """Return the finding text when the commit breaks a test an earlier item locked in the project lock, else None."""
+    try:
+        project_dir = os.path.join(os.path.dirname(spec), "project")
+        found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit)
+    except (OSError, subprocess.SubprocessError) as error:
+        raise Refused(f"the project tests lock could not be checked: {error}")
+    return "; ".join(found) or None
+
+
+def add_to_project_lock(ctx, spec, name):
+    """Copy the delivered item's lock entries into the project lock and commit that file in the specs repo."""
+    if not os.path.exists(os.path.join(spec, "tests-lock.json")):
+        return
+    code = run_command([sys.executable, LOCKER, "project-add", spec], spec)
+    if code != 0:
+        raise Refused(f"the item {name} was delivered but project-add could not add its tests to the project lock")
+    lock = os.path.relpath(os.path.join(os.path.dirname(spec), "project", "tests-lock.json"), ctx["specs"])
+    run_git(ctx["specs"], "add", "--", lock)
+    if run_git(ctx["specs"], "diff", "--cached", "--quiet", "--", lock)[0] == 0:
+        return
+    if run_git(ctx["specs"], "commit", "-m", f"project tests lock: {name}", "--", lock)[0] != 0:
+        raise Refused("cannot commit the project tests lock to the specs repo")
+    if run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0 and run_git(ctx["specs"], "push")[0] != 0:
+        print("warning: the project tests lock commit was not pushed", file=sys.stderr)
+
+
 def deliver(ctx, status, item, result, spec):
     """Check a merged claim from git, run the checks on a fresh checkout, fast-forward the project branch.
 
@@ -641,12 +672,16 @@ def deliver(ctx, status, item, result, spec):
             raise Refused("loop_gate.py check merge could not run")
         if gate != 0:
             return "failed", "loop_gate.py check merge refuses the item tip"
+    broken = lock_refusal(ctx, spec, commit)
+    if broken:
+        return "failed", f"the project tests lock refuses the item tip: {broken}"
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
         code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
     else:
         code, output = run_git(repo, "update-ref", f"refs/heads/{branch}", commit, tip)
     if code != 0:
         return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
+    add_to_project_lock(ctx, spec, name)
     return None
 
 
