@@ -16,8 +16,10 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. No sub-agen
   Chock committed gives a new project repo-level guardrails with no manual step.
 - Otherwise work in the current repo. Confirm `git` works and find the default branch. Test GitHub access with a real
   call, never `gh auth status` (it reports no login where a proxy supplies the credential):
-  `gh api repos/[owner]/[repo] --jq .full_name`, with the owner and name from the `origin` remote. When it fails,
-  report its own error text as the reason GitHub is not reachable; a repo with no GitHub remote skips the call.
+  `gh api "repos/[owner]/[repo]" --jq .full_name`, with the owner and name from the `origin` remote. Both must match
+  `^[A-Za-z0-9._-]+$`; if either does not, stop and report it, and never put it in the command. When the call fails,
+  report its own error text as the reason GitHub is not reachable. Skip the call when `origin` is not on
+  github.com or there is no `origin`.
 
 ## 2. Where the specs go
 Nothing of the loop is written into the production repo. Specs, plans, verify records, run summaries, working files

@@ -259,6 +259,34 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(self.row(text, "build")[1], "builder-agent ×1, reviewer-agent ×1")
         self.assertIn("- Models: explore not recorded · write inherit · review inherit", text)
 
+    def test_a_build_agent_with_no_task_covers_the_only_task_but_not_two(self):
+        self.ran("--stage", "build", "--agent", "builder-agent")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        self.assertEqual(self.row(self.summary(), "build")[1], "builder-agent ×1")
+        self.record("task", "--task", "T02", "--path", "small", "--declared", "2", "--actual", "2")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.assertIn("task T01", out)
+
+    def test_full_path_log_with_two_tasks_and_a_verifier_still_passes(self):
+        write(self.spec_dir, "verify.md", "# Verify\n")
+        for task in ("T01", "T02"):
+            for agent in ("test-author-agent", "implementer-agent", "reviewer-agent"):
+                self.ran("--stage", "build", "--agent", agent, "--task", task, "--model", "inherit")
+            self.record("task", "--task", task, "--path", "full", "--declared", "2", "--actual", "2")
+        self.ran("--stage", "verify", "--agent", "verifier-agent", "--model", "inherit")
+        self.assertEqual(self.row(self.summary(), "verify")[1], "verifier-agent ×1")
+
+    def test_write_refuses_a_committed_verify_md_with_no_verifier_run(self):
+        write(self.spec_dir, "verify.md", "# Verify\n")
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T01")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        code, out, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
+        self.assertEqual(code, 1, out)
+        self.assertIn("stage verify", out)
+        self.ran("--stage", "verify", "--agent", "verifier-agent")
+        self.summary()
+
     def test_a_stage_that_ran_without_an_agent_gets_a_row(self):
         self.ran("--stage", "spec", "--agent", "spec-critic-agent")
         self.assertEqual(self.row(self.summary(), "ship")[1:], ["", "", "", "", "", ""])

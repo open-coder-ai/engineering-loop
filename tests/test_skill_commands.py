@@ -360,7 +360,7 @@ class StepOneFixes(unittest.TestCase):
 
     def test_setup_tests_github_with_an_api_call_and_never_with_auth_status(self):
         text = self.text("setup")
-        self.assertIn("gh api repos/[owner]/[repo] --jq .full_name", text)
+        self.assertIn("gh api \"repos/[owner]/[repo]\" --jq .full_name", text)
         self.assertIn("never `gh auth status`", text)
         self.assertEqual(text.count("gh auth status"), 1)
 

@@ -307,15 +307,18 @@ def show(args):
 
 
 def identity(args):
-    """Refuse when git has no user.name or user.email in the production clone or the specs clone."""
+    """Refuse when git can name no author or committer in the production clone or the specs clone."""
     try:
         paths = resolve(args.repo, args.specs)
     except NotSet as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
-    missing = [f"{label} clone {path}: git config {key} is empty"
-               for label, path in (("production", paths["production"]), ("specs", paths["specs"]))
-               for key in ("user.name", "user.email") if not git(path, "config", key)]
+    missing = []
+    for label, path in (("production", paths["production"]), ("specs", paths["specs"])):
+        for role in ("AUTHOR", "COMMITTER"):
+            code, _, error = run_git(path, "var", f"GIT_{role}_IDENT")
+            if code != 0:
+                missing.append(f"{label} clone {path}: git has no {role.lower()} identity ({error or 'unknown'})")
     if missing:
         print(f"git identity: REFUSED ({len(missing)} missing)")
         for line in missing:
@@ -323,7 +326,7 @@ def identity(args):
         print("Commit nothing as the agent. Ask the person to run in that clone: "
               'git config user.name "Their Name" && git config user.email "them@example.com"')
         return 1
-    print("git identity: ok (user.name and user.email are set in the production clone and the specs clone)")
+    print("git identity: ok (git names an author and a committer in the production clone and the specs clone)")
     return 0
 
 

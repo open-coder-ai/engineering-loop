@@ -209,11 +209,18 @@ def unmatched(events):
             for (stage, agent), held in sorted(counts.items()) if held["start"] != held["agent"] + held["cancelled"]]
 
 
-def no_agent_rows(events):
-    """Return a line for each task the log commits whose build stage has no agent record for it."""
+def no_agent_rows(spec_dir, events):
+    """Return a line for each task, or a committed verify.md, whose stage has no agent record."""
     recorded = {event.get("task") for event in events if event["kind"] == "agent" and event.get("stage") == "build"}
-    return [f"stage build: task {event['task']} is recorded but no build agent run is recorded for it"
-            for event in events if event["kind"] == "task" and event["task"] not in recorded]
+    tasks = sorted({event["task"] for event in events if event["kind"] == "task"})
+    if len(tasks) == 1 and None in recorded:
+        recorded.add(tasks[0])
+    lines = [f"stage build: task {task} is recorded but no build agent run is recorded for it"
+             for task in tasks if task not in recorded]
+    verified = any(event["kind"] == "agent" and event.get("agent") == "verifier-agent" for event in events)
+    if os.path.exists(os.path.join(spec_dir, "verify.md")) and not verified:
+        lines.append("stage verify: verify.md is committed but no verifier-agent run is recorded")
+    return lines
 
 
 def without_model(events):
@@ -234,7 +241,7 @@ def write(args):
         print("Record 'start' before and 'agent' after every run, fix rounds and resumed agents included;")
         print("an agent you stopped before it returned gets 'cancelled' (--stage, --agent) instead.")
         return 1
-    bare = no_agent_rows(events)
+    bare = no_agent_rows(args.spec_dir, events)
     if bare:
         print(f"run summary: REFUSED ({len(bare)} stage(s) ran an agent that has no row)")
         for line in bare:

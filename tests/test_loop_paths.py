@@ -79,34 +79,62 @@ class LoopPaths(RepoCase):
         self.paths("set", "--specs", self.specs, "--name", "billing")
         self.assertEqual(self.shown(self.paths("show")[1])["project folder"], os.path.join(self.specs, "billing"))
 
-    def check_identity(self, production, specs):
-        """Set the specs repo, give each clone the git identity given, and run the identity check."""
+    NO_IDENTITY = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.useConfigOnly",
+                   "GIT_CONFIG_VALUE_0": "true"}
+
+    def check_identity(self, production=None, specs=None, global_config="", env=None):
+        """Set the specs repo, give each clone the repo config given, and run the identity check with no guessing."""
         self.paths("set", "--specs", self.specs)
-        env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        for folder, keys in ((self.repo, production), (self.specs, specs)):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        global_path = os.path.join(home.name, "gitconfig")
+        write(home.name, "gitconfig", global_config.replace("__REPO__", self.repo).replace("__SPECS__", self.specs))
+        for folder, keys in ((self.repo, production or {}), (self.specs, specs or {})):
             for key, value in keys.items():
                 subprocess.run(["git", "-C", folder, "config", key, value], check=True)
-        return self.paths("identity", env=env)
+        return self.paths("identity", env={**self.NO_IDENTITY, "GIT_CONFIG_GLOBAL": global_path, **(env or {})})
+
+    BOTH = {"user.name": "A", "user.email": "a@example.com"}
 
     def test_identity_passes_when_both_clones_have_a_name_and_an_email(self):
-        both = {"user.name": "A", "user.email": "a@example.com"}
-        code, out, _ = self.check_identity(both, both)
+        code, out, _ = self.check_identity(self.BOTH, self.BOTH)
         self.assertEqual(code, 0, out)
         self.assertIn("git identity: ok", out)
 
-    def test_identity_refuses_when_the_production_clone_has_no_email_and_names_the_fix(self):
-        both = {"user.name": "A", "user.email": "a@example.com"}
-        code, out, _ = self.check_identity({"user.name": "A"}, both)
+    def test_identity_refuses_when_the_production_clone_has_no_email_and_names_the_clone(self):
+        code, out, _ = self.check_identity({"user.name": "A"}, self.BOTH)
         self.assertEqual(code, 1, out)
         self.assertIn("production clone", out)
         self.assertIn("git config user.email", out)
         self.assertNotIn("specs clone", out)
 
     def test_identity_refuses_when_the_specs_clone_has_none(self):
-        code, out, _ = self.check_identity({"user.name": "A", "user.email": "a@example.com"}, {})
+        code, out, _ = self.check_identity(self.BOTH, {})
         self.assertEqual(code, 1, out)
         self.assertIn("specs clone", out)
-        self.assertIn("user.name", out)
+
+    def test_identity_accepts_one_set_in_the_global_config(self):
+        code, out, _ = self.check_identity(global_config="[user]\n\tname = G\n\temail = g@example.com\n")
+        self.assertEqual(code, 0, out)
+
+    def test_identity_accepts_one_set_by_an_includeif_for_each_clone(self):
+        write(os.path.dirname(self.repo), "included-config", "[user]\n\tname = I\n\temail = i@example.com\n")
+        include = os.path.join(os.path.dirname(self.repo), "included-config")
+        config = "".join(f'[includeIf "gitdir:__{name}__/"]\n\tpath = {include}\n' for name in ("REPO", "SPECS"))
+        code, out, _ = self.check_identity(global_config=config)
+        self.assertEqual(code, 0, out)
+
+    def test_identity_accepts_one_set_by_the_git_author_and_committer_variables(self):
+        env = {"GIT_AUTHOR_NAME": "E", "GIT_AUTHOR_EMAIL": "e@example.com", "GIT_COMMITTER_NAME": "E",
+               "GIT_COMMITTER_EMAIL": "e@example.com"}
+        code, out, _ = self.check_identity(env=env)
+        self.assertEqual(code, 0, out)
+
+    def test_identity_refuses_an_author_with_no_committer(self):
+        env = {"GIT_AUTHOR_NAME": "E", "GIT_AUTHOR_EMAIL": "e@example.com"}
+        code, out, _ = self.check_identity(env=env)
+        self.assertEqual(code, 1, out)
+        self.assertIn("committer", out)
 
     def test_next_spec_number_follows_the_highest(self):
         self.paths("set", "--specs", self.specs)
