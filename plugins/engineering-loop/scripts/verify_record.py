@@ -207,6 +207,26 @@ def names_evidence(cell, repo, rev="HEAD", index=None, locked=()):
     return False
 
 
+def project_rule_problems(verify):
+    """Return what is wrong with the 'Project rules' table of an item's record: missing, empty, or a rule unproven."""
+    lines = section(verify, "Project rules")
+    if not any(line.strip().startswith("|") for line in lines):
+        return ["verify.md: an item of a project needs a '## Project rules' table (rule, its test, the runner's line)."]
+    body = [cells for cells in table_rows(lines) if any(cells)]
+    if not body:
+        return ["verify.md: the 'Project rules' table has no row; list each rule that applies, with its test and the "
+                "runner's line."]
+    found = []
+    for cells in body:
+        cells = cells + [""] * (3 - len(cells))
+        rule, test, line = cells[0] or "(unnamed rule)", cells[1], cells[2]
+        if not test or not line:
+            found.append(f"verify.md: project rule '{rule}' needs its test and the runner's line.")
+        elif ran_verdict(line):
+            found.append(f"verify.md: project rule '{rule}': the runner's line is no proof; {ran_verdict(line)}.")
+    return found
+
+
 def problems(spec_dir, repo=None, rev="HEAD"):
     """Return what is wrong with the form of verify.md against spec.md; nothing when it is well formed."""
     spec, verify = read(os.path.join(spec_dir, "spec.md")), read(os.path.join(spec_dir, "verify.md"))
@@ -255,6 +275,8 @@ def problems(spec_dir, repo=None, rev="HEAD"):
             found.append(f"verify.md: {req_id} is a pass but 'Ran and passed' says '{quote}'; {ran_verdict(cells[3])}.")
         elif result != "pass" and not reason:
             found.append(f"verify.md: {req_id} is '{result}' with no reason.")
+    if os.path.exists(os.path.join(spec_dir, loop_paths.ITEM)):
+        found += project_rule_problems(verify)
     return found
 
 

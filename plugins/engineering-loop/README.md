@@ -111,7 +111,8 @@ the result and does its own check: both, not one instead of the other.
 | `check_task.py` | the three checks after a build task in one call: `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff`. One line each (the diff line carries the pack files and the security reviewer answer), the full text only for a check that fails; exit 1 when one fails, 2 when one could not check | build |
 | `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
 | `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed. Build output (`__pycache__`, `*.pyc`, `node_modules` and the rest of `scripts/build_output.json`) is never locked; `lock --drop` removes a wrong entry only when it is build output, and records it; a wrongly locked real file needs a person. In project mode (an `item.json` in the spec folder) `project-add` copies a merged item's lock into `project/tests-lock.json`, `project-sync` adds any merged item missing from it, and `verify-lock` also refuses an edit to an earlier item's locked test unless an approved correction is recorded | build; `verify-lock` through the gate up to the merge |
-| `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass. `ci` judges a record from two plain checkouts against a given commit, for a person or a CI job they write themselves (see "A check GitHub enforces: parked") | verify; ship, again after any later commit |
+| `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass. When the spec folder has an `item.json`, `verify.md` also needs a
+"Project rules" table (rule, its test, the runner's line), and a record without it is refused. `ci` judges a record from two plain checkouts against a given commit, for a person or a CI job they write themselves (see "A check GitHub enforces: parked") | verify; ship, again after any later commit |
 | `select_checks.py` | picks the check packs for a task: from the plan, and again from the task's real diff; an area the diff touches that the plan did not declare is a finding (see "Check packs") | plan, build, verify |
 | `collect_run_summary.py` | records agent runs, findings, fix rounds, guardrail refusals and spend as they happen, and writes `run-summary.md`. `findings FILE` checks a saved findings file against the count line its agent ended with. `begin` asks the budget and records the `start` in one call (exit 1 when the budget is reached, nothing recorded); `end` records the `agent` return and, with `--findings-file`, checks the count first and says whether the file needs reading (`--amend --wrong-report` marks the latest return a wrong report afterwards); `save-findings` reads a reply on stdin and writes it to the one `findings-*.md` file under the spec folder's `.run/handoff/` that `begin --findings-file` named (never over an earlier file, any other path refused), after checking that every line before the count is a `blocking:` or `non-blocking:` row (or, with no findings, a `none:` line, plus the spec critic's `planner:` line) and that the count matches; it records nothing, the orchestrator's `end` does: the reviewer agent and the security reviewer agent run it themselves, so their replies are not retyped. `progress` renders `.run/progress.md` from the run log, git and its last version (`--compare` prints where it differs from git, for a resume). `budget` is asked first and `record ... start` is written only when it says there is room; `budget` counts the larger of starts and finished runs, so agents started together count before they finish. A started agent that is then not run is recorded as `cancelled`; a stage that ran no agent (ship) is recorded as `stage`. `write` is refused for a committed task with no build agent run recorded, or a committed `verify.md` with no verifier agent run; that is a speed bump on a log the orchestrator agent writes itself, not proof an agent ran | every stage, ship; `budget`, then `start`, before each agent is started |
 | `loop_paths.py` | not a check: prints where this production repo's specs go (specs repo, project folder, settings file, production key, next spec number) and saves the link. `identity` refuses when git can name no author or committer (`git var`) in the production or specs clone, before setup commits. `reserve --slug` claims the next spec number: it creates the spec folder with a `claim` file, then commits and pushes it. It refuses a project folder whose settings name another production repo, and two spec folders with one number. `reserve --item W012 --base project/[slug]` (project mode) also writes and commits `item.json` beside `claim`: the item, its project branch and the sha256 of the project's `approval.json` | setup, start of every run |
@@ -156,6 +157,10 @@ Each pack has the same five sections, and each section is applied by the agents 
 - from the task's real diff: the paths that changed, plus a short list of signals in the lines the diff adds or
   removes, for `security` (for example `os.system(`, `shell=True`, `password`) and `data` (for example
   `DROP TABLE`). Removed lines count, so a change that only deletes a permission check still picks `security`.
+- from the project's own packs: `[project]/project/checks/[name].md`, each starting with a header line
+  `<!-- area: {"paths": [...], "signals": [...]} -->` (an entry in the shape of `check_areas.json`, with `sizing`
+  optional). A malformed pack, or one named like a built-in area, is refused with a line naming it (`--project-checks`
+  names another folder).
 - from the settings file: `Sensitive paths: [glob, glob, ...]` lists the components you consider sensitive. Any
   change to a matching file, a deletion included, picks `security`, on the plan side and the diff side.
 - Content signals are not applied to documentation files, so a README that mentions a password does not start a
@@ -462,7 +467,8 @@ Passing a model to a sub-agent has not been tried in any tool. The run summary's
 ## Project driver (`project_run.py`)
 
 A person runs it in their own terminal: `start`, `resume`, `status`, `stop`, `finish`. It starts one fresh session per
-backlog item and never merges, never edits the project folder apart from `status.json` and `status.md`.
+backlog item. It never opens or merges a pull request, never pushes to the default branch, and never edits the project
+folder apart from `status.json` and `status.md`.
 
 - **What it trusts.** The unit-test commands, the budget, the time limit and the project branch come only from
   `preflight.md`, whose hash is checked against `approval.json` before every item. The settings file is not read for
@@ -471,9 +477,14 @@ backlog item and never merges, never edits the project folder apart from `status
   a bare tool name, `*` or a flag is refused with exit 2.
 - **What it accepts as a result.** One spec folder made during the item's session (a higher number than any before it)
   whose committed `item.json` names the item. Two or more such folders, or none, is no result: the item is started once
-  more, then failed. A `merged` result also needs GitHub and git to agree: the pull request's head ref is that folder's
-  `loop/[nnn]-[slug]`, it is merged into the project branch, its full 40-hex head commit is the one `verify.md` names,
-  its merge commit is in the project branch, and no other item holds that pull request.
+  more, then failed. `result.json` is `{"item", "state", "commit", "reason"}`; a result with the old `pr` or
+  `verified_commit` keys is refused with a line saying the contract changed.
+- **How an item is delivered.** For a `merged` result the driver itself checks that `loop/[nnn]-[slug]` is pushed and
+  its tip is the `commit` named, that the committed `verify.md` names that full 40-hex commit, that no other item holds
+  it, and that the item descends from the project branch tip it started from (else the item is parked, "project branch
+  moved"; nothing is rebased). It then runs the approved test commands and `loop_gate.py check commit` on a fresh
+  checkout of the tip, and only when both pass fast-forwards `project/[slug]` with a plain push, never forced. A red
+  suite or a refusal fails the item with the reason.
 - **Budget.** Enforced only on what the driver sees: `project [n] sessions` in the `Budget:` line, wall-clock hours, and
   tokens (input plus output) from each session's own `--output-format json`; cache reads are reported separately. Agent
   runs from a session's run log are shown as "self-reported" and never stop the run.

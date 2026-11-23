@@ -17,14 +17,71 @@ OWN_SESSION = ("security", "dependencies")
 TASK = re.compile(r"^### (T\d+)\b", re.MULTILINE)
 SENSITIVE = re.compile(r"^\s*-\s*Sensitive paths:\s*(.*)$", re.MULTILINE)
 SENSITIVE_AREA = "security"
+HEADER = re.compile(r"^<!--\s*area:\s*(\{.*\})\s*-->$")
+SIZING_FLAGS = ("public_interface", "data_or_migration", "config_or_ci")
 
 
-def load_areas(path):
-    """Return the areas file: per area, the path patterns, content signals and sizing flag that select it."""
+def load_areas(path, packs=None):
+    """Return the areas file, plus the project's own check packs when a folder of them is given."""
     try:
-        return json.loads(read_text(path))
+        areas = json.loads(read_text(path))
     except ValueError as error:
         stop(f"{path} is not valid JSON: {error}")
+    return {**areas, **load_packs(packs, areas)} if packs else areas
+
+
+def pack_header(path):
+    """Return the area entry in a pack's first line, `<!-- area: {...} -->`; stop with a line naming a bad pack."""
+    first = (read_text(path).lstrip("\ufeff").splitlines() or [""])[0]
+    found = HEADER.match(first.strip())
+    if not found:
+        stop(f"check pack {path}: the first line must be `<!-- area: {{\"paths\": [...], \"signals\": [...]}} -->`")
+    try:
+        entry = json.loads(found.group(1))
+    except ValueError as error:
+        stop(f"check pack {path}: the header is not valid JSON: {error}")
+    if not isinstance(entry, dict) or set(entry) - {"paths", "signals", "sizing"}:
+        stop(f"check pack {path}: the header holds only paths, signals and sizing")
+    for key in ("paths", "signals"):
+        value = entry.get(key, [])
+        if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+            stop(f"check pack {path}: {key} must be a list of non-empty strings")
+    if not entry.get("paths") and not entry.get("signals"):
+        stop(f"check pack {path}: the header names no path and no signal, so it could never be selected")
+    for signal in entry.get("signals", []):
+        try:
+            re.compile(signal)
+        except re.error as error:
+            stop(f"check pack {path}: the signal {signal!r} is not a regular expression: {error}")
+    if "sizing" in entry and entry["sizing"] not in SIZING_FLAGS:
+        stop(f"check pack {path}: sizing must be one of {', '.join(sorted(SIZING_FLAGS))}")
+    return {"sizing": entry.get("sizing"), "paths": entry.get("paths", []), "signals": entry.get("signals", [])}
+
+
+def load_packs(folder, built_in):
+    """Return {name: area entry} for every pack in the project's checks folder; a built-in's name is refused."""
+    found = {}
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if not name.endswith(".md") or not os.path.isfile(path):
+            continue
+        if name[:-3] in built_in:
+            stop(f"check pack {path}: {name[:-3]} is a built-in area; name the pack differently")
+        found[name[:-3]] = {**pack_header(path), "pack": path}
+    return found
+
+
+def project_checks(repo, given):
+    """Return the folder of the project's check packs: the one given, else the project folder's, None when none."""
+    if given:
+        if not os.path.isdir(given):
+            stop(f"{given} is not a folder")
+        return given
+    try:
+        folder = os.path.join(loop_paths.resolve(repo)["folder"], "project", "checks")
+    except loop_paths.NotSet:
+        return None
+    return folder if os.path.isdir(folder) else None
 
 
 def areas_of_files(areas, files):
@@ -152,34 +209,34 @@ def areas_of_diff(areas, repo, base, head, sensitive=()):
     return found
 
 
-def report(title, found):
+def report(title, found, areas):
     """Print the areas, why each was picked, the pack files for the agents, and whether a security review runs."""
     print(f"{title}: {', '.join(sorted(found)) or 'none'}")
     for name in sorted(found):
         print(f"- {name}: {found[name]}")
-        print(f"  pack: {os.path.join(PACKS, name + '.md')}")
+        print(f"  pack: {areas.get(name, {}).get('pack') or os.path.join(PACKS, name + '.md')}")
     own = sorted(set(found) & set(OWN_SESSION))
     print(f"security reviewer agent: {'yes (' + ', '.join(own) + ')' if own else 'no'}")
 
 
 def plan(args):
     """Print the areas each task (or one task) declares."""
-    areas, text = load_areas(args.areas), read_text(args.plan)
+    areas, text = load_areas(args.areas, project_checks(args.repo, args.project_checks)), read_text(args.plan)
     sensitive = sensitive_paths(args.repo, args.settings)
     tasks = [args.task] if args.task else TASK.findall(text)
     if not tasks:
         stop("plan.md has no tasks (### T01: ...)")
     for task in tasks:
-        report(f"checks {task} (plan)", areas_of_plan(areas, text, task, sensitive))
+        report(f"checks {task} (plan)", areas_of_plan(areas, text, task, sensitive), areas)
     return 0
 
 
 def diff(args):
     """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare."""
-    areas = load_areas(args.areas)
+    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
     sensitive = sensitive_paths(args.repo, args.settings)
     found = areas_of_diff(areas, args.repo, args.base, args.head, sensitive)
-    report("checks (diff)", found)
+    report("checks (diff)", found, areas)
     if not (args.plan and args.task):
         return 0
     declared = areas_of_plan(areas, read_text(args.plan), args.task, sensitive)
@@ -208,6 +265,8 @@ def main(argv=None):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
         sub.add_argument("--areas", default=AREAS_FILE, help="JSON file of path patterns and signals per area")
+        sub.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
+                                                  "folder, when there is one)")
     args = parser.parse_args(argv)
     return args.run(args)
 

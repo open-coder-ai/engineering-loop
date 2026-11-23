@@ -33,6 +33,8 @@ BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 PROJECT_BRANCH = re.compile(r"^project/[A-Za-z0-9][A-Za-z0-9._-]*$")
 BACKLOG_CHECK = [sys.executable, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
 PREFLIGHT = [sys.executable, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
+GATE_CHECK = [sys.executable, os.path.join(HERE, "loop_gate.py"), "check", "commit", "--repo", "__FOLDER__"]
+OLD_KEYS = ("pr", "verified_commit")
 
 
 class Refused(Exception):
@@ -268,7 +270,7 @@ def run_command(argv, folder):
 def run_git(repo, *args):
     """Run a git command and return (exit code, output)."""
     result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False, timeout=300)
-    return result.returncode, result.stdout.strip()
+    return result.returncode, (result.stdout if result.returncode == 0 else result.stdout + result.stderr).strip()
 
 
 def ask_gh(ctx, *args):
@@ -295,6 +297,7 @@ def context(args):
         "agent_command": args.agent_command, "gh": shlex.split(args.gh),
         "backlog_check": shlex.split(args.backlog_check) if args.backlog_check else BACKLOG_CHECK,
         "preflight": shlex.split(args.preflight) if args.preflight else PREFLIGHT,
+        "gate_check": shlex.split(args.gate_check) if args.gate_check else GATE_CHECK,
         "lock": os.path.join(run_dir, f"{paths['project']}-{tag}.lock"),
         "sessions_dir": os.path.join(run_dir, f"{paths['project']}-{tag}-sessions"),
         "stop_file": os.path.join(run_dir, f"{paths['project']}-{tag}.stop"),
@@ -340,10 +343,10 @@ def render(status):
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("final_pr"):
         lines += ["", f"Final pull request: #{status['final_pr']}" + (" (incomplete)" if status["incomplete"] else "")]
-    lines += ["", "| Item | State | Spec | Pull request | Commit | Agent runs (self-reported) | Reason |",
-              "| --- | --- | --- | --- | --- | --- | --- |"]
+    lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
+              "| --- | --- | --- | --- | --- | --- |"]
     for name, item in status["items"].items():
-        cells = [name, item["state"], item["spec"], item["pr"], item["commit"], item["agent_runs"], item["reason"]]
+        cells = [name, item["state"], item["spec"], item["commit"], item["agent_runs"], item["reason"]]
         lines.append("| " + " | ".join("" if cell is None else str(cell).replace("|", "/") for cell in cells) + " |")
     return "\n".join(lines) + "\n"
 
@@ -468,31 +471,47 @@ def budget_stop(ctx, status):
             raise Stopped(f"the project budget of {limits['hours']:g} hours is reached", "a person to raise it")
 
 
-def suite_state(ctx, status):
-    """Fetch, run the approved test commands on the project branch in a temporary worktree; return the failing one."""
+def run_suite(ctx, tree):
+    """Run the approved test commands in a checkout; return the first command that fails or times out, else None."""
+    if not ctx["cfg"]["suite"]:
+        raise Refused("preflight.md names no test command to run on the project branch")
+    for command in ctx["cfg"]["suite"]:
+        try:
+            done = subprocess.run(command, shell=True, cwd=tree, capture_output=True, text=True, check=False,
+                                  timeout=ctx["cfg"]["hours"] * 3600)
+        except subprocess.TimeoutExpired:
+            return command
+        if done.returncode != 0:
+            return command
+    return None
+
+
+def project_tip(ctx, status):
+    """Fetch, then return the commit the project branch is at (origin's when it has one)."""
     repo, branch = ctx["production"], status["branch"]
     run_git(repo, "fetch", "--quiet", "origin")
-    remote = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")[0] == 0
-    ref = f"origin/{branch}" if remote else branch
+    remote = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")
+    code, tip = remote if remote[0] == 0 else run_git(repo, "rev-parse", "--verify", "--quiet", branch)
+    if code != 0:
+        raise Refused(f"cannot find the project branch {branch}")
+    return tip
+
+
+def suite_state(ctx, status):
+    """Fetch, run the approved test commands on the project branch in a temporary worktree; return the failing one."""
+    repo = ctx["production"]
+    tip = project_tip(ctx, status)
     if not ctx["cfg"]["suite"]:
         raise Refused("preflight.md names no test command to run on the project branch")
     with tempfile.TemporaryDirectory() as folder:
         tree = os.path.join(folder, "tree")
-        code, output = run_git(repo, "worktree", "add", "--detach", tree, ref)
+        code, output = run_git(repo, "worktree", "add", "--detach", tree, tip)
         if code != 0:
-            raise Refused(f"cannot check out {ref}: {output}")
+            raise Refused(f"cannot check out {tip}: {output}")
         try:
-            for command in ctx["cfg"]["suite"]:
-                try:
-                    done = subprocess.run(command, shell=True, cwd=tree, capture_output=True, text=True, check=False,
-                                          timeout=ctx["cfg"]["hours"] * 3600)
-                except subprocess.TimeoutExpired:
-                    return command
-                if done.returncode != 0:
-                    return command
+            return run_suite(ctx, tree)
         finally:
             run_git(repo, "worktree", "remove", "--force", tree)
-    return None
 
 
 def settle(status, backlog):
@@ -513,8 +532,8 @@ def settle(status, backlog):
 
 def new_item():
     """Return the status entry of an item that has not run."""
-    return {"state": "waiting", "spec": None, "pr": None, "commit": None, "agent_runs": 0, "reason": None,
-            "attempts": 0, "floor": None}
+    return {"state": "waiting", "spec": None, "commit": None, "agent_runs": 0, "reason": None,
+            "attempts": 0, "floor": None, "base": None}
 
 
 def run_session(ctx, status, prompt):
@@ -549,36 +568,69 @@ def run_session(ctx, status, prompt):
     return finished
 
 
-def confirm_merged(ctx, status, item, result, spec):
-    """Return None when GitHub and git agree the item's pull request merged into the project branch; else why not."""
-    number = result.get("pr")
-    if type(number) is not int:
-        return "result.json names no pull request"
-    found = ask_gh(ctx, "pr", "view", str(number), "--json", "state,baseRefName,headRefName,headRefOid,mergeCommit")
-    if found is None:
-        raise Refused(f"GitHub could not be asked about pull request {number}")
-    named = COMMIT.search(read(os.path.join(spec, "verify.md")) or "")
-    head = str(found.get("headRefOid") or "").lower()
-    merge = str((found.get("mergeCommit") or {}).get("oid") or "").lower()
-    holder = next((name for name, other in status["items"].items() if name != item and other.get("pr") == number), None)
-    if found.get("state") != "MERGED":
-        return f"pull request {number} is {found.get('state')}, not merged"
-    if found.get("baseRefName") != status["branch"]:
-        return f"pull request {number} merged into {found.get('baseRefName')}, not {status['branch']}"
-    if found.get("headRefName") != f"loop/{os.path.basename(spec)}":
-        return f"the head ref of pull request {number} is {found.get('headRefName')}, not loop/{os.path.basename(spec)}"
+def committed_text(ctx, spec, name):
+    """Return a spec folder file as committed in the specs repo's HEAD, or None."""
+    relative = os.path.relpath(os.path.join(spec, name), ctx["specs"]).replace(os.sep, "/")
+    code, text = run_git(ctx["specs"], "show", f"HEAD:{relative}")
+    return text if code == 0 else None
+
+
+def is_ancestor(repo, older, newer):
+    """Say whether a commit is the other commit or one of its ancestors."""
+    return run_git(repo, "merge-base", "--is-ancestor", older, newer)[0] == 0
+
+
+def deliver(ctx, status, item, result, spec):
+    """Check a merged claim from git, run the checks on a fresh checkout, fast-forward the project branch.
+
+    Return None when the item is delivered, else (state, reason): failed, or parked when the project branch moved.
+    """
+    repo, branch, name = ctx["production"], status["branch"], os.path.basename(spec)
+    if branch == ctx["cfg"]["default"]:
+        raise Refused(f"the project branch {branch} is the default branch; the driver never pushes there")
+    commit = str(result.get("commit") or "").lower()
+    if not FULL.match(commit):
+        return "failed", "result.json names no full 40-hex commit"
+    tip = project_tip(ctx, status)
+    code, pushed = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/loop/{name}")
+    if code != 0:
+        return "failed", f"the item branch loop/{name} is not pushed"
+    if pushed != commit:
+        return "failed", f"loop/{name} is at {pushed[:12]}, not the commit {commit[:12]} that result.json names"
+    named = COMMIT.search(committed_text(ctx, spec, "verify.md") or "")
+    if not named or named.group(1).lower() != commit:
+        return "failed", "the committed verify.md does not name the full 40-hex tip of the item branch"
+    holder = next((other for other, entry in status["items"].items() if other != item and entry["state"] == "merged"
+                  and entry.get("commit") == commit), None)
     if holder:
-        return f"pull request {number} is already held by {holder}"
-    if not FULL.match(head) or not named or named.group(1).lower() != head or \
-            str(result.get("verified_commit") or "").lower() != head:
-        return (f"the head of pull request {number} is not the full 40-hex commit that result.json and verify.md name")
-    if not FULL.match(merge):
-        return f"GitHub reports no merge commit for pull request {number}"
-    run_git(ctx["production"], "fetch", "--quiet", "origin")
-    remote = run_git(ctx["production"], "rev-parse", "--verify", "--quiet", f"origin/{status['branch']}")[0] == 0
-    tip = f"origin/{status['branch']}" if remote else status["branch"]
-    if run_git(ctx["production"], "merge-base", "--is-ancestor", merge, tip)[0] != 0:
-        return f"the merge commit of pull request {number} is not in {status['branch']}"
+        return "failed", f"commit {commit[:12]} is already held by {holder}"
+    start = status["items"][item].get("base")
+    if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
+        return "parked", "project branch moved"
+    with tempfile.TemporaryDirectory() as folder:
+        tree = os.path.join(folder, "tree")
+        code, output = run_git(folder, "clone", "--quiet", "--no-checkout", repo, tree)
+        if code != 0:
+            raise Refused(f"cannot make a fresh checkout: {output}")
+        for command in (("fetch", "--quiet", repo, f"refs/remotes/origin/loop/{name}"),
+                        ("checkout", "--quiet", "-B", f"loop/{name}", "FETCH_HEAD")):
+            code, output = run_git(tree, *command)
+            if code != 0:
+                raise Refused(f"cannot check out the item tip: {output}")
+        failing = run_suite(ctx, tree)
+        if failing:
+            return "failed", f"the suite fails on the item tip: {failing}"
+        gate = run_command(ctx["gate_check"], tree)
+        if gate == 2:
+            raise Refused("loop_gate.py check commit could not run")
+        if gate != 0:
+            return "failed", "loop_gate.py check commit refuses the item tip"
+    if run_git(repo, "remote", "get-url", "origin")[0] == 0:
+        code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
+    else:
+        code, output = run_git(repo, "update-ref", f"refs/heads/{branch}", commit, tip)
+    if code != 0:
+        return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
     return None
 
 
@@ -588,6 +640,8 @@ def drive_item(ctx, status, item, prompt):
     entry["state"] = "running"
     if entry.get("floor") is None:
         entry["floor"] = highest_spec(ctx)
+    if entry.get("base") is None:
+        entry["base"] = project_tip(ctx, status)
     save(ctx, status)
     spec = spec_for(ctx, item, entry["floor"])
     while not result_of(spec, item):
@@ -602,10 +656,15 @@ def drive_item(ctx, status, item, prompt):
         save(ctx, status)
     else:
         result = result_of(spec, item)
-        problem = confirm_merged(ctx, status, item, result, spec) if result["state"] == "merged" else None
-        entry.update(pr=result.get("pr"), commit=result.get("verified_commit"), reason=result.get("reason"))
-        entry["state"] = "failed" if problem else result["state"]
-        entry["reason"] = f"result.json says merged but {problem}" if problem else entry["reason"]
+        entry.update(commit=result.get("commit"), reason=result.get("reason"), state=result["state"])
+        if any(key in result for key in OLD_KEYS):
+            entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
+                                                "it now carries commit")
+        elif result["state"] == "merged":
+            outcome = deliver(ctx, status, item, result, spec)
+            if outcome:
+                entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \
+                    if outcome[0] == "failed" else outcome[1]
     entry["spec"] = os.path.basename(spec) if spec else None
     entry["agent_runs"] = agent_runs(spec)
     status["streak"] = 0 if entry["state"] == "merged" else status["streak"] + 1
@@ -757,6 +816,7 @@ def resume(args):
         for entry in status["items"].values():
             entry.setdefault("attempts", 0)
             entry.setdefault("floor", None)
+            entry.setdefault("base", None)
         status["totals"].setdefault("cache_read_tokens", 0)
         return loop(ctx, status, backlog)
     finally:
@@ -818,6 +878,8 @@ def main(argv=None):
         sub.add_argument("--gh", default="gh", help="the gh command line")
         sub.add_argument("--backlog-check", help="command line of the approval check; __FOLDER__ is the project folder")
         sub.add_argument("--preflight", help="command line of the preflight check; __FOLDER__ is the project folder")
+        sub.add_argument("--gate-check", help="command line of the commit check run on an item's tip; __FOLDER__ is "
+                                              "the fresh checkout")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
     try:
