@@ -56,6 +56,7 @@ follows at that point, which is also why a stage can be run on its own.
 | Verify | `/engineering-loop:verify` | verifier agent | `verify.md` |
 | Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | an open, verified pull request; merged only when the merge policy comes out `auto` (see "Merge policy") |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
+| Project intake | `/engineering-loop:project` | backlog challenger agent (explorer agent for a repo with code) | a project folder for a person to approve; `project finish` prepares the final record |
 | Dry run | `/engineering-loop:dry-run` | the same agents, on a built-in use case | a pass or fail report; nothing pushed to a git host, no pull request |
 
 ## Two repos: nothing of the loop goes into the production repo
@@ -95,6 +96,7 @@ skills/
   verify/   SKILL.md  agents/ verifier-agent.md
   ship/     SKILL.md                      borrows the implementer agent from build
   retro/    SKILL.md
+  project/  SKILL.md  agents/ backlog-challenger-agent.md
   dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py  check_task.py
             verify_record.py  verify_checkout.py  collect_run_summary.py  loop_gate.py  merge_policy.py
@@ -393,7 +395,7 @@ Every agent file declares its tools, so a missing tool, not an instruction, is t
 
 | Agent | Tools |
 | --- | --- |
-| explorer, spec critic, plan challenger | `Read, Grep, Glob` (cannot run or change anything; the orchestrator agent saves their replies) |
+| explorer, spec critic, plan challenger, backlog challenger | `Read, Grep, Glob` (cannot run or change anything; the orchestrator agent saves their replies) |
 | reviewer, security reviewer | `Read, Grep, Glob, Bash` (they run tests; no `Edit` or `Write`) |
 | planner | `Read, Grep, Glob, Write, Edit` |
 | verifier | `Read, Grep, Glob, Bash, Write` |
@@ -461,7 +463,7 @@ it through and does not check it. A flag wins over the settings file, and `inher
 | --- | --- | --- |
 | explore | `--model-explore <model>` | explorer-agent |
 | write | `--model-write <model>` | planner-agent, test-author-agent, implementer-agent, builder-agent |
-| review | `--model-review <model>` | spec-critic-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, verifier-agent |
+| review | `--model-review <model>` | spec-critic-agent, plan-challenger-agent, reviewer-agent, security-reviewer-agent, verifier-agent, backlog-challenger-agent |
 
 The orchestrator agent runs on the session's model, and a skill cannot change that. Choose it in your own tool before
 you invoke the loop (in Claude Code, `/model`, or `--model` when starting it). Where a tool cannot start a sub-agent on
