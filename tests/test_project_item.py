@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, stand_in, write
 from test_loop_gate import SPEC, VERIFY
@@ -588,6 +589,12 @@ class ItemJsonFixed(ItemRepo):
         code, out, _ = self.gate("commit", "--base", BASE)
         self.assertEqual(code, 1)
         self.assertIn("is not an approval record", out)
+
+    def test_a_project_folder_that_cannot_be_read_is_refused_not_crashed(self):
+        with mock.patch.object(loop_gate.check_backlog, "approval_findings", side_effect=SystemExit(2)):
+            found = loop_gate.rule_project_approved({"folder": self.folder})
+        self.assertEqual(len(found), 1)
+        self.assertIn("project approval: the project folder", found[0])
 
     def test_an_untouched_approved_folder_is_silent(self):
         for event in ("commit", "pr", "merge"):

@@ -230,6 +230,8 @@ def rule_project_approved(paths):
         found = check_backlog.approval_findings(os.path.join(paths["folder"], "project"))
     except ValueError as error:
         return [f"project approval: {error}."]
+    except SystemExit:
+        return ["project approval: the project folder or its approval.json cannot be read. Park the item."]
     return [f"project approval: project/{line}. A person approves and commits the folder; park the item."
             for line in found]
 

@@ -356,6 +356,26 @@ class Approval(Folder):
         self.assertEqual(text.count("Stop after"), 1)
         self.assertIn("- Rule tests: `make rules`", text)
 
+    def test_approve_copies_the_line_check_reads_not_one_hidden_in_another_line(self):
+        folder = self.build(preflight_md=PREFLIGHT + "- Note: y\u00b7Item merges: auto\n- Item merges: pr-only\n")
+        self.assertEqual(self.approve(folder)[0], 0)
+        self.assertIn("- Item merges: pr-only", self.settings(folder))
+        self.assertNotIn("auto", self.settings(folder))
+
+    def test_approve_refuses_a_value_with_a_control_character_and_writes_nothing(self):
+        for char in ("\x0b", "\x85", "\u2028", "\u2029", "\x1b", "\x7f", "\x00"):
+            folder = self.build(preflight_md=PREFLIGHT + f"- Rule tests: `make{char}rules`\n")
+            code, out = self.approve(folder)
+            self.assertEqual(code, 1, repr(char))
+            self.assertIn("Rule tests", out)
+            self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")), repr(char))
+            self.assertIsNone(self.settings(folder))
+
+    def test_approve_refuses_an_item_merges_value_that_is_not_allowed(self):
+        folder = self.build(preflight_md=PREFLIGHT + "- Item merges: always\n")
+        self.assertEqual(self.approve(folder)[0], 1)
+        self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
     def test_approve_creates_the_settings_file_when_there_is_none(self):
         folder = self.build()
         self.assertEqual(self.approve(folder)[0], 0)
