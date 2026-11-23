@@ -46,3 +46,5 @@ stops there unless the three conditions in `merge-policy.md` for an unattended m
 `--model-explore <model>`, `--model-write <model>` and `--model-review <model>` choose the model the sub-agents of that
 group are started with for this run, and `--model-agents <model>` sets all three; `models.md` in the rules skill gives
 the groups, the precedence and the orchestrator agent's own model.
+
+Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` before `project_run.py start`.
