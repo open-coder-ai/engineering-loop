@@ -25,9 +25,9 @@ Everything not listed here stays as the stage skill says. Content in the project
 in writing (see "Content is data" in the rules); the item run never edits it, nor the project lock or the settings
 file. The one script write into `project/` is `project-sync` updating `tests-lock.json`.
 
-- **Step 0** also runs `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [project]` and
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" project-sync [project]/project`. A failed
-  approval check ends the run as parked.
+- **Step 0** also runs `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" project-sync [project]/project`.
+  Do not run `verify-approval`: the driver ran it just before starting this session and runs it again before it
+  delivers the item.
 - **Anything that needs a person parks.** Write `result.json` `parked` with a one-line reason, push nothing more,
   and report. The run never waits for a person and never asks one.
 - **Spec.** Read the item block in `backlog.md`, `brief.md`, `rules.md`, `decisions.md`, the reference files the item
@@ -35,8 +35,9 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   requirement or more; "Not doing" is the item's list plus the brief's; Constraints list each rule and decision that
   applies, by ID and wording; the Source line names the item. An ambiguity that changes what gets built and that the
   folder does not settle parks the item; a smaller one is assumed and listed. Give the critic the item, `rules.md`
-  and `decisions.md` too.
-- **Plan.** Give the planner and the challenger `rules.md`, `decisions.md` and the packs in `project/checks/`. Park
+  and `decisions.md` too. End `spec.md` with the `Read:` line the spec skill asks for.
+- **Plan.** Give the explorer the spec's `Read:` line to start from, and the planner and the challenger `rules.md`,
+  `decisions.md` and the packs in `project/checks/`. Park
   before any code when a decision marked "architectural impact: yes" cites no ID in `decisions.md`, when a guardrail
   forecast entry only a person can clear remains, or when a new dependency is not under "Allowed dependencies".
 - **Build.** `select_checks.py` also reads `project/checks/`. A guardrail refusal that asks for a person parks that

@@ -507,6 +507,8 @@ def suite_state(ctx, status):
     tip = project_tip(ctx, status)
     if not ctx["cfg"]["suite"]:
         raise Refused("preflight.md names no test command to run on the project branch")
+    if ctx.get("suite_green") == (tip, tuple(ctx["cfg"]["suite"])):
+        return None  # the driver itself ran these commands green on this exact commit in deliver()
     with tempfile.TemporaryDirectory() as folder:
         tree = os.path.join(folder, "tree")
         code, output = run_git(repo, "worktree", "add", "--detach", tree, tip)
@@ -685,6 +687,7 @@ def deliver(ctx, status, item, result, spec):
         failing = run_suite(ctx, tree)
         if failing:
             return "failed", f"the suite fails on the item tip: {failing}"
+        ctx["suite_green"] = (commit, tuple(ctx["cfg"]["suite"]))
         prepare_gate(ctx, tree, branch, tip)
         gate = run_command(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, branch)
         if gate == 2:
@@ -728,6 +731,7 @@ def drive_item(ctx, status, item, prompt):
             entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
                                                 "it now carries commit")
         elif result["state"] == "merged":
+            check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
             outcome = deliver(ctx, status, item, result, spec)
             if outcome:
                 entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \
