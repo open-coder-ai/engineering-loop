@@ -1,6 +1,7 @@
 """Refuse a commit, pull request or merge on a loop/ branch of a production repo that breaks one of the loop's rules."""
 import argparse
 import datetime
+import fnmatch
 import functools
 import hashlib
 import json
@@ -46,7 +47,12 @@ WRAPPER_POSITIONAL = re.compile(r"^(?:\d+|0x[0-9a-fA-F,]+|[\d.]+[smhd])$")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
 EXEC_OFF = re.compile(r"^[ugoa]*-[rwXst]*x|^[ugoa]*=[rwXst]*(?:,|$)")
-GRAPHQL_MERGE = re.compile(r"mergePullRequest|enablePullRequestAutoMerge")
+GRAPHQL_MERGE = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest")
+GRAPHQL_REF = re.compile(r"\b(?:updateRef|createRef|mergeBranch)\b")
+GRAPHQL_REF_ANY = re.compile(r"\b(?:updateRefs?|deleteRef)\b")
+CONTENTS_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/contents/[^\s?]+(?:\?(\S*))?$")
+REF_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/git/refs(?:/heads/([^\s?]+))?(?:\?\S*)?$")
+MERGES_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/merges(?:\?\S*)?$")
 HOOKS_REFUSAL = "the loop's git hooks may only be changed by a person (core.hooksPath or a file in the hooks folder)"
 GIT_ENV = (("GIT_WORK_TREE", "--work-tree"), ("GIT_DIR", "--git-dir"))
 ZEROS = re.compile(r"^0+$")
@@ -434,11 +440,13 @@ def rule_item_base(item, target, event):
 
 
 def rule_default_merge(repo, target):
-    """Rule 7: only a person merges into the default branch; a base that is not named is taken to be it."""
+    """Rule default-merge: only a person merges into the default branch; a base that is unknown is refused too."""
     bases = named_bases(target)
     if bases and all(base not in default_names(repo) for base in bases):
         return []
-    return [f"default branch: {', '.join(dict.fromkeys(bases)) or 'the base'} is the default branch. Only a person "
+    if not bases:
+        return ["default-merge: base unknown; only a person merges into the default branch."]
+    return [f"default-merge: {', '.join(dict.fromkeys(bases))} is the default branch. Only a person "
             "merges into it; the loop opens the pull request and stops."]
 
 
@@ -1095,6 +1103,14 @@ def merge_target(args):
     return None
 
 
+def merge_operand(args):
+    """Return what a gh pr merge names (a number, a URL or a branch), or None when it names nothing."""
+    for index, token in enumerate(args):
+        if not token.startswith("-") and (index == 0 or args[index - 1] not in MERGE_VALUE_FLAGS):
+            return token
+    return None
+
+
 def pr_base(args):
     """Return every base branch a gh pr create or edit names with --base or -B, in the order named."""
     found = []
@@ -1116,8 +1132,8 @@ def edit_target(args):
     return None
 
 
-def api_bases(args, files):
-    """Return the base values a gh api command sets: -f/-F/--field/--raw-field base=..., or a base in a JSON body."""
+def api_values(args, files, key):
+    """Return the values a gh api command sets for a key: -f/-F/--field/--raw-field key=..., or one in a JSON body."""
     found = []
     for index, token in enumerate(args):
         field = None
@@ -1127,16 +1143,21 @@ def api_bases(args, files):
             field = token.split("=", 1)[1]
         elif re.match(r"^-[fF][^-]", token):
             field = token[2:]
-        if field and field.startswith("base="):
-            found.append(field[5:])
+        if field and field.startswith(key + "="):
+            found.append(field[len(key) + 1:])
     for text in files:
         try:
             body = json.loads(text)
         except ValueError:
             continue
-        if isinstance(body, dict) and isinstance(body.get("base"), str):
-            found.append(body["base"])
+        if isinstance(body, dict) and isinstance(body.get(key), str):
+            found.append(body[key])
     return found
+
+
+def api_bases(args, files):
+    """Return the base values a gh api command sets: -f/-F/--field/--raw-field base=..., or a base in a JSON body."""
+    return api_values(args, files, "base")
 
 
 def commit_event(word, args):
@@ -1441,6 +1462,21 @@ def pushed_refs(args, current):
     """Return (source, destination branch) for each refspec a git push names; HEAD and @ are the current branch."""
     if {"--delete", "-d", "--all", "--mirror", "--tags"} & set(args):
         return []
+    refspecs = push_operands(args)
+    if not refspecs:
+        return [(current, current)]
+    found = []
+    for spec in refspecs:
+        source, colon, destination = spec.lstrip("+").partition(":")
+        if not source:
+            continue
+        branch = current if source in ("HEAD", "@") else re.sub(r"^refs/heads/", "", source)
+        found.append((branch, re.sub(r"^refs/heads/", "", destination) if destination else branch))
+    return found
+
+
+def push_operands(args):
+    """Return the refspecs a git push names: its operands after the remote."""
     given, index = [], 0
     while index < len(args):
         token = args[index]
@@ -1452,17 +1488,26 @@ def pushed_refs(args, current):
             index += 1
         elif not token.startswith("-"):
             given.append(token)
-    refspecs = given if any(token.startswith("--repo") for token in args) else given[1:]
-    if not refspecs:
-        return [(current, current)]
-    found = []
-    for spec in refspecs:
-        source, colon, destination = spec.lstrip("+").partition(":")
-        if not source:
-            continue
-        branch = current if source in ("HEAD", "@") else re.sub(r"^refs/heads/", "", source)
-        found.append((branch, re.sub(r"^refs/heads/", "", destination) if destination else branch))
-    return found
+    return given if any(token.startswith("--repo") for token in args) else given[1:]
+
+
+def reaches_default(args, current, where):
+    """Return the default-branch name a git push would move by --all, --mirror, a delete, a glob or its upstream."""
+    names = default_names(where)
+    if {"--all", "--mirror"} & set(args):
+        return "every branch"
+    operands = push_operands(args)
+    for spec in operands:
+        destination = re.sub(r"^refs/heads/", "", spec.lstrip("+").partition(":")[2] or spec.lstrip("+"))
+        hits = [name for name in names if fnmatch.fnmatchcase(name, destination)]
+        if (":" in spec or {"--delete", "-d"} & set(args)) and hits:
+            return hits[0]
+    if not operands and current:
+        merge = (git(where, "config", "--get", f"branch.{current}.merge", check=False) or "").strip()
+        upstream = re.sub(r"^refs/heads/", "", merge)
+        if upstream in names:
+            return upstream
+    return None
 
 
 def default_names(repo):
@@ -1685,12 +1730,20 @@ class Judge:
         return []
 
     def push_rules(self, args, where):
-        """Return the findings for a push of a loop branch: judged where it is sent, refused onto the default branch."""
+        """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default."""
         if not known(where):
             return []
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
         found = []
+        moved = reaches_default(args, current, where)
+        if moved:
+            found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
+                         "merges into it.")
         for source, destination in pushed_refs(args, current):
+            if source and destination in default_names(where) and not BRANCH.match(source):
+                found.append(f"default-merge: git push sends {source} onto the default branch {destination}. Only a "
+                             "person pushes or merges into it.")
+                continue
             if not source or not BRANCH.match(source):
                 continue
             if destination in default_names(where):
@@ -1824,8 +1877,11 @@ class Judge:
                 return [f"{head} is not the branch checked out here. Run it from the branch, so it can be checked."]
             elif event == "base" and not BRANCH.match(head):
                 return []
-        if event == "merge" and head and not BRANCH.match(head) and known(folder):
-            found += rule_default_merge(folder, None if reference == "?" else self.base_of(folder, reference, repo))
+        if event == "merge" and known(folder):
+            if not reference:
+                head = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
+            if head and not BRANCH.match(head):
+                found += rule_default_merge(folder, None if reference == "?" else self.base_of(folder, reference, repo))
         if event in ("pr", "base"):
             target = base
         else:
@@ -1874,17 +1930,29 @@ class Judge:
                 if kind == "create":
                     return lost + self.pull_request("pr", folder, text, named_branches("create", args), None, repo,
                                                     pr_base(args))
-                return lost + self.pull_request("merge", folder, text, named_branches("merge", args),
-                                                merge_target(args), repo)
+                operand = merge_operand(args)
+                named = merge_target(args) or (None if not operand or LOOP_REF.match(operand) else operand)
+                return lost + self.pull_request("merge", folder, text, named_branches("merge", args), named, repo)
         if word == "api":
             blob = " ".join(after) + " " + " ".join(self.query_files(after, folder))
             if "graphql" in after and GRAPHQL_MERGE.search(blob):
                 return self.graphql_merge(blob, folder, text, repo)
+            if "graphql" in after and GRAPHQL_REF_ANY.search(blob):
+                return ["default-merge: GraphQL updateRef, updateRefs and deleteRef take an opaque ref id, so the gate "
+                        "cannot tell which branch they move. Only a person moves branches that way."]
+            if "graphql" in after and GRAPHQL_REF.search(blob) and known(folder) and self.names_default(blob, folder):
+                return ["default-merge: this GraphQL call writes a ref of the default branch. Only a person changes "
+                        "or merges into it."]
             if "graphql" in after and GRAPHQL_UPDATE.search(blob) and "baseRefName" in blob:
                 return self.unreadable(folder, "a GraphQL update changes a pull request's base branch")
             method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
             method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
             method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
+            fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in after)
+            if (method or ("POST" if fields else "GET")) != "GET" and known(folder):
+                found = self.default_api_write(after, folder, method)
+                if found:
+                    return found
             if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
                 found = next((PULL_ENDPOINT.search(token) for token in after if PULL_ENDPOINT.search(token)), None)
                 reference, where = (found.group(2), found.group(1)) if found else ("?", repo)
@@ -1895,6 +1963,39 @@ class Judge:
             if bases:
                 return self.lost_folder(folder, "gh api") + self.pull_request(
                     "base", folder, text, [], edited.group(2), edited.group(1), bases)
+        return []
+
+    @staticmethod
+    def names_default(text, folder):
+        """Say whether a text names the default branch as a whole word, with or without refs/heads/."""
+        bare = text.replace("refs/heads/", "")
+        return any(re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w./-])", bare) for name in default_names(folder))
+
+    def default_api_write(self, args, folder, method=None):
+        """Return the refusal for a gh api write that moves a ref of, or merges into, the default branch."""
+        files = self.query_files(args, folder)
+        names = default_names(folder)
+        for token in args:
+            contents = CONTENTS_ENDPOINT.search(token) if method in ("PUT", "DELETE") else None
+            if contents:
+                queried = re.findall(r"(?:^|&)branch=([^&]*)", contents.group(1) or "")
+                named = api_values(args, files, "branch") + queried
+                if not named or any(name in names for name in named):
+                    return ["default-merge: this gh api contents write commits to the default branch (or names no "
+                            "branch, which GitHub reads as the default). Only a person changes it."]
+                continue
+            ref, merges = REF_ENDPOINT.search(token), MERGES_ENDPOINT.search(token)
+            if ref and ref.group(1):
+                targets = [ref.group(1)]
+            elif ref:
+                targets = [re.sub(r"^refs/heads/", "", value) for value in api_values(args, files, "ref")]
+            elif merges:
+                targets = api_values(args, files, "base")
+            else:
+                continue
+            if any(name in names for name in targets):
+                return ["default-merge: this gh api call writes the default branch. Only a person changes or merges "
+                        "into it."]
         return []
 
     @staticmethod

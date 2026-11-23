@@ -370,10 +370,10 @@ class ItemMergePolicy(ItemRepo):
         marker = {"repos": {self.repo: {"seen": when.strftime("%Y-%m-%dT%H:%M:%SZ"), "calls": 1}}}
         return write(self.home, "hook-seen.json", json.dumps(marker) + "\n")
 
-    def policy(self, branch=CHECKED, rules=()):
+    def policy(self, branch=CHECKED, rules=(), *flags):
         """Run merge_policy.py with the stand-in gh answering as given; return its one line."""
         answers = {"branch": branch, "rules": list(rules), "repo": {"default_branch": "main"}, "rulesets": {}}
-        code, out, err = run_script("merge_policy.py", "--repo", self.repo,
+        code, out, err = run_script("merge_policy.py", "--repo", self.repo, *flags,
                                     env={**self.env, "FAKE_GH": json.dumps(answers)})
         self.assertEqual(code, 0, err)
         return out.strip()
@@ -412,6 +412,19 @@ class ItemMergePolicy(ItemRepo):
         self.seen()
         os.remove(os.path.join(self.repo, ".git", "hooks", "pre-push"))
         self.assertIn("git hooks are not installed", self.policy())
+
+    def test_the_pr_only_flag_overrides_an_item_that_would_be_auto(self):
+        self.assertEqual(self.policy(), "merge policy: auto")
+        self.assertEqual(self.policy(CHECKED, (), "--pr-only"), "merge policy: pr-only (asked for with --pr-only)")
+
+    def test_a_hook_call_for_another_repo_or_a_marker_the_gate_did_not_write_does_not_count(self):
+        marker = {"repos": {os.path.dirname(self.repo): {"seen": datetime.datetime.now(
+            datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "calls": 1}}}
+        write(self.home, "hook-seen.json", json.dumps(marker) + "\n")
+        self.assertIn("no hook call for this repo in the last 12 hours", self.policy())
+        for text in ("", "{}", '{"repos": "yes"}', '{"repos": {"%s": {"seen": "now"}}}' % self.repo):
+            write(self.home, "hook-seen.json", text)
+            self.assertIn("no hook call for this repo in the last 12 hours", self.policy(), text)
 
     def test_hooks_that_only_carry_the_marker_are_not_installed_hooks(self):
         gate = os.path.join(SCRIPTS, "loop_gate.py")
