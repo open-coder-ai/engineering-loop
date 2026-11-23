@@ -43,8 +43,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `target/`, `node_modules/`, a `.pyc` beside its tracked source); put what it lists in the record as what setup
    produced. `clean` removes only a checkout `prepare` recorded.
 5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read their output. Both read
-   verify.md by the rules in the comment of `templates/verify.md`, and by the stamp (the current commit, spec and lock
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read their output. Read
+   `templates/verify.md`: both read verify.md by the rules in its comment, and by the stamp (the current commit, spec and lock
    file). A refusal goes back to the same verifier agent as a fix round; a report your check shows wrong is recorded on
    that return (`--wrong-report`), and the refusal as a refusal. Then re-run the full suite yourself, in the checkout
    folder, and compare with the output the verifier agent recorded, and open the tests and code lines it cites. Then

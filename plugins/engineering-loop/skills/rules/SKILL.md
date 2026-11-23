@@ -20,10 +20,10 @@ the core every stage follows.
 - Each stage is a skill with its own **inner loop**: the orchestrator agent runs the stage, and the stage's agents
   live in an `agents/` folder inside that stage's skill folder.
 - Every other agent is a plugin sub-agent (`engineering-loop:<name>`), started with a fresh context. Give it only
-  the inputs its file lists. Agents exchange **files**, never conversation; one agent never sees another's reasoning.
+  the inputs the stage skill lists for it. Agents exchange **files**, never conversation; one agent never sees another's reasoning.
 - **Do not read agent files.** The host gives each sub-agent its own file; never open `skills/*/agents/*.md` yourself
-  to build a prompt. An agent file that names `findings-format.md` cannot find it alone: put its full path in the
-  prompt. Before the first agent of a session read `models.md`.
+  to build a prompt (in the fresh-session fallback below, pass the agent file's path without reading it). An agent file that names
+  `findings-format.md` cannot find it alone: put its full path in the prompt. Before the first agent of a session read `models.md`.
 - **Starting an agent, by tool.** The stage skills write the Claude Code name, `engineering-loop:<name>`.
   - Claude Code: the sub-agent `engineering-loop:<name>`.
   - Cursor: the plugin's sub-agent `<name>`.

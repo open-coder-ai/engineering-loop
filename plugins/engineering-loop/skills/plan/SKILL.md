@@ -6,7 +6,7 @@ argument-hint: "[spec number]"
 
 # Engineering loop: plan
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `findings-format.md` beside it. You are the
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `guardrails.md` and `findings-format.md` beside it. You are the
 orchestrator agent. You do not write the plan and you do not choose between options; the planner agent does both and
 logs every decision. Run `begin` before each agent of this stage and `end` after each return, as the rules say
 (`--stage plan`, fix-round re-runs included).

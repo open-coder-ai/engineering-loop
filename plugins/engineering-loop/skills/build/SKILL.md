@@ -55,7 +55,7 @@ reviewer agent the same way; the run summary is refused for a committed task wit
      lock makes any verification record stale.
      A changed locked test always needs a person at merge (the rules, rule 1).
 4. **Code.**
-   - Full: start a fresh `engineering-loop:implementer-agent`.
+   - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `findings-format.md`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks; read the real output. Then run the three scripts in one call and read
