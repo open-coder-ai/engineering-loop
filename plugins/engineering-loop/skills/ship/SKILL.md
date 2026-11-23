@@ -6,28 +6,24 @@ argument-hint: "[spec number] [--pr-only]   (an item run: the base is in item.js
 
 # Engineering loop: ship
 
-**Inner loop of this stage.** You, the orchestrator agent, run it. It has no agents of its own; for fixes it borrows the implementer agent from the build stage (`../build/agents/implementer-agent.md`).
-
-Load `engineering-loop:rules` first. You are the orchestrator agent. Nothing is added to the production repo here:
-documentation and changelog changes were tasks in build. Keep progress.md current at every step with
+Load `engineering-loop:rules` first, and `merge-policy.md` beside it; `gate-layers.md` when a gate call refuses, and
+`project-mode.md` when the spec folder holds an `item.json`. You are the orchestrator agent. This stage has no agents of
+its own: for CI fixes it starts the build stage's implementer agent. Nothing is added to the production repo here.
+Keep progress.md current at every step with
 `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage ship`: name the
 operation with `--in-progress [operation]` before you start it, and clear it with `--in-progress nothing` when you
 have confirmed it happened.
 
 1. **Run summary.** Record that this stage ran, so its row is filled even when no agent ran in it:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] stage --stage ship`.
-   Each implementer agent you start for a CI fix is recorded like any other (`start`, `agent`, `--model`), and
-   each CI fix round with `fix-round --stage ship`. Write `run-summary.md` with
+   Each CI fix agent is recorded as the rules say, and each CI fix round with `fix-round --stage ship`. Write `run-summary.md` with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: it fills the tables of
    `templates/run-summary.md` from the run log. Read it against progress.md and what you saw in the run, correct
    the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; it is never committed. Commit
    the specs repo.
 2. **Push** the branch and set its upstream.
-   **Item mode.** If the spec folder holds `item.json`, this run is an item of a project: its base branch is the
-   `base` in that file, not the default branch. Pass `--base [that branch]` to every `loop_gate.py check pr` and
-   `check merge`, open the pull request with `gh pr create --base [that branch]`, and read "the default branch"
-   below as that branch. The pull request's title is "[nnn] W[nnn]: [title]" and its body names the item. The
-   gate refuses a pull request whose base is another branch, and a merge of one.
+   **Item mode.** If the spec folder holds `item.json`, read "Shipping an item" in `project-mode.md` before step 3: the
+   base branch, the pull request and the end of the run differ.
 3. **Pull request.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
    Look for a pull request that already exists for the branch (`gh pr list --head loop/[nnn]-[slug] --state all`)
@@ -51,9 +47,7 @@ have confirmed it happened.
      request open and green, and tell the user the reason the policy printed. This is the normal end of a run. Do
      not try to change the reason.
    - Into the default branch the line is always "pr-only" and the gate refuses a merge there: open the pull request and stop; only a person merges it.
-   - In item mode the line is "auto" only under the approved preflight's `Item merges: auto`, never the settings;
-     "pr-only" ends the run as parked: leave the pull request open and write `result.json` with its reason, never
-     merge by hand.
+   - In item mode the line comes from the approved preflight, never the settings (`project-mode.md`).
    - "merge policy: auto": `git fetch`, then run `... loop_gate.py" check merge`. It passes only when the record is
      about this exact commit, every requirement is "pass", the branch is pushed and equal to its upstream, the
      default branch's tip is in the branch, and the specs record is committed. "base:" means the default branch
@@ -66,9 +60,7 @@ have confirmed it happened.
      protection requires a review, enable auto-merge with `gh pr merge [n] --auto --match-head-commit [the verified
      40-hex commit] --squash` (only under this same "auto" answer) and report that it waits on review. A changed
      target base or merge-group candidate needs a fresh verification, which only GitHub's up-to-date rule or merge
-     queue enforces; never merge around it. The local merge check accepts a locked test changed with a recorded
-     reason and approver; `verify_record.py ci --merge` refuses any such change, because CI cannot trust an approval
-     written locally. A changed locked test therefore always needs a person at merge.
+     queue enforces; never merge around it.
 6. **After a merge.** Pull the default branch, confirm the suite passes there, close the issue if it did not close
    itself. Do not publish, release or deploy unless the settings file allows it.
 7. **End of the run**, merged or handed over as an open pull request: write the summary again, so CI fix rounds

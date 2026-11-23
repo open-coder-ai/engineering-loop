@@ -6,9 +6,8 @@ argument-hint: "[spec number]"
 
 # Engineering loop: verify
 
-**Inner loop of this stage.** You, the orchestrator agent, run it. Its agent is in `agents/` beside this file: verifier agent.
-
-Load `engineering-loop:rules` first. You are the orchestrator agent. The agents that built the code take no part here.
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `findings-format.md` beside it. You are the
+orchestrator agent. The agents that built the code take no part here.
 
 Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.
 
@@ -30,7 +29,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    [spec-folder] --stage verify --agent verifier-agent --model [model, or inherit]`. Then start
    `engineering-loop:verifier-agent`
    with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the pack
-   files it printed, and the stamp line to put at the top of verify.md.
+   files it printed, the path of `findings-format.md`, and the stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs install, setup and every test command for real in the checkout folder, with a
    clean environment for the language: unset `PYTHONPATH`, `PYTHONHOME`, `NODE_PATH` and every `GIT_*` variable
@@ -45,32 +44,26 @@ Verification is about one commit. It is run on the final candidate, and run agai
    produced. `clean` removes only a checkout `prepare` recorded.
 5. **Check it yourself.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_record.py" check [spec-folder]` and
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder]` and read their output. Both read
-   verify.md by the same rules: exactly one row per requirement and no others; a result that is exactly pass, fail
-   or cannot tell; a pass that names a test file that exists (or `command:` and the command) and quotes the runner's line showing
-   the tests passed, with no failure or error count and not zero passed; a reason for a fail or a cannot tell;
-   and a record about the current commit, spec and lock file. A refusal goes back to the same verifier agent; a
-   report your check shows wrong is recorded on that return (`--wrong-report`), and the refusal as a refusal. Then
-   re-run the full suite yourself, in the checkout folder, and compare with the output the verifier agent recorded,
-   and open the tests and code lines it cites. Then record that return: `... collect_run_summary.py" end [spec-folder]
-   --stage verify --agent verifier-agent --model [model, or inherit]` (add `--tokens`, and `--wrong-report` as above).
-   Sending a refusal back to the same verifier agent resumes it: `begin` before, and `end` after its next return, as
-   for any other run.
+   verify.md by the rules in the comment of `templates/verify.md`, and by the stamp (the current commit, spec and lock
+   file). A refusal goes back to the same verifier agent as a fix round; a report your check shows wrong is recorded on
+   that return (`--wrong-report`), and the refusal as a refusal. Then re-run the full suite yourself, in the checkout
+   folder, and compare with the output the verifier agent recorded, and open the tests and code lines it cites. Then
+   record that return: `... collect_run_summary.py" end [spec-folder] --stage verify --agent verifier-agent --model
+   [model, or inherit]` (add `--tokens`, and `--wrong-report` as above).
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
    - any fail, or a scope finding → back to the build stage with a new fix task per failed requirement (the plan's
-     tasks section gains T[nn] entries), then this whole stage again with a **fresh** verifier agent, with its own
-     `start` and `agent` records. At most two cycles;
+     tasks section gains T[nn] entries), then this whole stage again with a **fresh** verifier agent. At most two
+     cycles;
    - "cannot tell" (only a production environment or a person could show it) → it keeps its reason in verify.md and
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
-8. Check that every verifier run has one `start` and one `agent` record (the run summary is refused
-   otherwise), record the findings and cycles for the run summary, run
+8. Record the findings and cycles for the run summary, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage verify
    --verification current`, and commit the specs repo. At the end, on pass, fail or interruption alike, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. On a failure, or a
    non-zero status, keep the checkout and tell the person where it is: never remove evidence of a failure.
 
-**Verifying again.** A commit to the production branch after this stage (a CI fix, another update from the default
-branch), a change to spec.md or a change to the lock file makes the record stale, and the gate refuses the pull
-request and the merge. Run steps 1 to 8 again with a fresh verifier agent. Never copy an earlier result forward.
+**Verifying again.** When the record goes stale (the rules, rule 4), run steps 1 to 8 again with a fresh verifier
+agent. Never copy an earlier result forward.

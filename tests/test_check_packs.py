@@ -108,10 +108,11 @@ class CheckPacks(unittest.TestCase):
             self.assertEqual(self.tools_of(name), {"Read", "Grep", "Glob", "Bash"}, name)
 
     def test_the_count_line_is_shown_without_backticks_the_check_script_would_refuse(self):
+        shared = " ".join(read(os.path.join(PLUGIN, "skills", "rules", "findings-format.md")).split())
+        self.assertIn("findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when", shared)
+        self.assertNotIn("`findings: N", shared)
         for name in ("spec-critic", "plan-challenger", "reviewer", "security-reviewer"):
-            text = " ".join(read(agent_files()[name]).split())
-            self.assertIn("findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when", text, name)
-            self.assertNotIn("`findings: N", text, name)
+            self.assertIn("`findings-format.md`", read(agent_files()[name]), name)
 
     def test_sizing_flags_are_ones_the_sizing_check_parses_and_signals_compile(self):
         for name, area in self.areas.items():
