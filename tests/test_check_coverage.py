@@ -44,6 +44,16 @@ VERIFY = """# Verify 001: Export
 | R1 | When a user clicks Export, the system returns a CSV within 2 s | tests/test_export.py | 1 passed | src/export.py | pass | |
 | R2 | When the report is empty, the system returns a header row only | tests/test_export.py | 1 passed | src/export.py | pass | |
 """
+TASKS = """
+## Tasks
+### T01: export
+- Requirements: R1, R2 · Approach sections: none · After: none
+- Do: export the report
+- Done when: python -m unittest tests.test_export
+- Test files: tests/test_csv.py · Interfaces: none
+- Sizing: files [2: src/export.py, tests/test_csv.py] · module [src] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+- Risk: normal · Checks: none
+"""
 
 
 class CheckCoverage(unittest.TestCase):
@@ -68,7 +78,7 @@ class CheckCoverage(unittest.TestCase):
 
     def test_a_file_the_spec_size_line_names_and_the_plan_does_not_is_a_warning(self):
         spec = SPEC + "\n## Size\nnormal · tests go in `tests/test_export.py` and src/export.py\n"
-        plan = PLAN + "\n## Tasks\n### T01\nFiles: src/export.py, tests/test_csv.py\n"
+        plan = PLAN + TASKS
         code, out, _ = cover(self.folder(spec=spec, plan=plan, verify=None), "--stage", "plan")
         self.assertEqual(code, 0, out)
         self.assertIn("warning: spec.md Size names tests/test_export.py, which plan.md does not mention", out)
@@ -77,17 +87,17 @@ class CheckCoverage(unittest.TestCase):
 
     def test_a_size_line_whose_files_the_plan_mentions_prints_no_warning(self):
         spec = SPEC + "\n## Size\nnormal · tests/test_export.py\n"
-        plan = PLAN + "\nTests: tests/test_export.py\n"
+        plan = PLAN + TASKS + "\nTests: tests/test_export.py\n"
         out = cover(self.folder(spec=spec, plan=plan, verify=None), "--stage", "plan")[1]
         self.assertNotIn("warning", out)
 
     def test_a_size_line_naming_no_file_prints_no_warning(self):
         spec = SPEC + "\n## Size\nquick · one small change\n"
-        out = cover(self.folder(spec=spec, verify=None), "--stage", "plan")[1]
+        out = cover(self.folder(spec=spec, plan=PLAN + TASKS, verify=None), "--stage", "plan")[1]
         self.assertNotIn("warning", out)
 
     def test_plan_stage_does_not_need_verify(self):
-        code, out, _ = cover(self.folder(verify=None), "--stage", "plan")
+        code, out, _ = cover(self.folder(plan=PLAN + TASKS, verify=None), "--stage", "plan")
         self.assertEqual(code, 0, out)
 
     def test_missing_from_plan_fails(self):
@@ -289,3 +299,71 @@ class ShowOneTask(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlanTasks(unittest.TestCase):
+    """check_coverage.py --stage plan checks the tasks the orchestrator agent used to check by hand."""
+
+    def plan_check(self, tasks):
+        """Run the plan stage over a spec folder whose plan.md carries the given Tasks section."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "spec.md", SPEC)
+        write(folder.name, "plan.md", PLAN + tasks)
+        return cover(folder.name, "--stage", "plan")
+
+    def two(self, second=""):
+        """Return a Tasks section: the valid T01 and a T02 with the given line changes."""
+        text = TASKS + """
+### T02: header
+- Requirements: R2 · Approach sections: none · After: T01
+- Do: header row
+- Done when: python -m unittest tests.test_header
+- Test files: tests/test_header.py · Interfaces: none
+- Sizing: files [2: src/header.py, tests/test_header.py] · module [src] · public interface [no] · data or migration [no] · config or CI [no] → [small]
+- Risk: normal · Checks: none
+"""
+        for old, new in second:
+            text = text.replace(old, new)
+        return text
+
+    def test_a_plan_whose_tasks_agree_prints_the_pack_line_for_the_challenger(self):
+        code, out, _ = self.plan_check(self.two())
+        self.assertEqual(code, 0, out)
+        self.assertIn("check packs for the challenger: none", out)
+
+    def test_a_missing_test_files_or_interfaces_line_and_a_shared_test_file_are_findings(self):
+        code, out, _ = self.plan_check(self.two([("- Test files: tests/test_header.py · Interfaces: none", "- Do: x")]))
+        self.assertEqual(code, 1)
+        self.assertIn("T02: no 'Test files:' line", out)
+        self.assertIn("T02: no 'Interfaces:' line", out)
+        code, out, _ = self.plan_check(self.two([("tests/test_header.py ·", "tests/test_csv.py ·")]))
+        self.assertIn("T02: test file tests/test_csv.py is also T01's", out)
+
+    def test_a_cycle_an_unknown_after_and_an_incomplete_sizing_block_are_findings(self):
+        text = self.two([("After: none", "After: T02")])
+        self.assertIn("task order has a cycle", self.plan_check(text)[1])
+        self.assertIn("T02: After names T9", self.plan_check(self.two([("After: T01", "After: T9")]))[1])
+        self.assertIn("T02: the sizing block is missing or incomplete",
+                      self.plan_check(self.two([("module [src] · public interface [no] · data or migration [no] · "
+                                                 "config or CI [no] → [small]\n- Risk: normal · Checks: none\n",
+                                                 "module [src] → [small]\n- Risk: normal · Checks: none\n")]))[1])
+
+    def test_a_checks_line_or_risk_that_differs_from_what_the_sizing_block_selects_is_a_finding(self):
+        flags = ("public interface [no] · data or migration [no]", "public interface [yes] · data or migration [no]")
+        out = self.plan_check(self.two([flags]))[1]
+        self.assertIn("T01: Checks lacks api", out)
+        self.assertIn("T01: touches security, data, a public interface or infra, so Risk must be high", out)
+        self.assertIn("T01: public interface is yes, so Interfaces: must name them", out)
+        out = self.plan_check(self.two([("Risk: normal · Checks: none\n\n###", "Risk: high · Checks: none\n\n###")]))[1]
+        self.assertIn("T01: Risk is high, so the path must be full, not small", out)
+
+    def test_task_prints_the_packs_the_plan_lists_and_whether_a_security_reviewer_runs(self):
+        plan = TASKS.replace("Checks: none", "Checks: api, security")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "plan.md", PLAN + plan)
+        code, out, _ = cover(folder.name, "--task", "T01")
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"check packs \(as planned\): .*api\.md, .*security\.md")
+        self.assertIn("security reviewer agent: yes", out)

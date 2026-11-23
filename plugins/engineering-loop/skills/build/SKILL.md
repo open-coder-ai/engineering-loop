@@ -8,6 +8,7 @@ argument-hint: "[spec number]"
 
 Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `findings-format.md` beside it. You are the
 orchestrator agent. Here you never write or fix code or tests: you start agents, run things, check, route and commit.
+The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP.
 
 ## For each task whose "After" tasks are done
 Before starting any agent, check the budget and record its start in one call:
@@ -18,11 +19,11 @@ Before starting any agent, check the budget and record its start in one call:
 reviewer agent the same way; the run summary is refused for a committed task with none.
 1. **Check the task against the plan.** Read the task with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py"
    [spec-folder] --task T[nn]`: it prints the task, its approach sections and its coverage rows, and no more of the
-   plan. Hand each agent the plan path and the task ID with that command, never the plan's text. Where they differ,
-   the plan's approach and coverage rows win; correct the hand-off and note it.
-2. **Choose the path** from the sizing block and the task's risk (rules: small or full). **Pick the check packs:**
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn]`. Every
-   agent you start for this task gets the pack files it printed, by full path.
+   plan. Hand each agent the plan path and the task ID with that command, never the plan's text; it reads only the
+   files the task names, the tests and the pack files. Where they differ, the plan's approach and coverage rows win;
+   correct the hand-off and note it.
+2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the pack files that command printed.
+   You derive neither. Every agent for this task gets those pack files, by full path.
 3. **Tests first.**
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
@@ -42,18 +43,18 @@ reviewer agent the same way; the run summary is refused for a committed task wit
      a later change to what decides the outcome is caught too.
    - Commit the specs repo: the lock file is part of the record.
    - **A test that must be corrected later** (the reviewer agent or a test author agent says it is wrong) is never
-     changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate compares
-     each locked path's hash with the last committed version of the lock, and refuses a differing hash unless the
-     lock's change list records a reason and an approver for that path; a removed file, task or path is refused too. The test author agent corrects it; record the corrected files
-     (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`), then
-     `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
+     changed by a commit subject, and the lock file is never removed, emptied or edited by hand: the gate refuses a
+     locked path whose hash differs from the last committed lock unless the lock's change list records a reason and an
+     approver for that path, and refuses a removed file, task or path. The test author agent corrects it; record the
+     corrected files (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`),
+     then `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
      [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.
-     A wrong entry (build output such as `.pyc`; nothing else) is removed only with
-     `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why] --approved-by [agent]`;
-     the drop is recorded; a real file is never dropped, and one locked by mistake needs a person.
-     The approver is the test author agent or the reviewer agent, never the agent that wrote the code. The approver's name is compared without its plugin prefix, case or separators; the implementer, builder and orchestrator agents are refused. A changed
-     lock makes any verification record stale.
-     A changed locked test always needs a person at merge (the rules, rule 1).
+     The approver is the test author agent or the reviewer agent (compared without plugin prefix, case or separators),
+     never the implementer, builder or orchestrator agent. A wrong entry (build output such as `.pyc`; nothing else) is
+     removed only with `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]
+     --approved-by [agent]`, and recorded; a real file is never dropped, and one locked by mistake needs a person. A
+     changed lock makes any verification record stale, and a changed locked test always needs a person at merge (the
+     rules, rule 1).
 4. **Code.**
    - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `findings-format.md`.
    - Small: continue the same builder agent; it may not touch the committed tests.
@@ -65,18 +66,17 @@ reviewer agent the same way; the run summary is refused for a committed task wit
    prints one line each, the full text only for one that fails.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
-   - sizing: "EXCEEDED" means escalate small → full. It sees only what paths show; a changed public interface inside
-     an ordinary source file is yours to find. Where the line says more lines are held back, read them with
-     `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
-   - select_checks: its line names the areas the diff really touches and their pack files. "UNDECLARED by the plan"
-     is a finding: handle it as the rules say, and use the packs it printed, not the plan's, from here on.
+   - sizing: "EXCEEDED" is a PLAN GAP (below), and so is a public interface changed inside an ordinary source file,
+     which it cannot see. Where the line says more lines are held back, read
+     them with `check_sizing.py [spec-folder]/plan.md T[nn] --base [commit the task started from]`.
+   - select_checks: "UNDECLARED by the plan" is a PLAN GAP.
 
-   Then confirm by reading the diff that test files are unchanged since they were handed over and that the diff
-   stays inside the task and its sizing block; escalate if it does not. Confirm new dependencies resolve and install.
+   Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the
+   plan does not name is a PLAN GAP.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
-   the pack files for the areas the diff touches, the path of `findings-format.md`, and one line: "tests and code by:
-   one agent / separate agents".
+   the task's pack files, the path of `findings-format.md`, the real output line of your run of the task's tests in
+   step 5, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
    pack, the dependencies pack when a dependency changed, and the path of `findings-format.md` →
@@ -93,7 +93,9 @@ reviewer agent the same way; the run summary is refused for a committed task wit
    than 0, and confirm each finding's file and line exist. It proves the count, not the wording.
 7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round), from the findings
    files or the real output of a failed check. A security finding is routed exactly like the reviewer's; you never
-   waive one. Re-run step 5; each reviewer re-reviews only what changed, from its own earlier findings.
+   waive one. Re-run only the check that failed, then verify-lock (`check_task.py`); each reviewer re-reviews only
+   what changed, from its own earlier findings. A finding that asks for something the plan lacks is a PLAN GAP, not a
+   fix round.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
    its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", record the task in
@@ -112,10 +114,13 @@ Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then
 | Diagnosis | Action |
 | --- | --- |
 | The test is wrong | Back to a test author agent with the diagnosis |
-| The approach is a dead end | A fresh implementer agent with the diagnosis, not the old reasoning |
-| The plan is wrong or silent on a small point | The agent decides, you log it in plan.md's decisions |
-| The plan is wrong in a way with architectural impact | Back to the plan stage for that part |
+| A coverage row is wrong, the approach is a dead end, or the plan is silent or wrong | A PLAN GAP: build tries no second approach |
 | Still failing | Mark failed; dependents are blocked; independent tasks carry on |
+
+## A PLAN GAP
+An agent returns "PLAN GAP", or your check finds EXCEEDED, UNDECLARED or an unlisted dependency: stop that task and
+write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
+step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md.
 
 ## After the last task
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
@@ -125,5 +130,4 @@ Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
   alongside it), through `save-findings` and `end --findings-file`, as above.
-- Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" verify-lock [spec-folder]` once more; the
-  full suite runs again at the start of verify. Continue to verify. If any task is failed, stop and report.
+- The full suite runs at the start of verify. Continue to verify. If any task is failed, stop and report.

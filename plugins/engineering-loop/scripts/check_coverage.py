@@ -1,14 +1,19 @@
 """Check that every requirement in spec.md is covered in plan.md and verified in verify.md."""
 import argparse
+import contextlib
+import io
 import os
 import re
 import sys
 
+import select_checks
 import verify_record
+from check_sizing import parse_block
 from loop_md import malformed_ids, read_text, requirement_rows, section, stop, table_rows
 
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
+TASK_HEADING = re.compile(r"^### (T\d+)\b")
 FILE_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,7}(?![\w])|(?<![\w.-])[\w.-]+/[\w.-]+")
 
 
@@ -48,6 +53,96 @@ def size_warnings(spec_dir):
     plan = read_text(os.path.join(spec_dir, "plan.md"))
     return [f"warning: spec.md Size names {path}, which plan.md does not mention (update the Size line if the plan "
             "chose other files)" for path in dict.fromkeys(FILE_PATH.findall(size)) if path not in plan]
+
+
+def entry_field(text, name):
+    """Return the text after 'name:' on a task entry's lines up to the next '·' or line end, or None."""
+    found = re.search(rf"{name}:[ \t]*([^·\n]*)", text)
+    return found.group(1).strip() if found else None
+
+
+def listed(value):
+    """Return the items of a comma list with brackets and backticks stripped; empty for 'none' or a placeholder."""
+    items = [item.strip(" `[]") for item in (value or "").split(",")]
+    return [item for item in items if item and item.lower() != "none" and not item.startswith("paths")]
+
+
+def cycle_in(after):
+    """Return a task on a dependency cycle, or None."""
+    state = {}
+
+    def visit(task):
+        """Depth-first walk; True when a task is reached again while still open."""
+        if state.get(task) == 1:
+            return True
+        if state.get(task) == 2:
+            return False
+        state[task] = 1
+        if any(visit(parent) for parent in after.get(task, ()) if parent in after):
+            return True
+        state[task] = 2
+        return False
+
+    return next((task for task in after if visit(task)), None)
+
+
+def pack_file(areas, name):
+    """Return the pack file of an area."""
+    return areas.get(name, {}).get("pack") or os.path.join(select_checks.PACKS, name + ".md")
+
+
+def planned_areas(entry_text):
+    """Return the areas a task's 'Checks:' line lists, in order."""
+    return [name.strip().lower() for name in listed((entry_field(entry_text, "Checks") or "").split("<!--")[0])]
+
+
+def task_findings(plan_text, repo):
+    """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks."""
+    ids = [line.group(1) for line in map(TASK_HEADING.match, section(plan_text, "Tasks")) if line]
+    if not ids:
+        return ["plan.md has no tasks (### T01: ...)"], []
+    areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
+    sensitive = select_checks.sensitive_paths(repo, None)
+    findings, after, owner, packs = [], {}, {}, []
+    for task in ids:
+        text = "\n".join(task_entry(plan_text, task))
+        try:
+            with contextlib.redirect_stderr(io.StringIO()):
+                block = parse_block((re.search(r"Sizing:(.*)", text) or [None, ""])[1])
+        except SystemExit:
+            findings.append(f"{task}: the sizing block is missing or incomplete (files, module and the three flags)")
+            continue
+        after[task] = [ref for ref in re.findall(r"\bT\d+\b", entry_field(text, "After") or "")]
+        for ref in after[task]:
+            if ref not in ids or ref == task:
+                findings.append(f"{task}: After names {ref}, which is not another task of the plan")
+        raw = (entry_field(text, "Test files") or "").strip(" `[]")
+        tests = listed(raw)
+        if not raw or raw.startswith("paths"):
+            findings.append(f"{task}: no 'Test files:' line (paths each added to by this task only, or 'none')")
+        for path in tests:
+            if owner.setdefault(path, task) != task:
+                findings.append(f"{task}: test file {path} is also {owner[path]}'s (a shared file changes a hash)")
+        interfaces = entry_field(text, "Interfaces")
+        if not interfaces:
+            findings.append(f"{task}: no 'Interfaces:' line (names and signatures, or 'none')")
+        elif block["public_interface"] and interfaces.lower().startswith("none"):
+            findings.append(f"{task}: public interface is yes, so Interfaces: must name them")
+        found = select_checks.areas_of_plan(areas, plan_text, task, sensitive)
+        planned = planned_areas(text)
+        findings += [f"{task}: Checks lacks {name} ({why})" for name, why in sorted(found.items())
+                     if name not in planned]
+        risk = (re.search(r"Risk:\s*(\w+)", text) or [None, ""])[1].lower()
+        heavy = block["public_interface"] or bool({"security", "data", "infra"} & set(found))
+        if heavy and risk != "high":
+            findings.append(f"{task}: touches security, data, a public interface or infra, so Risk must be high")
+        if risk == "high" and block["path"] != "full":
+            findings.append(f"{task}: Risk is high, so the path must be full, not {block['path'] or 'empty'}")
+        packs += [pack_file(areas, name) for name in planned]
+    cycle = cycle_in(after)
+    if cycle:
+        findings.append(f"task order has a cycle through {cycle}")
+    return findings, sorted(dict.fromkeys(packs))
 
 
 def check(spec_dir, stage, repo=None):
@@ -98,13 +193,14 @@ def approach_text(plan_text, number):
     return lines
 
 
-def show_task(spec_dir, task):
+def show_task(spec_dir, task, repo="."):
     """Print one task's entry, the approach sections it cites and its coverage rows; return 1 when one is missing."""
     plan_text = read_text(os.path.join(spec_dir, "plan.md"))
     entry = task_entry(plan_text, task)
     if not entry:
         stop(f"plan.md has no task {task} under '## Tasks'")
     text = "\n".join(entry)
+    areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
     cited = re.search(r"Requirements:\s*([^·\n]*)", text)
     wanted = re.findall(r"\bR\d+\b", cited.group(1)) if cited else []
     numbers = re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1])
@@ -124,6 +220,9 @@ def show_task(spec_dir, task):
             print("| " + " | ".join(rows[req_id]) + " |")
         else:
             findings.append(f"{req_id} has no coverage row")
+    planned = planned_areas(text)
+    print("\ncheck packs (as planned): " + (", ".join(pack_file(areas, name) for name in planned) or "none"))
+    print(f"security reviewer agent: {'yes' if set(planned) & set(select_checks.OWN_SESSION) else 'no'}")
     for finding in findings:
         print(f"- missing: {finding}")
     if not wanted:
@@ -146,9 +245,14 @@ def main(argv=None):
     parser.add_argument("--task", help="print one task's entry, approach sections and coverage rows only")
     args = parser.parse_args(argv)
     if args.task:
-        return show_task(args.spec_dir, args.task)
+        return show_task(args.spec_dir, args.task, args.repo)
     repo = args.repo if args.stage == "verify" and verify_record.in_repo(args.repo) else None
     count, findings = check(args.spec_dir, args.stage, repo)
+    packs = []
+    plan_path = os.path.join(args.spec_dir, "plan.md")
+    if args.stage == "plan" and os.path.exists(plan_path):
+        more, packs = task_findings(read_text(plan_path), args.repo)
+        findings += more
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
     for warning in size_warnings(args.spec_dir) if args.stage == "plan" else []:
         print(warning)
@@ -158,6 +262,9 @@ def main(argv=None):
             print(f"- {finding}")
         return 1
     print(f"coverage: ok ({count} requirement(s) in spec.md, all in {files})")
+    if args.stage == "plan":
+        print("plan tasks: ok (sizing blocks, order, test files, interfaces, risk and Checks against the areas)")
+        print("check packs for the challenger: " + (", ".join(packs) or "none"))
     return 0
 
 

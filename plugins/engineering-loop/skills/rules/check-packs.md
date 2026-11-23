@@ -16,17 +16,18 @@ Each pack has five sections, and each agent applies its own:
 | Review | reviewer agent |
 | Verify | verifier agent |
 
-- **Select twice.** After the plan, `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan
-  [spec-folder]/plan.md` prints the areas each task declares, the pack files and whether the security reviewer
-  agent runs. On each task's diff, `... select_checks.py" diff --base [commit the task started from] --plan
+- **The plan picks the packs.** `check_coverage.py [spec-folder] --stage plan` compares each task's Checks line with
+  the areas its sizing block and files select (`select_checks.py plan` does the same, on its own) and refuses a
+  mismatch. Build reads the packs the plan lists (`check_coverage.py [spec-folder] --task T[nn]` prints them) and never selects them.
+  On each task's diff, `... select_checks.py" diff --base [commit the task started from] --plan
   [spec-folder]/plan.md --task T[nn]` prints the areas the diff really touches, with the file or line that picked
-  each one.
+  each one: a check of the work against the plan.
 - **Hand over files.** Give each agent the pack files for its task, by full path, with its other inputs. An agent
   told only the area's name has not been given the pack.
 - **An undeclared area is a finding.** When the diff selection exits 1 ("UNDECLARED by the plan"), the diff touches
-  an area the plan did not declare. Read the line it printed: if it is real, the task escalates small → full, the
-  agents get the added packs, and the plan's task gains the area; if the line is not what it looks like (a word in a
-  comment, a test fixture), log why and carry on. It never passes unread.
+  an area the plan did not declare. Read the line it printed: if it is real, it is a PLAN GAP (the rules): the planner
+  agent adds the area to the task's Checks line and sizing block, and build uses the packs of the amended plan; if the
+  line is not what it looks like (a word in a comment, a test fixture), log why and carry on. It never passes unread.
 - **The security reviewer agent** (`engineering-loop:security-reviewer-agent`) is the one check that gets its own
   session. It runs when a selection says "security reviewer agent: yes" (the security or dependencies area is
   touched), at the same time as the reviewer agent, and is given only the diff, the spec's requirements and
