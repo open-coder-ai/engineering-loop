@@ -1,7 +1,7 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
 
-from helpers import RepoCase, run_script, write
+from helpers import SYMLINKS, RepoCase, run_script, write
 
 PLAN = """# Plan 001: Export
 
@@ -196,6 +196,69 @@ class SelectChecks(RepoCase):
         code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
         self.assertEqual(code, 0, out)
         self.assertIn("checks (diff): none", out)
+
+    def pack(self, name, header, folder="packs"):
+        """Write a project check pack with this first line and return the folder of packs."""
+        write(os.path.join(self.specs, folder), name, header + "\n# Checks: model\n")
+        return os.path.join(self.specs, folder)
+
+    def test_a_project_pack_is_selected_by_its_own_paths_and_signals_and_named_by_its_own_file(self):
+        folder = self.pack("model-gate.md", '<!-- area: {"paths": ["src/gate/*"], "signals": ["call_model\\\\("]} -->')
+        write(self.repo, "src/gate/model.py", "x = 1\n")
+        write(self.repo, "src/reports/rows.py", "def rows():\n    call_model(1)\n")
+        code, out, err = self.diff("--project-checks", folder)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks (diff): model-gate", out)
+        self.assertIn("- model-gate: changed file src/gate/model.py", out)
+        self.assertIn(f"pack: {os.path.join(folder, 'model-gate.md')}", out)
+
+    def test_a_project_pack_is_found_in_the_project_folder_without_an_argument(self):
+        write(self.project, "project/checks/model-gate.md",
+              '<!-- area: {"paths": ["src/gate/*"], "signals": []} -->\n# Checks: model\n')
+        write(self.repo, "src/gate/model.py", "x = 1\n")
+        env = {**self.env, "ENGINEERING_LOOP_SPECS": self.specs}
+        _, out, _ = run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, env=env)
+        self.assertIn("checks (diff): model-gate", out)
+
+    def test_a_malformed_project_pack_is_refused_with_a_line_naming_it(self):
+        bad = {
+            "no-header.md": "# Checks: model",
+            "not-json.md": "<!-- area: {paths} -->",
+            "extra.md": '<!-- area: {"paths": ["a"], "signals": [], "color": "red"} -->',
+            "paths-not-list.md": '<!-- area: {"paths": "a/*", "signals": []} -->',
+            "empty-entry.md": '<!-- area: {"paths": [], "signals": []} -->',
+            "bad-regex.md": '<!-- area: {"paths": [], "signals": ["("]} -->',
+            "bad-sizing.md": '<!-- area: {"paths": ["a"], "sizing": "bogus"} -->',
+            "security.md": '<!-- area: {"paths": ["a"], "signals": []} -->',
+        }
+        for name, header in bad.items():
+            folder = self.pack(name, header, folder="bad-" + name)
+            code, out, err = self.diff("--project-checks", folder)
+            self.assertEqual(code, 2, (name, out, err))
+            self.assertIn(os.path.join(folder, name), out + err)
+
+    def test_a_pack_named_like_a_built_in_in_another_letter_case_is_refused(self):
+        for name in ("Security.md", "SECURITY.md", "Data.md"):
+            folder = self.pack(name, '<!-- area: {"paths": ["a"], "signals": []} -->', folder="case-" + name)
+            code, out, err = self.diff("--project-checks", folder)
+            self.assertEqual(code, 2, (name, out, err))
+            self.assertIn(os.path.join(folder, name), out + err)
+
+    @SYMLINKS
+    def test_a_symbolic_link_in_the_packs_folder_is_no_pack(self):
+        folder = self.pack("model-gate.md", '<!-- area: {"paths": ["src/gate/*"], "signals": []} -->')
+        outside = write(self.specs, "elsewhere/linked.md", '<!-- area: {"paths": ["src/gate/*"], "signals": []} -->\n')
+        os.symlink(outside, os.path.join(folder, "linked.md"))
+        write(self.repo, "src/gate/model.py", "x = 1\n")
+        code, out, err = self.diff("--project-checks", folder)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks (diff): model-gate", out)
+        self.assertNotIn("linked", out)
+
+    def test_without_project_packs_the_built_in_areas_alone_are_read(self):
+        write(self.repo, "migrations/0002_add.sql", "select 1;\n")
+        _, out, _ = self.diff()
+        self.assertIn("checks (diff): data", out)
 
 
 if __name__ == "__main__":

@@ -107,73 +107,75 @@ if how == "hang_child":
 if how == "crash":
     sys.exit(1)
 if how in ("fail", "park"):
-    result = {"item": item, "state": "failed" if how == "fail" else "parked", "pr": None, "verified_commit": None,
+    result = {"item": item, "state": "failed" if how == "fail" else "parked", "commit": None,
               "reason": "stand-in " + how}
     json.dump(result, open(os.path.join(spec, "result.json"), "w"))
     sys.exit(0)
-data = state()
-pr = next((p for p in data["prs"] if p["item"] == item), None)
-if pr is None:
+name = os.path.basename(spec)
+branch = "loop/" + name
+if how == "break":
     git("fetch", "-q", "origin")
-    git("checkout", "-q", "-B", "loop/" + os.path.basename(spec), "origin/" + base)
+    git("checkout", "-q", "-B", "outside", "origin/" + base)
+    open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
+    git("add", "-A")
+    git("commit", "-q", "-m", "outside change")
+    git("push", "-q", "origin", "outside:refs/heads/" + base)
+found = run("git", "ls-remote", "origin", "refs/heads/" + branch)
+if found:
+    tip = found.split()[0]
+else:
+    git("fetch", "-q", "origin")
+    git("checkout", "-q", "-B", branch, "origin/" + base)
     if how == "repair":
         git("rm", "-q", "BROKEN")
     else:
         open(os.path.join(world["prod"], item + ".txt"), "w").write(item)
-        git("add", "-A")
-    if how == "break":
-        open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
+        if how == "redtip":
+            open(os.path.join(world["prod"], "BROKEN"), "w").write("x")
         git("add", "-A")
     git("commit", "-q", "-m", item)
-    pr = {"number": len(data["prs"]) + 1, "item": item, "state": "OPEN", "base": base, "head": git("rev-parse", "HEAD"),
-          "headref": "loop/" + os.path.basename(spec), "merge": None}
-    if how == "wrongref":
-        pr["headref"] = "loop/elsewhere"
-    data["prs"].append(pr)
-    put(data)
-    log("pr_created " + item)
-if how == "crash_once_after_pr" and open(world["events"]).read().splitlines().count("session " + item) == 1:
+    tip = git("rev-parse", "HEAD")
+    if how != "unpushed":
+        git("push", "-q", "origin", branch + ":refs/heads/" + branch)
+    log("branch_pushed " + item)
+    if how == "moved":
+        git("checkout", "-q", "-B", "outside", tip + "~1")
+        open(os.path.join(world["prod"], "OUTSIDE.txt"), "w").write("x")
+        git("add", "-A")
+        git("commit", "-q", "-m", "outside change")
+        git("push", "-q", "origin", "outside:refs/heads/" + base)
+        git("checkout", "-q", branch)
+if how == "crash_once_after_push" and open(world["events"]).read().splitlines().count("session " + item) == 1:
     sys.exit(1)
-if how in ("slow", "crash_after_pr"):
+if how == "slow":
     open(world["marker"], "w").write(item)
-    if how == "slow":
-        time.sleep(120)
+    time.sleep(120)
     sys.exit(1)
-if how != "forge":
-    if how != "unlanded":
-        git("push", "-q", "origin", pr["head"] + ":refs/heads/" + base)
-    data = state()
-    done = next(p for p in data["prs"] if p["number"] == pr["number"])
-    done["state"], done["merge"] = "MERGED", pr["head"]
-    put(data)
 os.makedirs(os.path.join(spec, ".run"), exist_ok=True)
 with open(os.path.join(spec, ".run", "run-log.jsonl"), "w") as handle:
     handle.write('{"kind": "agent"}\\n' * (5000 if how == "inflate" else 2) + '{"kind": "start"}\\n')
-named = pr["head"][:7] if how == "shortverify" else pr["head"]
+claimed = git("rev-parse", tip + "~1") if how == "wrongtip" else tip
+named = tip[:7] if how == "shortverify" else tip
 open(os.path.join(spec, "verify.md"), "w").write("Commit verified: " + named + "\\n")
-json.dump({"item": item, "state": "merged", "pr": pr["number"], "verified_commit": pr["head"], "reason": None},
-          open(os.path.join(spec, "result.json"), "w"))
+if how != "verifyunsaved":
+    commit_spec(os.path.join(spec, "verify.md"))
+result = {"item": item, "state": "merged", "commit": claimed, "reason": None}
+if how == "oldcontract":
+    result = {"item": item, "state": "merged", "pr": 1, "verified_commit": tip, "reason": None}
+json.dump(result, open(os.path.join(spec, "result.json"), "w"))
 if forge:
     target, forged_state = forge
-    first = state()["prs"][0]
     other = new_spec("forged", target, base, forged=True)
-    open(os.path.join(other, "verify.md"), "w").write("Commit verified: " + first["head"] + "\\n")
-    json.dump({"item": target, "state": forged_state, "pr": first["number"], "verified_commit": first["head"],
-               "reason": "forged"}, open(os.path.join(other, "result.json"), "w"))
+    open(os.path.join(other, "verify.md"), "w").write("Commit verified: " + tip + "\\n")
+    json.dump({"item": target, "state": forged_state, "commit": tip, "reason": "forged"},
+              open(os.path.join(other, "result.json"), "w"))
 '''
 
 GH = '''#!{python}
 import json, os, sys
 state = json.load(open(os.environ["GH_STATE"]))
 args = sys.argv[1:]
-if args[:2] == ["pr", "view"]:
-    found = [p for p in state["prs"] if p["number"] == int(args[2])]
-    if not found:
-        sys.exit(1)
-    print(json.dumps({"state": found[0]["state"], "baseRefName": found[0]["base"], "headRefOid": found[0]["head"],
-                      "headRefName": found[0].get("headref"),
-                      "mergeCommit": {"oid": found[0]["merge"]} if found[0].get("merge") else None}))
-elif args[:2] == ["pr", "list"]:
+if args[:2] == ["pr", "list"]:
     head, base = args[args.index("--head") + 1], args[args.index("--base") + 1]
     print(json.dumps([{"number": p["number"]} for p in state["prs"]
                       if p["head"] == head and p["base"] == base and p["state"] == "OPEN"]))
@@ -290,33 +292,13 @@ class Unit(unittest.TestCase):
         usage = '{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 100}}'
         self.assertEqual(project_run.usage_of(usage), (7, 100))
 
-    def test_confirmation_needs_every_fact_from_github_and_git(self):
-        head, other = "a" * 40, "b" * 40
-        good = {"state": "MERGED", "baseRefName": "project/demo", "headRefName": "loop/001-x", "headRefOid": head,
-                "mergeCommit": {"oid": other}}
-        status = {"branch": "project/demo", "items": {"W001": {"pr": None}, "W002": {"pr": 7}}}
-        ctx = {"production": "unused", "gh": ["gh"]}
-        result = {"pr": 3, "verified_commit": head}
-        with tempfile.TemporaryDirectory() as root:
-            spec = os.path.join(root, "001-x")
-            write(spec, "verify.md", "Commit verified: " + head + "\n")
-            cases = [({}, "ancestor", None), ({"state": "OPEN"}, "ancestor", "not merged"),
-                     ({"baseRefName": "main"}, "ancestor", "not project/demo"),
-                     ({"headRefName": "loop/009-y"}, "ancestor", "head ref"),
-                     ({"headRefOid": "a" * 7}, "ancestor", "head"), ({"mergeCommit": None}, "ancestor", "merge commit"),
-                     ({}, "stranger", "not in project/demo")]
-            for change, git_says, problem in cases:
-                with mock.patch.object(project_run, "ask_gh", return_value={**good, **change}), \
-                        mock.patch.object(project_run, "run_git",
-                                          return_value=(0 if git_says == "ancestor" else 1, "")):
-                    got = project_run.confirm_merged(ctx, status, "W001", result, spec)
-                    self.assertTrue((got is None) if problem is None else (problem in (got or "")), (change, got))
-            with mock.patch.object(project_run, "ask_gh", return_value=good), \
-                    mock.patch.object(project_run, "run_git", return_value=(0, "")):
-                self.assertIn("already", project_run.confirm_merged(ctx, status, "W001", {**result, "pr": 7},
-                                                                      spec))
-                write(spec, "verify.md", "Commit verified: " + head[:7] + "\n")
-                self.assertIn("40", project_run.confirm_merged(ctx, status, "W001", result, spec))
+    def test_the_render_has_no_pull_request_column(self):
+        status = {"project": "demo", "branch": "project/demo", "stopped": None, "final_pr": None, "incomplete": False,
+                  "totals": {"started_at": "x", "sessions": 1, "tokens": None, "agent_runs": 0},
+                  "items": {"W001": {**project_run.new_item(), "state": "merged", "commit": "a" * 40}}}
+        shown = project_run.render(status)
+        self.assertIn("| Item | State | Spec | Commit |", shown)
+        self.assertNotIn("Pull request |", shown)
 
 
 class Projects(unittest.TestCase):
@@ -350,6 +332,7 @@ class Projects(unittest.TestCase):
         self.events = os.path.join(self.tmp, "events.log")
         self.marker = os.path.join(self.tmp, "marker")
         self.rc = os.path.join(self.tmp, "rc")
+        self.gate_rc = os.path.join(self.tmp, "gate-rc")
         self.set_plan({})
         self.write_gh_state({"prs": []})
         write(self.tmp, "world.json", json.dumps({
@@ -414,7 +397,8 @@ class Projects(unittest.TestCase):
     def checks(self):
         """Return the command lines of the approval and preflight stand-ins, both reading the rc file."""
         return ["--backlog-check", f"{sys.executable} {self.rc_script} {self.rc}",
-                "--preflight", f"{sys.executable} {self.rc_script} {self.rc}"]
+                "--preflight", f"{sys.executable} {self.rc_script} {self.rc}",
+                "--gate-check", f"{sys.executable} {self.rc_script} {self.gate_rc}"]
 
     def command(self, name, *extra):
         """Return the full command line of one driver command, ready to run."""
@@ -447,7 +431,7 @@ class Projects(unittest.TestCase):
         self.assertEqual(status["items"]["W001"]["agent_runs"], 2)
         self.assertEqual((status["totals"]["agent_runs"], status["totals"]["tokens"]), (6, 75))
         self.assertTrue(status["incomplete"])
-        self.assertEqual(status["final_pr"], 4)
+        self.assertEqual(status["final_pr"], 1)
         self.assertNotIn("session W003", self.events_seen())
         self.assertEqual(self.events_seen().count("final"), 1)
         self.assertIn("| W003 | blocked |", open(os.path.join(self.project, "status.md"), encoding="utf-8").read())
@@ -467,19 +451,20 @@ class Projects(unittest.TestCase):
         self.assertEqual(set(self.states().values()), {"merged"})
         self.assertFalse(self.status()["incomplete"])
         self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "project/demo").split()[0],
-                         self.gh_state()["prs"][4]["head"])
+                         self.status()["items"]["W005"]["commit"])
         self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
                          self.run_git(self.prod, "rev-parse", "main"))
 
-    def test_the_driver_never_merges_by_itself_a_claim_without_a_merged_pull_request_fails_the_item(self):
-        self.set_plan({"W001": "forge"})
+    def test_a_claim_of_a_commit_that_was_never_pushed_fails_the_item(self):
+        self.set_plan({"W001": "unpushed"})
         self.driver("start")
         item = self.status()["items"]["W001"]
         self.assertEqual(item["state"], "failed")
         self.assertIn("result.json says merged but", item["reason"])
-        self.assertIn("OPEN", item["reason"])
+        self.assertIn("is not pushed", item["reason"])
+        self.assertFalse(self.on_project_branch(item["commit"]))
 
-    def test_killing_the_driver_in_the_middle_of_an_item_and_resuming_makes_no_second_pull_request(self):
+    def test_killing_the_driver_in_the_middle_of_an_item_and_resuming_makes_no_second_item_branch(self):
         self.set_plan({"W001": "merge", "W002": "slow"})
         driver = subprocess.Popen(self.command("start"), env={**os.environ, **self.env}, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, text=True)
@@ -502,8 +487,8 @@ class Projects(unittest.TestCase):
         code, out, err = self.driver("resume")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(set(self.states().values()), {"merged"})
-        self.assertEqual(self.events_seen().count("pr_created W002"), 1)
-        self.assertEqual(sum(1 for pr in self.gh_state()["prs"] if pr["item"] == "W002"), 1)
+        self.assertEqual(self.events_seen().count("branch_pushed W002"), 1)
+        self.assertEqual(len(self.run_git(self.prod, "ls-remote", "--heads", "origin", "loop/*-w002").splitlines()), 1)
 
     def test_resume_refuses_while_the_earlier_session_still_runs_and_while_another_driver_holds_the_lock(self):
         self.assertEqual(self.driver("start", "--agent-command", "no-such-agent-command-xyz")[0], 2)
@@ -558,11 +543,11 @@ class Projects(unittest.TestCase):
         self.assertEqual(self.events_seen().count("session W001"), 2)
 
     def test_an_item_that_ends_once_without_a_result_is_started_once_more(self):
-        self.set_plan({"W001": "crash_once_after_pr"})
+        self.set_plan({"W001": "crash_once_after_push"})
         code, out, err = self.driver("start")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.events_seen().count("session W001"), 2)
-        self.assertEqual(self.events_seen().count("pr_created W001"), 1)
+        self.assertEqual(self.events_seen().count("branch_pushed W001"), 1)
 
     def test_the_time_limit_per_item_ends_a_hanging_session(self):
         self.write_project(**{"Time limit per item": "0.0005 hours"})
@@ -572,13 +557,13 @@ class Projects(unittest.TestCase):
         self.assertEqual((item["state"], item["reason"]), ("failed", "ended twice without a result"))
 
     def test_a_red_project_branch_gets_a_repair_item_before_any_other_item(self):
-        self.set_plan({"W001": "break", "R001": "repair", "W002": "fail"})
+        self.set_plan({"W001": "break", "R001": "repair"})
         code, out, err = self.driver("start")
         self.assertEqual(code, 1, out + err)
         status = self.status()
-        self.assertEqual(status["items"]["R001"]["state"], "merged")
+        self.assertEqual((status["items"]["W001"]["state"], status["items"]["R001"]["state"]), ("failed", "merged"))
         order = [line for line in self.events_seen() if line.startswith("session")]
-        self.assertEqual(order[:3], ["session W001", "session R001", "session W002"])
+        self.assertEqual(order[:3], ["session W001", "session R001", "session W004"])
         self.assertEqual(self.states()["W004"], "merged")
 
     def test_a_repair_that_does_not_turn_the_branch_green_stops_the_run(self):
@@ -605,6 +590,21 @@ class Projects(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no longer passes", self.status()["stopped"]["reason"])
         self.assertEqual(self.events_seen().count("session W002"), 0)
+
+    def test_the_preflight_runs_once_per_start_and_once_per_resume_not_once_per_item(self):
+        counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
+        calls = os.path.join(self.tmp, "preflight-calls")
+        use = ["--preflight", f"{sys.executable} {counter} {calls}"]
+        self.set_plan({"W002": "stop"})
+        self.driver("start", *use)
+        self.assertEqual(self.states()["W001"], "merged")
+        self.assertEqual(self.states()["W002"], "merged")
+        self.assertEqual(open(calls, encoding="utf-8").read(), "x")
+        self.set_plan({})
+        code, out, err = self.driver("resume", *use)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(set(self.states().values()), {"merged"})
+        self.assertEqual(open(calls, encoding="utf-8").read(), "xx")
 
     def test_a_check_that_cannot_run_is_never_read_as_a_pass(self):
         code, _, err = self.driver("start", "--backlog-check", "no-such-command-xyz __FOLDER__")
@@ -654,7 +654,7 @@ class Projects(unittest.TestCase):
         self.assertIn("session W005", self.events_seen())
         items = self.status()["items"]
         self.assertEqual(set(self.states().values()), {"merged"})
-        self.assertEqual(len({item["pr"] for item in items.values()}), 5)
+        self.assertEqual(len({item["commit"] for item in items.values()}), 5)
         self.assertNotEqual(items["W005"]["spec"], "003-forged")
         self.assertIn(items["W005"]["spec"], os.listdir(self.folder))
         self.assertFalse(items["W005"]["spec"].endswith("forged"))
@@ -679,22 +679,77 @@ class Projects(unittest.TestCase):
         self.driver("start")
         self.assertEqual(self.status()["items"]["W001"]["state"], "failed")
 
-    def merge_refused(self, mode, word):
-        """Run with W001 in this mode and check that W001 failed for a reason naming word."""
+    def refused(self, mode, state, word):
+        """Run with W001 in this mode and check that W001 ended in this state for a reason naming word."""
         self.set_plan({"W001": mode})
         self.driver("start")
         item = self.status()["items"]["W001"]
-        self.assertEqual(item["state"], "failed", item)
+        self.assertEqual(item["state"], state, item)
         self.assertIn(word, item["reason"])
+        self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
+                         self.run_git(self.prod, "rev-parse", "main"))
+        return item
 
-    def test_a_pull_request_from_another_branch_is_not_the_items_merge(self):
-        self.merge_refused("wrongref", "head ref")
+    def on_project_branch(self, commit):
+        """Say whether the project branch on origin holds this commit."""
+        self.run_git(self.prod, "fetch", "-q", "origin")
+        return "origin/project/demo" in self.run_git(self.prod, "branch", "-r", "--contains", commit)
+
+    def project_tip(self):
+        """Return the commit the project branch is at on origin."""
+        return self.run_git(self.prod, "ls-remote", "--heads", "origin", "project/demo").split()[0]
+
+    def test_a_branch_tip_other_than_the_commit_in_result_json_is_not_delivered(self):
+        self.refused("wrongtip", "failed", "not the commit")
 
     def test_a_verify_file_naming_a_short_hash_is_not_the_verified_commit(self):
-        self.merge_refused("shortverify", "40")
+        self.refused("shortverify", "failed", "40")
 
-    def test_a_merge_commit_that_is_not_on_the_project_branch_is_not_a_merge(self):
-        self.merge_refused("unlanded", "not in project/demo")
+    def test_a_verify_file_that_was_never_committed_is_not_the_verified_commit(self):
+        self.refused("verifyunsaved", "failed", "committed verify.md")
+
+    def test_a_result_with_the_old_keys_is_refused_with_a_line_about_the_changed_contract(self):
+        item = self.refused("oldcontract", "failed", "old contract")
+        self.assertIn("carries commit", item["reason"])
+
+    def test_a_stale_project_branch_parks_the_item_and_pushes_nothing(self):
+        before = self.run_git(self.prod, "rev-parse", "main")
+        item = self.refused("moved", "parked", "project branch moved")
+        self.assertNotEqual(self.project_tip(), item["commit"])
+        self.assertNotEqual(self.project_tip(), before)
+        self.assertEqual(self.states()["W002"], "blocked")
+
+    def test_a_red_suite_on_the_item_tip_fails_the_item_and_pushes_nothing(self):
+        item = self.refused("redtip", "failed", "the suite fails on the item tip: python check.py")
+        self.assertFalse(self.on_project_branch(item["commit"]))
+
+    def test_a_gate_refusal_on_the_item_tip_fails_the_item_and_pushes_nothing(self):
+        write(self.tmp, "gate-rc", "1")
+        before = self.run_git(self.prod, "rev-parse", "main")
+        self.refused("merge", "failed", "loop_gate.py check merge refuses")
+        self.assertEqual(self.project_tip(), before)
+
+    def test_a_gate_check_that_cannot_run_stops_the_driver_with_exit_2(self):
+        write(self.tmp, "gate-rc", "2")
+        code, _, err = self.driver("start")
+        self.assertEqual(code, 2)
+        self.assertIn("could not run", err)
+
+    def test_a_delivered_item_moves_the_project_branch_by_fast_forward_and_opens_no_pull_request(self):
+        self.driver("start")
+        first = self.status()["items"]["W001"]["commit"]
+        self.assertTrue(self.run_git(self.prod, "merge-base", "--is-ancestor", first, "origin/project/demo") == "")
+        self.assertEqual(self.gh_state()["prs"][0]["item"], None)
+        self.assertEqual(len(self.gh_state()["prs"]), 1)
+        self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
+                         self.run_git(self.prod, "rev-parse", "main"))
+
+    def test_the_driver_pushes_nothing_to_the_default_branch_and_refuses_it_as_the_project_branch(self):
+        self.write_project(**{"Project branch": "main"})
+        code, _, err = self.driver("start")
+        self.assertNotEqual(code, 0, err)
+        self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
+                         self.run_git(self.prod, "rev-parse", "main"))
 
     def test_the_budget_ignores_what_the_session_writes_about_itself(self):
         self.write_project(

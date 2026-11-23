@@ -16,6 +16,8 @@ import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 
 BASE = "project/demo"
+RULES = "\n## Project rules\n| Rule | Its test | The runner's line |\n| --- | --- | --- |\n" \
+        "| P1 | tests/test_export.py | 1 passed |\n"
 FAKE_GH = """#!{python}
 import os, sys
 args = sys.argv[1:]
@@ -130,7 +132,7 @@ class ItemRepo(RepoCase):
         self.commit(f"[{self.number}] T01: {name}")
         code, stamp, err = run_script("verify_record.py", "stamp", folder, "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, err)
-        write(folder, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()))
+        write(folder, "verify.md", VERIFY.replace("__STAMP__", stamp.strip()) + RULES)
         self.git("push", "-q", "-u", "origin", "HEAD")
         self.git("add", "-A", repo=self.specs)
         self.git("commit", "-q", "-m", "verify", repo=self.specs)

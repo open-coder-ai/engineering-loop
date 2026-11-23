@@ -311,6 +311,40 @@ class VerifyRecord(RepoCase):
         code, out, err = run_script("verify_record.py", "check", self.spec, "--repo", os.path.dirname(self.repo))
         self.assertEqual(code, 2, out + err)
 
+    def item(self):
+        """Make the spec folder an item of a project."""
+        write(self.spec, "item.json", "{}\n")
+
+    def rules(self, *rows):
+        """Write a record whose 'Project rules' table holds these rows."""
+        header = "\n## Project rules\n| Rule | Its test | The runner's line |\n| --- | --- | --- |\n"
+        self.record()
+        path = os.path.join(self.spec, "verify.md")
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(header + "\n".join(rows) + "\n")
+
+    def test_an_item_record_with_a_project_rules_table_stands(self):
+        self.item()
+        self.rules("| P1 | tests/test_export.py | 3 passed |")
+        self.assertEqual(self.check("--merge")[0], 0)
+
+    def test_an_item_record_without_the_project_rules_table_is_refused_and_a_single_run_is_not(self):
+        self.record()
+        self.assertEqual(self.check()[0], 0)
+        self.item()
+        self.refused("'## Project rules' table")
+
+    def test_a_project_rules_table_with_no_row_or_a_missing_cell_or_a_failing_line_is_refused(self):
+        self.item()
+        self.rules()
+        self.refused("has no row")
+        self.rules("| P1 | tests/test_export.py | |")
+        self.refused("project rule 'P1' needs its test and the runner's line")
+        self.rules("| P1 | | 3 passed |")
+        self.refused("project rule 'P1' needs its test and the runner's line")
+        self.rules("| P1 | tests/test_export.py | 3 passed, 1 failed |")
+        self.refused("project rule 'P1': the runner's line is no proof")
+
 
 if __name__ == "__main__":
     import unittest
