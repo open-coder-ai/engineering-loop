@@ -397,6 +397,43 @@ def agent_signal():
     return None
 
 
+UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
+
+
+def settings_lines(preflight):
+    """Return ([(label, value)] the approved preflight.md sets, findings), read as check reads them."""
+    budget = re.search(r"^\s*-\s*Budget:\s*(.*)$", preflight, re.MULTILINE)
+    found = {"Project budget": budget.group(1).split("<!--")[0].strip() if budget else None}
+    for label in ("Project branch", "Item merges", "Time limit per item", "Stop after", "Rule tests"):
+        value = preflight_value(preflight, label)
+        value = value.split("<!--")[0].strip() if value else value
+        found[label] = f"`{value}`" if label == "Rule tests" and value and value.lower() != "none" else value
+    lines, problems = [], []
+    for label in ("Project branch", "Item merges", "Time limit per item", "Budget", "Stop after", "Rule tests"):
+        if any(f"{label}:" in line and UNSAFE.search(line.rstrip("\r")) for line in preflight.split("\n")):
+            problems.append(f"preflight.md: {label} holds a control character; it cannot go in the settings file")
+    if problems:
+        return lines, problems
+    for label in ("Project branch", "Item merges", "Time limit per item", "Project budget", "Stop after", "Rule tests"):
+        value = found[label]
+        if label == "Item merges" and value and value not in ITEM_MERGES:
+            problems.append(f"preflight.md: Item merges '{value}' is not pr-only or auto")
+        elif value:
+            lines.append((label, value))
+    return lines, problems
+
+
+def settings_text(settings, lines):
+    """Return the settings file's text with each line set, replacing a line with the same label or appending."""
+    text = read_text(settings) if os.path.isfile(settings) else "# engineering-loop.md: settings\n"
+    for label, value in lines:
+        line = f"- {label}: {value}"
+        pattern = re.compile(rf"^-\s*{re.escape(label)}:.*$", re.MULTILINE)
+        text = pattern.sub(lambda _: line, text, count=1) if pattern.search(text) \
+            else text.rstrip("\n") + "\n" + line + "\n"
+    return text
+
+
 def approve(path, who):
     """Run the check, then write approval.json with the hash of each file; return the exit code."""
     signal = agent_signal()
@@ -414,6 +451,12 @@ def approve(path, who):
     if links:
         print("REFUSED: " + "; ".join(link_findings(links)))
         return 1
+    lines, problems = settings_lines(read_text(os.path.join(folder, "preflight.md")))
+    if problems:
+        print("REFUSED: " + "; ".join(problems))
+        return 1
+    settings = os.path.join(os.path.dirname(os.path.abspath(folder)), SETTINGS)
+    text = settings_text(settings, lines)
     brief = read_text(os.path.join(folder, "brief.md"))
     phase = re.search(r"^-\s.*?\bPhase:\s*(.+?)\s*$", brief, re.MULTILINE)
     record = {"approved_by": who.strip(), "approved_at": datetime.datetime.now().astimezone().isoformat(
@@ -424,34 +467,46 @@ def approve(path, who):
         open(target, "a", encoding="utf-8").close()
     write_atomic(target, json.dumps(record, indent=2) + "\n")
     print(f"approved: {APPROVAL} written in {folder} ({len(record['files'])} file(s) hashed)")
+    write_atomic(settings, text)
+    print(f"settings: {len(lines)} line(s) written in {settings}, nothing committed")
+    for label, value in lines:
+        print(f"- {label}: {value}")
     return 0
 
 
-def verify(path):
-    """Compare the folder with approval.json; return 0 when nothing changed, 1 when something did."""
-    folder = folder_of(path)
+def approval_findings(folder):
+    """Return the findings from comparing a project folder with its approval.json; raise ValueError if unreadable."""
     target = os.path.join(folder, APPROVAL)
     if not os.path.isfile(target):
-        print(f"verify-approval: FAIL\n- {APPROVAL} is missing: the folder has not been approved")
-        return 1
+        return [f"{APPROVAL} is missing: the folder has not been approved"]
     try:
         approved = json.loads(read_text(target))["files"]
         if not isinstance(approved, dict):
             raise TypeError
     except (ValueError, KeyError, TypeError):
-        stop(f"{target} is not an approval record (no 'files' hashes)")
+        raise ValueError(f"{target} is not an approval record (no 'files' hashes)") from None
     now, links = tracked_files(folder)
     findings = link_findings(links)
     findings += [f"{name} was approved and is now missing" for name in approved if name not in now]
     findings += [f"{name} was changed after approval" for name in approved
                  if name in now and now[name] != approved[name]]
     findings += [f"{name} was added after approval" for name in now if name not in approved]
+    return findings
+
+
+def verify(path):
+    """Compare the folder with approval.json; return 0 when nothing changed, 1 when something did."""
+    folder = folder_of(path)
+    try:
+        findings = approval_findings(folder)
+    except ValueError as error:
+        stop(str(error))
     if findings:
         print(f"verify-approval: FAIL ({len(findings)} finding(s))")
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"verify-approval: ok ({len(approved)} file(s) match {APPROVAL})")
+    print(f"verify-approval: ok ({len(tracked_files(folder)[0])} file(s) match {APPROVAL})")
     return 0
 
 

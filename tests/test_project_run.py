@@ -259,10 +259,10 @@ class Unit(unittest.TestCase):
             project_run.allowed_commands("- Agent tool: claude 2 · Commands allowed without a prompt: [list]\n")
 
     def test_only_plain_command_prefixes_become_permission_rules(self):
-        self.assertEqual(project_run.tool_rules(["git status", "Bash(git diff *)", "./run.sh --fast", "python3 -m x"]),
+        self.assertEqual(project_run.tool_rules(["git status", "git diff", "./run.sh --fast", "python3 -m x"]),
                          ["Bash(git status *)", "Bash(git diff *)", "Bash(./run.sh --fast *)", "Bash(python3 -m x *)"])
         for bad in ("Bash(*)", "Bash", "*", "WebFetch", "Read", "--dangerously-skip-permissions", "git *", "rm; ls",
-                    "Bash(git status; ls *)", "mcp__x__y", "Bash(* *)", "git $(id)", ""):
+                    "Bash(git status; ls *)", "Bash(git diff *)", "mcp__x__y", "Bash(* *)", "git $(id)", ""):
             with self.assertRaises(project_run.Refused, msg=bad) as caught:
                 project_run.tool_rules([bad])
             self.assertIn(repr(bad), str(caught.exception))

@@ -27,7 +27,6 @@ GRACE = 5
 MAX_OUTPUT = 16 * 1024 * 1024
 SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
 PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
-WRAPPED = re.compile(r"^Bash\((.*) \*\)$")
 TOOLS = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
          "notebookedit", "todowrite")
 BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
@@ -171,8 +170,7 @@ def tool_rules(commands):
     """Return each command as a Bash(prefix *) rule; raise Refused naming anything that is more than a plain prefix."""
     rules = []
     for name in commands:
-        wrapped = WRAPPED.match(name)
-        prefix = wrapped.group(1) if wrapped else name
+        prefix = name
         word = prefix.split(" ")[0]
         if not PREFIX.match(prefix) or word.startswith("-") or word.lower() in TOOLS or word.startswith("mcp__"):
             raise Refused(f"preflight.md allows {name!r} without a prompt: only a plain command such as `git status` "
