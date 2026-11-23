@@ -429,11 +429,14 @@ class Projects(unittest.TestCase):
         status = self.status()
         self.assertEqual(status["items"]["W002"]["reason"], "stand-in fail")
         self.assertEqual(status["items"]["W001"]["agent_runs"], 2)
-        self.assertEqual((status["totals"]["agent_runs"], status["totals"]["tokens"]), (6, 75))
+        self.assertEqual((status["totals"]["agent_runs"], status["totals"]["tokens"]), (6, 60))
         self.assertTrue(status["incomplete"])
-        self.assertEqual(status["final_pr"], 1)
+        self.assertIsNone(status["final_pr"])
+        self.assertIn("incomplete", status["stopped"]["reason"])
         self.assertNotIn("session W003", self.events_seen())
-        self.assertEqual(self.events_seen().count("final"), 1)
+        self.assertEqual(self.events_seen().count("final"), 0)
+        self.assertEqual(self.gh_state()["prs"], [])
+        self.assertTrue(os.path.exists(os.path.join(self.folder, "project-verify.md")))
         self.assertIn("| W003 | blocked |", open(os.path.join(self.project, "status.md"), encoding="utf-8").read())
 
     def test_status_is_committed_to_the_specs_repo_without_touching_the_project_files(self):
@@ -445,7 +448,7 @@ class Projects(unittest.TestCase):
                          for name in ("status.json", "status.md")} <= committed)
         self.assertFalse([name for name in committed if name.endswith(("backlog.md", "approval.json"))])
 
-    def test_every_item_merged_ends_complete_with_the_final_pull_request_open(self):
+    def test_every_item_merged_ends_complete_and_prints_the_pull_request_command_for_a_person(self):
         code, out, err = self.driver("start")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(set(self.states().values()), {"merged"})
@@ -454,6 +457,61 @@ class Projects(unittest.TestCase):
                          self.status()["items"]["W005"]["commit"])
         self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
                          self.run_git(self.prod, "rev-parse", "main"))
+        self.assertEqual(self.gh_state()["prs"], [])
+        self.assertIn("gh pr create --base main --head project/demo", out)
+        self.assertIn("project_verify.py", out)
+
+    def approve_backlog(self):
+        """Approve the preflight and the backlog, so a record can be checked against the whole folder."""
+        text = preflight("`git status`, `python3 -m unittest`")
+        files = {name: hashlib.sha256(body.encode("utf-8")).hexdigest()
+                 for name, body in (("preflight.md", text), ("backlog.md", BACKLOG))}
+        write(self.project, "approval.json", json.dumps({"approved_by": "test", "files": files}))
+
+    def record_path(self):
+        """Return where the final record lives: beside the project folder, so the approval never sees it."""
+        return os.path.join(self.folder, "project-verify.md")
+
+    def test_finish_keeps_a_current_record_that_was_filled_in_and_rewrites_a_stale_one(self):
+        self.approve_backlog()
+        self.assertEqual(self.driver("start")[0], 0)
+        with open(self.record_path(), "a", encoding="utf-8") as handle:
+            handle.write("<!-- filled in by the verifier -->\n")
+        code, out, err = self.driver("finish")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("filled in by the verifier", open(self.record_path(), encoding="utf-8").read())
+        self.run_git(self.prod, "fetch", "-q", "origin")
+        self.run_git(self.prod, "checkout", "-q", "-B", "later", "origin/project/demo")
+        write(self.prod, "LATER.txt", "x")
+        self.run_git(self.prod, "add", "-A")
+        self.run_git(self.prod, "commit", "-q", "-m", "later")
+        self.run_git(self.prod, "push", "-q", "origin", "later:refs/heads/project/demo")
+        self.assertEqual(self.driver("finish")[0], 0)
+        self.assertNotIn("filled in by the verifier", open(self.record_path(), encoding="utf-8").read())
+
+    def test_finish_on_a_red_project_branch_writes_no_record_and_prints_no_command(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        os.remove(self.record_path())
+        self.run_git(self.prod, "fetch", "-q", "origin")
+        self.run_git(self.prod, "checkout", "-q", "-B", "red", "origin/project/demo")
+        write(self.prod, "BROKEN", "x")
+        self.run_git(self.prod, "add", "-A")
+        self.run_git(self.prod, "commit", "-q", "-m", "red")
+        self.run_git(self.prod, "push", "-q", "origin", "red:refs/heads/project/demo")
+        code, out, err = self.driver("finish")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("the project branch is red (python check.py)", self.status()["stopped"]["reason"])
+        self.assertFalse(os.path.exists(self.record_path()))
+        self.assertNotIn("gh pr create", out)
+
+    def test_finish_refuses_a_merged_item_whose_commit_git_does_not_have_on_the_branch(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        status = self.status()
+        status["items"]["W001"]["commit"] = "d" * 40
+        write(self.project, "status.json", json.dumps(status))
+        code, _, err = self.driver("finish")
+        self.assertEqual(code, 2)
+        self.assertIn("git does not have its commit on project/demo", err)
 
     def test_a_claim_of_a_commit_that_was_never_pushed_fails_the_item(self):
         self.set_plan({"W001": "unpushed"})
@@ -739,8 +797,7 @@ class Projects(unittest.TestCase):
         self.driver("start")
         first = self.status()["items"]["W001"]["commit"]
         self.assertTrue(self.run_git(self.prod, "merge-base", "--is-ancestor", first, "origin/project/demo") == "")
-        self.assertEqual(self.gh_state()["prs"][0]["item"], None)
-        self.assertEqual(len(self.gh_state()["prs"]), 1)
+        self.assertEqual(self.gh_state()["prs"], [])
         self.assertEqual(self.run_git(self.prod, "ls-remote", "--heads", "origin", "main").split()[0],
                          self.run_git(self.prod, "rev-parse", "main"))
 
@@ -764,7 +821,7 @@ class Projects(unittest.TestCase):
     def test_sessions_tokens_and_cache_reads_are_what_the_driver_saw(self):
         self.driver("start")
         totals = self.status()["totals"]
-        self.assertEqual((totals["sessions"], totals["tokens"]), (6, 90))
+        self.assertEqual((totals["sessions"], totals["tokens"]), (5, 75))
         self.assertEqual(totals["cache_read_tokens"], 0)
 
     def test_the_time_limit_holds_when_a_child_escaped_the_sessions_group_and_holds_its_output(self):

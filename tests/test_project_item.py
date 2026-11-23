@@ -179,6 +179,17 @@ class ReserveItem(ItemRepo):
         self.assertEqual(code, 2)
         self.assertIn("no approval to record", err)
 
+    def test_a_repair_item_id_is_accepted_and_no_other_letter_is(self):
+        code, shown, err = self.reserve("repair", "--item", "R001", "--base", BASE)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.read(shown["spec folder"])["item"], "R001")
+        self.assertEqual(loop_paths.parse_item(json.dumps({"item": "R012", "base": BASE, "approval": "a" * 64}),
+                                               "x")["item"], "R012")
+        for wrong in ("X001", "RW1", "R", "r001", "R00a"):
+            self.assertEqual(self.reserve("other", "--item", wrong, "--base", BASE)[0], 2, wrong)
+            with self.assertRaises(loop_paths.NotSet, msg=wrong):
+                loop_paths.parse_item(json.dumps({"item": wrong, "base": BASE, "approval": "a" * 64}), "x")
+
     def test_a_reservation_without_item_writes_no_item_json_and_prints_no_item_lines(self):
         code, shown, err = self.reserve("export")
         self.assertEqual(code, 0, err)
