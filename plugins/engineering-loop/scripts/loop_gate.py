@@ -433,6 +433,15 @@ def rule_item_base(item, target, event):
     return []
 
 
+def rule_default_merge(repo, target):
+    """Rule 7: only a person merges into the default branch; a base that is not named is taken to be it."""
+    bases = named_bases(target)
+    if bases and all(base not in default_names(repo) for base in bases):
+        return []
+    return [f"default branch: {', '.join(dict.fromkeys(bases)) or 'the base'} is the default branch. Only a person "
+            "merges into it; the loop opens the pull request and stops."]
+
+
 def rule_base_change(item, target, default):
     """Rule 6 for an edit: a loop branch's pull request keeps its item base, or the default branch without one."""
     bases = named_bases(target)
@@ -565,6 +574,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += rule_spec_first(folder, number, changed)
     if event == "push":
         return findings
+    if event == "merge" and not item:
+        findings += rule_default_merge(repo, target() if callable(target) else target)
     if item:
         findings += rule_item_base(item, target() if callable(target) else target, event)
     findings += rule_verified(repo, folder, changed, merge=event == "merge")
@@ -1802,7 +1813,7 @@ class Judge:
         other = named_elsewhere(folder, branches)
         if other:
             return [f"{other} is not the branch checked out here. Run it from the branch, so it can be checked."]
-        found = []
+        found, head = [], None
         if reference and known(folder):
             head = None if reference == "?" else self.head_of(folder, reference, repo)
             current = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
@@ -1813,6 +1824,8 @@ class Judge:
                 return [f"{head} is not the branch checked out here. Run it from the branch, so it can be checked."]
             elif event == "base" and not BRANCH.match(head):
                 return []
+        if event == "merge" and head and not BRANCH.match(head) and known(folder):
+            found += rule_default_merge(folder, None if reference == "?" else self.base_of(folder, reference, repo))
         if event in ("pr", "base"):
             target = base
         else:

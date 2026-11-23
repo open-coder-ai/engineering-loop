@@ -1,4 +1,4 @@
-"""Say whether this run may merge its own pull request (auto) or must stop at an open one (pr-only), and why."""
+"""Say whether an item may merge into its project branch (auto) or stop at a pull request; never auto into main."""
 import argparse
 import datetime
 import hashlib
@@ -16,14 +16,11 @@ import loop_paths
 BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 ITEM_POLICY = re.compile(r"^\s*-\s*Item merges:\s*(.*)$", re.MULTILINE)
-DEFAULT_BRANCH = re.compile(r"^\s*-\s*Default branch:\s*\[?\s*([\w./-]+)", re.MULTILINE)
-CHECKS = re.compile(r"^\s*-\s*Verification check:\s*(.*)$", re.MULTILINE)
-APP = re.compile(r"^\s*-\s*Verification app:\s*(.*)$", re.MULTILINE)
 PART = re.compile(r"[A-Za-z0-9_.-]+")
-SAFE_BRANCH = re.compile(r"[A-Za-z0-9._/-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
 MARKER = "hook-seen.json"
 FRESH = datetime.timedelta(hours=12)
+DEFAULT_REASON = "only a person merges into the default branch"
 
 
 def read(path):
@@ -292,59 +289,23 @@ def item_of(repo, paths):
         raise loop_paths.NotSet(str(error)) from error
 
 
-def named_checks(text):
-    """Return (names, app) from the settings' 'Verification check' and 'Verification app' lines."""
-    def value(pattern):
-        found = pattern.search(text)
-        return found.group(1).split("<!--")[0].strip().strip("[]` ") if found else ""
-    names = {name.strip() for name in value(CHECKS).split(",")} - {"", "none"}
-    return names, value(APP) if value(APP).isdigit() else ""
-
-
-def usable(branch):
-    """Say whether a branch name is safe to put in an API path: no '..', no leading '-' or '/', no '//'."""
-    return bool(SAFE_BRANCH.fullmatch(branch)) and ".." not in branch and "//" not in branch and not (
-        branch.startswith(("-", "/")) or "." in branch.split("/"))
-
-
 def decide(repo, pr_only):
-    """Return ('auto', None) or ('pr-only', reason) for the production repo."""
-    if pr_only:
-        return "pr-only", "asked for with --pr-only"
+    """Return ('auto', None) only for an item into its project branch; the default branch is always 'pr-only'."""
     try:
         paths = loop_paths.resolve(repo)
-    except loop_paths.NotSet as error:
-        return "pr-only", f"no settings file: {error}"
-    text = read(paths["settings"])
-    if text is None:
-        return "pr-only", f"the settings file {paths['settings']} is missing"
+    except loop_paths.NotSet:
+        return "pr-only", DEFAULT_REASON
+    if read(paths["settings"]) is None:
+        return "pr-only", DEFAULT_REASON
     try:
         item, found = item_of(repo, paths)
     except loop_paths.NotSet as error:
         return "pr-only", f"item.json is not usable: {error}"
-    if item:
-        return decide_item(repo, paths, item, found)
-    if found:
-        return "pr-only", found[0]
-    if asked_for(text) != "auto":
-        return "pr-only", "the settings file does not say 'Merge policy: auto'"
-    if not on_loop_branch(repo):
-        return "pr-only", "the production repo is not on a loop branch"
-    if not hook_recorded(paths["production"]):
-        return "pr-only", "the loop's gate has recorded no hook call for this repo in the last 12 hours"
-    branch = DEFAULT_BRANCH.search(text)
-    if not branch:
-        return "pr-only", "the settings file names no default branch"
-    if not usable(branch.group(1)):
-        return "pr-only", "the default branch name in the settings file is not usable"
-    names, app = named_checks(text)
-    if not names:
-        return "pr-only", ("no verification check is named in the settings; the loop's own GitHub check is parked, "
-                           "so the run stops at the pull request")
-    if not app:
-        return "pr-only", "no verification app is named in the settings; name the app that produces the check"
-    enforced, why = github_enforces(paths["key"], branch.group(1), names, app)
-    return ("auto", None) if enforced else ("pr-only", why)
+    if not item:
+        return "pr-only", DEFAULT_REASON
+    if pr_only:
+        return "pr-only", "asked for with --pr-only"
+    return decide_item(repo, paths, item, found)
 
 
 def main(argv=None):

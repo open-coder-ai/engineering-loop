@@ -56,8 +56,9 @@ class LoopGate(RepoCase):
         fake_gh(self, self.env)
 
     def gate(self, event):
-        """Run the check for an event."""
-        return run_script("loop_gate.py", "check", event, "--repo", self.repo, env=self.env)
+        """Run the check for an event; a merge names a project branch, so the rules other than the default branch's are judged."""
+        base = ["--base", "project/demo"] if event == "merge" else []
+        return run_script("loop_gate.py", "check", event, "--repo", self.repo, *base, env=self.env)
 
     def hook(self, command, cwd=None):
         """Send a pre-tool hook event for a shell command and return the parsed answer, or None when silent."""
@@ -143,6 +144,7 @@ class LoopGate(RepoCase):
         for command in ("gh pr merge loop/001-export --squash", "gh pr create --head loop/001-export --fill"):
             self.assertIn("Run it from the branch", self.hook(command)["permissionDecisionReason"])
         self.git("checkout", "-q", "loop/001-export")
+        self.env["FAKE_GH_BASE"] = "project/demo"
         self.assertIsNone(self.hook("gh pr merge loop/001-export --squash"))
 
     def test_the_hook_reads_the_folder_and_the_event_however_the_command_spells_them(self):
@@ -694,7 +696,47 @@ class LoopGate(RepoCase):
         self.assertIsNone(self.hook("git status"))
         self.small_task()
         self.finish()
+        self.env["FAKE_GH_BASE"] = "project/demo"
         self.assertIsNone(self.hook("gh pr merge --squash --delete-branch"))
+
+    def test_a_merge_into_the_default_branch_is_refused_whatever_else_holds(self):
+        self.small_task()
+        self.finish()
+        code, out, _ = run_script("loop_gate.py", "check", "merge", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 1)
+        self.assertIn("Only a person merges into it", out)
+        for base in ("main", "master"):
+            code, out, _ = run_script("loop_gate.py", "check", "merge", "--repo", self.repo, "--base", base,
+                                      env=self.env)
+            self.assertEqual(code, 1, base)
+            self.assertIn("Only a person merges into it", out)
+        self.assertEqual(self.gate("merge")[0], 0)
+
+    def test_the_hook_refuses_a_merge_into_the_default_branch_on_every_path(self):
+        self.small_task()
+        self.finish()
+        for base in ("main", None):
+            if base:
+                self.env["FAKE_GH_BASE"] = base
+            for command in ("gh pr merge --squash", "gh pr merge loop/001-export --squash",
+                            "gh api -X PUT repos/o/r/pulls/5/merge", "gh pr merge 5 --auto --squash",
+                            "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) "
+                            "{ x } }'"):
+                answer = self.hook(command)
+                self.assertIsNotNone(answer, (base, command))
+        self.env["FAKE_GH_BASE"] = "main"
+        self.assertIn("Only a person merges into it", self.hook("gh pr merge --squash")["permissionDecisionReason"])
+        self.env["FAKE_GH_BASE"] = "project/demo"
+        self.assertIsNone(self.hook("gh pr merge --squash"))
+
+    def test_the_hook_refuses_a_merge_into_the_default_branch_of_a_pull_request_from_another_branch(self):
+        self.small_task()
+        self.git("checkout", "-q", "main")
+        self.env["FAKE_GH_HEAD"] = "feature"
+        self.env["FAKE_GH_BASE"] = "main"
+        self.assertIn("Only a person merges into it", self.hook("gh pr merge 5 --squash")["permissionDecisionReason"])
+        self.env["FAKE_GH_BASE"] = "project/demo"
+        self.assertIsNone(self.hook("gh pr merge 5 --squash"))
 
     def test_the_hook_is_silent_outside_a_repository_and_on_a_broken_event(self):
         self.assertIsNone(self.hook("git commit -m x", cwd=os.path.dirname(self.repo)))

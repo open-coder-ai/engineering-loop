@@ -461,7 +461,7 @@ class ItemMergePolicy(ItemRepo):
         self.assertEqual(code, 0, err)
         self.git("checkout", "-q", "--no-track", "-b", shown["branch"], "main")
         write(self.folder, "engineering-loop.md", SETTINGS + "- Item merges: [auto]\n")
-        self.assertIn("does not say 'Merge policy: auto'", self.policy())
+        self.assertEqual(self.policy(), "merge policy: pr-only (only a person merges into the default branch)")
 
     def test_a_malformed_item_json_is_pr_only(self):
         write(self.spec_folder(), "item.json", "{")

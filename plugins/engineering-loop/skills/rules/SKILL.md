@@ -154,7 +154,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - Delete data, drop tables, remove branches other than the loop's own feature branch.
 - Read, print, commit or change secrets and credentials.
 - Publish a package or a release, deploy to production, or spend money, unless the repo's config says the loop may.
-- Merge a pull request unless `merge_policy.py` printed "merge policy: auto" in this run.
+- Merge a pull request unless `merge_policy.py` printed "merge policy: auto" in this run; never merge into the default branch, only a person does.
 - Weaken or delete an existing test to make the suite pass; disable a CI check; bypass a guardrail. If a guardrail
   tool or hook blocks an action, do not work around it (see Guardrails).
 
