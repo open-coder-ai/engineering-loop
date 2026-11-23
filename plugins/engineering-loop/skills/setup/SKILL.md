@@ -14,7 +14,10 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. No sub-agen
 - `--new <name> --template <owner/template>`: create the repo from the template with
   `gh repo create <name> --template <owner/template> --private --clone`, and work in it. A template that already has
   Chock committed gives a new project repo-level guardrails with no manual step.
-- Otherwise work in the current repo. Confirm `git` and `gh auth status` work and find the default branch.
+- Otherwise work in the current repo. Confirm `git` works and find the default branch. Test GitHub access with a real
+  call, never `gh auth status` (it reports no login where a proxy supplies the credential):
+  `gh api repos/[owner]/[repo] --jq .full_name`, with the owner and name from the `origin` remote. When it fails,
+  report its own error text as the reason GitHub is not reachable; a repo with no GitHub remote skips the call.
 
 ## 2. Where the specs go
 Nothing of the loop is written into the production repo. Specs, plans, verify records, run summaries, working files
@@ -128,6 +131,11 @@ install without a clear yes, and with `--no-questions` skip this step and record
   install again.
 
 ## 6. Commit and report
+**Identity first.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" identity` in the production repo.
+On exit 1 ("git identity: REFUSED") commit nothing, in either clone, and report the line it printed: the person sets
+`user.name` and `user.email` in that clone (`git config user.name "[name]"`, `git config user.email "[email]"`), and
+setup is run again. Never set them yourself, never commit with an identity passed on the command line.
+
 Commit the settings file in the specs repo, directly on its default branch, and push, as the rules skill says.
 Nothing is committed to the production repo.
 Report: where the specs go, the merge policy and how to change it, the sensitive paths, the commands found, the guardrails found at each level (policy and tier, or plugin), the person's answer if

@@ -34,7 +34,8 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 5. **Verify**: follow the `engineering-loop:verify` skill. If it fails, go back to build for the failed requirements
    (at most two cycles), then verify again with a fresh verifier agent.
 6. **Ship**: follow the `engineering-loop:ship` skill.
-7. **Report once.** Tell the user in a few lines: what was built, the pull request link, whether it merged or why
+7. **Report once.** Read the counts (agent runs, fix rounds, spend, models) from `run-summary.md`, never from
+   memory, and say where they differ from what you saw. Tell the user in a few lines: what was built, the pull request link, whether it merged or why
    the merge policy left it open, what was assumed or decided at low confidence, and anything left open.
 
 Throughout, check the budget, record `start` before and `agent` after every agent run, fix rounds and resumed

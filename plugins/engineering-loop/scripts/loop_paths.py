@@ -306,6 +306,27 @@ def show(args):
     return 0
 
 
+def identity(args):
+    """Refuse when git has no user.name or user.email in the production clone or the specs clone."""
+    try:
+        paths = resolve(args.repo, args.specs)
+    except NotSet as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    missing = [f"{label} clone {path}: git config {key} is empty"
+               for label, path in (("production", paths["production"]), ("specs", paths["specs"]))
+               for key in ("user.name", "user.email") if not git(path, "config", key)]
+    if missing:
+        print(f"git identity: REFUSED ({len(missing)} missing)")
+        for line in missing:
+            print(f"- {line}")
+        print("Commit nothing as the agent. Ask the person to run in that clone: "
+              'git config user.name "Their Name" && git config user.email "them@example.com"')
+        return 1
+    print("git identity: ok (user.name and user.email are set in the production clone and the specs clone)")
+    return 0
+
+
 def save(args):
     """Save the specs repo for this production repo in the person's own settings."""
     root = production_root(args.repo)
@@ -556,12 +577,15 @@ def reserve(args):
 
 
 def main(argv=None):
-    """Run show, set or reserve; exit 0 when done, 2 when no specs repo is set or it could not be done."""
+    """Run show, identity, set or reserve; exit 0 when done, 2 when no specs repo is set or it could not be done."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     shw = commands.add_parser("show", help="print the specs repo, project folder, settings file and next spec number")
     shw.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
     shw.set_defaults(run=show)
+    ide = commands.add_parser("identity", help="check git user.name and user.email in the production and specs clones")
+    ide.add_argument("--specs", help="use this specs repo for this call instead of the saved one")
+    ide.set_defaults(run=identity)
     sav = commands.add_parser("set", help="save which specs repo this production repo uses")
     sav.add_argument("--specs", required=True, help="folder of the specs repo: a clone, outside the production repo")
     sav.add_argument("--name", help="folder name for this project in the specs repo (default: the repo's name)")
@@ -575,7 +599,7 @@ def main(argv=None):
     res.add_argument("--base", help="project mode, with --item: the project branch the item merges into")
     res.add_argument("--approval", help="project mode: sha256 of approval.json (default: hash the project folder's)")
     res.set_defaults(run=reserve)
-    for sub in (shw, sav, res):
+    for sub in (shw, ide, sav, res):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     args = parser.parse_args(argv)
     return args.run(args)

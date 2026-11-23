@@ -351,5 +351,35 @@ class Frontmatter(unittest.TestCase):
             self.assertTrue(fields.get("description", "").strip(), relative(path))
 
 
+class StepOneFixes(unittest.TestCase):
+    """What the proving runs showed: every run records what it ran, and setup checks what it relies on."""
+
+    def text(self, stage):
+        """Return a stage's SKILL.md with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
+
+    def test_setup_tests_github_with_an_api_call_and_never_with_auth_status(self):
+        text = self.text("setup")
+        self.assertIn("gh api repos/[owner]/[repo] --jq .full_name", text)
+        self.assertIn("never `gh auth status`", text)
+        self.assertEqual(text.count("gh auth status"), 1)
+
+    def test_setup_checks_the_git_identity_before_it_commits(self):
+        text = self.text("setup")
+        self.assertLess(text.index("loop_paths.py\" identity"), text.index("Commit the settings file"))
+        self.assertIn("commit nothing", text)
+        self.assertIn("`user.name` and `user.email`", text)
+
+    def test_build_and_verify_record_the_model_of_every_agent_and_the_small_path_too(self):
+        build = self.text("build")
+        self.assertIn("--stage build --agent [name] --task T[nn] --model [model, or inherit]", build)
+        self.assertIn("The small path records the builder agent and the reviewer agent the same way", build)
+        self.assertIn("--agent verifier-agent --model [model, or inherit]", self.text("verify"))
+
+    def test_ship_records_its_stage_and_the_closing_report_reads_the_summary(self):
+        self.assertIn("record [spec-folder] stage --stage ship", self.text("ship"))
+        self.assertIn("from `run-summary.md`, never from memory", self.text("run"))
+
+
 if __name__ == "__main__":
     unittest.main()

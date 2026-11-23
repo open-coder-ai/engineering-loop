@@ -27,7 +27,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
    branch]` (`git merge-base HEAD [default branch]`). Check the budget (on exit 1 start nothing and
    record no `start`), record `start` (`collect_run_summary.py record [spec-folder]
-   start --stage verify --agent verifier-agent`), and start `engineering-loop:verifier-agent`
+   start --stage verify --agent verifier-agent --model [model, or inherit]`), and start `engineering-loop:verifier-agent`
    with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the pack
    files it printed, and the stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
@@ -50,7 +50,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    and a record about the current commit, spec and lock file. A refusal goes back to the same verifier agent; a
    report your check shows wrong is recorded on that return (`--wrong-report`), and the refusal as a refusal. Then
    re-run the full suite yourself, in the checkout folder, and compare with the output the verifier agent recorded,
-   and open the tests and code lines it cites. Then record `agent` for that return. Sending a refusal back to the
+   and open the tests and code lines it cites. Then record `agent` for that return, with `--model`. Sending a refusal back to the
    same verifier agent resumes it: record `start` before, and `agent` after its next return, as for any other run.
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;

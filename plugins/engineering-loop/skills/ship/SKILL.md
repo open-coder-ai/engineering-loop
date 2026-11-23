@@ -12,7 +12,10 @@ Load `engineering-loop:rules` first. You are the orchestrator agent. Nothing is 
 documentation and changelog changes were tasks in build. Keep progress.md current at every step: write the
 operation under "In progress" before you start it, and clear it when you have confirmed it happened.
 
-1. **Run summary.** Write `run-summary.md` with
+1. **Run summary.** Record that this stage ran, so its row is filled even when no agent ran in it:
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" record [spec-folder] stage --stage ship`.
+   Each implementer agent you start for a CI fix is recorded like any other (`start`, `agent`, `--model`), and
+   each CI fix round with `fix-round --stage ship`. Write `run-summary.md` with
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder]`: it fills the tables of
    `templates/run-summary.md` from the run log. Read it against progress.md and what you saw in the run, correct
    the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; it is never committed. Commit
@@ -65,8 +68,10 @@ operation under "In progress" before you start it, and clear it when you have co
      written locally. A changed locked test therefore always needs a person at merge.
 6. **After a merge.** Pull the default branch, confirm the suite passes there, close the issue if it did not close
    itself. Do not publish, release or deploy unless the settings file allows it.
-7. **End of the run**, merged or handed over as an open pull request: write the result (merged or open, the pull
-   request number, the merge policy line, the commit verified) into `run-summary.md`, delete `.run/` from disk, and
-   commit and push the specs repo. If the run stopped for any other reason, keep `.run/` on this machine so the run can
-   resume here; resuming on another machine is not supported.
+7. **End of the run**, merged or handed over as an open pull request: write the summary again, so CI fix rounds
+   and agents recorded since step 1 are counted, with
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder] --result [merged or open,
+   the pull request number, the merge policy line, the commit verified] --ci [runs, failures fixed] --left-open
+   [list]`, delete `.run/` from disk, and commit and push the specs repo. If the run stopped for any other reason,
+   keep `.run/` on this machine so the run can resume here; resuming on another machine is not supported.
 8. Report as the `engineering-loop:run` skill says.

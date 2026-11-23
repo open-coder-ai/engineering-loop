@@ -79,6 +79,35 @@ class LoopPaths(RepoCase):
         self.paths("set", "--specs", self.specs, "--name", "billing")
         self.assertEqual(self.shown(self.paths("show")[1])["project folder"], os.path.join(self.specs, "billing"))
 
+    def check_identity(self, production, specs):
+        """Set the specs repo, give each clone the git identity given, and run the identity check."""
+        self.paths("set", "--specs", self.specs)
+        env = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        for folder, keys in ((self.repo, production), (self.specs, specs)):
+            for key, value in keys.items():
+                subprocess.run(["git", "-C", folder, "config", key, value], check=True)
+        return self.paths("identity", env=env)
+
+    def test_identity_passes_when_both_clones_have_a_name_and_an_email(self):
+        both = {"user.name": "A", "user.email": "a@example.com"}
+        code, out, _ = self.check_identity(both, both)
+        self.assertEqual(code, 0, out)
+        self.assertIn("git identity: ok", out)
+
+    def test_identity_refuses_when_the_production_clone_has_no_email_and_names_the_fix(self):
+        both = {"user.name": "A", "user.email": "a@example.com"}
+        code, out, _ = self.check_identity({"user.name": "A"}, both)
+        self.assertEqual(code, 1, out)
+        self.assertIn("production clone", out)
+        self.assertIn("git config user.email", out)
+        self.assertNotIn("specs clone", out)
+
+    def test_identity_refuses_when_the_specs_clone_has_none(self):
+        code, out, _ = self.check_identity({"user.name": "A", "user.email": "a@example.com"}, {})
+        self.assertEqual(code, 1, out)
+        self.assertIn("specs clone", out)
+        self.assertIn("user.name", out)
+
     def test_next_spec_number_follows_the_highest(self):
         self.paths("set", "--specs", self.specs)
         write(self.project, "001-export/spec.md", "x\n")

@@ -102,13 +102,15 @@ folder of the `SKILL.md` you are reading.
   lands on the return whose report the check showed wrong (stage, agent, task, blocking and non-blocking findings,
   `--tokens` with the number the tool reported for that run, `--model`
   with the model the agent was started with, or the word inherit; on `start` too), `skip`
-  for an agent you did not start and why, `fix-round` for each fix round, `refusal` for each refusal, whether
+  for an agent you did not start and why, `stage` once when a stage that starts no agent has run (ship, always),
+  `fix-round` for each fix round, `refusal` for each refusal, whether
   from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
   script's name; agent: the one whose work it stopped; where),
   `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
-  Every agent run, a fix round or a resumed agent included, has one `start` before and one `agent` after; the run
-  summary is refused while an agent's `start` and `agent` records differ in number.
+  Every agent run, a fix round or a resumed agent included, has one `start` before and one `agent` after, on the
+  small path and in quick work as on the full path, each with `--model`; the run summary is refused while an agent's
+  `start` and `agent` records differ in number, or while a committed task has no build agent run recorded.
 
 ## Sizing: agents only when the work needs them
 Each task in the plan has a sizing block of facts (files, module, public interface, data or migration, config or CI).
