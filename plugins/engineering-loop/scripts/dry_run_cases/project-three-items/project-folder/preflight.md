@@ -1,0 +1,11 @@
+# Preflight: tally
+- Production repo: dry-run/tally · Default branch: main
+- Project branch: project/tally · Status checks required on it: no
+- Install: `none` · Unit tests: `python -m unittest discover -s tests` · Integration tests: `none`
+- Lint / format / type check: `none` · Rule tests: `none`
+- CI: none
+- Agent tool: claude · Commands allowed without a prompt: `git status`, `git diff`, `git add`, `git commit`, `python -m unittest`
+- Item merges: pr-only
+- Budget: per item 80 agent runs · project 12 sessions · none tokens · none hours
+- Time limit per item: 1 hours
+- Stop after: 3 items failed or parked in a row
