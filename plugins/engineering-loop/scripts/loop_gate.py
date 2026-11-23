@@ -16,6 +16,7 @@ import time
 import check_backlog
 import check_tests_locked
 import loop_paths
+import project_verify
 import verify_record
 
 BRANCH = re.compile(r"^loop/(\d+)-")
@@ -26,6 +27,7 @@ LOOP_FILE = re.compile(
     r"|\.run/(progress\.md$|run-log\.jsonl$|handoff/))"
 )
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
+PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
 PULL_ENDPOINT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge\b")
 PULL_EDIT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)(?:\?\S*)?$")
@@ -537,6 +539,47 @@ def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
     ]
 
 
+def rule_project_lock(repo, folder, number, changed, head=None):
+    """Rule 1 over the project lock: earlier items' locked tests are as locked, and this change does not edit one.
+
+    A correction recorded in a spec folder's lock is never accepted here, whoever it names as approver: the driver
+    parks any change to a project-locked test, so the gate agrees and a person corrects it outside an item run.
+    """
+    project_dir = check_tests_locked.project_dir_of(folder)
+    try:
+        data, bad = check_tests_locked.project_lock(project_dir)
+        if bad:
+            return [f"tests locked: {bad}."]
+        found = check_tests_locked.project_lock_problems(repo, project_dir, head, number)
+    except (OSError, subprocess.SubprocessError, SystemExit) as error:
+        raise CannotCheck("the project tests lock could not be checked") from error
+    held = check_tests_locked.locked_files(data)
+    return [f"tests locked: {line}." for line in found] + [
+        f"tests locked: {name} is a test an earlier item locked in the project lock, and this change edits it. "
+        "Restore it; a person corrects it outside an item run, and the item is parked."
+        for name in sorted(changed) if name in held]
+
+
+def project_branch(repo, branch=None):
+    """Return the project/ branch the repo is on (or the one named), else None."""
+    current = branch or (git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+    return current if loop_paths.PROJECT_BRANCH.match(current or "") else None
+
+
+def rule_final_pr(repo, branch, target):
+    """Rule 7: a pull request from a project/ branch into the default branch needs a current project-verify.md."""
+    bases = named_bases(target)
+    if bases and all(base not in default_names(repo) for base in bases):
+        return []
+    try:
+        found = project_verify.findings(specs_paths(repo)["folder"], repo)
+        wrong = project_verify.read_status(specs_paths(repo)["folder"])["branch"] != branch
+    except project_verify.CannotCheck as error:
+        raise CannotCheck(str(error)) from error
+    found = [f"the record is about another branch than {branch}."] * wrong + found
+    return [f"final pull request: {line}" for line in found]
+
+
 def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None,
           target=None):
     """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for.
@@ -548,6 +591,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     named = BRANCH.match(branch or "")
     number = loop_branch(repo) if branch is None else named.group(1) if named else None
     if number is None:
+        final = project_branch(repo, branch) if event == "pr" and known(repo) else None
+        if final:
+            return rule_final_pr(repo, final, target() if callable(target) else target)
         if asked and event in ("pr", "merge"):
             raise CannotCheck("not on a loop branch: nothing was checked")
         return []
@@ -569,6 +615,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
         findings = fixed + rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
         findings += rule_lock_kept(folder, history, repo=repo)
+        if item:
+            findings += rule_project_lock(repo, folder, int(number), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
@@ -580,6 +628,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
                  else rule_tests_locked(repo, base, True, head))
     findings += rule_no_loop_files(changed)
     findings += rule_spec_first(folder, number, changed)
+    if item:
+        findings += rule_project_lock(repo, folder, int(number), changed, head)
     if event == "push":
         return findings
     if event == "merge" and not item:
@@ -1025,7 +1075,7 @@ def named_branches(kind, args):
         elif kind in ("merge", "edit") and not token.startswith("-") and (
                 index == 0 or args[index - 1] not in (MERGE_VALUE_FLAGS if kind == "merge" else EDIT_VALUE_FLAGS)):
             value = token
-        named = LOOP_REF.match(value) if value else None
+        named = (LOOP_REF.match(value) or (PROJECT_REF.match(value) if kind == "create" else None)) if value else None
         if named:
             found.append(named.group(1))
     return found
@@ -1928,8 +1978,9 @@ class Judge:
                 lost = self.lost_folder(folder, f"gh pr {kind}")
                 args = after[at + 1:]
                 if kind == "create":
-                    return lost + self.pull_request("pr", folder, text, named_branches("create", args), None, repo,
-                                                    pr_base(args))
+                    named = [name for name in named_branches("create", args)
+                             if not name.startswith("project/") or known(folder)]
+                    return lost + self.pull_request("pr", folder, text, named, None, repo, pr_base(args))
                 operand = merge_operand(args)
                 named = merge_target(args) or (None if not operand or LOOP_REF.match(operand) else operand)
                 return lost + self.pull_request("merge", folder, text, named_branches("merge", args), named, repo)

@@ -14,6 +14,7 @@ import tempfile
 
 import check_tests_locked
 import loop_paths
+import project_verify
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
@@ -360,9 +361,9 @@ def save(ctx, status):
     write_atomic(ctx["status_md"], render(status))
 
 
-def publish(ctx, message):
-    """Commit and push only the two status files to the specs repo; a failed push is a warning, not a stop."""
-    names = [os.path.relpath(ctx["status"], ctx["specs"]), os.path.relpath(ctx["status_md"], ctx["specs"])]
+def publish(ctx, message, extra=()):
+    """Commit and push only the two status files (and any named extra) to the specs repo; a failed push only warns."""
+    names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], ctx["status_md"], *extra)]
     run_git(ctx["specs"], "add", "--", *names)
     code, _ = run_git(ctx["specs"], "diff", "--cached", "--quiet", "--", *names)
     if code == 0:
@@ -665,6 +666,12 @@ def deliver(ctx, status, item, result, spec):
     start = status["items"][item].get("base")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
         return "parked", "project branch moved"
+    broken = lock_refusal(ctx, spec, commit)
+    if broken:
+        return "failed", f"the project tests lock refuses the item tip: {broken}"
+    changed = locked_test_changed(ctx, spec, tip, commit)
+    if changed:
+        return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
     with tempfile.TemporaryDirectory() as folder:
         tree = os.path.join(folder, "tree")
         code, output = run_git(folder, "clone", "--quiet", "--no-checkout", repo, tree)
@@ -684,12 +691,6 @@ def deliver(ctx, status, item, result, spec):
             raise Refused("loop_gate.py check merge could not run")
         if gate != 0:
             return "failed", "loop_gate.py check merge refuses the item tip"
-    broken = lock_refusal(ctx, spec, commit)
-    if broken:
-        return "failed", f"the project tests lock refuses the item tip: {broken}"
-    changed = locked_test_changed(ctx, spec, tip, commit)
-    if changed:
-        return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
         code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
     else:
@@ -745,27 +746,53 @@ def next_repair(status):
     return f"R{sum(1 for name in status['items'] if name.startswith('R')) + 1:03d}"
 
 
-def finish(ctx, status):
-    """Start the final session and return the exit code: 0 when the final pull request is open and complete."""
-    items = status["items"]
-    status["incomplete"] = any(item["state"] != "merged" for item in items.values())
-    print("finish: starting the final session")
-    run_session(ctx, status, "/engineering-loop:project finish")
-    opened = ask_gh(ctx, "pr", "list", "--head", status["branch"], "--base", ctx["cfg"]["default"], "--state", "open",
-                    "--json", "number")
-    if opened is None:
-        raise Refused("GitHub could not be asked for the final pull request")
-    if opened:
-        status["final_pr"] = opened[0]["number"]
-    if not opened:
-        status["stopped"] = {"reason": "the final session ended without opening the final pull request",
-                             "needs": "a person to run finish again or open it"}
+def finish(ctx, status, checked=False):
+    """Prepare the final record on the project branch head and print the pull request command; open nothing.
+
+    Return 0 when the project is complete and the record stands, 1 otherwise (the reason is in the status).
+    """
+    status["incomplete"] = any(item["state"] != "merged" for item in status["items"].values())
+    tip = project_tip(ctx, status)
+    for name, item in status["items"].items():
+        if item["state"] == "merged" and not (FULL.match(str(item.get("commit"))) and is_ancestor(
+                ctx["production"], item["commit"], tip)):
+            raise Refused(f"status.json says {name} is merged, but git does not have its commit on {status['branch']}")
+    failing = None if checked else suite_state(ctx, status)
+    record = os.path.join(ctx["folder"], project_verify.RECORD)
+    if failing is None and not record_stands(ctx, status):
+        commands = [(command, f"exit 0 on {tip[:12]}") for command in ctx["cfg"]["suite"]]
+        write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
+    if failing:
+        status["stopped"] = {"reason": f"the project branch is red ({failing})", "needs": "a person to fix it"}
     elif status["incomplete"]:
         status["stopped"] = {"reason": "the project is incomplete: items are failed, parked or blocked",
-                             "needs": "a person to read the final pull request and the status"}
+                             "needs": "a person to read the status and the record before opening the pull request"}
     save(ctx, status)
-    publish(ctx, "project status: final session")
+    publish(ctx, "project status: final record", (record,) if failing is None else ())
+    if failing is None:
+        say_next(ctx, status, record)
     return 1 if status["stopped"] else 0
+
+
+def record_stands(ctx, status):
+    """Say whether the record on disk is current for the branch head, so a filled-in one is never overwritten."""
+    try:
+        return os.path.exists(os.path.join(ctx["folder"], project_verify.RECORD)) and not project_verify.findings(
+            ctx["folder"], ctx["production"], saved=False)
+    except project_verify.CannotCheck:
+        return False
+
+
+def say_next(ctx, status, record):
+    """Print what a person does next: have the record filled in and checked, then open the pull request."""
+    branch, default = status["branch"], ctx["cfg"]["default"]
+    print(f"finish: the project branch {branch} is green; the record is {record}")
+    print("finish: it opens nothing and merges nothing. When the record is filled in, check it:")
+    print(f"  {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'project_verify.py'))} check "
+          f"{shlex.quote(ctx['folder'])} --repo {shlex.quote(ctx['production'])}")
+    print("finish: then a person opens the pull request (the gate refuses it without a current record):")
+    print(f"  gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
+          f"--body-file {shlex.quote(record)}")
 
 
 def loop(ctx, status, backlog, preflight=False):
@@ -808,7 +835,7 @@ def loop(ctx, status, backlog, preflight=False):
                          None)
             if ready is None:
                 save(ctx, status)
-                return finish(ctx, status)
+                return finish(ctx, status, checked=True)
             prompt = f"/engineering-loop:run --item {ready['id']} --base {status['branch']} --no-questions"
             drive_item(ctx, status, ready["id"], prompt)
         except Stopped as stop:

@@ -1,0 +1,350 @@
+"""Write and check a project's final record, project-verify.md, stamped with the branch head, approval and lock."""
+import argparse
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+import check_backlog
+import verify_record
+from loop_md import section, table_rows
+
+RECORD = "project-verify.md"
+SECTIONS = ("Commands run (real output)", "Every goal", "Every rule", "Every item", "Human checks still to do", "Scope")
+RESULTS = ("pass", "fail", "cannot tell")
+COUNTED = ("merged", "failed", "parked", "blocked")
+COMMIT = re.compile(r"Commit verified:\s*(\S+)")
+APPROVAL = re.compile(r"Approval:\s*sha256\s+(\S+)")
+LOCK = re.compile(r"Project lock:\s*sha256\s+(\S+)")
+COUNTS = re.compile(r"Items:\s*(\d+)\s*·\s*Merged:\s*(\d+)\s*·\s*Failed:\s*(\d+)\s*·\s*Parked:\s*(\d+)"
+                    r"\s*·\s*Blocked:\s*(\d+)")
+FULL = re.compile(r"^[0-9a-f]{40}$")
+HASH = re.compile(r"^[0-9a-f]{64}$")
+GIT_TIMEOUT = 120
+NOT_YET = "not yet verified by the final session's verifier agent"
+
+
+class CannotCheck(Exception):
+    """The record could not be compared with the repository or the folder, so there is no verdict."""
+
+
+def read(path):
+    """Return a file's text, or None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def sha256(path):
+    """Return the sha256 of a file's bytes, or None when it is absent."""
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read()).hexdigest()
+    except OSError:
+        return None
+
+
+def run_git(repo, *args):
+    """Return (exit code, stdout) of a git command in a repo; (2, '') when git cannot run."""
+    try:
+        done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False,
+                              timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return 2, ""
+    return done.returncode, done.stdout.strip()
+
+
+def folders(path):
+    """Return (the project's specs folder, its project/ folder) from either one."""
+    path = os.path.abspath(path)
+    if os.path.basename(path) == "project" and not os.path.isdir(os.path.join(path, "project")):
+        path = os.path.dirname(path)
+    return path, os.path.join(path, "project")
+
+
+def read_status(folder):
+    """Return project/status.json as a dict, or raise CannotCheck when it is missing or not a status."""
+    try:
+        with open(os.path.join(folder, "project", "status.json"), encoding="utf-8") as handle:
+            status = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise CannotCheck(f"{os.path.join(folder, 'project', 'status.json')} cannot be read: {error}") from error
+    if not (isinstance(status, dict) and isinstance(status.get("items"), dict) and isinstance(status.get("branch"), str)
+            and all(isinstance(item, dict) and isinstance(item.get("state"), str)
+                    for item in status["items"].values())):
+        raise CannotCheck("status.json is not a project status (a branch and items with states)")
+    return status
+
+
+def tip(repo, branch):
+    """Return the commit the project branch is at (origin's when it has one), or raise CannotCheck."""
+    for ref in (f"refs/remotes/origin/{branch}", f"refs/heads/{branch}"):
+        code, found = run_git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        if code == 0 and found:
+            return found
+    raise CannotCheck(f"cannot find the project branch {branch} in {repo}; fetch it")
+
+
+def lock_hash(inner):
+    """Return the sha256 of the project's tests-lock.json, or 'none' when it has none."""
+    return sha256(os.path.join(inner, "tests-lock.json")) or "none"
+
+
+def counts_line(status):
+    """Return the line that totals the items by state."""
+    states = [item["state"] for item in status["items"].values()]
+    return "- Items: {} · Merged: {} · Failed: {} · Parked: {} · Blocked: {}".format(
+        len(states), *(states.count(name) for name in COUNTED))
+
+
+def stamp_lines(path, repo):
+    """Return the two header lines the record must carry for the project branch as it is now."""
+    folder, inner = folders(path)
+    status = read_status(folder)
+    approval = sha256(os.path.join(inner, "approval.json"))
+    if approval is None:
+        raise CannotCheck(f"{os.path.join(inner, 'approval.json')} is missing: the project is not approved")
+    return (f"- Commit verified: {tip(repo, status['branch'])} · Approval: sha256 {approval} · "
+            f"Project lock: sha256 {lock_hash(inner)}\n{counts_line(status)}")
+
+
+def cell(value):
+    """Return text safe inside a table cell."""
+    return " ".join(str(value or "").replace("|", "\\|").split())
+
+
+def table(head, rows):
+    """Return a markdown table."""
+    lines = ["| " + " | ".join(head) + " |", "| " + " | ".join("---" for _ in head) + " |"]
+    return lines + ["| " + " | ".join(cell(value) for value in row) + " |" for row in rows]
+
+
+def rows_of(text, heading):
+    """Return the body rows of the table under a heading."""
+    return [cells for cells in table_rows(section(text, heading)) if cells and cells[0]]
+
+
+def goals_of(inner):
+    """Return [(goal ID, goal text, [items naming it])] from the approved brief and backlog."""
+    brief, backlog = read(os.path.join(inner, "brief.md")) or "", read(os.path.join(inner, "backlog.md")) or ""
+    items = check_backlog.parse_items(backlog)
+    found = []
+    for cells in rows_of(brief, "Goals"):
+        if re.fullmatch(check_backlog.ID_FORMS["G"], cells[0]):
+            named = [token for token, _, fields, _ in items if cells[0] in check_backlog.words(fields.get("Goals", ""))]
+            found.append((cells[0], cells[1] if len(cells) > 1 else "", named))
+    return found
+
+
+def rules_of(inner):
+    """Return [(rule ID, rule text, rule test file)] from the approved rules.md."""
+    text = read(os.path.join(inner, "rules.md")) or ""
+    return [(cells[0], cells[1] if len(cells) > 1 else "", cells[3] if len(cells) > 3 else "")
+            for cells in table_rows(text.splitlines()) if re.fullmatch(check_backlog.ID_FORMS["P"], cells[0])]
+
+
+def humans_of(inner):
+    """Return [(check ID, check text, items)] from the approved human-checks.md."""
+    text = read(os.path.join(inner, "human-checks.md")) or ""
+    return [(cells[0], cells[1] if len(cells) > 1 else "", cells[3] if len(cells) > 3 else "")
+            for cells in table_rows(text.splitlines()) if re.fullmatch(check_backlog.ID_FORMS["H"], cells[0])]
+
+
+def item_rows(status):
+    """Return the 'Every item' rows the status says: ID, state, commit verified, reason."""
+    return [[name, item["state"], item.get("commit") or "", item.get("reason") or ""]
+            for name, item in status["items"].items()]
+
+
+def build(path, repo, commands):
+    """Return a record for the project branch as it is now: what the driver knows filled in, the rest 'cannot tell'.
+
+    commands is [(command, note)] the driver ran on the branch head and saw pass. The final session's verifier agent
+    replaces the goal, rule, human check and scope rows with its own judgement.
+    """
+    folder, inner = folders(path)
+    status = read_status(folder)
+    lines = [f"# Project verify: {status.get('project') or 'project'}", "", stamp_lines(path, repo), "",
+             "## Commands run (real output)",
+             *table(("Command", "Result", "Notes"), [(c, "pass", n) for c, n in commands]),
+             "", "## Every goal", *table(("ID", "Goal", "Items", "Result", "Reason"),
+                                         [(g, text, ", ".join(named) or "none", "cannot tell", NOT_YET)
+                                          for g, text, named in goals_of(inner)]),
+             "", "## Every rule", *table(("ID", "Rule", "Rule test (file)", "Ran and passed", "Result"),
+                                         [(p, text, test, "", "cannot tell") for p, text, test in rules_of(inner)]),
+             "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
+             "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
+             "", "## Scope",
+             "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
+    return "\n".join(lines)
+
+
+def committed(folder, relative):
+    """Return a file of the specs repo as committed at HEAD, or None."""
+    try:
+        done = subprocess.run(["git", "-C", folder, "show", f"HEAD:./{relative}"], capture_output=True, check=False,
+                              timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def header_problems(text, status, repo, inner):
+    """Return what is wrong with the stamp and the counts against the branch, the approval and the lock."""
+    found = []
+    commit, approval, lock = (pattern.search(text) for pattern in (COMMIT, APPROVAL, LOCK))
+    commit, approval, lock = (match.group(1).lower() if match else None for match in (commit, approval, lock))
+    if not (commit and FULL.match(commit)):
+        found.append("'Commit verified:' must be followed by the full 40-character hash of the project branch head.")
+    elif commit != tip(repo, status["branch"]):
+        found.append(f"the record verified {commit[:12]}, but {status['branch']} is now at "
+                     f"{tip(repo, status['branch'])[:12]}. Verify again.")
+    if not (approval and HASH.match(approval)):
+        found.append("'Approval: sha256' must be followed by the 64-character hash of approval.json.")
+    elif approval != sha256(os.path.join(inner, "approval.json")) or approval != status.get("approval"):
+        found.append("the approval hash is not the one of approval.json and status.json. The project was approved "
+                     "again, or a file was changed; verify again.")
+    if not (lock and (lock == "none" or HASH.match(lock))):
+        found.append("'Project lock: sha256' must be followed by the hash of tests-lock.json, or none.")
+    elif lock != lock_hash(inner):
+        found.append("tests-lock.json is not the project lock that was verified. Verify again.")
+    shown = COUNTS.search(text)
+    if not shown:
+        found.append("the 'Items: n · Merged: n · Failed: n · Parked: n · Blocked: n' line is missing.")
+    elif counts_line(status) != "- " + shown.group(0):
+        found.append(f"the item counts differ from status.json ({counts_line(status)[2:]}).")
+    return found
+
+
+def item_problems(text, status, repo):
+    """Return what is wrong with the item table: equal to status.json, a merged commit on the branch."""
+    found, table_ = [], rows_of(text, "Every item")
+    seen = [cells[0] for cells in table_]
+    found += [f"item table: {name} is listed more than once." for name in dict.fromkeys(seen) if seen.count(name) > 1]
+    for name, state, commit, reason in item_rows(status):
+        rows = [cells + [""] * (4 - len(cells)) for cells in table_ if cells[0] == name]
+        if not rows:
+            found.append(f"item table: {name} is in status.json but has no row.")
+            continue
+        got = rows[0][:4]
+        want = [name, state, commit, " ".join(reason.replace("|", "/").split())]
+        got[3] = " ".join(got[3].replace("|", "/").split())
+        if got != want:
+            found.append(f"item table: the row of {name} differs from status.json ({state}, "
+                         f"{commit[:12] or 'no commit'}{', ' + reason if reason else ''}).")
+        elif state == "merged":
+            tip_ = tip(repo, status["branch"])
+            if not FULL.match(commit) or run_git(repo, "merge-base", "--is-ancestor", commit, tip_)[0] != 0:
+                found.append(f"item table: {name} says merged, but its commit is not on {status['branch']} in git.")
+    found += [f"item table: {name} is not in status.json." for name in dict.fromkeys(seen)
+              if name not in status["items"]]
+    return found
+
+
+def judged_problems(text, inner):
+    """Return what is wrong with the command, goal and rule tables, and the sections the record must have."""
+    found = [f"the section '## {name}' is missing." for name in SECTIONS
+             if not any(line.strip().lower() == f"## {name}".lower() for line in text.splitlines())]
+    commands, preflight = rows_of(text, "Commands run (real output)"), read(os.path.join(inner, "preflight.md")) or ""
+    import project_run
+    try:
+        wanted = project_run.read_preflight(preflight)["suite"]
+    except project_run.Refused as error:
+        raise CannotCheck(str(error)) from error
+    ran = {cells[0].strip("` ") for cells in commands if len(cells) > 1 and cells[1].lower() == "pass"}
+    found += [f"commands run: `{command}` is in preflight.md's suite but has no 'pass' row." for command in wanted
+              if command not in ran]
+    found += [f"commands run: `{cells[0]}` is '{cells[1] if len(cells) > 1 else ''}', not pass; the project branch "
+              "must be green." for cells in commands if len(cells) < 2 or cells[1].lower() != "pass"]
+    for heading, wanted_ids, width in (("Every goal", [g for g, *_ in goals_of(inner)], 5),
+                                       ("Every rule", [p for p, *_ in rules_of(inner)], 5)):
+        table_ = [cells + [""] * (width - len(cells)) for cells in rows_of(text, heading)]
+        ids = [cells[0] for cells in table_]
+        found += [f"{heading.lower()}: {name} has no row." for name in wanted_ids if name not in ids]
+        found += [f"{heading.lower()}: {name} is not in the approved project." for name in dict.fromkeys(ids)
+                  if name not in wanted_ids]
+        found += [f"{heading.lower()}: {name} has more than one row." for name in dict.fromkeys(ids)
+                  if ids.count(name) > 1]
+        for cells in table_:
+            result = cells[3 if heading == "Every goal" else 4].lower()
+            if result not in RESULTS:
+                found.append(f"{heading.lower()}: {cells[0]} result is '{result}'; it must be pass, fail or "
+                             "cannot tell.")
+            elif heading == "Every goal" and result != "pass" and not cells[4]:
+                found.append(f"every goal: {cells[0]} is '{result}' with no reason.")
+            elif heading == "Every rule" and result == "pass" and (not cells[2] or verify_record.ran_verdict(cells[3])
+                                                                   or not cells[3]):
+                found.append(f"every rule: {cells[0]} is a pass but names no rule test, or its 'Ran and passed' is no "
+                             "proof of a passing run.")
+    return found
+
+
+def findings(path, repo, saved=True):
+    """Return every reason the record does not stand; with saved, status.json and the record must be committed too."""
+    folder, inner = folders(path)
+    status, record = read_status(folder), os.path.join(folder, RECORD)
+    try:
+        verify_record.refuse_unsafe(record)
+    except verify_record.CannotJudge as error:
+        return [str(error)]
+    text = read(record)
+    if text is None:
+        return [f"{record} is missing. Run 'project_run.py finish', then have the final session fill it."]
+    found = []
+    if saved:
+        for name, relative in (("status.json", "project/status.json"), (RECORD, RECORD)):
+            kept = committed(folder, relative)
+            if kept is None or kept != (read_bytes(os.path.join(folder, relative)) or b""):
+                found.append(f"{name} is not committed in the specs repo as it is on disk; commit it, then check "
+                             "again.")
+    try:
+        approval = check_backlog.approval_findings(inner)
+    except (ValueError, SystemExit) as error:
+        raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
+    found += [f"project approval: {line}." for line in approval]
+    return found + header_problems(text, status, repo, inner) + item_problems(text, status, repo) + judged_problems(
+        text, inner)
+
+
+def read_bytes(path):
+    """Return a file's bytes, or None when it is absent."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except OSError:
+        return None
+
+
+def main(argv=None):
+    """Run stamp or check; exit 0 when the record stands, 1 when it does not, 2 when it cannot be checked."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, text in (("stamp", "print the header lines the record must carry for the project branch as it is now"),
+                       ("check", "is the record well formed, current, and equal to status.json")):
+        sub = commands.add_parser(name, help=text)
+        sub.add_argument("folder", help="the project's specs folder (the one holding project/)")
+        sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "stamp":
+            print(stamp_lines(args.folder, args.repo))
+            return 0
+        found = findings(args.folder, args.repo)
+    except CannotCheck as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+    if found:
+        print(f"project verify: REFUSED ({len(found)} finding(s))")
+        for finding in found:
+            print(f"- {finding}")
+        return 1
+    print("project verify: ok")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
