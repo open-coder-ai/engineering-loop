@@ -20,7 +20,8 @@ def run(script, *args, repo):
 def one_line(name, lines):
     """Return the single line a passing check shows; a diff check shows its packs and its security answer."""
     if name != "select_checks":
-        more = f" (+{len(lines) - 1} line(s): run the script alone to read them)" if len(lines) > 1 else ""
+        rest = [line for line in lines[1:] if not line.strip().startswith("- note:")]
+        more = f" (+{len(rest)} line(s): run the script alone to read them)" if rest else ""
         return (lines[0] if lines else "ok") + more
     packs = " ".join(line.split("pack:", 1)[1].strip() for line in lines if line.strip().startswith("pack:"))
     areas = lines[0].split(":", 1)[1].strip() if lines else "none"
@@ -53,6 +54,9 @@ def main(argv=None):
         code, lines = run(script, *arguments, repo=repo)
         if code == 0:
             print(f"{name}: {one_line(name, lines)}")
+            for line in lines[1:]:
+                if line.strip().startswith("- note:"):
+                    print(f"  {line.strip()}")
             continue
         worst = max(worst, 1 if code == 1 else 2)
         print(f"{name}: {'FAILED' if code == 1 else 'COULD NOT CHECK'} (exit {code})")

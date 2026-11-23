@@ -349,8 +349,8 @@ class Findings(unittest.TestCase):
     REPLY = ("blocking: src/a.py:3 the loop never ends\n"
              "non-blocking: src/a.py:9 a name is misleading\n"
              "- non-blocking: src/b.py:1 no docstring\n"
-             "| blocking | src/c.py:2 | an unchecked input |\n"
-             "Could a planner work from this alone: yes\n"
+             "**blocking:** src/c.py:2 an unchecked input\n"
+             "planner: yes\n"
              "findings: 2 blocking, 2 non-blocking\n")
 
     def test_a_reply_whose_rows_match_its_count_line_passes(self):
@@ -358,9 +358,9 @@ class Findings(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("2 blocking and 2 non-blocking", out)
 
-    def test_a_reply_with_no_findings_and_a_heading_above_it_passes(self):
-        code, out = self.check("# Findings, saved from the reviewer agent's reply\n\nWhat the diff gets right: a, b.\n"
-                               "Nothing blocking: the tests all assert.\n\nfindings: 0 blocking, 0 non-blocking\n")
+    def test_a_reply_with_no_findings_and_none_lines_passes(self):
+        code, out = self.check("none: what the diff gets right: a, b.\n\n"
+                               "none: the tests all assert.\n\nfindings: 0 blocking, 0 non-blocking\n")
         self.assertEqual(code, 0, out)
 
     def test_a_condensed_file_with_fewer_rows_than_the_count_is_refused(self):
@@ -399,6 +399,49 @@ class Findings(unittest.TestCase):
             self.assertEqual(code, 1, ending + out)
             self.assertIn("does not end with the line", out)
 
+    def test_a_correct_reply_from_each_findings_agent_passes(self):
+        replies = {
+            "reviewer-agent with findings": "blocking: src/a.py:3 loop never ends; breaks T01 row 2 (**proven**)\n"
+                                            "non-blocking: src/a.py:9 misleading name; T01\nfindings: 1 blocking, 1 non-blocking\n",
+            "reviewer-agent, none": "none: src/a.py does what T01 says (**proven**: test output)\n"
+                                    "none: the style pack holds\nfindings: 0 blocking, 0 non-blocking\n",
+            "security-reviewer-agent": "blocking: src/a.py:3 attacker input reaches exec (**proven**); security pack line 2\n"
+                                       "findings: 1 blocking, 0 non-blocking\n",
+            "security-reviewer-agent, none": "none: the query value is bound at src/db.py:14\n"
+                                             "findings: 0 blocking, 0 non-blocking\n",
+            "spec-critic-agent": "non-blocking: spec.md R2 vague\nplanner: yes\nfindings: 0 blocking, 1 non-blocking\n",
+            "spec-critic-agent, none": "none: R1 to R4 are testable, section by section\nplanner: yes\n"
+                                       "findings: 0 blocking, 0 non-blocking\n",
+            "plan-challenger-agent": "blocking: T03 has no test row\nnon-blocking: T04 name\n"
+                                     "findings: 1 blocking, 1 non-blocking\n",
+            "plan-challenger-agent, none": "none: coverage holds, T01 to T04 read cold\n"
+                                           "findings: 0 blocking, 0 non-blocking\n",
+        }
+        for who, reply in replies.items():
+            code, out = self.check(reply)
+            self.assertEqual(code, 0, who + out)
+
+    def test_a_blocking_finding_cannot_hide_behind_a_zero_count(self):
+        for reply in ("Blocking: SQL injection\nfindings: 0 blocking, 0 non-blocking\n",
+                      "BLOCKING: SQL injection\nfindings: 0 blocking, 0 non-blocking\n",
+                      "non-blocking: x\nBlocking: SQL injection\nfindings: 0 blocking, 1 non-blocking\n"):
+            code, out = self.check(reply)
+            self.assertEqual(code, 1, reply + out)
+            self.assertIn("row(s); its last line says", out)
+
+    def test_any_line_before_the_count_that_is_not_a_row_is_refused_and_named(self):
+        for line in ("## Blocking", "- a.py:3 exec of user input", "| blocking | a.py:3 | x |", "Blocking SQL injection",
+                     "blocking:", "Looks fine to me", "findings: 0 blocking, 0 non-blocking", "# Findings"):
+            code, out = self.check(f"none: checked\n{line}\nfindings: 0 blocking, 0 non-blocking\n")
+            self.assertEqual(code, 1, line + out)
+            self.assertIn("line 2 is not a finding row", out, line)
+            self.assertIn(repr(line[:80]), out)
+
+    def test_a_none_line_beside_finding_rows_is_refused(self):
+        code, out = self.check("blocking: a.py:1 x\nnone: all fine\nfindings: 1 blocking, 0 non-blocking\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("'none:' is for no findings", out)
+
     def test_a_missing_file_is_an_input_error(self):
         code, _, _ = run_script("collect_run_summary.py", "findings", "/nonexistent/findings.md")
         self.assertEqual(code, 2)
@@ -410,7 +453,7 @@ class BeginEndAndSaveFindings(unittest.TestCase):
     REPLY = ("blocking: src/a.py:3 the loop never ends\n"
              "non-blocking: src/a.py:9 a name is misleading\n"
              "findings: 1 blocking, 1 non-blocking\n")
-    CLEAN = "src/a.py: the diff does what task T01 says, proven by the test run\nfindings: 0 blocking, 0 non-blocking\n"
+    CLEAN = "none: src/a.py does what task T01 says, proven by the test run\nfindings: 0 blocking, 0 non-blocking\n"
 
     def setUp(self):
         """Create an empty spec folder."""
@@ -529,44 +572,106 @@ class BeginEndAndSaveFindings(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("no recorded return", out)
 
-    def test_save_findings_writes_the_reply_unchanged_and_prints_one_line(self):
+    def given(self, name, **extra):
+        """Run begin as the orchestrator does, naming the one findings file the agent may save."""
+        options = {"stage": "build", "agent": "reviewer-agent", "task": "T01", **extra}
+        flags = [part for key, value in options.items() for part in (f"--{key}", value)]
+        return self.script("begin", *flags, "--findings-file", self.file(name))
+
+    def test_begin_with_a_findings_file_records_the_path_and_never_the_budget_flags(self):
+        code, out = self.given("findings-review.md", tokens="5000", runs="9")
+        self.assertEqual(code, 0, out)
+        event = self.events()[0]
+        self.assertEqual(event["findings_file"], ".run/handoff/T01/findings-review.md")
+        self.assertNotIn("tokens", event)
+
+    def test_begin_refuses_a_findings_file_that_exists_or_is_not_a_findings_path(self):
+        write(self.handoff, "findings-review.md", self.REPLY)
+        code, out = self.given("findings-review.md")
+        self.assertEqual(code, 2, out)
+        self.assertIn("never overwritten", out)
+        code, out = self.script("begin", "--stage", "build", "--agent", "reviewer-agent", "--findings-file",
+                                os.path.join(self.spec_dir, "spec.md"))
+        self.assertEqual(code, 2, out)
+        self.assertEqual(self.events(), [])
+
+    def test_end_does_not_copy_the_findings_path_onto_the_return(self):
+        self.given("findings-review.md")
+        write(self.handoff, "findings-review.md", self.REPLY)
+        self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--findings-file",
+                    self.file("findings-review.md"))
+        self.assertNotIn("findings_file", self.events()[1])
+
+    def test_save_findings_writes_the_reply_unchanged_and_prints_one_line_and_records_nothing(self):
+        self.given("findings-review.md")
         code, out = self.script("save-findings", self.file("findings-review.md"), stdin=self.REPLY)
         self.assertEqual(code, 0, out)
         self.assertEqual(out.strip().splitlines(), [
             f"save-findings: saved {self.file('findings-review.md')}: findings: 1 blocking, 1 non-blocking"])
         with open(self.file("findings-review.md"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), self.REPLY)
-        self.assertEqual(self.events(), [])
+        self.assertEqual([event["kind"] for event in self.events()], ["start"])
 
-    def test_save_findings_with_an_agent_also_records_the_return_in_the_same_call(self):
-        code, out = self.script("save-findings", self.file("findings-spec.md"), "--stage", "spec", "--agent",
-                                "spec-critic-agent", "--model", "inherit", "--tokens", "70", stdin=self.CLEAN)
-        self.assertEqual(code, 0, out)
-        self.assertEqual(len(out.strip().splitlines()), 1)
-        self.assertIn("spec spec-critic-agent recorded (findings: 0 blocking, 0 non-blocking)", out)
-        event = self.events()[0]
-        self.assertEqual((event["kind"], event["tokens"], event.get("blocking", 0), event.get("non_blocking", 0)),
-                         ("agent", 70, 0, 0))
+    def test_save_findings_takes_no_agent_stage_task_or_report_options(self):
+        self.given("findings-review.md")
+        for flag in (("--agent", "builder-agent"), ("--stage", "build"), ("--task", "T09"), ("--wrong-report",),
+                     ("--tokens", "5"), ("--model", "x")):
+            code, out = self.script("save-findings", self.file("findings-review.md"), *flag, stdin=self.REPLY)
+            self.assertEqual(code, 2, f"{flag} {out}")
+        self.assertFalse(os.path.exists(self.file("findings-review.md")))
+        self.assertEqual([event["kind"] for event in self.events()], ["start"])
 
-    def test_save_findings_refuses_a_count_mismatch_and_writes_and_records_nothing(self):
+    def test_save_findings_refuses_every_path_the_orchestrator_did_not_give(self):
+        self.given("findings-review.md")
+        for name in ("findings-review-round2.md", "findings-security.md"):
+            code, out = self.script("save-findings", self.file(name), stdin=self.CLEAN)
+            self.assertEqual(code, 1, out)
+            self.assertIn("not a path the orchestrator gave", out)
+            self.assertFalse(os.path.exists(self.file(name)))
+        other = os.path.join(self.spec_dir, ".run", "handoff", "T02", "findings-review.md")
+        self.assertEqual(self.script("save-findings", other, stdin=self.CLEAN)[0], 1)
+        self.assertFalse(os.path.exists(other))
+
+    def test_save_findings_in_another_spec_folder_is_refused(self):
+        self.given("findings-review.md")
+        elsewhere = os.path.join(os.path.dirname(self.spec_dir), "002-other")
+        os.makedirs(elsewhere)
+        target = os.path.join(elsewhere, ".run", "handoff", "T01", "findings-review.md")
+        code, out, _ = run_script("collect_run_summary.py", "save-findings", elsewhere, target, stdin=self.CLEAN)
+        self.assertEqual(code, 1, out)
+        self.assertFalse(os.path.exists(target))
+
+    def test_save_findings_refuses_a_count_mismatch_and_writes_nothing(self):
+        self.given("findings-review.md")
         reply = self.REPLY.replace("findings: 1 blocking, 1", "findings: 1 blocking, 3")
-        code, out = self.script("save-findings", self.file("findings-review.md"), "--stage", "build", "--agent",
-                                "reviewer-agent", stdin=reply)
+        code, out = self.script("save-findings", self.file("findings-review.md"), stdin=reply)
         self.assertEqual(code, 1)
         self.assertIn("findings: REFUSED", out)
         self.assertIn("nothing written", out)
         self.assertFalse(os.path.exists(self.file("findings-review.md")))
-        self.assertEqual(self.events(), [])
         code, out = self.script("save-findings", self.file("findings-review.md"), stdin="")
         self.assertEqual(code, 1)
 
-    def test_save_findings_never_overwrites_an_earlier_rounds_file(self):
+    def test_save_findings_refuses_a_hidden_blocking_finding_and_writes_nothing(self):
+        self.given("findings-review.md")
+        code, out = self.script("save-findings", self.file("findings-review.md"),
+                                stdin="## Blocking\nexec of user input\nfindings: 0 blocking, 0 non-blocking\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("line 1 is not a finding row", out)
+        self.assertFalse(os.path.exists(self.file("findings-review.md")))
+
+    def test_save_findings_never_overwrites_an_earlier_rounds_file_or_one_made_after_begin(self):
+        self.given("findings-review.md")
         self.assertEqual(self.script("save-findings", self.file("findings-review.md"), stdin=self.REPLY)[0], 0)
         code, out = self.script("save-findings", self.file("findings-review.md"), stdin=self.CLEAN)
         self.assertEqual(code, 1)
         self.assertIn("never overwritten", out)
         with open(self.file("findings-review.md"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), self.REPLY)
+        self.given("findings-review-round2.md")
+        write(self.handoff, "findings-review-round2.md", self.REPLY)
+        self.assertEqual(self.script("save-findings", self.file("findings-review-round2.md"), stdin=self.CLEAN)[0], 1)
+        os.remove(self.file("findings-review-round2.md"))
         self.assertEqual(self.script("save-findings", self.file("findings-review-round2.md"), stdin=self.CLEAN)[0], 0)
 
     def test_save_findings_writes_only_findings_files_under_the_spec_folders_handoff(self):

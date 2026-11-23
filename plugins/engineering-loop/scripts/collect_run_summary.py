@@ -29,10 +29,12 @@ REQUIRED = {
     "guardrails": ("policies",),
 }
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
-FINDING_ROW = re.compile(r"^\s*(?:[-*]\s+|\|\s*)?\**(blocking|non-blocking)\**\s*[:|]")
+FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
+NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
+PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
-    "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model",
+    "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
 )
 
 
@@ -336,7 +338,15 @@ def begin(args):
         print(f"begin: REFUSED, budget REACHED ({'; '.join(over)}); start no agent and record no start")
         print(f"- {shown}")
         return 1
-    add_event(args.spec_dir, "start", given(args))
+    values = given(args)
+    values["tokens"] = None
+    if args.findings_file:
+        target = findings_target(args.spec_dir, args.findings_file)
+        if os.path.exists(target):
+            stop(f"begin: {args.findings_file} exists; an earlier round's file is never overwritten "
+                 "(name this one -round2, -round3)")
+        values["findings_file"] = findings_rel(args.spec_dir, target)
+    add_event(args.spec_dir, "start", values)
     print(f"begin: {where(args)} recorded; budget ok ({shown})")
     return 0
 
@@ -344,6 +354,7 @@ def begin(args):
 def finish(args, counts, file=None):
     """Record the return of one agent run, with its findings counts when it has them; return the line to print."""
     values = given(args)
+    values["findings_file"] = None
     if counts:
         values["blocking"], values["non_blocking"] = counts
     add_event(args.spec_dir, "agent", values)
@@ -397,38 +408,59 @@ def findings_target(spec_dir, file):
     return target
 
 
+def findings_rel(spec_dir, target):
+    """Return a findings file's path relative to the spec folder, as a start event records it."""
+    return os.path.relpath(target, os.path.realpath(spec_dir)).replace(os.sep, "/")
+
+
+def given_paths(spec_dir):
+    """Return the findings files the orchestrator named in `begin --findings-file`, relative to the spec folder."""
+    events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
+    return {event["findings_file"] for event in events if event["kind"] == "start" and event.get("findings_file")}
+
+
 def save_findings(args):
-    """Save a stdin reply as a findings file once its count is checked; with --agent, record the return too."""
+    """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
     text = sys.stdin.read().rstrip() + "\n"
+    if findings_rel(args.spec_dir, target) not in given_paths(args.spec_dir):
+        print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
+              "(begin --findings-file); write only the exact file you were given")
+        return 1
     counts, message = check_findings(text, args.file)
     if counts is None:
         print(message)
-        print("save-findings: REFUSED, nothing written; correct the count line or the labels, then run it again")
+        print("save-findings: REFUSED, nothing written; correct the line it names or the count line, then run it again")
         return 1
-    if os.path.exists(target):
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    try:
+        with open(target, "x", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+    except FileExistsError:
         print(f"save-findings: REFUSED ({args.file} exists; an earlier round's file is never overwritten, "
               "name this one -round2, -round3)")
         return 1
-    os.makedirs(os.path.dirname(target), exist_ok=True)
-    with open(target, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(text)
-    saved = f"saved {args.file}: findings: {counts[0]} blocking, {counts[1]} non-blocking"
-    if args.agent:
-        print(f"save-findings: {saved}; {finish(args, counts, args.file)}")
-    else:
-        print(f"save-findings: {saved}")
+    print(f"save-findings: saved {args.file}: findings: {counts[0]} blocking, {counts[1]} non-blocking")
     return 0
 
 
 def check_findings(text, name):
-    """Return ((blocking, non-blocking), message) when the text ends with its count line and holds that many rows."""
-    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
-    counted = COUNT_LINE.match(lines[-1]) if lines else None
+    """Return ((blocking, non-blocking), message) when the text is finding rows then its count line, and they match."""
+    numbered = [(number, line.rstrip()) for number, line in enumerate(text.splitlines(), 1) if line.strip()]
+    counted = COUNT_LINE.match(numbered[-1][1]) if numbered else None
     if not counted:
         return None, f"findings: REFUSED ({name} does not end with the line 'findings: N blocking, M non-blocking')"
     said = {"blocking": int(counted.group(1)), "non-blocking": int(counted.group(2))}
-    rows = [FINDING_ROW.match(line).group(1) for line in lines[:-1] if FINDING_ROW.match(line)]
+    rows = []
+    for number, line in numbered[:-1]:
+        row = FINDING_ROW.match(line)
+        if row:
+            rows.append(row.group(1).lower())
+        elif not (NONE_LINE.match(line) or PLANNER_LINE.match(line)):
+            return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
+                          f"'non-blocking:' first), a 'none:' line or a 'planner:' line: {line[:80]!r})")
+    if rows and any(NONE_LINE.match(line) for _, line in numbered[:-1]):
+        return None, f"findings: REFUSED ({name} has finding rows and a 'none:' line; 'none:' is for no findings)"
     found = {label: rows.count(label) for label in said}
     if found != said:
         return None, (f"findings: REFUSED ({name} has {found['blocking']} blocking and {found['non-blocking']} "
@@ -635,26 +667,27 @@ def main(argv=None):
     fnd.set_defaults(run=findings)
     bgn = commands.add_parser("begin", help="check the budget, then record an agent's start; exit 1 if reached")
     end_ = commands.add_parser("end", help="record an agent's return; with --findings-file check its count first")
-    sav = commands.add_parser("save-findings", help="save a findings reply read from stdin after checking its count")
-    for command in (bgn, end_, sav):
+    sav = commands.add_parser("save-findings", help="save a findings reply read from stdin to the file begin named")
+    for command in (bgn, end_):
         command.add_argument("spec_dir", help="the spec folder in the specs repo")
-        need = command is not sav
-        command.add_argument("--stage", choices=STAGES, required=need)
-        command.add_argument("--agent", required=need, help="agent name, for example reviewer-agent")
+        command.add_argument("--stage", choices=STAGES, required=True)
+        command.add_argument("--agent", required=True, help="agent name, for example reviewer-agent")
         command.add_argument("--task", help="task ID, for example T01")
         command.add_argument("--model", help="the model the agent was started with, or 'inherit'")
-    sav.add_argument("file", help="the findings file to write: findings-*.md under [spec-folder]/.run/handoff/")
+        command.add_argument("--findings-file", help=(
+            "begin: the one findings-*.md under [spec-folder]/.run/handoff/ the agent may save; end: the saved file, "
+            "its count is checked and recorded"))
+    sav.add_argument("spec_dir", help="the spec folder in the specs repo")
+    sav.add_argument("file", help="the exact findings file the orchestrator gave you")
     sav.set_defaults(run=save_findings)
     bgn.add_argument("--runs", type=int, help="agent runs allowed (default: the settings file)")
     bgn.add_argument("--tokens", type=int, help="tokens allowed (default: the settings file)")
     bgn.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
     bgn.set_defaults(run=begin)
-    for command in (end_, sav):
-        command.add_argument("--tokens", type=int, help="tokens the tool reported for the run; omit if none")
-        command.add_argument("--wrong-report", action="store_true", help="your own check showed its report was wrong")
+    end_.add_argument("--tokens", type=int, help="tokens the tool reported for the run; omit if none")
+    end_.add_argument("--wrong-report", action="store_true", help="your own check showed its report was wrong")
     end_.add_argument("--amend", action="store_true",
                       help="record no return; mark the latest one of this agent a wrong report (--wrong-report)")
-    end_.add_argument("--findings-file", help="a saved findings file: its count is checked and recorded")
     end_.add_argument("--blocking", type=int, help="blocking findings, when there is no findings file")
     end_.add_argument("--non-blocking", type=int, help="non-blocking findings, when there is no findings file")
     end_.set_defaults(run=end)

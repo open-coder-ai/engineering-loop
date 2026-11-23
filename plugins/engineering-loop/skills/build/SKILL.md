@@ -81,17 +81,19 @@ Documentation, README and changelog changes are tasks like any other: they are b
 
    Then confirm by reading the diff that test files are unchanged since they were handed over and that the diff
    stays inside the task and its sizing block; escalate if it does not. Confirm new dependencies resolve and install.
-6. **Review.** Start `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
+6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
+   `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
    the pack files for the areas the diff touches, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
    the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
    pack, and the dependencies pack when a dependency changed → `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
    neither reviewer the other's findings. Both have Bash and write their own findings file, so you never retype a
-   reply: give each the exact command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
+   reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
    save-findings [spec-folder] [spec-folder]/.run/handoff/T[nn]/findings-review.md` (`findings-security.md` for the
-   security reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten), and tell
-   it to give the findings on stdin and reply with only the line that prints. The script checks the count and writes
-   nothing on a mismatch, so the agent runs it again. When each returns, run `... collect_run_summary.py" end
+   security reviewer; `-round2`, `-round3` for a later round, an earlier round's file is never overwritten; name it at
+   that round's `begin`), and tell it to give the findings on stdin and reply with only the line that prints. The
+   script refuses any other file, checks every line and the count, writes nothing on a refusal (the agent runs it
+   again) and records nothing: the return is yours, below. When each returns, run `... collect_run_summary.py" end
    [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit] --findings-file [that file]`
    (add `--tokens`): it checks the count again and prints whether to read the file. Read it only when blocking is more
    than 0, and confirm each finding's file and line exist. It proves the count, not the wording.

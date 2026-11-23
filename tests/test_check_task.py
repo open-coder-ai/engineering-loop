@@ -78,6 +78,15 @@ class CheckTask(RepoCase):
         self.assertIn("files: 4 changed, 2 declared", out)
         self.assertIn("task T01: not passed", out)
 
+    def test_a_passing_sizing_check_still_shows_its_note_lines(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        write(self.repo, "tests/test_other.py", "assert 1\n")
+        code, out, err = self.check()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("sizing: sizing T01: ok", out)
+        self.assertIn("  - note: changed but not in the declared list: tests/test_other.py", out)
+        self.assertNotIn("run the script alone", out)
+
     def test_a_check_that_cannot_run_is_exit_2_never_a_pass(self):
         code, out, _ = run_script("check_task.py", self.spec, "--task", "T09", "--base", self.base, "--repo", self.repo,
                                   env=self.env)

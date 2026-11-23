@@ -96,12 +96,13 @@ folder of the `SKILL.md` you are reading.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
 - **Run log.** For an agent run, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin
-  [spec-folder] --stage [stage] --agent [name] --task T[nn] --model [model, or inherit]` checks the budget and
-  records the `start` in one call (exit 1: start nothing), and `... collect_run_summary.py" end [spec-folder] --stage
+  [spec-folder] --stage [stage] --agent [name] --task T[nn] --model [model, or inherit] [--findings-file [file]]` checks
+  the budget and records the `start` in one call (exit 1: start nothing; the option names the one file the agent
+  may save), and `... collect_run_summary.py" end [spec-folder] --stage
   [stage] --agent [name] --task T[nn] --model [model, or inherit] --findings-file [file] --tokens [n]` records the
   `agent` return, checking a findings file's count first; `... collect_run_summary.py" save-findings [spec-folder]
-  [file] --stage [stage] --agent [name]` writes a reply read from stdin, checks it and records the return in one
-  call. If your own check later shows that return wrong, `... collect_run_summary.py" end [spec-folder] --stage
+  [file]` writes a reply read from stdin to the file named at the start, after checking every line and the count; it
+  records nothing. If your own check later shows that return wrong, `... collect_run_summary.py" end [spec-folder] --stage
   [stage] --agent [name] --task T[nn] --amend --wrong-report`. Everything else is recorded as it happens with
   `collect_run_summary.py record [spec-folder] <kind>`:
   `start` after the budget check and before you start an agent (stage, agent, task), so an agent counts against

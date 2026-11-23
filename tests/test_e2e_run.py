@@ -614,7 +614,7 @@ class WrongMoves(RepoCase):
         command = (f'python "{os.path.join(SCRIPTS, "collect_run_summary.py")}" save-findings "{run.folder}" '
                    f"\"{saved}\" <<'EOF'\n{reply}EOF")
         run.silent(command)
-        run.ok("collect_run_summary.py", "begin", run.folder, *where)
+        run.ok("collect_run_summary.py", "begin", run.folder, *where, "--findings-file", saved)
         code, out = run.script("collect_run_summary.py", "save-findings", run.folder, saved, stdin=reply)
         self.assertEqual(code, 0, out)
         self.assertIn("read ", run.ok("collect_run_summary.py", "end", run.folder, *where, "--findings-file", saved))

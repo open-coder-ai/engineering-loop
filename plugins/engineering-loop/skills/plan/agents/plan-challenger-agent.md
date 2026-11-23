@@ -40,10 +40,12 @@ Your whole reply is the findings, in the format below; the orchestrator agent sa
 `[spec-folder]/.run/handoff/findings-plan.md`.
 Format: one line per finding, starting with `blocking:` or `non-blocking:`, then the plan section or task and the
 concrete problem. A finding is never split over lines or put in a table. If there are no findings, say what you
-attacked and why it held, in lines that do not start with those two labels; "No findings" alone is not a report.
+attacked and why it held, in lines that each start with `none:`; "No findings" alone is not a report.
 Evidence: mark every claim about what the code or a test does as **proven** (quote the output line or cite file and
 line), **inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.
 
+Every line before the last is a finding row, or (no findings only) a line starting `none:`; any other line, a
+heading or a summary included, makes the command refuse the reply.
 Last line of your reply, exactly one and nothing after it, plain text with no
 backticks or other markup around it: findings: N blocking, M non-blocking (findings: 0 blocking, 0 non-blocking when
 there are none). The orchestrator agent checks the saved file against it.
