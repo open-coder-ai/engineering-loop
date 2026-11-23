@@ -1,6 +1,7 @@
 """Refuse a commit, pull request or merge on a loop/ branch of a production repo that breaks one of the loop's rules."""
 import argparse
 import datetime
+import fnmatch
 import functools
 import hashlib
 import json
@@ -1459,6 +1460,21 @@ def pushed_refs(args, current):
     """Return (source, destination branch) for each refspec a git push names; HEAD and @ are the current branch."""
     if {"--delete", "-d", "--all", "--mirror", "--tags"} & set(args):
         return []
+    refspecs = push_operands(args)
+    if not refspecs:
+        return [(current, current)]
+    found = []
+    for spec in refspecs:
+        source, colon, destination = spec.lstrip("+").partition(":")
+        if not source:
+            continue
+        branch = current if source in ("HEAD", "@") else re.sub(r"^refs/heads/", "", source)
+        found.append((branch, re.sub(r"^refs/heads/", "", destination) if destination else branch))
+    return found
+
+
+def push_operands(args):
+    """Return the refspecs a git push names: its operands after the remote."""
     given, index = [], 0
     while index < len(args):
         token = args[index]
@@ -1470,17 +1486,26 @@ def pushed_refs(args, current):
             index += 1
         elif not token.startswith("-"):
             given.append(token)
-    refspecs = given if any(token.startswith("--repo") for token in args) else given[1:]
-    if not refspecs:
-        return [(current, current)]
-    found = []
-    for spec in refspecs:
-        source, colon, destination = spec.lstrip("+").partition(":")
-        if not source:
-            continue
-        branch = current if source in ("HEAD", "@") else re.sub(r"^refs/heads/", "", source)
-        found.append((branch, re.sub(r"^refs/heads/", "", destination) if destination else branch))
-    return found
+    return given if any(token.startswith("--repo") for token in args) else given[1:]
+
+
+def reaches_default(args, current, where):
+    """Return the default-branch name a git push would move by --all, --mirror, a delete, a glob or its upstream."""
+    names = default_names(where)
+    if {"--all", "--mirror"} & set(args):
+        return "every branch"
+    operands = push_operands(args)
+    for spec in operands:
+        destination = re.sub(r"^refs/heads/", "", spec.lstrip("+").partition(":")[2] or spec.lstrip("+"))
+        hits = [name for name in names if fnmatch.fnmatchcase(name, destination)]
+        if (":" in spec or {"--delete", "-d"} & set(args)) and hits:
+            return hits[0]
+    if not operands and current:
+        merge = (git(where, "config", "--get", f"branch.{current}.merge", check=False) or "").strip()
+        upstream = re.sub(r"^refs/heads/", "", merge)
+        if upstream in names:
+            return upstream
+    return None
 
 
 def default_names(repo):
@@ -1708,6 +1733,10 @@ class Judge:
             return []
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
         found = []
+        moved = reaches_default(args, current, where)
+        if moved:
+            found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
+                         "merges into it.")
         for source, destination in pushed_refs(args, current):
             if source and destination in default_names(where) and not BRANCH.match(source):
                 found.append(f"default-merge: git push sends {source} onto the default branch {destination}. Only a "

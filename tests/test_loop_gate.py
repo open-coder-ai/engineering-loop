@@ -810,6 +810,24 @@ class LoopGate(RepoCase):
                         "git push origin :topic", "git push origin --delete topic"):
             self.assertIsNone(self.hook(command), command)
 
+    def test_default_merge_the_hook_refuses_the_pushes_that_move_the_default_branch_without_naming_it(self):
+        self.push()
+        self.git("checkout", "-q", "-b", "feature", "main")
+        for command in ("git push --all", "git push --mirror origin", "git push origin --all",
+                        "git push origin 'refs/heads/*:refs/heads/*'", "git push origin '+refs/heads/*:refs/heads/*'",
+                        "git push origin :main", "git push origin --delete main", "git push -d origin master",
+                        "git push -f origin x:main", "git push origin +HEAD:refs/heads/main"):
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        for command in ("git push --tags", "git push origin --tags", "git push origin :topic",
+                        "git push origin --delete topic"):
+            self.assertIsNone(self.hook(command), command)
+        self.git("branch", "-q", "--set-upstream-to=origin/main")
+        for command in ("git push", "git push origin"):
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        self.assertIsNone(self.hook("git push origin feature"))
+        self.git("config", "branch.feature.merge", "refs/heads/feature")
+        self.assertIsNone(self.hook("git push"))
+
     def test_default_merge_a_merge_then_push_on_the_default_branch_is_refused_at_the_push(self):
         self.git("checkout", "-q", "main")
         for command in ("git merge feature && git push", "git merge --no-ff feature; git push origin main"):
