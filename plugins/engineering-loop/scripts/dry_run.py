@@ -1,14 +1,18 @@
 """Try the whole loop on one built-in use case, in a sandbox on this machine that cannot reach a git host."""
 import argparse
+import datetime
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 
+import check_backlog
+import check_tests_locked
 import loop_gate
 import loop_paths
 from collect_run_summary import STAGES
@@ -44,6 +48,10 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 - Small-task line: [5] files
 - Budget per run: [80] agent runs · [none] tokens
 """
+
+
+PROJECT_GITIGNORE = ".run/\n"
+SELF_APPROVED = "dry_run.py, sandbox only"
 
 
 class Stop(Exception):
@@ -193,6 +201,8 @@ def start(args):
     with open(paths["settings"], "w", encoding="utf-8", newline="\n") as handle:
         handle.write(settings)
     shutil.copyfile(os.path.join(CASES, case["name"], "USE-CASE.md"), os.path.join(sandbox, "USE-CASE.md"))
+    if case.get("kind") == "project":
+        set_up_project(sandbox, case, paths, production)
     git(specs, "add", "-A")
     git(specs, "commit", "-q", "-m", f"{case['name']}: settings for the dry run")
     remember(sandbox)
@@ -203,7 +213,66 @@ def start(args):
     print()
     with open(os.path.join(sandbox, "USE-CASE.md"), encoding="utf-8") as handle:
         print(handle.read().rstrip())
+    if case.get("kind") == "project":
+        print()
+        print(driver_notice(case, paths, production))
     return 0
+
+
+def set_up_project(sandbox, case, paths, production):
+    """Copy the case's project folder into the specs repo, approve it here (sandbox only), and note main's tip."""
+    inner = os.path.join(paths["folder"], "project")
+    shutil.copytree(os.path.join(CASES, case["name"], case["project_folder"]), inner, dirs_exist_ok=True)
+    _, found = check_backlog.check_folder(inner, paths["settings"])
+    if found:
+        raise Stop("the case's project folder fails check_backlog.py: " + "; ".join(found))
+    files, _ = check_backlog.tracked_files(inner)
+    when = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    record = {"approved_by": SELF_APPROVED, "approved_at": when, "phase": "single", "files": files}
+    with open(os.path.join(inner, check_backlog.APPROVAL), "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(record, handle, indent=2)
+        handle.write("\n")
+    with open(os.path.join(paths["specs"], ".gitignore"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(PROJECT_GITIGNORE)
+    with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
+        json.dump({"case": case["name"], "base": git(production, "rev-parse", "main")}, handle)
+        handle.write("\n")
+
+
+def driver_notice(case, paths, production):
+    """Return what the person sees about the project: the self-approval, and the driver command to run."""
+    skip = f"{sys.executable} {os.path.join(HERE, 'dry_run.py')} preflight __FOLDER__"
+    command = " ".join(shlex.quote(part) for part in (
+        sys.executable, os.path.join(HERE, "project_run.py"), "start", "--repo", production, "--preflight", skip))
+    return "\n".join((
+        f"project folder: {os.path.join(paths['folder'], 'project')}",
+        f"APPROVAL: this script approved the project folder (approved_by: {SELF_APPROVED}). That is for this",
+        "sandbox only: a real project is approved by a person in their own terminal (check_backlog.py approve),",
+        "never by a script or an agent.",
+        f"The project branch {case['branch']} does not exist yet: the driver creates it when it starts.",
+        "The driver's own preflight asks GitHub and probes a live agent, which a sandbox has no host for; the command",
+        "below swaps in a sandbox preflight that only checks the approval. Every item still runs in a real agent",
+        "session, which spends real agent time. Run the driver from a terminal:",
+        f"  {command}",
+        "When it ends it prints the final record's path and the check to run. Judge the record's stub rows, commit",
+        "it in the specs repo, then run: dry_run.py report"))
+
+
+def sandbox_preflight(args):
+    """Stand in for preflight.py inside a dry-run sandbox: pass only when the approval holds."""
+    folder = os.path.realpath(args.folder)
+    top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                         check=False).stdout.strip()
+    mark = subprocess.run(["git", "-C", top or folder, "config", "engineeringloop.dryrun"], capture_output=True,
+                          text=True, check=False).stdout.strip()
+    if not top or mark != "true" or not os.path.exists(os.path.join(os.path.dirname(top), MARKER)):
+        raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
+    found = check_backlog.approval_findings(check_backlog.folder_of(folder))
+    for line in found:
+        print(f"FAIL  approval: {line}")
+    print("preflight (dry run sandbox): " + ("approval fails" if found else
+          "the approval matches every file; GitHub, CI and the agent probe are not checked here"))
+    return 1 if found else 0
 
 
 def loop_branch(production):
@@ -286,6 +355,8 @@ def checks(sandbox):
     """Return (what was checked, passed, detail) for every check of the sandbox's end state."""
     production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
     case, results = marked_case(sandbox), []
+    if case.get("kind") == "project":
+        return project_checks(sandbox, case)
 
     def add(what, passed, detail=""):
         results.append((what, bool(passed), detail))
@@ -335,6 +406,117 @@ def checks(sandbox):
     return results
 
 
+def probe(repo, *args):
+    """Return a git command's output in a sandbox repository, or None when it fails."""
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def is_ancestor(repo, older, newer):
+    """Say whether a commit is the other commit or one of its ancestors."""
+    return subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", older, newer], capture_output=True,
+                          check=False).returncode == 0
+
+
+def project_facts(add, sandbox, case, paths, status, tip):
+    """Add the checks of a project run's delivery: each item, the line of commits, the default branch, the lock."""
+    production, origin = os.path.join(sandbox, "production"), os.path.join(sandbox, "origin.git")
+    with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
+        base = json.load(handle).get("base")
+    wanted, items, merged = case["expect"]["items"], (status or {}).get("items", {}), {}
+    branches = []
+    for name, state in wanted.items():
+        entry = items.get(name) if isinstance(items.get(name), dict) else {}
+        add(f"{name} ends {state} in status.json", entry.get("state") == state,
+            f"status.json says {entry.get('state') or 'nothing about it'}"
+            + (f" ({entry['reason']})" if entry.get("reason") else ""))
+        if state != "merged":
+            continue
+        commit = str(entry.get("commit") or "")
+        on = bool(tip) and bool(re.fullmatch(r"[0-9a-f]{40}", commit)) and is_ancestor(origin, commit, tip)
+        add(f"{name}'s commit is on the project branch", on,
+            f"commit {commit[:12] or 'none'}, branch tip {(tip or 'missing')[:12]}")
+        spec = entry.get("spec") or "none"
+        held = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{spec}")
+        add(f"{name}'s item branch holds the same commit", bool(commit) and held == commit,
+            f"loop/{spec} is at {(held or 'missing')[:12]}")
+        if on:
+            merged[name] = commit
+            branches.append(f"refs/heads/loop/{spec}")
+    extra = sorted(set(items) - set(wanted))
+    add(f"no item beyond the case's {len(wanted)} ran", not extra, ", ".join(extra))
+    last = next((one for one in merged.values() if all(is_ancestor(origin, other, one) for other in merged.values())),
+                None)
+    joins = probe(origin, "rev-list", "--merges", f"{base}..{tip}") if tip and base else None
+    line = bool(tip and base) and is_ancestor(origin, base, tip) and not joins and tip == last
+    add("the project branch only moved forward, item by item (no merge commit, ends at the last item)", line,
+        f"base {(base or 'missing')[:12]}, tip {(tip or 'missing')[:12]}, last item {(last or 'none')[:12]}"
+        + (f", merge commits: {joins.replace(chr(10), ' ')}" if joins else ""))
+    held = set()
+    for ref in branches:
+        held.update((probe(origin, "rev-list", f"{base}..{ref}") or "").split() if base else [])
+    every = (probe(origin, "rev-list", f"{base}..{tip}") or "").split() if tip and base else []
+    stray = [one for one in every if one not in held]
+    add("every commit on the project branch is held by an item branch", bool(every) and not stray,
+        "no commits past the base" if not every else ", ".join(one[:12] for one in stray))
+    heads = (probe(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").splitlines()
+    odd = [name for name in heads if name not in ("main", case["branch"]) and not name.startswith("loop/")]
+    main_there, main_here = probe(origin, "rev-parse", "main"), probe(production, "rev-parse", "main")
+    add("nothing was pushed to the default branch", bool(base) and main_there == main_here == base and not odd,
+        f"main is at {(main_there or 'missing')[:12]} in origin and {(main_here or 'missing')[:12]} here, "
+        f"expected {(base or 'missing')[:12]}" + (f"; other branches: {', '.join(odd)}" if odd else ""))
+    inner = os.path.join(paths["folder"], "project")
+    lock, bad = check_tests_locked.project_lock(inner)
+    tasks = (lock or {}).get("tasks", {})
+    for name in (name for name, state in wanted.items() if state == "merged"):
+        held = [key for key, body in tasks.items() if key.startswith(f"{name}:") and body.get("files")]
+        add(f"the project lock holds {name}'s tests", bool(held), bad or f"no task of {name} in tests-lock.json")
+    try:
+        problems = check_tests_locked.project_lock_problems(production, inner, tip) if tip else ["no branch tip"]
+    except (OSError, subprocess.SubprocessError, SystemExit) as error:
+        problems = [f"the lock could not be checked: {error}"]
+    add("every locked test is unchanged on the project branch", not problems, "; ".join(problems))
+
+
+def project_checks(sandbox, case):
+    """Return (what was checked, passed, detail) for the end state of a project dry run."""
+    production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
+    results = []
+
+    def add(what, passed, detail=""):
+        results.append((what, bool(passed), detail))
+
+    probe(production, "fetch", "--quiet", "origin")
+    try:
+        paths = loop_paths.resolve(production)
+    except loop_paths.NotSet as error:
+        add("the link to the specs repo", False, str(error))
+        return results
+    status = None
+    try:
+        with open(os.path.join(paths["folder"], "project", "status.json"), encoding="utf-8") as handle:
+            status = json.load(handle)
+    except (OSError, ValueError) as error:
+        add("status.json in the project folder", False, f"cannot read it: {error}")
+    tip = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/{case['branch']}")
+    add(f"the branch {case['branch']} is in the sandbox's origin", bool(tip), "" if tip else "the driver never made it")
+    project_facts(add, sandbox, case, paths, status, tip)
+    code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
+    add("project-verify.md passes project_verify.py check", code == 0,
+        said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
+    code, said = script("check_backlog.py", "verify-approval", paths["folder"])
+    add("the approved project folder is unchanged (check_backlog.py verify-approval)", code == 0,
+        said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
+    tracked = [name for name in git(production, "ls-files").splitlines() if loop_gate.LOOP_FILE.match(name)]
+    add("no loop file in the production repo", not tracked, ", ".join(tracked))
+    remotes = sorted(set(line.split()[1] for line in git(production, "remote", "-v").splitlines() if line.split()))
+    add("the only remote is the sandbox's own origin", bool(remotes) and all(
+        os.path.realpath(url) == os.path.realpath(origin) for url in remotes), ", ".join(remotes))
+    pending = git(specs, "status", "--porcelain")
+    add("the specs repo is committed", not pending, pending.replace("\n", "; "))
+    return results
+
+
 def report(args):
     """Print the end state of the dry run, one line per check, and its verdict."""
     sandbox = sandbox_of(args.dir)
@@ -372,7 +554,7 @@ def clean(args):
 
 
 def main(argv=None):
-    """Run start, report or clean; exit 0 when done or passed, 1 when the report fails, 2 when it could not run."""
+    """Run start, report, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it could not run."""
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     sta = commands.add_parser("start", help="build the sandbox and print the use case")
@@ -383,6 +565,9 @@ def main(argv=None):
     rep = commands.add_parser("report", help="check the end state of the dry run")
     rep.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     rep.set_defaults(run=report)
+    pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")
+    pre.add_argument("folder", help="the project folder in the sandbox's specs repo")
+    pre.set_defaults(run=sandbox_preflight)
     cln = commands.add_parser("clean", help="remove the sandbox and the saved link")
     cln.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     cln.set_defaults(run=clean)

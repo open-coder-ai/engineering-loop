@@ -1,0 +1,10 @@
+{
+  "name": "project-three-items",
+  "kind": "project",
+  "project": "project",
+  "project_folder": "project-folder",
+  "branch": "project/tally",
+  "tests": ["__PYTHON__", "-m", "unittest", "discover", "-s", "tests"],
+  "tests_shown": "python -m unittest discover -s tests",
+  "expect": {"items": {"W001": "merged", "W002": "merged", "W003": "merged"}}
+}
