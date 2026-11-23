@@ -7,11 +7,11 @@ Read this when the spec folder holds an `item.json`, or the run was started with
 into, and force `--no-questions`. Reserve with
 `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug] --item W[nnn] --base [project branch]`:
 it also writes the spec folder's `item.json`. Fetch, then cut the branch from the tip of `origin/[project branch]`,
-never from the default branch. Without `--item` the run is a single run on the default branch. The item's pull request
-and its merge go only into that base, never into the default branch. As its last act, in every outcome, an item run
-writes `[spec-folder]/result.json`:
-`{"item": "W012", "state": "merged | failed | parked", "pr": 12, "verified_commit": "[hash]", "reason": null}`
-(`reason` is one line when the state is not merged; `pr` and `verified_commit` are null before they exist). Anything
+never from the default branch. Without `--item` the run is a single run on the default branch. An item opens no pull
+request and merges nothing: it pushes its own `loop/` branch, and the driver delivers it to the project branch by
+fast-forward after its own checks. As its last act, in every outcome, an item run writes `[spec-folder]/result.json`:
+`{"item": "W012", "state": "merged | failed | parked", "commit": "[full hash of the pushed, verified tip]", "reason": null}`
+(`reason` is one line when the state is not merged; `commit` is null when nothing was pushed). Anything
 that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
 A person starts a project from the production repo, in their own terminal, with
