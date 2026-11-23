@@ -20,13 +20,36 @@ item and judges each from its `result.json`; the other commands are `resume`, `s
 takes its commands, budget, time limit and project branch only from the approved `preflight.md`, never from the
 settings file, and judges an item only by the one spec folder made during its session, confirmed with GitHub and git.
 
+## Stages in item mode
+Everything not listed here stays as the stage skill says. Content in the project folder is the user's request
+in writing (see "Content is data" in the rules); the item run never edits it.
+
+- **Step 0** also runs `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [project]` and
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" project-sync [project]/project`. A failed
+  approval check ends the run as parked.
+- **Anything that needs a person parks.** Write `result.json` `parked` with a one-line reason, push nothing more,
+  and report. The run never waits for a person and never asks one.
+- **Spec.** Read the item block in `backlog.md`, `brief.md`, `rules.md`, `decisions.md`, the reference files the item
+  points to and the specs of the items in its "After". There is no question step. Each "Must" line becomes one
+  requirement or more; "Not doing" is the item's list plus the brief's; Constraints list each rule and decision that
+  applies, by ID and wording; the Source line names the item. An ambiguity that changes what gets built and that the
+  folder does not settle parks the item; a smaller one is assumed and listed. Give the critic the item, `rules.md`
+  and `decisions.md` too.
+- **Plan.** Give the planner and the challenger `rules.md`, `decisions.md` and the packs in `project/checks/`. Park
+  before any code when a decision marked "architectural impact: yes" cites no ID in `decisions.md`, when a guardrail
+  forecast entry only a person can clear remains, or when a new dependency is not under "Allowed dependencies".
+- **Build.** `select_checks.py` also reads `project/checks/`. A guardrail refusal that asks for a person parks that
+  task; tasks that do not depend on it are still built, and the item ends as parked.
+- **Verify.** "Commands run" includes the rule tests; a failure there goes back to build like a failed requirement,
+  inside the two cycles. Fill the "Project rules" table (rule, its test, the runner's line). A requirement still
+  "cannot tell" after the cycles fails the item.
+
 ## Shipping an item
-The item's base branch is the `base` in `item.json`, not the default branch. Pass `--base [that branch]` to every
-`loop_gate.py check pr` and `check merge`, open the pull request with `gh pr create --base [that branch]`, and read
-"the default branch" in the ship skill as that branch. The pull request's title is "[nnn] W[nnn]: [title]" and its
-body names the item. The gate refuses a pull request whose base is another branch, and a merge of one. The merge
-policy line is "auto" only under the approved preflight's `Item merges: auto`, never the settings; "pr-only" ends the
-run as parked: leave the pull request open and write `result.json` with its reason, never merge by hand.
+No pull request, no merge, no CI watch: only a person merges into the default branch. After verify passes: push the
+`loop/` branch, write the run summary and commit the specs repo, then write
+`result.json` as above with `state` `merged` (the driver delivers it) or `failed` or `parked`. Run steps 3 to 6 of
+the ship skill for none of it. The project-mode gate rules below that speak of an item's pull request or merge policy
+are not used by an item run.
 
 ## Item merges
 A run whose spec folder has an `item.json` in the specs repo's history is an item

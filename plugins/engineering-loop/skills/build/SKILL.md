@@ -104,7 +104,7 @@ reviewer agent the same way; the run summary is refused for a committed task wit
 ## When a guardrail refuses
 A refusal from the loop's own gate ("tests locked:", "loop files:", "spec first:"), from a check script (REFUSED) or
 a Chock refusal at a tool call or at commit: read "A refusal" in `guardrails.md` and `gate-layers.md`. Its text goes
-to the same agent as a fix round; one that needs a person parks the task. Never commit with hooks skipped. Every one is recorded with
+to the same agent as a fix round; one that needs a person parks the task (`item.json`: "Stages in item mode" in `project-mode.md`). Never commit with hooks skipped. Every one is recorded with
 `collect_run_summary.py record [spec-folder] refusal --policy [name] --agent [name] --where [place]` (and `--rounds`).
 
 ## When a task keeps failing

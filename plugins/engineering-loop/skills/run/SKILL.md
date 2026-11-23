@@ -13,8 +13,8 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 0. **Ready?** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show` in the production repo (after
    `... loop_paths.py" set --specs [folder]` when `--specs` was given). If no specs repo is set, or the settings file
    it names is missing, follow the `engineering-loop:setup` skill first. Then read `guardrails.md` in the rules skill
-   and arm and read the guardrails as it says. With `--item`, also read `project-mode.md` now: it changes the reserve,
-   the branch, the end of the run and the ship stage.
+   and arm and read the guardrails as it says. With `--item`, also read `project-mode.md` now: it changes step 0, the reserve,
+   the branch, every stage and the end of the run.
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
    read progress.md, run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder]
    --compare` for its branch and pushed head, and check any existing pull request, before repeating anything. Otherwise take the input (if it is `#n`, read the issue with `gh issue view n`; what it
