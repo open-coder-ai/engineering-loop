@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 
+import check_backlog
 import check_tests_locked
 import loop_paths
 import verify_record
@@ -221,6 +222,16 @@ def rule_item_approval(paths, item):
         found.append("item approval: item.json's approval is not the sha256 of the committed project/approval.json. "
                      "The project was approved again, or item.json was changed; park the item.")
     return found
+
+
+def rule_project_approved(paths):
+    """Rule 5: project/approval.json is there and every project file is as it hashed."""
+    try:
+        found = check_backlog.approval_findings(os.path.join(paths["folder"], "project"))
+    except ValueError as error:
+        return [f"project approval: {error}."]
+    return [f"project approval: project/{line}. A person approves and commits the folder; park the item."
+            for line in found]
 
 
 def item_of(folder, paths, history=None):
@@ -528,6 +539,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     except check_tests_locked.HistoryUnreadable as error:
         raise CannotCheck(str(error)) from error
     item, fixed = item_of(folder, paths, history)
+    if item:
+        fixed += rule_project_approved(paths)
     if event == "base":
         ref = default_remote_ref(repo, paths)
         return fixed + rule_base_change(item, target, ref.split("/", 1)[1] if ref else None)

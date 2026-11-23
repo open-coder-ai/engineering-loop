@@ -10,7 +10,8 @@
 - Git hooks: [installed]
 - Agent tool: [name and version] · Commands allowed without a prompt: [prefixes, comma-separated]
 - Command prefix format: a program name and plain words of letters, digits, - _ . / (`python3 -m unittest`);
-  never a tool name, a pattern or `*`. Delete this line when you fill the file in.
+  never a tool name, a pattern, `*` or a wrapped `Bash(...)` form: the plain prefix is the only form accepted
+  here, and the driver builds the tool rule from it itself. Delete this line when you fill the file in.
 - Item merges: pr-only
   Only a person sets this. `auto` also needs GitHub to require a status check on the project branch,
   the loop's git hooks installed and a recent hook marker.

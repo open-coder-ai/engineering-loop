@@ -33,7 +33,7 @@ SETTINGS = "- Default branch: [main]\n"
 
 def approval_of(preflight, listed=True):
     """Return an approval.json text that lists the hash of a preflight.md text, or lists no preflight.md."""
-    files = {"brief.md": "x"}
+    files = {}
     if listed:
         files["preflight.md"] = hashlib.sha256(preflight.encode()).hexdigest()
     return json.dumps({"approved_by": "a person", "files": files}) + "\n"
@@ -558,11 +558,41 @@ class ItemJsonFixed(ItemRepo):
         self.assertEqual(code, 1)
         self.assertIn("approval is not the sha256 of the committed", out)
 
-    def test_an_item_with_no_approval_json_to_compare_with_is_judged_by_its_item_json_alone(self):
+    def test_an_item_with_no_approval_json_is_refused_naming_it(self):
         os.remove(self.approval)
         self.commit_specs()
-        code, out, err = self.gate("pr", "--base", BASE)
-        self.assertEqual(code, 0, out + err)
+        for event in ("commit", "pr", "merge"):
+            code, out, _ = self.gate(event, "--base", BASE)
+            self.assertEqual(code, 1, event)
+            self.assertIn("project/approval.json is missing", out)
+
+    def test_a_project_file_edited_after_approval_is_refused_naming_the_file(self):
+        write(self.folder, "project/preflight.md", PREFLIGHT + "- Item merges: pr-only\n")
+        for committed in (False, True):
+            for event in ("commit", "pr", "merge"):
+                code, out, _ = self.gate(event, "--base", BASE)
+                self.assertEqual(code, 1, f"{event} committed={committed}")
+                self.assertIn("project/preflight.md was changed after approval", out)
+            if not committed:
+                self.commit_specs()
+
+    def test_a_file_added_to_or_removed_from_the_project_folder_is_refused(self):
+        write(self.folder, "project/rules.md", "new\n")
+        self.assertIn("project/rules.md was added after approval", self.gate("commit", "--base", BASE)[1])
+        os.remove(os.path.join(self.folder, "project", "rules.md"))
+        os.remove(os.path.join(self.folder, "project", "preflight.md"))
+        self.assertIn("project/preflight.md was approved and is now missing", self.gate("pr", "--base", BASE)[1])
+
+    def test_an_approval_record_that_cannot_be_read_is_refused(self):
+        write(self.folder, "project/approval.json", "not json")
+        code, out, _ = self.gate("commit", "--base", BASE)
+        self.assertEqual(code, 1)
+        self.assertIn("is not an approval record", out)
+
+    def test_an_untouched_approved_folder_is_silent(self):
+        for event in ("commit", "pr", "merge"):
+            code, out, err = self.gate(event, "--base", BASE)
+            self.assertEqual(code, 0, f"{event}: {out}{err}")
 
 
 class ItemBaseNamed(ItemRepo):

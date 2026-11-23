@@ -231,6 +231,10 @@ class CheckFaults(Folder):
             preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, {entry}\n"
             self.refused(f"preflight.md: '{entry}' is not a plain command prefix", preflight_md=preflight)
 
+    def test_a_wrapped_bash_rule_is_not_a_plain_prefix(self):
+        preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, Bash(git diff *)\n"
+        self.refused("preflight.md: 'Bash(git diff *)' is not a plain command prefix", preflight_md=preflight)
+
     def test_plain_command_prefixes_pass(self):
         preflight = PREFLIGHT + (f"- Agent tool: claude 2 · {ALLOWED}"
                                 "`python3 -m unittest`, git status, ./run-tests.sh\n")
@@ -328,6 +332,41 @@ class Approval(Folder):
             self.assertEqual(code, 1)
             self.assertIn("REFUSED", out)
             self.assertFalse(os.path.exists(os.path.join(folder, "approval.json")))
+
+    def settings(self, folder):
+        """Return the settings file beside the project folder, or None when there is none."""
+        path = os.path.join(os.path.dirname(os.path.dirname(folder)), "demo", "engineering-loop.md")
+        if not os.path.isfile(path):
+            return None
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_approve_writes_the_preflight_lines_into_the_settings_file_and_prints_them(self):
+        folder = self.build(preflight_md=PREFLIGHT + "- Item merges: pr-only\n- Lint: `ruff` · Rule tests: `make rules`\n")
+        write(self.root, "demo/engineering-loop.md", "- Default branch: [main]\n- Stop after: 9\n")
+        code, out = self.approve(folder)
+        self.assertEqual(code, 0, out)
+        text = self.settings(folder)
+        for line in ("- Project branch: project/demo", "- Item merges: pr-only", "- Time limit per item: 2 hours",
+                     "- Stop after: 3 items failed or parked in a row"):
+            self.assertIn(line, text)
+            self.assertIn(line, out)
+        self.assertIn("- Project budget: per item 80 agent runs", text)
+        self.assertIn("- Default branch: [main]", text)
+        self.assertEqual(text.count("Stop after"), 1)
+        self.assertIn("- Rule tests: `make rules`", text)
+
+    def test_approve_creates_the_settings_file_when_there_is_none(self):
+        folder = self.build()
+        self.assertEqual(self.approve(folder)[0], 0)
+        self.assertIn("- Project branch: project/demo", self.settings(folder))
+
+    def test_approve_writes_nothing_to_the_settings_file_when_it_refuses(self):
+        folder = self.build()
+        write(self.root, "demo/engineering-loop.md", "- Default branch: [main]\n")
+        self.approve(folder, env={**PERSON, "CLAUDECODE": "1"})
+        self.approve(self.build(rules_md=edit(RULES, "| sensitive path |", "| |")))
+        self.assertEqual(self.settings(folder), "- Default branch: [main]\n")
 
     def test_a_marker_that_says_no_is_a_persons_shell(self):
         self.assertEqual(self.approve(self.build(), env={**PERSON, "CHOCK_AGENT_COMMIT": "0", "CLAUDECODE": "0"})[0], 0)
