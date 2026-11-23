@@ -1,7 +1,7 @@
 ---
 name: ship
 description: Stage 5 of the engineering loop. Push the verified branch, open the pull request with gh, watch CI, fix CI failures and verify again, and merge only when the merge policy says the loop may. Use on its own to ship a verified branch.
-argument-hint: "[spec number] [--pr-only]   (an item run: the base is in item.json)"
+argument-hint: "[spec number] [--pr-only]"
 ---
 
 # Engineering loop: ship
@@ -22,8 +22,7 @@ have confirmed it happened.
    the log and write again if a count is wrong, and fill in the fields left in brackets. Keep `.run/` for now; it is never committed. Commit
    the specs repo.
 2. **Push** the branch and set its upstream.
-   **Item mode.** If the spec folder holds `item.json`, read "Shipping an item" in `project-mode.md` before step 3: the
-   base branch, the pull request and the end of the run differ.
+   **Item mode** (`item.json`): do "Shipping an item" in `project-mode.md` and stop; steps 3 to 6 do not apply.
 3. **Pull request.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check pr` and fix what it refuses;
    "verified:" means the record is missing, malformed or stale, and the fix is the verify stage, not the record.
    Look for a pull request that already exists for the branch (`gh pr list --head loop/[nnn]-[slug] --state all`)
@@ -47,7 +46,6 @@ have confirmed it happened.
      request open and green, and tell the user the reason the policy printed. This is the normal end of a run. Do
      not try to change the reason.
    - Into the default branch the line is always "pr-only" and the gate refuses a merge there: open the pull request and stop; only a person merges it.
-   - In item mode the line comes from the approved preflight, never the settings (`project-mode.md`).
    - "merge policy: auto": `git fetch`, then run `... loop_gate.py" check merge`. It passes only when the record is
      about this exact commit, every requirement is "pass", the branch is pushed and equal to its upstream, the
      default branch's tip is in the branch, and the specs record is committed. "base:" means the default branch
