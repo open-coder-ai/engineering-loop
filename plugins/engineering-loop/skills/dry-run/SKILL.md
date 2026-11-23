@@ -69,13 +69,15 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
 2. `start` prints the driver command, with a sandbox preflight in place of the real one (the real one asks GitHub and
    probes a live agent). Give the person that command to run in their own terminal; do not run it yourself, and say
    that it starts one real agent session per item, which spends real agent time. The driver makes the project branch;
-   it moves the branch only by fast-forwarding and never pushes to the default branch.
+   it moves the branch only by fast-forwarding and never pushes to the default branch. The real driver command takes
+   neither `--preflight` nor `--gate-check`; they are test and sandbox overrides that skip the real checks.
 3. When the driver ends it has written the draft `project-verify.md` and printed what to do next. Judge each stub row
    of that record from the code and the tests (pass, fail or cannot tell, each with a reason), commit it in the specs
    repo, then run `dry_run.py report`. `report` prints `dry run: PASS` or `FAIL` with each failed fact. It checks:
    - each of the three items ends `merged` in `status.json`, its commit is on the project branch and its item branch
      holds that commit, and no other item ran;
-   - the project branch only moved forward, one commit line with no merge commit, ending at the last item;
+   - the project branch only moved forward, one commit line with no merge commit, ending at the last item, and every
+     commit on it is held by one of the merged items' branches;
    - nothing was pushed to the default branch (it is where the sandbox started, in origin and here);
    - the project lock holds each item's tests and every locked test is unchanged on the project branch;
    - `project-verify.md` passes `project_verify.py check`, so a stale or unjudged record fails;

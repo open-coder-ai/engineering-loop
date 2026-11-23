@@ -974,9 +974,11 @@ def main(argv=None):
                                                  "stand for the prompt and the allowed tools")
         sub.add_argument("--gh", default="gh", help="the gh command line")
         sub.add_argument("--backlog-check", help="command line of the approval check; __FOLDER__ is the project folder")
-        sub.add_argument("--preflight", help="command line of the preflight check; __FOLDER__ is the project folder")
+        sub.add_argument("--preflight", help="command line of the preflight check; __FOLDER__ is the project folder; "
+                                           "test and sandbox only; skips the real check")
         sub.add_argument("--gate-check", help="command line of the merge check run on an item's tip; __FOLDER__ is "
-                                              "the fresh checkout, __BASE__ the project branch")
+                                              "the fresh checkout, __BASE__ the project branch; "
+                                              "test and sandbox only; skips the real check")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
     try:

@@ -265,7 +265,7 @@ def sandbox_preflight(args):
                          check=False).stdout.strip()
     mark = subprocess.run(["git", "-C", top or folder, "config", "engineeringloop.dryrun"], capture_output=True,
                           text=True, check=False).stdout.strip()
-    if not top or mark != "true":
+    if not top or mark != "true" or not os.path.exists(os.path.join(os.path.dirname(top), MARKER)):
         raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
     found = check_backlog.approval_findings(check_backlog.folder_of(folder))
     for line in found:
@@ -424,6 +424,7 @@ def project_facts(add, sandbox, case, paths, status, tip):
     with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
         base = json.load(handle).get("base")
     wanted, items, merged = case["expect"]["items"], (status or {}).get("items", {}), {}
+    branches = []
     for name, state in wanted.items():
         entry = items.get(name) if isinstance(items.get(name), dict) else {}
         add(f"{name} ends {state} in status.json", entry.get("state") == state,
@@ -441,6 +442,7 @@ def project_facts(add, sandbox, case, paths, status, tip):
             f"loop/{spec} is at {(held or 'missing')[:12]}")
         if on:
             merged[name] = commit
+            branches.append(f"refs/heads/loop/{spec}")
     extra = sorted(set(items) - set(wanted))
     add(f"no item beyond the case's {len(wanted)} ran", not extra, ", ".join(extra))
     last = next((one for one in merged.values() if all(is_ancestor(origin, other, one) for other in merged.values())),
@@ -450,6 +452,13 @@ def project_facts(add, sandbox, case, paths, status, tip):
     add("the project branch only moved forward, item by item (no merge commit, ends at the last item)", line,
         f"base {(base or 'missing')[:12]}, tip {(tip or 'missing')[:12]}, last item {(last or 'none')[:12]}"
         + (f", merge commits: {joins.replace(chr(10), ' ')}" if joins else ""))
+    held = set()
+    for ref in branches:
+        held.update((probe(origin, "rev-list", f"{base}..{ref}") or "").split() if base else [])
+    every = (probe(origin, "rev-list", f"{base}..{tip}") or "").split() if tip and base else []
+    stray = [one for one in every if one not in held]
+    add("every commit on the project branch is held by an item branch", bool(every) and not stray,
+        "no commits past the base" if not every else ", ".join(one[:12] for one in stray))
     heads = (probe(origin, "for-each-ref", "--format=%(refname:short)", "refs/heads") or "").splitlines()
     odd = [name for name in heads if name not in ("main", case["branch"]) and not name.startswith("loop/")]
     main_there, main_here = probe(origin, "rev-parse", "main"), probe(production, "rev-parse", "main")

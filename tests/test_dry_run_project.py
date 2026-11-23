@@ -2,8 +2,10 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 
 from helpers import SCRIPTS, run_script, write
 from test_dry_run import Sandbox
@@ -149,6 +151,8 @@ class ProjectDryRun(Sandbox):
     def test_start_prints_the_driver_command_and_leaves_the_project_branch_to_the_driver(self):
         self.assertIn(f"project_run.py start --repo {self.production}", self.started)
         self.assertIn("dry_run.py preflight __FOLDER__", self.started)
+        self.assertIn("--preflight", self.started)
+        self.assertNotIn("--gate-check", self.started)
         self.assertEqual(self.git(self.production, "branch", "--list", BRANCH), "")
         self.assertEqual(self.git(self.production, "branch", "--format=%(refname:short)"), "main")
         self.assertEqual(self.git(self.production, "remote"), "origin")
@@ -175,6 +179,50 @@ class ProjectDryRun(Sandbox):
         code, _, err = run_script("dry_run.py", "preflight", os.path.dirname(self.sandbox), env=self.env)
         self.assertEqual(code, 2)
         self.assertIn("not in a dry-run sandbox", err)
+
+    def test_the_sandbox_preflight_refuses_a_git_config_without_the_marker_file(self):
+        other = os.path.join(tempfile.mkdtemp(), "forged")
+        self.addCleanup(shutil.rmtree, os.path.dirname(other), True)
+        os.makedirs(other)
+        self.git(other, "init", "-q")
+        self.git(other, "config", "engineeringloop.dryrun", "true")
+        code, _, err = run_script("dry_run.py", "preflight", other, env=self.env)
+        self.assertEqual(code, 2)
+        self.assertIn("not in a dry-run sandbox", err)
+
+    def push_commit(self, name, text, message):
+        """Commit a file on top of the project branch in the production repo and push it (a fast-forward)."""
+        self.git(self.production, "fetch", "-q", "origin")
+        self.git(self.production, "checkout", "-q", "-B", "extra", "origin/project/tally")
+        write(self.production, name, text)
+        self.git(self.production, "add", "-A")
+        self.git(self.production, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "-m", message)
+        self.git(self.production, "push", "-q", "origin", "extra:refs/heads/project/tally")
+        self.git(self.production, "checkout", "-q", "main")
+
+    def test_a_commit_no_item_branch_holds_fails_the_report_and_names_it(self):
+        self.delivered()
+        self.push_commit("stray.txt", "x\n", "not the driver")
+        stray = self.origin_ref("project/tally")
+        out = self.fails("every commit on the project branch is held by an item branch: " + stray[:12])
+        self.assertIn("PASS  W001 ends merged in status.json", out)
+
+    def test_a_non_driver_commit_between_item_commits_fails_the_report(self):
+        self.delivered()
+        origin = os.path.join(self.sandbox, "origin.git")
+        first = load(os.path.join(self.inner, "status.json"))["items"]["W001"]["commit"]
+        tree = self.git(origin, "rev-parse", first + "^{tree}")
+        mid = self.git(origin, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", first,
+                       "-m", "mid")
+        self.git(origin, "update-ref", "refs/heads/project/tally", mid)
+        out = self.fails("every commit on the project branch is held by an item branch")
+        self.assertIn("FAIL  W002's commit is on the project branch", out)
+
+    def test_a_locked_test_edited_after_its_lock_fails_the_report_and_names_it(self):
+        self.delivered()
+        self.push_commit("tests/test_lines.py", "# edited after the lock\n", "edit a locked test")
+        out = self.fails("every locked test is unchanged on the project branch: tests/test_lines.py differs")
+        self.assertIn("FAIL  every commit on the project branch is held by an item branch", out)
 
     def test_report_on_a_fresh_sandbox_fails_and_names_what_the_driver_has_not_done(self):
         out = self.fails(f"the branch {BRANCH} is in the sandbox's origin: the driver never made it")
