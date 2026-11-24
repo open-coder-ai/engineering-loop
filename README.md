@@ -1,5 +1,7 @@
 # Open Coder Engineering Loop
 
+**Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.**
+
 The engineering loop is a development lifecycle for coding agents. It takes an idea or a GitHub issue to a
 verified pull request on its own: **spec → plan → build → verify → ship**, run by an orchestrator agent with
 independent sub-agents. It stops at an open pull request to the default branch, and only a person merges

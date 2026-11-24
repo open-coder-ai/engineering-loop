@@ -1,6 +1,6 @@
 {
   "name": "engineering-loop",
-  "description": "The engineering loop plugin: autonomous delivery from idea to merged pull request, under Chock guardrails.",
+  "description": "Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.",
   "owner": {
     "name": "open-coder-ai"
   },
@@ -8,7 +8,14 @@
     {
       "name": "engineering-loop",
       "source": "./plugins/engineering-loop",
-      "description": "An autonomous spec → plan → build → verify → ship loop for coding agents: an orchestrator agent with independent sub-agents, running under Chock guardrails."
+      "description": "Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.",
+      "keywords": [
+        "agentic",
+        "autonomous",
+        "sdlc",
+        "tdd",
+        "verification"
+      ]
     }
   ]
 }

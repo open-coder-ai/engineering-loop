@@ -1,11 +1,18 @@
 {
   "name": "engineering-loop",
-  "description": "An autonomous spec → plan → build → verify → ship loop for coding agents: an orchestrator agent with independent sub-agents, running under Chock guardrails.",
+  "description": "Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.",
   "version": "0.12.0",
   "author": {
     "name": "Jothi Mani Rajendran"
   },
   "license": "Apache-2.0",
+  "keywords": [
+    "agentic",
+    "autonomous",
+    "sdlc",
+    "tdd",
+    "verification"
+  ],
   "repository": "https://github.com/open-coder-ai/engineering-loop",
   "agents": [
     "./skills/build/agents/builder-agent.md",
