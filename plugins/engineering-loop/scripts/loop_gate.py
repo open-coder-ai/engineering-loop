@@ -354,14 +354,17 @@ def secret_names():
 
 
 def rule_no_secret_files(repo):
-    """A staged added or renamed file with a secret-looking base name is refused; modified files are not."""
-    added = names(git(repo, "diff", "--cached", "--name-only", "--diff-filter=AR", "-M", "-z"))
+    """A staged or intent-to-add added or renamed file with a secret-looking base name is refused (any case)."""
+    base = "HEAD" if git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False) else \
+        (git(repo, "hash-object", "-t", "tree", "/dev/null") or "").strip()
+    flags = ("--name-only", "--diff-filter=AR", "-M", "-z")
+    added = set(names(git(repo, "diff", "--cached", *flags))) | set(names(git(repo, "diff", base, *flags)))
     patterns, excepted = secret_names()
     found = []
     for path in added:
-        base = path.rsplit("/", 1)[-1]
-        if any(fnmatch.fnmatchcase(base, pattern) for pattern in patterns) and not any(
-                fnmatch.fnmatchcase(base, pattern) for pattern in excepted):
+        name = path.rsplit("/", 1)[-1].lower()
+        if any(fnmatch.fnmatchcase(name, pattern.lower()) for pattern in patterns) and not any(
+                fnmatch.fnmatchcase(name, pattern.lower()) for pattern in excepted):
             found.append(path)
     if found:
         return [f"secret files: {', '.join(sorted(found))} would be added by this commit and look like secrets "

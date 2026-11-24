@@ -1,4 +1,4 @@
-"""Tests for loop_gate.py: the loop's own four rules, as a check and as a pre-tool hook."""
+"""Tests for loop_gate.py: the loop's own five rules, as a check and as a pre-tool hook."""
 import contextlib
 import hashlib
 import io
@@ -306,7 +306,8 @@ class LoopGate(RepoCase):
     def test_every_secret_named_file_is_refused_when_added(self):
         self.spec_and_plan()
         names = [".env", ".env.local", "a/b/.env.production", "server.pem", "tls.key", "id_rsa", "id_dsa", "id_ecdsa",
-                 "id_ed25519", "cert.p12", "cert.pfx", "credentials.json", "web/.npmrc", ".pypirc"]
+                 "id_ed25519", "cert.p12", "cert.pfx", "credentials.json", "web/.npmrc", ".pypirc", ".netrc", ".git-credentials", "a.keystore", "a.jks",
+                 ".ENV", "ID_RSA", "KEY.PEM"]
         for name in names:
             with self.subTest(name=name):
                 self.stage(name)
@@ -319,7 +320,7 @@ class LoopGate(RepoCase):
 
     def test_example_env_files_and_lookalikes_are_not_refused(self):
         self.spec_and_plan()
-        for name in (".env.example", ".env.sample", "conf/.env.template", "environment.py", "key.txt", "ID_RSA"):
+        for name in (".env.example", ".env.sample", "conf/.env.template", "environment.py", "key.txt", "vars.tfvars"):
             self.stage(name)
         code, out, _ = self.gate("commit")
         self.assertEqual(code, 0, out)
@@ -354,6 +355,26 @@ class LoopGate(RepoCase):
         with mock.patch.object(loop_gate, "SECRET_FILES", os.path.join(self.home, "missing.json")):
             with self.assertRaises(loop_gate.CannotCheck):
                 loop_gate.check(self.repo, "commit")
+
+    def test_an_intent_to_add_secret_file_is_refused_before_commit_a(self):
+        self.spec_and_plan()
+        write(self.repo, ".env", "x\n")
+        self.git("add", "-N", "-f", ".env")
+        self.assertIn("secret files: .env", self.gate("commit")[1])
+        self.assertIn("secret files: .env", json.dumps(self.hook("git commit -a -m x")))
+        self.assertIn("secret files: .env", json.dumps(self.hook("git commit .env -m x")))
+
+    def test_a_secret_file_is_refused_in_a_repository_with_no_commits(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        repo = os.path.realpath(folder.name)
+        self.git("init", "-q", "-b", "loop/001-export", repo=repo)
+        for name, flags in ((".env", ["-f"]), (".npmrc", ["-N", "-f"])):
+            write(repo, name, "x\n")
+            self.git("add", *flags, name, repo=repo)
+        found = loop_gate.rule_no_secret_files(repo)
+        self.assertIn(".env", found[0])
+        self.assertIn(".npmrc", found[0])
 
     def test_the_hook_refuses_a_commit_that_adds_a_secret_named_file(self):
         self.spec_and_plan()
