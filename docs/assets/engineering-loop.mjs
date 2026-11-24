@@ -1,6 +1,8 @@
-// Draws the README figure, engineering-loop.png, from engineering-loop.json. Every word comes from the JSON;
-// the browser lays the cards out and a script in the page draws the arrows between them.
-// Usage: node docs/assets/engineering-loop.mjs   (needs `playwright`; CHROMIUM=/path uses a preinstalled Chromium)
+// Draws a README figure, <name>.png, from <name>.json. Every word comes from the JSON; the browser lays the cards
+// out and a script in the page draws the arrows between them. engineering-loop.json is the single-run figure;
+// project-loop.json ("layout": "project") is the project figure, a vertical flow whose arrows the JSON lists.
+// Usage: node docs/assets/engineering-loop.mjs [name]   (default engineering-loop; needs `playwright`;
+// CHROMIUM=/path uses a preinstalled Chromium)
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +11,9 @@ import path from 'node:path';
 // require, not import: it also finds a Playwright installed globally (NODE_PATH).
 const { chromium } = createRequire(import.meta.url)('playwright');
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const F = JSON.parse(readFileSync(path.join(HERE, 'engineering-loop.json'), 'utf8'));
+const NAME = process.argv[2] || 'engineering-loop';
+if (!/^[\w-]+$/.test(NAME)) throw new Error(`not a figure name: ${NAME}`);
+const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
 const P = {
   paper: '#FBF7EE', ink: '#2B2A35', soft: '#5C5A6B', line: '#6B6877', accent: '#C2410C', grey: '#8D8A99', chip: '#fff',
   fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8' },
@@ -60,79 +64,137 @@ svg{position:absolute;left:0;top:0;z-index:0;overflow:visible}
 .own{display:inline-flex;flex-direction:column;align-items:center;padding:3px 10px;border:1.5px dashed ${P.accent};border-radius:14px;color:${P.accent};font-size:12.5px;font-weight:700;white-space:nowrap}
 .own span{font-size:12px;font-weight:500;color:${P.ink}}
 .footer{font-size:16px;color:${P.soft};margin-top:22px}
+.note{font-size:14px;line-height:19px;color:${P.ink};margin-top:14px;padding:8px 12px;border:1.5px dashed ${P.accent};border-radius:12px}
 `;
 
-const lands = (id, r, row) => card(id, r.where === 'specs repo' ? P.fill.specs : P.fill.production, r.name, r.line, row, 8, `<div class="where">${esc(r.where)}</div>`);
-const card = (id, fill, name, line, row, col, inner = '') =>
-  `<div class="card" id="${id}" style="grid-row:${row};grid-column:${col};background:${fill}"><div class="name">${esc(name)}</div><div class="line">${esc(line)}</div>${inner}</div>`;
-const badge = (c) => `<div class="badge ${c.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(c.label)}</div>`;
-const agents = (s, row) => `<div class="card" id="agents-${s.id}" style="grid-row:${row};grid-column:2;background:${P.fill[s.id]}">${s.groups
-  .map((g) => `${g.caption ? `<div class="caption">${esc(g.caption)}</div>` : ''}<div class="chips">${g.agents.map((a) => `<span class="agent"><span class="dot"></span>${esc(a.label)}</span>`).join('')}</div>`)
-  .join('')}</div>`;
+const singleRun = () => {
+  const lands = (id, r, row) => card(id, r.where === 'specs repo' ? P.fill.specs : P.fill.production, r.name, r.line, row, 8, `<div class="where">${esc(r.where)}</div>`);
+  const card = (id, fill, name, line, row, col, inner = '') =>
+    `<div class="card" id="${id}" style="grid-row:${row};grid-column:${col};background:${fill}"><div class="name">${esc(name)}</div><div class="line">${esc(line)}</div>${inner}</div>`;
+  const badge = (c) => `<div class="badge ${c.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(c.label)}</div>`;
+  const agents = (s, row) => `<div class="card" id="agents-${s.id}" style="grid-row:${row};grid-column:2;background:${P.fill[s.id]}">${s.groups
+    .map((g) => `${g.caption ? `<div class="caption">${esc(g.caption)}</div>` : ''}<div class="chips">${g.agents.map((a) => `<span class="agent"><span class="dot"></span>${esc(a.label)}</span>`).join('')}</div>`)
+    .join('')}</div>`;
 
-const FIRST = 3, last = FIRST + F.stages.length - 1;
-const tag = (t, skill, cls = '') => `<span class="tag ${cls}">${esc(t.tag)}<span class="mono">${esc(skill)}</span></span>`;
-const cycle = (s) => `<div class="cycle"><i>↻</i><span>${esc(s.loop)}</span></div>`;
-const rows = F.stages
-  .map((s, i) => `<div class="band" style="grid-row:${FIRST + i};grid-column:2/5">${tag(F.inner, F.inner.skill + s.id)}</div>`
-    + agents(s, FIRST + i) + card(`stage-${s.id}`, P.fill[s.id], s.name, s.line, FIRST + i, 4, cycle(s) + s.checks.map(badge).join(''))
-    + lands(`repo-${s.id}`, s.repo, FIRST + i))
-  .join('');
+  const FIRST = 3, last = FIRST + F.stages.length - 1;
+  const tag = (t, skill, cls = '') => `<span class="tag ${cls}">${esc(t.tag)}<span class="mono">${esc(skill)}</span></span>`;
+  const cycle = (s) => `<div class="cycle"><i>↻</i><span>${esc(s.loop)}</span></div>`;
+  const rows = F.stages
+    .map((s, i) => `<div class="band" style="grid-row:${FIRST + i};grid-column:2/5">${tag(F.inner, F.inner.skill + s.id)}</div>`
+      + agents(s, FIRST + i) + card(`stage-${s.id}`, P.fill[s.id], s.name, s.line, FIRST + i, 4, cycle(s) + s.checks.map(badge).join(''))
+      + lands(`repo-${s.id}`, s.repo, FIRST + i))
+    .join('');
 
-// Runs in the page: draws each arrow between the cards the browser has laid out, and puts its label beside it.
-const DRAW = `(() => {
-  const F = ${JSON.stringify({ arrows: F.arrows, ids: F.stages.map((s) => s.id) })};
+  // Runs in the page: draws each arrow between the cards the browser has laid out, and puts its label beside it.
+  const DRAW = `(() => {
+    const F = ${JSON.stringify({ arrows: F.arrows, ids: F.stages.map((s) => s.id) })};
+    const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
+    const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left - g0.left, y: r.top - g0.top, w: r.width, h: r.height, r: r.right - g0.left, b: r.bottom - g0.top }; };
+    svg.setAttribute('width', g0.width); svg.setAttribute('height', g0.height);
+    const line = (d, outer) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', outer ? '${P.accent}' : '${P.line}'); p.setAttribute('stroke-width', outer ? '2.6' : '1.8'); p.setAttribute('marker-end', outer ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
+    const label = (text, x, y, anchor) => { const e = document.createElement('div'); e.className = 'label'; e.textContent = text; grid.appendChild(e); const w = e.getBoundingClientRect().width; e.style.left = (anchor === 'center' ? x - w / 2 : anchor === 'right' ? x - w : x) + 'px'; e.style.top = (y - 7) + 'px'; };
+    const you = box('you'), orch = box('orchestrator'), first = box('stage-' + F.ids[0]);
+    line('M' + you.r + ' ' + (you.y + 26) + ' H' + orch.x); label(F.arrows.ask, (you.r + orch.x) / 2, you.y + 10, 'center');
+    line('M' + (orch.x + 24) + ' ' + orch.b + ' V' + first.y, true);
+    const outer = document.getElementById('outer'); outer.style.left = (orch.x + 38) + 'px'; outer.style.top = (orch.b + 12) + 'px';
+    label(F.arrows.run, orch.x + 38, orch.b + 44, 'left');
+    const branch = box('branch'); line('M' + orch.r + ' ' + (orch.y + 26) + ' H' + branch.x); label(F.arrows.branch, orch.r + 37, orch.y + 10, 'center');
+    F.ids.forEach((id, i) => {
+      const s = box('stage-' + id), a = box('agents-' + id), r = box('repo-' + id), y = s.y + 26;
+      line('M' + s.x + ' ' + (s.y + 16) + ' H' + a.r); label(F.arrows.start, (s.x + a.r) / 2, s.y + 3, 'center');
+      line('M' + a.r + ' ' + (s.y + 34) + ' H' + s.x); label(F.arrows.back_files, (s.x + a.r) / 2, s.y + 47, 'center');
+      line('M' + s.r + ' ' + y + ' H' + r.x); label(i === F.ids.length - 1 ? F.arrows.open : F.arrows.commit, s.r + 37, y - 16, 'center');
+      if (i === 0) return;
+      const up = box('stage-' + F.ids[i - 1]);
+      line('M' + (s.x + 24) + ' ' + up.b + ' V' + s.y, true);
+      if (id === 'verify') { line('M' + (s.r - 30) + ' ' + s.y + ' V' + up.b, true); label(F.arrows.back, s.r - 42, (up.b + s.y) / 2, 'right'); }
+    });
+  })()`;
+
+  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+  <style>${CSS}</style></head><body><div class="figure">
+  <h1>${esc(F.title)}</h1>
+  <div class="grid">
+  <svg xmlns="http://www.w3.org/2000/svg"><defs>
+  <marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
+  <marker id="outer-end" markerWidth="8" markerHeight="8" refX="6.4" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="${P.accent}" stroke-width="1.4"/></marker>
+  </defs></svg>
+  <div class="frame" style="grid-row:1/${last + 1};grid-column:1/6"><b>${esc(F.frame)}</b></div>
+  <div class="frame repo" style="grid-row:1/${last + 1};grid-column:7/10"><b>${esc(F.repo_frame)}</b></div>
+  ${card('you', P.fill.you, F.you.name, F.you.line, 1, 2)}${lands('branch', F.branch, 1)}${card('orchestrator', P.fill.orchestrator, F.orchestrator.name, F.orchestrator.line, 1, 4)}
+  <span id="outer" class="tag outer">${esc(F.outer.tag)}<span class="mono">${esc(F.outer.skill)}</span></span>
+  ${rows}
+  </div>
+  <div style="margin-top:44px">
+  <div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
+  <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
+  <div class="key"><span class="stroke"></span>${esc(F.key.outer)}</div>
+  <div class="key"><span class="swatch loop"></span>${esc(F.key.inner)}</div>
+  <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
+  <div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
+  <div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>
+  </div>
+  <div class="eyebrow">${esc(F.rules_title)}</div>
+  <div class="rules">${F.rules.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}<span class="own">${esc(F.optional.label)}<span>${esc(F.optional.line)}</span></span></div>
+  <div class="footer">${esc(F.footer)}</div>
+  ${F.project_note ? `<div class="note">${esc(F.project_note)}</div>` : ''}
+  </div></body></html>`;
+  return { HTML, DRAW };
+};
+
+// The project figure: a vertical flow of cards in two columns, a band round the per-item cards, and the arrows the
+// JSON lists, each drawn between the cards the browser has laid out.
+const projectFlow = () => {
+  const block = (c) => `<div class="card" id="${c.id}" style="grid-row:${c.row}${c.rows ? `/${c.row + c.rows}` : ''};grid-column:${c.col === 1 ? 2 : 4};background:${P.fill[c.fill]}">`
+    + `<div class="name">${esc(c.name)}</div><div class="line">${esc(c.line)}</div>`
+    + (c.cycle ? `<div class="cycle"><i>↻</i><span>${esc(c.cycle)}</span></div>` : '')
+    + (c.agents ? `<div class="chips">${c.agents.map((a) => `<span class="agent"><span class="dot"></span>${esc(a.label)}</span>`).join('')}</div>` : '')
+    + (c.checks || []).map((k) => `<div class="badge ${k.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(k.label)}</div>`).join('')
+    + (c.where ? `<div class="where">${esc(c.where)}</div>` : '') + '</div>';
+  const at = (id) => F.cards.find((c) => c.id === id);
+  const band = `<div class="band" style="grid-row:${at(F.band.from).row}/${at(F.band.to).row + 1};grid-column:1/3"><span class="tag">${esc(F.band.tag)}<span class="mono">${esc(F.band.skill)}</span></span></div>`;
+  const DRAW = `(() => {
+  const F = ${JSON.stringify({ arrows: F.arrows })};
   const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
   const box = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { x: r.left - g0.left, y: r.top - g0.top, w: r.width, h: r.height, r: r.right - g0.left, b: r.bottom - g0.top }; };
   svg.setAttribute('width', g0.width); svg.setAttribute('height', g0.height);
-  const line = (d, outer) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', outer ? '${P.accent}' : '${P.line}'); p.setAttribute('stroke-width', outer ? '2.6' : '1.8'); p.setAttribute('marker-end', outer ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
-  const label = (text, x, y, anchor) => { const e = document.createElement('div'); e.className = 'label'; e.textContent = text; grid.appendChild(e); const w = e.getBoundingClientRect().width; e.style.left = (anchor === 'center' ? x - w / 2 : anchor === 'right' ? x - w : x) + 'px'; e.style.top = (y - 7) + 'px'; };
-  const you = box('you'), orch = box('orchestrator'), first = box('stage-' + F.ids[0]);
-  line('M' + you.r + ' ' + (you.y + 26) + ' H' + orch.x); label(F.arrows.ask, (you.r + orch.x) / 2, you.y + 10, 'center');
-  line('M' + (orch.x + 24) + ' ' + orch.b + ' V' + first.y, true);
-  const outer = document.getElementById('outer'); outer.style.left = (orch.x + 38) + 'px'; outer.style.top = (orch.b + 12) + 'px';
-  label(F.arrows.run, orch.x + 38, orch.b + 44, 'left');
-  const branch = box('branch'); line('M' + orch.r + ' ' + (orch.y + 26) + ' H' + branch.x); label(F.arrows.branch, orch.r + 37, orch.y + 10, 'center');
-  F.ids.forEach((id, i) => {
-    const s = box('stage-' + id), a = box('agents-' + id), r = box('repo-' + id), y = s.y + 26;
-    line('M' + s.x + ' ' + (s.y + 16) + ' H' + a.r); label(F.arrows.start, (s.x + a.r) / 2, s.y + 3, 'center');
-    line('M' + a.r + ' ' + (s.y + 34) + ' H' + s.x); label(F.arrows.back_files, (s.x + a.r) / 2, s.y + 47, 'center');
-    line('M' + s.r + ' ' + y + ' H' + r.x); label(i === F.ids.length - 1 ? F.arrows.open : F.arrows.commit, s.r + 37, y - 16, 'center');
-    if (i === 0) return;
-    const up = box('stage-' + F.ids[i - 1]);
-    line('M' + (s.x + 24) + ' ' + up.b + ' V' + s.y, true);
-    if (id === 'verify') { line('M' + (s.r - 30) + ' ' + s.y + ' V' + up.b, true); label(F.arrows.back, s.r - 42, (up.b + s.y) / 2, 'right'); }
+  const line = (d, strong) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', 'none'); p.setAttribute('stroke', strong ? '${P.accent}' : '${P.line}'); p.setAttribute('stroke-width', strong ? '2.6' : '1.8'); p.setAttribute('marker-end', strong ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(p); };
+  const label = (text, x, y, anchor, turned) => { const e = document.createElement('div'); e.className = 'label'; e.textContent = text; if (turned) e.style.cssText = 'writing-mode:vertical-rl;transform:rotate(180deg)'; grid.appendChild(e); const r = e.getBoundingClientRect(); e.style.left = (turned ? x - r.width / 2 : anchor === 'center' ? x - r.width / 2 : x) + 'px'; e.style.top = (turned ? y - r.height / 2 : y - 7) + 'px'; };
+  F.arrows.forEach((a) => {
+    const s = box(a.from), t = box(a.to), strong = !!a.strong;
+    if (a.dir === 'down') { line('M' + (s.x + 24) + ' ' + s.b + ' V' + t.y, strong); if (a.label) label(a.label, s.x + 36, (s.b + t.y) / 2, 'left'); }
+    else if (a.dir === 'right') { const y = Math.min(Math.max(s.y + 26, t.y + 20), t.b - 20); line('M' + s.r + ' ' + y + ' H' + t.x); label(a.label, (s.r + t.x) / 2, y - 12, 'center'); }
+    else if (a.dir === 'both') { line('M' + s.r + ' ' + (s.y + 22) + ' H' + t.x); label(a.label, (s.r + t.x) / 2, s.y + 9, 'center'); line('M' + t.x + ' ' + (s.y + 44) + ' H' + s.r); label(a.label2, (s.r + t.x) / 2, s.y + 57, 'center'); }
+    else if (a.dir === 'back') { const x = s.x - 17; line('M' + s.x + ' ' + (s.y + s.h / 2) + ' H' + x + ' V' + (t.y + t.h / 2) + ' H' + t.x, true); label(a.label, x, (s.y + t.b) / 2, 'center', true); }
   });
 })()`;
-
-const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
-<style>${CSS}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:46px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">
 <h1>${esc(F.title)}</h1>
-<div class="grid">
+<div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
 <marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
 <marker id="outer-end" markerWidth="8" markerHeight="8" refX="6.4" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="${P.accent}" stroke-width="1.4"/></marker>
 </defs></svg>
-<div class="frame" style="grid-row:1/${last + 1};grid-column:1/6"><b>${esc(F.frame)}</b></div>
-<div class="frame repo" style="grid-row:1/${last + 1};grid-column:7/10"><b>${esc(F.repo_frame)}</b></div>
-${card('you', P.fill.you, F.you.name, F.you.line, 1, 2)}${lands('branch', F.branch, 1)}${card('orchestrator', P.fill.orchestrator, F.orchestrator.name, F.orchestrator.line, 1, 4)}
-<span id="outer" class="tag outer">${esc(F.outer.tag)}<span class="mono">${esc(F.outer.skill)}</span></span>
-${rows}
+${band}${F.cards.map(block).join('')}
 </div>
 <div style="margin-top:44px">
 <div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
 <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
-<div class="key"><span class="stroke"></span>${esc(F.key.outer)}</div>
-<div class="key"><span class="swatch loop"></span>${esc(F.key.inner)}</div>
+<div class="key"><span class="stroke"></span>${esc(F.key.flow)}</div>
+<div class="key"><span class="swatch loop"></span>${esc(F.key.item)}</div>
 <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>
 </div>
-<div class="eyebrow">${esc(F.rules_title)}</div>
-<div class="rules">${F.rules.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}<span class="own">${esc(F.optional.label)}<span>${esc(F.optional.line)}</span></span></div>
 <div class="footer">${esc(F.footer)}</div>
 </div></body></html>`;
+  return { HTML, DRAW };
+};
+
+const { HTML, DRAW } = F.layout === 'project' ? projectFlow() : singleRun();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
 const page = await (await browser.newContext({ deviceScaleFactor: 2 })).newPage();
@@ -142,7 +204,7 @@ const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "Je
 const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
 if (!loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
 await page.evaluate(DRAW);
-const out = path.join(process.env.OUT_DIR || HERE, 'engineering-loop.png');
+const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
 await page.locator('.figure').screenshot({ path: out });
 await browser.close();
 console.log(out);

@@ -1,5 +1,5 @@
 {
-  "_": "Every word of the README figure (engineering-loop.png). engineering-loop.mjs draws it; tests/test_figure.py checks that the agents, scripts and rules named here are the ones the plugin ships.",
+  "_": "Every word of the README figure (engineering-loop.png). engineering-loop.mjs draws it; tests/test_figure.py checks that the agents and scripts named here and in project-loop.json are, together, exactly the ones the plugin ships.",
   "title": "From an idea to a verified pull request: one outer loop, and an inner loop in every stage.",
   "frame": "The loop: one branch and one reserved spec folder per piece of work",
   "repo_frame": "Where it lands",
@@ -22,13 +22,8 @@
     {
       "id": "spec", "loop": "start, check it yourself, send fixes back: at most 2 rounds", "name": "1 Spec",
       "line": "Writes the requirements, each with an ID and a way to test it. No design.",
-      "groups": [
-        {"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]},
-        {"caption": "project intake", "agents": [{"label": "backlog challenger agent", "file": "skills/project/agents/backlog-challenger-agent.md"}]}
-      ],
-      "checks": [
-        {"label": "backlog check", "script": "check_backlog.py"}
-      ],
+      "groups": [{"agents": [{"label": "spec critic agent", "file": "skills/spec/agents/spec-critic-agent.md"}]}],
+      "checks": [],
       "repo": {"name": "spec.md", "line": "what to build", "where": "specs repo"}
     },
     {
@@ -89,9 +84,6 @@
       "checks": [
         {"label": "run summary", "script": "collect_run_summary.py"},
         {"label": "merge policy", "script": "merge_policy.py"},
-        {"label": "project driver", "script": "project_run.py"},
-        {"label": "project preflight", "script": "preflight.py"},
-        {"label": "project verify", "script": "project_verify.py"},
         {"label": "gate: before the pull request", "script": "loop_gate.py", "gate": true},
         {"label": "gate: before the merge", "script": "loop_gate.py", "gate": true}
       ],
@@ -110,5 +102,6 @@
   "rules_title": "The loop's own rules",
   "rules": ["tests locked once committed", "no loop files in the production repo", "no code without a spec", "the commit merged is the one verified"],
   "optional": {"label": "+ Chock, optional", "line": "general safety"},
-  "footer": "No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests itself."
+  "footer": "No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests itself.",
+  "project_note": "In project mode a driver runs this loop once for each item of an approved backlog, with no pull request: each item is delivered to a project branch by fast-forward. See the project figure, project-loop.png."
 }
