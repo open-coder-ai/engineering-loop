@@ -33,6 +33,12 @@ class BuildInputs(unittest.TestCase):
         self.assertIn("a fresh one for the third", text)
         self.assertIn("diagnosis", text[text.index("The third round's agent"):])
 
+    def test_step_seven_reruns_the_whole_suite_after_a_fix_that_changed_code(self):
+        text = read("build", "SKILL.md")
+        step = text[text.index("7. **Fix rounds**"):text.index("8. Run `git status`")]
+        self.assertIn("after any fix round that changed code, re-run step 5's whole-suite run before the commit", step)
+        self.assertIn("only on green", step)
+
     def test_reviewers_are_handed_a_command_not_a_pasted_diff(self):
         for name in ("reviewer-agent.md", "security-reviewer-agent.md"):
             self.assertIn("the command that prints", read("build", "agents", name), name)
@@ -40,7 +46,7 @@ class BuildInputs(unittest.TestCase):
 
     def test_failing_output_goes_by_path_with_its_tail(self):
         self.assertIn("the last 40 lines and the path", read("rules", "evidence.md"))
-        self.assertIn("--tail 40", read("build", "SKILL.md"))
+        self.assertIn("--tail [N from evidence.md]", read("build", "SKILL.md"))
 
     def test_the_branch_review_triages_the_non_blocking_lines(self):
         self.assertIn("non-blocking.md", read("build", "SKILL.md"))

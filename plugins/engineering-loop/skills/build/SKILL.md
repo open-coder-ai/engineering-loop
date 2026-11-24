@@ -67,13 +67,12 @@ progress.md that the baseline was red; verify still needs the suite green.
    - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `evidence.md`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
-   task touches them), lint and type checks. This is the one whole-suite run of the task: the implementer runs only the
+   task touches them), lint and type checks. This is the whole-suite run of the task (step 7 repeats it after a fix): the implementer runs only the
    task's tests, lint and types. Save each full output under `[spec-folder]/.run/handoff/T[nn]/` and read it, and hand
-   an agent only what `evidence.md` says (command, exit status, the failing tests and the tail of the output, and
-   the path of the full log). Then run the three scripts in one call and read
+   an agent only what `evidence.md` says. Then run the three scripts in one call and read
    its three lines:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
-   started from] --tail 40` (`--tail N` keeps only the last N lines of a failing check's text). It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
+   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
    prints one line each, the full text only for one that fails.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
@@ -113,7 +112,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    task keeps failing". The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
    `engineering-loop:builder-agent`), given the diagnosis written for the table below, every open findings file,
    and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests. A security finding is routed exactly like the reviewer's; you never
-   waive one. Re-run only the check that failed, then verify-lock (`check_task.py`); each reviewer re-reviews only
+   waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
+   whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
    what changed, from its own earlier findings. A finding that asks for something the plan lacks is a PLAN GAP, not a
    fix round.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
