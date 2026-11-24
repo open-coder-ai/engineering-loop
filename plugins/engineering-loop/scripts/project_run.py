@@ -465,6 +465,8 @@ def render(status):
                       f"{held.get('heartbeat_at') or 'none yet'}"]
     if status["stopped"]:
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
+    if status.get("probe_note"):
+        lines += ["", f"Preflight: {status['probe_note']}"]
     if status.get("final_pr"):
         lines += ["", f"Final pull request: #{status['final_pr']}" + (" (incomplete)" if status["incomplete"] else "")]
     lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
@@ -890,6 +892,8 @@ def deliver(ctx, status, item, result, spec):
     commit = str(result.get("commit") or "").lower()
     if not FULL.match(commit):
         return "failed", "result.json names no full 40-hex commit"
+    if not ctx["cfg"]["suite"] and not ctx["cfg"].get("later"):
+        raise Refused("preflight.md names no test command, so an item cannot be delivered without running a suite")
     tip = project_tip(ctx, status)
     code, pushed = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/loop/{name}")
     if code != 0:
@@ -959,7 +963,9 @@ def progressed(ctx, spec):
     if agent_runs(spec) > 0 or any(os.path.exists(os.path.join(spec, name)) for name in PROGRESS):
         return True
     name, repo = os.path.basename(spec), ctx["production"]
-    run_git(repo, "fetch", "--quiet", "origin")
+    code, output = run_git(repo, "fetch", "--quiet", "origin")
+    if code != 0:
+        raise Refused(f"cannot fetch origin to look for the item branch loop/{name}: {output}")
     return any(run_git(repo, "rev-parse", "--verify", "--quiet", ref.format(name))[0] == 0
                for ref in ("refs/heads/loop/{}", "refs/remotes/origin/loop/{}"))
 
@@ -1039,17 +1045,22 @@ def finish(ctx, status, checked=False):
     tested = ctx.get("suite_tip") in (None, tip)  # a green run of the loop on an earlier tip is run again
     failing = None if checked and tested else suite_state(ctx, status, tip)
     record = os.path.join(ctx["folder"], project_verify.RECORD)
+    commands = [(command, f"exit 0 on {tip[:12]}") for command in suite_of(ctx, status)]
     if failing is None and not record_stands(ctx, status):
-        commands = [(command, f"exit 0 on {tip[:12]}") for command in suite_of(ctx, status)]
         write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
     if failing:
         status["stopped"] = {"reason": f"the project branch is red ({failing})", "needs": "a person to fix it"}
+    elif not commands:
+        status["incomplete"] = True
+        status["stopped"] = {"reason": "the project is not green: every test command is deferred until an item "
+                                       "merges, and none was run", "needs": "a person to run the tests before "
+                                                                            "opening the pull request"}
     elif status["incomplete"]:
         status["stopped"] = {"reason": "the project is incomplete: items are failed, parked or blocked",
                              "needs": "a person to read the status and the record before opening the pull request"}
     save(ctx, status)
     publish(ctx, "project status: final record", (record,) if failing is None else ())
-    if failing is None:
+    if failing is None and commands:
         say_next(ctx, status, record)
     return 1 if status["stopped"] else 0
 
@@ -1088,7 +1099,16 @@ def loop(ctx, status, backlog, preflight=False):
                     os.remove(ctx["stop_file"])
                 raise Stopped("a stop request was left", "a person to resume")
             check_project(ctx, status["approval"])
-            budget_stop(ctx, status)  # before the preflight: its probe is a paid session
+            try:
+                budget_stop(ctx, status)  # before the preflight: its probe is a paid session
+            except Stopped:
+                settle(status, backlog)
+                repair = status.get("repair")
+                if not (repair and status["items"][repair["item"]]["state"] == "running") and not any(
+                        status["items"][item["id"]]["state"] in ("running", "ready") for item in backlog):
+                    save(ctx, status)
+                    return finish(ctx, status)  # nothing is left to start: the spent budget still gets its record
+                raise
             if preflight:
                 preflight = False
                 count_probe(status, run_preflight(ctx))
@@ -1236,8 +1256,13 @@ def final(args):
         status["stopped"] = None
         try:
             check_project(ctx, status["approval"])
-            budget_stop(ctx, status)  # before the preflight: its probe is a paid session
-            count_probe(status, run_preflight(ctx))
+            try:
+                budget_stop(ctx, status)  # the probe is a paid session: none starts once the budget is reached
+            except Stopped:
+                print("final: probe not run: budget reached")
+                status["probe_note"] = "probe not run: budget reached"
+            else:
+                count_probe(status, run_preflight(ctx))
         except Stopped as halt:
             raise Refused(f"{halt.reason}; {halt.needs}")
         return finish(ctx, status)

@@ -671,6 +671,37 @@ class DriverFixes(unittest.TestCase):
                 project_run.finish(ctx, status, checked=True)
             self.assertEqual(state.called, ran, tip)
 
+    def test_deliver_refuses_when_no_test_command_is_named_at_all(self):
+        ctx = {"production": "x", "cfg": {"suite": [], "later": [], "default": "main"}}
+        status = {"branch": "project/x", "items": {"W001": {"state": "running"}}}
+        with self.assertRaisesRegex(project_run.Refused, "no test command"):
+            project_run.deliver(ctx, status, "W001", {"commit": "c" * 40}, "/s/001-w")
+
+    def test_progressed_refuses_when_the_fetch_fails_instead_of_hiding_a_pushed_branch(self):
+        spec = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, spec, True)
+        with mock.patch.object(project_run, "run_git", return_value=(1, "network down")), \
+                mock.patch.object(project_run, "agent_runs", return_value=0):
+            with self.assertRaisesRegex(project_run.Refused, "cannot fetch origin"):
+                project_run.progressed({"production": "x"}, spec)
+
+    def test_finish_with_every_command_deferred_and_no_item_merged_writes_no_green_record(self):
+        ctx = {"production": "x", "folder": "/f", "cfg": {"suite": [], "later": ["python later.py"], "hours": 1.0}}
+        status = {"branch": "p", "items": {"W001": {"state": "ready"}}, "stopped": None, "totals": {}}
+        with mock.patch.object(project_run, "project_tip", return_value="a" * 40), \
+                mock.patch.object(project_run, "record_stands", return_value=False), \
+                mock.patch.object(project_run, "write_atomic") as written, mock.patch.object(project_run, "save"), \
+                mock.patch.object(project_run, "publish"), mock.patch.object(project_run, "say_next") as say, \
+                mock.patch.object(project_run.project_verify, "build", return_value="") as build:
+            code = project_run.finish(ctx, status)
+        self.assertEqual(code, 1)
+        say.assert_not_called()
+        written.assert_called_once()
+        self.assertEqual(build.call_args[0][2], [])
+        self.assertTrue(status["incomplete"])
+        self.assertIn("deferred", status["stopped"]["reason"])
+        self.assertIn("none was run", status["stopped"]["reason"])
+
     def session(self, hours, spent_hours, item_before=0.0):
         """Run run_session() against a stand-in that waits for the deadline; return the seconds it waited."""
         started = (datetime.datetime.now().astimezone() - datetime.timedelta(hours=spent_hours)).isoformat()
@@ -711,7 +742,7 @@ class DriverFixes(unittest.TestCase):
         with mock.patch.multiple(project_run, save=mock.DEFAULT, highest_spec=mock.DEFAULT, project_tip=mock.DEFAULT,
                                  spec_for=mock.DEFAULT, result_of=mock.DEFAULT, check_project=mock.DEFAULT,
                                  run_session=mock.DEFAULT, end_item=mock.DEFAULT, run_git=mock.DEFAULT) as fakes:
-            fakes["run_git"].return_value = (1, "")  # no item branch either
+            fakes["run_git"].side_effect = lambda _, *a: (0, "") if a[0] == "fetch" else (1, "")  # no item branch
             fakes["highest_spec"].return_value = 4
             fakes["spec_for"].return_value = folder  # reserved by attempt 1, holds nothing
             fakes["result_of"].return_value = None
@@ -1011,6 +1042,24 @@ class Projects(unittest.TestCase):
                                          "W005": "waiting"})
         self.assertIn("budget of 2 sessions", self.status()["stopped"]["reason"])
         self.assertNotIn("session W003", self.events_seen())
+
+    def test_a_project_that_used_its_whole_budget_still_gets_its_final_record(self):
+        self.write_project(
+            **{"Budget": "per item [80] agent runs · project [5] sessions · [none] tokens · [none] hours"})
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.status()["totals"]["sessions"], 5)
+        self.assertTrue(os.path.exists(os.path.join(self.folder, "project-verify.md")), os.listdir(self.folder))
+        counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
+        calls = os.path.join(self.tmp, "preflight-calls")
+        os.remove(os.path.join(self.folder, "project-verify.md"))
+        code, out, err = self.driver("finish", "--preflight", f"{sys.executable} {counter} {calls}")
+        self.assertEqual(code, 0, out + err)
+        self.assertFalse(os.path.exists(calls))
+        self.assertEqual(self.status()["totals"]["sessions"], 5)
+        self.assertIn("probe not run: budget reached", out)
+        self.assertIn("probe not run: budget reached", self.status()["probe_note"])
+        self.assertTrue(os.path.exists(os.path.join(self.folder, "project-verify.md")))
 
     def test_one_session_left_and_a_missing_result_give_exactly_one_launch(self):
         self.write_project(

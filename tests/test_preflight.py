@@ -819,5 +819,15 @@ class Command(Case):
         self.assertNotIn("v4lue-never-printed", out + err)
 
 
+class TemplateCommands(unittest.TestCase):
+    """The preflight template names every command check 11 needs."""
+
+    def test_a_preflight_written_from_the_template_passes_the_command_check(self):
+        path = os.path.join(SCRIPTS, "..", "skills", "rules", "templates", "project-preflight.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(preflight.missing_commands(project_run.allowed_commands(text)), [])
+
+
 if __name__ == "__main__":
     unittest.main()
