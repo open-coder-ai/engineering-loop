@@ -18,10 +18,12 @@ Everything below is on `main`. Plugin version 0.11.0.
 - Branch `dry-run`: `/engineering-loop:dry-run` and `scripts/dry_run.py`, the whole loop on a built-in use case in
   a local sandbox, with a gate rule that refuses a push to a git host or a pull request from the sandbox. A real
   agent has run it once, on 2026-11-22 (see "First dry run by a real agent"); it passed.
-- The four agents that produce findings (spec critic, plan challenger, reviewer, security reviewer) are strictly
-  read-only again (owner decision of 2026-11-22): their whole reply is the findings and the orchestrator agent
-  saves it, unchanged, to the findings file. The dry run's settings file no longer carries a long sandbox path as
-  its production repo. Both are unrun until the next dry run.
+- The spec critic and plan challenger are strictly read-only (owner decision of 2026-11-22): their whole reply is
+  the findings and the orchestrator agent saves it, unchanged, to the findings file. The reviewer and security
+  reviewer have `Read, Grep, Glob, Bash`: `Bash` is not a sandbox, so they could write anywhere. They write only
+  their own findings, to the file the orchestrator names, through `save-findings` (owner decision of 2026-11-24,
+  superseding the read-only wording for these two). The dry run's settings file no longer carries a long sandbox
+  path as its production repo. Both are unrun until the next dry run.
 - **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow. Measured on
