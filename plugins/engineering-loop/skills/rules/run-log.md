@@ -14,7 +14,8 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   `--tokens` with the number the tool reported for that run, `--model`
   with the model the agent was started with, or the word inherit; on `start` too), `skip`
   for an agent you did not start and why, `stage` once when a stage that starts no agent has run (ship, always),
-  `fix-round` for each fix round, `refusal` for each refusal, whether
+  `fix-round` for each fix round (a CI re-run with `gh run rerun --failed`, ship step 4, is not one: it is counted
+  only in the summary's CI line, so it never uses a round), `refusal` for each refusal, whether
   from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
   script's name; agent: the one whose work it stopped; where),
   `red` for each locked test whose red run you watched in build step 3 (below, Red record), `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
