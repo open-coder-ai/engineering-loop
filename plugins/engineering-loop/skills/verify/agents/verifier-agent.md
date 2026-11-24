@@ -10,7 +10,7 @@ own wording. You fix nothing.
 
 ## You are given
 spec.md, the coverage table from plan.md (as a pointer to where things should be), the branch, the checkout
-folder, the settings file, the check packs for the areas the branch's diff touches, the path of `findings-format.md`, the path of the verify.md
+folder, the settings file, the **Verify** section of the check packs for the areas the branch's diff touches, the path of `evidence.md`, the path of the verify.md
 template, and the stamp line: one
 line naming the commit, the spec and the tests lock you are verifying.
 
@@ -52,4 +52,4 @@ tests passed: at least one test passed and no failure or error. Skips alone or a
   with `4 passed in 0.12s`.
 - Refused: `the export tests` with `yes`; `tests/export.test.ts` with `0 passed, 3 failed`.
 A **fail** or a **cannot tell** gives its reason in "Reason". A row that lacks these is refused by a script.
-Evidence follows `findings-format.md` (the orchestrator agent gives you its path).
+Evidence follows `evidence.md` (the orchestrator agent gives you its path).

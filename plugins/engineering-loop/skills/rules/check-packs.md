@@ -13,17 +13,22 @@ Each pack has five sections, and each agent applies its own:
 | Plan | planner agent, plan challenger agent |
 | Tests | test author agent, builder agent |
 | Code | implementer agent, builder agent |
-| Review | reviewer agent |
+| Review | reviewer agent, security reviewer agent |
 | Verify | verifier agent |
 
 - **The plan picks the packs.** `check_coverage.py [spec-folder] --stage plan` compares each task's Checks line with
   the areas its sizing block and files select (`select_checks.py plan` does the same, on its own) and refuses a
-  mismatch. Build reads the packs the plan lists (`check_coverage.py [spec-folder] --task T[nn]` prints them) and never selects them.
+  mismatch. Build reads the packs the plan lists (`check_coverage.py [spec-folder] --task T[nn]` prints them) and never selects them;
+  `select_checks.py plan [spec-folder]/plan.md --task T[nn] --section [section]` prints the section an agent is handed.
   On each task's diff, `... select_checks.py" diff --base [commit the task started from] --plan
   [spec-folder]/plan.md --task T[nn]` prints the areas the diff really touches, with the file or line that picked
   each one: a check of the work against the plan.
-- **Hand over files.** Give each agent the pack files for its task, by full path, with its other inputs. An agent
-  told only the area's name has not been given the pack.
+- **Hand over the section, not the file.** Give each agent only the section it applies, with its other inputs: add
+  `--section Plan|Tests|Code|Review|Verify` to `select_checks.py plan` or `diff`, and hand over the text it prints
+  under each pack (`--only security,dependencies` limits it to those packs). The planner agent is handed
+  `select_checks.py packs --section Plan`: the Plan section of every pack, which is how it chooses the areas. An agent
+  told only the area's name has not been given the pack; one handed the whole file has been given the other four
+  sections it does not apply.
 - **An undeclared area is a finding.** When the diff selection exits 1 ("UNDECLARED by the plan"), the diff touches
   an area the plan did not declare. Read the line it printed: if it is real, it is a PLAN GAP (the rules): the planner
   agent adds the area to the task's Checks line and sizing block, and build uses the packs of the amended plan; if the
@@ -31,7 +36,7 @@ Each pack has five sections, and each agent applies its own:
 - **The security reviewer agent** (`engineering-loop:security-reviewer-agent`) is the one check that gets its own
   session. It runs when a selection says "security reviewer agent: yes" (the security or dependencies area is
   touched), at the same time as the reviewer agent, and is given only the diff, the spec's requirements and
-  constraints, the security pack, and the dependencies pack when a dependency changed. A blocking security finding
+  constraints, the Code and Review sections of the security pack, and of the dependencies pack when a dependency changed. A blocking security finding
   is fixed like any other blocking finding, inside the fix rounds. You never waive one, downgrade it or decide it
   is acceptable; if it cannot be fixed within the task, the task is failed or goes to the user.
 - The selection sees paths, lines added and lines removed, and the settings file's "Sensitive paths": any change to

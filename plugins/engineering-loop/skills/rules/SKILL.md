@@ -10,7 +10,8 @@ The loop takes an idea or a GitHub issue to a verified pull request with no manu
 only where the merge policy allows: **spec → plan → build → verify → ship**. Templates are in `templates/` beside this file.
 
 **Sections, read only when a stage says so**, are the other files beside this one: `models.md`, `check-packs.md`,
-`merge-policy.md`, `project-mode.md`, `guardrails.md`, `gate-layers.md` and `findings-format.md`. Each stage names the
+`merge-policy.md`, `project-mode.md`, `guardrails.md`, `gate-layers.md`, `run-log.md`, `findings-format.md` and
+`evidence.md`. Each stage names the
 ones it reads. The seven check packs in `checks/` are api, ui, data, security, infra, dependencies and docs. This file is
 the core every stage follows.
 
@@ -23,7 +24,7 @@ the core every stage follows.
   the inputs the stage skill lists for it. Agents exchange **files**, never conversation; one agent never sees another's reasoning.
 - **Do not read agent files.** The host gives each sub-agent its own file; never open `skills/*/agents/*.md` yourself
   to build a prompt (in the fresh-session fallback below, pass the agent file's path without reading it). An agent file that names
-  `findings-format.md` cannot find it alone: put its full path in the prompt. Before the first agent of a session read `models.md`.
+  `findings-format.md` or `evidence.md` cannot find it alone: put its full path in the prompt. Before the first agent of a session read `models.md`.
 - **Starting an agent, by tool.** The stage skills write the Claude Code name, `engineering-loop:<name>`.
   - Claude Code: the sub-agent `engineering-loop:<name>`.
   - Cursor: the plugin's sub-agent `<name>`.
@@ -92,39 +93,16 @@ folder of the `SKILL.md` you are reading.
   A script that passes does not replace reading the diff or the table.
 - Exit 0: the check passed. Exit 1: it failed; act on each line it printed as the stage says. Exit 2: it could not
   check (a file or commit is missing, a block is incomplete); fix the input and run it again. Never read 2 as a pass.
-- **Run log.** For an agent run, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin
-  [spec-folder] --stage [stage] --agent [name] --task T[nn] --model [model, or inherit] [--findings-file [file]]` checks
-  the budget and records the `start` in one call (exit 1: start nothing; the option names the one file the agent
-  may save), and `... collect_run_summary.py" end [spec-folder] --stage
-  [stage] --agent [name] --task T[nn] --model [model, or inherit] --findings-file [file] --tokens [n]` records the
-  `agent` return, checking a findings file's count first; `... collect_run_summary.py" save-findings [spec-folder]
-  [file]` writes a reply read from stdin to the file named at the start, after checking every line and the count; it
-  records nothing. If your own check later shows that return wrong, `... collect_run_summary.py" end [spec-folder] --stage
-  [stage] --agent [name] --task T[nn] --amend --wrong-report`. Everything else is recorded as it happens with
-  `collect_run_summary.py record [spec-folder] <kind>`:
-  `start` after the budget check and before you start an agent (stage, agent, task), so an agent counts against
-  the budget from the moment it is started, `cancelled` for a started agent that was then not run, `agent` once for each return, written after your own
-  check of that return, so that `--wrong-report`
-  lands on the return whose report the check showed wrong (stage, agent, task, blocking and non-blocking findings,
-  `--tokens` with the number the tool reported for that run, `--model`
-  with the model the agent was started with, or the word inherit; on `start` too), `skip`
-  for an agent you did not start and why, `stage` once when a stage that starts no agent has run (ship, always),
-  `fix-round` for each fix round, `refusal` for each refusal, whether
-  from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
-  script's name; agent: the one whose work it stopped; where),
-  `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
-  `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
-  Every agent run, a fix round or a resumed agent included, has one `start` before and one `agent` after, on the
-  small path and in quick work as on the full path, each with `--model`; the run summary is refused while an agent's
-  `start` and `agent` records differ in number, or while a committed task has no build agent run recorded.
-
-- **Saving a reply.** An agent with no shell (the spec critic, plan challenger and explorer agents) cannot write
-  files: before acting on its reply, save it, unchanged and in full, with one call, the reply as a whole on stdin:
-  `... collect_run_summary.py" save-findings [spec-folder] [the file named at its begin]`. Never retype, rewrite,
-  shorten or reorder the reply, and never overwrite an earlier round's file (name the rounds `-round2`, `-round3`, each
-  at its `begin`). `save-findings` checks every line and the count and writes the file; a refusal wrote nothing: save
-  the reply again, in full. It proves the count, not the wording. Then `end` with `--findings-file`. The two
-  reviewer agents have a shell and save their own file (build stage).
+- **Run log.** Around every agent run, a fix round, a resumed agent, the small path and quick work included, run
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage [stage] --agent [name]
+  --task T[nn] --model [model, or inherit] [--findings-file [file]]` before: it checks the budget and records the
+  `start` in one call (exit 1: start nothing; the option names the one file the agent may save). After your own check
+  of the return, `... collect_run_summary.py" end [spec-folder] --stage [stage] --agent [name] --task T[nn] --model
+  [model, or inherit] [--findings-file [file]] [--tokens [n]]` records the `agent` return and checks a findings file's
+  count first; leave `--tokens` out when the tool reports no number (the summary then says "unmeasured"; never
+  estimate spend), and add `--wrong-report` when your check showed the return wrong. The run summary is refused while
+  an agent's `start` and `agent` records differ in number, or while a committed task has no build agent run recorded.
+  The other record kinds, `save-findings` and `--amend` are in `run-log.md`, read where a stage names it.
 - **Fix round.** Give the real output, the findings file or the refusal text to the **same agent**, with its own
   `begin` before and `end` after, and record a `fix-round`. Re-run only the check that failed, and have a reviewer
   re-review only what changed. The limits are under Limits.

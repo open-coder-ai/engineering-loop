@@ -1,10 +1,7 @@
-# Findings format and evidence
+# Findings format
 
-Every agent whose file names this one follows it. The orchestrator agent gives you its full path.
-
-## Evidence
-Mark every claim about what the code or a test does as **proven** (quote the output line or cite file and line),
-**inferred** (say from what) or **unknown**. Never write an inferred claim as a fact.
+Every agent that returns findings follows this file; its claims carry the marks of `evidence.md`, beside this file.
+The orchestrator agent gives you the full path of both.
 
 ## Findings (spec critic, plan challenger, reviewer and security reviewer agents)
 - One line per finding, starting with `blocking:` or `non-blocking:`, then what your agent file says it carries. A

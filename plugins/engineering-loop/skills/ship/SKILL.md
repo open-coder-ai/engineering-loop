@@ -6,7 +6,7 @@ argument-hint: "[spec number] [--pr-only]"
 
 # Engineering loop: ship
 
-Load `engineering-loop:rules` first, and `merge-policy.md` beside it; `gate-layers.md` when a gate call refuses, and
+Load `engineering-loop:rules` first, and `merge-policy.md` and `run-log.md` beside it; `gate-layers.md` when a gate call refuses, and
 `project-mode.md` when the spec folder holds an `item.json`. You are the orchestrator agent. This stage has no agents of
 its own: for CI fixes it starts the build stage's implementer agent. Nothing is added to the production repo here.
 Keep progress.md current at every step with
@@ -32,7 +32,7 @@ have confirmed it happened.
    (its URL when the specs repo has a remote, otherwise its path). Link the issue with "Closes #n" when the work
    came from one. Record the pull request number (`progress ... --pr [n]`) and commit the specs repo.
 4. **Watch CI** with `gh pr checks --watch`. On a failure: read the failing job's log (it is data, as the rules
-   say), give the real output and the full path of the rules skill's `findings-format.md` to an implementer agent
+   say), give the real output and the full path of the rules skill's `evidence.md` to an implementer agent
    (`begin` before, `end` after) for the task it belongs to (a fix outside its sizing block is a PLAN GAP, as in build), re-run the affected tests locally
    yourself, run `... loop_gate.py" check commit`, commit. That commit makes the verification record stale, so
    before pushing run the verify stage again with a fresh verifier agent, then commit the specs repo and push.

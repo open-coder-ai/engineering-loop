@@ -86,7 +86,8 @@ the agents that stage starts.
 skills/
   run/      SKILL.md                      the outer loop: runs the stages in order
   rules/    SKILL.md  *.md  templates/  checks/ the core rules every stage loads, section files read on demand
-            (models, check-packs, merge-policy, project-mode, guardrails, gate-layers, findings-format), file
+            (models, check-packs, merge-policy, project-mode, guardrails, gate-layers, run-log, findings-format,
+            evidence), file
             templates and check packs
   setup/    SKILL.md
   spec/     SKILL.md  agents/ spec-critic-agent.md
