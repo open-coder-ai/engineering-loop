@@ -105,18 +105,29 @@ def production_root(repo):
     return os.path.realpath(root) if root else None
 
 
-def project_key(root):
-    """Return what identifies the production repo: its origin as host/owner/name, or its path when it has none."""
-    url = git(root, "remote", "get-url", "origin")
-    if not url:
-        return root
+def origin_key(url):
+    """Return host/path for an origin URL read exactly one way, or None when it reads two ways or none."""
     url = re.sub(r"^[\w+.-]+::", "", url.strip())
     scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
     url = url[scheme.end():] if scheme else url
-    credentials = "@" in url
-    url = re.sub(r"[?#].*$", "", url.rpartition("@")[2])
-    url = url.replace(":", "/", 1) if credentials and not scheme else url
-    return re.sub(r"\.git$", "", url.strip("/")).lower()
+    if url[:1] in ("/", "."):
+        found = url  # a local path has no userinfo to read
+    else:
+        host = r"[A-Za-z0-9.-]+(?::\d+)?"
+        scp = "" if scheme else r"|[A-Za-z0-9.-]+:"
+        bare = re.match(rf"(?:{host}(?=[/?#]|$){scp})", url) and "@" not in re.split(r"[/?#]", url, maxsplit=1)[0]
+        users = [m.end() for m in re.finditer("@", url) if re.match(rf"(?:{host}/{scp})", url[m.end():])]
+        if bool(bare) == bool(users):
+            return None
+        found = url if bare else url[users[-1]:]
+        found = found.replace(":", "/", 1) if users and not scheme else found
+    return re.sub(r"\.git$", "", re.sub(r"[?#].*$", "", found).strip("/")).lower()
+
+
+def project_key(root):
+    """Return what identifies the production repo: its origin as host/owner/name, or its path when it has none."""
+    url = git(root, "remote", "get-url", "origin")
+    return (origin_key(url) if url else None) or root
 
 
 def load():
