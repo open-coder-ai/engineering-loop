@@ -327,7 +327,9 @@ def budget_state(spec_dir, runs, tokens, settings):
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
     if max_tokens is not None and unmeasured:
-        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage")
+        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: "
+                    "this host reported no usage: set the token budget to none in the settings file "
+                    "(a person's change), or record each agent's tokens")
     token_limit = f"{max_tokens:,}" if max_tokens else "no limit"
     shown = f"{used_runs} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {token_limit} tokens"
     if used_runs > len(done):
@@ -354,7 +356,7 @@ VOLATILE = (
     (re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|m)\b"), "<duration>"),
     (re.compile(r"(?:/tmp|/var/folders|/private/tmp)/[^\s:'\"]+"), "<tmp>"),
     (re.compile(r"0x[0-9a-fA-F]+"), "<addr>"),
-    (re.compile(r"\b[0-9a-f]{7,40}\b"), "<hash>"),
+    (re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b"), "<hash>"),
 )
 
 
@@ -368,7 +370,7 @@ def fingerprint_of(text):
         if line:
             lines.append(line)
     failing = [line for line in lines if FAILURE_LINE.search(line)] or lines
-    return hashlib.sha256("\n".join(failing[:30]).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256("\n".join(failing).encode("utf-8")).hexdigest()[:16]
 
 
 def fingerprint(args):

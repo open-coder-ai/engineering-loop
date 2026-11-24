@@ -161,6 +161,16 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("token budget cannot be checked: 1 run(s) reported no usage", out)
 
+    def test_the_unmeasured_refusal_names_the_remedy(self):
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        self.assertIn("set the token budget to none in the settings file", self.budget("--tokens", "1000")[1])
+
+    def test_question_count_defaults_to_one_and_an_explicit_zero_counts_zero(self):
+        self.record("question")
+        self.record("question", "--count", "0")
+        self.record("question", "--count", "2")
+        self.assertIn("Questions asked of the user: 3", self.summary())
+
     def test_a_reported_zero_is_kept_and_does_not_block_a_token_limit(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--tokens", "0")
         self.assertIn('"tokens": 0', open(os.path.join(self.spec_dir, ".run", "run-log.jsonl")).read())
@@ -871,6 +881,17 @@ class Fingerprint(unittest.TestCase):
     def test_another_task_has_its_own_history(self):
         self.fingerprint("FAIL x")
         self.assertEqual(self.fingerprint("FAIL x", task="T02")[0], 0)
+
+    def test_every_failing_line_counts_not_only_the_first_30(self):
+        head = "".join(f"FAIL case{n}\n" for n in range(30))
+        self.assertEqual(self.fingerprint(head + "FAIL tail_a\n")[0], 0)
+        self.assertEqual(self.fingerprint(head + "FAIL tail_b\n")[0], 0)
+
+    def test_plain_numbers_are_not_masked_as_hashes(self):
+        self.assertEqual(self.fingerprint("FAIL id 1234567\n")[0], 0)
+        self.assertEqual(self.fingerprint("FAIL id 7654321\n")[0], 0)
+        self.assertEqual(self.fingerprint("FAIL commit deadbee1\n")[0], 0)
+        self.assertEqual(self.fingerprint("FAIL commit 0badf00d\n")[0], 1)
 
     def test_empty_output_is_refused(self):
         self.assertNotEqual(self.fingerprint("")[0], 0)
