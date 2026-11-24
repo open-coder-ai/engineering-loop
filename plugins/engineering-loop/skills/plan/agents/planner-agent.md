@@ -30,9 +30,8 @@ requirement from verify: the question or the finding and the task or requirement
 1. For each real choice, consider two or three options, pick one, and log it: rejected options, why, confidence.
    Prefer: meets every requirement; fits the code's existing patterns; smallest change; simplest to test and undo.
 2. Fill the coverage table: every requirement ID, its wording copied exactly, where it lands, and the tests to write
-   (kind and case, with real values; include the failure case where the wording has one). Copy into the rows the
-   applicable **Tests** lines of each check pack and, for every limit, the cases at it, just below and just above, and
-   for every input the missing, empty and wrong-type cases: build writes exactly these rows and adds none.
+   (kind and case, with real values; include the failure case where the wording has one). For every limit, the cases
+   at it, just below and just above, and for every input the missing, empty and wrong-type cases: build writes exactly these rows and adds none.
 3. Split into tasks: each one reviewable commit, with requirements, approach sections, "After", what to do (naming
    every dependency it adds, document it changes and file it touches), a done condition that is a command, the test
    files (each added to by this task only: a shared file changes a locked hash), the interfaces it adds or changes

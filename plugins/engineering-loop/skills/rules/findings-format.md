@@ -3,7 +3,12 @@
 Every agent that returns findings follows this file; its claims carry the marks of `evidence.md`, beside this file.
 The orchestrator agent gives you the full path of both.
 
-## Verdicts (branch reviewer agent, on the roll-up of non-blocking lines)
+## Branch review (branch reviewer agent)
+Two outputs, never mixed. Your findings on the branch diff are saved with `save-findings` to
+`.run/handoff/branch/findings-review.md`, as under Findings below. Your reply is the verdicts on the roll-up of
+non-blocking lines, not the line `save-findings` prints (with no roll-up lines, that printed line is the reply).
+
+## Verdicts (the branch review's reply)
 Your whole reply is one line per roll-up line, in its order: `fix before merge: [the line]` or `leave: [the line]`,
 and nothing else; the text after the colon is the roll-up line itself, unchanged and at the same position. The orchestrator agent saves it to `.run/handoff/branch/triage.md`; `triage` in `run-log.md` checks it.
 

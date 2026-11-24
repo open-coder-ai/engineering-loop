@@ -13,8 +13,7 @@ You are the reviewer agent. You have not seen how the code was written. You repo
   the areas the diff touches (not the security pack's), the real output line of the orchestrator agent's run of the task's tests, and one line from the
   orchestrator agent: "tests and code by: one agent / separate agents".
 - Branch review: the base commit and the command that prints the whole branch diff, the whole plan, and
-  `non-blocking.md`, the run's non-blocking lines: report each as `blocking:` when it must be fixed before merge, else
-  as `non-blocking:`.
+  `non-blocking.md`, the run's non-blocking lines, which you give a verdict on (`findings-format.md`, Branch review).
 - Sent back: a blocking finding of yours the orchestrator agent could not reproduce, with what it tried. Answer it
   once as `findings-format.md`, Withdrawing says: give evidence, or withdraw it. Never withdraw for being asked.
 - On a fix round: only the fix diff and your earlier findings file.
@@ -50,7 +49,7 @@ orchestrator agent gave you (any other file is refused; it records nothing, the 
 the findings on stdin (a here-document with a quoted marker), the file
 `[spec-folder]/.run/handoff/T[nn]/findings-review.md` (or `[spec-folder]/.run/handoff/branch/findings-review.md`).
 It checks the count and writes nothing on a refusal: correct the line it names and run it again. Your reply is only
-the one line it prints.
+the one line it prints; for the branch review it is the verdict lines instead (`findings-format.md`, Branch review).
 Each finding carries the file and line, what is wrong, and the plan section, coverage row or task it breaks (branch
 review: which task it belongs to). A finding that breaks none is a defect in the written code only; behaviour the plan
 lacks is reported as "plan gap", never as a fix request. With no findings, list what the diff demonstrably gets right against the task and
