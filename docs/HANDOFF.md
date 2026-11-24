@@ -211,7 +211,7 @@ What the run showed, and what was done:
    `pr-only`), the first time pull requests, CI, branch protection and the merge policy's question to GitHub are
    exercised. Measure its wall-clock time and the orchestrator's own tokens. Then tune. Watch: fix rounds per task, wrong reports the
    orchestrator agent caught, token cost per task, times it stopped to ask, guardrail refusals per policy.
-6. **Changed: the five rules are now enforced by the plugin (`scripts/loop_gate.py`), not waiting on Chock.**
+6. **Changed: the four rules are now enforced by the plugin (`scripts/loop_gate.py`), not waiting on Chock.**
    Chock policies for them would add a commit gate and a CI gate; raise that with Jothi only if the first real run
    shows the agent hook is not enough. The original item:
    **Candidate Chock policies** listed at the end of `docs/chock-integration.md` (tests locked once committed,
