@@ -18,7 +18,7 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   only in the summary's CI line, so it never uses a round), `refusal` for each refusal, whether
   from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
   script's name; agent: the one whose work it stopped; where),
-  `red` for each locked test whose red run you watched in build step 3 (below, Red record), `finding-check` once per batch of blocking findings you tested (Testing a blocking finding, below), `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
+  `red` for each locked test whose red run you watched in build step 3 (below, Red record), `finding-check` once per batch of blocking findings you tested (Testing a blocking finding, below), `task` when a task is committed, `plan-gap` for each PLAN GAP (task, `--why`; the third on one task exits 1 and fails it), `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
   Every agent run has one `start` before and one `agent` after, each with `--model`.
 - **Red record.** `record [spec-folder] red --task T[nn] --test [file and name] --output [line]`: `--output` is the

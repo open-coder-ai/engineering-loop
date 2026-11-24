@@ -57,11 +57,10 @@ progress.md that the baseline was red; verify still needs the suite green.
      approver for that path, and refuses a removed file, task or path. The test author agent corrects it; record the
      corrected files (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`),
      then `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
-     [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.
-     The approver is the test author agent or the reviewer agent (compared without plugin prefix, case or separators),
-     never the implementer, builder or orchestrator agent. A wrong entry (build output such as `.pyc`; nothing else) is
+     [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [approver]`.
+     Who may approve is set in the rules, rule 1. A wrong entry (build output such as `.pyc`; nothing else) is
      removed only with `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]
-     --approved-by [agent]`, and recorded; a real file is never dropped, and one locked by mistake needs a person. A
+     --approved-by [approver]`, and recorded; a real file is never dropped, and one locked by mistake needs a person. A
      changed lock makes any verification record stale, and a changed locked test always needs a person at merge (the
      rules, rule 1).
 4. **Code.**
@@ -146,7 +145,7 @@ Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then
 An agent returns "PLAN GAP" or "TEST QUESTION", or your check finds EXCEEDED, UNDECLARED or an unlisted dependency: stop that task and
 write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
 step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md. A gap whose answer is already in the plan is a fix round for the task, not a gap. Record
-every PLAN GAP in the run log ("Run log" in the rules core); the third on one task fails it.
+every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task T[nn] --why [reason]`; the third on one task exits 1 ("third PLAN GAP: the task fails").
 
 ## After the last task
 - Collect every `non-blocking:` line of the run's findings files into

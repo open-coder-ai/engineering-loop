@@ -171,7 +171,9 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 Five rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and nowhere else:
 1. **Tests are locked once fixed.** When a task's tests are settled they go into the lock file,
    `[spec-folder]/tests-lock.json`, with the fixtures they read and the test runner's configuration. A locked file
-   changes only through a recorded correction with a reason and an approver that did not write the code. That
+   changes only through a recorded correction with a reason and an approver: the reviewer, security reviewer or verifier agent (`reviewer-agent`, `security-reviewer-agent`,
+   `verifier-agent`, compared without plugin prefix, case or separators) or a person (`person:<name>`), never the
+   implementer, builder, orchestrator or test author. That
    record is written by whoever calls `lock`: it records a claim of approval and does not prove one. Once
    a task's lock file exists, which the build skill creates for every task, a commit subject authorises nothing;
    with no lock file the older commit-subject rule applies. The local merge check accepts a locked test changed with

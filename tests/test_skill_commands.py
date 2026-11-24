@@ -473,5 +473,19 @@ class StepOneFixes(unittest.TestCase):
             self.assertIn("A stage used on its own", self.text(stage))
 
 
+class ApproverText(unittest.TestCase):
+    """What the skills and READMEs say about who approves a lock correction."""
+
+    def test_nothing_tells_anyone_to_approve_as_the_test_author(self):
+        paths = glob.glob(os.path.join(SKILLS, "*", "SKILL.md")) + [
+            os.path.join(PLUGIN, "README.md"), os.path.join(ROOT, "README.md")]
+        for path in paths:
+            text = " ".join(read(path).split())
+            for sentence in re.split(r"(?<=[.;])\s", text):
+                if "approver" in sentence or "approve" in sentence:
+                    self.assertNotRegex(sentence, r"approver is the test author|approved by the test author|"
+                                        r"--approved-by \[?test", relative(path))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,14 +1,32 @@
 """Tests for check_coverage.py."""
 import os
+import subprocess
 import tempfile
 import unittest
 
 from helpers import RepoCase, run_script, write
 
 
+_REPO = []
+
+
+def fixture_repo():
+    """Return a throwaway git repo, with one commit, that tracks the files VERIFY names."""
+    if not _REPO:
+        folder = tempfile.TemporaryDirectory()
+        _REPO.append(folder)
+        for name in ("tests/test_export.py", "src/export.py"):
+            write(folder.name, name, "assert export() == 1\n")
+        for command in (["init", "-q"], ["add", "."], ["-c", "user.name=t", "-c", "user.email=t@example.com",
+                                                      "commit", "-q", "-m", "files"]):
+            subprocess.run(["git", "-C", folder.name, *command], check=True, capture_output=True)
+    return _REPO[0].name
+
+
 def cover(folder, *args):
-    """Run check_coverage.py from the spec folder, which is not a repository, so no file is looked up."""
-    return run_script("check_coverage.py", folder, *args, cwd=folder)
+    """Run check_coverage.py from the spec folder; a verify-stage run is given a repo, which it now requires."""
+    repo = [] if "plan" in args or "--repo" in args else ["--repo", fixture_repo()]
+    return run_script("check_coverage.py", folder, *args, *repo, cwd=folder)
 
 SPEC = """# Spec 001: Export
 
@@ -175,6 +193,31 @@ TABLE = """## Every requirement
 | ID | Wording (from the spec) | Tests | Ran and passed | Code | Result | Reason |
 | --- | --- | --- | --- | --- | --- | --- |
 """
+
+
+class RefusalsNotCrashes(unittest.TestCase):
+    """check_coverage.py refuses, with exit 2 and no traceback, what it cannot check."""
+
+    def test_more_requirement_rows_than_one_judgement_reads_is_a_clean_refusal(self):
+        rows = "".join(f"| R{n} | w{n} | t |\n" for n in range(1, 502))
+        spec = SPEC.replace("| R1 |", rows + "| R0 |", 1)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, text in (("spec.md", spec), ("plan.md", PLAN), ("verify.md", VERIFY)):
+            write(folder.name, name, text)
+        code, out, err = cover(folder.name)
+        self.assertEqual(code, 2, out + err)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("more than", err)
+
+    def test_a_repo_that_is_not_a_git_repository_is_refused_not_checked_without_the_files(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name, text in (("spec.md", SPEC), ("plan.md", PLAN), ("verify.md", VERIFY)):
+            write(folder.name, name, text)
+        code, out, err = run_script("check_coverage.py", folder.name, "--repo", folder.name, cwd=folder.name)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("not a git repository", err)
 
 
 class SameDecisionAsTheGate(RepoCase):

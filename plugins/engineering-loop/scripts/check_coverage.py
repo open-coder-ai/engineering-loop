@@ -265,8 +265,14 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.task:
         return show_task(args.spec_dir, args.task, args.repo)
-    repo = args.repo if args.stage == "verify" and verify_record.in_repo(args.repo) else None
-    count, findings = check(args.spec_dir, args.stage, repo)
+    if args.stage == "verify" and not verify_record.in_repo(args.repo):
+        stop(f"--repo {args.repo} is not a git repository with a commit, so the evidence cannot be checked; "
+             "name the production repo")
+    repo = args.repo if args.stage == "verify" else None
+    try:
+        count, findings = check(args.spec_dir, args.stage, repo)
+    except verify_record.TooManyRows as error:
+        stop(f"REFUSED, {error}; nothing was checked")
     packs = []
     plan_path = os.path.join(args.spec_dir, "plan.md")
     if args.stage == "plan" and os.path.exists(plan_path):

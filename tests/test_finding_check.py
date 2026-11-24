@@ -21,6 +21,7 @@ class FindingCheck(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.spec_dir = os.path.join(folder.name, "001-export")
         write(self.spec_dir, "spec.md", SPEC)
+        write(folder.name, "engineering-loop.md", "- Budget per run: [none] agent runs · [none] tokens\n")
         write(self.spec_dir, "plan.md", PLAN)
         self.handoff = os.path.join(self.spec_dir, ".run", "handoff", "T01")
         write(self.handoff, "findings-review.md", ORIGINAL)
@@ -219,6 +220,34 @@ class FindingCheck(unittest.TestCase):
             text = handle.read()
         self.assertIn("1 reproduced, 1 security routed without reproduction, 2 sent back to their reviewer once, "
                       "0 withdrawn by their reviewer, 0 stood with evidence", text)
+
+    STOOD = ("blocking: src/a.py:3 loop never ends, breaks plan T01 row 2 || evidence: test_a fails\n"
+             "blocking: src/b.py:9 off by one, breaks plan T01 row 3 || evidence: test_b fails\n"
+             "findings: 2 blocking, 0 non-blocking\n")
+
+    def test_stood_rows_of_a_recheck_are_not_counted_as_new_blocking_findings(self):
+        for name in ("findings-review-recheck.md", "findings-review-round2.md"):
+            with self.subTest(reply=name):
+                self.setUp()
+                self.end_review(2)
+                self.assertEqual(self.script("record", "finding-check", "--task", "T01", "--reproduced", "0",
+                                             "--security-routed", "0", "--sent-back", "2")[0], 0)
+                reply = self.answered(self.STOOD, name)
+                self.assertEqual(self.recheck(reply)[0], 0)
+                self.end_review(1)
+                code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "1",
+                                        "--security-routed", "0", "--sent-back", "0")
+                self.assertEqual(code, 0, out)
+
+    def test_a_reviewer_run_named_like_a_recheck_but_never_sent_back_is_still_counted(self):
+        path = os.path.join(self.handoff, "findings-review-recheck.md")
+        self.script("begin", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--findings-file", path)
+        self.reply(self.STOOD)
+        self.assertEqual(self.end()[0], 0)
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "0",
+                                "--security-routed", "0", "--sent-back", "0")
+        self.assertEqual(code, 2, out)
+        self.assertIn("not yet tested", out)
 
     def test_finding_check_refuses_negative_counts(self):
         self.end_review(1)

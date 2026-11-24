@@ -98,7 +98,7 @@ The five rules below were candidates for Chock policies. They are now enforced b
 they mean nothing outside the loop and so cannot already be installed anywhere:
 1. **Tests are locked, and stay locked to the merge.** The spec folder's `tests-lock.json` records each task's
    test files and their content. A locked file changes only through `check_tests_locked.py lock` with a reason
-   and an approver that did not write the code. Where a run has no lock file, a file from a
+   and an approver (the reviewer, security reviewer or verifier agent, or a person). Where a run has no lock file, a file from a
    "[nnn] T[nn] tests: …" commit changes only in another tests commit on the branch.
 2. **Loop files never enter the production repo.** Specs, plans, verify records, run summaries, settings and
    working files live in the specs repo, and the record is committed there before the merge. The working files

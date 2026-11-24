@@ -35,7 +35,9 @@ REQUIRED = {
     "finding-check": ("task", "reproduced", "security_routed", "sent_back"),
     "send-back": ("task", "sent_back", "lines"),
     "recheck": ("task", "sent_back", "withdrawn", "stood"),
+    "plan-gap": ("task", "why"),
 }
+PLAN_GAP_LIMIT = 3
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
@@ -50,7 +52,7 @@ FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
-    "withdrawn", "stood", "lines",
+    "withdrawn", "stood", "lines", "reply",
 )
 
 
@@ -88,16 +90,44 @@ def test_name(test):
     return re.split(r"::|[:. ]", text)[-1]
 
 
+ZERO_FAILURES = re.compile(r"\b0\s+(?:failed|failures?|errors?)\b|\b(?:failures?|errors?|failed)\s*[=:]\s*0\b"
+                           r"|\bno\s+(?:failures?|errors?)\b|\bpassed\b(?!.*\b(?:failed|error))", re.IGNORECASE)
+FAILURE_TOKEN = re.compile(r"\bFAILED\b|\bFAIL\b|\bFAILURE\b|AssertionError|\b[1-9]\d*\s+(?:failed|failures?|errors?)\b"
+                           r"|\b(?:failures?|errors?|failed)\s*[=:]\s*[1-9]|\bERROR\b|\b\w*Error\b|\bpanic\b|Traceback"
+                           r"|\bexpected\b|\bassert", re.IGNORECASE)
+
+
+def real_failure(output):
+    """Return whether a red line reports a failure, not a pass or a zero failure count."""
+    stripped = ZERO_FAILURES.sub(" ", output)
+    return bool(FAILURE_TOKEN.search(stripped))
+
+
 def red_refusal(test, output):
     """Return why a red --output is refused, or '' when it is one line that shows the named test failing."""
     name = test_name(test)
-    if "\n" in output.strip() or not FAILURE_LINE.search(output):
+    if "\n" in output.strip() or not FAILURE_LINE.search(output) or not real_failure(output):
         return "red --output is the runner's one failing line for the test (it names an error, failure or assertion)"
     if SETUP_FAILURE.search(output):
         return "red --output shows a setup failure (import, syntax or name error, no test run), not the test failing"
     if not name or not re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", output):
         return f"red --output does not name the test {name!r} (--test after its last '::', ':', '.' or space)"
     return ""
+
+
+def begin_files(events):
+    """Return (event, findings file its run's start named, or None) for each event; an agent record pairs with the
+    earliest open start of the same stage, agent and task."""
+    open_starts_, paired = {}, []
+    for event in events:
+        key = (event.get("stage"), event.get("agent"), event.get("task"))
+        if event["kind"] == "start":
+            open_starts_.setdefault(key, []).append(event.get("findings_file"))
+        named = None
+        if event["kind"] in ("agent", "cancelled") and open_starts_.get(key):
+            named = open_starts_[key].pop(0)
+        paired.append((event, named))
+    return paired
 
 
 def finding_check_refusal(args):
@@ -108,9 +138,10 @@ def finding_check_refusal(args):
     if None in counts.values():
         return ""
     events = load_or_empty(args.spec_dir)
-    ends = [event for event in events if event["kind"] == "agent" and event.get("task") == args.task
-            and event.get("agent") in REVIEWERS and "blocking" in event
-            and "recheck" not in (event.get("findings_file") or "")]
+    replies = {event["reply"] for event in events if event["kind"] == "recheck" and event.get("reply")}
+    ends = [event for event, begun in begin_files(events) if event["kind"] == "agent"
+            and event.get("task") == args.task and event.get("agent") in REVIEWERS and "blocking" in event
+            and (begun or "") not in replies]
     if not ends:
         return (f"finding-check: no reviewer return with a blocking count is recorded for {args.task}, "
                 "so its counts cannot be checked")
@@ -133,9 +164,29 @@ def record(args):
         refusal = red_refusal(args.test, args.output)
         if refusal:
             stop(refusal)
+    if args.kind == "cancelled" and not open_starts(args):
+        stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
+             "record 'start' (begin) before the agent is cancelled")
     add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")
+    if args.kind == "plan-gap":
+        count = sum(1 for event in load_or_empty(args.spec_dir) if event["kind"] == "plan-gap"
+                    and event["task"] == args.task)
+        if count >= PLAN_GAP_LIMIT:
+            print(f"third PLAN GAP: the task fails ({args.task} has {count} PLAN GAPs recorded); "
+                  "mark it failed and its dependents blocked")
+            return 1
+        print(f"plan-gap: {count} of {PLAN_GAP_LIMIT - 1} allowed for {args.task}")
     return 0
+
+
+def open_starts(args):
+    """Return how many starts of the stage and agent have neither an agent return nor a cancelled record."""
+    held = 0
+    for event in load_or_empty(args.spec_dir):
+        if event.get("stage") == args.stage and event.get("agent") == args.agent:
+            held += {"start": 1, "agent": -1, "cancelled": -1}.get(event["kind"], 0)
+    return held
 
 
 def load(spec_dir):
@@ -256,6 +307,12 @@ def non_blocking_line(events):
             f"{last['fix']} fix before merge, {last['leave']} leave")
 
 
+def plan_gap_line(events):
+    """Return the PLAN GAP line: how many were recorded for each task."""
+    gaps = tally(event["task"] for event in events if event["kind"] == "plan-gap")
+    return f"PLAN GAPs: {gaps}" if gaps else "PLAN GAPs: none recorded"
+
+
 def blocking_check_line(events):
     """Return the blocking-findings line: how many were reproduced, sent back, withdrawn by their reviewer, or stood."""
     checks = [event for event in events if event["kind"] == "finding-check"]
@@ -302,6 +359,7 @@ def summary(spec_dir, events, result, ci, left_open):
         "",
         f"- {non_blocking_line(events)}",
         f"- {blocking_check_line(events)}",
+        f"- {plan_gap_line(events)}",
         f"- CI: {ci} · Left open (non-blocking): {left_open}",
     ]
     return "\n".join(lines) + "\n"
@@ -375,7 +433,7 @@ def limit_value(text, what, path):
     if word == "none":
         return None
     digits = word.replace(",", "").replace("_", "")
-    if not digits.isdigit():
+    if not (digits.isascii() and digits.isdigit()):
         stop(f"{path}: 'Budget per run' {what} is '{text.strip()}': write a whole number or none")
     return int(digits)
 
@@ -385,7 +443,8 @@ def limits(spec_dir, settings):
     path = settings or os.path.join(os.path.dirname(os.path.abspath(spec_dir)), "engineering-loop.md")
     line = re.search(r"Budget per run:(.*)", read_or_empty(path))
     if not line:
-        return None, None
+        stop(f"{path} is missing or has no 'Budget per run:' line, so the run has no limit to check: "
+             "add `Budget per run: N agent runs · none tokens` to the settings file (a person's change)")
     found = re.search(r"\[?([^\[\]·]+?)\]?\s*agent runs\s*·\s*\[?([^\[\]·]+?)\]?\s*tokens", line.group(1))
     if not found:
         stop(f"{path}: 'Budget per run' must read: [N] agent runs · [N] tokens, with a whole number or none")
@@ -401,6 +460,20 @@ def read_or_empty(path):
         return ""
 
 
+def lowest(flag, limit):
+    """Return the settings file's limit, lowered (never raised) by a command-line limit."""
+    if flag is None:
+        return limit
+    return flag if limit is None else min(flag, limit)
+
+
+def whole(text):
+    """Argparse type: a whole number, zero or more."""
+    if not (text.isascii() and text.isdigit()):
+        raise argparse.ArgumentTypeError(f"{text!r} is not a whole number of zero or more")
+    return int(text)
+
+
 def budget_state(spec_dir, runs, tokens, settings):
     """Return (what is over its limit, the usage line) for the run so far."""
     events = load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
@@ -411,8 +484,8 @@ def budget_state(spec_dir, runs, tokens, settings):
     used_tokens = sum(run.get("tokens", 0) for run in done)
     unmeasured = sum(1 for run in done if "tokens" not in run)
     max_runs, max_tokens = limits(spec_dir, settings)
-    max_runs = runs if runs is not None else max_runs
-    max_tokens = tokens if tokens is not None else max_tokens
+    max_runs = lowest(runs, max_runs)
+    max_tokens = lowest(tokens, max_tokens)
     over = []
     if max_runs is not None and used_runs >= max_runs:
         over.append(f"{used_runs} agent runs, limit {max_runs}")
@@ -547,6 +620,18 @@ def amend(args):
     return 0
 
 
+def named_at_begin(args):
+    """Return the findings file the latest open start of this stage, agent and task named, or None."""
+    named = None
+    for event in load_or_empty(args.spec_dir):
+        if all(event.get(name) == getattr(args, name) for name in ("stage", "agent", "task")):
+            if event["kind"] == "start":
+                named = event.get("findings_file")
+            elif event["kind"] in ("agent", "cancelled"):
+                named = None
+    return named
+
+
 def end(args):
     """Record the return of one agent run; with its findings file, check the count first and refuse a mismatch."""
     if args.amend:
@@ -555,6 +640,9 @@ def end(args):
         return amend(args)
     counts = None
     if args.findings_file:
+        given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
+        if given_file != named_at_begin(args):
+            stop(f"end: --findings-file {args.findings_file} is not the file begin named for {where(args)}")
         if args.blocking is not None or args.non_blocking is not None:
             stop("end takes --findings-file or --blocking and --non-blocking, not both")
         counts, message = check_findings(read_text(args.findings_file), args.findings_file)
@@ -725,7 +813,7 @@ def recheck(args):
         return 1
     add_event(args.spec_dir, "recheck", {
         "task": args.task, "sent_back": len(answered), "withdrawn": len(withdrawn), "stood": len(stood),
-        "lines": [hashlib.sha1(line.encode()).hexdigest() for line in answered]})
+        "reply": reply_rel, "lines": [hashlib.sha1(line.encode()).hexdigest() for line in answered]})
     print(f"recheck: recorded {len(withdrawn)} withdrawn, {len(stood)} stood; an unanswered finding stays routed")
     return 0
 
@@ -777,9 +865,11 @@ def triage(args):
               f"triage.md has {len(said)} verdict(s); one verdict for each, in order)")
         return 1
     for (number, line), roll in zip(said, rolled):
-        if not line.partition(":")[2].strip().startswith(roll.strip()):
+        allowed = re.escape(roll.strip()) + r"(?: \|\| reason: \S.*)?"
+        if not re.fullmatch(allowed, line.partition(":")[2].strip()):
             print(f"triage: REFUSED, nothing recorded (triage.md line {number} does not carry the roll-up line "
-                  f"at its position: {roll.strip()[:80]!r})")
+                  f"at its position, "
+                  f"as its whole text or then ' || reason: [text]' and nothing else: {roll.strip()[:80]!r})")
             return 1
     fix = sum(1 for _, line in said if line.lower().startswith("fix"))
     add_event(args.spec_dir, "triage", {"total": len(said), "fix": fix, "leave": len(said) - fix})
@@ -945,9 +1035,9 @@ def main(argv=None):
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
     rec.add_argument("--task", help="task ID, for example T01")
     rec.add_argument("--why", help="skip: why the agent was not started")
-    rec.add_argument("--blocking", type=int, help="agent: blocking findings it returned")
-    rec.add_argument("--non-blocking", type=int, help="agent: non-blocking findings it returned")
-    rec.add_argument("--tokens", type=int, help="agent: tokens the tool reported for the run; omit if none")
+    rec.add_argument("--blocking", type=whole, help="agent: blocking findings it returned")
+    rec.add_argument("--non-blocking", type=whole, help="agent: non-blocking findings it returned")
+    rec.add_argument("--tokens", type=whole, help="agent: tokens the tool reported for the run; omit if none")
     rec.add_argument("--model", help="start, agent: the model the agent was started with, or 'inherit'")
     rec.add_argument("--wrong-report", action="store_true", help="agent: your own check showed its report was wrong")
     rec.add_argument("--policy", help="refusal: the Chock policy that refused")
@@ -974,8 +1064,8 @@ def main(argv=None):
     wri.set_defaults(run=write)
     bud = commands.add_parser("budget", help="compare the run so far with its budget; exit 1 when a limit is reached")
     bud.add_argument("spec_dir", help="the spec folder in the specs repo")
-    bud.add_argument("--runs", type=int, help="agent runs allowed (default: the settings file)")
-    bud.add_argument("--tokens", type=int, help="tokens allowed (default: the settings file)")
+    bud.add_argument("--runs", type=whole, help="agent runs allowed; may only lower the settings file's limit")
+    bud.add_argument("--tokens", type=whole, help="tokens allowed; may only lower the settings file's limit")
     bud.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
     bud.set_defaults(run=budget)
     fnd = commands.add_parser("findings", help="check a saved findings file against the agent's own count line")
@@ -996,16 +1086,16 @@ def main(argv=None):
     sav.add_argument("spec_dir", help="the spec folder in the specs repo")
     sav.add_argument("file", help="the exact findings file the orchestrator gave you")
     sav.set_defaults(run=save_findings)
-    bgn.add_argument("--runs", type=int, help="agent runs allowed (default: the settings file)")
-    bgn.add_argument("--tokens", type=int, help="tokens allowed (default: the settings file)")
+    bgn.add_argument("--runs", type=whole, help="agent runs allowed; may only lower the settings file's limit")
+    bgn.add_argument("--tokens", type=whole, help="tokens allowed; may only lower the settings file's limit")
     bgn.add_argument("--settings", help="the settings file (default: engineering-loop.md beside the spec folder)")
     bgn.set_defaults(run=begin)
-    end_.add_argument("--tokens", type=int, help="tokens the tool reported for the run; omit if none")
+    end_.add_argument("--tokens", type=whole, help="tokens the tool reported for the run; omit if none")
     end_.add_argument("--wrong-report", action="store_true", help="your own check showed its report was wrong")
     end_.add_argument("--amend", action="store_true",
                       help="record no return; mark the latest one of this agent a wrong report (--wrong-report)")
-    end_.add_argument("--blocking", type=int, help="blocking findings, when there is no findings file")
-    end_.add_argument("--non-blocking", type=int, help="non-blocking findings, when there is no findings file")
+    end_.add_argument("--blocking", type=whole, help="blocking findings, when there is no findings file")
+    end_.add_argument("--non-blocking", type=whole, help="non-blocking findings, when there is no findings file")
     end_.set_defaults(run=end)
     fpr = commands.add_parser("fingerprint", help="record a task's failure fingerprint; exit 1 on the same one twice")
     fpr.add_argument("spec_dir", help="the spec folder in the specs repo")

@@ -569,7 +569,7 @@ class WrongMoves(RepoCase):
         self.refused(run, "check_tests_locked.py", "lock", run.folder, "--task", "T04", "--commit", head,
                      says="already locked with other content")
         run.ok("check_tests_locked.py", "lock", run.folder, "--task", "T04", "--commit", head, "--reason",
-               "R3 had no accepting case", "--approved-by", "test-author-agent")
+               "R3 had no accepting case", "--approved-by", "reviewer-agent")
         self.git("push", "-q", "origin", "HEAD")
         run.commit_specs("001: lock changed")
         self.refused(run, "loop_gate.py", "check", "merge", says="tests-lock.json is not the one that was verified")

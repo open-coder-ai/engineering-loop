@@ -177,7 +177,7 @@ class ProjectLock(DeliverCase):
         self.assertEqual(self.project_head(), self.first_tip)
 
     def test_a_self_recorded_owner_approval_is_parked(self):
-        self.correct_earlier_test("owner")
+        self.correct_earlier_test("person:owner")
         outcome = self.finish(self.second_spec)
         self.assertEqual(outcome[0], "parked")
         self.assertIn("changes an earlier item's locked test tests/test_export.py", outcome[1])
