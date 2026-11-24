@@ -18,10 +18,12 @@ Everything below is on `main`. Plugin version 0.11.0.
 - Branch `dry-run`: `/engineering-loop:dry-run` and `scripts/dry_run.py`, the whole loop on a built-in use case in
   a local sandbox, with a gate rule that refuses a push to a git host or a pull request from the sandbox. A real
   agent has run it once, on 2026-11-22 (see "First dry run by a real agent"); it passed.
-- The four agents that produce findings (spec critic, plan challenger, reviewer, security reviewer) are strictly
-  read-only again (owner decision of 2026-11-22): their whole reply is the findings and the orchestrator agent
-  saves it, unchanged, to the findings file. The dry run's settings file no longer carries a long sandbox path as
-  its production repo. Both are unrun until the next dry run.
+- The spec critic and plan challenger are strictly read-only (owner decision of 2026-11-22): their whole reply is
+  the findings and the orchestrator agent saves it, unchanged, to the findings file. The reviewer and security
+  reviewer have `Read, Grep, Glob, Bash`: `Bash` is not a sandbox, so they could write anywhere. They write only
+  their own findings, to the file the orchestrator names, through `save-findings` (owner decision of 2026-11-24,
+  superseding the read-only wording for these two). The dry run's settings file no longer carries a long sandbox
+  path as its production repo. Both are unrun until the next dry run.
 - **The loop:** one skill per stage, each holding its own inner loop and its agents; the `run` skill is the outer
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow. Measured on
@@ -58,7 +60,8 @@ It holds:
   resume after an interruption; a real project's size, history or dependencies. Its wall-clock time and the
   orchestrator session's own tokens are unmeasured, and whether the gate's hook fired in that session was not
   checked. It is one run on one small use case on Sonnet, so its numbers are not an average.
-- The fixes made after that run (the orchestrator agent saving the four findings agents' replies, and the settings
+- The fixes made after that run (the orchestrator agent saving the spec critic's and plan challenger's replies, the
+  reviewer and security reviewer saving their own findings via `save-findings`, and the settings
   file's production repo line) have not been run by an agent.
 - The check scripts have unit tests but have never run inside a real loop run, and never on Windows (the CI job
   for Windows runs on a pull request that changes the scripts, the hook, the tests or the workflow, and when started
@@ -131,8 +134,9 @@ What the run showed, and what was done:
   **Reversed on 2026-11-22:** the owner decided to return the four agents to strictly read-only (tools line
   `Read, Grep, Glob, Bash`). Their whole reply is the findings, in the findings-file format, and the orchestrator
   agent saves it unchanged. Reason: an instruction ("write only your findings file") is not a limit; a missing tool
-  is. The test now asserts neither `Edit` nor `Write` for the four, and that the text says the reply is the findings
-  and the orchestrator agent saves it.
+  is. The test on main is `tests/test_check_packs.py::test_findings_agents_are_read_only_and_their_reply_is_saved_by_the_orchestrator_or_by_save_findings`: no `Edit` or `Write`, and the text forbids writing any file except through `save-findings`.
+  Superseded on 2026-11-24 for the reviewer and security reviewer: the owner kept them saving their own findings
+  (ee741c8); the spec critic and plan challenger stay read-only.
 - **Long production path in the settings file.** `dry_run.py start` wrote the key derived from the local bare
   remote (a long path ending `.../sandbox/origin`) as `Production repo`, and the spec critic flagged it as wrong
   in the first spec draft. Fixed: the line is now a bracketed note that `loop_paths.py` does not treat as a
@@ -161,6 +165,7 @@ What the run showed, and what was done:
 | Research and discovery go into `open-coder-ai/org-plan` as dated records under `discovery/`, without being asked, so later work can refer to them. This repo holds the decisions; org-plan holds the research behind them | Jothi, 2026-11-21: store any research and discovery items in org-plan for future reference |
 | A dry run takes one built-in use case through the whole loop in a local sandbox and never pushes to a git host | Jothi, 2026-11-22 |
 | The four findings agents (spec critic, plan challenger, reviewer, security reviewer) are read-only: no `Write`, no `Edit`. Their reply is the findings; the orchestrator agent saves it unchanged | Jothi, 2026-11-22: an instruction is not a limit; a missing tool is |
+| Superseding the row above for the reviewer and security reviewer only: they keep `Bash` (not a sandbox), still have no `Edit` or `Write`, and save their own findings through `save-findings` (ee741c8). The spec critic and plan challenger stay read-only | Jothi, 2026-11-24 |
 | No terminal launcher for choosing the orchestrator agent's model; it is the session's model | Jothi, 2026-11-22 |
 | The dry run runs only in a throwaway folder, never on a branch of the current repo | Jothi, 2026-11-22 |
 | The first real run with GitHub waits until the loop has been hardened further; not yet scheduled | Jothi, 2026-11-22 |
