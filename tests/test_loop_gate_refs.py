@@ -104,6 +104,10 @@ class Refs(base.Blind):
             "gh api repos/o/r/pulls/comments/77/replies -f body=fixed", "gh api repos/o/r/issues/5/comments -f body=done",
             "gh api -X POST repos/o/r/pulls/5/comments/77/replies -f body=fixed",
             "gh api -X GET repos/o/r/pulls/5/reviews -f per_page=5",
+            "git push", "git push origin", "git status # it's clean", "# it's a note\ngit status", "git config push.default",
+            "gh pr view 12", "gh pr view 12 --json state", "gh api repos/o/r/commits/abc/status",
+            "gh api repos/o/r/commits/abc/check-runs", "gh api graphql -f query='{ viewer { login } }'",
+            "gh api -X GET repos/o/r/pulls/5", "git commit -m $'a\\nb' --dry-run",
         )
         base.PullRequestByNumber.verify_and_push(self)  # a verified, pushed branch: the loop's own pull request opens
         self.assertIsNone(self.hook("gh pr create --title '[001] Export' --body-file body.md --base main"))

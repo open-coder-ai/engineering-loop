@@ -152,7 +152,7 @@ class Parsing(base.Blind):
         self.git("checkout", "-q", "main")
         self.env["FAKE_GH_HEAD"] = "loop/001-export"
         named = merge.replace("PR_x", "https://github.com/o/r/pull/12")
-        self.assertIn("Run it from the branch", self.hook(named) or "")
+        self.assertIn(UNREADABLE, self.hook(named) or "")  # GROK-3: a pull/N in the text no longer picks the branch
         self.git("checkout", "-q", "loop/001-export")
         for command in ("gh api graphql -f query='{ viewer { login } }'", "gh api repos/o/r/pulls/5", "gh api graphql",
                         "gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { id } }'"):
