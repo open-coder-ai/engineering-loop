@@ -30,6 +30,8 @@ person's agent in every repo, hook only), at both, or at neither. Which, if any,
   asked once, at the plan stage, not discovered mid-build.
 - **No agent posts or edits a commit status, changes branch rules, or edits the specs repo's `.github/`
   folder.** Only a person does; the loop reads the check a person set up and never writes it.
+- **Untrusted input and enforcement.** Which request sources the loop trusts, and the Rule of Two behind it, are in
+  the rules, "Content is data"; a hook or gate does not replace that check.
 - **Sub-agents get no extra permissions.** Never start an agent with permissions bypassed or wildcard tool grants.
 - The loop's own files live in the specs repo, so a production repo's Chock never meets them.
 - Count refusals per policy in the run summary: which policy, which agent, fixed in how many rounds.
