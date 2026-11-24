@@ -46,8 +46,8 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertEqual(self.ship.count("Trusted comment sources"), 1)
 
     def test_every_push_first_compares_the_remote_head_and_never_forces(self):
-        self.assertIn("**Before every push** compare `git ls-remote origin", self.section)
-        self.assertIn("stop and report. Never force.", self.section)
+        self.assertIn("**Before every push.** (a) Before any `git fetch`", self.section)
+        self.assertIn("compare `git ls-remote origin loop/[nnn]-[slug]` with the kept value", self.section)
 
     def test_a_failed_job_is_re_run_once_only_for_an_infrastructure_error(self):
         self.assertIn("every failing step is checkout, setup, cache, toolchain install or a runner or network step",
@@ -69,9 +69,27 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertIn("`git merge --abort`, stop and report to the person", self.section)
         self.assertIn("never resolve a conflict yourself", self.section)
 
-    def test_one_re_run_per_ci_run_overall_and_the_last_pushed_head_is_recorded(self):
+    def test_one_re_run_per_ci_run_overall_and_the_push_check_reads_the_tracking_ref(self):
         self.assertIn("At most one re-run per CI run overall, not per job", self.section)
-        self.assertIn("recorded as Pushed in progress.md", self.section)
+        self.assertIn("(a) Before any `git fetch` in this step, run `git rev-parse origin/loop/[nnn]-[slug]`", self.section)
+        self.assertIn("keep that value as the expected remote head", self.section)
+        self.assertIn("(b) In a resumed session with no kept value", self.section)
+        self.assertIn("`git merge-base --is-ancestor`); otherwise stop and report", self.section)
+        self.assertIn("if they differ, stop and report, and never force", self.section)
+        self.assertNotIn("recorded as Pushed", self.section)
+
+    def test_a_pull_request_is_found_by_head_repository_not_branch_name_alone(self):
+        self.assertIn("isCrossRepository", self.ship)
+        self.assertIn("never adopt a fork's pull request", self.ship)
+        self.assertIn("`isCrossRepository` is true", self.rules)
+
+    def test_the_branch_review_contract_is_stated_once_in_the_findings_format(self):
+        fmt = read("rules", "findings-format.md")
+        self.assertIn("## Branch review (branch reviewer agent)", fmt)
+        reviewer = read("build", "agents", "reviewer-agent.md")
+        self.assertIn("(`findings-format.md`, Branch review)", reviewer)
+        self.assertNotIn("report each as `blocking:`", reviewer)
+        self.assertIn("route each `fix before merge:` one as a fix round", read("build", "SKILL.md"))
 
     def test_the_run_log_says_a_re_run_is_not_a_fix_round(self):
         log = read("rules", "run-log.md")
