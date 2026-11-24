@@ -10,11 +10,18 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   in full: do that, never route round it. What it cannot read is a program or subcommand built at run time, a script
   it cannot open, and `eval` or `sh|bash|zsh -c` whose script is built only from `$(...)`, backticks or `$VAR`.
   It also reads the commands that `git bisect run`, `git submodule foreach`, `git difftool -x` and
-  `git -c core.fsmonitor=` run. It does not see other interpreters or binaries that call git, or changes made earlier
-  in the same command.
+  `git -c core.fsmonitor=` run. It reads `#` comments as bash does, and it refuses a git or gh command whose quoting it
+  cannot read (an unclosed quote, or `$'...'` and `$"..."` words, except as the value of `-m`). It does not see other
+  interpreters or binaries that call git, or changes made earlier in the same command.
+- It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` only as
+  `OWNER/NAME`; a branch name, another host or any other text from the command is never sent to gh, so a merge or base
+  change it names that way is refused as one it cannot tie to a branch. Name the pull request by its number.
 - In a known production repo it refuses to rewrite, move or delete a loop branch (`git branch -f|-m|-M|-d|-D`,
   `checkout -B`, `switch -C`, `symbolic-ref`, `update-ref`, a fetch into it, a push to it from any other branch, a
-  push that deletes it, `git worktree add -b|-B` naming one). On a loop branch it refuses `git reset`,
+  push that deletes it, `git worktree add -b|-B` naming one). A push to the default branch is refused from any
+  branch, also when it names no refspec: `remote.<name>.push`, a mirror, `push.default=matching` and `-c` or
+  environment settings are read, `git send-pack` is judged as a push, and `git config` of `remote.*.push`,
+  `remote.*.mirror` and `push.default` is refused. On a loop branch it refuses `git reset`,
   `git restore --source` and `git checkout <rev> -- <paths>` unless the rev is HEAD or behind it (`git merge-base
   --is-ancestor`); a rev that names no commit is refused. It also refuses `gh alias set|import|delete` and
   `gh config set`, which change what later commands mean. Agents never delete a loop branch: a person does.
@@ -24,6 +31,13 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
 - Everywhere, because no agent approves or reviews a pull request, it refuses `gh pr review --approve` (or `-a`), a
   `gh api` write to `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
   `submitPullRequestReview`. Replying to a review comment (`pulls/comments/{id}/replies`) or an issue comment passes.
+- A gh command is judged against the production repo it names (`-R`, a pull request URL or a `repos/OWNER/NAME` path),
+  whatever folder it runs from, when the loop knows that repo. In a known repo it refuses any GraphQL merge, a
+  non-GET `gh api` write to `statuses/`, `check-runs` or `check-suites`, and resolving a review thread. `gh api` paths
+  are read after percent-decoding, without a host or trailing slash, GraphQL at `graphql` or `/graphql`, and the last
+  `-X` or `--method` wins.
+- The secret-file rule also covers the untracked files a `git add -A`, `--all`, `.` or a folder in the same command
+  stages, and runs over every commit being pushed, opened or merged, not only at commit.
 - Git hooks, which a person may install (`loop_gate.py git-hooks install`), judge what is actually committed, merged
   and pushed, by any program. `--no-verify`, deleting them and setting another hooks path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.

@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 
 import check_backlog
 import check_tests_locked
@@ -19,7 +20,7 @@ import loop_paths
 import project_verify
 import verify_record
 
-BRANCH = re.compile(r"^loop/(\d+)-")
+BRANCH = re.compile(r"^loop/([0-9]+)-", re.ASCII)
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = re.compile(
     r"^(\.engineering-loop\.md$"
@@ -30,6 +31,7 @@ LOOP_PREFIX = re.compile(r"^(?:refs/heads/)?loop/\d+-")
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
 BUILT = "<built-script>"
+UNPARSED = "<unparsed>"
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
@@ -59,12 +61,27 @@ BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
 EXEC_OFF = re.compile(r"^[ugoa]*-[rwXst]*x|^[ugoa]*=[rwXst]*(?:,|$)")
 GRAPHQL_MERGE = re.compile(r"mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest")
-GRAPHQL_REF = re.compile(r"\b(?:updateRef|createRef|mergeBranch)\b")
+GRAPHQL_REF = re.compile(r"\b(?:updateRef|createRef|mergeBranch|createCommitOnBranch)\b")
 GRAPHQL_REF_ANY = re.compile(r"\b(?:updateRefs?|deleteRef)\b")
 CONTENTS_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/contents/[^\s?]+(?:\?(\S*))?$")
 REF_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/git/refs(?:/heads/([^\s?]+))?(?:\?\S*)?$")
 MERGES_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/merges(?:\?\S*)?$")
+CHECKS_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:statuses/|check-runs(?:[/?]|$)|check-suites(?:[/?]|$))")
+GRAPHQL_CHECKS = re.compile(r"\b(?:(?:un)?resolveReviewThread|resolvePullRequestReviewThread|createCheckRun|"
+                            r"updateCheckRun|createCheckSuite|updateCheckSuitePreferences|rerequestCheckSuite)\b")
+GRAPHQL_PATH = re.compile(r"(?:^|/)graphql(?:\?|$)")
+CURRENT = r"git (?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref --short HEAD)"
+CURRENT_BRANCH = re.compile(rf"\$\(\s*{CURRENT}\s*\)|`\s*{CURRENT}\s*`")
+PUSH_LIKE = ("push", "send-pack")
+REF_WRITERS = ("push", "send-pack", "fetch", "pull", "branch", "checkout", "switch", "symbolic-ref", "update-ref",
+               "worktree", "config", "tag")
+PUSH_CONFIG = re.compile(r"^(?:remote\..+\.(?:push|mirror)|push\.default)$", re.IGNORECASE)
+PUSH_CONFIG_REFUSAL = ("git config of remote.<name>.push, remote.<name>.mirror or push.default: what a push with no "
+                       "refspec sends may only be changed by a person.")
+SLUG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/(?!\.+$)[A-Za-z0-9_.-]+$")
+PR_LINK = re.compile(r"^https?://([^/?#\s]+)/([^/?#\s]+)/([^/?#\s]+)/pull/([0-9]+)/?$")
 HOOKS_REFUSAL = "the loop's git hooks may only be changed by a person (core.hooksPath or a file in the hooks folder)"
+CONFIG_ENV = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "HOME", "XDG_CONFIG_HOME", "GIT_DIR")
 GIT_ENV = (("GIT_WORK_TREE", "--work-tree"), ("GIT_DIR", "--git-dir"))
 ZEROS = re.compile(r"^0+$")
 XARGS_VALUES = ("-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "-J", "--max-args", "--max-procs", "--delimiter",
@@ -325,7 +342,8 @@ def rule_lock_file(repo, folder, against_head, head="HEAD"):
         raise CannotCheck(f"{check_tests_locked.lock_path(folder)} is not a tests lock written by 'lock'") from error
     return [
         f"tests locked: {name} {why}. Restore it; a locked test changes only through "
-        "check_tests_locked.py lock with --reason and --approved-by, and then verification is run again."
+        "check_tests_locked.py lock with --reason and --approved-by (reviewer-agent, security-reviewer-agent, "
+        "verifier-agent or person:[name]), and then verification is run again."
         for name, why in sorted(changed.items())
     ]
 
@@ -349,35 +367,52 @@ def rule_tests_locked(repo, base, against_head, head="HEAD"):
 
 
 def secret_names():
-    """Return (names, exceptions) from secret_files.json, or stop the check when it cannot be read."""
+    """Return (names, exceptions, regexes) from secret_files.json, or stop the check when it cannot be read."""
     try:
         with open(SECRET_FILES, encoding="utf-8") as handle:
             data = json.load(handle)
-        listed, excepted = data["names"], data["except"]
-        if not all(isinstance(item, str) for item in listed + excepted):
+        listed, excepted, expressions = data["names"], data["except"], data.get("regex", [])
+        if not all(isinstance(item, str) for item in listed + excepted + expressions):
             raise TypeError("patterns must be strings")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        for expression in expressions:
+            re.compile(expression)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, re.error) as error:
         raise CannotCheck(f"{SECRET_FILES} cannot be read as the list of secret file names: {error}") from error
-    return listed, excepted
+    return listed, excepted, expressions
 
 
-def rule_no_secret_files(repo):
-    """A staged or intent-to-add added or renamed file with a secret-looking base name is refused (any case)."""
-    base = "HEAD" if git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False) else \
-        (git(repo, "hash-object", "-t", "tree", "/dev/null") or "").strip()
-    flags = ("--name-only", "--diff-filter=AR", "-M", "-z")
-    added = set(names(git(repo, "diff", "--cached", *flags))) | set(names(git(repo, "diff", base, *flags)))
-    patterns, excepted = secret_names()
+def secret_paths(paths):
+    """Return the paths whose base name looks like a secret (any case), the example and template names excepted."""
+    patterns, excepted, expressions = secret_names()
     found = []
-    for path in added:
+    for path in dict.fromkeys(paths):
         name = path.rsplit("/", 1)[-1].lower()
-        if any(fnmatch.fnmatchcase(name, pattern.lower()) for pattern in patterns) and not any(
+        if (any(fnmatch.fnmatchcase(name, pattern.lower()) for pattern in patterns)
+                or any(re.search(expression, name) for expression in expressions)) and not any(
                 fnmatch.fnmatchcase(name, pattern.lower()) for pattern in excepted):
             found.append(path)
-    if found:
-        return [f"secret files: {', '.join(sorted(found))} would be added by this commit and look like secrets "
-                "(keys, credentials, .env files). Unstage them; a person can commit one deliberately outside the loop."]
-    return []
+    return found
+
+
+def secret_refusal(found, when):
+    """Return the refusal for secret-looking files, as a list: when says how the files would get in."""
+    if not found:
+        return []
+    return [f"secret files: {', '.join(sorted(found))} {when} and look like secrets (keys, credentials, .env files). "
+            "Unstage or remove them; a person can commit one deliberately outside the loop."]
+
+
+def rule_no_secret_files(repo, base=None, head="HEAD"):
+    """Refuse a secret-named file this commit adds or renames to, or, given a base, that a commit in base..head did."""
+    if base is not None:
+        log = git(repo, "log", "--format=", "--name-only", "--diff-filter=AR", "-M", "-z", f"{base}..{head}",
+                  check=False)
+        return secret_refusal(secret_paths(names(log)), f"were added by the commits in {base[:7]}..{head[:7]}")
+    tip = "HEAD" if git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False) else \
+        (git(repo, "hash-object", "-t", "tree", "/dev/null") or "").strip()
+    flags = ("--name-only", "--diff-filter=AR", "-M", "-z")
+    added = set(names(git(repo, "diff", "--cached", *flags))) | set(names(git(repo, "diff", tip, *flags)))
+    return secret_refusal(secret_paths(sorted(added)), "would be added by this commit")
 
 
 def rule_no_loop_files(changed):
@@ -515,11 +550,13 @@ def rule_base_change(item, target, default):
 
 
 def rule_specs_recorded(paths, folder):
-    """The record is complete before merge: the spec folder, working files aside, is committed in the specs repo."""
+    """The record is complete before merge: the spec folder, but for .run/ and result.json, is committed."""
     if folder is None:
         return []
     working = os.path.join(folder, ".run")
-    pending = git(paths["specs"], "status", "--porcelain", "--", folder, f":(exclude){working}")
+    result = os.path.join(folder, "result.json")
+    pending = git(paths["specs"], "status", "--porcelain", "--", folder, f":(exclude){working}",
+                  f":(exclude){result}")
     if pending:
         return [f"specs repo: {folder} has changes that are not committed. Commit them in the specs repo."]
     return []
@@ -670,6 +707,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
                  else rule_tests_locked(repo, base, True, head))
     findings += rule_no_loop_files(changed)
+    findings += rule_no_secret_files(repo, base, head)
     findings += rule_spec_first(folder, number, changed)
     if item:
         findings += rule_project_lock(repo, folder, int(number), changed, head)
@@ -743,16 +781,70 @@ def keep_backslashes(text):
     return "".join(out)
 
 
-def words(text, windows=None):
-    """Return a shell fragment split into words; whitespace-split when its quoting cannot be read.
+def split_words(text, windows=None):
+    """Return a shell fragment split into words; raise ValueError when its quoting cannot be read.
 
     On Windows (or with windows set) a backslash that is part of a path stays in the word.
     """
     windows = WINDOWS if windows is None else windows
+    return shlex.split(keep_backslashes(text) if windows else text)
+
+
+def words(text, windows=None):
+    """Return a shell fragment split into words; whitespace-split when its quoting cannot be read."""
     try:
-        return shlex.split(keep_backslashes(text) if windows else text)
+        return split_words(text, windows)
     except ValueError:
         return text.split()
+
+
+def comment_at(text, index):
+    """Say whether the # at index starts a shell comment: it begins a word (after a space, ; & | or a parenthesis)."""
+    if text[index] != "#":
+        return False
+    if index == 0:
+        return True
+    slashes = len(text[:index - 1]) - len(text[:index - 1].rstrip("\\"))
+    return text[index - 1] in " \t\n;&|()" and slashes % 2 == 0
+
+
+def uncommented(line):
+    """Return a line without its trailing shell comment; a # inside quotes or in the middle of a word is no comment."""
+    quote, index = None, 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and quote != "'":
+            index += 1
+        elif quote:
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif comment_at(line, index):
+            return line[:index]
+        index += 1
+    return line
+
+
+def ansi_quotes(text):
+    """Return (start, end, kind) of each unquoted $'...' (ANSI-C) or $"..." (locale) word part in a command fragment."""
+    found, quote, index = [], None, 0
+    while index < len(text):
+        char = text[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            continue
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "$" and text[index + 1:index + 2] in ("'", '"'):
+            kind, end = text[index + 1], index + 2
+            while end < len(text) and text[end] != kind:
+                end += 2 if text[end] == "\\" else 1
+            found.append((index, end, kind))
+            index = end
+        index += 1
+    return found
 
 
 def redirect_end(command, index):
@@ -801,6 +893,10 @@ def simple_commands(command):
         elif char == "\\" and index + 1 < len(command):
             text += command[index:index + 2]
             index += 1
+        elif comment_at(command, index):
+            end = command.find("\n", index)
+            index = len(command) if end < 0 else end
+            continue
         elif char in "<>" or char == "&" and command[index + 1:index + 2] == ">" and command[index - 1:index] != "&":
             text = re.sub(r"(?<!\S)\d+$", "", text)
             found, end = REDIRECT.match(command, index), redirect_end(command, index)
@@ -835,7 +931,7 @@ def split_heredocs(command):
                 bodies.append(line)
             continue
         kept.append(line)
-        waiting = [found.group(2) for found in HEREDOC.finditer(line.replace("<<<", "   "))]
+        waiting = [found.group(2) for found in HEREDOC.finditer(uncommented(line).replace("<<<", "   "))]
     return "\n".join(kept), bodies
 
 
@@ -1050,6 +1146,10 @@ def closing(text, start):
             quote = None if char == quote else quote
         elif char in "'\"":
             quote = char
+        elif comment_at(text, index):
+            end = text.find("\n", index)
+            index = len(text) if end < 0 else end
+            continue
         elif char in "()":
             depth += 1 if char == "(" else -1
             if depth == 0:
@@ -1069,6 +1169,10 @@ def substitutions(text):
             single = char != "'"
         elif char == "'" and not double:
             single = True
+        elif char == "#" and not double and comment_at(text, index):
+            end = text.find("\n", index)
+            index = len(text) if end < 0 else end
+            continue
         elif char == '"':
             double = not double
         elif char == "$" and text[index + 1:index + 2] == "(" and text[index + 2:index + 3] != "(":
@@ -1108,7 +1212,9 @@ def with_git_env(tokens, env, variables):
     """Return a git command's words with its GIT_WORK_TREE, GIT_DIR and git config variables as the options they are."""
     given = [f"{flag}={expand(env.get(name) or variables.get(name), variables)}"
              for name, flag in GIT_ENV if env.get(name) or variables.get(name)]
-    return [tokens[0], *given, *config_options({**variables, **env}, variables), *tokens[1:]]
+    sets = [word for name in CONFIG_ENV if env.get(name) or variables.get(name)
+            for word in ("-c", f"engineeringloop.envset={name}")]
+    return [tokens[0], *given, *config_options({**variables, **env}, variables), *sets, *tokens[1:]]
 
 
 def moved_to(cwd, target):
@@ -1171,7 +1277,11 @@ def programs(command, cwd, variables=None):
             found.append(([REDIRECTED, *(expand(name, variables, home=True) for name in written)], cwd, text))
         for inside in substitutions(text):
             found.extend(programs(inside, cwd, dict(variables)))
-        raw = words(text)
+        try:
+            raw = split_words(text)
+        except ValueError:
+            raw = text.split()
+            found.append(([UNPARSED, text], cwd, text))
         setting = assigned(raw)
         if setting:
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
@@ -1199,6 +1309,61 @@ def gh_repo(tokens):
         if token.startswith("--repo="):
             return token.split("=", 1)[1]
     return None
+
+
+def api_path(token):
+    """Return a gh api path argument tidied for matching: percent-decoding undone, no host, no doubled slashes."""
+    head, mark, tail = token.partition("?")
+    if token.startswith("-") or "=" in head:
+        return token
+    for _ in range(3):
+        decoded = urllib.parse.unquote(head)
+        if decoded == head:
+            break
+        head = decoded
+    head = re.sub(r"^https?://[^/]+/(?:api/v3/)?", "", head)
+    return re.sub(r"/{2,}", "/", head).strip("/") + mark + tail
+
+
+def api_method(args):
+    """Return the method gh api uses, upper case: the last of -X, -XM, --method M and --method=M; None when none."""
+    method = None
+    for index, token in enumerate(args):
+        if token in ("-X", "--method") and index + 1 < len(args):
+            method = args[index + 1].upper()
+        elif token.startswith("--method="):
+            method = token.split("=", 1)[1].upper()
+        elif re.match(r"^-X\w+$", token):
+            method = token[2:].upper()
+    return method
+
+
+def is_graphql(args):
+    """Say whether a gh api command calls the GraphQL endpoint: graphql, /graphql or a URL ending in it."""
+    return any(GRAPHQL_PATH.search(api_path(token).lower()) for token in args)
+
+
+def gh_slug(tokens):
+    """Return the repository a gh command names: -R or --repo, a pull request URL, or a repos/OWNER/NAME api path."""
+    named = gh_repo(tokens)
+    if named:
+        return named
+    for token in tokens:
+        link = PR_LINK.match(token)
+        if link:
+            return "/".join(link.groups()[:3])
+    for token in tokens:
+        found = re.match(r"^repos/([^/]+)/([^/?]+)", api_path(token))
+        if found:
+            return "/".join(found.groups())
+    return None
+
+
+def allowed_ansi(text, spot):
+    """Say whether a $'...' is only a commit message: the value of -m or --message, which says nothing to judge."""
+    start, end, kind = spot
+    return kind == "'" and bool(re.search(r"(?:^|\s)(?:-m|--message)\s+$", text[:start])) and (
+        text[end + 1:end + 2] in ("", " ", "\t", "\n"))
 
 
 def merge_target(args):
@@ -1261,6 +1426,8 @@ def api_values(args, files, key):
     return found
 
 
+CHECKS_REFUSAL = ("gh api writes a commit status, a check run or a check suite, or resolves a review thread: no agent "
+                "does that. Only a person does.")
 REVIEW_REFUSAL = ("gh api writes a pull request review: no agent posts a review. Reply to a review comment or an "
                   "issue comment instead.")
 APPROVE_REFUSAL = "gh pr review --approve and an API review with event=APPROVE: no agent approves a pull request."
@@ -1715,11 +1882,48 @@ def directory_sources(program, args, folder):
     return [path for path in paths if os.path.isdir(path)]
 
 
-def pushed_refs(args, current):
-    """Return (source, destination branch) for each refspec a git push names; HEAD and @ are the current branch."""
+def push_config(where, options, key):
+    """Return the values of a git setting as the command sees it: its own -c options first, then the repo's config."""
+    given = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]
+    listed = git(where, *given, "config", "--get-all", key, check=False) or ""
+    return [line.strip() for line in listed.splitlines() if line.strip()]
+
+
+def push_remote(args, options, where, current):
+    """Return the remote a git push sends to: the one it names, else the branch's push remote, else origin."""
+    named = next((token.split("=", 1)[1] for token in args if token.startswith("--repo=")), None)
+    named = named or subcommand(args, PUSH_VALUES)[1]
+    if named:
+        return named
+    for key in ([f"branch.{current}.pushRemote"] if current else []) + ["remote.pushDefault"] + (
+            [f"branch.{current}.remote"] if current else []):
+        found = push_config(where, options, key)
+        if found:
+            return found[-1]
+    return "origin"
+
+
+def bare_specs(args, options, where, current):
+    """Return the refspecs a push that names none sends by configuration: remote.<name>.push, a mirror, matching."""
+    if push_operands(args):
+        return []
+    remote = push_remote(args, options, where, current)
+    if (push_config(where, options, f"remote.{remote}.mirror") or [""])[-1].lower() in ("true", "yes", "on", "1"):
+        return ["--mirror"]
+    configured = push_config(where, options, f"remote.{remote}.push")
+    if configured:
+        return configured
+    return [":"] if (push_config(where, options, "push.default") or [""])[-1].lower() == "matching" else []
+
+
+def pushed_refs(args, current, configured=()):
+    """Return (source, destination branch) for each refspec a git push names; HEAD and @ are the current branch.
+
+    A push that names none sends what remote.<name>.push says (configured), else the current branch to itself.
+    """
     if {"--delete", "-d", "--all", "--mirror", "--tags"} & set(args):
         return []
-    refspecs = push_operands(args)
+    refspecs = push_operands(args) or list(configured)
     if not refspecs:
         return [(current, current)]
     found = []
@@ -1748,23 +1952,53 @@ def push_operands(args):
     return given if any(token.startswith("--repo") for token in args) else given[1:]
 
 
-def reaches_default(args, current, where):
-    """Return the default-branch name a git push would move by --all, --mirror, a delete, a glob or its upstream."""
+def reaches_default(args, current, where, options=()):
+    """Return the default-branch name a git push would move by --all, --mirror, matching, a delete, a glob, its
+    configured refspecs (remote.<name>.push, push.default) or its upstream."""
     names = default_names(where)
     if {"--all", "--mirror"} & set(args):
         return "every branch"
     operands = push_operands(args)
-    for spec in operands:
-        destination = re.sub(r"^refs/heads/", "", spec.lstrip("+").partition(":")[2] or spec.lstrip("+"))
+    for spec in operands or bare_specs(args, options, where, current):
+        raw = spec.lstrip("+")
+        if raw == "--mirror":
+            return "every branch"
+        if raw == ":":
+            return "every matching branch"
+        destination = re.sub(r"^refs/heads/", "", raw.partition(":")[2] or raw)
         hits = [name for name in names if fnmatch.fnmatchcase(name, destination)]
-        if (":" in spec or {"--delete", "-d"} & set(args)) and hits:
+        if (":" in raw or "*" in raw or {"--delete", "-d"} & set(args)) and hits:
             return hits[0]
     if not operands and current:
-        merge = (git(where, "config", "--get", f"branch.{current}.merge", check=False) or "").strip()
+        merge = (push_config(where, options, f"branch.{current}.merge") or [""])[-1]
         upstream = re.sub(r"^refs/heads/", "", merge)
         if upstream in names:
             return upstream
     return None
+
+
+def current_branch_pushes(command):
+    """Return the command with the current-branch substitutions of its push lines read as HEAD, the branch pushed."""
+    def read(line):
+        """Replace the current-branch substitutions of one line that pushes."""
+        return CURRENT_BRANCH.sub("HEAD", line) if re.search(r"\bpush\b", line) else line
+    return "\n".join(read(line) for line in command.split("\n"))
+
+
+def sweep(args, where):
+    """Return the untracked secret-named files a git add would stage: those -A or --all, a folder or a glob picks up."""
+    specs = operands(args, "", ("--pathspec-from-file", "--chmod"))
+    everything = bool({"-A", "--all"} & set(args) or "A" in letters(args))
+    if {"-u", "--update"} & set(args) and not everything:
+        return []
+    listed = []
+    if specs:
+        listed = names(git(where, "ls-files", "--others", "--exclude-standard", "-z", "--", *specs, check=False))
+        listed += [spec for spec in specs if not spec.startswith(":")]
+    elif everything:
+        listed = names(git(loop_paths.production_root(where) or where, "ls-files", "--others", "--exclude-standard",
+                           "-z", check=False))
+    return secret_paths(listed)
 
 
 def default_names(repo):
@@ -1801,22 +2035,69 @@ class Judge:
         self.git_aliases, self.gh_aliases = {}, {}
         self.lost = False
         self.start = None
+        self.roots, self.swept = {}, {}
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
+        command = current_branch_pushes(command)
         self.start = self.start or cwd
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):
                 self.lost = True
+            elif tokens[0] == UNPARSED:
+                found += self.unreadable(folder, "its quoting cannot be read") if GITWORD.search(tokens[1]) else []
             elif tokens[0] == BUILT:
                 found += [f"{UNREADABLE} (eval or a shell -c runs a script built at run time)."] if refusable(
                     folder) else []
             elif tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
             else:
-                found += self.simple(tokens, folder, text, depth, hops, command)
+                found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command)
         return found
+
+    def quoting(self, tokens, folder, text):
+        """Return the refusal for $'...' or $"..." in a git or gh command: the gate cannot read what the word says."""
+        program = program_name(tokens[0])
+        if program not in ("git", "gh") and not program.startswith("git-"):
+            return []
+        if not [spot for spot in ansi_quotes(text) if not allowed_ansi(text, spot)]:
+            return []
+        word = subcommand(tokens[1:], GIT_VALUE_FLAGS)[1] if program == "git" else program[4:]
+        watched = self.guarded(folder) if program == "gh" else refusable(folder) or (
+            known(folder) and word in REF_WRITERS)
+        if watched or dry_run_sandbox(folder) is not None:
+            return [f"{UNREADABLE} (ANSI-C $'...' and locale $\"...\" quoting is not read)."]
+        return []
+
+    def known_roots(self, folder):
+        """Return the production repos the loop knows that a command here might name: this one, the session's, saved."""
+        if folder not in self.roots:
+            try:
+                saved = [entry.get("root") for entry in loop_paths.load()["projects"].values()
+                         if isinstance(entry, dict)]
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                saved = []
+            found = []
+            for place in (folder, self.start, os.environ.get("CLAUDE_PROJECT_DIR"), *saved):
+                root = loop_paths.production_root(place) if place and os.path.isdir(place) else None
+                if root and root not in found and known(root):
+                    found.append(root)
+            self.roots[folder] = found
+        return self.roots[folder]
+
+    def guarded(self, folder):
+        """Say whether the loop knows this folder, or any production repo a command here might name."""
+        return known(folder) or bool(self.known_roots(folder))
+
+    def repo_home(self, slug, folder):
+        """Return the known production repo that a gh repository name (OWNER/NAME or HOST/OWNER/NAME) is, else None."""
+        wanted = re.sub(r"\.git$", "", slug.lower())
+        for root in self.known_roots(folder):
+            key = loop_paths.project_key(root)
+            if key == wanted or key.endswith("/" + wanted):
+                return root
+        return None
 
     def lost_folder(self, folder, word):
         """Return the refusal for a commit, push or pull request after a cd the gate could not follow."""
@@ -1838,6 +2119,8 @@ class Judge:
     def simple(self, tokens, folder, text, depth, hops, source):
         """Return the findings for one simple command."""
         program = program_name(tokens[0])
+        if program.startswith("git-") and len(program) > 4:
+            return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())
         if program == "git":
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
@@ -1872,7 +2155,11 @@ class Judge:
             return []
         if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
+        word = "push" if word == "send-pack" else word
         if word == "config":
+            keys = config_pairs(args)
+            if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) and known(target if resolved else folder):
+                return [PUSH_CONFIG_REFUSAL]
             defined = config_alias(args)
             if defined:
                 self.git_aliases[defined[0]] = defined[1]
@@ -1907,11 +2194,15 @@ class Judge:
                 found.append(f"git {word} skips git hooks (--no-verify, -n or core.hooksPath). Run it without.")
             found += self.lost_folder(folder, f"git {word}")
         if word == "push" and resolved:
-            found += self.push_rules(args, target)
+            found += self.push_rules(args, target, options)
         if word in ("add", "commit", "rm", "mv") and resolved:
             found += self.specs_rules(word, args, target)
+        if word == "add" and resolved and refusable(target):
+            self.swept[target] = sweep(args, target)
         if event and not resolved:
             return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
+        if event and refusable(target):
+            found += secret_refusal(self.swept.get(target, []), "would be staged by the git add in this command")
         return found + (self.verdict("commit", target, text) if event else [])
 
     def git_runs(self, options, word, args, where, depth, hops):
@@ -1983,6 +2274,7 @@ class Judge:
         options, args = rest[:index], rest[index + 1:]
         keys = [value.partition("=")[0] for flag, value in option_pairs(options) if flag in ("-c", "--config-env")]
         keys = [key for key in keys if BOUNDARY_KEY.match(key)]
+        word = "push" if word == "send-pack" else word
         if word not in ("push", "remote", "config") and not keys:
             return []
         target, resolved = git_folder(folder, options)
@@ -2024,25 +2316,33 @@ class Judge:
             kind = subcommand(args, GH_VALUE_FLAGS)[1]
             return [DryRun(f"gh pr {kind}: a dry run stops before the pull request.")] if kind in (
                 "create", "merge") else []
-        method = next((args[i + 1].upper() for i, t in enumerate(args[:-1]) if t in ("-X", "--method")), None)
-        method = method or next((t[2:].upper() for t in args if re.match(r"^-X\w+$", t)), None)
-        method = method or next((t.split("=", 1)[1].upper() for t in args if t.startswith("--method=")), None)
+        method = api_method(args)
         fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
         if (method or ("POST" if fields else "GET")) != "GET":
             return [DryRun("gh api write: a dry run changes nothing on a git host.")]
         return []
 
-    def push_rules(self, args, where):
+    def push_rules(self, args, where, options=()):
         """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default."""
         if not known(where):
             return []
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
         found = []
-        moved = reaches_default(args, current, where)
+        if any(flag == "--config-env" and PUSH_CONFIG.match(value.partition("=")[0]) for flag, value in
+               option_pairs(options)):
+            found.append(f"{UNREADABLE} (git --config-env sets a push setting from the environment).")
+        if not push_operands(args) and any(flag == "-c" and value.startswith("engineeringloop.envset=")
+                                           for flag, value in option_pairs(options)):
+            found.append(f"{UNREADABLE} (a push with no refspec runs where the command sets the config files git "
+                         "reads: GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, HOME, XDG_CONFIG_HOME or GIT_DIR).")
+        if any(re.search(r"\$\(|`", spec) or spec.endswith("$") for spec in push_operands(args)):
+            found.append(f"{UNREADABLE} (a push names a refspec that a command substitution builds).")
+        moved = reaches_default(args, current, where, options)
         if moved:
             found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
                          "merges into it.")
-        for source, destination in pushed_refs(args, current):
+        configured = [] if push_operands(args) else bare_specs(args, options, where, current)
+        for source, destination in pushed_refs(args, current, configured):
             if source and LOOP_PREFIX.match(destination) and source != destination:
                 found.append(f"git push sends {source} onto {destination}: a loop branch is pushed only from its own "
                              "branch, so the gate judges what is sent.")
@@ -2141,12 +2441,33 @@ class Judge:
                     found.append(f"specs repo: {os.path.basename(path)} of a project is not changed during a run.")
         return found
 
+    @staticmethod
+    def lookup(folder, reference, repo):
+        """Return what gh may be asked about a pull request, or None when the command's own text may not be sent.
+
+        Only a bare number, or a URL of the folder's own origin (its host, owner and name), is asked about, and -R may
+        name only OWNER/NAME: the hook runs before any permission decision, so other text never reaches gh.
+        """
+        if repo is not None and not SLUG.match(repo):
+            return None
+        if reference is None or re.fullmatch(r"[0-9]+", reference):
+            return reference or ""
+        link = PR_LINK.match(reference)
+        root = loop_paths.production_root(folder)
+        if link and root and "/".join(link.groups()[:3]).lower() == loop_paths.project_key(root):
+            return reference
+        return None
+
     def head_of(self, folder, reference, repo):
         """Return the branch a pull request comes from, asked of gh in the folder; None when gh cannot say."""
         key = (folder, reference, repo)
         if key not in self.heads:
-            command = ["gh", "pr", "view", reference, "--json", "headRefName", "--jq", ".headRefName"]
+            asked = self.lookup(folder, reference, repo)
+            command = ["gh", "pr", "view", asked, "--json", "headRefName", "--jq", ".headRefName"]
             try:
+                if asked is None:
+                    self.heads[key] = None
+                    return None
                 result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
                                         text=True, check=False, timeout=10)
                 self.heads[key] = result.stdout.strip() or None if result.returncode == 0 else None
@@ -2156,8 +2477,11 @@ class Judge:
 
     def base_of(self, folder, reference, repo):
         """Return the branch a pull request goes into, asked of gh in the folder; None when gh cannot say."""
-        command = ["gh", "pr", "view"] + ([reference] if reference else []) + ["--json", "baseRefName", "--jq",
-                                                                                 ".baseRefName"]
+        asked = self.lookup(folder, reference, repo)
+        if asked is None:
+            return None
+        command = ["gh", "pr", "view"] + ([asked] if asked else []) + ["--json", "baseRefName", "--jq",
+                                                                        ".baseRefName"]
         try:
             result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
                                     text=True, check=False, timeout=10)
@@ -2175,11 +2499,13 @@ class Judge:
             return [f"{other} is not the branch checked out here. Run it from the branch, so it can be checked."]
         found, head = [], None
         if reference and known(folder):
-            head = None if reference == "?" else self.head_of(folder, reference, repo)
+            local = LOOP_REF.match(reference)
+            head = local.group(1) if local else None if reference == "?" else self.head_of(folder, reference, repo)
             current = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
             if head is None:
                 found.append("the gate could not find which branch this pull request is. Run gh pr merge from its "
-                             "branch, or check that gh can reach it.")
+                             "branch, name it by its number, or check that gh can reach it. A URL or branch name from "
+                             "the command is not looked up unless it is the origin's own.")
             elif BRANCH.match(head) and head != current:
                 return [f"{head} is not the branch checked out here. Run it from the branch, so it can be checked."]
             elif event == "base" and not BRANCH.match(head):
@@ -2231,6 +2557,10 @@ class Judge:
             if shell:
                 return self.run(expansion, folder, depth, hops + 1)
             return self.gh(words(expansion) + after, folder, text, depth, hops + 1)
+        cwd, slug = folder, gh_slug(rest)
+        home = self.repo_home(slug, folder) if slug else None
+        if home and loop_paths.production_root(folder) != home:
+            folder = home
         if word == "pr":
             at, kind = subcommand(after, GH_VALUE_FLAGS)
             if kind is not None and (EXPANSION.search(kind) or BRACES.search(kind)):
@@ -2253,43 +2583,51 @@ class Judge:
                 named = merge_target(args) or (None if not operand or LOOP_REF.match(operand) else operand)
                 return lost + self.pull_request("merge", folder, text, named_branches("merge", args), named, repo)
         if word == "api":
-            blob = " ".join(after) + " " + " ".join(self.query_files(after, folder))
-            if self.approves_by_api(after, blob, folder):
+            blob = " ".join(after) + " " + " ".join(self.query_files(after, cwd))
+            graph = is_graphql(after)
+            if graph and self.guarded(folder) and self.unseen_query(after):
+                return [f"{UNREADABLE} (a GraphQL call takes its query from stdin or a command substitution)."]
+            if self.approves_by_api(after, blob, cwd):
                 return [APPROVE_REFUSAL]
             if self.reviews_by_api(after, blob):
                 return [REVIEW_REFUSAL]
-            if "graphql" in after and GRAPHQL_MERGE.search(blob):
-                return self.graphql_merge(blob, folder, text, repo)
-            if "graphql" in after and GRAPHQL_REF_ANY.search(blob):
+            if graph and GRAPHQL_MERGE.search(blob):
+                return self.graphql_merge(folder)
+            if graph and GRAPHQL_REF_ANY.search(blob):
                 return ["default-merge: GraphQL updateRef, updateRefs and deleteRef take an opaque ref id, so the gate "
                         "cannot tell which branch they move. Only a person moves branches that way."]
-            if "graphql" in after and GRAPHQL_REF.search(blob) and known(folder) and self.names_default(blob, folder):
+            if graph and GRAPHQL_REF.search(blob) and self.guarded(folder) and self.names_default(blob, folder):
                 return ["default-merge: this GraphQL call writes a ref of the default branch. Only a person changes "
                         "or merges into it."]
-            if "graphql" in after and GRAPHQL_UPDATE.search(blob) and "baseRefName" in blob:
+            if graph and GRAPHQL_CHECKS.search(blob) and self.guarded(folder):
+                return [CHECKS_REFUSAL]
+            if graph and GRAPHQL_UPDATE.search(blob) and "baseRefName" in blob:
                 return self.unreadable(folder, "a GraphQL update changes a pull request's base branch")
-            method = next((after[i + 1].upper() for i, t in enumerate(after[:-1]) if t in ("-X", "--method")), None)
-            method = method or next((t[2:].upper() for t in after if re.match(r"^-X\w+$", t)), None)
-            method = method or next((t.split("=", 1)[1].upper() for t in after if t.startswith("--method=")), None)
+            method = api_method(after)
             fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in after)
-            if (method or ("POST" if fields else "GET")) != "GET" and known(folder):
-                found = self.default_api_write(after, folder, method)
+            written = (method or ("POST" if fields else "GET")) != "GET"
+            if written and known(folder):
+                found = self.default_api_write(after, folder, method, cwd)
                 if found:
                     return found
-            if (method or ("POST" if fields else "GET")) == "POST" and any(PULL_CREATE.search(t) for t in after):
-                files, heads = self.query_files(after, folder), []
+            if written and known(folder) and any(CHECKS_ENDPOINT.search(api_path(token)) for token in after):
+                return [CHECKS_REFUSAL]
+            if (method or ("POST" if fields else "GET")) == "POST" and any(
+                    PULL_CREATE.search(api_path(t)) for t in after):
+                files, heads = self.query_files(after, cwd), []
                 for value in api_values(after, files, "head"):
                     heads += named_branches("create", ["--head", value.rpartition(":")[2]])
                 heads = [name for name in heads if not name.startswith("project/") or known(folder)]
                 return self.lost_folder(folder, "gh api") + self.pull_request(
                     "pr", folder, text, heads, None, repo, api_bases(after, files))
-            if method == "PUT" and any(MERGE_ENDPOINT.search(token) for token in after):
-                found = next((PULL_ENDPOINT.search(token) for token in after if PULL_ENDPOINT.search(token)), None)
+            if method == "PUT" and any(MERGE_ENDPOINT.search(api_path(token)) for token in after):
+                found = next((PULL_ENDPOINT.search(api_path(t)) for t in after if PULL_ENDPOINT.search(api_path(t))),
+                             None)
                 reference, where = (found.group(2), found.group(1)) if found else ("?", repo)
                 lost = self.lost_folder(folder, "gh api")
                 return lost + self.pull_request("merge", folder, text, [], reference, where)
-            edited = next((PULL_EDIT.search(token) for token in after if PULL_EDIT.search(token)), None)
-            bases = api_bases(after, self.query_files(after, folder)) if edited and method != "GET" else []
+            edited = next((PULL_EDIT.search(api_path(t)) for t in after if PULL_EDIT.search(api_path(t))), None)
+            bases = api_bases(after, self.query_files(after, cwd)) if edited and method != "GET" else []
             if bases:
                 return self.lost_folder(folder, "gh api") + self.pull_request(
                     "base", folder, text, [], edited.group(2), edited.group(1), bases)
@@ -2297,9 +2635,9 @@ class Judge:
 
     def approves_by_api(self, args, blob, folder):
         """Say whether a gh api call writes a pull request review that approves, or whose body cannot be read."""
-        if "graphql" in args:
+        if is_graphql(args):
             return bool(GRAPHQL_REVIEW.search(blob) and re.search(r"\bAPPROVE\b", blob))
-        if not any(REVIEW_ENDPOINT.search(token) for token in args):
+        if not any(REVIEW_ENDPOINT.search(api_path(token)) for token in args):
             return False
         files = self.query_files(args, folder)
         if any(value.upper() == "APPROVE" for value in api_values(args, files, "event")):
@@ -2309,13 +2647,11 @@ class Judge:
     @staticmethod
     def reviews_by_api(args, blob):
         """Say whether a gh api call writes a pull request review (an endpoint write, or a GraphQL review mutation)."""
-        if "graphql" in args:
+        if is_graphql(args):
             return bool(GRAPHQL_REVIEW.search(blob))
-        if not any(REVIEW_ENDPOINT.search(token) for token in args):
+        if not any(REVIEW_ENDPOINT.search(api_path(token)) for token in args):
             return False
-        method = next((args[i + 1].upper() for i, t in enumerate(args[:-1]) if t in ("-X", "--method")), None)
-        method = method or next((t[2:].upper() for t in args if re.match(r"^-X\w+$", t)), None)
-        method = method or next((t.split("=", 1)[1].upper() for t in args if t.startswith("--method=")), None)
+        method = api_method(args)
         fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
         body = any(re.match(r"^--input(=|$)", token) for token in args)
         return body or method not in (None, "GET") or method is None and fields
@@ -2326,11 +2662,11 @@ class Judge:
         bare = text.replace("refs/heads/", "")
         return any(re.search(rf"(?<![\w./-]){re.escape(name)}(?![\w./-])", bare) for name in default_names(folder))
 
-    def default_api_write(self, args, folder, method=None):
+    def default_api_write(self, args, folder, method=None, cwd=None):
         """Return the refusal for a gh api write that moves a ref of, or merges into, the default branch."""
-        files = self.query_files(args, folder)
+        files = self.query_files(args, cwd or folder)
         names = default_names(folder)
-        for token in args:
+        for token in (api_path(token) for token in args):
             contents = CONTENTS_ENDPOINT.search(token) if method in ("PUT", "DELETE") else None
             if contents:
                 queried = re.findall(r"(?:^|&)branch=([^&]*)", contents.group(1) or "")
@@ -2354,18 +2690,29 @@ class Judge:
         return []
 
     @staticmethod
+    def unseen_query(args):
+        """Say whether a gh api call takes its body from stdin (--input -, name=@-) or from $(...) or backticks."""
+        stdin = any(token in ("--input=-", "--input") and (token.endswith("-") or args[at + 1:at + 2] == ["-"])
+                    for at, token in enumerate(args)) or any(re.match(r"^\w+=@-$", token) for token in args)
+        return stdin or any(re.search(r"\$\(|`", token) or token.endswith("$") for token in args)
+
+    @staticmethod
     def query_files(args, folder):
         """Return the text of each file a gh api command reads its fields or body from (name=@file, --input file)."""
         names = [token.split("=@", 1)[1] for token in args if re.match(r"^\w+=@.", token)]
         names += [args[i + 1] for i, token in enumerate(args[:-1]) if token == "--input"]
-        return [read(os.path.join(folder, os.path.expanduser(name))) or "" for name in names]
+        texts = [read(os.path.join(folder, os.path.expanduser(name))) or "" for name in names]
+        decoded = []
+        for text in texts:
+            try:
+                decoded.append(json.dumps(json.loads(text), ensure_ascii=False))
+            except ValueError:
+                pass
+        return texts + decoded
 
-    def graphql_merge(self, blob, folder, text, repo):
-        """Return the findings for a GraphQL merge: judged as a merge when the query names its pull request."""
-        found = re.search(r"pull/(\d+)", blob)
-        if found:
-            return self.pull_request("merge", folder, text, [], found.group(1), repo)
-        if known(folder):
+    def graphql_merge(self, folder):
+        """Return the refusal for a GraphQL merge where the loop judges: it names its pull request by an opaque id."""
+        if self.guarded(folder):
             return [f"{UNREADABLE} (a GraphQL merge names its pull request by an id the gate cannot tie to a branch)."]
         return []
 
