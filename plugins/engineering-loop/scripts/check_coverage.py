@@ -104,8 +104,18 @@ def task_findings(plan_text, repo):
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
     sensitive = select_checks.sensitive_paths(repo, None)
     findings, after, owner, packs = [], {}, {}, []
+    known = [cells[0] for cells in table_rows(section(plan_text, "Requirement coverage"))]
+    named = set()
     for task in ids:
         text = "\n".join(task_entry(plan_text, task))
+        cited = [item for item in re.split(r"[,\s]+", (entry_field(text, "Requirements") or "").strip(" `[]"))
+                 if item and item.lower() != "none"]
+        if not cited:
+            findings.append(f"{task}: no requirement named (Requirements: R1, R2, ...; every task serves one)")
+        for ref in cited:
+            if ref not in known:
+                findings.append(f"{task}: Requirements names {ref}, which is not in the coverage table")
+        named.update(cited)
         try:
             with contextlib.redirect_stderr(io.StringIO()):
                 block = parse_block((re.search(r"Sizing:(.*)", text) or [None, ""])[1])
@@ -139,6 +149,8 @@ def task_findings(plan_text, repo):
         if risk == "high" and block["path"] != "full":
             findings.append(f"{task}: Risk is high, so the path must be full, not {block['path'] or 'empty'}")
         packs += [pack_file(areas, name) for name in planned]
+    findings += [f"{req_id}: no task names it (add it to a task's Requirements:)"
+                 for req_id in dict.fromkeys(known) if req_id not in named]
     cycle = cycle_in(after)
     if cycle:
         findings.append(f"task order has a cycle through {cycle}")
