@@ -56,8 +56,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
    - any fail, or a scope finding → back to the plan stage: the planner agent adds one fix task per failed
-     requirement (sizing block, risk, approach) and the plan challenger agent checks only those tasks, as the plan
-     stage says; you write none. Then the build stage builds them, then this whole stage again with a **fresh**
+     requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
+     amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write
+     none. Then the build stage builds them, then this whole stage again with a **fresh**
      verifier agent. At most two cycles;
    - "cannot tell" (only a production environment or a person could show it) (with `item.json` it fails the item) → it keeps its reason in verify.md and
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
