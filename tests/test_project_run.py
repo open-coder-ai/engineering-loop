@@ -398,6 +398,55 @@ class Unit(unittest.TestCase):
         ctx["cfg"]["usd_cap"] = None
         project_run.budget_stop(ctx, {"totals": {**totals, "usd": 99.0, "sessions_costed": 0}})
 
+    def test_an_unreported_session_counts_at_the_per_session_usd_cap_when_there_is_one(self):
+        ctx = {"cfg": {"limits": {"sessions": None, "tokens": None, "hours": None}, "usd_cap": 2.0,
+                       "session_limits": {"turns": None, "usd": 0.5}}}
+        totals = {"sessions": 3, "sessions_costed": 2, "usd": 1.0}
+        project_run.budget_stop(ctx, {"totals": totals})
+        with self.assertRaises(project_run.Stopped) as caught:
+            project_run.budget_stop(ctx, {"totals": {**totals, "usd": 1.5}})
+        self.assertIn("2 usd", str(caught.exception))
+        ctx["cfg"]["session_limits"]["usd"] = None
+        with self.assertRaises(project_run.Stopped) as caught:
+            project_run.budget_stop(ctx, {"totals": totals})
+        self.assertIn("did not report its cost", str(caught.exception))
+        self.assertIn("per-session usd cap", str(caught.exception))
+
+    def test_run_suite_ends_the_whole_group_on_a_timeout_and_on_an_interrupt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; wait"], "hours": 2 / 3600}}
+            self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
+            with open(os.path.join(tmp, "pids"), encoding="utf-8") as handle:
+                pid = int(handle.read())
+            for _ in range(100):
+                if not project_run.alive(pid):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(pid))
+            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; wait"], "hours": 1}
+            def interrupt(*_args, **_kwargs):
+                """Wait for the suite to start its child, then interrupt."""
+                for _ in range(100):
+                    if os.path.exists(os.path.join(tmp, "pids2")):
+                        break
+                    time.sleep(0.1)
+                raise KeyboardInterrupt
+
+            with mock.patch.object(subprocess.Popen, "communicate", side_effect=interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    project_run.run_suite(ctx, tmp)
+            with open(os.path.join(tmp, "pids2"), encoding="utf-8") as handle:
+                pid = int(handle.read())
+            for _ in range(100):
+                if not project_run.alive(pid):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(pid))
+            ctx["cfg"] = {"suite": ["true", "false", "true"], "hours": 1}
+            self.assertEqual(project_run.run_suite(ctx, tmp), "false")
+            ctx["cfg"]["suite"] = ["true"]
+            self.assertIsNone(project_run.run_suite(ctx, tmp))
+
     def test_after_is_read_from_the_items_own_field_and_nowhere_else(self):
         text = ("## M1: x\n\n### W001: One\n- After: none\n\n### W002: Two\n- After: W001 and W003\n- Must:\n"
                 "  - runs After: W009 first\n- Goal: see After: W008\n\n### W003: Three\n- Milestone: M1 · After: none\n")

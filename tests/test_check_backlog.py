@@ -242,10 +242,17 @@ class CheckFaults(Folder):
             preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, `{entry}`\n"
             self.refused(f"preflight.md: '{entry}' is too broad", preflight_md=preflight)
 
+    def test_a_path_wrapper_or_scriptless_interpreter_prefix_is_too_broad(self):
+        for entry in ("/usr/bin/git", "./git", "/bin/sh", "command git", "xargs git", "nice git", "sudo git", "find",
+                      "perl", "node", "timeout 5 git", "exec git", "find . -exec", "ruby", "php", "awk",
+                      "python3 -m", "/usr/bin/python3", "node -e", "perl -e", "git -C", "gh --repo"):
+            preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, `{entry}`\n"
+            self.refused(f"preflight.md: '{entry}' is too broad", preflight_md=preflight)
+
     def test_a_named_subcommand_or_module_is_not_too_broad(self):
         preflight = PREFLIGHT + (f"- Agent tool: claude 2 · {ALLOWED}"
                                 "`git add`, `git commit`, `git push`, `gh pr view`, `python3 -m unittest`, "
-                                "`python3 scripts/x.py`\n")
+                                "`python3 scripts/x.py`, `/usr/bin/git add`, `pytest`, `node tools/x.js`\n")
         self.assertEqual(self.check(self.build(preflight_md=preflight))[0], 0)
 
     def test_a_project_branch_the_item_sessions_refuse_is_refused_with_its_name(self):

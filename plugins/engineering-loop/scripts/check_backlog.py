@@ -42,6 +42,9 @@ EMPTY = ("", "none", "n/a", "-")
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env")
 BARE = ("git", "gh")
 INTERPRETER = re.compile(r"^python[0-9.]*$")
+OTHER_INTERPRETERS = ("perl", "node", "ruby", "php", "awk", "gawk", "nawk", "lua", "deno", "bun", "tclsh")
+WRAPPERS = ("command", "xargs", "nice", "sudo", "doas", "su", "timeout", "exec", "nohup", "time", "setsid", "stdbuf",
+            "ionice", "chroot", "find", "busybox", "watch", "parallel", "eval", "source", ".", "builtin", "script")
 
 
 def sha256(path):
@@ -122,15 +125,21 @@ def budget_findings(text):
 
 
 def prefix_problem(entry):
-    """Return why a plain command prefix still grants too much (a bare git, gh, shell or interpreter), else None."""
+    """Return why a command prefix still grants too much (bare git/gh, shell, wrapper, bare interpreter), else None."""
     words_ = entry.split(" ")
-    first = words_[0].lower()
-    if len(words_) == 1 and (first in BARE or first in SHELLS or INTERPRETER.match(first)):
-        return f"a bare '{entry}' lets a session run any {first} command"
+    first = os.path.basename(words_[0]).lower()
+    second = words_[1] if len(words_) > 1 else ""
     if first in SHELLS:
         return f"'{first}' starts a shell or changes the environment of any command that follows"
-    if (first in BARE or INTERPRETER.match(first)) and words_[1:2] == ["-c"]:
-        return f"'{first} -c' runs configuration or code the person did not read"
+    if first in WRAPPERS:
+        return f"'{first}' runs whatever command follows it, so the prefix grants any command"
+    if first in BARE:
+        if not second or second.startswith("-"):
+            return f"'{entry}' lets a session run any {first} command or change its configuration; name the subcommand"
+    elif INTERPRETER.match(first) or first in OTHER_INTERPRETERS:
+        module = first.startswith("python") and second == "-m" and len(words_) > 2
+        if not module and (not second or second.startswith("-")):
+            return f"'{entry}' runs code the person did not read; name a script path"
     return None
 
 

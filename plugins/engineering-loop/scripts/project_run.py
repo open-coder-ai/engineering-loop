@@ -597,10 +597,13 @@ def budget_stop(ctx, status):
             raise Stopped(f"the project budget of {int(limits['tokens'])} tokens is reached", "a person to raise it")
     cap = ctx["cfg"].get("usd_cap")
     if cap is not None:
-        if totals.get("sessions_costed", 0) < totals["sessions"]:
-            raise Stopped("a session did not report its cost, so the usd budget cannot be checked",
-                          "a person to remove the usd cap or fix the report")
-        if totals.get("usd", 0.0) >= cap:
+        unreported = totals["sessions"] - totals.get("sessions_costed", 0)
+        per_session = ctx["cfg"].get("session_limits", {}).get("usd")
+        if unreported > 0 and per_session is None:
+            raise Stopped("a session did not report its cost and no per-session usd cap is set, so the usd budget "
+                          "cannot be checked (an unreported session counts at the per-session cap when there is one)",
+                          "a person to set a per-session usd cap, remove the usd cap, or fix the report")
+        if totals.get("usd", 0.0) + max(unreported, 0) * (per_session or 0.0) >= cap:
             raise Stopped(f"the project budget of {cap:g} usd is reached", "a person to raise it")
     if limits["hours"] is not None:
         spent = datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(totals["started_at"])
@@ -612,13 +615,25 @@ def run_suite(ctx, tree):
     """Run the approved test commands in a checkout; return the first command that fails or times out, else None."""
     if not ctx["cfg"]["suite"]:
         raise Refused("preflight.md names no test command to run on the project branch")
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     for command in ctx["cfg"]["suite"]:
         try:
-            done = subprocess.run(command, shell=True, cwd=tree, capture_output=True, text=True, check=False,
-                                  timeout=ctx["cfg"]["hours"] * 3600)
-        except subprocess.TimeoutExpired:
+            process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **flags)
+        except OSError:
             return command
-        if done.returncode != 0:
+        try:
+            process.communicate(timeout=ctx["cfg"]["hours"] * 3600)
+        except subprocess.TimeoutExpired:
+            end_group(process)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.communicate(timeout=GRACE)
+            return command
+        except BaseException:
+            end_group(process)
+            raise
+        end_group(process, grace=False)
+        if process.returncode != 0:
             return command
     return None
 
