@@ -247,6 +247,16 @@ class CheckFaults(Folder):
         self.refused("preflight.md: Item merges 'always' is not pr-only or auto",
                      preflight_md=PREFLIGHT + "- Item merges: always\n")
 
+    def test_per_session_limits_are_optional_but_must_be_positive_numbers_or_none_when_present(self):
+        self.assertEqual(self.check(self.build(preflight_md=PREFLIGHT))[0], 0)
+        self.assertEqual(self.check(self.build(preflight_md=PREFLIGHT + "- Per session: 40 turns · none usd\n"))[0], 0)
+        for bad in ("0 turns · none usd", "2.5 turns · none usd", "[n] turns · 3 usd", "40 turns", "none turns · 0 usd"):
+            self.refused("preflight.md: Per session has no positive", preflight_md=PREFLIGHT + f"- Per session: {bad}\n")
+
+    def test_a_per_session_value_with_hundreds_of_digits_is_a_finding_not_a_crash(self):
+        self.refused("preflight.md: Per session has no positive",
+                     preflight_md=PREFLIGHT + "- Per session: " + "9" * 400 + " turns · none usd\n")
+
     def test_the_budget_and_the_item_time_limit_must_be_positive_numbers(self):
         budget = "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours"
         for old, new, line in (("project 400 sessions", "project none sessions", NO_SESSIONS),
