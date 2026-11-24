@@ -94,7 +94,7 @@
     }
   ],
   "key": {
-    "gate": "the plugin's own gate refuses here: the loop's four rules, checked by a script, no model",
+    "gate": "the plugin's own gate refuses here: the loop's five rules, checked by a script, no model",
     "script": "a check script the orchestrator agent runs, before checking again by reading",
     "agent": "an agent in its own fresh session: it gets files, never the conversation",
     "outer": "outer loop: the run skill takes the orchestrator agent through the five stages, and back from verify to build on a fail",
@@ -103,7 +103,7 @@
     "specs": "specs repo, the one you point the loop at: every spec, plan and record; nothing of the loop is in the production repo"
   },
   "rules_title": "The loop's own rules",
-  "rules": ["tests locked once committed", "no loop files in the production repo", "no code without a spec", "the commit merged is the one verified"],
+  "rules": ["tests locked once committed", "no loop files in the production repo", "no code without a spec", "the commit merged is the one verified", "no secret-named files"],
   "optional": {"label": "+ Chock, optional", "line": "general safety"},
   "footer": "No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests itself.",
   "project_note": "In project mode a driver runs this loop once for each item of an approved backlog, with no pull request: each item is delivered to a project branch by fast-forward. See the project figure, project-loop.png."
