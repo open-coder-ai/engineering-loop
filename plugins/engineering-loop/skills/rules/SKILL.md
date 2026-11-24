@@ -6,8 +6,7 @@ user-invocable: false
 
 # Engineering loop: rules every stage follows
 
-The loop takes an idea or a GitHub issue to a verified pull request with no manual hand-off, and merges it itself
-only where the merge policy allows: **spec → plan → build → verify → ship**. Templates are in `templates/` beside this file.
+The loop takes an idea or a GitHub issue to a verified pull request that a person merges: **spec → plan → build → verify → ship**. Templates are in `templates/` beside this file.
 
 **Sections, read only when a stage says so**, are the other files beside this one: `models.md`, `check-packs.md`,
 `merge-policy.md`, `project-mode.md`, `guardrails.md`, `gate-layers.md`, `run-log.md`, `findings-format.md` and
@@ -46,10 +45,10 @@ the core every stage follows.
   `approval.json` holds each file's hash, the gate refuses an item run when a file differs, and only a person changes
   the folder. An agent that finds it wrong parks the item and reports; it never edits the folder.
 - **Sub-agents never** push, open or merge a pull request, change settings, CI or guardrails, or read credentials.
-  Only you push and open the pull request, and you merge only when `merge_policy.py` says auto (an item run opens
+  Only you push and open the pull request; only a person merges it, and the driver delivers an item (an item run opens
   and merges none: see `project-mode.md`).
 - No tool has been verified to give agents separate credentials, file permissions or network access: the build and
-  review agents share this session's. That is why an unattended merge needs GitHub's own required checks.
+  review agents share this session's. That is why the driver's delivery of an item needs GitHub's own required checks.
 
 ## Full automation
 - Use every tool available: the shell, git, the `gh` CLI, package managers, test runners, linters, type checkers,
@@ -82,7 +81,7 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 ## Check scripts
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
 `SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go and reserves a run's number,
-`select_checks.py` picks the check packs for a task, `merge_policy.py` decides whether the loop may merge, and
+`select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
 `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
 `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
@@ -149,7 +148,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 - Delete data, drop tables, remove branches other than the loop's own feature branch.
 - Read, print, commit or change secrets and credentials.
 - Publish a package or a release, deploy to production, or spend money, unless the repo's config says the loop may.
-- Merge a pull request (an item run: never) unless `merge_policy.py` printed "merge policy: auto" in this run; never merge into the default branch, only a person does (conditions in `merge-policy.md`).
+- Merge a pull request; only a person merges into the default branch, and the driver delivers an item (`merge-policy.md`).
 - Weaken or delete an existing test to make the suite pass; disable a CI check; bypass a guardrail. If a guardrail
   tool or hook blocks an action, do not work around it (see `guardrails.md`).
 

@@ -107,8 +107,8 @@ they mean nothing outside the loop and so cannot already be installed anywhere:
    exist in that branch's spec folder in the specs repo.
 4. **Verified before merge.** `verify.md` in the spec folder is well-formed and names the exact commit, the spec
    and the tests lock it verified; every requirement is `pass`; the branch is pushed and the default branch has
-   not moved. The loop merges only when `scripts/merge_policy.py` says `auto`; by default it stops at the pull
-   request.
+   not moved. Only a person merges into the default branch; `scripts/merge_policy.py` says `auto` only for an item into its
+   project branch, and the loop stops at the pull request.
 
 What the plugin's gate is not: a commit gate or a CI gate. It judges commands the agent runs. If these rules are
 ever wanted at commit and in CI, for people as well as agents, that is a Chock policy in chock-catalog; when one

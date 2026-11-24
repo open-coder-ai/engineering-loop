@@ -12,7 +12,11 @@ orchestrator agent. The agents that built the code take no part here.
 Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.
 
 1. **Bring the branch up to date first.** `git fetch`, then merge the default branch into the branch with a merge
-   commit (never rebase pushed history). Conflicts go to an implementer agent. Do not run the suite here: the verifier
+   commit (never rebase pushed history). Conflicts go to an implementer agent. After a conflicted merge, run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base HEAD^1` on the merge commit and start the
+   reviewer agent, and the security reviewer agent when the checks select it, on that diff before step 2, each with
+   `begin` before and `end` after (Run log, `run-log.md`). Their findings go to an implementer agent as a fix round
+   (recorded as the run log says) and count in the two-cycle bound; a clean merge needs no review. Do not run the suite here: the verifier
    runs it once in the fresh checkout (step 4). Nothing
    is committed to the production branch after this step without verifying again.
 2. **Check out the commit.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" prepare`. It makes a
@@ -65,9 +69,10 @@ Verification is about one commit. It is run on the final candidate, and run agai
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
 8. Record the findings and cycles for the run summary, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage verify
-   --verification current`, and commit the specs repo. At the end, on pass, fail or interruption alike, run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. On a failure, or a
-   non-zero status, keep the checkout and tell the person where it is: never remove evidence of a failure.
+   --verification current`, and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. After a failure, an
+   interruption or a non-zero status, keep the checkout, record its path in progress.md and tell the person where it
+   is: never remove evidence of a failure.
 
 **Verifying again.** When the record goes stale (the rules, rule 4), run steps 1 to 8 again with a fresh verifier
 agent. Never copy an earlier result forward.

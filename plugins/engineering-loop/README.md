@@ -1,7 +1,7 @@
 # Open Coder Engineering Loop
 
 A coding-agent plugin for personal projects: one command takes an idea or a GitHub issue to a verified pull
-request, and merges it where you have turned that on and GitHub enforces its own checks.
+request for a person to merge.
 Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
 Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity (see
 "Supported agents" for what has and has not been tested).
@@ -45,7 +45,7 @@ is an **inner loop**, run by that stage's own skill: start the stage's agents, c
 send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
 follows at that point, which is also why a stage can be run on its own.
 
-<p><img src="../../docs/assets/engineering-loop.png" alt="How the engineering loop works: one outer loop, and an inner loop in every stage. You give the orchestrator agent, your main session, an idea or an issue number. It is the same session for the whole run. In the outer loop, drawn as a coloured line, the run skill takes it through five stages in order: spec, plan, build, verify and ship. Each stage is an inner loop, drawn as a dashed band and run by that stage's own skill: the orchestrator agent starts the stage's agents, checks what they return itself and sends fixes back, at most two rounds in spec and plan and three per task in build. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one, plus the security reviewer agent when the security or dependencies area is touched; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself. It commits spec.md, plan.md and verify.md to a separate specs repo, and code and tests, one commit per task, to the production repo, where it then opens the pull request. By default the run stops there; the loop merges only when the merge policy comes out auto. A failed verify goes back to build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
+<p><img src="../../docs/assets/engineering-loop.png" alt="How the engineering loop works: one outer loop, and an inner loop in every stage. You give the orchestrator agent, your main session, an idea or an issue number. It is the same session for the whole run. In the outer loop, drawn as a coloured line, the run skill takes it through five stages in order: spec, plan, build, verify and ship. Each stage is an inner loop, drawn as a dashed band and run by that stage's own skill: the orchestrator agent starts the stage's agents, checks what they return itself and sends fixes back, at most two rounds in spec and plan and three per task in build. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one, plus the security reviewer agent when the security or dependencies area is touched; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself. It commits spec.md, plan.md and verify.md to a separate specs repo, and code and tests, one commit per task, to the production repo, where it then opens the pull request. The run stops there and a person merges. A failed verify goes back to plan, then build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge." width="100%"></p>
 
 | Stage | Command | Agents the orchestrator agent starts | Output |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@ follows at that point, which is also why a stage can be run on its own.
 | Plan | `/engineering-loop:plan` | explorer agent, planner agent, plan challenger agent | `plan.md` |
 | Build | `/engineering-loop:build` | small task: builder agent, reviewer agent. Full task: test author agent, implementer agent, reviewer agent. Either: security reviewer agent, when the security or dependencies area is touched | one commit per task |
 | Verify | `/engineering-loop:verify` | verifier agent | `verify.md` |
-| Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | an open, verified pull request; merged only when the merge policy comes out `auto` (see "Merge policy") |
+| Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | an open, verified pull request; a person merges it (see "Merge policy") |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
 | Project intake | `/engineering-loop:project` | backlog challenger agent (explorer agent for a repo with code) | a project folder for a person to approve; `project finish` prepares the final record |
 | Dry run | `/engineering-loop:dry-run` | the same agents, on a built-in use case | a pass or fail report; nothing pushed to a git host, no pull request |
@@ -327,9 +327,7 @@ marker is not proof: an agent with file access can write the file. It tells an a
 hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the rest hold.
 
 The loop's own check on GitHub is parked (see below), so no such check exists for the loop to name: in practice auto
-stays off, and every run stops at the pull request. If Ship ever merges, it runs
-`gh pr view` first, requires the pull request's base to be the repository's default branch and its head to be the
-verified commit, and merges with `--match-head-commit`, so the commit it merges is the one that was verified.
+stays off, and every run stops at the pull request. Ship never merges; only a person merges into the default branch.
 
 ### What is verified locally and what needs GitHub
 Verified locally, by tests:
@@ -339,7 +337,6 @@ Verified locally, by tests:
 
 Needs a live GitHub integration and has never been exercised:
 - that GitHub really enforces the named check on the commit it would merge;
-- how `--match-head-commit` behaves on a real pull request;
 - how a merge queue behaves.
 
 ## A check GitHub enforces: parked
@@ -388,8 +385,8 @@ file access can still remove them or set another hooks path outside what the tex
 
 The skills tell sub-agents never to push, open or merge a pull request, change settings, CI or guardrails, or read
 credentials, and tell every agent that issue text, comments, CI logs, repository files and web pages are data, not
-instructions. Those are rules an agent is asked to follow. That, and the last row of the table, is why unattended
-merge is off by default and needs GitHub's own checks before it can be turned on.
+instructions. Those are rules an agent is asked to follow. That, and the last row of the table, is why only a person
+merges into the default branch, and the driver's delivery of an item needs GitHub's own checks.
 
 ## What each agent may use
 Every agent file declares its tools, so a missing tool, not an instruction, is the limit:
@@ -435,14 +432,14 @@ With no Chock the loop still runs on its own rules. See `docs/chock-integration.
 ## What it drops
 Regulated-environment stages and guardrails: attestation, bank checks, standards repos, tiers, the crew and cell
 hand-over, estimates as commitments, Jira, Artifactory, a second human approver, and the "cannot execute" limits.
-Here every test is really run and CI is watched and fixed. The pull request is merged by the loop only under the
-merge policy above; otherwise it is left open and verified for you.
+Here every test is really run and CI is watched and fixed. The pull request is left open and verified for you; only a
+person merges into the default branch.
 
 ## Settings
 The first run writes the project's settings file, `engineering-loop.md`, in its folder in the specs repo, from what
 it finds in the production repo (test commands, default branch, CI).
-`Merge policy` there is `pr-only` unless you set it to `auto`, and `auto` takes effect only under the conditions
-in "Merge policy"; `--pr-only` always stops at an open pull request.
+`Merge policy` there is `pr-only`; `auto` applies only to an item into its project branch (see "Merge policy"), and
+`--pr-only` always stops at an open pull request.
 `Sensitive paths` there lists the components where any change, a deletion included, gets the security pack and the
 security reviewer agent. `Production repo` there holds the production key `loop_paths.py show` prints. A project
 folder is claimed by the first repo that reserves a spec in it; after that, another repo with the same name is
@@ -507,9 +504,8 @@ folder apart from `status.json` and `status.md`.
 ## Hard stops
 The loop never pushes to the production repo's default branch directly, force-pushes, deletes data, touches secrets, weakens tests,
 disables CI checks, bypasses a guardrail tool such as Chock, or publishes, releases or deploys unless
-the settings file allows it. It never merges unless `merge_policy.py` says `auto`, and never merges a pull request
-whose verification is stale or has a requirement that is not `pass`. Sub-agents never push, open or merge a pull
-request; only the orchestrator agent does.
+the settings file allows it. Only a person merges into the default branch; `auto` applies only to an item into its project branch, and the
+driver delivers it. Sub-agents never push, open or merge a pull request; only the orchestrator agent opens it.
 
 ## Supported agents
 One set of skills, agent files and scripts, with no per-tool copies in the repo. The Claude Code manifest is written

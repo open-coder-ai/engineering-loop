@@ -283,6 +283,18 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("always needs a person at merge", self.text("build"))
         self.assertNotIn("always needs a person at merge", self.text("ship"))
 
+    def test_no_skill_rule_or_readme_teaches_a_merge_into_the_default_branch(self):
+        shapes = [r"--match-head-commit", r"--squash\s+--delete-branch", r"--auto\b", r"\bmerged? only when\b",
+                  r"merges? only when\b", r"merged by the loop", r"unattended merge", r"\bloop merges\b"]
+        files = glob.glob(os.path.join(SKILLS, "**", "*.md"), recursive=True)
+        files += [os.path.join(ROOT, "README.md"), os.path.join(PLUGIN, "README.md")]
+        for path in files:
+            text = " ".join(read(path).split())
+            for shape in shapes:
+                self.assertIsNone(re.search(shape, text, re.I), f"{path}: {shape}")
+        self.assertNotIn("go back to build", self.text("run"))
+        self.assertNotIn("on pass, fail or interruption alike", self.text("verify"))
+
 
 class AgentsTemplatesAndPacks(unittest.TestCase):
     """Every agent a skill starts, every template and every check pack it names."""
