@@ -1184,13 +1184,17 @@ class LoopGate(RepoCase):
         self.finish()
         for command in ("git checkout -b feature origin/main && git -c push.default=upstream push",
                         "git checkout -b f --track origin/main && git push", "git switch -c f origin/main && git push",
-                        "git checkout -B f origin/main && git push -u origin HEAD",
-                        "git switch -c f -t origin/main && git push origin @"):
+                        "git checkout -B f origin/main && git push -u origin",
+                        "git switch -c f -t origin/main && git push origin"):
             self.assertIn("cannot read", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
         self.git("config", "push.default", "upstream")
         self.assertIn("cannot read", (self.hook("git checkout -b f --track origin/main && git push") or {}).get(
             "permissionDecisionReason", ""))
-        for command in ("git switch -c loop/002-y && git push -u origin HEAD",
+        self.assertIn("default-merge", (self.hook("git checkout -B main origin/main && git push origin HEAD") or {}).get(
+            "permissionDecisionReason", ""))
+        for command in ("git checkout -b loop/003-a origin/main && git push -u origin HEAD",
+                        "git checkout --track origin/loop/001-export && git push origin HEAD",
+                        "git switch -c loop/002-y && git push -u origin HEAD",
                         "git checkout -b feature && git push -u origin HEAD",
                         "git checkout -b feature origin/main && git push -u origin feature"):
             self.assertIsNone(self.hook(command), command)

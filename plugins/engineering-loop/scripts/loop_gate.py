@@ -1580,6 +1580,8 @@ def branch_switch(word, args, repo):
     if not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{given[0]}^{{commit}}") and os.path.exists(
             os.path.join(repo, given[0])):
         return None
+    if {"t", "--track"} & (letters(args) | set(args)) and "/" in given[0]:
+        return given[0].partition("/")[2]
     return local_branch(repo, given[0])
 
 
@@ -2419,11 +2421,11 @@ class Judge:
         switched = self.switched.get(os.path.realpath(where))
         if switched is not None:
             current = switched or None
-            if (not switched or os.path.realpath(where) in self.started) and reads_head(args):
+            follows = os.path.realpath(where) in self.started and reads_head(args) and not push_operands(args)
+            if (not switched and reads_head(args)) or follows:
                 return [f"{UNREADABLE} (a push of HEAD, or with no refspec, follows a git checkout or switch in the "
-                        "same command that names no branch or makes one from a start point: the gate cannot tell "
-                        "which branch is sent. Push in its "
-                        "own command and name the branch)."]
+                        "same command that names no branch, or makes one from a start point and names no refspec: the "
+                        "gate cannot tell which branch is sent. Push in its own command and name the branch)."]
         if any(flag == "--config-env" and PUSH_CONFIG.match(value.partition("=")[0]) for flag, value in
                option_pairs(options)):
             found.append(f"{UNREADABLE} (git --config-env sets a push setting from the environment).")
