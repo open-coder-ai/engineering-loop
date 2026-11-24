@@ -167,7 +167,8 @@ class ReserveItem(ItemRepo):
         self.assertEqual((shown["item"], shown["base"], shown["branch"]), ("W012", BASE, "loop/001-export"))
         name = os.path.basename(self.folder)
         self.assertEqual(self.git("show", "--format=", "--name-only", "HEAD", repo=self.specs).splitlines(),
-                         [".gitignore", f"{name}/001-export/claim", f"{name}/001-export/item.json"])
+                         [".gitignore", f"{name}/.production-key", f"{name}/001-export/claim",
+                          f"{name}/001-export/item.json"])
         self.assertEqual(self.git("status", "--porcelain", "--", f"{name}/001-export", repo=self.specs), "")
 
     def test_an_approval_hash_can_be_given_and_is_checked(self):

@@ -1,7 +1,11 @@
 """Tests for verify_record.py: one schema and one policy for verify.md."""
 import os
+import sys
 
-from helpers import RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import verify_record  # noqa: E402
 
 SPEC = """# Spec 001: Export
 
@@ -344,6 +348,21 @@ class VerifyRecord(RepoCase):
         self.refused("project rule 'P1' needs its test and the runner's line")
         self.rules("| P1 | tests/test_export.py | 3 passed, 1 failed |")
         self.refused("project rule 'P1': the runner's line is no proof")
+
+    def test_an_item_with_no_rule_tests_passes_with_one_explicit_none_row(self):
+        self.item()
+        self.rules("| none | none | none |")
+        self.assertEqual(self.check("--merge")[0], 0)
+        self.rules("| None | | |")
+        self.assertEqual(self.check("--merge")[0], 0)
+        self.rules("| none | none | none |", "| P1 | tests/test_export.py | 3 passed |")
+        self.refused("project rule 'none': the runner's line is no proof")
+
+    def test_a_runner_summary_in_the_bun_node_and_jest_forms_is_read(self):
+        for line in ("5 pass, 0 fail", "ℹ pass 5\nℹ fail 0", "Tests: 1 todo, 3 passed, 4 total", "3 passed, 1 todo"):
+            self.assertIsNone(verify_record.ran_verdict(line), line)
+        for line in ("2 pass, 1 fail", "1 passed, 1 failed/errored", "3 passed, 1 failed/errored", "1 passed, 1 errored"):
+            self.assertIn("failure", verify_record.ran_verdict(line), line)
 
 
 if __name__ == "__main__":

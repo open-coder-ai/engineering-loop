@@ -133,6 +133,17 @@ class Markup(unittest.TestCase):
         self.assertEqual(cleaned("![hid](http://x.test/a.png) and [link text](http://x.test)"),
                          "![](http://x.test/a.png) and [link text](http://x.test)")
 
+    def test_a_hidden_non_void_tag_written_self_closed_still_drops_its_body(self):
+        self.assertEqual(cleaned("a<div hidden/>secret</div>b"), "ab")
+        self.assertEqual(cleaned("a<details hidden/>secret</details>b"), "ab")
+        self.assertEqual(cleaned('a<img hidden src="x.png"/>b'), "ab")
+
+    def test_multi_line_and_reference_style_image_alt_text_is_removed(self):
+        self.assertEqual(cleaned("![hid\nden text](http://x.test/a.png)"), "![](http://x.test/a.png)")
+        self.assertEqual(cleaned("![hid][ref]\n\n[ref]: http://x.test/a.png"), "![][ref]\n\n[ref]: http://x.test/a.png")
+        self.assertEqual(cleaned("![hid][]"), "![][]")
+        self.assertEqual(cleaned("text ![ not an image\nmore"), "text ![ not an image\nmore")
+
     def test_a_real_link_reference_definition_stays(self):
         self.assertEqual(cleaned("[home]: http://x.test/\n"), "[home]: http://x.test/\n")
 
