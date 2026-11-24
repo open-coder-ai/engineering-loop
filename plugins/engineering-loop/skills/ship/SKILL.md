@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Stage 5 of the engineering loop. Push the verified branch, open the pull request with gh, watch CI, fix CI failures and verify again, and merge only when the merge policy says the loop may. Use on its own to ship a verified branch.
+description: Stage 5 of the engineering loop. Push the verified branch, open the pull request with gh, watch CI, fix CI failures and verify again, and hand it to a person to merge. Use on its own to ship a verified branch.
 argument-hint: "[spec number] [--pr-only]"
 ---
 
@@ -39,31 +39,18 @@ have confirmed it happened.
    After every re-verification update the pull request's body (`gh pr edit`) so it reports the new record: the
    commit verified and the requirements' results. At most three rounds. Never disable or skip a check. Where Chock is at the repo level its CI gate is one of the
    checks: a refusal there is fixed like any other failure, by changing the code, never the policy.
-5. **Merge policy.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py" --repo .`, or
-   `... merge_policy.py" --repo . --pr-only` when the run was started with `--pr-only`, and do what its one line says. Record the line (`progress ... --merge-policy [line]`) and in the run summary.
-   - "merge policy: pr-only": run `... loop_gate.py" check pr` once more, after the last push, and fix what it
-     refuses: the pull request you hand over must carry a record for its current commit. Then leave the pull
-     request open and green, and tell the user the reason the policy printed. This is the normal end of a run. Do
-     not try to change the reason.
-   - Into the default branch the line is always "pr-only" and the gate refuses a merge there: open the pull request and stop; only a person merges it.
-   - "merge policy: auto": `git fetch`, then run `... loop_gate.py" check merge`. It passes only when the record is
-     about this exact commit, every requirement is "pass", the branch is pushed and equal to its upstream, the
-     default branch's tip is in the branch, and the specs record is committed. "base:" means the default branch
-     moved: run the verify stage again (it updates the branch first), push, wait for CI, and check again. When it
-     passes and every check is green, run `gh pr view [n] --json headRefName,headRefOid,baseRefName` immediately
-     before merging. The pull request's repo and number must be this branch's, `baseRefName` must equal the
-     repository's default branch (`gh api repos/[owner]/[repo] --jq .default_branch`) and `headRefOid` must be the
-     verified 40-hex commit; any mismatch, or an unreadable answer, stops at the pull request. Then squash-merge with
-     `gh pr merge [n] --match-head-commit [the verified 40-hex commit] --squash --delete-branch`. If branch
-     protection requires a review, enable auto-merge with `gh pr merge [n] --auto --match-head-commit [the verified
-     40-hex commit] --squash` (only under this same "auto" answer) and report that it waits on review. A changed
-     target base or merge-group candidate needs a fresh verification, which only GitHub's up-to-date rule or merge
-     queue enforces; never merge around it.
-6. **After a merge.** Pull the default branch, confirm the suite passes there, close the issue if it did not close
-   itself. Do not publish, release or deploy unless the settings file allows it.
-7. **End of the run**, merged or handed over as an open pull request: write the summary again, so CI fix rounds
+5. **Hand over.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py" --repo .`, or
+   `... merge_policy.py" --repo . --pr-only` when the run was started with `--pr-only`. Record its line
+   (`progress ... --merge-policy [line]`) and in the run summary. Run `... loop_gate.py" check pr` once more, after
+   the last push, and fix what it refuses: the pull request you hand over must carry a record for its current
+   commit. Then leave the pull request open and green and tell the user the reason the policy printed. Never merge
+   it: only a person merges into the default branch, and an item or the project's final pull request is delivered by
+   the driver (`project-mode.md`). Do not try to change the reason.
+6. **Handover.** Give the person the pull request link; the merge is theirs. Do not publish, release or deploy unless
+   the settings file allows it.
+7. **End of the run**, handed over as an open pull request: write the summary again, so CI fix rounds
    and agents recorded since step 1 are counted, with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder] --result [merged or open,
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" write [spec-folder] --result [open,
    the pull request number, the merge policy line, the commit verified] --ci [runs, failures fixed] --left-open
    [list]`, delete `.run/` from disk, and commit and push the specs repo. If the run stopped for any other reason,
    keep `.run/` on this machine so the run can resume here; resuming on another machine is not supported.

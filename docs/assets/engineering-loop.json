@@ -1,6 +1,6 @@
 {
   "_": "Every word of the README figure (engineering-loop.png). engineering-loop.mjs draws it; tests/test_figure.py checks that the agents, scripts and rules named here are the ones the plugin ships.",
-  "title": "From an idea to a merged pull request: one outer loop, and an inner loop in every stage.",
+  "title": "From an idea to a verified pull request: one outer loop, and an inner loop in every stage.",
   "frame": "The loop: one branch and one reserved spec folder per piece of work",
   "repo_frame": "Where it lands",
   "outer": {"tag": "outer loop", "skill": "/engineering-loop:run"},
@@ -16,7 +16,7 @@
     "back_files": "returns",
     "commit": "commits",
     "open": "opens",
-    "back": "a fail goes back to build, at most twice"
+    "back": "a fail goes back to plan, then build, at most twice"
   },
   "stages": [
     {
@@ -84,7 +84,7 @@
     },
     {
       "id": "ship", "loop": "watch CI, fix, verify again: 3 rounds at most", "name": "5 Ship",
-      "line": "Opens the pull request, watches CI, fixes failures. Merges only if the merge policy is auto.",
+      "line": "Opens the pull request, watches CI, fixes failures. A person merges.",
       "groups": [{"caption": "for CI fixes", "agents": [{"label": "implementer agent", "file": "skills/build/agents/implementer-agent.md"}]}],
       "checks": [
         {"label": "run summary", "script": "collect_run_summary.py"},
@@ -95,7 +95,7 @@
         {"label": "gate: before the pull request", "script": "loop_gate.py", "gate": true},
         {"label": "gate: before the merge", "script": "loop_gate.py", "gate": true}
       ],
-      "repo": {"name": "pull request", "line": "CI green; merged only where the merge policy is auto", "where": "production repo"}
+      "repo": {"name": "pull request", "line": "CI green; a person merges", "where": "production repo"}
     }
   ],
   "key": {

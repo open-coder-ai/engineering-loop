@@ -42,8 +42,8 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   forecast entry only a person can clear remains, or when a new dependency is not under "Allowed dependencies".
 - **Build.** `select_checks.py` also reads `project/checks/`. A guardrail refusal that asks for a person parks that
   task; tasks that do not depend on it are still built, and the item ends as parked.
-- **Verify.** "Commands run" includes the rule tests; a failure there goes back to build like a failed requirement,
-  inside the two cycles. Fill the "Project rules" table (rule, its test, the runner's line). A requirement still
+- **Verify.** "Commands run" includes the rule tests; a failure there goes to plan through the verify stage like a failed requirement,
+  inside its two cycles. Fill the "Project rules" table (rule, its test, the runner's line). A requirement still
   "cannot tell" after the cycles fails the item.
 
 ## Shipping an item

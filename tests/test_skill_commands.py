@@ -283,6 +283,13 @@ class SpecsRepoAndBudget(unittest.TestCase):
         self.assertIn("always needs a person at merge", self.text("build"))
         self.assertNotIn("always needs a person at merge", self.text("ship"))
 
+    def test_no_skill_or_rule_text_teaches_a_merge_into_the_default_branch(self):
+        for name in ("ship", "run", "verify", "rules"):
+            self.assertNotIn("gh pr merge", self.text(name), name)
+        self.assertNotIn("--squash", self.text("ship"))
+        self.assertNotIn("go back to build", self.text("run"))
+        self.assertNotIn("on pass, fail or interruption alike", self.text("verify"))
+
 
 class AgentsTemplatesAndPacks(unittest.TestCase):
     """Every agent a skill starts, every template and every check pack it names."""

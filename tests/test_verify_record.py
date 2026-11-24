@@ -303,7 +303,7 @@ class VerifyRecord(RepoCase):
     def test_a_fail_and_a_cannot_tell_stand_as_records_but_may_not_merge(self):
         self.record((R1.replace("| pass | |", "| fail | returns JSON |"), R2.replace("| pass | |", "| cannot tell | prod only |")))
         self.assertEqual(self.check()[0], 0)
-        self.refused("R1 is 'fail' in verify.md. Fix it in the build stage", "--merge")
+        self.refused("R1 is 'fail' in verify.md. Fix it through the plan stage", "--merge")
         self.refused("R2 is 'cannot tell' in verify.md. The loop may not merge this itself", "--merge")
 
     def test_outside_a_repository_it_cannot_check(self):

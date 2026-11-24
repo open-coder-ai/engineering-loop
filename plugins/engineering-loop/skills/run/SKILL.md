@@ -1,6 +1,6 @@
 ---
 name: run
-description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request, merged only where the merge policy allows, with no manual hand-off. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
+description: Run the whole engineering loop end to end, from an idea or a GitHub issue to a verified pull request for a person to merge. Use when the user says "build this", "run the loop", or gives a feature, fix or issue to deliver.
 argument-hint: "[idea in a sentence | #issue-number] [--specs <folder of the specs repo>] [--no-questions] [--item W[nnn] --base [project branch]] [--pr-only] [--model-explore <model>] [--model-write <model>] [--model-review <model>] [--model-agents <model>]"
 ---
 
@@ -28,12 +28,12 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 2. **Spec**: follow the `engineering-loop:spec` skill.
 3. **Plan**: follow the `engineering-loop:plan` skill.
 4. **Build**: follow the `engineering-loop:build` skill.
-5. **Verify**: follow the `engineering-loop:verify` skill. If it fails, go back to build for the failed requirements
-   (at most two cycles), then verify again with a fresh verifier agent.
+5. **Verify**: follow the `engineering-loop:verify` skill. It owns what a failure does (back to plan, then build, then
+   a fresh verifier agent) and the two-cycle bound; do not route a failure yourself.
 6. **Ship**: follow the `engineering-loop:ship` skill.
 7. **Report once.** Read the counts (agent runs, fix rounds, spend, models) from `run-summary.md`, never from
-   memory, and say where they differ from what you saw. Tell the user in a few lines: what was built, the pull request link (an item run: none, see `project-mode.md`), whether it merged or why
-   the merge policy left it open, what was assumed or decided at low confidence, and anything left open.
+   memory, and say where they differ from what you saw. Tell the user in a few lines: what was built, the pull request link (an item run: none, see `project-mode.md`), whether a person has to merge it (the pull request is
+   always left open) or why it is not open, what was assumed or decided at low confidence, and anything left open.
 
 Throughout, run `begin` before and `end` after every agent run, and record every refusal and every wrong report your
 own check catches, as the rules say (Run log, and the record kinds in `run-log.md`); the run summary counts only what was recorded.
@@ -42,7 +42,7 @@ Do not pause between stages. Stop early only for a hard stop, a batch of questio
 then say exactly what is needed to continue, and leave `progress.md` so the run can resume.
 
 Flags: `--specs <folder>` names the specs repo for this production repo and saves it. `--no-questions` never asks (assume and record). `--pr-only` stops at an open, verified pull request whatever the settings file says. Without it the loop still
-stops there unless the three conditions in `merge-policy.md` for an unattended merge all hold.
+stops there: `merge-policy.md` says who merges.
 `--model-explore <model>`, `--model-write <model>` and `--model-review <model>` choose the model the sub-agents of that
 group are started with for this run, and `--model-agents <model>` sets all three; `models.md` in the rules skill gives
 the groups, the precedence and the orchestrator agent's own model.

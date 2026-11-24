@@ -393,7 +393,7 @@ def not_all_pass(spec_dir, cannot_tell=False):
     for cells in rows(read(os.path.join(spec_dir, "verify.md")) or ""):
         result = cells[5].lower()
         if result == "fail":
-            found.append(f"{cells[0]} is 'fail' in verify.md. Fix it in the build stage and verify again.")
+            found.append(f"{cells[0]} is 'fail' in verify.md. Fix it through the plan stage and verify again.")
         elif result == "cannot tell" and not cannot_tell:
             found.append(
                 f"{cells[0]} is 'cannot tell' in verify.md. The loop may not merge this itself: "

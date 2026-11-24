@@ -1,15 +1,15 @@
 # Merge policy
 
-The loop stops at an open, verified pull request unless all three hold, in which case it may merge:
-1. the settings file says "Merge policy: auto" (new settings files say pr-only);
-2. GitHub enforces required status checks on the production repo's default branch;
-3. the gate has recorded a hook call for this production repo in the last 12 hours (the hook writes a marker in the
-   person's own folder, outside both repos). Never write, copy or edit that marker.
+Only a person merges into the default branch, so a loop run ends at an open, verified pull request. Standalone, the
+loop runs `loop_gate.py check pr` and leaves the pull request for a person; it never merges it.
 
-`python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py"` decides and prints one line, "merge policy: auto" or
-"merge policy: pr-only" with the reason. Never decide it yourself, and never work towards making it say auto: do
-not edit the settings file's merge policy, branch protection or the hook file. A requirement that is "cannot tell"
-is a pull request for a person, never a merge by the loop.
+A spec folder with an `item.json` is an item of a project: read `project-mode.md`. An item run opens no pull request
+and merges nothing: it pushes its own `loop/` branch, and the project driver delivers it to the project branch. The
+final pull request to the default branch is opened and merged by a person; `project_run.py finish` prints its
+command.
 
-A spec folder with an `item.json` is an item of a project: read `project-mode.md`: an item run opens
-no pull request and merges nothing.
+`python "${CLAUDE_SKILL_DIR}/../../scripts/merge_policy.py"` prints one line, "merge policy: auto" or
+"merge policy: pr-only" with the reason, and records it. "auto" is only ever the answer for an item into its project
+branch, and it still means the driver merges, never an agent. Never decide it yourself, and never work towards making
+it say auto: do not edit the settings file's merge policy, branch protection or the hook file. A requirement that is
+"cannot tell" is a pull request for a person.
