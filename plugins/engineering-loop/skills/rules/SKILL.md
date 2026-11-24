@@ -136,7 +136,8 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   call; use it in place of the two, then start the agent. Agents started together are each checked and recorded in turn, so the
   count includes the ones still running. A run with a limit of N may start N agents. If you recorded a `start` and
   then did not run the agent, record `cancelled` for it (same stage, agent and task) so the run summary is not
-  refused. Never raise the limit yourself, and never stop recording agent runs to stay under it.
+  refused. Never raise the limit yourself, and never stop recording agent runs to stay under it. Where the tool reports no token
+  usage, the person sets tokens to `none`; the loop never raises or removes a limit itself.
 - **Handoff.** When the tool reports this session's own token count and it passes the handoff threshold (150,000
   tokens, unless the user names another), start no agent: write `progress.md` with
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage [stage]`, commit the

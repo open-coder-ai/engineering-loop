@@ -1,6 +1,7 @@
 """Record what happened in a run, and collect it into run-summary.md."""
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -27,6 +28,7 @@ REQUIRED = {
     "task": ("task", "path", "declared", "actual"),
     "question": (),
     "guardrails": ("policies",),
+    "fingerprint": ("task", "fingerprint"),
 }
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
@@ -36,6 +38,7 @@ LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
+    "fingerprint",
 )
 
 
@@ -50,7 +53,8 @@ def add_event(spec_dir, kind, values):
     if missing:
         stop(f"{kind} needs: {', '.join('--' + name.replace('_', '-') for name in missing)}")
     event = {"kind": kind, "time": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")}
-    event.update({name: values.get(name) for name in FIELDS if values.get(name) not in (None, False, [])})
+    event.update({name: values[name] for name in FIELDS
+                  if values.get(name) is not None and values[name] is not False and values[name] != []})
     os.makedirs(os.path.dirname(log_path(spec_dir)), exist_ok=True)
     with open(log_path(spec_dir), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(event, sort_keys=True) + "\n")
@@ -273,13 +277,27 @@ def write(args):
     return 0
 
 
+def limit_value(text, what, path):
+    """Return a budget number, None for 'none', or stop when the value is neither."""
+    word = text.strip().lower()
+    if word == "none":
+        return None
+    digits = word.replace(",", "").replace("_", "")
+    if not digits.isdigit():
+        stop(f"{path}: 'Budget per run' {what} is '{text.strip()}': write a whole number or none")
+    return int(digits)
+
+
 def limits(spec_dir, settings):
     """Return (agent runs allowed, tokens allowed) from the project's settings file; None where it sets no limit."""
     path = settings or os.path.join(os.path.dirname(os.path.abspath(spec_dir)), "engineering-loop.md")
-    found = re.search(r"Budget per run:\s*\[?(\w+)\]?\s*agent runs\s*·\s*\[?(\w+)\]?\s*tokens", read_or_empty(path))
-    if not found:
+    line = re.search(r"Budget per run:(.*)", read_or_empty(path))
+    if not line:
         return None, None
-    return tuple(int(value) if value.isdigit() else None for value in found.groups())
+    found = re.search(r"\[?([^\[\]·]+?)\]?\s*agent runs\s*·\s*\[?([^\[\]·]+?)\]?\s*tokens", line.group(1))
+    if not found:
+        stop(f"{path}: 'Budget per run' must read: [N] agent runs · [N] tokens, with a whole number or none")
+    return limit_value(found.group(1), "agent runs", path), limit_value(found.group(2), "tokens", path)
 
 
 def read_or_empty(path):
@@ -308,7 +326,12 @@ def budget_state(spec_dir, runs, tokens, settings):
         over.append(f"{used_runs} agent runs, limit {max_runs}")
     if max_tokens is not None and used_tokens >= max_tokens:
         over.append(f"{used_tokens:,} tokens, limit {max_tokens:,}")
-    shown = f"{used_runs} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {max_tokens or 'no limit'} tokens"
+    if max_tokens is not None and unmeasured:
+        over.append(f"token budget cannot be checked: {unmeasured} run(s) reported no usage: "
+                    "this host reported no usage: set the token budget to none in the settings file "
+                    "(a person's change), or record each agent's tokens")
+    token_limit = f"{max_tokens:,}" if max_tokens else "no limit"
+    shown = f"{used_runs} of {max_runs or 'no limit'} agent runs; {used_tokens:,} of {token_limit} tokens"
     if used_runs > len(done):
         shown += f" ({used_runs - len(done)} agent run(s) in flight, their tokens not yet known)"
     if unmeasured:
@@ -324,6 +347,47 @@ def budget(args):
         print(f"- {shown}")
         return 1
     print(f"budget: ok ({shown})")
+    return 0
+
+
+FAILURE_LINE = re.compile(r"error|fail|assert|exception|traceback|panic|expected", re.IGNORECASE)
+VOLATILE = (
+    (re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:[.,]\d+)?(?:Z|[+-]\d\d:?\d\d)?"), "<time>"),
+    (re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds|m)\b"), "<duration>"),
+    (re.compile(r"(?:/tmp|/var/folders|/private/tmp)/[^\s:'\"]+"), "<tmp>"),
+    (re.compile(r"0x[0-9a-fA-F]+"), "<addr>"),
+    (re.compile(r"\b(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b"), "<hash>"),
+)
+
+
+def fingerprint_of(text):
+    """Return a sha256 of the failing lines of check output, with times, durations, temp paths and hashes removed."""
+    lines = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        for pattern, token in VOLATILE:
+            line = pattern.sub(token, line)
+        if line:
+            lines.append(line)
+    failing = [line for line in lines if FAILURE_LINE.search(line)] or lines
+    return hashlib.sha256("\n".join(failing).encode("utf-8")).hexdigest()[:16]
+
+
+def fingerprint(args):
+    """Record a task's failure fingerprint; exit 1 when the same failure came twice running."""
+    text = read_text(args.file) if args.file else sys.stdin.read()
+    if not text.strip():
+        stop("fingerprint needs the failing check output, from --file or stdin")
+    value = fingerprint_of(text)
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    earlier = [event["fingerprint"] for event in events
+               if event["kind"] == "fingerprint" and event.get("task") == args.task]
+    add_event(args.spec_dir, "fingerprint", {"task": args.task, "fingerprint": value})
+    if earlier and earlier[-1] == value:
+        print(f"fingerprint: REPEATED {value} for {args.task}: the same failure as the last round; "
+              "start no further fix round")
+        return 1
+    print(f"fingerprint: {value} recorded for {args.task} ({'changed' if earlier else 'first'})")
     return 0
 
 
@@ -632,7 +696,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(REQUIRED),
+    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint"}),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
@@ -695,6 +759,12 @@ def main(argv=None):
     end_.add_argument("--blocking", type=int, help="blocking findings, when there is no findings file")
     end_.add_argument("--non-blocking", type=int, help="non-blocking findings, when there is no findings file")
     end_.set_defaults(run=end)
+    fpr = commands.add_parser("fingerprint", help="record a task's failure fingerprint; exit 1 on the same one twice")
+    fpr.add_argument("spec_dir", help="the spec folder in the specs repo")
+    fpr.add_argument("--task", required=True, help="task ID, for example T01")
+    fpr.add_argument("--file", help="the failing check output (default: stdin)")
+    fpr.set_defaults(run=fingerprint)
+
     prg = commands.add_parser("progress", help="render .run/progress.md from the run log and git")
     prg.add_argument("spec_dir", help="the spec folder in the specs repo")
     prg.add_argument("--repo", default=".", help="the production repo (default: current directory)")
