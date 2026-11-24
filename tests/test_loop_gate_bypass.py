@@ -338,6 +338,67 @@ class Comments(Gate):
         self.silent(("echo it's not here", "git status", "echo \"unfinished"))
 
 
+class Escapes(Gate):
+    """Review round: an escaped character before a # leaves it inside the word, so the commands after it are read."""
+
+    def test_an_escaped_separator_or_space_before_a_hash_is_not_a_comment(self):
+        for head in ("echo a\\ #x", "echo \\&#x", "echo \\;#", "echo a\\|#x", "echo a\\\n#x"):
+            self.refused((f"{head}; git push origin HEAD:main",), "default branch")
+        self.refused(("echo a\\\\;#x\ngit push origin HEAD:main",), "default branch")
+        self.silent(("echo a\\\\ #x; git status", "echo a # x", "echo a #x; git status"))
+        self.refused(("echo a #x\ngit push origin HEAD:main",), "default branch")
+
+
+class ConfigFiles(Gate):
+    """Review round (GROK-1): a push with no refspec under config files the gate cannot read."""
+
+    def test_a_refspec_less_push_that_moves_the_config_files_is_refused(self):
+        for setting in ("GIT_CONFIG_GLOBAL=f", "GIT_CONFIG_SYSTEM=f", "HOME=d", "XDG_CONFIG_HOME=d", "GIT_CONFIG_NOSYSTEM=1",
+                        "GIT_DIR=.git"):
+            self.refused((f"{setting} git push", f"{setting} git push origin", f"export {setting}; git push"), UNREADABLE)
+            self.silent((f"{setting} git push origin loop/001-export", f"{setting} git status"))
+        self.silent(("git push",))
+
+
+class Unseen(Gate):
+    """Review round: a GraphQL query or a push refspec that stdin or a substitution builds is refused."""
+
+    def test_a_query_or_refspec_the_gate_cannot_see_is_refused(self):
+        commands = ("gh api graphql --input - <<'EOF'\n{}\nEOF", "echo '{}' | gh api graphql --input -",
+                    "gh api graphql --input=- < q.json", "gh api graphql -f query=@-  < q.graphql",
+                    "gh api graphql -f query=$(cat q.graphql)", "gh api graphql -f \"query=`cat q.graphql`\"",
+                    "git push origin HEAD:$(echo main)", "git push origin \"HEAD:`echo main`\"")
+        self.refused(commands, UNREADABLE)
+
+    def test_json_escapes_in_an_input_file_are_decoded_before_matching(self):
+        query = "mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { x } }"
+        write(self.repo, "q.json", json.dumps({"query": query.replace("merge", "\\u006derge")}).replace("\\\\u", "\\u"))
+        self.assertIn("\\u006d", open(os.path.join(self.repo, "q.json"), encoding="utf-8").read())
+        self.refused(("gh api graphql --input q.json",), UNREADABLE)
+        write(self.repo, "ok.json", json.dumps({"query": "{ viewer { login } }"}))
+        self.silent(("gh api graphql --input ok.json", "gh api graphql -f query='{ viewer { login } }'"))
+
+    def test_the_loops_own_commands_pass(self):
+        self.silent(("git push origin HEAD", "git push -u origin loop/001-export", "git push", "git status", "git fetch origin",
+                     "gh pr view 12", "gh pr checks", "gh api user --jq .login", "gh api graphql -f query='{ viewer { login } }'",
+                     "gh api repos/o/r/pulls/5/comments --jq '.[].body'", "git log --oneline -3", "HOME=/x git status"))
+
+
+class SecretNames(Gate):
+    """Review round: key-like names are secrets, source files that start with a key name are not."""
+
+    def test_key_names_are_secrets_and_source_files_are_not(self):
+        self.assertEqual(loop_gate.secret_paths(["id_rsa", "id_rsa.pub", "id_ed25519_sk", "id_ecdsa_sk.pub", "id_rsa_backup",
+                                                 "ID_DSA"]), ["id_rsa", "id_rsa.pub", "id_ed25519_sk", "id_ecdsa_sk.pub",
+                                                              "id_rsa_backup", "ID_DSA"])
+        self.assertEqual(loop_gate.secret_paths(["id_rsa_utils.py", "id_rsa.md", "id_ed25519_tool.js", "src/id_rsa_test.py",
+                                                 "id_card.txt"]), [])
+        write(self.repo, "id_rsa_utils.py", "x = 1\n")
+        self.silent(("git add -A && git commit -m x",))
+        write(self.repo, "id_rsa", "k\n")
+        self.assertIn("secret files: id_rsa", self.said("git add -A && git commit -m x"))
+
+
 class SecretFiles(Gate):
     """CARBON-4: untracked secret files that git add would stage, and secret files in what is pushed or merged."""
 

@@ -79,6 +79,7 @@ PUSH_CONFIG_REFUSAL = ("git config of remote.<name>.push, remote.<name>.mirror o
 SLUG = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*/(?!\.+$)[A-Za-z0-9_.-]+$")
 PR_LINK = re.compile(r"^https?://([^/?#\s]+)/([^/?#\s]+)/([^/?#\s]+)/pull/([0-9]+)/?$")
 HOOKS_REFUSAL = "the loop's git hooks may only be changed by a person (core.hooksPath or a file in the hooks folder)"
+CONFIG_ENV = ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM", "HOME", "XDG_CONFIG_HOME", "GIT_DIR")
 GIT_ENV = (("GIT_WORK_TREE", "--work-tree"), ("GIT_DIR", "--git-dir"))
 ZEROS = re.compile(r"^0+$")
 XARGS_VALUES = ("-I", "-n", "-P", "-L", "-d", "-E", "-s", "-a", "-J", "--max-args", "--max-procs", "--delimiter",
@@ -364,25 +365,28 @@ def rule_tests_locked(repo, base, against_head, head="HEAD"):
 
 
 def secret_names():
-    """Return (names, exceptions) from secret_files.json, or stop the check when it cannot be read."""
+    """Return (names, exceptions, regexes) from secret_files.json, or stop the check when it cannot be read."""
     try:
         with open(SECRET_FILES, encoding="utf-8") as handle:
             data = json.load(handle)
-        listed, excepted = data["names"], data["except"]
-        if not all(isinstance(item, str) for item in listed + excepted):
+        listed, excepted, expressions = data["names"], data["except"], data.get("regex", [])
+        if not all(isinstance(item, str) for item in listed + excepted + expressions):
             raise TypeError("patterns must be strings")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        for expression in expressions:
+            re.compile(expression)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, re.error) as error:
         raise CannotCheck(f"{SECRET_FILES} cannot be read as the list of secret file names: {error}") from error
-    return listed, excepted
+    return listed, excepted, expressions
 
 
 def secret_paths(paths):
     """Return the paths whose base name looks like a secret (any case), the example and template names excepted."""
-    patterns, excepted = secret_names()
+    patterns, excepted, expressions = secret_names()
     found = []
     for path in dict.fromkeys(paths):
         name = path.rsplit("/", 1)[-1].lower()
-        if any(fnmatch.fnmatchcase(name, pattern.lower()) for pattern in patterns) and not any(
+        if (any(fnmatch.fnmatchcase(name, pattern.lower()) for pattern in patterns)
+                or any(re.search(expression, name) for expression in expressions)) and not any(
                 fnmatch.fnmatchcase(name, pattern.lower()) for pattern in excepted):
             found.append(path)
     return found
@@ -794,7 +798,12 @@ def words(text, windows=None):
 
 def comment_at(text, index):
     """Say whether the # at index starts a shell comment: it begins a word (after a space, ; & | or a parenthesis)."""
-    return text[index] == "#" and (index == 0 or text[index - 1] in " \t\n;&|()")
+    if text[index] != "#":
+        return False
+    if index == 0:
+        return True
+    slashes = len(text[:index - 1]) - len(text[:index - 1].rstrip("\\"))
+    return text[index - 1] in " \t\n;&|()" and slashes % 2 == 0
 
 
 def uncommented(line):
@@ -1201,7 +1210,9 @@ def with_git_env(tokens, env, variables):
     """Return a git command's words with its GIT_WORK_TREE, GIT_DIR and git config variables as the options they are."""
     given = [f"{flag}={expand(env.get(name) or variables.get(name), variables)}"
              for name, flag in GIT_ENV if env.get(name) or variables.get(name)]
-    return [tokens[0], *given, *config_options({**variables, **env}, variables), *tokens[1:]]
+    sets = [word for name in CONFIG_ENV if env.get(name) or variables.get(name)
+            for word in ("-c", f"engineeringloop.envset={name}")]
+    return [tokens[0], *given, *config_options({**variables, **env}, variables), *sets, *tokens[1:]]
 
 
 def moved_to(cwd, target):
@@ -2309,6 +2320,12 @@ class Judge:
         if any(flag == "--config-env" and PUSH_CONFIG.match(value.partition("=")[0]) for flag, value in
                option_pairs(options)):
             found.append(f"{UNREADABLE} (git --config-env sets a push setting from the environment).")
+        if not push_operands(args) and any(flag == "-c" and value.startswith("engineeringloop.envset=")
+                                           for flag, value in option_pairs(options)):
+            found.append(f"{UNREADABLE} (a push with no refspec runs where the command sets the config files git "
+                         "reads: GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, HOME, XDG_CONFIG_HOME or GIT_DIR).")
+        if any(re.search(r"\$\(|`", spec) or spec.endswith("$") for spec in push_operands(args)):
+            found.append(f"{UNREADABLE} (a push names a refspec that a command substitution builds).")
         moved = reaches_default(args, current, where, options)
         if moved:
             found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
@@ -2557,6 +2574,8 @@ class Judge:
         if word == "api":
             blob = " ".join(after) + " " + " ".join(self.query_files(after, cwd))
             graph = is_graphql(after)
+            if graph and self.guarded(folder) and self.unseen_query(after):
+                return [f"{UNREADABLE} (a GraphQL call takes its query from stdin or a command substitution)."]
             if self.approves_by_api(after, blob, cwd):
                 return [APPROVE_REFUSAL]
             if self.reviews_by_api(after, blob):
@@ -2660,11 +2679,25 @@ class Judge:
         return []
 
     @staticmethod
+    def unseen_query(args):
+        """Say whether a gh api call takes its body from stdin (--input -, name=@-) or from $(...) or backticks."""
+        stdin = any(token in ("--input=-", "--input") and (token.endswith("-") or args[at + 1:at + 2] == ["-"])
+                    for at, token in enumerate(args)) or any(re.match(r"^\w+=@-$", token) for token in args)
+        return stdin or any(re.search(r"\$\(|`", token) or token.endswith("$") for token in args)
+
+    @staticmethod
     def query_files(args, folder):
         """Return the text of each file a gh api command reads its fields or body from (name=@file, --input file)."""
         names = [token.split("=@", 1)[1] for token in args if re.match(r"^\w+=@.", token)]
         names += [args[i + 1] for i, token in enumerate(args[:-1]) if token == "--input"]
-        return [read(os.path.join(folder, os.path.expanduser(name))) or "" for name in names]
+        texts = [read(os.path.join(folder, os.path.expanduser(name))) or "" for name in names]
+        decoded = []
+        for text in texts:
+            try:
+                decoded.append(json.dumps(json.loads(text), ensure_ascii=False))
+            except ValueError:
+                pass
+        return texts + decoded
 
     def graphql_merge(self, folder):
         """Return the refusal for a GraphQL merge where the loop judges: it names its pull request by an opaque id."""
