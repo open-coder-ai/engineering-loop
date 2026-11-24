@@ -305,6 +305,33 @@ class LoopPaths(RepoCase):
         self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")
         self.assertEqual(len([name for name in os.listdir(self.project) if name[:3].isdigit()]), 8)
 
+    def key_of(self, url):
+        """Return the production key `show` prints for an origin URL."""
+        self.git("remote", "set-url", "origin", url)
+        self.paths("set", "--specs", self.specs)
+        return self.shown(self.paths("show")[1])["production key"]
+
+    def test_an_at_sign_in_the_query_or_fragment_of_an_origin_without_userinfo_leaves_no_secret_in_the_key(self):
+        self.git("remote", "add", "origin", "https://github.com/o/r")
+        self.identity(self.specs)
+        for url in ("https://github.com/o/r?token=SE@CRET", "https://github.com/o/r#frag@x",
+                    "https://u:p@github.com/o/r?a=b@c", "https://github.com/o/r.git?token=SE@CRET#a@b",
+                    "https://user:pa/ss@github.com/o/r"):
+            with self.subTest(url=url):
+                self.git("remote", "set-url", "origin", url)
+                key = self.key_of(url)
+                self.assertEqual(key, "github.com/o/r")
+                for secret in ("cret", "frag", "token", "pa/ss", "user"):
+                    self.assertNotIn(secret, key.lower())
+
+    def test_ssh_and_scp_origins_keep_their_keys(self):
+        self.git("remote", "add", "origin", "https://github.com/o/r")
+        self.identity(self.specs)
+        for url, key in (("ssh://git@github.com:22/o/r", "github.com:22/o/r"),
+                         ("git@github.com:o/r.git", "github.com/o/r")):
+            with self.subTest(url=url):
+                self.assertEqual(self.key_of(url), key)
+
     def test_no_form_of_origin_url_puts_a_credential_in_the_key_or_a_committed_file(self):
         self.git("remote", "add", "origin", "https://github.com/o/r")
         self.identity(self.specs)

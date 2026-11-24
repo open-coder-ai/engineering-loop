@@ -1046,7 +1046,7 @@ def finish(ctx, status, checked=False):
     failing = None if checked and tested else suite_state(ctx, status, tip)
     record = os.path.join(ctx["folder"], project_verify.RECORD)
     commands = [(command, f"exit 0 on {tip[:12]}") for command in suite_of(ctx, status)]
-    if failing is None and not record_stands(ctx, status):
+    if failing is None and commands and not record_stands(ctx, status):
         write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
     if failing:
         status["stopped"] = {"reason": f"the project branch is red ({failing})", "needs": "a person to fix it"}
@@ -1059,7 +1059,7 @@ def finish(ctx, status, checked=False):
         status["stopped"] = {"reason": "the project is incomplete: items are failed, parked or blocked",
                              "needs": "a person to read the status and the record before opening the pull request"}
     save(ctx, status)
-    publish(ctx, "project status: final record", (record,) if failing is None else ())
+    publish(ctx, "project status: final record", (record,) if failing is None and commands else ())
     if failing is None and commands:
         say_next(ctx, status, record)
     return 1 if status["stopped"] else 0

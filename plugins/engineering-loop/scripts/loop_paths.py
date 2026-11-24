@@ -113,9 +113,16 @@ def project_key(root):
     url = re.sub(r"^[\w+.-]+::", "", url.strip())
     scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
     url = url[scheme.end():] if scheme else url
-    credentials = "@" in url
-    url = re.sub(r"[?#].*$", "", url.rpartition("@")[2])
-    url = url.replace(":", "/", 1) if credentials and not scheme else url
+    authority, slash, path = url.partition("/")
+    userinfo = "@" in authority
+    if userinfo:
+        url = authority.rpartition("@")[2] + slash + path
+    else:
+        before_query = re.split(r"[?#]", url, maxsplit=1)[0]  # an '@' left here is a password with a raw '/'
+        userinfo = "@" in before_query
+        url = before_query.rpartition("@")[2] if userinfo else url
+    url = re.sub(r"[?#].*$", "", url)
+    url = url.replace(":", "/", 1) if userinfo and not scheme else url
     return re.sub(r"\.git$", "", url.strip("/")).lower()
 
 

@@ -691,13 +691,16 @@ class DriverFixes(unittest.TestCase):
         with mock.patch.object(project_run, "project_tip", return_value="a" * 40), \
                 mock.patch.object(project_run, "record_stands", return_value=False), \
                 mock.patch.object(project_run, "write_atomic") as written, mock.patch.object(project_run, "save"), \
-                mock.patch.object(project_run, "publish"), mock.patch.object(project_run, "say_next") as say, \
+                mock.patch.object(project_run, "publish") as publish, \
+                mock.patch.object(project_run, "say_next") as say, \
                 mock.patch.object(project_run.project_verify, "build", return_value="") as build:
             code = project_run.finish(ctx, status)
         self.assertEqual(code, 1)
         say.assert_not_called()
-        written.assert_called_once()
-        self.assertEqual(build.call_args[0][2], [])
+        written.assert_not_called()
+        build.assert_not_called()
+        publish.assert_called_once()
+        self.assertEqual(publish.call_args[0][2], ())
         self.assertTrue(status["incomplete"])
         self.assertIn("deferred", status["stopped"]["reason"])
         self.assertIn("none was run", status["stopped"]["reason"])
