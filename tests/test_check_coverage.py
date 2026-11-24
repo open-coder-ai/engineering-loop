@@ -347,6 +347,13 @@ class PlanTasks(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("T02: Requirements names R9, which is not in the coverage table", out)
 
+    def test_requirement_cells_in_other_shapes_name_the_same_ids(self):
+        for cell in ("R1-R2", "r1, r2", "**R1**, **R2**", "R1 and R2", "R1, R2 (partial)", "R1, R2."):
+            code, out, _ = self.plan_check(TASKS.replace("R1, R2", cell))
+            self.assertEqual(code, 0, f"{cell}: {out}")
+        code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1-R3"))
+        self.assertIn("T01: Requirements names R3, which is not in the coverage table", out)
+
     def test_a_missing_test_files_or_interfaces_line_and_a_shared_test_file_are_findings(self):
         code, out, _ = self.plan_check(self.two([("- Test files: tests/test_header.py · Interfaces: none", "- Do: x")]))
         self.assertEqual(code, 1)

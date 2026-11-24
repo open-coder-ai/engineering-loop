@@ -96,6 +96,14 @@ def planned_areas(entry_text):
     return [name.strip().lower() for name in listed((entry_field(entry_text, "Checks") or "").split("<!--")[0])]
 
 
+def cited_ids(value):
+    """Return the requirement IDs a Requirements cell names, upper-cased, with ranges like R1-R3 expanded."""
+    ids = []
+    for first, last in re.findall(r"R(\d+)(?:\s*[-\u2013]\s*R?(\d+))?", value or "", re.I):
+        ids += [f"R{n}" for n in range(int(first), int(last or first) + 1)]
+    return list(dict.fromkeys(ids))
+
+
 def task_findings(plan_text, repo):
     """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks."""
     ids = [line.group(1) for line in map(TASK_HEADING.match, section(plan_text, "Tasks")) if line]
@@ -108,8 +116,7 @@ def task_findings(plan_text, repo):
     named = set()
     for task in ids:
         text = "\n".join(task_entry(plan_text, task))
-        cited = [item for item in re.split(r"[,\s]+", (entry_field(text, "Requirements") or "").strip(" `[]"))
-                 if item and item.lower() != "none"]
+        cited = cited_ids(entry_field(text, "Requirements"))
         if not cited:
             findings.append(f"{task}: no requirement named (Requirements: R1, R2, ...; every task serves one)")
         for ref in cited:
