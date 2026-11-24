@@ -8,6 +8,7 @@ import os
 import re
 import sys
 
+import loop_paths
 from loop_md import read_text, section, stop, table_rows, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -38,6 +39,9 @@ DEFAULT_LIMIT = 6
 AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")
 NOT_AN_AGENT = ("", "0", "false", "no", "off")
 EMPTY = ("", "none", "n/a", "-")
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env")
+BARE = ("git", "gh")
+INTERPRETER = re.compile(r"^python[0-9.]*$")
 
 
 def sha256(path):
@@ -97,6 +101,11 @@ def budget_findings(text):
             number = budget_count(budget, unit)
             if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0):
                 found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
+    if budget is not None and re.search(r"usd", budget, re.IGNORECASE):
+        number = budget_count(budget, "usd")
+        if number == "absent" or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE) or (
+                number is not None and (not math.isfinite(number) or number <= 0)):
+            found.append("preflight.md: Budget has a usd cap that is not a positive number or none")
     line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
     session = line.group(1).split("<!--")[0].strip() if line else None
     for unit in (("turns", "usd") if session is not None else ()):
@@ -112,6 +121,28 @@ def budget_findings(text):
     return found
 
 
+def prefix_problem(entry):
+    """Return why a plain command prefix still grants too much (a bare git, gh, shell or interpreter), else None."""
+    words_ = entry.split(" ")
+    first = words_[0].lower()
+    if len(words_) == 1 and (first in BARE or first in SHELLS or INTERPRETER.match(first)):
+        return f"a bare '{entry}' lets a session run any {first} command"
+    if first in SHELLS:
+        return f"'{first}' starts a shell or changes the environment of any command that follows"
+    if (first in BARE or INTERPRETER.match(first)) and words_[1:2] == ["-c"]:
+        return f"'{first} -c' runs configuration or code the person did not read"
+    return None
+
+
+def branch_findings(text):
+    """Return a finding when the Project branch is not one every item session accepts as --base (loop_paths')."""
+    branch = (preflight_value(text, "Project branch") or "").strip("[]` ")
+    if branch and not loop_paths.PROJECT_BRANCH.match(branch):
+        return [f"preflight.md: Project branch '{branch}' is not accepted by the loop: write project/ then lowercase "
+                "letters and digits, with single hyphens between words (project/my-app)"]
+    return []
+
+
 def command_findings(text):
     """Return one finding per entry on the 'Commands allowed without a prompt' line that is not a plain prefix."""
     found = re.search(r"Commands allowed without a prompt:\s*(.*)$", text, re.MULTILINE)
@@ -123,6 +154,9 @@ def command_findings(text):
         if not COMMAND_PREFIX.match(entry) or word.startswith("-") or word.lower() in TOOL_NAMES \
                 or word.startswith("mcp__"):
             result.append(f"preflight.md: '{entry}' is not a plain command prefix ({COMMAND_FORMAT})")
+        elif prefix_problem(entry):
+            result.append(f"preflight.md: '{entry}' is too broad: {prefix_problem(entry)}; name the subcommand, "
+                          "such as 'git status' or 'python3 -m unittest'")
     return result
 
 
@@ -152,6 +186,12 @@ def is_empty(value):
     """Say whether a field's value says nothing (blank, none, or an unfilled [placeholder])."""
     text = value.strip().strip("`").lower()
     return text in EMPTY or (text.startswith("[") and text.endswith("]"))
+
+
+def after_of(fields):
+    """Return the item IDs an item's 'After' field names; the one reading the driver and the check share."""
+    value = fields.get("After", "none")
+    return [] if is_empty(value) else words(value)
 
 
 def parse_items(text):
@@ -295,7 +335,7 @@ def check_items(items, ctx):
         if kind and kind not in KINDS:
             reason = "the driver makes those" if kind == "repair" else f"one of {', '.join(KINDS)}"
             findings.append(f"{label} Kind '{kind}' is not allowed in a backlog ({reason})")
-        after[token] = [] if is_empty(fields.get("After", "none")) else words(fields.get("After", ""))
+        after[token] = after_of(fields)
         for name, letter, known in (("Goals", "G", ctx["goals"]), ("Rules", "P", ctx["rules"]),
                                     ("Decisions", "D", ctx["decisions"]), ("Human checks", "H", ctx["human"])):
             value = fields.get(name, "")
@@ -328,6 +368,7 @@ def check_folder(folder, settings):
         findings += [f"{name}: section '## {title}' is missing" for title in titles if title.lower() not in have]
     findings += [f"preflight.md: the line '{label}:' is missing" for label in PREFLIGHT_LABELS
                  if preflight_value(text["preflight.md"], label) is None]
+    findings += branch_findings(text["preflight.md"])
     findings += command_findings(text["preflight.md"]) + budget_findings(text["preflight.md"])
     merges = preflight_value(text["preflight.md"], "Item merges")
     if merges is not None and merges not in ITEM_MERGES:
