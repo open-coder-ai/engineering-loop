@@ -48,7 +48,7 @@ the core every stage follows.
   Only you push and open the pull request; only a person merges it, and the driver delivers an item (an item run opens
   and merges none: see `project-mode.md`).
 - No tool has been verified to give agents separate credentials, file permissions or network access: the build and
-  review agents share this session's. That is why an unattended merge needs GitHub's own required checks.
+  review agents share this session's. That is why the driver's delivery of an item needs GitHub's own required checks.
 
 ## Full automation
 - Use every tool available: the shell, git, the `gh` CLI, package managers, test runners, linters, type checkers,
@@ -81,7 +81,7 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 ## Check scripts
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
 `SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go and reserves a run's number,
-`select_checks.py` picks the check packs for a task, `merge_policy.py` decides whether the loop may merge, and
+`select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
 `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
 `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the

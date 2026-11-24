@@ -13,9 +13,10 @@ Verification is about one commit. It is run on the final candidate, and run agai
 
 1. **Bring the branch up to date first.** `git fetch`, then merge the default branch into the branch with a merge
    commit (never rebase pushed history). Conflicts go to an implementer agent. After a conflicted merge, run
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff` on the merge commit (as in step 4) and start the
-   reviewer agent, and the security reviewer agent when the checks select it, on that diff before step 2; a clean
-   merge needs neither. Do not run the suite here: the verifier
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base HEAD^1` on the merge commit and start the
+   reviewer agent, and the security reviewer agent when the checks select it, on that diff before step 2, each with
+   `begin` before and `end` after (Run log, `run-log.md`). Their findings go to an implementer agent as a fix round
+   (recorded as the run log says) and count in the two-cycle bound; a clean merge needs no review. Do not run the suite here: the verifier
    runs it once in the fresh checkout (step 4). Nothing
    is committed to the production branch after this step without verifying again.
 2. **Check out the commit.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" prepare`. It makes a
