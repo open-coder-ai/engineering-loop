@@ -13,9 +13,10 @@ so it must leave nothing for build to guess. Run `begin` before each agent of th
 (`--stage plan`, fix-round re-runs included).
 
 1. **Explore.** Start `engineering-loop:explorer-agent`. It cannot write files: its whole reply is the current
-   state; save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md` with one write. Skip it
+   state; save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md` with one plain
+   write (not `save-findings`, which is for findings replies). Skip it
    for quick work where the spec already names the files; record "explorer: skipped".
-2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md, `templates/plan.md`, the path of
+2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md (when the explorer ran), `templates/plan.md`, the path of
    `evidence.md` and the Plan section of every check pack (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py"
    packs --section Plan`, its output handed over, not the pack files) → `plan.md` with approach,
    decisions (options rejected, why, confidence), coverage table (exact requirement wording, tests to write), risks,

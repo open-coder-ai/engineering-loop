@@ -151,6 +151,33 @@ class CollectRunSummary(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("3 agent runs, limit 3", out)
 
+    def settings(self, line):
+        """Write the settings file beside the spec folder with one budget line."""
+        write(os.path.dirname(self.spec_dir), "engineering-loop.md", line + "\n")
+
+    def test_a_finite_token_limit_with_a_run_that_reported_no_usage_is_reached(self):
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent")
+        code, out, _ = self.budget("--tokens", "1000")
+        self.assertEqual(code, 1)
+        self.assertIn("token budget cannot be checked: 1 run(s) reported no usage", out)
+
+    def test_a_reported_zero_is_kept_and_does_not_block_a_token_limit(self):
+        self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--tokens", "0")
+        self.assertIn('"tokens": 0', open(os.path.join(self.spec_dir, ".run", "run-log.jsonl")).read())
+        self.assertEqual(self.budget("--tokens", "1000")[0], 0)
+
+    def test_a_budget_line_with_commas_is_read(self):
+        self.settings("- Budget per run: [2] agent runs · [500,000] tokens")
+        self.assertIn("0 of 2 agent runs; 0 of 500,000 tokens", self.budget()[1])
+
+    def test_a_malformed_budget_value_is_refused_not_read_as_no_limit(self):
+        for line in ("- Budget per run: [2] agent runs · [500k] tokens", "- Budget per run: [80 000] agent runs · [none] tokens",
+                     "- Budget per run: lots"):
+            self.settings(line)
+            code, out, err = self.budget()
+            self.assertNotEqual(code, 0, line)
+            self.assertIn("Budget per run", out + err)
+
     def test_budget_prints_runs_in_flight_and_runs_with_no_token_count_separately(self):
         for _ in range(3):
             self.record("start", "--stage", "build", "--agent", "implementer-agent")
@@ -812,3 +839,38 @@ PLAN_WITH_TASKS = """# Plan 007: Export
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Fingerprint(unittest.TestCase):
+    """collect_run_summary.py fingerprint."""
+
+    def setUp(self):
+        """Create an empty spec folder."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.spec_dir = os.path.join(folder.name, "001-export")
+
+    def fingerprint(self, text, task="T01"):
+        """Run the fingerprint command with failing output on stdin."""
+        return run_script("collect_run_summary.py", "fingerprint", self.spec_dir, "--task", task, stdin=text)
+
+    def test_the_same_failure_twice_exits_1_and_a_changed_one_exits_0(self):
+        first = "FAIL test_a (1.2s)\nAssertionError: 3 != 4\n"
+        self.assertEqual(self.fingerprint(first)[0], 0)
+        code, out, _ = self.fingerprint("FAIL test_a (9.9s)\nAssertionError: 3 != 4\n")
+        self.assertEqual(code, 1)
+        self.assertIn("REPEATED", out)
+        self.assertEqual(self.fingerprint("FAIL test_b\nAssertionError: 1 != 2\n")[0], 0)
+
+    def test_times_and_temp_paths_do_not_change_the_fingerprint(self):
+        one = "2026-11-24 10:00:01 ERROR in /tmp/tmpab12/x.py 12ms"
+        two = "2026-11-25 11:30:59 ERROR in /tmp/tmpzz99/x.py 340ms"
+        self.assertEqual(self.fingerprint(one)[0], 0)
+        self.assertEqual(self.fingerprint(two)[0], 1)
+
+    def test_another_task_has_its_own_history(self):
+        self.fingerprint("FAIL x")
+        self.assertEqual(self.fingerprint("FAIL x", task="T02")[0], 0)
+
+    def test_empty_output_is_refused(self):
+        self.assertNotEqual(self.fingerprint("")[0], 0)

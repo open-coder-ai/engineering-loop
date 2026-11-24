@@ -20,11 +20,14 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
   Every agent run has one `start` before and one `agent` after, each with `--model`.
-- **Saving a reply.** An agent with no shell (the spec critic, plan challenger and explorer agents) cannot write
+- **Saving a reply.** An agent with no shell (the spec critic and plan challenger agents) cannot write
   files: before acting on its reply, save it, unchanged and in full, with one call, the reply as a whole on stdin:
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings [spec-folder] [the file named at its
   begin]`. Never retype, rewrite, shorten or reorder the reply, and never overwrite an earlier round's file (name the
   rounds `-round2`, `-round3`, each at its `begin`). `save-findings` checks every line and the count and writes the
   file; a refusal wrote nothing: save the reply again, in full. It records nothing and proves the count, not the
   wording. Then `end` with `--findings-file`. The two reviewer agents have a shell and save their own file with the
-  same command (build stage).
+  same command (build stage). The explorer agent's reply is not findings: `plan` saves it with one plain write.
+- **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
+  [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
+  when the task's last fingerprint is the same. It only records and compares.

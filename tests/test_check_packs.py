@@ -99,6 +99,8 @@ class CheckPacks(unittest.TestCase):
         plan = read(os.path.join(PLUGIN, "skills", "plan", "SKILL.md"))
         self.assertRegex(plan, r"explorer-agent`\. It cannot write files")
         self.assertIn("save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md`", plan)
+        self.assertIn("one plain\n   write (not `save-findings`", plan)
+        self.assertIn("Hard limit: 120 lines", text)
 
     def test_agents_that_write_name_only_what_they_need(self):
         for name in ("test-author", "implementer", "builder"):
