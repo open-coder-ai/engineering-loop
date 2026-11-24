@@ -105,25 +105,29 @@ def production_root(repo):
     return os.path.realpath(root) if root else None
 
 
-def project_key(root):
-    """Return what identifies the production repo: its origin as host/owner/name, or its path when it has none."""
-    url = git(root, "remote", "get-url", "origin")
-    if not url:
-        return root
+def origin_key(url):
+    """Return host/path for an origin URL read exactly one way, or None when it reads two ways or none."""
     url = re.sub(r"^[\w+.-]+::", "", url.strip())
     scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
     url = url[scheme.end():] if scheme else url
-    authority, slash, path = url.partition("/")
-    userinfo = "@" in authority
-    if userinfo:
-        url = authority.rpartition("@")[2] + slash + path
+    if url[:1] in ("/", "."):
+        found = url  # a local path has no userinfo to read
     else:
-        before_query = re.split(r"[?#]", url, maxsplit=1)[0]  # an '@' left here is a password with a raw '/'
-        userinfo = "@" in before_query
-        url = before_query.rpartition("@")[2] if userinfo else url
-    url = re.sub(r"[?#].*$", "", url)
-    url = url.replace(":", "/", 1) if userinfo and not scheme else url
-    return re.sub(r"\.git$", "", url.strip("/")).lower()
+        host = r"[A-Za-z0-9.-]+(?::\d+)?"
+        scp = "" if scheme else r"|[A-Za-z0-9.-]+:"
+        bare = re.match(rf"(?:{host}(?=[/?#]|$){scp})", url) and "@" not in re.split(r"[/?#]", url, maxsplit=1)[0]
+        users = [m.end() for m in re.finditer("@", url) if re.match(rf"(?:{host}/{scp})", url[m.end():])]
+        if bool(bare) == bool(users):
+            return None
+        found = url if bare else url[users[-1]:]
+        found = found.replace(":", "/", 1) if users and not scheme else found
+    return re.sub(r"\.git$", "", re.sub(r"[?#].*$", "", found).strip("/")).lower()
+
+
+def project_key(root):
+    """Return what identifies the production repo: its origin as host/owner/name, or its path when it has none."""
+    url = git(root, "remote", "get-url", "origin")
+    return (origin_key(url) if url else None) or root
 
 
 def load():

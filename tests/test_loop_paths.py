@@ -316,13 +316,25 @@ class LoopPaths(RepoCase):
         self.identity(self.specs)
         for url in ("https://github.com/o/r?token=SE@CRET", "https://github.com/o/r#frag@x",
                     "https://u:p@github.com/o/r?a=b@c", "https://github.com/o/r.git?token=SE@CRET#a@b",
-                    "https://user:pa/ss@github.com/o/r"):
+                    "https://user:pa/ss@github.com/o/r", "https://u:p?x/y@github.com/o/r",
+                    "https://u:p#x/y@github.com/o/r", "https://u:pa/ss?q@github.com/o/r"):
             with self.subTest(url=url):
-                self.git("remote", "set-url", "origin", url)
                 key = self.key_of(url)
                 self.assertEqual(key, "github.com/o/r")
-                for secret in ("cret", "frag", "token", "pa/ss", "user"):
-                    self.assertNotIn(secret, key.lower())
+                for secret in ("cret", "frag", "token", "pa/ss", "user", "u:p", "x/y", "ss", "q@"):
+                    self.assertNotIn(secret, key)
+
+    def test_an_origin_that_reads_two_ways_or_none_has_no_key_so_the_local_path_is_used(self):
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import loop_paths
+        for url in ("https://h/o/r?t=SE@CR/ET", "https://u:1?x/y@h/o/r", "https://@@"):
+            with self.subTest(url=url):
+                self.assertIsNone(loop_paths.origin_key(url))
+        for url, key in (("https://X-Access-Token:abc@GitHub.com/O/R.git/", "github.com/o/r"), ("file:///srv/git/r.git", "srv/git/r"),
+                         ("/srv/git/r", "srv/git/r"), ("ssh://git@h:22/o/r", "h:22/o/r"), ("git@h:o/r.git", "h/o/r")):
+            with self.subTest(url=url):
+                self.assertEqual(loop_paths.origin_key(url), key)
 
     def test_ssh_and_scp_origins_keep_their_keys(self):
         self.git("remote", "add", "origin", "https://github.com/o/r")
