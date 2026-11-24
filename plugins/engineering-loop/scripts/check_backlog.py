@@ -94,6 +94,12 @@ def budget_count(value, unit):
     return None if found.group(1).lower() == "none" else float(found.group(1))
 
 
+def budget_runs(budget):
+    """Return the whole, positive number of agent runs per item a Budget line names, None when it names none."""
+    found = re.search(r"(?<![\d.\-])\[?\s*(\d+)\s*\]?\s*agent runs", budget, re.IGNORECASE)
+    return int(found.group(1)) if found and int(found.group(1)) > 0 else None
+
+
 def budget_findings(text):
     """Return the findings for the Budget line's sessions, tokens, hours and the per-item time limit."""
     found = []
@@ -102,8 +108,14 @@ def budget_findings(text):
     if budget is not None:
         for unit, none_ok in (("sessions", False), ("tokens", True), ("hours", True)):
             number = budget_count(budget, unit)
-            if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0):
+            wrong = unit != "hours" and number not in (None, "absent") and number != int(number)
+            minus = re.search(rf"-\s*\d+(?:\.\d+)?\s*\]?\s*{unit}", budget, re.IGNORECASE)
+            if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0) \
+                    or wrong or minus:
                 found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
+        runs = budget_runs(budget)
+        if runs is None:
+            found.append("preflight.md: Budget has no positive whole number of agent runs per item")
     if budget is not None and re.search(r"usd", budget, re.IGNORECASE):
         number = budget_count(budget, "usd")
         if number == "absent" or re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE) or (
@@ -468,6 +480,7 @@ def settings_lines(preflight):
         value = preflight_value(preflight, label)
         value = value.split("<!--")[0].strip() if value else value
         found[label] = f"`{value}`" if label == "Rule tests" and value and value.lower() != "none" else value
+    runs = budget_runs(found["Project budget"] or "")
     lines, problems = [], []
     for label in ("Project branch", "Item merges", "Time limit per item", "Budget", "Stop after", "Rule tests"):
         if any(f"{label}:" in line and UNSAFE.search(line.rstrip("\r")) for line in preflight.split("\n")):
@@ -480,6 +493,10 @@ def settings_lines(preflight):
             problems.append(f"preflight.md: Item merges '{value}' is not pr-only or auto")
         elif value:
             lines.append((label, value))
+        if label == "Project budget" and runs:
+            cap = budget_count(found["Project budget"], "tokens")
+            cap = "none" if cap in (None, "absent") else int(cap)
+            lines.append(("Budget per run", f"[{runs}] agent runs \u00b7 [{cap}] tokens"))
     return lines, problems
 
 

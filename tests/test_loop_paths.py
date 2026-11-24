@@ -305,6 +305,36 @@ class LoopPaths(RepoCase):
         self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")
         self.assertEqual(len([name for name in os.listdir(self.project) if name[:3].isdigit()]), 8)
 
+    def test_no_form_of_origin_url_puts_a_credential_in_the_key_or_a_committed_file(self):
+        self.git("remote", "add", "origin", "https://github.com/o/r")
+        self.identity(self.specs)
+        for url in ("https://user:s3cr3tpass@github.com/o/r.git", "https://x-access-token:ghp_s3cr3tpass@github.com/o/r",
+                    "gcrypt::https://user:s3cr3tpass@github.com/o/r", "hg::https://user:s3cr3tpass@github.com/o/r",
+                    "persistent-https://user:s3cr3tpass@github.com/o/r.git", "git+ssh://user:s3cr3tpass@github.com/o/r",
+                    "user:s3cr3tpass@github.com:o/r.git", "https://github.com/o/r.git?token=s3cr3tpass",
+                    "https://user:s3cr3t@pass@github.com/o/r", "https://user:s3cr3t#pass@github.com/o/r",
+                    "https://user:s3cr3t?pass@github.com/o/r", "https://user:s3?cr#3t@github.com/o/r?x=1#y"):
+            with self.subTest(url=url):
+                self.git("remote", "set-url", "origin", url)
+                self.paths("set", "--specs", self.specs)
+                shown = self.shown(self.paths("show")[1])
+                self.assertEqual(shown["production key"], "github.com/o/r")
+                code, _, err = self.reserve("run")
+                self.assertEqual(code, 0, err)
+        with open(os.path.join(self.specs, "r", ".production-key"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "github.com/o/r\n")
+        self.assertNotIn("s3cr3t", self.git("log", "-p", "--all", repo=self.specs))
+
+    def test_reserve_stages_a_production_key_that_set_left_untracked(self):
+        self.git("remote", "add", "origin", "git@github.com:alice/keyed.git")
+        write(self.specs, "keyed/001-export/spec.md", "x\n")
+        self.paths("set", "--specs", self.specs)
+        self.identity(self.specs)
+        self.assertTrue(os.path.exists(os.path.join(self.specs, "keyed", ".production-key")))
+        self.assertEqual(self.reserve("first")[0], 0)
+        self.assertIn("keyed/.production-key", self.git("ls-files", repo=self.specs))
+        self.assertEqual(self.git("status", "--porcelain", "--", "keyed/.production-key", repo=self.specs), "")
+
     def test_a_project_folder_is_claimed_on_first_use_whatever_the_settings_file_says(self):
         name = os.path.basename(self.repo)
         self.git("remote", "add", "origin", f"git@github.com:alice/{name}.git")

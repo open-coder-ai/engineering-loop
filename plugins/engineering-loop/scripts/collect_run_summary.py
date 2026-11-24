@@ -1,11 +1,13 @@
 """Record what happened in a run, and collect it into run-summary.md."""
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import re
 import sys
+import time
 
 import loop_paths
 from loop_md import read_text, section, stop, table_rows, write_atomic
@@ -80,8 +82,14 @@ def given(args):
     return {name: getattr(args, name, None) for name in FIELDS}
 
 
-SETUP_FAILURE = re.compile(r"ImportError|ModuleNotFoundError|SyntaxError|NameError|collected 0 items|no tests ran"
-                           r"|Ran 0 tests", re.IGNORECASE)
+SETUP_FAILURE = re.compile(r"ImportError|ModuleNotFoundError|SyntaxError|IndentationError|NameError|collected 0 items"
+                           r"|no tests ran|Ran 0 tests|cannot find module|cannot find package|cannot find symbol"
+                           r"|could not compile|compilation (?:error|failed)|\berror\[E\d+\]|\berror TS\d+"
+                           r"|command not found|no such file or directory|\bENOENT\b|\bundefined: |build failed",
+                           re.IGNORECASE)
+
+
+FILE_EXTENSIONS = ("py", "js", "ts", "tsx", "jsx", "rs", "go", "rb", "java", "kt", "php", "cs", "c", "cc", "cpp", "mjs")
 
 
 def test_name(test):
@@ -106,12 +114,22 @@ def real_failure(output):
 def red_refusal(test, output):
     """Return why a red --output is refused, or '' when it is one line that shows the named test failing."""
     name = test_name(test)
+    if name in FILE_EXTENSIONS:
+        return f"--test {test!r} names a file, not a test: give the test's own name"
     if "\n" in output.strip() or not FAILURE_LINE.search(output) or not real_failure(output):
         return "red --output is the runner's one failing line for the test (it names an error, failure or assertion)"
     if SETUP_FAILURE.search(output):
         return "red --output shows a setup failure (import, syntax or name error, no test run), not the test failing"
-    if not name or not re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", output):
+    whole = re.sub(r"\[[^\]]*\]$", "", test.strip())
+
+    def word(text):
+        """Return whether the output holds the text as a whole word."""
+        return re.search(rf"(?<![A-Za-z0-9_]){re.escape(text)}(?![A-Za-z0-9_])", output)
+
+    if not name or not word(name):
         return f"red --output does not name the test {name!r} (--test after its last '::', ':', '.' or space)"
+    if re.fullmatch(r"[a-z]+", name) and name != whole and not word(whole):
+        return f"red --output names only {name!r}, a plain word; it must carry the whole test name {whole!r}"
     return ""
 
 
@@ -572,8 +590,37 @@ def where(args):
     return " ".join(part for part in (args.stage, args.agent, args.task) if part)
 
 
+@contextlib.contextmanager
+def budget_lock(spec_dir):
+    """Hold the run's budget lock, so two parallel begin calls cannot both take the last slot."""
+    path = os.path.join(os.path.dirname(log_path(spec_dir)), "budget.lock")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    for _ in range(1200):
+        try:
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+            break
+        except FileExistsError:
+            with contextlib.suppress(OSError):
+                if time.time() - os.path.getmtime(path) > 120:
+                    os.remove(path)
+            time.sleep(0.05)
+    else:
+        stop(f"begin: another begin holds {path}; remove it if no run is starting an agent")
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+
+
 def begin(args):
     """Check the budget and, only when there is room, record the start of one agent run: one call, one line."""
+    with budget_lock(args.spec_dir):
+        return begin_locked(args)
+
+
+def begin_locked(args):
+    """Do begin's budget check and start record; the caller holds the budget lock."""
     over, shown = budget_state(args.spec_dir, args.runs, args.tokens, args.settings)
     if over:
         print(f"begin: REFUSED, budget REACHED ({'; '.join(over)}); start no agent and record no start")
@@ -741,7 +788,8 @@ def findings(args):
 
 def blocking_lines(text):
     """Return the 'blocking:' rows of a findings file, whole, in order."""
-    return [line.strip() for line in text.splitlines() if re.match(r"^blocking:\s*\S", line.strip(), re.IGNORECASE)]
+    rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in text.splitlines()]
+    return [line for row, line in rows if row and row.group(1).lower() == "blocking"]
 
 
 def reply_refusal(args, events, reply_rel, answered):

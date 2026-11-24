@@ -33,8 +33,9 @@ GATED = (6, 7, 11)
 MAX_TURNS = ("--max-turns", "4")
 DUMMY_PUSH = "https://127.0.0.1:9/unreachable.git"
 VERSION = re.compile(r"\d+(?:\.\d+)*")
-LATER = "after the skeleton item"
-NEEDED = ("git add", "git commit")
+LATER = project_run.LATER
+NEEDED = (("git add",), ("git commit",), ("git checkout", "git switch"), ("git fetch",), ("git push",),
+          ("git rev-parse",))
 
 
 class CouldNot(Exception):
@@ -441,12 +442,12 @@ def probe_clone(root, where):
 
 
 def missing_commands(allowed):
-    """Return the commands an item session needs (stage, commit, python for the plugin scripts) that are not allowed."""
+    """Return what an item session needs (git stage, commit, branch, fetch, push, rev-parse, python) and lacks."""
     def covers(need):
         """Say whether an allowed prefix is the command or a longer form of it."""
         return any(entry == need or entry.startswith(need + " ") for entry in allowed)
 
-    lacking = [need for need in NEEDED if not covers(need)]
+    lacking = [" or ".join(need) for need in NEEDED if not any(covers(one) for one in need)]
     if not any(re.match(r"^python[0-9.]*(?: |$)", entry) for entry in allowed):
         lacking.append("python3 (for the plugin scripts)")
     return lacking
@@ -460,7 +461,8 @@ def check_agent(ctx):
     agent = ctx["agent"] or (named if named in headless else "claude")
     try:
         allowed = project_run.allowed_commands(text)
-        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"])
+        limits = project_run.read_preflight(text)["session_limits"]
+        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits)
     except project_run.Refused as error:
         return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
     lacking = missing_commands(allowed)
@@ -479,6 +481,8 @@ def check_agent(ctx):
             env[loop_paths.ENV_SPECS] = top
         code, out = run(argv, clone, ctx["timeout"], env)
         loop_paths.rmtree(clone, ignore_errors=True)
+    if code is not None and os.environ.get(project_run.PROBE_OUT):  # the driver counts the session the probe started
+        project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")
     if code is None:
         return "FAIL", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"
     if REFUSED in out.lower():

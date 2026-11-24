@@ -156,6 +156,18 @@ class FindingCheck(unittest.TestCase):
                                 os.path.join(self.handoff, "findings-review-round2.md"), "--row", "1")
         self.assertEqual(code, 1, out)
 
+    def test_a_bulleted_blocking_row_that_save_findings_accepts_can_be_sent_back(self):
+        write(self.handoff, "findings-review.md", "- blocking: src/a.py:3 loop\n* **blocking:** src/b.py:9 off\n"
+              "- non-blocking: src/c.py:1 name\nfindings: 2 blocking, 1 non-blocking\n")
+        for row in ("1", "2"):
+            code, out = self.script("send-back", "--task", "T01", "--findings",
+                                    os.path.join(self.handoff, "findings-review.md"), "--row", row)
+            self.assertEqual(code, 0, out)
+        code, out = self.script("send-back", "--task", "T01", "--findings",
+                                os.path.join(self.handoff, "findings-review.md"), "--row", "3")
+        self.assertEqual(code, 1, out)
+        self.assertIn("has 2 blocking row(s)", out)
+
     def test_exact_line_match_not_prefix(self):
         write(self.handoff, "findings-review.md", "blocking: a\nblocking: a b\nfindings: 2 blocking, 0 non-blocking\n")
         reply = self.answered("blocking: a b || evidence: seen\nwithdrawn: blocking: a\n"
