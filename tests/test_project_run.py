@@ -341,6 +341,20 @@ class EachStepOnce(unittest.TestCase):
             fakes["check_project"].assert_called_once_with(ctx, "h")
             fakes["deliver"].assert_not_called()
 
+    def test_the_approval_is_checked_before_every_session_of_an_item(self):
+        ctx = {"backlog": []}
+        status = {"approval": "h", "streak": 0, "items": {"W001": {**project_run.new_item(), "base": "t"}}}
+        with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
+                                 project_tip=mock.DEFAULT, result_of=mock.DEFAULT, run_session=mock.DEFAULT,
+                                 check_project=mock.DEFAULT) as fakes:
+            fakes["result_of"].return_value = None
+            fakes["spec_for"].return_value = "/spec"
+            fakes["check_project"].side_effect = [None, project_run.Stopped("approval changed", "a person")]
+            with self.assertRaises(project_run.Stopped):
+                project_run.drive_item(ctx, status, "W001", "prompt")
+            self.assertEqual(fakes["run_session"].call_count, 1)
+            self.assertEqual(fakes["check_project"].call_count, 2)
+
     def test_the_item_step_0_leaves_the_approval_check_to_the_driver_and_the_spec_lists_what_it_read(self):
         root = os.path.join(os.path.dirname(SCRIPTS), "skills")
         mode = project_run.read(os.path.join(root, "rules", "project-mode.md"))

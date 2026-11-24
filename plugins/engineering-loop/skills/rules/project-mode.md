@@ -35,7 +35,7 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   requirement or more; "Not doing" is the item's list plus the brief's; Constraints list each rule and decision that
   applies, by ID and wording; the Source line names the item. An ambiguity that changes what gets built and that the
   folder does not settle parks the item; a smaller one is assumed and listed. Give the critic the item, `rules.md`
-  and `decisions.md` too. End `spec.md` with the `Read:` line the spec skill asks for.
+  and `decisions.md` too. Put the `Read:` line under the title of `spec.md` the spec skill asks for.
 - **Plan.** Give the explorer the spec's `Read:` line to start from, and the planner and the challenger `rules.md`,
   `decisions.md` and the packs in `project/checks/`. Park
   before any code when a decision marked "architectural impact: yes" cites no ID in `decisions.md`, when a guardrail
