@@ -104,7 +104,11 @@ progress.md that the baseline was red; verify still needs the suite green.
    again) and records nothing: the return is yours, below. When each returns, run `... collect_run_summary.py" end
    [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit] --findings-file [that file]`
    (add `--tokens`): it checks the count again and prints whether to read the file. Read it only when blocking is more
-   than 0, and confirm each finding's file and line exist. It proves the count, not the wording.
+   than 0, and confirm each finding's file and line exist. It proves the count, not the wording. Then test each
+   blocking finding (`run-log.md`, Testing a blocking finding): run the test or command it cites, or read the cited
+   line. Reproduced: route it as below and record it. Not reproduced: send it once to the reviewer that raised it, with
+   what you tried; only that reviewer's own withdrawal removes it, you never drop one. A security finding, or one
+   from the security reviewer, is routed whether or not you reproduced it and is never sent back.
 7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round) for the first two
    and a fresh one for the third, from the findings files or the failing output (evidence.md: the tail and the path of
    the full log). Before each round after a failed check, pipe that output to `python
