@@ -1,11 +1,17 @@
 """Tests that the README figure names exactly what the plugin ships, and that both READMEs show it."""
 import json
 import os
+import re
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 ASSETS = os.path.join(ROOT, "docs", "assets")
+
+
+def figures():
+    """Return the stages of the single-run figure and the cards of the project figure."""
+    return load(ASSETS, "engineering-loop.json")["stages"], load(ASSETS, "project-loop.json")["cards"]
 
 
 def load(*parts):
@@ -36,26 +42,29 @@ class Figure(unittest.TestCase):
 
     def test_agents_are_exactly_the_agents_the_plugin_lists(self):
         drawn = {agent["file"] for stage in self.stages for group in stage["groups"] for agent in group["agents"]}
+        drawn |= {agent["file"] for card in figures()[1] for agent in card.get("agents", [])}
         listed = {path[2:] for path in load(PLUGIN, ".claude-plugin", "plugin.json")["agents"]}
         self.assertEqual(drawn, listed)
 
     def test_each_agent_is_labelled_with_its_own_name(self):
-        for stage in self.stages:
-            for group in stage["groups"]:
-                for agent in group["agents"]:
-                    name = os.path.basename(agent["file"])[: -len(".md")].replace("-", " ")
-                    self.assertEqual(agent["label"], name)
+        agents = [agent for stage in self.stages for group in stage["groups"] for agent in group["agents"]]
+        agents += [agent for card in figures()[1] for agent in card.get("agents", [])]
+        for agent in agents:
+            name = os.path.basename(agent["file"])[: -len(".md")].replace("-", " ")
+            self.assertEqual(agent["label"], name)
 
     def test_checks_are_exactly_the_scripts_the_plugin_ships(self):
         drawn = {check["script"] for stage in self.stages for check in stage["checks"]}
+        drawn |= {check["script"] for card in figures()[1] for check in card.get("checks", [])}
         shipped = {name for name in os.listdir(os.path.join(PLUGIN, "scripts"))
                    if name.endswith(".py") and name not in ("loop_md.py", "loop_paths.py", "dry_run.py")}
         self.assertEqual(drawn, shipped)
 
     def test_only_the_gate_script_is_drawn_as_a_gate(self):
-        for stage in self.stages:
-            for check in stage["checks"]:
-                self.assertEqual(bool(check.get("gate")), check["script"] == "loop_gate.py", check["label"])
+        checks = [check for stage in self.stages for check in stage["checks"]]
+        checks += [check for card in figures()[1] for check in card.get("checks", [])]
+        for check in checks:
+            self.assertEqual(bool(check.get("gate")), check["script"] == "loop_gate.py", check["label"])
 
     def test_the_four_rules_are_named(self):
         self.assertEqual(len(self.figure["rules"]), 4)
@@ -66,6 +75,60 @@ class Figure(unittest.TestCase):
                              (os.path.join(PLUGIN, "README.md"), "../../docs/assets/engineering-loop.png")):
             with open(readme, encoding="utf-8") as handle:
                 self.assertIn(f'src="{link}"', handle.read())
+            self.assertTrue(os.path.exists(os.path.join(os.path.dirname(readme), link)))
+
+
+class ProjectFigure(unittest.TestCase):
+    """docs/assets/project-loop.json against the plugin, and both figures against each other."""
+
+    def setUp(self):
+        """Read the project figure's text."""
+        self.figure = load(ASSETS, "project-loop.json")
+        self.cards = self.figure["cards"]
+        self.ids = [card["id"] for card in self.cards]
+
+    def test_it_is_a_project_layout_with_unique_cards(self):
+        self.assertEqual(self.figure["layout"], "project")
+        self.assertEqual(len(self.ids), len(set(self.ids)))
+
+    def test_every_arrow_and_the_band_join_cards_that_exist(self):
+        for arrow in self.figure["arrows"]:
+            self.assertIn(arrow["from"], self.ids)
+            self.assertIn(arrow["to"], self.ids)
+        self.assertIn(self.figure["band"]["from"], self.ids)
+        self.assertIn(self.figure["band"]["to"], self.ids)
+
+    def test_it_names_only_agent_files_and_scripts_that_exist(self):
+        for card in self.cards:
+            for agent in card.get("agents", []):
+                self.assertTrue(os.path.exists(os.path.join(PLUGIN, agent["file"])), agent["file"])
+            for check in card.get("checks", []):
+                self.assertTrue(os.path.exists(os.path.join(PLUGIN, "scripts", check["script"])), check["script"])
+
+    def test_it_names_the_project_skill_and_the_project_scripts(self):
+        self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", "project", "SKILL.md")))
+        scripts = {check["script"] for card in self.cards for check in card.get("checks", [])}
+        self.assertLessEqual({"check_backlog.py", "preflight.py", "project_run.py", "project_verify.py", "loop_gate.py"},
+                             scripts)
+
+    def test_the_single_run_figure_points_to_this_one_and_no_longer_draws_project_only_parts(self):
+        single = load(ASSETS, "engineering-loop.json")
+        self.assertIn("project-loop.png", single["project_note"])
+        drawn = {check["script"] for stage in single["stages"] for check in stage["checks"]}
+        self.assertFalse(drawn & {"check_backlog.py", "preflight.py", "project_run.py", "project_verify.py"})
+        self.assertNotIn("skills/project/agents/backlog-challenger-agent.md",
+                         {agent["file"] for stage in single["stages"] for group in stage["groups"]
+                          for agent in group["agents"]})
+
+    def test_both_readmes_show_the_project_image_with_an_alt_text(self):
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "project-loop.png")))
+        for readme, link in ((os.path.join(ROOT, "README.md"), "docs/assets/project-loop.png"),
+                             (os.path.join(PLUGIN, "README.md"), "../../docs/assets/project-loop.png")):
+            with open(readme, encoding="utf-8") as handle:
+                text = handle.read()
+            found = re.search(r'<img src="%s" alt="([^"]+)"' % re.escape(link), text)
+            self.assertTrue(found, link)
+            self.assertGreater(len(found.group(1)), 200)
             self.assertTrue(os.path.exists(os.path.join(os.path.dirname(readme), link)))
 
 
