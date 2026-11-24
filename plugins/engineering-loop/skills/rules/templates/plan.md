@@ -28,7 +28,7 @@
 <!-- Documentation, README and changelog changes the work calls for are tasks here, so they are built and verified
      with the rest. Nothing is added to the production repo after verify. -->
 ### T01: [title]
-- Requirements: R1, R2 · Approach sections: [2.1] · After: [none | T..]
+- Requirements: R1, R2 · Approach sections: [2.1] · After: [none | T..]   <!-- every requirement in the coverage table is named by at least one task; tasks may share one -->
 - Do: [what to build]
 - Done when: [tests that must pass; command to run]
 - Test files: [paths, each added to by this task only] · Interfaces: [names and signatures other tasks or callers use, or none]

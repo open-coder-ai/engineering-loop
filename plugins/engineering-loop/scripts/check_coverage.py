@@ -96,6 +96,14 @@ def planned_areas(entry_text):
     return [name.strip().lower() for name in listed((entry_field(entry_text, "Checks") or "").split("<!--")[0])]
 
 
+def cited_ids(value):
+    """Return the requirement IDs a Requirements cell names, upper-cased, with ranges like R1-R3 expanded."""
+    ids = []
+    for first, last in re.findall(r"R(\d+)(?:\s*[-\u2013]\s*R?(\d+))?", value or "", re.I):
+        ids += [f"R{n}" for n in range(int(first), int(last or first) + 1)]
+    return list(dict.fromkeys(ids))
+
+
 def task_findings(plan_text, repo):
     """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks."""
     ids = [line.group(1) for line in map(TASK_HEADING.match, section(plan_text, "Tasks")) if line]
@@ -104,8 +112,17 @@ def task_findings(plan_text, repo):
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
     sensitive = select_checks.sensitive_paths(repo, None)
     findings, after, owner, packs = [], {}, {}, []
+    known = [cells[0] for cells in table_rows(section(plan_text, "Requirement coverage"))]
+    named = set()
     for task in ids:
         text = "\n".join(task_entry(plan_text, task))
+        cited = cited_ids(entry_field(text, "Requirements"))
+        if not cited:
+            findings.append(f"{task}: no requirement named (Requirements: R1, R2, ...; every task serves one)")
+        for ref in cited:
+            if ref not in known:
+                findings.append(f"{task}: Requirements names {ref}, which is not in the coverage table")
+        named.update(cited)
         try:
             with contextlib.redirect_stderr(io.StringIO()):
                 block = parse_block((re.search(r"Sizing:(.*)", text) or [None, ""])[1])
@@ -139,6 +156,8 @@ def task_findings(plan_text, repo):
         if risk == "high" and block["path"] != "full":
             findings.append(f"{task}: Risk is high, so the path must be full, not {block['path'] or 'empty'}")
         packs += [pack_file(areas, name) for name in planned]
+    findings += [f"{req_id}: no task names it (add it to a task's Requirements:)"
+                 for req_id in dict.fromkeys(known) if req_id not in named]
     cycle = cycle_in(after)
     if cycle:
         findings.append(f"task order has a cycle through {cycle}")
