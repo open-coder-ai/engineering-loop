@@ -274,6 +274,30 @@ class SelectChecks(RepoCase):
         self.assertNotIn("data pack, Review section", out)
         self.assertIn("  pack: ", out)
 
+    def test_section_given_twice_prints_both_sections_of_each_pack(self):
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        code, out, err = self.diff("--section", "Code", "--section", "Review", "--only", "security")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("security pack, Code section (", out)
+        self.assertIn("security pack, Review section (", out)
+        self.assertNotIn("Verify section", out)
+
+    def test_only_naming_an_unknown_area_is_refused_with_a_line_naming_it(self):
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        code, out, err = self.diff("--section", "Review", "--only", "securty")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("securty", err)
+        self.assertEqual(out, "")
+        code, _, err = run_script("select_checks.py", "plan", self.plan, "--task", "T01", "--repo", self.repo,
+                                  "--section", "Review", "--only", "api,nope", env=self.env)
+        self.assertEqual(code, 2)
+        self.assertIn("nope", err)
+
+    def test_only_without_section_is_refused(self):
+        code, out, err = self.diff("--only", "security")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("--section", err)
+
     def test_without_section_the_report_is_unchanged_and_a_plan_task_can_print_its_section(self):
         _, out, _ = self.diff()
         self.assertNotIn("section (", out)

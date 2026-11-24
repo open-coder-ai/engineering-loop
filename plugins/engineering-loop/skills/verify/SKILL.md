@@ -6,7 +6,7 @@ argument-hint: "[spec number]"
 
 # Engineering loop: verify
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `evidence.md` beside it. You are the
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md` and `evidence.md` beside it. You are the
 orchestrator agent. The agents that built the code take no part here.
 
 Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.

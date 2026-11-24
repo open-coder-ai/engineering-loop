@@ -77,9 +77,9 @@ The plan decides and build implements it (rules: The plan decides); what the pla
    of `findings-format.md`, the real output line of your run of the task's tests in
    step 5, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
-   the same time, in its own session, with only the diff, the spec's requirements and constraints, the Review section
+   the same time, in its own session, with only the diff, the spec's requirements and constraints, the Code and Review sections
    of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
-   --section Review --only security,dependencies`), and the path of `findings-format.md` →
+   --section Code --section Review --only security,dependencies`), and the path of `findings-format.md` →
    `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
    neither reviewer the other's findings. Both have Bash and write their own findings file, so you never retype a
    reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"

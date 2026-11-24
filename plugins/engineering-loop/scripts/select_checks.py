@@ -229,19 +229,20 @@ def print_section(name, path, section):
     print(body if body is not None else f"(this pack has no {section} section: read the file)")
 
 
-def report(title, found, areas, section=None, only=None):
+def report(title, found, areas, sections=None, only=None):
     """Print the areas, why each was picked, the pack files for the agents, and whether a security review runs.
 
-    With `section`, each pack's text of that section follows its path, for the agent that applies it; `only` limits
-    that text to the named areas (the security reviewer agent reads two packs, not all the task's).
+    With `sections`, each pack's text of those sections follows its path, for the agent that applies it; `only`
+    limits that text to the named areas (the security reviewer agent reads two packs, not all the task's).
     """
     print(f"{title}: {', '.join(sorted(found)) or 'none'}")
     for name in sorted(found):
         print(f"- {name}: {found[name]}")
         path = areas.get(name, {}).get("pack") or os.path.join(PACKS, name + ".md")
         print(f"  pack: {path}")
-        if section and (not only or name in only):
-            print_section(name, path, section)
+        if sections and (not only or name in only):
+            for section in sections:
+                print_section(name, path, section)
     own = sorted(set(found) & set(OWN_SESSION))
     print(f"security reviewer agent: {'yes (' + ', '.join(own) + ')' if own else 'no'}")
 
@@ -249,18 +250,28 @@ def report(title, found, areas, section=None, only=None):
 def plan(args):
     """Print the areas each task (or one task) declares."""
     areas, text = load_areas(args.areas, project_checks(args.repo, args.project_checks)), read_text(args.plan)
+    only(args, areas)
     sensitive = sensitive_paths(args.repo, args.settings)
     tasks = [args.task] if args.task else TASK.findall(text)
     if not tasks:
         stop("plan.md has no tasks (### T01: ...)")
     for task in tasks:
-        report(f"checks {task} (plan)", areas_of_plan(areas, text, task, sensitive), areas, args.section, only(args))
+        report(f"checks {task} (plan)", areas_of_plan(areas, text, task, sensitive), areas, args.section,
+               only(args, areas))
     return 0
 
 
-def only(args):
-    """Return the set of areas named by --only, or None for every selected area."""
-    return {name.strip() for name in args.only.split(",") if name.strip()} if args.only else None
+def only(args, areas):
+    """Return the set of areas named by --only, or None for every selected area; stop on a misuse."""
+    if not args.only:
+        return None
+    if not args.section:
+        stop("--only limits what --section prints: give --section too")
+    names = {name.strip() for name in args.only.split(",") if name.strip()}
+    unknown = sorted(names - set(areas))
+    if unknown:
+        stop(f"--only names no known area: {', '.join(unknown)} (areas: {', '.join(sorted(areas))})")
+    return names
 
 
 def packs(args):
@@ -275,8 +286,9 @@ def diff(args):
     """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare."""
     areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
     sensitive = sensitive_paths(args.repo, args.settings)
+    chosen = only(args, areas)
     found = areas_of_diff(areas, args.repo, args.base, args.head, sensitive)
-    report("checks (diff)", found, areas, args.section, only(args))
+    report("checks (diff)", found, areas, args.section, chosen)
     if not (args.plan and args.task):
         return 0
     declared = areas_of_plan(areas, read_text(args.plan), args.task, sensitive)
@@ -305,8 +317,9 @@ def main(argv=None):
     pks.add_argument("--section", required=True, choices=SECTIONS, help="the section to print")
     pks.set_defaults(run=packs)
     for sub in (pln, dif):
-        sub.add_argument("--section", choices=SECTIONS, help="also print this section of each pack, for the agent that "
-                                                             "applies it (Plan, Tests, Code, Review or Verify)")
+        sub.add_argument("--section", choices=SECTIONS, action="append",
+                         help="also print this section of each pack, for the agent that applies it (Plan, Tests, "
+                              "Code, Review or Verify); give it twice for two sections")
         sub.add_argument("--only", help="with --section: only for these areas, for example security,dependencies")
     for sub in (pln, dif, pks):
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")

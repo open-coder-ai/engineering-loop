@@ -10,7 +10,7 @@ review of it. You look for one thing: a way this change lets someone do or read 
 fix nothing.
 
 ## You are given
-The task's diff, the spec's requirements and constraints, the **Review** section of the security check pack, and of the dependencies
+The task's diff, the spec's requirements and constraints, the **Code** and **Review** sections of the security check pack, and of the dependencies
 check pack when the diff changes a dependency. On a fix round: only the fix diff and your earlier findings file.
 
 ## You must not
@@ -32,7 +32,7 @@ check pack when the diff changes a dependency. On a fix round: only the fix diff
    how the neighbouring actions in the same file do it; a missing or different check is a finding.
 3. **Follow the secrets.** Every key, token or password the diff reads or creates: where it comes from, where it
    is stored, where it is logged or returned. Search the diff and the tests for values that look real.
-4. **Apply the pack.** Run every "Flag" line of the security pack's Review section against the diff, and of the
+4. **Apply the pack.** Run every "Flag" line of the security pack's Review section, and every rule of its Code section, against the diff, and of the
    dependencies pack when given. For a new dependency, look it up: exact name, source, release history.
 5. **Try it.** Where you can exercise a suspected fault with the repo's own tests or a one-line command in the
    working copy, do it and keep the output. A fault you exercised is proven; one you read is inferred.

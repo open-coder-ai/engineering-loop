@@ -183,6 +183,15 @@ class ScriptInvocations(unittest.TestCase):
         self.assertEqual({word for word in single if not word.startswith("--")}, kinds)
         self.assertEqual([word for word in single if word.startswith("--") and word not in record["flags"]], [])
 
+    def test_every_skill_that_tells_the_orchestrator_to_record_a_run_log_kind_names_run_log_md(self):
+        records = re.compile(r"collect_run_summary\.py\"? record|--wrong-report|`fix-round`|\brecord\w*\b[^.]{0,60}\brefusal")
+        for path in sorted(glob.glob(os.path.join(SKILLS, "*", "SKILL.md"))):
+            if os.path.basename(os.path.dirname(path)) == "rules":
+                continue
+            text = read(path)
+            if records.search(text):
+                self.assertIn("run-log.md", text, relative(path))
+
 
 class FindingsFiles(unittest.TestCase):
     """The findings agents end with a count line, and the stages check the saved file against it."""

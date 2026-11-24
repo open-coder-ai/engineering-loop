@@ -13,7 +13,7 @@ Each pack has five sections, and each agent applies its own:
 | Plan | planner agent, plan challenger agent |
 | Tests | test author agent, builder agent |
 | Code | implementer agent, builder agent |
-| Review | reviewer agent |
+| Review | reviewer agent, security reviewer agent |
 | Verify | verifier agent |
 
 - **The plan picks the packs.** `check_coverage.py [spec-folder] --stage plan` compares each task's Checks line with
@@ -36,7 +36,7 @@ Each pack has five sections, and each agent applies its own:
 - **The security reviewer agent** (`engineering-loop:security-reviewer-agent`) is the one check that gets its own
   session. It runs when a selection says "security reviewer agent: yes" (the security or dependencies area is
   touched), at the same time as the reviewer agent, and is given only the diff, the spec's requirements and
-  constraints, the Review section of the security pack, and of the dependencies pack when a dependency changed. A blocking security finding
+  constraints, the Code and Review sections of the security pack, and of the dependencies pack when a dependency changed. A blocking security finding
   is fixed like any other blocking finding, inside the fix rounds. You never waive one, downgrade it or decide it
   is acceptable; if it cannot be fixed within the task, the task is failed or goes to the user.
 - The selection sees paths, lines added and lines removed, and the settings file's "Sensitive paths": any change to

@@ -12,8 +12,8 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 
 0. **Ready?** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show` in the production repo (after
    `... loop_paths.py" set --specs [folder]` when `--specs` was given). If no specs repo is set, or the settings file
-   it names is missing, follow the `engineering-loop:setup` skill first. Then read `guardrails.md` in the rules skill
-   and arm and read the guardrails as it says. With `--item`, also read `project-mode.md` now: it changes step 0, the reserve,
+   it names is missing, follow the `engineering-loop:setup` skill first. Then read `guardrails.md` and `run-log.md` in the rules
+   skill, arm and read the guardrails as `guardrails.md` says, and record `guardrails` once (`run-log.md`). With `--item`, also read `project-mode.md` now: it changes step 0, the reserve,
    the branch, every stage and the end of the run.
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
    read progress.md, run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder]
@@ -36,7 +36,7 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    the merge policy left it open, what was assumed or decided at low confidence, and anything left open.
 
 Throughout, run `begin` before and `end` after every agent run, and record every refusal and every wrong report your
-own check catches, as the rules say (Run log); the run summary counts only what was recorded.
+own check catches, as the rules say (Run log, and the record kinds in `run-log.md`); the run summary counts only what was recorded.
 
 Do not pause between stages. Stop early only for a hard stop, a batch of questions the rules allow, a failed task or the handoff threshold;
 then say exactly what is needed to continue, and leave `progress.md` so the run can resume.
