@@ -42,6 +42,10 @@ class CollectRunSummary(unittest.TestCase):
         line = next(line for line in text.splitlines() if line.startswith(f"| {first_cell} |"))
         return [cell.strip() for cell in line.strip("|").split("|")]
 
+    def test_summary_says_blocking_findings_tested_none_recorded(self):
+        self.record("stage", "--stage", "build")
+        self.assertIn("- Blocking findings tested: none recorded", self.summary())
+
     def test_counts_rounds_findings_refusals_and_spend(self):
         self.record("guardrails", "--policies", "scan-secrets (production), protect-main-branch (production)")
         self.record("question", "--count", "2")

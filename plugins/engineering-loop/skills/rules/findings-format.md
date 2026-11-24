@@ -15,6 +15,13 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
 - Every line before the last is a finding row, or (no findings only) a line starting `none:`, which never contains the
   word blocking, or the spec critic agent's one `planner:` line; any other line, a heading or a summary included, makes
   the command refuse the reply.
+- Withdrawing (general reviewer agent only, and only when the orchestrator agent sends back a finding you raised): your
+  reply is one row per finding sent back, in a recheck file, either `withdrawn: [the original blocking line, whole]`
+  or the original blocking line, whole and unchanged, then ` || evidence: ` and the evidence you now give (a stood row
+  with no evidence after the delimiter is refused). The line must equal the original exactly, not begin with it.
+  Nothing else counts; a line you do not answer stays routed. The count line counts the `blocking:` rows only. Only
+  findings in the general reviewer's `findings-review*.md` can be withdrawn; every other file, the security
+  reviewer's included, and any finding that mentions security, is refused by the command.
 - Last line of what is saved (your whole reply, or for the two reviewer agents the findings you save), exactly one and
   nothing after it, plain text with no backticks or other markup around it: findings: N blocking, M non-blocking
   (findings: 0 blocking, 0 non-blocking when there are none). The orchestrator agent, or the command, checks the saved

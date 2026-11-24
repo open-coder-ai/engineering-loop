@@ -11,6 +11,7 @@ import loop_paths
 from loop_md import read_text, section, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
+REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
 MODEL_GROUPS = {
     "explore": ("explorer-agent",),
     "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
@@ -31,17 +32,25 @@ REQUIRED = {
     "fingerprint": ("task", "fingerprint"),
     "red": ("task", "test", "output"),
     "triage": ("total", "fix", "leave"),
+    "finding-check": ("task", "reproduced", "security_routed", "sent_back"),
+    "send-back": ("task", "sent_back", "lines"),
+    "recheck": ("task", "sent_back", "withdrawn", "stood"),
 }
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
 VERDICT_LINE = re.compile(r"^(fix before merge|leave):\s*\S", re.IGNORECASE)
+WITHDRAWN_ROW = re.compile(r"^(?:[-*]\s+)?withdrawn:\s*(blocking:\s*\S.*)$", re.IGNORECASE)
+EVIDENCE_MARK = " || evidence: "
+REVIEW_FILE = re.compile(r"findings-review(?:-recheck)?(?:-round\d+)?\.md")
+SECURITY_WORD = re.compile(r"\bsecurity\b", re.IGNORECASE)
 PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
 LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
-    "fingerprint", "test", "output", "total", "fix", "leave",
+    "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
+    "withdrawn", "stood", "lines",
 )
 
 
@@ -91,8 +100,35 @@ def red_refusal(test, output):
     return ""
 
 
+def finding_check_refusal(args):
+    """Return why a finding-check is refused: a negative count, or counts not adding to the task's blocking findings."""
+    counts = {"reproduced": args.reproduced, "security-routed": args.security_routed, "sent-back": args.sent_back}
+    if any(value is not None and value < 0 for value in counts.values()):
+        return "finding-check counts cannot be negative"
+    if None in counts.values():
+        return ""
+    events = load_or_empty(args.spec_dir)
+    ends = [event for event in events if event["kind"] == "agent" and event.get("task") == args.task
+            and event.get("agent") in REVIEWERS and "blocking" in event
+            and "recheck" not in (event.get("findings_file") or "")]
+    if not ends:
+        return (f"finding-check: no reviewer return with a blocking count is recorded for {args.task}, "
+                "so its counts cannot be checked")
+    earlier = sum(event["reproduced"] + event.get("sent_back", 0) + event["security_routed"]
+                  for event in events if event["kind"] == "finding-check" and event["task"] == args.task)
+    left = sum(event["blocking"] for event in ends) - earlier
+    if sum(counts.values()) != left:
+        return (f"finding-check: reproduced + sent back + security routed is {sum(counts.values())}, but {args.task} "
+                f"has {left} blocking finding(s) not yet tested in its recorded reviewer returns")
+    return ""
+
+
 def record(args):
     """Append one event to the run log; a red record must be one line that shows a failure."""
+    if args.kind == "finding-check":
+        refusal = finding_check_refusal(args)
+        if refusal:
+            stop(refusal)
     if args.kind == "red" and args.output is not None and args.test is not None:
         refusal = red_refusal(args.test, args.output)
         if refusal:
@@ -220,6 +256,20 @@ def non_blocking_line(events):
             f"{last['fix']} fix before merge, {last['leave']} leave")
 
 
+def blocking_check_line(events):
+    """Return the blocking-findings line: how many were reproduced, sent back, withdrawn by their reviewer, or stood."""
+    checks = [event for event in events if event["kind"] == "finding-check"]
+    rechecks = [event for event in events if event["kind"] == "recheck"]
+    sent = sum(event["sent_back"] for event in events if event["kind"] == "send-back")
+    if not checks and not rechecks and not sent:
+        return "Blocking findings tested: none recorded"
+    return (f"Blocking findings tested: {sum(event['reproduced'] for event in checks)} reproduced, "
+            f"{sum(event['security_routed'] for event in checks)} security routed without reproduction, "
+            f"{sent} sent back to their reviewer once, "
+            f"{sum(event['withdrawn'] for event in rechecks)} withdrawn by their reviewer, "
+            f"{sum(event['stood'] for event in rechecks)} stood with evidence")
+
+
 def summary(spec_dir, events, result, ci, left_open):
     """Return the text of run-summary.md."""
     heading = re.search(r"^# Spec (.+)$", read_text(os.path.join(spec_dir, "spec.md")), re.MULTILINE)
@@ -251,6 +301,7 @@ def summary(spec_dir, events, result, ci, left_open):
         *refusal_rows(events),
         "",
         f"- {non_blocking_line(events)}",
+        f"- {blocking_check_line(events)}",
         f"- CI: {ci} · Left open (non-blocking): {left_open}",
     ]
     return "\n".join(lines) + "\n"
@@ -576,6 +627,10 @@ def check_findings(text, name):
         elif NONE_LINE.match(line) and LABEL_WORD.search(line):
             return None, (f"findings: REFUSED ({name} line {number} is a 'none:' line with the word 'blocking' in it; "
                           f"a finding goes on its own 'blocking:' or 'non-blocking:' row: {line[:80]!r})")
+        elif WITHDRAWN_ROW.match(line):
+            if "security" in os.path.basename(name).lower() or SECURITY_WORD.search(line):
+                return None, (f"findings: REFUSED ({name} line {number} withdraws a security finding; a security "
+                              f"finding is never withdrawn through this path: {line[:80]!r})")
         elif not (NONE_LINE.match(line) or PLANNER_LINE.match(line)):
             return None, (f"findings: REFUSED ({name} line {number} is not a finding row ('blocking:' or "
                           f"'non-blocking:' first), a 'none:' line or a 'planner:' line: {line[:80]!r})")
@@ -594,6 +649,116 @@ def findings(args):
     counts, message = check_findings(read_text(args.file), args.file)
     print(message)
     return 0 if counts else 1
+
+
+def blocking_lines(text):
+    """Return the 'blocking:' rows of a findings file, whole, in order."""
+    return [line.strip() for line in text.splitlines() if re.match(r"^blocking:\s*\S", line.strip(), re.IGNORECASE)]
+
+
+def reply_refusal(args, events, reply_rel, answered):
+    """Return why the reply is not a real reviewer run after the send-back, or '' when the run log shows one."""
+    ends = []
+    for i, event in enumerate(events):
+        if (event["kind"] == "start" and event.get("findings_file") == reply_rel
+                and event.get("agent") == "reviewer-agent" and event.get("task") == args.task):
+            ends += [j for j in range(i + 1, len(events)) if events[j]["kind"] == "agent"
+                     and all(events[j].get(name) == event.get(name) for name in ("stage", "agent", "task"))][:1]
+    if not ends:
+        return f"the run log has no begin and end of the reviewer agent for {args.task} that saved {reply_rel}"
+    end = max(ends)
+    sent = {line for i, event in enumerate(events) if event["kind"] == "send-back" and event["task"] == args.task
+            and i < end for line in event.get("lines", [])}
+    unsent = [line for line in answered if hashlib.sha1(line.encode()).hexdigest() not in sent]
+    if unsent:
+        return f"no send-back recorded before the reviewer's end for: {unsent[0][:80]!r}"
+    return ""
+
+
+def split_reply(line):
+    """Return (original line, evidence, withdrawn) for a reply line; evidence is '' when it carries none."""
+    row = WITHDRAWN_ROW.match(line)
+    if row:
+        return row.group(1), "", True
+    head, _, evidence = line.partition(EVIDENCE_MARK)
+    return head.strip(), evidence.strip(), False
+
+
+def recheck(args):
+    """Check a reviewer's reply to blocking findings sent back once, then record how many it withdrew or kept."""
+    for label, path in (("findings", args.findings), ("reply", args.reply)):
+        if not REVIEW_FILE.fullmatch(os.path.basename(path)):
+            print(f"recheck: REFUSED, nothing recorded (--{label} {os.path.basename(path)} is not a general reviewer "
+                  "findings file, findings-review*.md; only those findings are ever withdrawn)")
+            return 1
+    original = blocking_lines(read_text(args.findings))
+    events = load_or_empty(args.spec_dir)
+    done = {line for event in events if event["kind"] == "recheck" and event["task"] == args.task
+            for line in event.get("lines", [])}
+    withdrawn, stood = [], []
+    for number, raw in enumerate(read_text(args.reply).splitlines(), 1):
+        line = raw.strip()
+        if not line or COUNT_LINE.match(line):
+            continue
+        text, evidence, is_withdrawn = split_reply(line)
+        match = text if text in original else None
+        if match is None or (not is_withdrawn and not evidence):
+            print(f"recheck: REFUSED, nothing recorded (reply line {number} is neither 'withdrawn: ' plus a blocking "
+                  f"line of {args.findings}, whole, nor that line whole, then '{EVIDENCE_MARK.strip()} ' and "
+                  f"your evidence: {line[:80]!r})")
+            return 1
+        if SECURITY_WORD.search(match):
+            print(f"recheck: REFUSED, nothing recorded (reply line {number} answers a security finding)")
+            return 1
+        if hashlib.sha1(match.encode()).hexdigest() in done or match in withdrawn + stood:
+            print(f"recheck: REFUSED, nothing recorded (reply line {number}: that finding was already answered once)")
+            return 1
+        (withdrawn if is_withdrawn else stood).append(match)
+    if not withdrawn and not stood:
+        print("recheck: REFUSED, nothing recorded (the reply answers no finding; the findings stay routed)")
+        return 1
+    answered = withdrawn + stood
+    reply_rel = findings_rel(args.spec_dir, os.path.realpath(args.reply))
+    refusal = reply_refusal(args, events, reply_rel, answered)
+    if refusal:
+        print(f"recheck: REFUSED, nothing recorded ({refusal})")
+        return 1
+    add_event(args.spec_dir, "recheck", {
+        "task": args.task, "sent_back": len(answered), "withdrawn": len(withdrawn), "stood": len(stood),
+        "lines": [hashlib.sha1(line.encode()).hexdigest() for line in answered]})
+    print(f"recheck: recorded {len(withdrawn)} withdrawn, {len(stood)} stood; an unanswered finding stays routed")
+    return 0
+
+
+def send_back(args):
+    """Record the blocking findings sent back to their reviewer, before the reviewer's reply exists."""
+    if not REVIEW_FILE.fullmatch(os.path.basename(args.findings)):
+        print("send-back: REFUSED, nothing recorded (only findings-review*.md findings are sent back)")
+        return 1
+    rows = blocking_lines(read_text(args.findings))
+    events = load_or_empty(args.spec_dir)
+    earlier = {line for event in events if event["kind"] == "send-back" and event["task"] == args.task
+               for line in event["lines"]}
+    chosen = []
+    for number in args.row:
+        if not 1 <= number <= len(rows):
+            print(f"send-back: REFUSED, nothing recorded ({args.findings} has {len(rows)} blocking row(s), "
+                  f"not {number})")
+            return 1
+        chosen.append(rows[number - 1])
+    hashes = [hashlib.sha1(line.encode()).hexdigest() for line in chosen]
+    if any(SECURITY_WORD.search(line) for line in chosen) or len(set(hashes)) != len(hashes) or earlier & set(hashes):
+        print("send-back: REFUSED, nothing recorded (a security finding, a repeated row, "
+              "or a row already sent back once)")
+        return 1
+    add_event(args.spec_dir, "send-back", {"task": args.task, "sent_back": len(hashes), "lines": hashes})
+    print(f"send-back: recorded {len(hashes)} finding(s) for {args.task}")
+    return 0
+
+
+def load_or_empty(spec_dir):
+    """Return the run log's events, or none when there is no log yet."""
+    return load(spec_dir) if os.path.exists(log_path(spec_dir)) else []
 
 
 def triage(args):
@@ -774,7 +939,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint", "triage"}),
+    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint", "triage", "recheck", "send-back"}),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
@@ -796,6 +961,9 @@ def main(argv=None):
     rec.add_argument("--policies", help="guardrails: the armed policies, or 'none (instructions only)'")
     rec.add_argument("--test", help="red: the locked test, file and name")
     rec.add_argument("--output", help="red: the runner's own failing line for that test, observed in step 3")
+    rec.add_argument("--reproduced", type=int, help="finding-check: blocking findings you reproduced (0 if none)")
+    rec.add_argument("--security-routed", type=int, help="finding-check: security findings routed without reproduction")
+    rec.add_argument("--sent-back", type=int, help="finding-check: findings you did not reproduce and sent back")
     rec.add_argument("--count", type=int, help="question: how many were asked in the batch (default 1)")
     rec.set_defaults(run=record)
     wri = commands.add_parser("write", help="write run-summary.md from the run log")
@@ -848,6 +1016,18 @@ def main(argv=None):
     tri = commands.add_parser("triage", help="check the branch review verdicts on non-blocking lines")
     tri.add_argument("spec_dir", help="the spec folder in the specs repo")
     tri.set_defaults(run=triage)
+    snd = commands.add_parser("send-back", help="record blocking findings sent back to their reviewer, at send time")
+    snd.add_argument("spec_dir", help="the spec folder in the specs repo")
+    snd.add_argument("--task", required=True, help="task ID, for example T01")
+    snd.add_argument("--findings", required=True, help="the findings file the findings came from")
+    snd.add_argument("--row", type=int, action="append", required=True, help="a blocking row number (1 is the first)")
+    snd.set_defaults(run=send_back)
+    rck = commands.add_parser("recheck", help="check a reviewer's reply to findings sent back once; record withdrawals")
+    rck.add_argument("spec_dir", help="the spec folder in the specs repo")
+    rck.add_argument("--task", required=True, help="task ID, for example T01")
+    rck.add_argument("--findings", required=True, help="the findings file the sent-back findings came from")
+    rck.add_argument("--reply", required=True, help="the findings file the reviewer saved as its reply")
+    rck.set_defaults(run=recheck)
     red = commands.add_parser("red-runs", help="print the red runs recorded for the locked tests")
     red.add_argument("spec_dir", help="the spec folder in the specs repo")
     red.set_defaults(run=red_runs)

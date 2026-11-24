@@ -18,7 +18,7 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   only in the summary's CI line, so it never uses a round), `refusal` for each refusal, whether
   from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
   script's name; agent: the one whose work it stopped; where),
-  `red` for each locked test whose red run you watched in build step 3 (below, Red record), `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
+  `red` for each locked test whose red run you watched in build step 3 (below, Red record), `finding-check` once per batch of blocking findings you tested (Testing a blocking finding, below), `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
   Every agent run has one `start` before and one `agent` after, each with `--model`.
 - **Red record.** `record [spec-folder] red --task T[nn] --test [file and name] --output [line]`: `--output` is the
@@ -39,6 +39,26 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   `.run/handoff/branch/triage.md` (format: `findings-format.md`, Verdicts) against `non-blocking.md`: one each, each carrying the roll-up
   line at its position. Anything else is refused and records nothing; it records the counts, and the run summary
   shows them. `collect_run_summary.py red-runs [spec-folder]` prints the `red` records.
+- **Testing a blocking finding.** Try to reproduce each blocking finding: run the test or command it cites, or read
+  the cited line. Record the batch once: `record [spec-folder] finding-check --task T[nn] --reproduced [n]
+  --security-routed [n] --sent-back [n]` (security-routed: security findings routed without being reproduced;
+  sent-back: findings you did not reproduce). The command refuses a negative count and a batch whose three counts
+  do not add up to the task's blocking findings in its recorded reviewer returns. A finding you did not reproduce and
+  that is not a security finding goes back, once, to the reviewer that raised it. Record the send before the run:
+  `collect_run_summary.py send-back [spec-folder] --task T[nn] --findings [the original file] --row [n]` (repeat
+  `--row`; a security finding or a row already sent back is refused). Then a run of the reviewer agent with its own
+  `begin` and `end` that names a new file `findings-review-recheck.md` (`-round2` for a later task round), told the
+  finding line and what you tried. It is read-only as always and saves its reply with `save-findings`; the run is not a
+  fix round and records no `fix-round`. The reply follows `findings-format.md`, Withdrawing. Then run
+  `collect_run_summary.py recheck [spec-folder] --task T[nn] --findings [the original file] --reply [the reply file]`.
+  It refuses unless both files are `findings-review*.md`, the run log holds a `begin` and an `end` of the reviewer
+  agent for that task that `begin` named the reply as its findings file, and the `end` came after the `send-back` of each answered line;
+  it checks each reply line against the original exactly, refuses a finding answered before, a security finding and a
+  reply that answers none, and records how many were withdrawn or stood. A finding the reply withdraws is removed from
+  the fix round; every other blocking finding, answered or not, is routed. The summary counts reproduced, sent back
+  (from the send-back records, so a send-back with no reply shows as sent back above withdrawn plus stood),
+  withdrawn and stood. This is a procedural check at the same trust level as findings files today (T20): it ties a
+  withdrawal to a logged reviewer run, it is not a cryptographic proof that the reviewer wrote the reply.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.
