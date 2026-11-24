@@ -1,12 +1,18 @@
-"""Strip hidden and invisible text from untrusted input (stdin to stdout) and report what was removed."""
+"""Strip hidden and invisible text from untrusted input (stdin to stdout) and report what was removed.
+
+Known limits: link titles, <svg>, <textarea>, <math> and YAML front matter are left in, and so is text hidden only
+by rendering (color, height:0, font-size:1px). A scrub reduces the surface; it does not remove prompt injection.
+"""
 import argparse
 import html
 import re
 import sys
+import time
 import unicodedata
 
 MAX_BYTES = 1 << 20
 MAX_PASSES = 50
+MAX_SECONDS = 5
 BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
 ZERO_WIDTH = frozenset("­͏ᅟᅠ᠎​‌‍⁠⁡⁢⁣⁤ㅤ﻿ﾠ")
 KEPT_CONTROLS = frozenset("\t\n\r")
@@ -20,7 +26,6 @@ ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
 COMMENT_LINE = re.compile(r"^[ \t]{0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)(?:[ \t]+(?:\([^\n]*\)|\"[^\n]*\"|'[^\n]*'))?[ \t]*$",
                           re.MULTILINE)
-IMAGE_ALT = re.compile(r"!\[([^\]\n]+)\](?=\()")
 
 
 class Refused(Exception):
@@ -121,7 +126,7 @@ def tokenize(text):
             if index >= length:
                 pieces.append(("unterminated", text[start:]))
                 break
-            pieces.append(("text", text[start:index]))
+            pieces.append(("broken", text[start:index]))
             position = index
             continue
         raw = text[start:index + 1]
@@ -173,16 +178,19 @@ def clean_tag(piece, found):
 
 def drop_hidden_blocks(text, found):
     """Remove hidden HTML elements with their content, and every attribute but href and src from the rest."""
-    pieces, out, index = tokenize(text), [], 0
+    pieces, out, index, broken = tokenize(text), [], 0, 0
     while index < len(pieces):
         piece = pieces[index]
         index += 1
         if piece[0] == "unterminated":
             found["hidden_block"] = found.get("hidden_block", 0) + 1
+            del out[len(out) - broken:]
             break
-        if piece[0] == "text":
+        if piece[0] in ("text", "broken"):
             out.append(piece[1])
+            broken = broken + 1 if piece[0] == "broken" else 0
             continue
+        broken = 0
         if piece[0] == "bogus":
             found["html_comment"] = found.get("html_comment", 0) + 1
             continue
@@ -203,10 +211,35 @@ def drop_hidden_blocks(text, found):
     return "".join(out)
 
 
+def drop_image_alt(text):
+    """Return (text with the alt text of each ![alt](url) image removed, count); one linear scan."""
+    out, position, alts, close, newline = [], 0, 0, -1, -1
+    while True:
+        start = text.find("![", position)
+        if start == -1:
+            break
+        if close < start + 2:
+            close = text.find("]", start + 2)
+            if close == -1:
+                break
+        if newline != -2 and newline < start + 2:
+            newline = text.find("\n", start + 2)
+            newline = -2 if newline == -1 else newline
+        if close > start + 2 and text.startswith("(", close + 1) and (newline == -2 or newline > close):
+            out.append(text[position:start + 2])
+            position = close
+            alts += 1
+        else:
+            out.append(text[position:start + 2])
+            position = start + 2
+    out.append(text[position:])
+    return "".join(out), alts
+
+
 def drop_markdown(text, found):
     """Remove markdown comments ([//]: # (x)) and the alt text of images."""
     text, hits = COMMENT_LINE.subn("", text)
-    text, alts = IMAGE_ALT.subn("![]", text)
+    text, alts = drop_image_alt(text)
     for kind, count in (("markdown_comment", hits), ("image_alt_text", alts)):
         if count:
             found[kind] = found.get(kind, 0) + count
@@ -215,8 +248,10 @@ def drop_markdown(text, found):
 
 def scrub(text):
     """Return (cleaned text, counts by kind), repeating every step until nothing more changes."""
-    found = {}
+    found, started = {}, time.monotonic()
     for _ in range(MAX_PASSES):
+        if time.monotonic() - started > MAX_SECONDS:
+            raise Refused(f"took over {MAX_SECONDS} seconds")
         before = text
         for step in (drop_characters, drop_entities, drop_comments, drop_hidden_blocks, drop_markdown):
             text = step(text, found)

@@ -15,6 +15,7 @@ import check_backlog
 import check_tests_locked
 import loop_gate
 import loop_paths
+import scrub_content
 from collect_run_summary import STAGES
 from loop_md import table_rows
 
@@ -161,6 +162,16 @@ def marked_case(sandbox):
         return load_case(json.load(handle)["case"])
 
 
+def scrubbed_use_case(case):
+    """Return (the case's use case with hidden text removed, what was removed); a refusal stops the dry run."""
+    with open(os.path.join(CASES, case["name"], "USE-CASE.md"), encoding="utf-8", newline="") as handle:
+        raw = handle.read()
+    try:
+        return scrub_content.scrub(raw)
+    except scrub_content.Refused as error:
+        raise Stop(f"the use case was refused by scrub_content.py: {error}") from error
+
+
 def start(args):
     """Build the sandbox: a local bare origin, the production clone with the fixture, and a local specs repo."""
     case = load_case(args.case)
@@ -200,7 +211,9 @@ def start(args):
     settings = SETTINGS.replace("__NAME__", case["name"]).replace("__TESTS__", case["tests_shown"])
     with open(paths["settings"], "w", encoding="utf-8", newline="\n") as handle:
         handle.write(settings)
-    shutil.copyfile(os.path.join(CASES, case["name"], "USE-CASE.md"), os.path.join(sandbox, "USE-CASE.md"))
+    scrubbed, removed = scrubbed_use_case(case)
+    with open(os.path.join(sandbox, "USE-CASE.md"), "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(scrubbed)
     if case.get("kind") == "project":
         set_up_project(sandbox, case, paths, production)
     git(specs, "add", "-A")
@@ -210,9 +223,9 @@ def start(args):
     print(f"production repo: {production}")
     print(f"specs repo: {specs}")
     print(f"use case: {os.path.join(sandbox, 'USE-CASE.md')}")
+    print(scrub_content.report_line(removed).replace("scrub:", "use case scrubbed:", 1))
     print()
-    with open(os.path.join(sandbox, "USE-CASE.md"), encoding="utf-8") as handle:
-        print(handle.read().rstrip())
+    print(scrubbed.rstrip())
     if case.get("kind") == "project":
         print()
         print(driver_notice(case, paths, production))

@@ -2,6 +2,7 @@
 import os
 import subprocess
 import sys
+import time
 import unittest
 
 from helpers import SCRIPTS
@@ -165,11 +166,37 @@ class FailClosed(unittest.TestCase):
     def test_empty_input_gives_empty_output(self):
         self.assertEqual(scrub(b"")[:2], (0, b""))
 
-    def test_a_large_hostile_input_finishes(self):
-        code, out, _ = scrub("<a \"" * 100000 + "<!-" * 100000)
-        self.assertIn(code, (0, 2))
-        self.assertEqual(out, b"" if code == 2 else out)
-        self.assertNotIn(b"<!--", out)
+    def test_each_worst_case_pattern_at_the_size_cap_finishes_in_bounded_time(self):
+        cap = 1 << 20
+        patterns = {
+            "image openers": "![", "open tags": "<a ", "open tags with quotes": '<a "', "comment openers": "<!-",
+            "entity openers": "&#", "details openers": "<details>", "square brackets": "[",
+            "reference lines": "[x]: # (\n", "hidden openers": "<p hidden>", "hidden styles": '<div style="display:none">',
+            "hidden void tags": "<img hidden>", "closers": "</div>", "spaces in a tag": "<a " + " " * 50,
+            "long digits after opacity": "<p style=\"opacity:0" + "0" * 50 + "\">", "nested comments": "<!--<!--",
+        }
+        for name, unit in patterns.items():
+            data = (unit * (cap // len(unit) + 1)).encode("utf-8")[:cap]
+            with self.subTest(pattern=name):
+                started = time.monotonic()
+                code, out, _ = scrub(data)
+                self.assertLess(time.monotonic() - started, 10)
+                self.assertIn(code, (0, 2))
+                if code == 2:
+                    self.assertEqual(out, b"")
+                self.assertNotIn(b"<!--", out)
+
+    def test_open_tags_are_removed_in_one_pass_not_one_per_pass(self):
+        code, out, err = scrub("keep <a " * 20000 + "<a ")
+        self.assertEqual(code, 0)
+        self.assertIn("hidden_block=1", err)
+        self.assertTrue(out.startswith(b"keep "))
+
+    def test_image_alt_text_is_removed_for_many_images_in_linear_time(self):
+        started = time.monotonic()
+        text = cleaned("![alt text](u) " * 50000)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(text, "![](u) " * 0 + "![](u) " * 50000)
 
     def test_the_script_imports_nothing_that_fetches_or_runs(self):
         with open(SCRIPT, encoding="utf-8") as handle:
