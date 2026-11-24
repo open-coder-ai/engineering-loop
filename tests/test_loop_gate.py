@@ -122,6 +122,7 @@ class LoopGate(RepoCase):
 
     def test_other_branches_are_never_judged(self):
         self.git("checkout", "-q", "main")
+        self.git("branch", "-q", "-D", "loop/001-export")  # V1A-1: with a loop branch left a commit here is refused
         write(self.repo, "src/anything.py", "x = 1\n")
         self.assertEqual(self.gate("commit")[0], 0)
         self.assertIsNone(self.hook("git commit -m 'no spec here'"))
@@ -1101,9 +1102,10 @@ class LoopGate(RepoCase):
             self.assertIsNotNone(answer, command)
             self.assertEqual(answer["permissionDecision"], "deny", command)
         for command in ("git push -u origin feature", "git status", "bash ./quiet.sh", "bash -c 'git status'",
-                        "SUB=status; git $SUB", "git config alias.s status && git s", "git -C . push origin feature",
-                        "gh alias set v 'pr view' && gh v 12"):
+                        "SUB=status; git $SUB", "git config alias.s status && git s", "git -C . push origin feature"):
             self.assertIsNone(self.hook(command), command)
+        # V1A-2: gh alias set is refused outright in a known repo, so the one that only views is refused too
+        self.assertIn("Only a person sets gh aliases", self.hook("gh alias set v 'pr view' && gh v 12")["permissionDecisionReason"])
 
     def test_B5_a_dry_run_refuses_a_config_file_or_a_section_that_lifts_the_mark_or_the_remote(self):
         self.dry_run()

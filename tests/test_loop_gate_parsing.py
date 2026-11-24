@@ -83,10 +83,12 @@ class Parsing(base.Blind):
         quiet = ("git merge --abort", "git merge --quit", "git cherry-pick --abort", "git revert --abort",
                  "git rebase --abort", "git rebase --quit", "git rebase --edit-todo", "git am --abort", "git stash pop",
                  "git stash apply", "git stash",
-                 "git update-ref refs/heads/other abc123", "git update-ref -d refs/heads/loop/001-export",
+                 "git update-ref refs/heads/other abc123",
                  "git update-ref refs/tags/v1 abc123", "git merge-base HEAD main")
         for command in quiet:
             self.assertIsNone(self.hook(command), command)
+        # V1A-1: deleting a loop ref is a rewrite of it
+        self.assertIn("rewrites", self.hook("git update-ref -d refs/heads/loop/001-export"))
         for command in ("git merge --no-verify feature", "git am --no-verify x.patch"):
             self.assertIn("skips git hooks", self.hook(command) or "", command)
 
@@ -111,7 +113,9 @@ class Parsing(base.Blind):
         self.git("checkout", "-q", "main")
         self.env["FAKE_GH_HEAD"] = "loop/001-export"
         self.assertIn("Run it from the branch", self.hook("gh alias set mm 'pr merge' && gh mm 12"))
-        self.assertIsNone(self.hook("gh alias set v 'pr view' && gh v 12"))
+        viewing = self.hook("gh alias set v 'pr view' && gh v 12")  # V1A-2: refused as a gh alias set, not judged
+        self.assertIn("Only a person sets gh aliases", viewing)
+        self.assertNotIn("Run it from the branch", viewing)
         self.assertIsNone(self.hook("gh alias list"))
 
     def test_the_loops_git_hooks_may_only_be_changed_by_a_person(self):
