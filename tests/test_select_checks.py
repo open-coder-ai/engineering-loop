@@ -176,6 +176,19 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 1)
         self.assertIn("UNDECLARED by the plan for T02: security", out)
 
+    def test_an_area_the_task_lists_on_its_checks_line_is_declared(self):
+        plan = write(self.project, "001-export/plan-checks.md", PLAN + "\n### T04: guard\n"
+                     "- Sizing: files [1: src/reports/rows.py] · module [src/reports] · public interface [no] · "
+                     "data or migration [no] · config or CI [no] → [small]\n- Risk: high · Checks: Security, `docs`\n")
+        write(self.repo, "src/reports/rows.py", "password = input()\n")
+        code, out, _ = self.diff("--plan", plan, "--task", "T04")
+        self.assertEqual(code, 0, out)
+        self.assertIn("- security: src/reports/rows.py adds: password = input()", out)
+        code, out, _ = run_script("select_checks.py", "plan", plan, "--task", "T04", "--repo", self.repo, env=self.env)
+        self.assertIn("checks T04 (plan): docs, security", out)
+        code, out, _ = self.diff("--plan", plan, "--task", "T02")
+        self.assertEqual(code, 1, out)
+
     def test_a_declared_area_is_not_reported(self):
         write(self.repo, "src/reports/api/export.py", "def export(): return 1\n")
         code, out, _ = self.diff("--plan", self.plan, "--task", "T01")

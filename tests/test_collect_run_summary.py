@@ -1,8 +1,10 @@
 """Tests for collect_run_summary.py."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from helpers import SCRIPTS, RepoCase, run_script, write
@@ -629,6 +631,33 @@ class BeginEndAndSaveFindings(unittest.TestCase):
         self.assertEqual(self.script("begin", "--stage", "build", "--agent", "builder-agent", "--runs", "2")[0], 1)
         self.assertEqual(len(self.events()), 2)
 
+    def test_parallel_begin_calls_at_the_last_slot_start_only_one_agent(self):
+        write(os.path.dirname(self.spec_dir), "engineering-loop.md", "- Budget per run: [1] agent runs · [none] tokens\n")
+        runs = [subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "collect_run_summary.py"), "begin",
+                                  self.spec_dir, "--stage", "build", "--agent", "reviewer-agent", "--task", f"T0{n}"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE) for n in range(1, 7)]
+        codes = sorted(run.wait() for run in runs)
+        for run in runs:
+            run.stdout.close()
+            run.stderr.close()
+        self.assertEqual(codes, [0, 1, 1, 1, 1, 1])
+        self.assertEqual([e["kind"] for e in self.events()], ["start"])
+        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, ".run", "budget.lock")))
+
+    def test_begin_waits_while_another_begin_holds_the_budget_lock(self):
+        lock = write(self.spec_dir, ".run/budget.lock", "")
+        run = subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "collect_run_summary.py"), "begin",
+                                self.spec_dir, "--stage", "build", "--agent", "reviewer-agent"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.addCleanup(run.stdout.close)
+        self.addCleanup(run.stderr.close)
+        time.sleep(0.6)
+        self.assertIsNone(run.poll())
+        self.assertEqual(self.events(), [])
+        os.remove(lock)
+        self.assertEqual(run.wait(timeout=30), 0)
+        self.assertEqual([e["kind"] for e in self.events()], ["start"])
+
     def test_end_refuses_a_findings_file_begin_did_not_name(self):
         self.script("begin", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
                     "--findings-file", self.file("findings-review.md"))
@@ -1042,6 +1071,23 @@ class RedAndTriage(unittest.TestCase):
         for test, output in (("tests/t.py::Cls::test_a", "FAILED tests/t.py::Cls::test_a - assert 1 == 2"),
                              ("tests.t.Cls.test_a", "FAIL: test_a (tests.t.Cls) AssertionError")):
             self.assertEqual(self.red(test, output)[0], 0, test)
+
+    def test_red_needs_the_whole_test_name_not_a_bare_word_or_an_extension(self):
+        code, err = self.red("tests/test_report.py", "FAILED tests/test_report.py::test_other - py assert 0")
+        self.assertNotEqual(code, 0)
+        self.assertIn("names a file, not a test", err)
+        code, err = self.red("tests/t.py::TestRun::report", "AssertionError: report is empty")
+        self.assertNotEqual(code, 0)
+        self.assertIn("must carry the whole test name", err)
+        self.assertEqual(self.red("tests/t.py::TestRun::report", "FAILED tests/t.py::TestRun::report - assert 0")[0], 0)
+
+    def test_red_setup_failure_in_other_languages_is_refused(self):
+        for output in ("error[E0432]: unresolved import test_a", "Cannot find module 'x' test_a failed",
+                       "test_a: command not found, failed", "test_a FAILED: could not compile `x`",
+                       "undefined: test_a (build failed)", "test_a error TS2304: Cannot find name"):
+            code, err = self.red("tests/t.py::test_a", output)
+            self.assertNotEqual(code, 0, output)
+            self.assertIn("setup failure", err)
 
     def test_red_setup_failure_is_refused(self):
         for output in ("ERROR: test_a ImportError: cannot import name x", "test_a ModuleNotFoundError: no module y",

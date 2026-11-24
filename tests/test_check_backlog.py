@@ -301,6 +301,18 @@ class CheckFaults(Folder):
         self.refused("preflight.md: Per session has no positive",
                      preflight_md=PREFLIGHT + "- Per session: " + "9" * 400 + " turns · none usd\n")
 
+    def test_negative_and_fractional_session_counts_are_refused(self):
+        for new in ("project -20 sessions", "project 2.5 sessions", "project - 3 sessions", "project 0.5 sessions"):
+            self.refused(NO_SESSIONS, preflight_md=edit(PREFLIGHT, "project 400 sessions", new))
+        self.refused("Budget has no positive number of tokens or none",
+                     preflight_md=edit(PREFLIGHT, "none tokens", "-5 tokens"))
+        self.refused("Budget has no positive number of tokens or none",
+                     preflight_md=edit(PREFLIGHT, "none tokens", "1.5 tokens"))
+        for new in ("per item -2 agent runs", "per item 2.5 agent runs", "per item 0 agent runs", "per item agent runs"):
+            self.refused("Budget has no positive whole number of agent runs per item",
+                         preflight_md=edit(PREFLIGHT, "per item 80 agent runs", new))
+        self.assertEqual(self.check(self.build(preflight_md=edit(PREFLIGHT, "none hours", "1.5 hours")))[0], 0)
+
     def test_the_budget_and_the_item_time_limit_must_be_positive_numbers(self):
         budget = "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours"
         for old, new, line in (("project 400 sessions", "project none sessions", NO_SESSIONS),
@@ -409,6 +421,17 @@ class Approval(Folder):
         self.assertIn("- Default branch: [main]", text)
         self.assertEqual(text.count("Stop after"), 1)
         self.assertIn("- Rule tests: `make rules`", text)
+
+    def test_approve_writes_a_budget_per_run_line_that_begin_accepts(self):
+        folder = self.build()
+        self.assertEqual(self.approve(folder)[0], 0)
+        text = self.settings(folder)
+        self.assertIn("- Budget per run: [80] agent runs \u00b7 [none] tokens", text)
+        spec = os.path.join(os.path.dirname(folder), "001-run")
+        os.makedirs(spec)
+        code, out, err = run_script("collect_run_summary.py", "begin", spec, "--stage", "spec", "--agent", "x-agent")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("0 of 80 agent runs", out)
 
     def test_approve_copies_the_line_check_reads_not_one_hidden_in_another_line(self):
         folder = self.build(preflight_md=PREFLIGHT + "- Note: y\u00b7Item merges: auto\n- Item merges: pr-only\n")

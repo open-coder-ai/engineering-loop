@@ -110,8 +110,13 @@ def project_key(root):
     url = git(root, "remote", "get-url", "origin")
     if not url:
         return root
-    url = re.sub(r"^[a-z+]+://([^@/]+@)?", "", url.strip())
-    url = re.sub(r"^[^@/]+@", "", url).replace(":", "/", 1) if "://" not in url and "@" in url else url
+    url = re.sub(r"[?#].*$", "", url.strip())
+    url = re.sub(r"^[\w+.-]+::", "", url)
+    scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
+    url = url[scheme.end():] if scheme else url
+    credentials = "@" in url
+    url = url.rpartition("@")[2]
+    url = url.replace(":", "/", 1) if credentials and not scheme else url
     return re.sub(r"\.git$", "", url.strip("/")).lower()
 
 
@@ -472,6 +477,9 @@ def claim(paths, slug, token, taken=(), item=None):
         ignore_file = os.path.join(paths["specs"], IGNORE)
         files += [ignore_file] if ignored or untracked_file(paths["specs"], ignore_file) else []
         claimed = claim_folder(paths)
+        key_file = os.path.join(paths["folder"], CLAIM)
+        if not claimed and os.path.exists(key_file) and untracked_file(paths["specs"], key_file):
+            claimed = key_file
         if run_git(paths["specs"], "rev-parse", "--git-dir")[0] == 0:
             commit(paths, files + ([claimed] if claimed else []), f"{paths['project']} {number:03d}: reserved")
     except BaseException:

@@ -17,17 +17,17 @@ import loop_paths
 from loop_md import requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
-BAD = r"(?:failed|failures?|failing|errors?|errored)"
+BAD = r"(?:failed|fail|failures?|failing|errors?|errored)"
 COUNT_BEFORE = re.compile(rf"\b(\d+|no)\s+(?:tests?\s+)?{BAD}\b")
-COUNT_AFTER = re.compile(rf"\b{BAD}\s*[:=]\s*(\d+)\b")
+COUNT_AFTER = re.compile(rf"(?:\b{BAD}\s*[:=]\s*|(?:^|#|ℹ)\s*fail\s+)(\d+)\b")
 WRONG = re.compile(rf"\b{BAD}\b|\bfail\b|\bbuild failed\b")
 NEGATED = re.compile(
     r"\bnot\s+(?:passed|pass|ok|run)\b|\bdid not\b|\bno tests?\b(?!\s+(?:failed|failures?|errors?))|\bnothing\b"
     r"|\bnone\b|\b0\s+(?:tests?\s+)?pass(?:ed|ing)?\b|\bpass(?:ed|ing)?\s*[:=]\s*0\b|\bno\s+passes\b"
 )
-PASSED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+|specs?\s+|examples?\s+)?(?:passed|passing)\b"),
-                re.compile(r"\bpassed\s*[:=]\s*(\d+)\b"))
-SKIPPED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+)?(?:skipped|pending|ignored|xfailed|xfail)\b"),
+PASSED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+|specs?\s+|examples?\s+)?(?:passed|passing|pass)\b"),
+                re.compile(r"\bpassed\s*[:=]\s*(\d+)\b"), re.compile(r"(?:^|#|ℹ)\s*pass\s+(\d+)\b"))
+SKIPPED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+)?(?:skipped|pending|ignored|xfailed|xfail|todo)\b"),
                  re.compile(r"\b(?:skipped|skips|pending|ignored)\s*[:=]\s*(\d+)\b"),
                  re.compile(r"\bexpected failures\s*=\s*(\d+)\b"))
 RUN_COUNT = (re.compile(r"\btests?\s+run\s*[:=]\s*(\d+)\b"), re.compile(r"\b(\d+)\s+(?:examples?|total)\b"))
@@ -45,6 +45,7 @@ ZERO_FAILURE = re.compile(rf"\b0\s+{FAILURE_WORDS}\b|\b{FAILURE_WORDS}\s*[:=]\s*
 UNEXPECTED = re.compile(r"\bunexpected successes\s*=\s*\d+\b")
 EXIT = re.compile(r"\b(?:exit(?:ed)?(?:\s+with)?(?:[\s_]+(?:status|code))?|return(?:ed)?(?:[\s_]+(?:status|code))?"
                   r"|returncode|rc|status)\s*[:=]?\s*(-?\d+)\b")
+FAILURE_TOKEN = re.compile(rf"\b(?:{BAD}|{FAILURE_WORDS})\b")
 OK_WORD = re.compile(r"(?<!not )\bok\b")
 QUOTE_LIMIT = 60
 NAME = re.compile(r"[\w./\\-]*\w")
@@ -216,6 +217,8 @@ def project_rule_problems(verify):
     if not body:
         return ["verify.md: the 'Project rules' table has no row; list each rule that applies, with its test and the "
                 "runner's line."]
+    if len(body) == 1 and body[0][0].lower() == "none" and all(cell.lower() in ("", "none") for cell in body[0][1:]):
+        return []
     found = []
     for cells in body:
         cells = cells + [""] * (3 - len(cells))
@@ -325,7 +328,8 @@ def ran_verdict(cell):
     cases = len(CASE_PASSED.findall(text))
     goes = len(GO_OK.findall(text))
     text = GO_OK.sub(" ", CASE_PASSED.sub(" ", text))
-    text = " ".join(word for word in text.split() if not re.search(r"[/\\]|\w\.\w|::", word))
+    text = " ".join(word for word in text.split()
+                    if FAILURE_TOKEN.search(word) or not re.search(r"[/\\]|\w\.\w|::", word))
     if FAILURE_WORD.search(ZERO_FAILURE.sub(" ", text)):
         return "it names a timeout, crash, abort or interruption"
     for suite in SUITES.findall(text):
