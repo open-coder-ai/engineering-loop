@@ -253,6 +253,7 @@ share a number, stop and tell the user: never pick one. In the specs repo:
 If `[spec-folder]/.run/progress.md` exists for a `loop/` branch of the production repo, continue from it instead of
 starting again. Before repeating anything, compare what it says with what is true: the branch and its head commit
 (`git rev-parse HEAD`), whether that head is pushed (`git status -sb`), and whether a pull request already exists
-for the branch (`gh pr list --head loop/[nnn]-[slug] --state all`). Where they differ, the repo and GitHub are
+for the branch (`gh pr list --head loop/[nnn]-[slug] --state all --json number,state,isCrossRepository`, ignoring a
+pull request whose `isCrossRepository` is true: a fork's). Where they differ, the repo and GitHub are
 right: `... collect_run_summary.py" progress [spec-folder] --compare` prints the differences; correct progress.md with
 `progress`, then carry on from the first step that is not done. Never open a second pull request.
