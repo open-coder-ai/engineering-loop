@@ -538,6 +538,13 @@ access for the two fonts), then look at the image before committing it. `tests/t
 names an agent or script the plugin does not ship, or misses one it does. The image itself is not regenerated in
 CI: a PNG renders differently from one machine to the next.
 
+A second figure shows project mode: `docs/assets/project-loop.png`, from `docs/assets/project-loop.json` (its
+`"layout": "project"` makes the script draw a vertical flow whose cards and arrows the JSON lists). The script takes
+the JSON's name as an optional argument and writes `<name>.png`: `node docs/assets/engineering-loop.mjs` draws the
+single-run figure, `node docs/assets/engineering-loop.mjs project-loop` the project one. The project agent and
+scripts live only in the project figure; `tests/test_figure.py` checks the two JSON files together against the plugin
+(every agent and script, exactly), and that both READMEs show both images.
+
 ## Things that will trip you
 - org-plan's rules let a new `discovery/` file go to its `main` as a direct commit, but a session's permission
   layer may refuse a push to `main`. Then commit on the session's own branch and open a pull request; do not look

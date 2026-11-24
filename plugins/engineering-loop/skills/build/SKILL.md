@@ -10,6 +10,13 @@ Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log
 orchestrator agent. Here you never write or fix code or tests: you start agents, run things, check, route and commit.
 The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP.
 
+## Before the first task: the baseline
+Once, on the loop branch's head before any task, run the whole suite as step 5 does and save its output to
+`[spec-folder]/.run/handoff/baseline.log`; write the names of any failing tests to
+`[spec-folder]/.run/handoff/baseline.md` (none: say so). A test red there is pre-existing: name it as such and never
+send it to an agent as a regression of a task; a test red later that is not in `baseline.md` is the task's. Say in
+progress.md that the baseline was red; verify still needs the suite green.
+
 ## For each task whose "After" tasks are done
 `begin` before every agent and `end` after each return and your own check of it, as the rules say (Run log;
 `--stage build --task T[nn]`; the small path's builder and reviewer agents included).
@@ -25,7 +32,10 @@ The plan decides and build implements it (rules: The plan decides); what the pla
 3. **Tests first.**
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
-   Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors.
+   Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors. The
+   exception is a pin test, the test of a requirement the spec marks as unchanged behaviour (`templates/spec.md`): it is
+   written against the original code and must pass before any change; run it and then lock it as below. A pin test
+   that fails on the original code is a test question for the test author agent, not a task for the implementer.
    Then lock them, and note the commit the task started from. The lock is the kept file
    `[spec-folder]/tests-lock.json`; it lasts to the merge, and the gate and the verification record both read it.
    - Small: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit`, commit the tests,
@@ -57,10 +67,12 @@ The plan decides and build implements it (rules: The plan decides); what the pla
    - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `evidence.md`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
-   task touches them), lint and type checks; read the real output. Then run the three scripts in one call and read
+   task touches them), lint and type checks. This is the whole-suite run of the task (step 7 repeats it after a fix): the implementer runs only the
+   task's tests, lint and types. Save each full output under `[spec-folder]/.run/handoff/T[nn]/` and read it, and hand
+   an agent only what `evidence.md` says. Then run the three scripts in one call and read
    its three lines:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_task.py" [spec-folder] --task T[nn] --base [commit the task
-   started from]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
+   started from] --tail [N from evidence.md]`. It runs `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff` and
    prints one line each, the full text only for one that fails.
    - verify-lock: a locked file that changed (a test, a fixture, the runner's configuration) is a wrong report: it
      goes back to the same agent to restore, as a fix round.
@@ -72,12 +84,13 @@ The plan decides and build implements it (rules: The plan decides); what the pla
    Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the
    plan does not name is a PLAN GAP.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
-   `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
+   `engineering-loop:reviewer-agent` with the base commit and the command that prints the diff (`git diff [base]`; the
+   reviewer reads it, you never paste it), the task, its approach sections and coverage rows,
    the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
    of `findings-format.md`, the real output line of your run of the task's tests in
    step 5, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
-   the same time, in its own session, with only the diff, the spec's requirements and constraints, the Code and Review sections
+   the same time, in its own session, with only the base commit and that command, the spec's requirements and constraints, the Code and Review sections
    of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
    --section Code --section Review --only security,dependencies`), and the path of `findings-format.md` →
    `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
@@ -91,9 +104,16 @@ The plan decides and build implements it (rules: The plan decides); what the pla
    [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit] --findings-file [that file]`
    (add `--tokens`): it checks the count again and prints whether to read the file. Read it only when blocking is more
    than 0, and confirm each finding's file and line exist. It proves the count, not the wording.
-7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round), from the findings
-   files or the real output of a failed check. A security finding is routed exactly like the reviewer's; you never
-   waive one. Re-run only the check that failed, then verify-lock (`check_task.py`); each reviewer re-reviews only
+7. **Fix rounds**, at most three, by the same implementer or builder agent (the rules, Fix round) for the first two
+   and a fresh one for the third, from the findings files or the failing output (evidence.md: the tail and the path of
+   the full log). Before each round after a failed check, pipe that output to `python
+   "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint [spec-folder] --task T[nn]` (the run log,
+   "Repeated failure"): exit 1 means the same failure as the last round, so start no further round and go to "When a
+   task keeps failing". The third round's agent is a new `engineering-loop:implementer-agent` (small path: a new
+   `engineering-loop:builder-agent`), given the diagnosis written for the table below, every open findings file,
+   and the task as in step 1, never the earlier agent's conversation. It may not touch the locked tests. A security finding is routed exactly like the reviewer's; you never
+   waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
+   whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
    what changed, from its own earlier findings. A finding that asks for something the plan lacks is a PLAN GAP, not a
    fix round.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
@@ -124,6 +144,10 @@ step 6), read the amended task again (step 1) and resume; independent tasks carr
 every PLAN GAP in the run log ("Run log" in the rules core); the third on one task fails it.
 
 ## After the last task
+- Collect every `non-blocking:` line of the run's findings files into
+  `[spec-folder]/.run/handoff/branch/non-blocking.md` and give it to the branch reviewer below; with one task there is no branch
+  review and each task review has already read its own. The reviewer states each line as `blocking:` (fix before merge) or leaves it as
+  `non-blocking:`. A roll-up nobody reads is a silent discard: route each blocking one as a fix round.
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
