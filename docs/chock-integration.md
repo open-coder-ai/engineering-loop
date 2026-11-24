@@ -109,8 +109,9 @@ they mean nothing outside the loop and so cannot already be installed anywhere:
    and the tests lock it verified; every requirement is `pass`; the branch is pushed and the default branch has
    not moved. Only a person merges into the default branch; `scripts/merge_policy.py` says `auto` only for an item into its
    project branch, and the loop stops at the pull request.
-5. **No secret-named files.** A commit that adds or renames to a file whose base name is in
-   `scripts/secret_files.json` (`.env`, keys, certificates, `credentials.json`, `.npmrc`) is refused.
+5. **No secret-named files.** A commit, push, pull request or merge that adds or renames to a file named in
+   `scripts/secret_files.json` is refused, and so is an untracked file that `git add -A` would pick up. Private key
+   names are refused and `.pub` public keys are allowed.
 
 What the plugin's gate is not: a commit gate or a CI gate. It judges commands the agent runs. If these rules are
 ever wanted at commit and in CI, for people as well as agents, that is a Chock policy in chock-catalog; when one

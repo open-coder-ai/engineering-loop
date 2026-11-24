@@ -189,8 +189,9 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    any change to the lock file. The only cure is to verify again with a fresh verifier agent and stamp the record
    again; never edit the hash, and never stamp again without verifying. The gate checks the stamp, not who verified:
    that part is yours to keep.
-5. **No secret-named files.** A commit that adds or renames to a file whose base name is in `scripts/secret_files.json`
-   (`.env`, keys, certificates, `credentials.json`, `.npmrc` and the like) is refused; a modified tracked file is not.
+5. **No secret-named files.** A commit, push, pull request or merge that adds or renames to a file named in
+   `scripts/secret_files.json` is refused, and so is an untracked file that `git add -A` would pick up. Private key
+   names are refused and `.pub` public keys are allowed; a modified tracked file is not refused.
    A person can commit one deliberately outside the loop.
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
