@@ -17,7 +17,8 @@ LOCK = "tests-lock.json"
 ITEM = "item.json"
 PROJECT = "project"
 STATUS = "status.json"
-CODE_WRITERS = ("implementer", "builder", "orchestrator")
+CODE_WRITERS = ("implementer", "builder", "orchestrator", "testauthor")
+APPROVERS = ("revieweragent", "securityrevieweragent", "verifieragent")
 MAX_BYTES = 2 * 1024 * 1024
 GIT_TIMEOUT = 120
 HISTORY_SECONDS = 120
@@ -341,10 +342,15 @@ def lock_differences(repo, spec_dir, head=None):
     return count, sorted(found)
 
 
-def writes_code(agent):
-    """Say whether a named approver is an agent that writes or commits the code, however the name is spelled."""
-    name = re.sub(r"[\s_-]", "", agent.rsplit(":", 1)[-1]).lower()
-    return name in CODE_WRITERS or name in tuple(f"{writer}agent" for writer in CODE_WRITERS)
+def approver(name):
+    """Say whether a name is an allowed approver: a reviewing agent kind or 'person:<name>', never a code writer."""
+    text = name.strip().lower()
+    squeezed = re.sub(r"[^a-z0-9]", "", text)
+    if any(writer in squeezed for writer in CODE_WRITERS):
+        return False
+    if text.startswith("person:"):
+        return bool(re.sub(r"[^a-z0-9]", "", text[len("person:"):]))
+    return re.sub(r"[^a-z0-9]", "", text.rsplit(":", 1)[-1]) in APPROVERS
 
 
 class HistoryUnreadable(Exception):
@@ -498,7 +504,7 @@ def approved_changes(data):
     return {
         (change["file"], change["to"])
         for change in data["changes"]
-        if "to" in change and change["reason"] and change["approved_by"] and not writes_code(change["approved_by"])
+        if "to" in change and change["reason"] and change["approved_by"] and approver(change["approved_by"])
     }
 
 
@@ -565,7 +571,7 @@ def approved_drops(data, tracked=()):
         (change["task"], change["file"])
         for change in data["changes"]
         if change.get("dropped") and change["reason"] and change["approved_by"]
-        and not writes_code(change["approved_by"])
+        and approver(change["approved_by"])
         and is_build_output(change["file"], tracked=tracked)
     }
 
@@ -638,8 +644,9 @@ def drop_entries(data, args):
     if not (args.reason and args.approved_by):
         print("tests locked: REFUSED (--drop needs --reason and --approved-by)")
         return 1
-    if writes_code(args.approved_by):
-        print(f"tests locked: REFUSED ({args.approved_by} writes or commits the code and cannot approve a drop)")
+    if not approver(args.approved_by):
+        print(f"tests locked: REFUSED ({args.approved_by} cannot approve a drop: name reviewer-agent, "
+              "security-reviewer-agent, verifier-agent or person:[name])")
         return 1
     held, real = data["tasks"].get(args.task, {}).get("files", {}), tracked_at(args.repo)
     problems = [f"{name} is not locked by {args.task}" for name in args.drop if name not in held]
@@ -678,9 +685,9 @@ def lock(args):
             print("A locked test changes only with --reason and --approved-by, "
                   "from an agent that did not write the code.")
             return 1
-        if writes_code(args.approved_by):
-            print(f"tests locked: REFUSED ({args.approved_by} writes or commits the code "
-                  "and cannot approve a changed test)")
+        if not approver(args.approved_by):
+            print(f"tests locked: REFUSED ({args.approved_by} cannot approve a changed test: "
+                  "name reviewer-agent, security-reviewer-agent, verifier-agent or person:[name])")
             return 1
         for name in moved:
             data["changes"].append({"task": args.task, "file": name, "from": known[name], "to": files[name],
@@ -758,7 +765,7 @@ def approved_corrections(project_dir):
         except (InvalidLock, UnicodeDecodeError):
             continue
         for change in data["changes"] if data else []:
-            if "to" in change and change["reason"] and change["approved_by"] and not writes_code(change["approved_by"]):
+            if "to" in change and change["reason"] and change["approved_by"] and approver(change["approved_by"]):
                 found.setdefault(change["file"], []).append((change["from"], change["to"]))
     return found
 
@@ -862,7 +869,7 @@ def merge_item(project, item_id, spec_lock):
     """Copy an item's lock entries into the project lock; return (entries added, refusal lines)."""
     approved = {}
     for change in spec_lock["changes"]:
-        if "to" in change and change["reason"] and change["approved_by"] and not writes_code(change["approved_by"]):
+        if "to" in change and change["reason"] and change["approved_by"] and approver(change["approved_by"]):
             approved[(change["file"], change["to"])] = change
     added, refused, held = 0, [], locked_files(project)
     for task, body in sorted(spec_lock["tasks"].items()):
@@ -990,7 +997,8 @@ def main(argv=None):
     lck.add_argument("--drop", nargs="+", default=[], metavar="PATH",
                      help="remove a wrong build-output entry of --task; a wrongly locked real file needs a person")
     lck.add_argument("--reason", help="why an already locked file has new content, or why an entry is dropped")
-    lck.add_argument("--approved-by", help="the agent that approved it; not one that writes the code")
+    lck.add_argument("--approved-by", help=("reviewer-agent, security-reviewer-agent, verifier-agent or person:<name>; "
+                                           "never a code writer"))
     lck.set_defaults(run=lock)
     ver = commands.add_parser("verify-lock", help="compare every locked file with the working tree or a commit")
     ver.add_argument("spec_dir", help="the spec folder in the specs repo")

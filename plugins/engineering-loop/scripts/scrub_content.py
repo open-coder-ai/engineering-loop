@@ -144,6 +144,32 @@ def tokenize(text):
     return pieces
 
 
+DEADLINE = [None]
+
+
+def check_clock():
+    """Refuse when the scrub has run past its time limit; called inside every long loop."""
+    if DEADLINE[0] is not None and time.monotonic() > DEADLINE[0]:
+        raise Refused(f"took over {MAX_SECONDS} seconds")
+
+
+def strip_css(text):
+    """Return a style value with its /* */ comments and whitespace removed, in one linear scan."""
+    parts, position = [], 0
+    while True:
+        check_clock()
+        start = text.find("/*", position)
+        if start == -1:
+            break
+        end = text.find("*/", start + 2)
+        if end == -1:
+            break
+        parts.append(text[position:start])
+        position = end + 2
+    parts.append(text[position:])
+    return re.sub(r"\s+", "", "".join(parts))
+
+
 def is_hidden(name, attributes):
     """Return a reason this element is hidden from a reader, else None."""
     if name in RAW_HIDDEN:
@@ -156,7 +182,7 @@ def is_hidden(name, attributes):
             return "hidden_block"
         if attr == "open":
             unopened = False
-        if attr == "style" and HIDDEN_STYLE.search(re.sub(r"/\*.*?\*/|\s+", "", text)):
+        if attr == "style" and HIDDEN_STYLE.search(strip_css(text)):
             return "hidden_block"
     return "hidden_block" if unopened else None
 
@@ -180,6 +206,7 @@ def drop_hidden_blocks(text, found):
     """Remove hidden HTML elements with their content, and every attribute but href and src from the rest."""
     pieces, out, index, broken = tokenize(text), [], 0, 0
     while index < len(pieces):
+        check_clock()
         piece = pieces[index]
         index += 1
         if piece[0] == "unterminated":
@@ -248,10 +275,10 @@ def drop_markdown(text, found):
 
 def scrub(text):
     """Return (cleaned text, counts by kind), repeating every step until nothing more changes."""
-    found, started = {}, time.monotonic()
+    found = {}
+    DEADLINE[0] = time.monotonic() + MAX_SECONDS
     for _ in range(MAX_PASSES):
-        if time.monotonic() - started > MAX_SECONDS:
-            raise Refused(f"took over {MAX_SECONDS} seconds")
+        check_clock()
         before = text
         for step in (drop_characters, drop_entities, drop_comments, drop_hidden_blocks, drop_markdown):
             text = step(text, found)

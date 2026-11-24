@@ -358,7 +358,7 @@ class CiVerify(RepoCase):
             data = json.load(handle)
         first = data["tasks"]["T01"]["files"]["tests/test_export.py"]
         data["tasks"]["T01"]["files"]["tests/test_export.py"] = hashlib.sha256(b"assert True\n").hexdigest()
-        data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
+        data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "person:alice",
                                 "from": first, "to": data["tasks"]["T01"]["files"]["tests/test_export.py"]})
         write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
         self.record()
@@ -375,7 +375,7 @@ class CiVerify(RepoCase):
             data = json.load(handle)
         now = hashlib.sha256(b"assert True\n").hexdigest()
         data["tasks"]["T01"]["files"]["tests/test_export.py"] = now
-        data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "alice",
+        data["changes"].append({"task": "T01", "file": "tests/test_export.py", "reason": "r", "approved_by": "person:alice",
                                 "from": "0" * 64, "to": now})
         write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
         self.record()

@@ -186,6 +186,18 @@ class FailClosed(unittest.TestCase):
                     self.assertEqual(out, b"")
                 self.assertNotIn(b"<!--", out)
 
+    def test_repeated_unclosed_css_comment_openers_in_a_style_finish_in_bounded_time(self):
+        unit = "display:none /*"
+        data = ('<p style="' + unit * ((1 << 20) // len(unit) - 4) + '">x</p>').encode("utf-8")
+        started = time.monotonic()
+        code, out, _ = scrub(data)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertIn(code, (0, 2))
+        self.assertNotIn(b"x", out)
+
+    def test_css_comments_inside_a_hidden_style_are_still_stripped(self):
+        self.assertEqual(cleaned('a<p style="dis/*x*/play:/*\n*/none">hid</p>b'), "ab")
+
     def test_open_tags_are_removed_in_one_pass_not_one_per_pass(self):
         code, out, err = scrub("keep <a " * 20000 + "<a ")
         self.assertEqual(code, 0)

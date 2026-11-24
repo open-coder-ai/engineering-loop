@@ -241,6 +241,26 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.assertEqual(code, 1)
         self.assertIn("T01 no longer locks tests/test_export.py", out)
 
+    def test_only_a_reviewing_agent_or_a_person_can_approve_the_change(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        later = self.commit("[001] T02 tests: weaker")
+        for agent in ("the orchestrator", "builder/orchestrator", "Test-Author-Agent", "test author", "bob", "agent",
+                      "person:", "person:the orchestrator", "person:Builder", "reviewer-agent-2", "orchestrator-agent"):
+            code, out, _ = self.lock("--task", "T02", "--commit", later, "--reason", "r", "--approved-by", agent)
+            self.assertEqual(code, 1, agent)
+            self.assertIn("cannot approve", out, agent)
+        code, out, _ = self.lock("--task", "T02", "--commit", later, "--reason", "r", "--approved-by", "reviewer-agent")
+        self.assertEqual(code, 0, out)
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import check_tests_locked
+        for agent in ("reviewer-agent", "Security Reviewer Agent", "engineering-loop:verifier-agent",
+                      "person:Jothi M", " Reviewer_Agent ", "SECURITY_REVIEWER-AGENT"):
+            self.assertTrue(check_tests_locked.approver(agent), agent)
+        for agent in ("builder", "implementer agent", "ORCHESTRATOR", "test_author", "person:orchestrator", "x"):
+            self.assertFalse(check_tests_locked.approver(agent), agent)
+
     def test_a_lock_that_was_never_committed_has_no_history_to_hold_it_to(self):
         self.lock("--task", "T01", "--commit", self.tests)
         self.assertEqual(self.verify()[0], 0)
