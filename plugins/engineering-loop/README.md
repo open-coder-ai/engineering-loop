@@ -200,7 +200,7 @@ Not tested: the packs have never been used in a run. How often the security sign
 unmeasured; two such cases are unit-tested, no more. There are no language-specific rule packs.
 
 ## Rules the loop enforces itself
-Four rules exist only because of the loop, so they ship with the plugin and need nothing else installed. They apply
+Five rules exist only because of the loop, so they ship with the plugin and need nothing else installed. They apply
 on `loop/` branches only; on any other branch the plugin says and does nothing.
 
 | Rule | Refused |
@@ -209,6 +209,7 @@ on `loop/` branches only; on any other branch the plugin says and does nothing.
 | Loop files never enter the production repo | a commit, pull request or merge that puts a spec, plan, verify record, run summary, settings file or working file in the production repo; and a merge while the specs repo's record is not committed |
 | No code without a spec | a commit, pull request or merge that changes the production repo with no `spec.md` and `plan.md` in the specs repo |
 | Verified before merge | a pull request without a well-formed, current `verify.md`, with a `fail` row, or from a branch that is not pushed or differs from its upstream; a merge where any requirement is not `pass`, the branch is not pushed or differs from its upstream, or the default branch has moved since the branch was last brought up to date |
+| No secret-named files | a commit that adds or renames to a file whose base name is in `scripts/secret_files.json` (`.env`, keys, certificates, `credentials.json`, `.npmrc`); a modified tracked file is not refused, and a person can commit one deliberately outside the loop |
 
 What "current" means for `verify.md`: it names the full commit that was verified, the sha256 of `spec.md` and the
 sha256 of `tests-lock.json`. If the branch gains a commit, the spec changes or the tests lock changes, the record

@@ -7,8 +7,8 @@ Reviewed against Chock 1.2.0 and the `chock-catalog` at the same tag.
   instructions to agents.
 - **Chock** refuses wrong actions: deterministic scripts in the agent's pre-tool hook (best effort, fails open), at
   commit (enforced where the hook is installed) and in CI (the guarantee). No model, no tokens when a check passes.
-- The plugin ships one hook, for the four rules that exist only because of the loop (tests locked once committed,
-  no loop files in the production repo, no code without a spec, verified before merge). They are checked by
+- The plugin ships one hook, for the five rules that exist only because of the loop (tests locked once committed,
+  no loop files in the production repo, no code without a spec, verified before merge, no secret-named files). They are checked by
   `scripts/loop_gate.py` on `loop/` branches and need no Chock. Every other rule that must hold every time belongs
   in a Chock policy, where it is compiled for every agent and replayed against evals.
 
@@ -93,7 +93,7 @@ run summary.
 - In-agent hooks are best effort and fail open; the commit gate and the CI gate are what hold.
 
 ## The loop's own rules and Chock
-The four rules below were candidates for Chock policies. They are now enforced by the plugin itself
+The five rules below were candidates for Chock policies. They are now enforced by the plugin itself
 (`scripts/loop_gate.py`, a hook in Claude Code and a script the orchestrator agent runs in every tool), because
 they mean nothing outside the loop and so cannot already be installed anywhere:
 1. **Tests are locked, and stay locked to the merge.** The spec folder's `tests-lock.json` records each task's
@@ -109,6 +109,8 @@ they mean nothing outside the loop and so cannot already be installed anywhere:
    and the tests lock it verified; every requirement is `pass`; the branch is pushed and the default branch has
    not moved. Only a person merges into the default branch; `scripts/merge_policy.py` says `auto` only for an item into its
    project branch, and the loop stops at the pull request.
+5. **No secret-named files.** A commit that adds or renames to a file whose base name is in
+   `scripts/secret_files.json` (`.env`, keys, certificates, `credentials.json`, `.npmrc`) is refused.
 
 What the plugin's gate is not: a commit gate or a CI gate. It judges commands the agent runs. If these rules are
 ever wanted at commit and in CI, for people as well as agents, that is a Chock policy in chock-catalog; when one
