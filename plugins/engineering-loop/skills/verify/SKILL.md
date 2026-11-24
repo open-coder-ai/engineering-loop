@@ -7,12 +7,12 @@ argument-hint: "[spec number]"
 # Engineering loop: verify
 
 Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md` and `evidence.md` beside it. You are the
-orchestrator agent. The agents that built the code take no part here.
+orchestrator agent. The agents that built the code take no part here. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
 
 Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.
 
-1. **Bring the branch up to date first.** `git fetch`, then merge the default branch into the branch with a merge
-   commit (never rebase pushed history). Conflicts go to an implementer agent. After a conflicted merge, run
+1. **Bring the branch up to date first.** `git fetch`, then merge the default branch (an item: its project branch, `project-mode.md`, Stages in item mode) into the branch with a merge
+   commit (never rebase pushed history). Conflicts go to an implementer agent (before the pull request is open; once it is open, ship step 4 aborts and reports). After a conflicted merge, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base HEAD^1` on the merge commit and start the
    reviewer agent, and the security reviewer agent when the checks select it, on that diff before step 2, each with
    `begin` before and `end` after (Run log, `run-log.md`). Their findings go to an implementer agent as a fix round
@@ -29,10 +29,11 @@ Verification is about one commit. It is run on the final candidate, and run agai
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
 4. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
-   branch] --section Verify` (`git merge-base HEAD [default branch]`): its output is the Verify section of each pack.
+   branch] --section Verify` (`git merge-base HEAD [default branch]`; an item: the project branch): its output is the Verify section of each pack.
    `begin` (the rules, Run log; `--stage verify --agent verifier-agent`). Then start
    `engineering-loop:verifier-agent`
-   with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the Verify
+   with the spec folder's path (it writes `[spec-folder]/verify.md` there, never into the checkout), spec.md,
+   plan.md's coverage table, the branch, the checkout folder, the settings file, the Verify
    sections it printed, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
    stamp line to put at the top of verify.md, build's `baseline.md` (when there is one) and the output of
    `collect_run_summary.py red-runs [spec-folder]`.
@@ -64,7 +65,8 @@ Verification is about one commit. It is run on the final candidate, and run agai
      requirement (sizing block, risk, approach); then run plan step 4 (`check_coverage.py --stage plan`) on the
      amended plan.md and have the plan challenger agent check only the new tasks, as the plan stage says; you write
      none. Then the build stage builds them, then this whole stage again with a **fresh**
-     verifier agent. At most two cycles;
+     verifier agent, and record the cycle (step 8). After the second failed cycle stop and report to the person: there is
+     never a third;
    - "cannot tell" (only a production environment or a person could show it) (with `item.json` it fails the item) → it keeps its reason in verify.md and
      goes in the pull request body under "Not proven by the loop". The run continues to a pull request, and the
      loop never merges that pull request itself: a person decides.
@@ -72,7 +74,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
 7. If Chock is at the repo level, run `chock check` and record the result in verify.md; a failure is a "fail".
 8. Record the findings and cycles for the run summary, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage verify
-   --verification current`, and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
+   --cycle [n] --verification current` with n the number of this cycle (1, then 2), and commit the specs repo. At the end of a completed, passing cycle whose evidence is saved, run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" clean [checkout folder]`. After a failure, an
    interruption or a non-zero status, keep the checkout, record its path in progress.md and tell the person where it
    is: never remove evidence of a failure.

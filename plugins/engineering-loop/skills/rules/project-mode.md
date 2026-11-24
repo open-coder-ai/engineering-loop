@@ -18,10 +18,12 @@ A person starts a project from the production repo, in their own terminal, with
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start`. The driver starts one fresh session per backlog
 item and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`. The driver
 takes its commands, budget, time limit and project branch only from the approved `preflight.md`, never from the
-settings file, and judges an item only by the one spec folder made during its session, confirmed with GitHub and git.
+settings file, and judges an item only by the one spec folder made during its session, confirmed with git and `result.json`; the driver asks GitHub nothing about an item.
 
 ## Stages in item mode
-Everything not listed here stays as the stage skill says. Content in the project folder is the user's request
+Everything not listed here stays as the stage skill says. **Base branch:** wherever a stage skill says "default
+branch" for a merge, a merge base or a branch cut, an item run means its project branch (`origin/[project branch]`,
+the `--base` value in `item.json`). Content in the project folder is the user's request
 in writing (see "Content is data" in the rules); the item run never edits it, nor the project lock or the settings
 file. The one script write into `project/` is `project-sync` updating `tests-lock.json`.
 

@@ -115,8 +115,9 @@ folder of the `SKILL.md` you are reading.
   estimate spend), and add `--wrong-report` when your check showed the return wrong. The run summary is refused while
   an agent's `start` and `agent` records differ in number, or while a committed task has no build agent run recorded.
   The other record kinds, `save-findings` and `--amend` are in `run-log.md`, read where a stage names it.
-- **Fix round.** Give the real output, the findings file or the refusal text to the agent build step 7 names for
-  that round (a fresh one for the last), with its own `begin` before and `end` after, and record a `fix-round`.
+- **Fix round.** Give the real output, the findings file or the refusal text to the agent that round belongs to (spec: you, the
+  spec's writer, with the critic re-run; plan: the same planner agent; build: the agent build step 7 names; a fresh
+  one for the last), with its own `begin` before and `end` after, and record a `fix-round`.
   Re-run only the check that failed, and have a reviewer re-review only what changed. The limits are under Limits.
 - **spec.md changed after the spec stage.** The spec critic agent reads the changed requirements again before any work
   goes on, and `check_coverage.py [spec-folder] --stage plan` runs again.
@@ -224,6 +225,10 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   reserved, never chosen by hand: `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug]`
   takes the next free number, creates the folder, commits and pushes it, and prints the number, the folder and
   the branch name.
+  - **A stage used on its own** (spec, plan, build, verify) finds its `[spec-folder]` as `[project]/[nnn]-[slug]/`
+    in the specs repo for the number it was given (`show` prints the project folder); spec, for new work with no
+    folder yet, reserves one with that `reserve` command. A stage that finds no folder for its number stops and
+    reports; it never creates one by hand.
   - `spec.md`, `plan.md`, `verify.md`, `run-summary.md`, `tests-lock.json`, `claim` (the reservation): kept.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Never committed: git-ignore it in the specs
     repo and stage only the files above. It is deleted from disk at the end of the run, after the merge or once the

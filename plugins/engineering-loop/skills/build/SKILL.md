@@ -8,7 +8,7 @@ argument-hint: "[spec number]"
 
 Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md` and `findings-format.md` beside it. You are the
 orchestrator agent. Here you never write or fix code or tests: you start agents, run things, check, route and commit.
-The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP.
+The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
 
 ## Before the first task: the baseline
 Once, on the loop branch's head before any task, run the whole suite as step 5 does and save its output to
@@ -156,7 +156,7 @@ every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
-  branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
+  branch; an item: its project branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
   alongside it), through `save-findings` and `end --findings-file`, as above.
