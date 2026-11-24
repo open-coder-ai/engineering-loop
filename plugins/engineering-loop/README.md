@@ -1,5 +1,7 @@
 # Open Coder Engineering Loop
 
+**Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.**
+
 A coding-agent plugin for personal projects: one command takes an idea or a GitHub issue to a verified pull
 request for a person to merge.
 Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
