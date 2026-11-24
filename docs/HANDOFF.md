@@ -28,7 +28,7 @@ Everything below is on `main`. Plugin version 0.11.0.
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow. Measured on
   2026-11-22: 562 tests, all passing on Linux (the Windows run is unmeasured) (`python3 -m unittest discover -s tests`).
-- **The loop's own four rules**, enforced by `scripts/loop_gate.py`: a hook in Claude Code, a script the
+- **The loop's own five rules**, enforced by `scripts/loop_gate.py`: a hook in Claude Code, a script the
   orchestrator agent runs in every agent.
 - **Check packs** chosen by what a change touches (`skills/rules/checks/`, `scripts/select_checks.py`), the
   security reviewer agent, and a budget per run (`collect_run_summary.py budget`).
@@ -171,7 +171,7 @@ What the run showed, and what was done:
 | The first real run with GitHub waits until the loop has been hardened further; not yet scheduled | Jothi, 2026-11-22 |
 | A dry run in an agent other than Claude Code is skipped for now; the other agents stay untested | Jothi, 2026-11-22 |
 | Hard stops stay (no push to default branch, no force-push, no secrets, no weakened tests, no bypassing guardrails, no publish or deploy unless configured) | Automation without these is unsafe |
-| Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own four rules only (tests locked, no loop files in the production repo, no code without a spec, verified before merge) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
+| Chock is the enforcement layer for general safety. The plugin ships one hook, for the loop's own five rules only (tests locked, no loop files in the production repo, no code without a spec, verified before merge, no secret-named files) | Jothi, 2026-11-21: bake in only the loop's own rules. They cannot duplicate an installed Chock, because nothing else has them. Any other rule that must always hold still belongs in a Chock policy |
 | Chock is offered at two levels, repo and agent, as separate choices; setup and every run check both; when Chock is at neither, the person is asked once and the answer (including "none") is honored | Jothi, 2026-11-21: do not force Chock into the repo |
 | Copilot uses the Claude Code package as it is; no Copilot-specific manifest or agent copies | Jothi, 2026-11-21: Copilot can use the same skills |
 | Only a person changes what Chock enforces | Chock refuses `init`, `add`, `remove`, `enable`, `disable` and plain `sync` from an agent's shell. Never work around this (do not unset the agent marker, do not hand-write `.chock/`, `.agents/` or hooks) |
@@ -211,7 +211,7 @@ What the run showed, and what was done:
    `pr-only`), the first time pull requests, CI, branch protection and the merge policy's question to GitHub are
    exercised. Measure its wall-clock time and the orchestrator's own tokens. Then tune. Watch: fix rounds per task, wrong reports the
    orchestrator agent caught, token cost per task, times it stopped to ask, guardrail refusals per policy.
-6. **Changed: the four rules are now enforced by the plugin (`scripts/loop_gate.py`), not waiting on Chock.**
+6. **Changed: the five rules are now enforced by the plugin (`scripts/loop_gate.py`), not waiting on Chock.**
    Chock policies for them would add a commit gate and a CI gate; raise that with Jothi only if the first real run
    shows the agent hook is not enough. The original item:
    **Candidate Chock policies** listed at the end of `docs/chock-integration.md` (tests locked once committed,

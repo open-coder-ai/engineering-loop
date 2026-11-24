@@ -69,9 +69,23 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertIn("`git merge --abort`, stop and report to the person", self.section)
         self.assertIn("never resolve a conflict yourself", self.section)
 
-    def test_one_re_run_per_ci_run_overall_and_the_last_pushed_head_is_recorded(self):
+    def test_one_re_run_per_ci_run_overall_and_the_push_check_reads_the_tracking_ref(self):
         self.assertIn("At most one re-run per CI run overall, not per job", self.section)
-        self.assertIn("recorded as Pushed in progress.md", self.section)
+        self.assertIn("`git rev-parse origin/loop/[nnn]-[slug]`, read before any fetch", self.section)
+        self.assertNotIn("recorded as Pushed", self.section)
+
+    def test_a_pull_request_is_found_by_head_repository_not_branch_name_alone(self):
+        self.assertIn("isCrossRepository", self.ship)
+        self.assertIn("never adopt a fork's pull request", self.ship)
+        self.assertIn("`isCrossRepository` is true", self.rules)
+
+    def test_the_branch_review_contract_is_stated_once_in_the_findings_format(self):
+        fmt = read("rules", "findings-format.md")
+        self.assertIn("## Branch review (branch reviewer agent)", fmt)
+        reviewer = read("build", "agents", "reviewer-agent.md")
+        self.assertIn("(`findings-format.md`, Branch review)", reviewer)
+        self.assertNotIn("report each as `blocking:`", reviewer)
+        self.assertIn("route each `fix before merge:` one as a fix round", read("build", "SKILL.md"))
 
     def test_the_run_log_says_a_re_run_is_not_a_fix_round(self):
         log = read("rules", "run-log.md")

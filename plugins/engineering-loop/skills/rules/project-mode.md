@@ -32,7 +32,8 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   delivers the item.
 - **Anything that needs a person parks.** Write `result.json` `parked` with a one-line reason, push nothing more,
   and report. The run never waits for a person and never asks one.
-- **Spec.** Read the item block in `backlog.md`, `brief.md`, `rules.md`, `decisions.md`, the reference files the item
+- **Spec.** A repair item (`R001`, made by the driver) has no backlog block: its scope is its prompt; read the rest below as
+  written. Otherwise read the item block in `backlog.md`, `brief.md`, `rules.md`, `decisions.md`, the reference files the item
   points to and the specs of the items in its "After". There is no question step. Each "Must" line becomes one
   requirement or more; "Not doing" is the item's list plus the brief's; Constraints list each rule and decision that
   applies, by ID and wording; the Source line names the item. An ambiguity that changes what gets built and that the

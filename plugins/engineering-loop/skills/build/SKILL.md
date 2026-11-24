@@ -152,12 +152,13 @@ every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task
   `[spec-folder]/.run/handoff/branch/non-blocking.md` and give it to the branch reviewer below; with one task there is no branch
   review and each task review has already read its own. The reviewer gives a verdict on each line (`findings-format.md`, Verdicts); you save its reply unchanged to
   `[spec-folder]/.run/handoff/branch/triage.md` and run `triage` (`run-log.md`).
-  A roll-up nobody reads is a silent discard: route each blocking one as a fix round.
+  A roll-up nobody reads is a silent discard: route each `fix before merge:` one as a fix round.
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
   branch; an item: its project branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
-  alongside it), through `save-findings` and `end --findings-file`, as above.
+  alongside it), through `save-findings` and `end --findings-file`, as above; the branch reviewer's reply is then its
+  verdicts (`findings-format.md`, Branch review).
 - The full suite runs at the start of verify. Continue to verify. If any task is failed, stop and report.
