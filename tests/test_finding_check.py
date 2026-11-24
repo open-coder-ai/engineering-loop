@@ -239,6 +239,16 @@ class FindingCheck(unittest.TestCase):
                                         "--security-routed", "0", "--sent-back", "0")
                 self.assertEqual(code, 0, out)
 
+    def test_a_reviewer_run_named_like_a_recheck_but_never_sent_back_is_still_counted(self):
+        path = os.path.join(self.handoff, "findings-review-recheck.md")
+        self.script("begin", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--findings-file", path)
+        self.reply(self.STOOD)
+        self.assertEqual(self.end()[0], 0)
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "0",
+                                "--security-routed", "0", "--sent-back", "0")
+        self.assertEqual(code, 2, out)
+        self.assertIn("not yet tested", out)
+
     def test_finding_check_refuses_negative_counts(self):
         self.end_review(1)
         code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "2",

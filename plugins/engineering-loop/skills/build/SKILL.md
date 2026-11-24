@@ -57,11 +57,10 @@ progress.md that the baseline was red; verify still needs the suite green.
      approver for that path, and refuses a removed file, task or path. The test author agent corrects it; record the
      corrected files (`... check_tests_locked.py" record --manifest [spec-folder]/.run/handoff/T[nn]/correction.json`),
      then `... check_tests_locked.py" lock [spec-folder] --task T[nn] --manifest
-     [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [the agent that found it wrong]`.
-     The approver is the test author agent or the reviewer agent (compared without plugin prefix, case or separators),
-     never the implementer, builder or orchestrator agent. A wrong entry (build output such as `.pyc`; nothing else) is
+     [spec-folder]/.run/handoff/T[nn]/correction.json --reason [why] --approved-by [approver]`.
+     Who may approve is set in the rules, rule 1. A wrong entry (build output such as `.pyc`; nothing else) is
      removed only with `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]
-     --approved-by [agent]`, and recorded; a real file is never dropped, and one locked by mistake needs a person. A
+     --approved-by [approver]`, and recorded; a real file is never dropped, and one locked by mistake needs a person. A
      changed lock makes any verification record stale, and a changed locked test always needs a person at merge (the
      rules, rule 1).
 4. **Code.**

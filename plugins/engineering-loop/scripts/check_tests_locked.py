@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 
 import loop_paths
 from loop_md import git, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
@@ -344,12 +345,13 @@ def lock_differences(repo, spec_dir, head=None):
 
 def approver(name):
     """Say whether a name is an allowed approver: a reviewing agent kind or 'person:<name>', never a code writer."""
-    text = name.strip().lower()
-    squeezed = re.sub(r"[^a-z0-9]", "", text)
-    if any(writer in squeezed for writer in CODE_WRITERS):
-        return False
+    text = unicodedata.normalize("NFKC", name).strip().lower()
     if text.startswith("person:"):
-        return bool(re.sub(r"[^a-z0-9]", "", text[len("person:"):]))
+        who = re.sub(r"[^a-z0-9]", "", text[len("person:"):])
+        for role in (who, who[3:] if who.startswith("the") else who):
+            if role.removesuffix("agent") in CODE_WRITERS:
+                return False
+        return bool(who)
     return re.sub(r"[^a-z0-9]", "", text.rsplit(":", 1)[-1]) in APPROVERS
 
 

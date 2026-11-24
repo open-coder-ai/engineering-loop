@@ -261,6 +261,16 @@ class TestsLockKeptToTheMerge(RepoCase):
         for agent in ("builder", "implementer agent", "ORCHESTRATOR", "test_author", "person:orchestrator", "x"):
             self.assertFalse(check_tests_locked.approver(agent), agent)
 
+    def test_a_person_whose_name_merely_contains_a_code_writer_word_may_approve(self):
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import check_tests_locked
+        for name in ("person:alice-builder", "person:Implementer Smith", "person:ｏrchestrator-fan"):
+            self.assertTrue(check_tests_locked.approver(name), name)
+        for name in ("person:", "person:Builder", "person:test-author", "person:Ｏrchestrator", "person:implementer_agent",
+                     "agent:implementer", "agent:test-author-agent", "engineering-loop:builder-agent"):
+            self.assertFalse(check_tests_locked.approver(name), name)
+
     def test_a_lock_that_was_never_committed_has_no_history_to_hold_it_to(self):
         self.lock("--task", "T01", "--commit", self.tests)
         self.assertEqual(self.verify()[0], 0)

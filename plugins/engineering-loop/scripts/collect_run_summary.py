@@ -141,7 +141,7 @@ def finding_check_refusal(args):
     replies = {event["reply"] for event in events if event["kind"] == "recheck" and event.get("reply")}
     ends = [event for event, begun in begin_files(events) if event["kind"] == "agent"
             and event.get("task") == args.task and event.get("agent") in REVIEWERS and "blocking" in event
-            and "recheck" not in (begun or "") and (begun or "") not in replies]
+            and (begun or "") not in replies]
     if not ends:
         return (f"finding-check: no reviewer return with a blocking count is recorded for {args.task}, "
                 "so its counts cannot be checked")
