@@ -305,6 +305,45 @@ class LoopPaths(RepoCase):
         self.assertEqual(self.git("status", "--porcelain", repo=self.specs), "")
         self.assertEqual(len([name for name in os.listdir(self.project) if name[:3].isdigit()]), 8)
 
+    def key_of(self, url):
+        """Return the production key `show` prints for an origin URL."""
+        self.git("remote", "set-url", "origin", url)
+        self.paths("set", "--specs", self.specs)
+        return self.shown(self.paths("show")[1])["production key"]
+
+    def test_an_at_sign_in_the_query_or_fragment_of_an_origin_without_userinfo_leaves_no_secret_in_the_key(self):
+        self.git("remote", "add", "origin", "https://github.com/o/r")
+        self.identity(self.specs)
+        for url in ("https://github.com/o/r?token=SE@CRET", "https://github.com/o/r#frag@x",
+                    "https://u:p@github.com/o/r?a=b@c", "https://github.com/o/r.git?token=SE@CRET#a@b",
+                    "https://user:pa/ss@github.com/o/r", "https://u:p?x/y@github.com/o/r",
+                    "https://u:p#x/y@github.com/o/r", "https://u:pa/ss?q@github.com/o/r"):
+            with self.subTest(url=url):
+                key = self.key_of(url)
+                self.assertEqual(key, "github.com/o/r")
+                for secret in ("cret", "frag", "token", "pa/ss", "user", "u:p", "x/y", "ss", "q@"):
+                    self.assertNotIn(secret, key)
+
+    def test_an_origin_that_reads_two_ways_or_none_has_no_key_so_the_local_path_is_used(self):
+        sys.path.insert(0, SCRIPTS)
+        self.addCleanup(sys.path.remove, SCRIPTS)
+        import loop_paths
+        for url in ("https://h/o/r?t=SE@CR/ET", "https://u:1?x/y@h/o/r", "https://@@"):
+            with self.subTest(url=url):
+                self.assertIsNone(loop_paths.origin_key(url))
+        for url, key in (("https://X-Access-Token:abc@GitHub.com/O/R.git/", "github.com/o/r"), ("file:///srv/git/r.git", "srv/git/r"),
+                         ("/srv/git/r", "srv/git/r"), ("ssh://git@h:22/o/r", "h:22/o/r"), ("git@h:o/r.git", "h/o/r")):
+            with self.subTest(url=url):
+                self.assertEqual(loop_paths.origin_key(url), key)
+
+    def test_ssh_and_scp_origins_keep_their_keys(self):
+        self.git("remote", "add", "origin", "https://github.com/o/r")
+        self.identity(self.specs)
+        for url, key in (("ssh://git@github.com:22/o/r", "github.com:22/o/r"),
+                         ("git@github.com:o/r.git", "github.com/o/r")):
+            with self.subTest(url=url):
+                self.assertEqual(self.key_of(url), key)
+
     def test_no_form_of_origin_url_puts_a_credential_in_the_key_or_a_committed_file(self):
         self.git("remote", "add", "origin", "https://github.com/o/r")
         self.identity(self.specs)
