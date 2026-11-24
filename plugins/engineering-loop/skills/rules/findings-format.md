@@ -3,6 +3,10 @@
 Every agent that returns findings follows this file; its claims carry the marks of `evidence.md`, beside this file.
 The orchestrator agent gives you the full path of both.
 
+## Verdicts (branch reviewer agent, on the roll-up of non-blocking lines)
+Your whole reply is one line per roll-up line, in its order: `fix before merge: [the line]` or `leave: [the line]`,
+and nothing else; the text after the colon is the roll-up line itself, unchanged and at the same position. The orchestrator agent saves it to `.run/handoff/branch/triage.md`; `triage` in `run-log.md` checks it.
+
 ## Findings (spec critic, plan challenger, reviewer and security reviewer agents)
 - One line per finding, starting with `blocking:` or `non-blocking:`, then what your agent file says it carries. A
   finding is never split over lines or put in a table.
