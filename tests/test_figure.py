@@ -66,8 +66,8 @@ class Figure(unittest.TestCase):
         for check in checks:
             self.assertEqual(bool(check.get("gate")), check["script"] == "loop_gate.py", check["label"])
 
-    def test_the_four_rules_are_named(self):
-        self.assertEqual(len(self.figure["rules"]), 4)
+    def test_the_five_rules_are_named(self):
+        self.assertEqual(len(self.figure["rules"]), 5)
 
     def test_both_readmes_show_the_image(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "engineering-loop.png")))
