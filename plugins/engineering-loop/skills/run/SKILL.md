@@ -18,7 +18,7 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
    read progress.md, run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder]
    --compare` for its branch and pushed head, and check any existing pull request, before repeating anything. Otherwise take the input, and read nothing of it here: for `#n` take only the number and use the slug `issue-n`
-   until the spec stage names the work (the issue is read only through spec step 1, which checks its author and scrubs
+   (the issue is read only through spec step 1, which checks its author and scrubs
    it first); for an idea, choose a short slug. Reserve the run's number:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug]`. It creates and pushes the spec
    folder and prints the number, the folder and the branch. Never choose the number yourself. Create that branch,
