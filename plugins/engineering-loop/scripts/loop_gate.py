@@ -26,6 +26,10 @@ LOOP_FILE = re.compile(
     r"|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/)"
     r"|\.run/(progress\.md$|run-log\.jsonl$|handoff/))"
 )
+LOOP_PREFIX = re.compile(r"^(?:refs/heads/)?loop/\d+-")
+REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
+GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
+BUILT = "<built-script>"
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
@@ -40,12 +44,16 @@ ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 SHELL_SHEBANG = re.compile(rb"\b(?:ba|z|da|k)?sh\b")
 WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup", "nice", "ionice", "setsid", "stdbuf", "chrt", "taskset",
-            "timeout")
+            "timeout", "flock", "script", "watch")
 WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"),
                   "env": ("-u", "-C", "--unset", "--chdir"), "nice": ("-n", "--adjustment"), "time": ("-f", "-o"),
                   "ionice": ("-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"),
                   "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "taskset": ("-c", "--cpu-list"),
-                  "timeout": ("-s", "-k", "--signal", "--kill-after")}
+                  "timeout": ("-s", "-k", "--signal", "--kill-after"),
+                  "flock": ("-w", "--timeout", "--wait", "-E", "--conflict-exit-code"),
+                  "script": ("-E", "-I", "-O", "-B", "-T", "-m", "-o", "--echo", "--log-in", "--log-out", "--log-io",
+                             "--log-timing", "--logging-format", "--output-limit"),
+                  "watch": ("-n", "--interval")}
 WRAPPER_POSITIONAL = re.compile(r"^(?:\d+|0x[0-9a-fA-F,]+|[\d.]+[smhd])$")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
@@ -869,7 +877,7 @@ def unwrapped(tokens, env=None):
                 env[match.group(1)] = match.group(2)
             tokens = tokens[1:]
         elif name in WRAPPERS:
-            wrapper, tokens, options = name, tokens[1:], []
+            wrapper, tokens, options, ran = name, tokens[1:], [], False
             while tokens and tokens[0].startswith("-"):
                 flag = tokens[0]
                 if wrapper == "env" and flag.startswith(("-S", "--split-string")):
@@ -877,8 +885,19 @@ def unwrapped(tokens, env=None):
                         "-S", "--split-string") else (re.sub(r"^(-S|--split-string=)", "", flag), tokens[1:])
                     tokens = words(value) + tokens
                     break
+                if wrapper in ("flock", "script") and re.match(r"^(?:-[A-Za-z]*c|--command(?:=|$))", flag):
+                    value = flag.partition("=")[2] if flag.startswith("--") else flag[2:] if flag[1] == "c" else ""
+                    tokens = tokens[1:]
+                    if not value and tokens:
+                        value, tokens = tokens[0], tokens[1:]
+                    tokens, ran = words(value), True
+                    break
                 options.append(flag)
                 tokens = tokens[2:] if flag in WRAPPER_VALUES.get(wrapper, ()) else tokens[1:]
+            if wrapper == "flock" and not ran and tokens and not tokens[0].startswith("-"):
+                tokens = tokens[1:]
+                if tokens[:1] in (["-c"], ["--command"]) and len(tokens) > 1:
+                    tokens = words(tokens[1])
             lists_cpus = any(flag.startswith(("-c", "--cpu-list")) for flag in options)
             if wrapper in ("chrt", "taskset", "timeout") and not (wrapper == "taskset" and lists_cpus):
                 if tokens and (wrapper != "chrt" or tokens[0].isdigit()) and WRAPPER_POSITIONAL.match(tokens[0]):
@@ -1130,6 +1149,8 @@ def programs(command, cwd, variables=None):
         """Record a command, or the commands it runs: a shell -c, an eval, xargs, parallel, find -exec."""
         inner = inner_command(tokens)
         if inner:
+            if only_expansions(inner):
+                found.append(([BUILT, inner], folder, text))
             found.extend(programs(inner, folder, variables))
         elif carried(tokens):
             for run in carried(tokens):
@@ -1240,9 +1261,158 @@ def api_values(args, files, key):
     return found
 
 
+REVIEW_REFUSAL = ("gh api writes a pull request review: no agent posts a review. Reply to a review comment or an "
+                  "issue comment instead.")
+APPROVE_REFUSAL = "gh pr review --approve and an API review with event=APPROVE: no agent approves a pull request."
+
+
+def approves(args):
+    """Say whether gh pr review arguments approve: --approve, or -a alone or bundled before a value flag."""
+    skip = False
+    for token in args:
+        if skip:
+            skip = False
+        elif token == "--approve" or token == "--approve=true":
+            return True
+        elif token.startswith("-") and not token.startswith("--"):
+            for position, letter in enumerate(token[1:], 1):
+                if letter == "a":
+                    return True
+                if letter in "bFR":
+                    skip = position == len(token) - 1
+                    break
+        elif token in ("--body", "--body-file", "--repo"):
+            skip = True
+    return False
+
+
 def api_bases(args, files):
     """Return the base values a gh api command sets: -f/-F/--field/--raw-field base=..., or a base in a JSON body."""
     return api_values(args, files, "base")
+
+
+def only_expansions(text):
+    """Say whether a command text is nothing but $(...), backticks, $VAR or ${VAR}: a script built at run time."""
+    rest = re.sub(r"`[^`]*`", "", text)
+    previous = None
+    while previous != rest:
+        previous = rest
+        rest = re.sub(r"\$\([^()]*\)|\$\{[^{}]*\}|\$\w+|\$[@*#?!-]", "", rest)
+    return bool(text.strip()) and not rest.strip(" \t\n\"'")
+
+
+def loop_refs(repo):
+    """Return the local loop/NNN- branches of a repo."""
+    listed = git(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/loop/", check=False) or ""
+    return [name for name in listed.split() if BRANCH.match(name)]
+
+
+def letters(args, values=""):
+    """Return the short-option letters in the arguments, each bundle read up to a letter that takes a value."""
+    found = set()
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("-") and not token.startswith("--"):
+            for letter in token[1:]:
+                found.add(letter)
+                if letter in values:
+                    break
+    return found
+
+
+def flag_values(args, short, long):
+    """Return the values given to a short flag (-B x, -Bx) or a long flag (--force-create x, --force-create=x)."""
+    found = []
+    for at, token in enumerate(args):
+        if token == f"-{short}" or token == f"--{long}":
+            found += args[at + 1:at + 2]
+        elif token.startswith(f"-{short}") and not token.startswith("--"):
+            found.append(token[2:])
+        elif token.startswith(f"--{long}="):
+            found.append(token.partition("=")[2])
+    return found
+
+
+def rewritten_ref(word, args, repo):
+    """Return the loop branch a git command rewrites, moves or deletes (branch -f, checkout -B, ...), else None."""
+    given = letters(args)
+    if word == "branch":
+        named = operands(args, "u", ("--set-upstream-to", "--contains", "--no-contains", "--merged", "--no-merged",
+                                     "--points-at", "--sort", "--format", "--column", "--abbrev"))
+        flags = set(args)
+        picked = []
+        if given & set("dDmM") or flags & {"--delete", "--move"}:
+            picked += named
+        if given & set("fcC") or flags & {"--force", "--copy"}:
+            picked += named[:1] if given & set("f") or "--force" in flags else named[-1:]
+        return next((name for name in picked if LOOP_PREFIX.match(name)), None)
+    if word in ("checkout", "switch"):
+        names = flag_values(args, "B", "force-create") if word == "checkout" else (
+            flag_values(args, "C", "force-create"))
+        existing = loop_refs(repo)
+        return next((name for name in names if LOOP_PREFIX.match(name)
+                     and re.sub(r"^refs/heads/", "", name) in existing), None)
+    if word == "symbolic-ref":
+        named = operands(args, "m", ("-m",))
+        deleting = bool(given & set("d") or "--delete" in args)
+        if named and (named[0] == "HEAD" or LOOP_PREFIX.match(named[0])) and (len(named) > 1 or deleting):
+            return named[0]
+    if word == "update-ref":
+        named = operands(args, "m", ("-m",))
+        if "--stdin" in args:
+            return "--stdin"
+        return named[0] if named and LOOP_PREFIX.match(named[0]) else None
+    if word == "worktree" and args[:1] == ["add"]:
+        return next((name for name in flag_values(args, "b", "branch") + flag_values(args, "B", "branch")
+                     if LOOP_PREFIX.match(name)), None)
+    if word == "push":
+        deleting = "d" in letters(args) or "--delete" in args
+        for spec in push_operands(args):
+            source, colon, destination = spec.lstrip("+").partition(":")
+            target = (destination if colon else source) if deleting or colon and not source else None
+            if target and re.match(r"^(?:refs/heads/)?loop/", target):
+                return target
+    if word in ("fetch", "pull"):
+        for spec in operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j")):
+            destination = spec.lstrip("+").partition(":")[2]
+            if destination and LOOP_PREFIX.match(destination):
+                return destination
+    return None
+
+
+def foreign_tree(word, args, repo):
+    """Return the rev a reset, restore or checkout takes its tree from when it is not HEAD or behind it, else None."""
+    revs = []
+    if word == "reset":
+        before = args[:args.index("--")] if "--" in args else args
+        given = operands(before)
+        if given:
+            path = not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{given[0]}^{{commit}}")
+            if not (path and "--" not in args and os.path.exists(os.path.join(repo, given[0]))):
+                revs.append(given[0])
+    elif word == "restore":
+        revs += flag_values(args, "s", "source")
+    elif word == "checkout":
+        letter = letters(args, "bB")
+        if "--" in args:
+            given = operands(args[:args.index("--")], "bB", ("--orphan", "--conflict"))
+            revs += given[:1]
+        elif not letter & set("bB") and "--orphan" not in args:
+            given = operands(args, "bB", ("--conflict", "--pathspec-from-file"))
+            if len(given) >= 2 or given and ("p" in letter or "--patch" in args):
+                revs.append(given[0])
+    for rev in revs:
+        if not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"):
+            return f"{rev} (it names no commit)"
+        if not subprocess_ok(repo, "merge-base", "--is-ancestor", rev, "HEAD"):
+            return rev
+    return None
+
+
+def subprocess_ok(repo, *args):
+    """Say whether a git command in the repo exits 0."""
+    return git(repo, *args, check=False) is not None
 
 
 def commit_event(word, args):
@@ -1250,8 +1420,10 @@ def commit_event(word, args):
     flags = {token for token in args if token.startswith("--")}
     if word in ("commit", "commit-tree"):
         return True
-    if word in ("merge", "cherry-pick", "revert", "am"):
+    if word in ("merge", "cherry-pick", "revert", "am", "pull"):
         return not flags & {"--abort", "--quit"}
+    if word in ("filter-branch", "replay"):
+        return True
     if word == "rebase":  # --skip goes on replaying commits, so it is judged like --continue
         return not flags & {"--abort", "--quit", "--edit-todo", "--show-current-patch", "--help"}
     if word == "update-ref":
@@ -1637,6 +1809,9 @@ class Judge:
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):
                 self.lost = True
+            elif tokens[0] == BUILT:
+                found += [f"{UNREADABLE} (eval or a shell -c runs a script built at run time)."] if refusable(
+                    folder) else []
             elif tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
             else:
@@ -1714,6 +1889,17 @@ class Judge:
             return self.git(options + words(alias) + args, folder, text, depth, hops + 1, (*trail, word))
         found = []
         event = commit_event(word, args)
+        where = target if resolved else folder
+        if known(where):
+            moved = rewritten_ref(word, args, where)
+            if moved:
+                found.append(f"git {word} rewrites {moved}: a loop branch moves only by commits the gate judges. "
+                             "Only a person rewrites or deletes it.")
+            foreign = foreign_tree(word, args, where) if loop_branch(where) is not None else None
+            if foreign:
+                found.append(f"git {word} takes the tree of {foreign} onto a loop branch, which is neither HEAD nor "
+                             "behind it: the gate judges only commits made on the branch itself.")
+            found += self.git_runs(options, word, args, where, depth, hops)
         if (event or word == "push") and refusable(target if resolved else folder):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
                              for flag, value in option_pairs(options))
@@ -1727,6 +1913,38 @@ class Judge:
         if event and not resolved:
             return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
         return found + (self.verdict("commit", target, text) if event else [])
+
+    def git_runs(self, options, word, args, where, depth, hops):
+        """Return the findings for the commands a git command runs: bisect run, submodule foreach, difftool -x, -c."""
+        commands = []
+        for flag, setting in option_pairs(options):
+            key, _, value = setting.partition("=")
+            plain = value.lower() in ("", "true", "false", "0", "1")
+            if flag == "-c" and key.lower() == "core.fsmonitor" and not plain:
+                commands.append(value)
+        if word == "bisect" and args[:1] == ["run"] and len(args) > 1:
+            commands.append(" ".join(shlex.quote(token) if not EXPANSION.search(token) else token
+                                     for token in args[1:]))
+        if word == "submodule":
+            at, kind = subcommand(args, ())
+            if kind == "foreach":
+                rest = [token for token in args[at + 1:] if token not in ("--recursive", "-q", "--quiet")]
+                commands.append(" ".join(rest))
+        if word == "difftool":
+            commands += flag_values(args, "x", "extcmd")
+        found = []
+        for command in commands:
+            if only_expansions(command):
+                found += self.unreadable(where, f"git {word} runs a command built at run time")
+            elif hops >= ALIAS_DEPTH:
+                found += self.unreadable(where, f"git {word} runs commands nested too deep")
+            else:
+                found += self.run(command, where, depth, hops + 1)
+        hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
+                         for flag, value in option_pairs(options))
+        if hooks_path and word not in ("commit", "push", "merge", "am") and refusable(where):
+            found.append(HOOKS_REFUSAL + ".")
+        return found
 
     def hook_files(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
@@ -1825,6 +2043,10 @@ class Judge:
             found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
                          "merges into it.")
         for source, destination in pushed_refs(args, current):
+            if source and LOOP_PREFIX.match(destination) and source != destination:
+                found.append(f"git push sends {source} onto {destination}: a loop branch is pushed only from its own "
+                             "branch, so the gate judges what is sent.")
+                continue
             if source and destination in default_names(where) and not BRANCH.match(source):
                 found.append(f"default-merge: git push sends {source} onto the default branch {destination}. Only a "
                              "person pushes or merges into it.")
@@ -1992,6 +2214,15 @@ class Judge:
             named = [token for token in after[at + 1:] if not token.startswith("-")]
             if kind == "set" and len(named) >= 2:
                 self.gh_aliases[named[0]] = (named[1], any(token in ("-s", "--shell") for token in after))
+            if kind in ("set", "import", "delete") and known(folder):
+                return [f"gh alias {kind} changes what later gh commands mean, where the gate cannot follow. Only a "
+                        "person sets gh aliases."]
+            return []
+        if word == "config":
+            kind = subcommand(after, GH_VALUE_FLAGS)[1]
+            if kind == "set" and known(folder):
+                return ["gh config set changes how later gh commands run, where the gate cannot follow. Only a person "
+                        "changes gh's settings."]
             return []
         if word in self.gh_aliases:
             expansion, shell = self.gh_aliases[word]
@@ -2004,6 +2235,8 @@ class Judge:
             at, kind = subcommand(after, GH_VALUE_FLAGS)
             if kind is not None and (EXPANSION.search(kind) or BRACES.search(kind)):
                 return self.unreadable(folder, "gh's subcommand is built at run time")
+            if kind == "review" and approves(after[at + 1:]):
+                return [APPROVE_REFUSAL]
             if kind == "edit" and pr_base(after[at + 1:]):
                 args = after[at + 1:]
                 reference = edit_target(args)
@@ -2021,6 +2254,10 @@ class Judge:
                 return lost + self.pull_request("merge", folder, text, named_branches("merge", args), named, repo)
         if word == "api":
             blob = " ".join(after) + " " + " ".join(self.query_files(after, folder))
+            if self.approves_by_api(after, blob, folder):
+                return [APPROVE_REFUSAL]
+            if self.reviews_by_api(after, blob):
+                return [REVIEW_REFUSAL]
             if "graphql" in after and GRAPHQL_MERGE.search(blob):
                 return self.graphql_merge(blob, folder, text, repo)
             if "graphql" in after and GRAPHQL_REF_ANY.search(blob):
@@ -2057,6 +2294,31 @@ class Judge:
                 return self.lost_folder(folder, "gh api") + self.pull_request(
                     "base", folder, text, [], edited.group(2), edited.group(1), bases)
         return []
+
+    def approves_by_api(self, args, blob, folder):
+        """Say whether a gh api call writes a pull request review that approves, or whose body cannot be read."""
+        if "graphql" in args:
+            return bool(GRAPHQL_REVIEW.search(blob) and re.search(r"\bAPPROVE\b", blob))
+        if not any(REVIEW_ENDPOINT.search(token) for token in args):
+            return False
+        files = self.query_files(args, folder)
+        if any(value.upper() == "APPROVE" for value in api_values(args, files, "event")):
+            return True
+        return any(token == "--input" and args[at + 1:at + 2] == ["-"] for at, token in enumerate(args))
+
+    @staticmethod
+    def reviews_by_api(args, blob):
+        """Say whether a gh api call writes a pull request review (an endpoint write, or a GraphQL review mutation)."""
+        if "graphql" in args:
+            return bool(GRAPHQL_REVIEW.search(blob))
+        if not any(REVIEW_ENDPOINT.search(token) for token in args):
+            return False
+        method = next((args[i + 1].upper() for i, t in enumerate(args[:-1]) if t in ("-X", "--method")), None)
+        method = method or next((t[2:].upper() for t in args if re.match(r"^-X\w+$", t)), None)
+        method = method or next((t.split("=", 1)[1].upper() for t in args if t.startswith("--method=")), None)
+        fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
+        body = any(re.match(r"^--input(=|$)", token) for token in args)
+        return body or method not in (None, "GET") or method is None and fields
 
     @staticmethod
     def names_default(text, folder):

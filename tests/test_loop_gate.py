@@ -1101,9 +1101,10 @@ class LoopGate(RepoCase):
             self.assertIsNotNone(answer, command)
             self.assertEqual(answer["permissionDecision"], "deny", command)
         for command in ("git push -u origin feature", "git status", "bash ./quiet.sh", "bash -c 'git status'",
-                        "SUB=status; git $SUB", "git config alias.s status && git s", "git -C . push origin feature",
-                        "gh alias set v 'pr view' && gh v 12"):
+                        "SUB=status; git $SUB", "git config alias.s status && git s", "git -C . push origin feature"):
             self.assertIsNone(self.hook(command), command)
+        # V1A-2: gh alias set is refused outright in a known repo, so the one that only views is refused too
+        self.assertIn("Only a person sets gh aliases", self.hook("gh alias set v 'pr view' && gh v 12")["permissionDecisionReason"])
 
     def test_B5_a_dry_run_refuses_a_config_file_or_a_section_that_lifts_the_mark_or_the_remote(self):
         self.dry_run()
@@ -1134,9 +1135,10 @@ class LoopGate(RepoCase):
                           command)
         for command in ("git push", "git push origin", "git push origin HEAD", "git push -u origin HEAD",
                         "git push origin loop/001-export", "git push origin HEAD:refs/heads/loop/001-export",
-                        "git push origin HEAD:feature", "git push origin --delete loop/001-export",
-                        "git push origin :loop/001-export", "git push --tags", "git status"):
+                        "git push origin HEAD:feature", "git push --tags", "git status"):
             self.assertIsNone(self.hook(command), command)
+        for command in ("git push origin --delete loop/001-export", "git push origin :loop/001-export"):  # V1A-1: a person deletes
+            self.assertIn("rewrites", self.hook(command)["permissionDecisionReason"], command)
         self.git("checkout", "-q", "main")
         self.assertIsNone(self.hook("git push origin HEAD:feature"))
         for command in ("git push origin main", "git push origin HEAD:main", "git push origin HEAD"):

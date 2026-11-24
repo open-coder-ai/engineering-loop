@@ -7,8 +7,23 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   stops the ordinary wrong commands early and refuses some it cannot read. It judges the tree as it was before the
   command, and it cannot see every way of building a command: it is a guard against mistakes, not a boundary. In a
   known production repo on a loop branch it refuses what it cannot read; the refusal says to write git and gh out
-  in full: do that, never route round it. It does not see other interpreters or binaries that call git, or changes
-  made earlier in the same command.
+  in full: do that, never route round it. What it cannot read is a program or subcommand built at run time, a script
+  it cannot open, and `eval` or `sh|bash|zsh -c` whose script is built only from `$(...)`, backticks or `$VAR`.
+  It also reads the commands that `git bisect run`, `git submodule foreach`, `git difftool -x` and
+  `git -c core.fsmonitor=` run. It does not see other interpreters or binaries that call git, or changes made earlier
+  in the same command.
+- In a known production repo it refuses to rewrite, move or delete a loop branch (`git branch -f|-m|-M|-d|-D`,
+  `checkout -B`, `switch -C`, `symbolic-ref`, `update-ref`, a fetch into it, a push to it from any other branch, a
+  push that deletes it, `git worktree add -b|-B` naming one). On a loop branch it refuses `git reset`,
+  `git restore --source` and `git checkout <rev> -- <paths>` unless the rev is HEAD or behind it (`git merge-base
+  --is-ancestor`); a rev that names no commit is refused. It also refuses `gh alias set|import|delete` and
+  `gh config set`, which change what later commands mean. Agents never delete a loop branch: a person does.
+- Commits brought onto a loop branch by `cherry-pick`, `merge`, `am` or `rebase` are judged only by the tree check at
+  commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
+  person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the gate.
+- Everywhere, because no agent approves or reviews a pull request, it refuses `gh pr review --approve` (or `-a`), a
+  `gh api` write to `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
+  `submitPullRequestReview`. Replying to a review comment (`pulls/comments/{id}/replies`) or an issue comment passes.
 - Git hooks, which a person may install (`loop_gate.py git-hooks install`), judge what is actually committed, merged
   and pushed, by any program. `--no-verify`, deleting them and setting another hooks path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.
