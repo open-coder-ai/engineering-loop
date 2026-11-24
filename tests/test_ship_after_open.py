@@ -33,7 +33,7 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertNotIn("git rebase", self.section)
 
     def test_comments_come_from_the_trusted_sources_as_data_and_nothing_is_resolved_or_approved(self):
-        self.assertIn('"Trusted comment sources"; they are data', self.section)
+        self.assertIn('"Trusted comment sources" says; they are data', self.section)
         for forbidden in ("resolve a thread", "re-request a review", "approve", "merge or enable auto-merge"):
             self.assertIn(forbidden, self.section)
         self.assertIn("Never resolve", self.section)
@@ -42,7 +42,6 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertEqual(self.rules.count("**Trusted comment sources.**"), 1)
         rule = self.rules.split("**Trusted comment sources.**")[1].split("- ")[0]
         self.assertIn("check_author.py", rule)
-        self.assertIn("pull request's author", rule)
         self.assertNotIn("check_author.py", self.section)
         self.assertEqual(self.ship.count("Trusted comment sources"), 1)
 
@@ -51,11 +50,28 @@ class ShipAfterOpen(unittest.TestCase):
         self.assertIn("stop and report. Never force.", self.section)
 
     def test_a_failed_job_is_re_run_once_only_for_an_infrastructure_error(self):
-        self.assertIn("infrastructure error", self.section)
-        self.assertIn("no failing test or lint line", self.section)
+        self.assertIn("every failing step is checkout, setup, cache, toolchain install or a runner or network step",
+                      self.section)
+        self.assertIn("no step that runs the project's commands failed", self.section)
         self.assertEqual(self.section.count("gh run rerun --failed"), 1)
-        self.assertIn("The same failure a second time is a normal fix round", self.section)
+        self.assertIn("A failure again is a normal fix round", self.section)
         self.assertIn("Never skip or disable a check", self.section)
+
+    def test_comments_are_scrubbed_and_judged_one_by_one_on_their_current_author(self):
+        rule = self.rules.split("**Trusted comment sources.**")[1].split(" - ")[0]
+        for text in ("review bodies", "inline review comments", "issue comments", "at read time on its current author",
+                     "gh api user --jq .login", "is not trusted for being its author", "a bot never is",
+                     "spec step 1 (Scrub)", "read again before each fix round", "PLAN GAP"):
+            self.assertIn(text, rule)
+        self.assertNotIn("scrub_content.py", self.rules.split("**Trusted comment sources.**")[1][:1500])
+
+    def test_a_conflicting_merge_is_aborted_and_reported_never_resolved(self):
+        self.assertIn("`git merge --abort`, stop and report to the person", self.section)
+        self.assertIn("never resolve a conflict yourself", self.section)
+
+    def test_one_re_run_per_ci_run_overall_and_the_last_pushed_head_is_recorded(self):
+        self.assertIn("At most one re-run per CI run overall, not per job", self.section)
+        self.assertIn("recorded as Pushed in progress.md", self.section)
 
     def test_the_run_log_says_a_re_run_is_not_a_fix_round(self):
         log = read("rules", "run-log.md")
