@@ -70,6 +70,8 @@ CHECKS_ENDPOINT = re.compile(r"repos/[^/\s]+/[^/\s]+/(?:statuses/|check-runs(?:[
 GRAPHQL_CHECKS = re.compile(r"\b(?:(?:un)?resolveReviewThread|resolvePullRequestReviewThread|createCheckRun|"
                             r"updateCheckRun|createCheckSuite|updateCheckSuitePreferences|rerequestCheckSuite)\b")
 GRAPHQL_PATH = re.compile(r"(?:^|/)graphql(?:\?|$)")
+CURRENT = r"git (?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref --short HEAD)"
+CURRENT_BRANCH = re.compile(rf"\$\(\s*{CURRENT}\s*\)|`\s*{CURRENT}\s*`")
 PUSH_LIKE = ("push", "send-pack")
 REF_WRITERS = ("push", "send-pack", "fetch", "pull", "branch", "checkout", "switch", "symbolic-ref", "update-ref",
                "worktree", "config", "tag")
@@ -1975,6 +1977,14 @@ def reaches_default(args, current, where, options=()):
     return None
 
 
+def current_branch_pushes(command):
+    """Return the command with the current-branch substitutions of its push lines read as HEAD, the branch pushed."""
+    def read(line):
+        """Replace the current-branch substitutions of one line that pushes."""
+        return CURRENT_BRANCH.sub("HEAD", line) if re.search(r"\bpush\b", line) else line
+    return "\n".join(read(line) for line in command.split("\n"))
+
+
 def sweep(args, where):
     """Return the untracked secret-named files a git add would stage: those -A or --all, a folder or a glob picks up."""
     specs = operands(args, "", ("--pathspec-from-file", "--chmod"))
@@ -2030,6 +2040,7 @@ class Judge:
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
+        command = current_branch_pushes(command)
         self.start = self.start or cwd
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):

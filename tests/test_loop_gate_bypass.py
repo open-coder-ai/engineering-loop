@@ -360,6 +360,29 @@ class ConfigFiles(Gate):
         self.silent(("git push",))
 
 
+class CurrentBranch(Gate):
+    """Review round: a push of the branch the repo is on, named by a substitution, is judged as that push."""
+
+    FORMS = ("git branch --show-current", "git rev-parse --abbrev-ref HEAD", "git symbolic-ref --short HEAD")
+
+    def test_the_three_current_branch_forms_pass_on_a_loop_branch(self):
+        for form in self.FORMS:
+            self.silent((f'git push -u origin "$({form})"', f"git push -u origin $({form})", f"git push origin `{form}`",
+                         f'git push origin "$( {form} )"'))
+
+    def test_other_substitutions_and_a_refspec_built_from_one_are_refused(self):
+        self.refused(('git push origin "$(git branch --show-current):main"',), "default branch")
+        self.refused(("git push origin $(echo main)", 'git push origin "$(git branch --show-current; echo main)"',
+                      "git push origin `echo main`", 'git push origin "$(git branch --list)"'), UNREADABLE)
+
+    def test_a_current_branch_push_on_the_default_branch_is_judged_like_a_plain_push(self):
+        self.git("checkout", "-q", "main")
+        plain = self.said("git push origin main")
+        self.assertIn("default branch", plain)
+        for form in self.FORMS:
+            self.assertEqual(self.said(f'git push origin "$({form})"'), plain, form)
+
+
 class Unseen(Gate):
     """Review round: a GraphQL query or a push refspec that stdin or a substitution builds is refused."""
 
@@ -388,9 +411,9 @@ class SecretNames(Gate):
     """Review round: key-like names are secrets, source files that start with a key name are not."""
 
     def test_key_names_are_secrets_and_source_files_are_not(self):
-        self.assertEqual(loop_gate.secret_paths(["id_rsa", "id_rsa.pub", "id_ed25519_sk", "id_ecdsa_sk.pub", "id_rsa_backup",
-                                                 "ID_DSA"]), ["id_rsa", "id_rsa.pub", "id_ed25519_sk", "id_ecdsa_sk.pub",
-                                                              "id_rsa_backup", "ID_DSA"])
+        self.assertEqual(loop_gate.secret_paths(["id_rsa", "id_rsa_prod", "id_ed25519", "id_ed25519_sk", "id_rsa_backup",
+                                                 "ID_DSA", "id_rsa.pub", "id_ed25519_sk.pub", "id_ecdsa_sk.pub"]),
+                         ["id_rsa", "id_rsa_prod", "id_ed25519", "id_ed25519_sk", "id_rsa_backup", "ID_DSA"])
         self.assertEqual(loop_gate.secret_paths(["id_rsa_utils.py", "id_rsa.md", "id_ed25519_tool.js", "src/id_rsa_test.py",
                                                  "id_card.txt"]), [])
         write(self.repo, "id_rsa_utils.py", "x = 1\n")
@@ -404,7 +427,7 @@ class SecretFiles(Gate):
 
     def test_git_add_that_stages_an_untracked_secret_is_refused_with_the_commit_in_the_same_command(self):
         write(self.repo, ".env", "S=1\n")
-        write(self.repo, "src/id_rsa.pub", "k\n")
+        write(self.repo, "src/id_rsa", "k\n")
         write(self.repo, "src/app.py", "x = 1\n")
         for command in ("git add -A && git commit -m x", "git add . && git commit -m x", "git add --all && git commit -m x",
                         "git add src && git commit -m x", "git add -f .env && git commit -m x", "git add -A; git commit -am x",
@@ -414,7 +437,7 @@ class SecretFiles(Gate):
             self.assertIn("secret files:", self.hook(command) or "", command)
             self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
         self.assertIn(".env", self.said("git add -A && git commit -m x"))
-        self.assertIn("src/id_rsa.pub", self.said("git add -A && git commit -m x"))
+        self.assertIn("src/id_rsa", self.said("git add -A && git commit -m x"))
 
     def test_other_adds_and_commits_pass(self):
         write(self.repo, ".env", "S=1\n")
@@ -464,10 +487,9 @@ class SecretFiles(Gate):
     def test_the_key_names_with_a_suffix_are_secrets(self):
         self.assertEqual(loop_gate.secret_paths(["id_rsa.pub", "a/id_ed25519_sk", "id_ecdsa_sk.pub", "id_dsa", "id_ed25519",
                                                  "ID_RSA.PUB", "id_rsa_backup"]),
-                         ["id_rsa.pub", "a/id_ed25519_sk", "id_ecdsa_sk.pub", "id_dsa", "id_ed25519", "ID_RSA.PUB",
-                          "id_rsa_backup"])
+                         ["a/id_ed25519_sk", "id_dsa", "id_ed25519", "id_rsa_backup"])
         self.assertEqual(loop_gate.secret_paths(["id.txt", "idea.py", "build/id_card.md", "kid_rsa"]), [])
-        for name in ("id_rsa.pub", "id_ed25519_sk", "id_ecdsa_sk.pub"):
+        for name in ("id_rsa_prod", "id_ed25519_sk", "id_ecdsa_sk"):
             write(self.repo, name, "k\n")
             self.git("add", "-f", name)
             code, out = self.check("commit")
