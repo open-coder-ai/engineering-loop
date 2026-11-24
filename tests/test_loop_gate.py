@@ -298,6 +298,69 @@ class LoopGate(RepoCase):
         self.commit("[001] spec in the wrong repo")
         self.assertIn("loop files", self.gate("pr")[1])
 
+    def stage(self, path, text="x\n"):
+        """Write a file in the production repo and stage it."""
+        write(self.repo, path, text)
+        self.git("add", "-f", path)
+
+    def test_every_secret_named_file_is_refused_when_added(self):
+        self.spec_and_plan()
+        names = [".env", ".env.local", "a/b/.env.production", "server.pem", "tls.key", "id_rsa", "id_dsa", "id_ecdsa",
+                 "id_ed25519", "cert.p12", "cert.pfx", "credentials.json", "web/.npmrc", ".pypirc"]
+        for name in names:
+            with self.subTest(name=name):
+                self.stage(name)
+                code, out, _ = self.gate("commit")
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"secret files: {name}", out)
+                self.assertIn("outside the loop", out)
+                self.git("rm", "-q", "--cached", name)
+                os.remove(os.path.join(self.repo, name))
+
+    def test_example_env_files_and_lookalikes_are_not_refused(self):
+        self.spec_and_plan()
+        for name in (".env.example", ".env.sample", "conf/.env.template", "environment.py", "key.txt", "ID_RSA"):
+            self.stage(name)
+        code, out, _ = self.gate("commit")
+        self.assertEqual(code, 0, out)
+
+    def test_a_modified_tracked_secret_named_file_is_not_refused(self):
+        self.spec_and_plan()
+        write(self.repo, ".env", "a\n")
+        self.git("add", "-f", ".env")
+        self.git("commit", "-q", "-m", "a person committed it", "--no-verify")
+        self.stage(".env", "b\n")
+        code, out, _ = self.gate("commit")
+        self.assertEqual(code, 0, out)
+
+    def test_a_rename_to_a_secret_name_is_refused(self):
+        self.spec_and_plan()
+        write(self.repo, "notes/key_copy", "some content that is long enough to count as a rename\n" * 5)
+        self.commit("add a file")
+        self.git("mv", "notes/key_copy", "id_rsa")
+        code, out, _ = self.gate("commit")
+        self.assertEqual(code, 1, out)
+        self.assertIn("secret files: id_rsa", out)
+
+    def test_a_secret_list_that_cannot_be_read_stops_the_commit_check_on_a_loop_branch(self):
+        self.spec_and_plan()
+        self.stage("README.md", "changed\n")
+        for text in ("{not json", "[]", '{"names": [1], "except": []}', '{"names": []}'):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "secret_files.json")
+                write(folder, "secret_files.json", text)
+                with mock.patch.object(loop_gate, "SECRET_FILES", path), self.assertRaises(loop_gate.CannotCheck):
+                    loop_gate.check(self.repo, "commit")
+        with mock.patch.object(loop_gate, "SECRET_FILES", os.path.join(self.home, "missing.json")):
+            with self.assertRaises(loop_gate.CannotCheck):
+                loop_gate.check(self.repo, "commit")
+
+    def test_the_hook_refuses_a_commit_that_adds_a_secret_named_file(self):
+        self.spec_and_plan()
+        self.stage(".env")
+        answer = self.hook("git commit -m wip")
+        self.assertIn("secret files: .env", json.dumps(answer))
+
     def test_a_settings_file_in_the_production_repo_is_refused(self):
         self.spec_and_plan()
         write(self.repo, ".engineering-loop.md", "- Default branch: [main]\n")

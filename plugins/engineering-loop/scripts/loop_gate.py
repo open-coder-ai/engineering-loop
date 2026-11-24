@@ -98,6 +98,7 @@ HOOK_SECONDS = 60
 HOOK_BUDGET = HOOK_SECONDS - 20
 RUN_PROCESS = subprocess.run
 FIXED = "item.json may not change after reserve"
+SECRET_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_files.json")
 GH_VALUE_FLAGS = ("-R", "--repo")
 EDIT_VALUE_FLAGS = ("-B", "--base", "-b", "--body", "-F", "--body-file", "-t", "--title", "-a", "--add-assignee",
                     "--remove-assignee", "-l", "--add-label", "--remove-label", "-m", "--milestone", "-p",
@@ -337,6 +338,35 @@ def rule_tests_locked(repo, base, against_head, head="HEAD"):
                 "Restore it; a test changes only in a new '[nnn] T[nn] tests: ...' commit."
             )
     return findings
+
+
+def secret_names():
+    """Return (names, exceptions) from secret_files.json, or stop the check when it cannot be read."""
+    try:
+        with open(SECRET_FILES, encoding="utf-8") as handle:
+            data = json.load(handle)
+        listed, excepted = data["names"], data["except"]
+        if not all(isinstance(item, str) for item in listed + excepted):
+            raise TypeError("patterns must be strings")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        raise CannotCheck(f"{SECRET_FILES} cannot be read as the list of secret file names: {error}") from error
+    return listed, excepted
+
+
+def rule_no_secret_files(repo):
+    """A staged added or renamed file with a secret-looking base name is refused; modified files are not."""
+    added = names(git(repo, "diff", "--cached", "--name-only", "--diff-filter=AR", "-M", "-z"))
+    patterns, excepted = secret_names()
+    found = []
+    for path in added:
+        base = path.rsplit("/", 1)[-1]
+        if any(fnmatch.fnmatchcase(base, pattern) for pattern in patterns) and not any(
+                fnmatch.fnmatchcase(base, pattern) for pattern in excepted):
+            found.append(path)
+    if found:
+        return [f"secret files: {', '.join(sorted(found))} would be added by this commit and look like secrets "
+                "(keys, credentials, .env files). Unstage them; a person can commit one deliberately outside the loop."]
+    return []
 
 
 def rule_no_loop_files(changed):
@@ -615,6 +645,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
         findings = fixed + rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
+        findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
             findings += rule_project_lock(repo, folder, int(number), pending)

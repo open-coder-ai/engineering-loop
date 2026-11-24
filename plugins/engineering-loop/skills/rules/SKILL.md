@@ -159,7 +159,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   tool or hook blocks an action, do not work around it (see `guardrails.md`).
 
 ## The loop's own rules (enforced by the plugin)
-Four rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and nowhere else:
+Five rules exist only because of the loop, so the plugin enforces them itself, on `loop/` branches and nowhere else:
 1. **Tests are locked once fixed.** When a task's tests are settled they go into the lock file,
    `[spec-folder]/tests-lock.json`, with the fixtures they read and the test runner's configuration. A locked file
    changes only through a recorded correction with a reason and an approver that did not write the code. That
@@ -178,6 +178,9 @@ Four rules exist only because of the loop, so the plugin enforces them itself, o
    any change to the lock file. The only cure is to verify again with a fresh verifier agent and stamp the record
    again; never edit the hash, and never stamp again without verifying. The gate checks the stamp, not who verified:
    that part is yours to keep.
+5. **No secret-named files.** A commit that adds or renames to a file whose base name is in `scripts/secret_files.json`
+   (`.env`, keys, certificates, `credentials.json`, `.npmrc` and the like) is refused; a modified tracked file is not.
+   A person can commit one deliberately outside the loop.
 
 `loop_gate.py` checks them. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` before every
 commit, `check pr` before opening the pull request and `check merge` before merging. The gate runs in three layers,
@@ -186,7 +189,7 @@ file or `core.hooksPath` is changed only by a person. When the hook refuses a co
 write git and gh out in full: do that, never route round it.
 On a branch that is not `loop/[nnn]-…`, `check pr` and `check merge` answer "not on a loop branch: nothing was
 checked" (exit 2): that is not a pass. A refusal names its fix: handle it like any guardrail refusal (`guardrails.md`),
-by fixing the work, never by leaving the branch, renaming it, committing another way or editing the plugin. These four
+by fixing the work, never by leaving the branch, renaming it, committing another way or editing the plugin. These five
 are not Chock policies and need no Chock. The gate is a check in this session, on this machine. Nothing on GitHub
 enforces the verification record yet: that is why the merge policy asks for GitHub's own required checks.
 
