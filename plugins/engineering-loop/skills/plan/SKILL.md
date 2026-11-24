@@ -9,7 +9,7 @@ argument-hint: "[spec number]"
 Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `guardrails.md`, `run-log.md` and `findings-format.md` beside it. You are the
 orchestrator agent. You do not write the plan and you do not choose between options; the planner agent does both and
 logs every decision. The plan is the design that build implements and decides nothing of (the rules, The plan decides),
-so it must leave nothing for build to guess. Run `begin` before each agent of this stage and `end` after each return, as the rules say
+so it must leave nothing for build to guess. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill. Run `begin` before each agent of this stage and `end` after each return, as the rules say
 (`--stage plan`, fix-round re-runs included).
 
 1. **Explore.** Start `engineering-loop:explorer-agent`. It cannot write files: its whole reply is the current

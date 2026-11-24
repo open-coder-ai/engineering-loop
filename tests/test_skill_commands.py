@@ -446,5 +446,32 @@ class StepOneFixes(unittest.TestCase):
         self.assertIn("from `run-summary.md`, never from memory", self.text("run"))
 
 
+    def test_run_reads_no_issue_and_the_skills_state_the_f4_rules_once(self):
+        run, verify, ship = self.text("run"), self.text("verify"), self.text("ship")
+        self.assertNotIn("gh issue view", run)
+        self.assertIn("read nothing of it here", run)
+        self.assertNotIn("until the spec stage names", run)
+        spec = self.text("spec")
+        self.assertIn("by number and title only", spec)
+        self.assertIn("their bodies and comments are not read", spec)
+        self.assertNotIn("log why and carry on", read(os.path.join(SKILLS, "rules", "check-packs.md")))
+        self.assertIn("always a PLAN GAP back to plan", " ".join(read(os.path.join(SKILLS, "rules", "check-packs.md")).split()))
+        self.assertIn("never a third", verify)
+        self.assertIn("--cycle [n]", verify)
+        agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
+        self.assertIn("[spec-folder]/verify.md", agent)
+        self.assertIn("the spec folder's path", verify)
+        self.assertIn("timeout 1800 gh pr checks --watch", ship)
+        self.assertIn("abort", ship)
+        modes = " ".join(read(os.path.join(SKILLS, "rules", "project-mode.md")).split())
+        self.assertIn("Base branch:", modes)
+        self.assertIn("project branch, `project-mode.md`", verify)
+        policy = " ".join(read(os.path.join(SKILLS, "rules", "merge-policy.md")).split())
+        self.assertIn("It records nothing itself", policy)
+        self.assertNotIn("confirmed with GitHub", modes)
+        for stage in ("spec", "plan", "build", "verify"):
+            self.assertIn("A stage used on its own", self.text(stage))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -31,8 +31,9 @@ Each pack has five sections, and each agent applies its own:
   sections it does not apply.
 - **An undeclared area is a finding.** When the diff selection exits 1 ("UNDECLARED by the plan"), the diff touches
   an area the plan did not declare. Read the line it printed: if it is real, it is a PLAN GAP (the rules): the planner
-  agent adds the area to the task's Checks line and sizing block, and build uses the packs of the amended plan; if the
-  line is not what it looks like (a word in a comment, a test fixture), log why and carry on. It never passes unread.
+  agent adds the area to the task's Checks line and sizing block, and build uses the packs of the amended plan. An
+  UNDECLARED line is always a PLAN GAP back to plan, never logged and passed over (the rule is under Sizing in the
+  rules skill).
 - **The security reviewer agent** (`engineering-loop:security-reviewer-agent`) is the one check that gets its own
   session. It runs when a selection says "security reviewer agent: yes" (the security or dependencies area is
   touched), at the same time as the reviewer agent, and is given only the diff, the spec's requirements and

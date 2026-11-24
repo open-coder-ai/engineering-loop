@@ -53,7 +53,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 6. Scope: anything built that the plan does not contain; anything under "Not doing" that was built; any constraint broken.
 
 ## Return
-`verify.md` in the format of the template you were given the path of, with counts. The stamp line you were given goes in unchanged as the first
+`verify.md` in the format of the template you were given the path of, with counts, written to
+`[spec-folder]/verify.md` (the spec folder path you were given), never into the checkout. The stamp line you were given goes in unchanged as the first
 line under the title. Exactly one row per requirement in the spec, and no other rows. For a **pass**:
 "Tests that prove it" names a test file that exists in the production repo (or starts with `command:` when
 the requirement was proven by running the program), and "Ran and passed" quotes the runner's own line showing the
