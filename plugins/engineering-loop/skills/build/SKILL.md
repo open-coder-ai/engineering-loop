@@ -6,24 +6,22 @@ argument-hint: "[spec number]"
 
 # Engineering loop: build
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `findings-format.md` beside it. You are the
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `run-log.md` and `findings-format.md` beside it. You are the
 orchestrator agent. Here you never write or fix code or tests: you start agents, run things, check, route and commit.
 The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP.
 
 ## For each task whose "After" tasks are done
-Before starting any agent, check the budget and record its start in one call:
-`python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage build --agent [name]
---task T[nn] --model [model, or inherit]`; on exit 1 start nothing. After each return and your own check of it,
-`... collect_run_summary.py" end [spec-folder] --stage build --agent [name] --task T[nn] --model [model, or inherit]`
-(add `--tokens`; `--wrong-report` when your check showed it wrong). The small path records the builder agent and the
-reviewer agent the same way; the run summary is refused for a committed task with none.
+`begin` before every agent and `end` after each return and your own check of it, as the rules say (Run log;
+`--stage build --task T[nn]`; the small path's builder and reviewer agents included).
 1. **Check the task against the plan.** Read the task with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py"
    [spec-folder] --task T[nn]`: it prints the task, its approach sections and its coverage rows, and no more of the
    plan. Hand each agent the plan path and the task ID with that command, never the plan's text; it reads only the
    files the task names, the tests and the pack files. Where they differ, the plan's approach and coverage rows win;
    correct the hand-off and note it.
-2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the pack files that command printed.
-   You derive neither. Every agent for this task gets those pack files, by full path.
+2. **The path and the packs are the plan's**: its `→ small` or `→ full`, and the packs that command printed. You derive
+   neither. Each agent is handed only the section it applies, printed by `python
+   "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" plan [spec-folder]/plan.md --task T[nn] --section [Tests, Code
+   or Review]` (Tests for the test author and the builder's tests, Code for the implementer and the builder's code).
 3. **Tests first.**
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
@@ -56,7 +54,7 @@ reviewer agent the same way; the run summary is refused for a committed task wit
      changed lock makes any verification record stale, and a changed locked test always needs a person at merge (the
      rules, rule 1).
 4. **Code.**
-   - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `findings-format.md`.
+   - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `evidence.md`.
    - Small: continue the same builder agent; it may not touch the committed tests.
 5. **Check it yourself.** Run the task's tests, then the whole suite (unit, integration, and end-to-end where the
    task touches them), lint and type checks; read the real output. Then run the three scripts in one call and read
@@ -75,11 +73,13 @@ reviewer agent the same way; the run summary is refused for a committed task wit
    plan does not name is a PLAN GAP.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the diff, the task, its approach sections and coverage rows,
-   the task's pack files, the path of `findings-format.md`, the real output line of your run of the task's tests in
+   the Review section of the task's packs except the security pack's (the security reviewer applies that), the path
+   of `findings-format.md`, the real output line of your run of the task's tests in
    step 5, and one line: "tests and code by: one agent / separate agents".
    When the diff selection said "security reviewer agent: yes", start `engineering-loop:security-reviewer-agent` at
-   the same time, in its own session, with only the diff, the spec's requirements and constraints, the security
-   pack, the dependencies pack when a dependency changed, and the path of `findings-format.md` →
+   the same time, in its own session, with only the diff, the spec's requirements and constraints, the Review section
+   of the security pack and of the dependencies pack when a dependency changed (`... select_checks.py" diff ...
+   --section Review --only security,dependencies`), and the path of `findings-format.md` →
    `[spec-folder]/.run/handoff/T[nn]/findings-security.md`. Give
    neither reviewer the other's findings. Both have Bash and write their own findings file, so you never retype a
    reply: give each the exact file and command, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py"
@@ -127,7 +127,7 @@ every PLAN GAP in the run log ("Run log" in the rules core); the third on one ta
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole
   plan ("branch review"): pieces that pass alone but conflict together, anything built that the plan does not contain.
   Pick the packs for the whole branch first (`... select_checks.py" diff --base [where the branch left the default
-  branch]`) and give them to it; when that selection says "security reviewer agent: yes", start
+  branch] --section Review`) and give it that output; when that selection says "security reviewer agent: yes", start
   `engineering-loop:security-reviewer-agent` on the whole branch diff at the same time.
   Each saves its own findings to `[spec-folder]/.run/handoff/branch/findings-review.md` (the security reviewer's
   alongside it), through `save-findings` and `end --findings-file`, as above.

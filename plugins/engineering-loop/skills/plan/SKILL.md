@@ -6,7 +6,7 @@ argument-hint: "[spec number]"
 
 # Engineering loop: plan
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `guardrails.md` and `findings-format.md` beside it. You are the
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md`, `guardrails.md`, `run-log.md` and `findings-format.md` beside it. You are the
 orchestrator agent. You do not write the plan and you do not choose between options; the planner agent does both and
 logs every decision. The plan is the design that build implements and decides nothing of (the rules, The plan decides),
 so it must leave nothing for build to guess. Run `begin` before each agent of this stage and `end` after each return, as the rules say
@@ -16,7 +16,8 @@ so it must leave nothing for build to guess. Run `begin` before each agent of th
    state; save it, unchanged and in full, to `[spec-folder]/.run/handoff/current-state.md` with one write. Skip it
    for quick work where the spec already names the files; record "explorer: skipped".
 2. **Plan.** Start `engineering-loop:planner-agent` with spec.md, current-state.md, `templates/plan.md`, the path of
-   `findings-format.md` and the folder of check packs (`checks/` in the rules skill) → `plan.md` with approach,
+   `evidence.md` and the Plan section of every check pack (`python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py"
+   packs --section Plan`, its output handed over, not the pack files) → `plan.md` with approach,
    decisions (options rejected, why, confidence), coverage table (exact requirement wording, tests to write), risks,
    and tasks each with a sizing block, the path, a risk, the check packs, its test files and its interfaces. If the
    planner agent changes the spec's Size line, spec.md has changed: the rules say what follows.
@@ -31,17 +32,14 @@ so it must leave nothing for build to guess. Run `begin` before each agent of th
    missing ID, an extra ID, changed wording, an incomplete sizing block, a task order with a cycle, a test file two
    tasks share, a missing Interfaces line, or a Checks line or risk that differs from what the files select is a
    finding for the planner agent; a "warning:" about a file the spec's Size line names and the plan does not is not a
-   refusal: the planner agent updates the Size line. It prints the pack files the challenger gets. You repeat none of
+   refusal: the planner agent updates the Size line. It prints the packs the challenger gets. You repeat none of
    these checks by hand.
-5. **Challenge** (skip for quick work). Run `begin` with `--findings-file [spec-folder]/.run/handoff/findings-plan.md`
-   (the one file it may save; `-round2` for a second round), then start `engineering-loop:plan-challenger-agent` with
-   spec.md, plan.md, the path of `findings-format.md` and the pack files step 4 printed. It attacks the approach,
-   confirms each sizing block is not understated, checks each pack's Plan section is answered, and cold-reads each
-   task: a guess is blocking. Save its reply as the rules say (Saving a reply):
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings [spec-folder]
-   [spec-folder]/.run/handoff/findings-plan.md`, then `... collect_run_summary.py" end [spec-folder] --stage plan
-   --agent plan-challenger-agent --model [model, or inherit] --findings-file [spec-folder]/.run/handoff/findings-plan.md`
-   (add `--tokens`).
+5. **Challenge** (skip for quick work). `begin` with `--findings-file [spec-folder]/.run/handoff/findings-plan.md`
+   (`-round2` for a second round), then start `engineering-loop:plan-challenger-agent` with spec.md, plan.md, the path
+   of `findings-format.md` and the Plan sections of the packs step 4 listed (`... select_checks.py" plan
+   [spec-folder]/plan.md --section Plan`, its output handed over). It attacks the approach, confirms each sizing block
+   is not understated, checks each pack's Plan section is answered, and cold-reads each task: a guess is blocking.
+   Save its reply (Saving a reply, `run-log.md`), then `end` with the same `--findings-file`.
 6. **Fix.** Findings go to the same planner agent as a fix round, at most two; re-challenge only what changed. A PLAN
    GAP from build, or a failed requirement from verify, comes here too: the planner agent amends or adds only the
    tasks concerned, the challenger checks only those, and step 4 runs again.

@@ -260,6 +260,45 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn("checks (diff): data", out)
 
+    def test_section_prints_only_that_section_of_each_selected_pack_and_only_limits_it(self):
+        write(self.repo, "migrations/0002_add.sql", "select 1;\n")
+        write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
+        _, out, _ = self.diff("--section", "Review")
+        self.assertIn("data pack, Review section (", out)
+        self.assertIn("security pack, Review section (", out)
+        self.assertNotIn("## ", out)
+        self.assertNotIn("Verify section", out)
+        self.assertNotIn("Apply the migration to a fresh database", out)
+        _, out, _ = self.diff("--section", "Review", "--only", "security")
+        self.assertIn("security pack, Review section (", out)
+        self.assertNotIn("data pack, Review section", out)
+        self.assertIn("  pack: ", out)
+
+    def test_without_section_the_report_is_unchanged_and_a_plan_task_can_print_its_section(self):
+        _, out, _ = self.diff()
+        self.assertNotIn("section (", out)
+        code, out, err = run_script("select_checks.py", "plan", self.plan, "--task", "T01", "--repo", self.repo,
+                                    "--section", "Tests", env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("api pack, Tests section (", out)
+        self.assertNotIn("Plan section", out)
+
+    def test_packs_prints_the_named_section_of_every_pack_and_nothing_else(self):
+        code, out, err = run_script("select_checks.py", "packs", "--section", "Plan", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        for area in ("api", "ui", "data", "security", "infra", "dependencies", "docs"):
+            self.assertIn(f"{area} pack, Plan section (", out)
+        for other in ("Tests", "Code", "Review", "Verify"):
+            self.assertNotIn(f"{other} section", out)
+
+    def test_packs_includes_a_project_pack_and_says_when_it_lacks_the_section(self):
+        folder = self.pack("model-gate.md", '<!-- area: {"paths": ["src/gate/*"], "signals": []} -->')
+        code, out, err = run_script("select_checks.py", "packs", "--section", "Plan", "--project-checks", folder,
+                                    "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("model-gate pack, Plan section (", out)
+        self.assertIn("(this pack has no Plan section: read the file)", out)
+
 
 if __name__ == "__main__":
     import unittest

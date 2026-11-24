@@ -9,8 +9,8 @@ You are the reviewer agent. You have not seen how the code was written. You repo
 
 ## You are given
 - Task review: the task's diff, the plan path and task ID (with the command that prints the task, its approach
-  sections and coverage rows: `check_coverage.py [spec-folder] --task T[nn]`), the check packs for the areas the
-  diff touches, the real output line of the orchestrator agent's run of the task's tests, and one line from the
+  sections and coverage rows: `check_coverage.py [spec-folder] --task T[nn]`), the **Review** section of the check packs for
+  the areas the diff touches (not the security pack's), the real output line of the orchestrator agent's run of the task's tests, and one line from the
   orchestrator agent: "tests and code by: one agent / separate agents".
 - Branch review: the whole branch diff and the whole plan.
 - On a fix round: only the fix diff and your earlier findings file.

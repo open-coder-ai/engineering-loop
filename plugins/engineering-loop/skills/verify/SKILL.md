@@ -6,7 +6,7 @@ argument-hint: "[spec number]"
 
 # Engineering loop: verify
 
-Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `findings-format.md` beside it. You are the
+Load `engineering-loop:rules` first, and `models.md`, `check-packs.md` and `evidence.md` beside it. You are the
 orchestrator agent. The agents that built the code take no part here.
 
 Verification is about one commit. It is run on the final candidate, and run again whenever the candidate changes.
@@ -25,12 +25,11 @@ Verification is about one commit. It is run on the final candidate, and run agai
    branch's HEAD is no longer the checkout's `commit`, discard this run and start again at step 2.
 4. **Verify.** Pick the check packs for the whole branch:
    `python "${CLAUDE_SKILL_DIR}/../../scripts/select_checks.py" diff --base [where the branch left the default
-   branch]` (`git merge-base HEAD [default branch]`). Check the budget and record the start in one call (on exit 1
-   start nothing: no `start` is recorded): `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin
-   [spec-folder] --stage verify --agent verifier-agent --model [model, or inherit]`. Then start
+   branch] --section Verify` (`git merge-base HEAD [default branch]`): its output is the Verify section of each pack.
+   `begin` (the rules, Run log; `--stage verify --agent verifier-agent`). Then start
    `engineering-loop:verifier-agent`
-   with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the pack
-   files it printed, the path of `findings-format.md`, the path of `templates/verify.md` (in the rules skill), and the
+   with spec.md, plan.md's coverage table, the branch, the checkout folder, the settings file, the Verify
+   sections it printed, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
    stamp line to put at the top of verify.md.
    Give it nothing from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs install, setup and every test command for real in the checkout folder, with a
@@ -51,8 +50,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    (`--wrong-report`), and the refusal as a refusal. Then re-run the full suite once yourself, in the checkout
    folder, and compare with the output the verifier agent recorded (this and the verifier's run are the only two
    suite runs of a verify cycle), and open the tests and code lines it cites. Then
-   record that return: `... collect_run_summary.py" end [spec-folder] --stage verify --agent verifier-agent --model
-   [model, or inherit]` (add `--tokens`, and `--wrong-report` as above).
+   `end` that return (`--wrong-report` as above).
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;
    - any fail, or a scope finding → back to the plan stage: the planner agent adds one fix task per failed

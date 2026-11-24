@@ -114,6 +114,25 @@ class CheckPacks(unittest.TestCase):
         for name in ("spec-critic", "plan-challenger", "reviewer", "security-reviewer"):
             self.assertIn("`findings-format.md`", read(agent_files()[name]), name)
 
+    def test_each_agent_is_handed_only_the_pack_section_it_applies(self):
+        wanted = {"planner": "**Plan** section", "plan-challenger": "**Plan** section", "test-author": "**Tests** section",
+                  "implementer": "**Code** section", "builder": "**Tests** section", "reviewer": "**Review** section",
+                  "security-reviewer": "**Review** section", "verifier": "**Verify** section"}
+        agents = agent_files()
+        for name, section in wanted.items():
+            given = " ".join(read(agents[name]).split("## You are given", 1)[1].split("\n## ", 1)[0].split())
+            self.assertIn(section, given, name)
+            self.assertNotIn("folder of check packs", given, name)
+
+    def test_the_evidence_marks_are_in_one_file_and_the_findings_format_points_to_it(self):
+        rules = os.path.join(PLUGIN, "skills", "rules")
+        self.assertIn("**proven**", read(os.path.join(rules, "evidence.md")))
+        self.assertNotIn("**proven**", read(os.path.join(rules, "findings-format.md")))
+        self.assertIn("`evidence.md`", read(os.path.join(rules, "findings-format.md")))
+        for name in ("planner", "implementer", "verifier"):
+            self.assertIn("`evidence.md`", read(agent_files()[name]), name)
+            self.assertNotIn("`findings-format.md`", read(agent_files()[name]), name)
+
     def test_sizing_flags_are_ones_the_sizing_check_parses_and_signals_compile(self):
         for name, area in self.areas.items():
             if "sizing" in area:

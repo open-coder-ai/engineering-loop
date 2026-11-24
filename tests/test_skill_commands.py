@@ -174,8 +174,8 @@ class ScriptInvocations(unittest.TestCase):
                 self.assertEqual((script, subcommand, interface(script, subcommand)["exit"]), (script, subcommand, 0))
 
     def test_the_run_log_kinds_the_rules_list_are_the_kinds_the_script_records(self):
-        rules = read(os.path.join(SKILLS, "rules", "SKILL.md"))
-        bullet = rules.split("**Run log.**", 1)[1].split("\n\n", 1)[0]
+        log = read(os.path.join(SKILLS, "rules", "run-log.md"))
+        bullet = log.split("**Record kinds.**", 1)[1].split("\n- **", 1)[0]
         record = interface("collect_run_summary.py", "record")
         kinds = set().union(*record["positionals"])
         words = [" ".join(span.split()) for span in SPAN.findall(bullet)]
@@ -190,14 +190,16 @@ class FindingsFiles(unittest.TestCase):
     def test_each_stage_that_saves_findings_does_it_with_save_findings_which_checks_the_count(self):
         for stage in ("spec", "plan", "build"):
             text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
-            self.assertRegex(text, r"collect_run_summary\.py\" save-findings \[spec-folder\] "
-                                   r"\[spec-folder\]/\.run/handoff/\S*findings-", stage)
+            if stage == "build":
+                self.assertRegex(text, r"collect_run_summary\.py\" save-findings \[spec-folder\] "
+                                       r"\[spec-folder\]/\.run/handoff/\S*findings-", stage)
             self.assertIn("-round2", text, stage)
+            self.assertIn("`run-log.md`", text, stage)
         self.assertIn("the count, not the wording", " ".join(read(os.path.join(SKILLS, "build", "SKILL.md")).split()))
         for stage in ("spec", "plan"):
             text = " ".join(read(os.path.join(SKILLS, stage, "SKILL.md")).split())
             self.assertIn("Saving a reply", text, stage)
-        rules = " ".join(read(os.path.join(SKILLS, "rules", "SKILL.md")).split())
+        rules = " ".join(read(os.path.join(SKILLS, "rules", "run-log.md")).split())
         self.assertIn("the count, not the wording", rules)
         self.assertIn("save the reply again, in full", rules)
         self.assertIn("never retype, rewrite, shorten or reorder", rules.lower())
@@ -256,14 +258,14 @@ class SpecsRepoAndBudget(unittest.TestCase):
 
     def test_the_budget_is_checked_before_a_start_is_recorded_and_a_cancelled_start_is_recorded(self):
         rules = self.text("rules")
+        self.assertRegex(rules, r"checks the budget and records the `start` in one call \(exit 1: start nothing")
         self.assertRegex(rules, r"Before starting each agent, run `[^`]*budget [^`]*`\. On exit 1")
         self.assertIn("record no `start`", rules)
         self.assertIn("record `cancelled` for it", rules)
         for stage in ("build", "verify"):
             text = self.text(stage)
-            self.assertRegex(text, r"budget and record (?:its|the) start in one call", stage)
-            self.assertIn("collect_run_summary.py\" begin [spec-folder] --stage " + stage, text, stage)
-            self.assertIn("on exit 1 start nothing", text, stage)
+            self.assertIn("`begin`", text, stage)
+            self.assertIn("Run log; `--stage " + stage, text, stage)
 
     def test_the_rules_say_once_that_a_changed_locked_test_always_needs_a_person_at_merge(self):
         rules = self.text("rules")
@@ -394,9 +396,11 @@ class StepOneFixes(unittest.TestCase):
 
     def test_build_and_verify_record_the_model_of_every_agent_and_the_small_path_too(self):
         build = self.text("build")
-        self.assertIn("--stage build --agent [name] --task T[nn] --model [model, or inherit]", build)
-        self.assertIn("The small path records the builder agent and the reviewer agent the same way", build)
-        self.assertIn("--agent verifier-agent --model [model, or inherit]", self.text("verify"))
+        rules = self.text("rules")
+        self.assertIn("--stage [stage] --agent [name] --task T[nn] --model [model, or inherit]", rules)
+        self.assertIn("the small path and quick work included", rules)
+        self.assertIn("`--stage build --task T[nn]`; the small path's builder and reviewer agents included", build)
+        self.assertIn("`--stage verify --agent verifier-agent`", self.text("verify"))
 
     def test_verify_runs_the_suite_twice_checks_the_record_once_and_hands_over_the_template(self):
         verify = self.text("verify")

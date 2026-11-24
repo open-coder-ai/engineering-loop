@@ -1,0 +1,30 @@
+# Run log: record kinds and saving a reply
+
+Read in the stages that save an agent's reply or record anything beyond `begin` and `end` (spec, plan, build, ship).
+`begin` and `end` are in the rules core, Run log.
+
+- **Amending a return.** If your own check later shows that return wrong, `python
+  "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" end [spec-folder] --stage [stage] --agent [name]
+  --task T[nn] --amend --wrong-report`.
+- **Record kinds.** Everything else is recorded as it happens with `collect_run_summary.py record [spec-folder] <kind>`:
+  `start` after the budget check and before you start an agent (stage, agent, task), so an agent counts against
+  the budget from the moment it is started, `cancelled` for a started agent that was then not run, `agent` once for each return, written after your own
+  check of that return, so that `--wrong-report`
+  lands on the return whose report the check showed wrong (stage, agent, task, blocking and non-blocking findings,
+  `--tokens` with the number the tool reported for that run, `--model`
+  with the model the agent was started with, or the word inherit; on `start` too), `skip`
+  for an agent you did not start and why, `stage` once when a stage that starts no agent has run (ship, always),
+  `fix-round` for each fix round, `refusal` for each refusal, whether
+  from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
+  script's name; agent: the one whose work it stopped; where),
+  `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
+  `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
+  Every agent run has one `start` before and one `agent` after, each with `--model`.
+- **Saving a reply.** An agent with no shell (the spec critic, plan challenger and explorer agents) cannot write
+  files: before acting on its reply, save it, unchanged and in full, with one call, the reply as a whole on stdin:
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings [spec-folder] [the file named at its
+  begin]`. Never retype, rewrite, shorten or reorder the reply, and never overwrite an earlier round's file (name the
+  rounds `-round2`, `-round3`, each at its `begin`). `save-findings` checks every line and the count and writes the
+  file; a refusal wrote nothing: save the reply again, in full. It records nothing and proves the count, not the
+  wording. Then `end` with `--findings-file`. The two reviewer agents have a shell and save their own file with the
+  same command (build stage).
