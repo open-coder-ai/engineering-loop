@@ -1,7 +1,9 @@
 """Tests for project_run.py: the settings it reads, the command it builds, and whole projects run against stand-ins."""
+import datetime
 import hashlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -581,7 +583,8 @@ class EachStepOnce(unittest.TestCase):
         status = {"approval": "h", "streak": 0, "items": {"W001": {**project_run.new_item(), "base": "t"}}}
         with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
                                  project_tip=mock.DEFAULT, result_of=mock.DEFAULT, run_session=mock.DEFAULT,
-                                 check_project=mock.DEFAULT) as fakes:
+                                 check_project=mock.DEFAULT, progressed=mock.DEFAULT) as fakes:
+            fakes["progressed"].return_value = True  # the first session left work in its spec folder
             fakes["result_of"].return_value = None
             fakes["spec_for"].return_value = "/spec"
             fakes["check_project"].side_effect = [None, project_run.Stopped("approval changed", "a person")]
@@ -598,6 +601,141 @@ class EachStepOnce(unittest.TestCase):
         self.assertIn("Do not run `verify-approval`", step0)
         self.assertNotIn("check_backlog.py", step0)
         self.assertIn("`Read:` line", project_run.read(os.path.join(root, "spec", "SKILL.md")))
+
+
+class DriverFixes(unittest.TestCase):
+    """CODEX-2, 5, 7 and CARBON-15: what the driver runs, records and waits for, read without running a project."""
+
+    LATER_LINE = "`python later.py` (after the skeleton item)"
+
+    def ctx(self, **lines):
+        """Return a context whose cfg is read from a preflight with a deferred integration command."""
+        text = preflight(**{"Integration tests": self.LATER_LINE, **lines})
+        return {"production": "x", "cfg": project_run.read_preflight(text)}
+
+    def test_a_command_marked_for_after_the_skeleton_item_waits_until_an_item_has_merged(self):
+        ctx = self.ctx()
+        self.assertEqual((ctx["cfg"]["suite"], ctx["cfg"]["later"]), (["python check.py"], ["python later.py"]))
+        none = {"items": {"W001": {"state": "running"}, "R001": {"state": "failed"}}}
+        done = {"items": {"W001": {"state": "merged"}}}
+        self.assertEqual(project_run.suite_of(ctx, none), ["python check.py"])
+        self.assertEqual(project_run.suite_of(ctx, done), ["python check.py", "python later.py"])
+
+    def test_the_suite_state_runs_only_what_applies_and_nothing_when_everything_waits(self):
+        status = {"branch": "project/x", "items": {"W001": {"state": "ready"}}}
+        ctx = self.ctx()
+        with mock.patch.object(project_run, "project_tip", return_value="a" * 40), \
+                mock.patch.object(project_run, "run_git", return_value=(0, "")), \
+                mock.patch.object(project_run, "run_suite", return_value=None) as suite:
+            project_run.suite_state(ctx, status)
+            self.assertEqual(suite.call_args[0][2], ["python check.py"])
+            only = self.ctx(**{"Unit tests": "`none`"})
+            suite.reset_mock()
+            self.assertIsNone(project_run.suite_state(only, status))
+            suite.assert_not_called()
+            status["items"]["W001"]["state"] = "merged"
+            project_run.suite_state(ctx, status)
+            self.assertEqual(suite.call_args[0][2], ["python check.py", "python later.py"])
+
+    def test_finish_writes_the_record_for_the_commit_the_suite_ran_on(self):
+        ctx = {"production": "x", "folder": "/f", "cfg": {"suite": ["python check.py"], "later": [], "hours": 1.0}}
+        status = {"branch": "project/x", "items": {"W001": {"state": "merged", "commit": "c" * 40}},
+                  "stopped": None, "totals": {}}
+        tips = iter(["a" * 40, "b" * 40])  # a push lands on the branch while finish works
+        tested = []
+        with mock.patch.object(project_run, "project_tip", side_effect=lambda *_: next(tips)), \
+                mock.patch.object(project_run, "is_ancestor", return_value=True), \
+                mock.patch.object(project_run, "run_git", side_effect=lambda *a: tested.append(a) or (0, "")), \
+                mock.patch.object(project_run, "run_suite", return_value=None), \
+                mock.patch.object(project_run, "record_stands", return_value=False), \
+                mock.patch.object(project_run, "write_atomic"), mock.patch.object(project_run, "save"), \
+                mock.patch.object(project_run, "publish"), mock.patch.object(project_run, "say_next"), \
+                mock.patch.object(project_run.project_verify, "build", return_value="") as build:
+            project_run.finish(ctx, status)
+        worktree = next(call for call in tested if call[1:3] == ("worktree", "add"))
+        self.assertEqual(worktree[-1], "a" * 40)
+        self.assertEqual(build.call_args[0][2], [("python check.py", "exit 0 on " + "a" * 12)])
+
+    def test_finish_runs_the_suite_again_when_the_loops_green_run_was_on_an_earlier_tip(self):
+        ctx = {"production": "x", "folder": "/f", "suite_tip": "a" * 40,
+               "cfg": {"suite": ["python check.py"], "later": [], "hours": 1.0}}
+        status = {"branch": "p", "items": {"W001": {"state": "merged", "commit": "c" * 40}}, "stopped": None,
+                  "totals": {}}
+        for tip, ran in (("a" * 40, False), ("b" * 40, True)):
+            with mock.patch.object(project_run, "project_tip", return_value=tip), \
+                    mock.patch.object(project_run, "is_ancestor", return_value=True), \
+                    mock.patch.object(project_run, "suite_state", return_value=None) as state, \
+                    mock.patch.object(project_run, "record_stands", return_value=True), \
+                    mock.patch.object(project_run, "save"), mock.patch.object(project_run, "publish"), \
+                    mock.patch.object(project_run, "say_next"):
+                project_run.finish(ctx, status, checked=True)
+            self.assertEqual(state.called, ran, tip)
+
+    def session(self, hours, spent_hours, item_before=0.0):
+        """Run run_session() against a stand-in that waits for the deadline; return the seconds it waited."""
+        started = (datetime.datetime.now().astimezone() - datetime.timedelta(hours=spent_hours)).isoformat()
+        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": "x", "sessions_dir": tempfile.mkdtemp(),
+               "production": os.getcwd(), "cfg": {"hours": 1.0, "session_limits": {"turns": None, "usd": None},
+                                                  "limits": {"hours": hours, "sessions": None, "tokens": None}}}
+        status = {"totals": {"sessions": 0, "tokens": None, "started_at": started, "sessions_measured": 0},
+                  "session": None}
+        seen = []
+        process = mock.Mock(pid=1)
+        def wait(timeout=None):
+            """Time out once, as a running session does, then end."""
+            seen.append(timeout)
+            if len(seen) == 1:
+                raise subprocess.TimeoutExpired("x", timeout)
+
+        process.wait.side_effect = wait
+        with mock.patch.object(project_run, "session_argv", return_value=["x"]), \
+                mock.patch.object(project_run.subprocess, "Popen", return_value=process), \
+                mock.patch.object(project_run, "end_group"), mock.patch.object(project_run, "save"), \
+                mock.patch.object(project_run, "budget_stop"), mock.patch.object(project_run, "HEARTBEAT", 10 ** 6):
+            self.addCleanup(shutil.rmtree, ctx["sessions_dir"], True)
+            finished = project_run.run_session(ctx, status, "p", {"elapsed": item_before})
+        return finished, seen[0]
+
+    def test_a_session_started_near_the_project_hours_limit_gets_only_what_is_left(self):
+        _, waited = self.session(hours=2.0, spent_hours=1.99)
+        self.assertLess(waited, 0.011 * 3600)  # the item's full hour would be 3600 seconds
+        _, waited = self.session(hours=None, spent_hours=50)
+        self.assertGreater(waited, 3500)
+
+    def test_a_second_spec_folder_that_the_first_attempt_left_empty_is_not_a_second_claim(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        entry = {**project_run.new_item(), "attempts": 1, "floor": 0, "base": "t"}
+        status = {"approval": "h", "streak": 0, "items": {"W001": entry}}
+        floors = []
+        with mock.patch.multiple(project_run, save=mock.DEFAULT, highest_spec=mock.DEFAULT, project_tip=mock.DEFAULT,
+                                 spec_for=mock.DEFAULT, result_of=mock.DEFAULT, check_project=mock.DEFAULT,
+                                 run_session=mock.DEFAULT, end_item=mock.DEFAULT, run_git=mock.DEFAULT) as fakes:
+            fakes["run_git"].return_value = (1, "")  # no item branch either
+            fakes["highest_spec"].return_value = 4
+            fakes["spec_for"].return_value = folder  # reserved by attempt 1, holds nothing
+            fakes["result_of"].return_value = None
+            fakes["run_session"].side_effect = lambda *a: floors.append(entry["floor"])
+            project_run.drive_item({"cfg": {"hours": 1.0}, "backlog": [], "production": "x"}, status, "W001", "p")
+        self.assertEqual(floors, [4])
+        entry.update(attempts=1, floor=0, state="running")
+        floors.clear()
+        with mock.patch.multiple(project_run, save=mock.DEFAULT, highest_spec=mock.DEFAULT, project_tip=mock.DEFAULT,
+                                 spec_for=mock.DEFAULT, result_of=mock.DEFAULT, check_project=mock.DEFAULT,
+                                 run_session=mock.DEFAULT, end_item=mock.DEFAULT, run_git=mock.DEFAULT) as fakes:
+            fakes["run_git"].return_value = (0, "a" * 40)  # the attempt pushed its item branch: the folder is in use
+            fakes["highest_spec"].return_value = 4
+            fakes["spec_for"].return_value = folder
+            fakes["result_of"].return_value = None
+            fakes["run_session"].side_effect = lambda *a: floors.append(entry["floor"])
+            project_run.drive_item({"cfg": {"hours": 1.0}, "backlog": [], "production": "x"}, status, "W001", "p")
+        self.assertEqual(floors, [0])
+
+    def test_the_finish_help_says_it_starts_no_session(self):
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "project_run.py"), "--help"], capture_output=True,
+                              text=True, check=True)
+        self.assertNotIn("start the final session", " ".join(done.stdout.split()))
+        self.assertIn("starts no session", " ".join(done.stdout.split()))
 
 
 class Projects(unittest.TestCase):
@@ -957,6 +1095,33 @@ class Projects(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("no longer passes", self.status()["stopped"]["reason"])
         self.assertEqual(self.events_seen().count("session W002"), 0)
+
+    def test_a_command_marked_for_after_the_skeleton_item_is_not_run_before_one_item_has_merged(self):
+        later = 'python -c "import os, sys; sys.exit(0 if os.path.exists(\'W001.txt\') else 1)"'
+        self.write_project(**{"Integration tests": f"`{later}` (after the skeleton item)"})
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.events_seen()[0], "session W001")
+        self.assertNotIn("session R001", self.events_seen())
+
+    def test_the_budget_is_checked_before_the_preflight_probe_on_resume(self):
+        self.write_project(
+            **{"Budget": "per item [80] agent runs · project [1] sessions · [none] tokens · [none] hours"})
+        self.assertEqual(self.driver("start")[0], 1)
+        counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
+        calls = os.path.join(self.tmp, "preflight-calls")
+        code, out, _ = self.driver("resume", "--preflight", f"{sys.executable} {counter} {calls}")
+        self.assertEqual(code, 1, out)
+        self.assertFalse(os.path.exists(calls))
+
+    def test_the_probe_session_the_preflight_starts_is_counted_in_the_totals(self):
+        probe = write(self.tmp, "probe.py", "import json, os\nopen(os.environ['ENGINEERING_LOOP_PROBE_OUT'], 'w')"
+                      ".write(json.dumps({'usage': {'input_tokens': 7, 'output_tokens': 3}}))\n")
+        code, out, err = self.driver("start", "--preflight", f"{sys.executable} {probe}")
+        self.assertEqual(code, 0, out + err)
+        sessions = len([line for line in self.events_seen() if line.startswith("session")])
+        totals = self.status()["totals"]
+        self.assertEqual((totals["sessions"], totals["tokens"]), (sessions + 1, 15 * sessions + 10))
 
     def test_the_preflight_runs_once_per_start_and_once_per_resume_not_once_per_item(self):
         counter = write(self.tmp, "count.py", "import sys\nopen(sys.argv[1], 'a').write('x')\n")
