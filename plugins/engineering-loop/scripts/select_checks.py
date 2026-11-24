@@ -122,14 +122,28 @@ def mark_sensitive(found, files, sensitive):
         found[SENSITIVE_AREA] = f"sensitive path (settings file): {hit}"
 
 
+def declared_checks(plan_text, task):
+    """Return the area names on the task's `Checks:` line, lower-cased; none for `none` or a placeholder."""
+    inside, names = False, []
+    for line in plan_text.splitlines():
+        if re.match(r"^#{1,3} ", line):
+            inside = bool(re.match(rf"^### {re.escape(task)}\b", line))
+        elif inside and (found := re.search(r"Checks:[ \t]*([^·\n]*)", line)):
+            names += [item.strip(" `[]").lower() for item in found.group(1).split("<!--")[0].split(",")]
+    return [name for name in names if name and name != "none" and not name.startswith("areas")]
+
+
 def areas_of_plan(areas, plan_text, task, sensitive=()):
-    """Return {area: why} for a task, from its sizing block's flags and the files it declares."""
+    """Return {area: why} for a task, from its sizing block's flags, the files it declares and its `Checks:` line."""
     block = parse_block(sizing_line(plan_text, task))
     found = {name: f"declared file {path}" for name, path in areas_of_files(areas, block["files"]).items()}
     for name, area in areas.items():
         if area.get("sizing") and block[area["sizing"]]:
             found.setdefault(name, f"sizing block says {area['sizing'].replace('_', ' ')}: yes")
     mark_sensitive(found, block["files"], sensitive)
+    for name in declared_checks(plan_text, task):
+        if name in areas:
+            found.setdefault(name, "declared in Checks:")
     return found
 
 

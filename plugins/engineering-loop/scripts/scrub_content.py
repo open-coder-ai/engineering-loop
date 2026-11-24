@@ -227,7 +227,7 @@ def drop_hidden_blocks(text, found):
             out.append(clean_tag(piece, found))
             continue
         found[reason] = found.get(reason, 0) + 1
-        if name in VOID or selfclosing:
+        if name in VOID:
             continue
         depth = 1
         while index < len(pieces) and depth:
@@ -239,8 +239,8 @@ def drop_hidden_blocks(text, found):
 
 
 def drop_image_alt(text):
-    """Return (text with the alt text of each ![alt](url) image removed, count); one linear scan."""
-    out, position, alts, close, newline = [], 0, 0, -1, -1
+    """Return (text with the alt text of each ![alt](url) or ![alt][ref] image removed, count); one linear scan."""
+    out, position, alts, close = [], 0, 0, -1
     while True:
         start = text.find("![", position)
         if start == -1:
@@ -249,10 +249,7 @@ def drop_image_alt(text):
             close = text.find("]", start + 2)
             if close == -1:
                 break
-        if newline != -2 and newline < start + 2:
-            newline = text.find("\n", start + 2)
-            newline = -2 if newline == -1 else newline
-        if close > start + 2 and text.startswith("(", close + 1) and (newline == -2 or newline > close):
+        if close > start + 2 and text[close + 1:close + 2] in ("(", "["):
             out.append(text[position:start + 2])
             position = close
             alts += 1
