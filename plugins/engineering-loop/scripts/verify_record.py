@@ -513,7 +513,7 @@ def ci_findings(folder, production, commit, merge, history=None):
         found += loop_gate.rule_no_secret_files(production, loop_gate.base_commit(production, paths, commit, item),
                                                 commit)
     except loop_gate.CannotCheck as error:
-        raise CannotJudge(f"the secret-name check cannot run: {error}") from error
+        raise CannotJudge(f"the secret-name check cannot run (fetch the default branch): {error}") from error
     kept = os.path.exists(check_tests_locked.lock_path(folder))
     return found, kept and (history is None or history.shallow or not locks), moved and not merge, cannot and not merge
 

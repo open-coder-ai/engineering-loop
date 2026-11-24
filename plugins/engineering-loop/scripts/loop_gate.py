@@ -1560,7 +1560,7 @@ def branch_switch(word, args, repo):
     if word == "switch":
         made = flag_values(args, "c", "create") + flag_values(args, "C", "force-create") + flag_values(
             args, "c", "orphan")
-        given = operands(args, "cC", ("--create", "--force-create", "--conflict", "--orphan", "--track"))
+        given = operands(args, "cC", ("--create", "--force-create", "--conflict", "--orphan"))
         return made[0] if made else local_branch(repo, given[0] if given else "")
     if word != "checkout" or {"p", "h"} & letters(args) or {"--patch", "--help"} & set(args):
         return None
@@ -1581,6 +1581,19 @@ def branch_switch(word, args, repo):
             os.path.join(repo, given[0])):
         return None
     return local_branch(repo, given[0])
+
+
+def creates_from(word, args):
+    """Say whether a checkout or switch creates a branch from a start point or with --track: it gets an upstream."""
+    if word == "switch":
+        made = flag_values(args, "c", "create") + flag_values(args, "C", "force-create")
+        given = operands(args, "cC", ("--create", "--force-create", "--conflict", "--orphan"))
+    elif word == "checkout":
+        made = flag_values(args, "b", "orphan") + flag_values(args, "B", "orphan")
+        given = operands(args, "bB", ("--conflict", "--pathspec-from-file", "--orphan"))
+    else:
+        return False
+    return bool(made and (given or {"t", "--track"} & (letters(args) | set(args))))
 
 
 def local_branch(repo, name):
@@ -2084,7 +2097,7 @@ class Judge:
         self.lost = False
         self.start = None
         self.roots, self.swept = {}, {}
-        self.switched, self.worktree = {}, None
+        self.switched, self.worktree, self.started = {}, None, set()
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2275,6 +2288,9 @@ class Judge:
             self.worktree = (where, os.path.realpath(folder))
         elif branch_switch(word, args, where) is not None:
             self.switched[key] = branch_switch(word, args, where)
+            self.started.discard(key)
+            if creates_from(word, args):
+                self.started.add(key)
         return found
 
     def git_runs(self, options, word, args, where, depth, hops):
@@ -2403,9 +2419,10 @@ class Judge:
         switched = self.switched.get(os.path.realpath(where))
         if switched is not None:
             current = switched or None
-            if not switched and reads_head(args):
+            if (not switched or os.path.realpath(where) in self.started) and reads_head(args):
                 return [f"{UNREADABLE} (a push of HEAD, or with no refspec, follows a git checkout or switch in the "
-                        "same command that names no branch: the gate cannot tell which branch is sent. Push in its "
+                        "same command that names no branch or makes one from a start point: the gate cannot tell "
+                        "which branch is sent. Push in its "
                         "own command and name the branch)."]
         if any(flag == "--config-env" and PUSH_CONFIG.match(value.partition("=")[0]) for flag, value in
                option_pairs(options)):
@@ -2527,7 +2544,7 @@ class Judge:
         Only a bare number, or a URL of the folder's own origin (its host, owner and name), is asked about, and -R may
         name only OWNER/NAME: the hook runs before any permission decision, so other text never reaches gh.
         """
-        if repo is not None and not SLUG.match(repo):
+        if repo is not None and not SLUG.fullmatch(repo):
             return None
         if reference is None or re.fullmatch(r"[0-9]+", reference):
             return reference or ""

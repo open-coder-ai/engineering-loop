@@ -561,6 +561,8 @@ class Lookups(Gate):
             self.assertIn("could not find which branch", self.hook(f"GH_REPO={value} gh pr merge 5") or "", value)
             self.assertIn("could not find which branch",
                           self.hook("gh pr merge 5", env=dict(self.env, GH_REPO=value.strip("'"))) or "", value)
+        for command, env in (("gh pr merge 5 -R 'o/r\n'", self.env), ("gh pr merge 5", dict(self.env, GH_REPO="o/r\n"))):
+            self.assertIn("could not find which branch", self.hook(command, env=env) or "", command)
         self.assertEqual(self.calls(), [])
 
     def test_a_bare_number_and_the_origins_own_url_are_still_asked(self):

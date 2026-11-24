@@ -1179,6 +1179,22 @@ class LoopGate(RepoCase):
                         "git worktree add ../wt loop/001-export && cd ../wt && git push"):
             self.assertIn("cannot read", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
 
+    def test_G3_a_branch_made_from_a_start_point_cannot_be_pushed_by_head_or_no_refspec(self):
+        self.small_task()
+        self.finish()
+        for command in ("git checkout -b feature origin/main && git -c push.default=upstream push",
+                        "git checkout -b f --track origin/main && git push", "git switch -c f origin/main && git push",
+                        "git checkout -B f origin/main && git push -u origin HEAD",
+                        "git switch -c f -t origin/main && git push origin @"):
+            self.assertIn("cannot read", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        self.git("config", "push.default", "upstream")
+        self.assertIn("cannot read", (self.hook("git checkout -b f --track origin/main && git push") or {}).get(
+            "permissionDecisionReason", ""))
+        for command in ("git switch -c loop/002-y && git push -u origin HEAD",
+                        "git checkout -b feature && git push -u origin HEAD",
+                        "git checkout -b feature origin/main && git push -u origin feature"):
+            self.assertIsNone(self.hook(command), command)
+
     def test_G3_pushes_that_name_their_branch_and_restores_of_paths_stay_silent(self):
         self.small_task()
         self.finish()
