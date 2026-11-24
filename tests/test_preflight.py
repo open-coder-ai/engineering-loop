@@ -53,7 +53,7 @@ def preflight_text(**changes):
         "Outside programs": "none", "Keys and accounts": "none",
         "Guardrails": "none · Policies: none · Dependency allowlist: not used",
         "Agent tool": "claude · Commands allowed without a prompt: `git status`, `git add`, "
-                      "`git commit`, `python3 -m unittest`", "Item merges": "pr-only",
+                      "`git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`, `python3 -m unittest`", "Item merges": "pr-only",
         "Budget": "per item [80] agent runs · project [80] sessions · [none] tokens · [none] hours",
         "Time limit per item": "1 hours", "Stop after": "[3] items failed or parked in a row",
     }
@@ -560,12 +560,36 @@ class Agent(Case):
         self.assertIn("refused", message)
 
     def test_fails_when_the_allowed_commands_lack_what_an_item_session_runs(self):
-        for allowed, lacking in (("`git status`", "git add, git commit, python3"), ("`git add`, `python3 -m x`", "git commit"),
-                                 ("`git add`, `git commit`", "python3")):
+        full = "`git add`, `git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`"
+        for allowed, lacking in (("`git status`", "git add, git commit, git checkout or git switch, git fetch, git push, "
+                                                  "git rev-parse, python3"),
+                                 ("`git add`, `python3 -m x`", "git commit, git checkout or git switch"),
+                                 (full, "python3"), ("`git add`, `git commit`, `git switch`, `git fetch`, `git rev-parse`, "
+                                                     "`python3 -m x`", "git push")):
             self.set_preflight(**{"Agent tool": f"claude · Commands allowed without a prompt: {allowed}"})
             status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
             self.assertEqual(status, "FAIL", allowed)
             self.assertIn(lacking, message)
+
+    def test_git_switch_covers_the_branch_change_and_a_pass_needs_every_git_command(self):
+        text = preflight_text()
+        self.assertEqual(preflight.missing_commands(project_run.allowed_commands(text)), [])
+        switch = text.replace("`git checkout`", "`git switch`")
+        self.assertEqual(preflight.missing_commands(project_run.allowed_commands(switch)), [])
+        for name in ("git fetch", "git push", "git rev-parse", "git checkout"):
+            lacking = preflight.missing_commands(project_run.allowed_commands(text.replace(f"`{name}`, ", "")))
+            self.assertEqual([entry.split(" or ")[0] for entry in lacking], [name], name)
+
+    def test_the_probe_gets_the_per_session_limits_and_its_output_is_left_for_the_driver_to_count(self):
+        self.set_preflight(**{"Per session": "5 turns · 1.5 usd"})
+        out = os.path.join(self.tools, "probe.out")
+        with mock.patch.dict(os.environ, {project_run.PROBE_OUT: out}), \
+                mock.patch.object(project_run, "session_argv", wraps=project_run.session_argv) as built:
+            self.status(preflight.check_agent, agent_command=self.agent_command())  # refused: no session starts
+            self.assertEqual(built.call_args[0][4], {"turns": 5.0, "usd": 1.5})
+            self.set_preflight()
+            self.status(preflight.check_agent, agent_command=self.agent_command())
+        self.assertTrue(os.path.exists(out))
 
     def test_the_built_in_project_dry_run_fixture_lists_what_an_item_session_runs(self):
         text = read(os.path.join(SCRIPTS, "dry_run_cases", "project-three-items", "project-folder"), "preflight.md")
@@ -793,6 +817,16 @@ class Command(Case):
         code, out, err = self.preflight("check", self.folder, env=self.env(DEMO_API_KEY="v4lue-never-printed"))
         self.assertEqual(code, 0, out)
         self.assertNotIn("v4lue-never-printed", out + err)
+
+
+class TemplateCommands(unittest.TestCase):
+    """The preflight template names every command check 11 needs."""
+
+    def test_a_preflight_written_from_the_template_passes_the_command_check(self):
+        path = os.path.join(SCRIPTS, "..", "skills", "rules", "templates", "project-preflight.md")
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(preflight.missing_commands(project_run.allowed_commands(text)), [])
 
 
 if __name__ == "__main__":
