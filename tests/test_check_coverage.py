@@ -86,6 +86,12 @@ class CheckCoverage(unittest.TestCase):
         out = cover(self.folder(spec=spec, verify=None), "--stage", "plan")[1]
         self.assertNotIn("warning", out)
 
+    def test_a_read_line_under_the_spec_title_prints_no_size_warning(self):
+        title, rest = SPEC.split("\n", 1)
+        spec = f"{title}\nRead: src/other.py, tests/test_other.py\n{rest}\n## Size\nquick · one small change\n"
+        out = cover(self.folder(spec=spec, verify=None), "--stage", "plan")[1]
+        self.assertNotIn("warning", out)
+
     def test_plan_stage_does_not_need_verify(self):
         code, out, _ = cover(self.folder(verify=None), "--stage", "plan")
         self.assertEqual(code, 0, out)

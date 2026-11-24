@@ -507,6 +507,8 @@ def suite_state(ctx, status):
     tip = project_tip(ctx, status)
     if not ctx["cfg"]["suite"]:
         raise Refused("preflight.md names no test command to run on the project branch")
+    if ctx.get("suite_green") == (tip, tuple(ctx["cfg"]["suite"])):
+        return None  # the driver itself ran these commands green on this exact commit in deliver()
     with tempfile.TemporaryDirectory() as folder:
         tree = os.path.join(folder, "tree")
         code, output = run_git(repo, "worktree", "add", "--detach", tree, tip)
@@ -697,6 +699,7 @@ def deliver(ctx, status, item, result, spec):
         code, output = run_git(repo, "update-ref", f"refs/heads/{branch}", commit, tip)
     if code != 0:
         return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
+    ctx["suite_green"] = (commit, tuple(ctx["cfg"]["suite"]))  # the suite, the gate and the push all passed on commit
     add_to_project_lock(ctx, spec, name)
     return None
 
@@ -715,6 +718,7 @@ def drive_item(ctx, status, item, prompt):
         if entry["attempts"] >= 2:
             entry.update(state="failed", reason="ended twice without a result")
             break
+        check_project(ctx, status["approval"])  # the agent does not check at step 0
         print(f"{item}: starting a session (attempt {entry['attempts'] + 1})")
         run_session(ctx, status, prompt)
         spec = spec_for(ctx, item, entry["floor"])
@@ -728,6 +732,7 @@ def drive_item(ctx, status, item, prompt):
             entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
                                                 "it now carries commit")
         elif result["state"] == "merged":
+            check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
             outcome = deliver(ctx, status, item, result, spec)
             if outcome:
                 entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \

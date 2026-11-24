@@ -15,7 +15,7 @@ Independence comes from the critic agent.
    on the same area, existing specs in the project folder of the specs repo. If the settings file is missing,
    follow the setup skill.
 2. **Draft `spec.md`** from `templates/spec.md`: goal, requirements with IDs (trigger, behaviour, number or pass/fail,
-   how each is tested), not doing, constraints, size. No design in the spec.
+   how each is tested), not doing, constraints, size. No design in the spec. Put a `Read:` line directly under the title (above every `##` section, never in Size) listing each repo file you opened in step 1.
 3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed". With `item.json`: no questions; follow "Stages in item mode" in `project-mode.md` (inputs, parking).
 4. **Critic.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" begin [spec-folder] --stage spec
    --agent spec-critic-agent --model [model, or inherit] --findings-file [spec-folder]/.run/handoff/findings-spec.md`

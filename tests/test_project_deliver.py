@@ -62,6 +62,14 @@ class Deliver(DeliverCase):
         self.assertIsNone(self.deliver())
         self.assertEqual(self.project_head(), self.tip)
 
+    def test_the_driver_records_the_commit_it_ran_green_and_a_red_suite_leaves_no_record(self):
+        self.ctx["cfg"]["suite"] = [f"{sys.executable} -c 'import sys; sys.exit(1)'"]
+        self.assertEqual(self.deliver()[0], "failed")
+        self.assertNotIn("suite_green", self.ctx)
+        self.ctx["cfg"]["suite"] = [f"{sys.executable} -c pass"]
+        self.assertIsNone(self.deliver())
+        self.assertEqual(self.ctx["suite_green"], (self.tip, (f"{sys.executable} -c pass",)))
+
     def test_a_forged_verify_record_that_only_names_the_commit_is_refused(self):
         write(self.spec, "verify.md", f"Commit verified: {self.tip}\n")
         self.commit_specs()

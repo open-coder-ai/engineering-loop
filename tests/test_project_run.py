@@ -301,6 +301,70 @@ class Unit(unittest.TestCase):
         self.assertNotIn("Pull request |", shown)
 
 
+class EachStepOnce(unittest.TestCase):
+    """A suite or approval check is skipped only where the driver itself just ran the identical check."""
+
+    SUITE = ["python check.py"]
+
+    def state(self, tip, ctx_extra=None, ran=None):
+        """Run suite_state() with the branch at tip; return (result, whether the suite ran)."""
+        ctx = {"production": "x", "cfg": {"suite": self.SUITE, "hours": 1.0}, **(ctx_extra or {})}
+        with mock.patch.object(project_run, "project_tip", return_value=tip), \
+                mock.patch.object(project_run, "run_git", return_value=(0, "")), \
+                mock.patch.object(project_run, "run_suite", return_value=ran) as suite:
+            result = project_run.suite_state(ctx, {"branch": "project/x"})
+        return result, suite.called
+
+    def test_a_suite_the_driver_ran_green_on_this_commit_is_not_run_again(self):
+        green = {"suite_green": ("a" * 40, tuple(self.SUITE))}
+        self.assertEqual(self.state("a" * 40, green), (None, False))
+
+    def test_a_moved_tip_or_changed_suite_or_no_record_runs_the_suite_again(self):
+        green = {"suite_green": ("a" * 40, tuple(self.SUITE))}
+        self.assertEqual(self.state("b" * 40, green, ran="python check.py"), ("python check.py", True))
+        other = {"suite_green": ("a" * 40, ("python other.py",))}
+        self.assertEqual(self.state("a" * 40, other, ran="python check.py"), ("python check.py", True))
+        self.assertEqual(self.state("a" * 40, None, ran="python check.py"), ("python check.py", True))
+
+    def test_the_approval_is_checked_again_before_an_item_is_delivered(self):
+        ctx = {"backlog": []}
+        status = {"approval": "h", "streak": 0, "items": {"W001": {**project_run.new_item(), "base": "t"}}}
+        result = {"item": "W001", "state": "merged", "commit": "a" * 40, "reason": None}
+        with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
+                                 project_tip=mock.DEFAULT, result_of=mock.DEFAULT, deliver=mock.DEFAULT,
+                                 check_project=mock.DEFAULT) as fakes:
+            fakes["result_of"].return_value = result
+            fakes["spec_for"].return_value = "/spec"
+            fakes["check_project"].side_effect = project_run.Stopped("approval changed", "a person")
+            with self.assertRaises(project_run.Stopped):
+                project_run.drive_item(ctx, status, "W001", "prompt")
+            fakes["check_project"].assert_called_once_with(ctx, "h")
+            fakes["deliver"].assert_not_called()
+
+    def test_the_approval_is_checked_before_every_session_of_an_item(self):
+        ctx = {"backlog": []}
+        status = {"approval": "h", "streak": 0, "items": {"W001": {**project_run.new_item(), "base": "t"}}}
+        with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
+                                 project_tip=mock.DEFAULT, result_of=mock.DEFAULT, run_session=mock.DEFAULT,
+                                 check_project=mock.DEFAULT) as fakes:
+            fakes["result_of"].return_value = None
+            fakes["spec_for"].return_value = "/spec"
+            fakes["check_project"].side_effect = [None, project_run.Stopped("approval changed", "a person")]
+            with self.assertRaises(project_run.Stopped):
+                project_run.drive_item(ctx, status, "W001", "prompt")
+            self.assertEqual(fakes["run_session"].call_count, 1)
+            self.assertEqual(fakes["check_project"].call_count, 2)
+
+    def test_the_item_step_0_leaves_the_approval_check_to_the_driver_and_the_spec_lists_what_it_read(self):
+        root = os.path.join(os.path.dirname(SCRIPTS), "skills")
+        mode = project_run.read(os.path.join(root, "rules", "project-mode.md"))
+        step0 = mode.split("- **Step 0**")[1].split("- **Anything")[0]
+        self.assertIn("project-sync", step0)
+        self.assertIn("Do not run `verify-approval`", step0)
+        self.assertNotIn("check_backlog.py", step0)
+        self.assertIn("`Read:` line", project_run.read(os.path.join(root, "spec", "SKILL.md")))
+
+
 class Projects(unittest.TestCase):
     """A production repo with a bare origin, a specs repo, a stand-in agent and a stand-in gh."""
 
