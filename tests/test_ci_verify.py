@@ -14,7 +14,7 @@ KEY = "github.com/acme/app"
 LIMIT = 140
 PREFIXES = {0: "engineering-loop: verified", 1: "engineering-loop: not verified:",
             2: "engineering-loop: could not judge:"}
-LINE_STARTS = ("verified: ", "tests locked: ", "loop files: ", "engineering-loop: ")
+LINE_STARTS = ("verified: ", "tests locked: ", "loop files: ", "secret files: ", "engineering-loop: ")
 NOTE = "lock history: not available in this checkout"
 
 
@@ -108,6 +108,17 @@ class CiVerify(RepoCase):
         self.assertEqual(self.ci(), (0, ["engineering-loop: verified"]))
         self.assertEqual(self.ci("--merge"), (0, ["engineering-loop: verified"]))
         self.assertEqual(self.snapshot(), before)
+
+    def test_a_range_that_adds_a_secret_named_file_is_refused_and_a_public_key_passes(self):
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        write(self.repo, "id_rsa.pub", "ssh-rsa AAAA\n")
+        self.commit("public key")
+        self.finished()
+        self.assertEqual(self.ci()[0], 0)
+        write(self.repo, ".env", "TOKEN=1\n")
+        self.commit("env")
+        self.finished()
+        self.refused("secret files: .env")
 
     def test_a_run_without_a_tests_lock_passes_when_the_record_says_none(self):
         self.finished(lock=False)
