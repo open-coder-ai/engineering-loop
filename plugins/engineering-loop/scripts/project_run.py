@@ -2,8 +2,10 @@
 import argparse
 import contextlib
 import datetime
+import decimal
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -154,7 +156,7 @@ def read_preflight(text):
     session_limits = {"turns": None, "usd": None} if per_session is None else {
         unit: count(per_session, unit) for unit in ("turns", "usd")}
     if re.search(r"-\s*\d", per_session or "") or "missing" in session_limits.values() or any(
-            value is not None and (value <= 0 or (unit == "turns" and value != int(value)))
+            value is not None and (not math.isfinite(value) or value <= 0 or (unit == "turns" and value != int(value)))
             for unit, value in session_limits.items()):
         raise Refused("preflight.md has no 'Per session: [n or none] turns \u00b7 [n or none] usd' line, a "
                       "positive whole number of turns and a positive amount, or none")
@@ -214,6 +216,11 @@ def headless_entry(agent):
     return entry
 
 
+def exact(unit, value):
+    """Return a limit as written, never rounded: a whole number of turns, a plain decimal amount."""
+    return str(int(value)) if unit == "turns" else format(decimal.Decimal(repr(value)), "f")
+
+
 def session_argv(agent, prompt, commands, override=None, limits=None):
     """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags."""
     entry = headless_entry(agent) if not override else {"join": ","}
@@ -222,11 +229,14 @@ def session_argv(agent, prompt, commands, override=None, limits=None):
     argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
-        if value is not None and not override:
+        if value is not None and override:
+            raise Refused("--agent-command cannot carry the preflight's per-session limits; set 'Per session: none "
+                          "turns \u00b7 none usd' or drop the override")
+        if value is not None:
             if not flag:
                 raise Refused(f"the agent {agent!r} has no known flag for a per-session {unit} limit; "
                               "set 'Per session' to none")
-            argv += [word.replace("__LIMIT__", f"{value:g}") for word in flag]
+            argv += [word.replace("__LIMIT__", exact(unit, value)) for word in flag]
     return argv
 
 

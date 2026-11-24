@@ -32,7 +32,7 @@
         "Skill",
         "Agent"
       ],
-      "basis": "Claude Code CLI reference and headless page (code.claude.com/docs/en/cli-reference and /headless, read 2026-11-22): a normal, non-bare claude -p loads the installed plugin, its skills, hooks and CLAUDE.md; /skill-name in the prompt is expanded; dontAsk denies every call that would prompt, so only the listed tools and commands run; --output-format json reports usage; --max-turns (print mode only) and --max-budget-usd are in the CLI reference, read 2026-11-24 (claude --help 2.1.331 lists --max-budget-usd but not --max-turns); not run in a real project yet"
+      "basis": "Claude Code CLI reference and headless page (code.claude.com/docs/en/cli-reference and /headless, read 2026-11-22): a normal, non-bare claude -p loads the installed plugin, its skills, hooks and CLAUDE.md; /skill-name in the prompt is expanded; dontAsk denies every call that would prompt, so only the listed tools and commands run; --output-format json reports usage; --max-turns (print mode only) and --max-budget-usd are in the CLI reference, read 2026-11-24 (--max-turns is accepted but hidden from claude --help, which 2.1.331 shows only for --max-budget-usd; 2.1.330 registers it with hideHelp); not run in a real project yet"
     }
   },
   "cursor": {

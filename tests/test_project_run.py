@@ -298,6 +298,24 @@ class Unit(unittest.TestCase):
             with self.assertRaises(project_run.Refused, msg=bad):
                 project_run.read_preflight(preflight(**{"Per session": bad}))
 
+    def test_an_agent_command_override_cannot_carry_a_limit(self):
+        with self.assertRaises(project_run.Refused) as caught:
+            project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__", {"turns": 3.0, "usd": None})
+        self.assertIn("--agent-command", str(caught.exception))
+        self.assertEqual(project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__",
+                                                  {"turns": None, "usd": None}), ["echo", "p"])
+
+    def test_limits_are_written_exactly_never_rounded_up(self):
+        found = project_run.read_preflight(preflight(**{"Per session": "1234567 turns · 2.1234567 usd"}))
+        argv = project_run.session_argv("claude", "p", ["git status"], limits=found["session_limits"])
+        self.assertEqual(argv[argv.index("--max-turns") + 1], "1234567")
+        self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "2.1234567")
+
+    def test_a_value_with_hundreds_of_digits_is_refused_not_an_overflow(self):
+        for bad in ("9" * 400 + " turns · none usd", "none turns · " + "9" * 400 + " usd"):
+            with self.assertRaises(project_run.Refused, msg=bad[:20]):
+                project_run.read_preflight(preflight(**{"Per session": bad}))
+
     def test_an_agent_without_a_limit_flag_is_refused_when_a_limit_is_set(self):
         with mock.patch.object(project_run, "headless_entry", return_value={"command": ["x", "__PROMPT__", "__ALLOWED__"],
                                                                            "join": ","}):

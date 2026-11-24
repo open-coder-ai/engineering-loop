@@ -3,6 +3,7 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -101,7 +102,7 @@ def budget_findings(text):
     for unit in (("turns", "usd") if session is not None else ()):
         number = budget_count(session, unit)
         bad = number == "absent" or (number is not None and (
-            number <= 0 or (unit == "turns" and number != int(number))))
+            not math.isfinite(number) or number <= 0 or (unit == "turns" and number != int(number))))
         if re.search(r"-\s*\d", session) or bad:
             found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
                          f"{unit} or none")
