@@ -17,6 +17,8 @@
   the loop's git hooks installed and a recent hook marker.
 - Models: explore [inherit] · write [inherit] · review [inherit]
 - Budget: per item [80] agent runs · project [n] sessions · [n or none] tokens · [n or none] hours
+- Per session: [n or none] turns · [n or none] usd
+  The driver passes these to each headless session as its turn and cost caps and never raises one.
 - Time limit per item: [n] hours
 - Stop after: [3] items failed or parked in a row
 - Feasibility tests done at intake: [what, result, date]

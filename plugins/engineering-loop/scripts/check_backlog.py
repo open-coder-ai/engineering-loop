@@ -96,6 +96,15 @@ def budget_findings(text):
             number = budget_count(budget, unit)
             if number == "absent" or (number is None and not none_ok) or (number is not None and number <= 0):
                 found.append(f"preflight.md: Budget has no positive number of {unit}{' or none' if none_ok else ''}")
+    line = re.search(r"^\s*-\s*Per session:\s*(.*)$", text, re.MULTILINE)
+    session = line.group(1).split("<!--")[0].strip() if line else None
+    for unit in (("turns", "usd") if session is not None else ()):
+        number = budget_count(session, unit)
+        bad = number == "absent" or (number is not None and (
+            number <= 0 or (unit == "turns" and number != int(number))))
+        if re.search(r"-\s*\d", session) or bad:
+            found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
+                         f"{unit} or none")
     limit = re.search(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", preflight_field(text, "Time limit per item") or "")
     if preflight_field(text, "Time limit per item") is not None and (not limit or float(limit.group(1)) <= 0):
         found.append("preflight.md: Time limit per item has no positive number of hours")

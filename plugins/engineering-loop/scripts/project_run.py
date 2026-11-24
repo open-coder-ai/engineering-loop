@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 import check_tests_locked
 import loop_paths
@@ -26,6 +27,7 @@ COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{40})(?![0-9a-fA-F])")
 FULL = re.compile(r"^[0-9a-f]{40}$")
 SETTING = r"^\s*-\s*{}:\s*(.*)$"
 GRACE = 5
+HEARTBEAT = 30
 MAX_OUTPUT = 16 * 1024 * 1024
 SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
 PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
@@ -148,6 +150,14 @@ def read_preflight(text):
     if budget is None or "missing" in limits.values():
         raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n or none] sessions \u00b7 "
                       "[n or none] tokens \u00b7 [n or none] hours' line")
+    per_session = setting(text, "Per session")
+    session_limits = {"turns": None, "usd": None} if per_session is None else {
+        unit: count(per_session, unit) for unit in ("turns", "usd")}
+    if re.search(r"-\s*\d", per_session or "") or "missing" in session_limits.values() or any(
+            value is not None and (value <= 0 or (unit == "turns" and value != int(value)))
+            for unit, value in session_limits.items()):
+        raise Refused("preflight.md has no 'Per session: [n or none] turns \u00b7 [n or none] usd' line, a "
+                      "positive whole number of turns and a positive amount, or none")
     after = re.search(r"\d+", field(text, "Stop after") or "")
     suite = []
     for name in SUITE:
@@ -155,7 +165,7 @@ def read_preflight(text):
         suite += [] if value.strip("[]` .").lower() in ("", "none") else [
             command.strip() for command in re.findall(r"`([^`]+)`", value)]
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
-            "stop_after": int(after.group()) if after else 3, "suite": suite}
+            "session_limits": session_limits, "stop_after": int(after.group()) if after else 3, "suite": suite}
 
 
 def allowed_commands(preflight):
@@ -204,12 +214,20 @@ def headless_entry(agent):
     return entry
 
 
-def session_argv(agent, prompt, commands, override=None):
-    """Return the command line that starts one non-interactive session with this prompt."""
+def session_argv(agent, prompt, commands, override=None, limits=None):
+    """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags."""
     entry = headless_entry(agent) if not override else {"join": ","}
     template = shlex.split(override) if override else entry["command"]
     allowed = entry["join"].join(list(entry.get("tools", [])) + tool_rules(commands))
-    return [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
+    argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
+    for unit, value in (limits or {}).items():
+        flag = entry.get("limits", {}).get(unit)
+        if value is not None and not override:
+            if not flag:
+                raise Refused(f"the agent {agent!r} has no known flag for a per-session {unit} limit; "
+                              "set 'Per session' to none")
+            argv += [word.replace("__LIMIT__", f"{value:g}") for word in flag]
+    return argv
 
 
 def usage_of(output):
@@ -342,6 +360,10 @@ def render(status):
              f"{totals['tokens'] if totals['tokens'] is not None else 'unmeasured'} (cache reads "
              f"{totals.get('cache_read_tokens', 0)}) · agent runs "
              f"{totals['agent_runs']} (self-reported, never a limit)"]
+    if status.get("session"):
+        held = status["session"]
+        lines += ["", f"Session running: process {held.get('pid')} since {held.get('started_at')}, last heartbeat "
+                      f"{held.get('heartbeat_at') or 'none yet'}"]
     if status["stopped"]:
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("final_pr"):
@@ -543,8 +565,12 @@ def new_item():
 
 
 def run_session(ctx, status, prompt):
-    """Start one session in its own process group, wait up to the item time limit; return whether it ended itself."""
-    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"])
+    """Start one session in its own process group, wait up to the item time limit; return whether it ended itself.
+
+    The project budget is checked first, so no launch, a retry included, goes past it.
+    """
+    budget_stop(ctx, status)
+    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"])
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals = status["totals"]
     totals["sessions"] += 1
@@ -559,12 +585,19 @@ def run_session(ctx, status, prompt):
     status["session"] = {"pid": process.pid, "started_at": now()}
     save(ctx, status)
     finished = True
-    try:
-        process.wait(timeout=ctx["cfg"]["hours"] * 3600)
-        end_group(process, grace=False)
-    except subprocess.TimeoutExpired:
-        end_group(process)
-        finished = False
+    deadline = time.monotonic() + ctx["cfg"]["hours"] * 3600
+    while True:
+        try:
+            process.wait(timeout=max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
+            end_group(process, grace=False)
+            break
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= deadline:
+                end_group(process)
+                finished = False
+                break
+            status["session"]["heartbeat_at"] = now()
+            save(ctx, status)
     status["session"] = None
     measured = usage_of(output_of(stem + ".out"))
     if measured is not None:

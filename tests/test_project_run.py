@@ -280,6 +280,49 @@ class Unit(unittest.TestCase):
         for forbidden in ("--bare", "--dangerously-skip-permissions", "bypassPermissions", "--max-turns"):
             self.assertNotIn(forbidden, text)
 
+    def test_the_per_session_limits_come_from_preflight_and_ride_on_the_claude_command(self):
+        found = project_run.read_preflight(preflight(**{"Per session": "[40] turns · [2.5] usd"}))
+        self.assertEqual(found["session_limits"], {"turns": 40.0, "usd": 2.5})
+        argv = project_run.session_argv("claude", "p", ["git status"], limits=found["session_limits"])
+        self.assertEqual(argv[argv.index("--max-turns") + 1], "40")
+        self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "2.5")
+        self.assertEqual(project_run.read_preflight(preflight())["session_limits"], {"turns": None, "usd": None})
+        none = project_run.read_preflight(preflight(**{"Per session": "[none] turns · [3] usd"}))["session_limits"]
+        argv = project_run.session_argv("claude", "p", ["git status"], limits=none)
+        self.assertNotIn("--max-turns", argv)
+        self.assertIn("--max-budget-usd", argv)
+
+    def test_a_malformed_per_session_line_is_refused_not_read_as_no_limit(self):
+        for bad in ("[n] turns · [n] usd", "[0] turns · none usd", "[2.5] turns · none usd", "[5] turns",
+                    "none turns · -1 usd", "[5] turns · lots usd"):
+            with self.assertRaises(project_run.Refused, msg=bad):
+                project_run.read_preflight(preflight(**{"Per session": bad}))
+
+    def test_an_agent_without_a_limit_flag_is_refused_when_a_limit_is_set(self):
+        with mock.patch.object(project_run, "headless_entry", return_value={"command": ["x", "__PROMPT__", "__ALLOWED__"],
+                                                                           "join": ","}):
+            with self.assertRaises(project_run.Refused):
+                project_run.session_argv("x", "p", ["git status"], limits={"turns": 3.0, "usd": None})
+
+    def test_a_running_session_writes_a_heartbeat_into_the_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp,
+                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(1.2)' __PROMPT__",
+                   "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
+                   "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
+                           "session_limits": {"turns": None, "usd": None}}}
+            status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+                      "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0, "tokens": None,
+                                 "agent_runs": 0}}
+            seen = []
+            real = project_run.save
+            with mock.patch.object(project_run, "HEARTBEAT", 0.3), mock.patch.object(
+                    project_run, "save", side_effect=lambda c, st: (seen.append((st["session"] or {}).get("heartbeat_at")),
+                                                                    real(c, st))):
+                self.assertTrue(project_run.run_session(ctx, status, "p"))
+            self.assertTrue(any(seen), seen)
+            self.assertIsNone(status["session"])
+
     def test_every_agent_with_a_headless_entry_names_a_prompt_and_a_list_slot(self):
         for agent, entry in json.load(open(project_run.HEADLESS, encoding="utf-8")).items():
             self.assertIn("__PROMPT__", " ".join(entry["command"]), agent)
@@ -638,6 +681,15 @@ class Projects(unittest.TestCase):
                                          "W005": "waiting"})
         self.assertIn("budget of 2 sessions", self.status()["stopped"]["reason"])
         self.assertNotIn("session W003", self.events_seen())
+
+    def test_one_session_left_and_a_missing_result_give_exactly_one_launch(self):
+        self.write_project(
+            **{"Budget": "per item [80] agent runs · project [1] sessions · [none] tokens · [none] hours"})
+        self.set_plan({"W001": "crash"})
+        code, out, _ = self.driver("start")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.events_seen().count("session W001"), 1)
+        self.assertIn("budget of 1 sessions", self.status()["stopped"]["reason"])
 
     def test_the_token_budget_stops_it_and_needs_the_tokens_to_be_reported(self):
         self.write_project(
