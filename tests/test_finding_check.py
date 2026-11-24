@@ -32,46 +32,165 @@ class FindingCheck(unittest.TestCase):
         write(self.handoff, name, text)
         return os.path.join(self.handoff, name)
 
+    def script(self, *args):
+        """Run collect_run_summary.py on the spec folder and return (code, output)."""
+        code, out, err = run_script("collect_run_summary.py", args[0], self.spec_dir, *args[1:])
+        return code, out + err
+
+    def run_reviewer(self, name="findings-review-recheck.md", agent="reviewer-agent", sent=(1,), findings="findings-review.md",
+                     send=True):
+        """Record the send-back, then a begin and end of a reviewer run that saved the named reply file."""
+        if send:
+            for row in sent:
+                self.script("send-back", "--task", "T01", "--findings", os.path.join(self.handoff, findings), "--row", str(row))
+        path = os.path.join(self.handoff, name)
+        self.script("begin", "--stage", "build", "--agent", agent, "--task", "T01", "--findings-file", path)
+
+    def end(self, name="findings-review-recheck.md", agent="reviewer-agent"):
+        """Record the end of the reviewer run, with its saved reply."""
+        return self.script("end", "--stage", "build", "--agent", agent, "--task", "T01",
+                           "--findings-file", os.path.join(self.handoff, name))
+
+    def answered(self, text, name="findings-review-recheck.md", sent=(1, 2)):
+        """Send findings back, run the reviewer, save its reply and end the run; return the reply path."""
+        self.run_reviewer(name, sent=sent)
+        reply = self.reply(text, name)
+        self.assertEqual(self.end(name)[0], 0)
+        return reply
+
     def recheck(self, reply, findings="findings-review.md"):
         """Run recheck and return its code and output."""
-        code, out, err = run_script("collect_run_summary.py", "recheck", self.spec_dir, "--task", "T01", "--findings",
-                                    os.path.join(self.handoff, findings), "--reply", reply)
-        return code, out + err
+        return self.script("recheck", "--task", "T01", "--findings", os.path.join(self.handoff, findings), "--reply", reply)
 
     def events(self):
         """Return the run log's events."""
         with open(os.path.join(self.spec_dir, ".run", "run-log.jsonl"), encoding="utf-8") as handle:
             return [json.loads(line) for line in handle]
 
+    def rechecks(self):
+        """Return the recheck events, none when there is no log."""
+        if not os.path.exists(os.path.join(self.spec_dir, ".run", "run-log.jsonl")):
+            return []
+        return [event for event in self.events() if event["kind"] == "recheck"]
+
     def test_withdrawn_and_stood_are_recorded(self):
-        reply = self.reply("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
-                           "blocking: src/b.py:9 off by one, breaks plan T01 row 3 [observed: test_b fails]\n"
-                           "findings: 1 blocking, 0 non-blocking\n")
+        reply = self.answered("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                              "blocking: src/b.py:9 off by one, breaks plan T01 row 3 || evidence: test_b fails\n"
+                              "findings: 1 blocking, 0 non-blocking\n")
         code, out = self.recheck(reply)
         self.assertEqual(code, 0, out)
-        event = self.events()[-1]
+        event = self.rechecks()[-1]
         self.assertEqual((event["withdrawn"], event["stood"], event["sent_back"]), (1, 1, 2))
 
     def test_orchestrator_cannot_drop_a_finding_with_a_made_up_reply(self):
-        reply = self.reply("withdrawn: blocking: src/zzz.py:1 never raised\nfindings: 0 blocking, 0 non-blocking\n")
+        reply = self.answered("withdrawn: blocking: src/zzz.py:1 never raised\nfindings: 0 blocking, 0 non-blocking\n")
         code, out = self.recheck(reply)
         self.assertEqual(code, 1, out)
         self.assertIn("REFUSED", out)
-        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, ".run", "run-log.jsonl")))
+        self.assertEqual(self.rechecks(), [])
 
-    def test_second_send_back_of_the_same_finding_is_refused(self):
+    def test_withdrawal_without_a_reviewer_run_is_refused(self):
         reply = self.reply("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
                            "findings: 0 blocking, 0 non-blocking\n")
-        self.assertEqual(self.recheck(reply)[0], 0)
         code, out = self.recheck(reply)
         self.assertEqual(code, 1, out)
-        self.assertIn("already sent back", out)
+        self.assertIn("no begin and end", out)
+        self.assertEqual(self.rechecks(), [])
 
-    def test_security_finding_is_never_withdrawn(self):
+    def test_withdrawal_by_another_agent_kind_is_refused(self):
+        self.run_reviewer(agent="builder-agent")
+        reply = self.reply("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                           "findings: 0 blocking, 0 non-blocking\n")
+        self.end(agent="builder-agent")
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no begin and end", out)
+
+    def test_withdrawal_with_a_reviewer_run_for_another_file_is_refused(self):
+        self.run_reviewer("findings-review-recheck-round2.md")
+        self.reply("findings: 0 blocking, 0 non-blocking\n", "findings-review-recheck-round2.md")
+        self.end("findings-review-recheck-round2.md")
+        reply = self.reply("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                           "findings: 0 blocking, 0 non-blocking\n")
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no begin and end", out)
+
+    def test_reviewer_run_ended_before_the_send_back_is_refused(self):
+        self.run_reviewer(send=False)
+        reply = self.reply("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                           "findings: 0 blocking, 0 non-blocking\n")
+        self.end()
+        self.script("send-back", "--task", "T01", "--findings", os.path.join(self.handoff, "findings-review.md"),
+                    "--row", "1")
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no send-back recorded before", out)
+
+    def test_withdrawal_from_a_file_outside_the_allowlist_is_refused(self):
+        write(self.handoff, "findings-notes.md", "blocking: path traversal in x.py:3\nfindings: 1 blocking, 0 non-blocking\n")
+        reply = self.reply("withdrawn: blocking: path traversal in x.py:3\nfindings: 0 blocking, 0 non-blocking\n")
+        code, out = self.recheck(reply, "findings-notes.md")
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a general reviewer findings file", out)
+        self.assertEqual(self.rechecks(), [])
+
+    def test_security_reviewer_file_is_never_withdrawn(self):
         reply = self.reply("withdrawn: blocking: src/c.py:1 token leaks\nfindings: 0 blocking, 0 non-blocking\n")
         code, out = self.recheck(reply, "findings-security.md")
         self.assertEqual(code, 1, out)
-        self.assertIn("security", out)
+        self.assertIn("not a general reviewer findings file", out)
+
+    def test_security_reply_file_is_refused(self):
+        reply = self.reply("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                           "findings: 0 blocking, 0 non-blocking\n", "findings-security-recheck.md")
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 1, out)
+        self.assertIn("not a general reviewer findings file", out)
+
+    def test_security_finding_cannot_be_sent_back(self):
+        write(self.handoff, "findings-review-round2.md", "blocking: security hole in x.py:3\n"
+              "findings: 1 blocking, 0 non-blocking\n")
+        code, out = self.script("send-back", "--task", "T01", "--findings",
+                                os.path.join(self.handoff, "findings-review-round2.md"), "--row", "1")
+        self.assertEqual(code, 1, out)
+
+    def test_exact_line_match_not_prefix(self):
+        write(self.handoff, "findings-review.md", "blocking: a\nblocking: a b\nfindings: 2 blocking, 0 non-blocking\n")
+        reply = self.answered("blocking: a b || evidence: seen\nwithdrawn: blocking: a\n"
+                              "findings: 1 blocking, 0 non-blocking\n")
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.rechecks()[-1]["withdrawn"], self.rechecks()[-1]["stood"]), (1, 1))
+
+    def test_prefix_of_an_original_line_is_refused(self):
+        write(self.handoff, "findings-review.md", "blocking: a b\nfindings: 1 blocking, 0 non-blocking\n")
+        reply = self.answered("withdrawn: blocking: a\nfindings: 0 blocking, 0 non-blocking\n", sent=(1,))
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 1, out)
+
+    def test_stood_reply_without_evidence_is_refused(self):
+        reply = self.answered("blocking: src/b.py:9 off by one, breaks plan T01 row 3\n"
+                              "findings: 1 blocking, 0 non-blocking\n")
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 1, out)
+        self.assertIn("evidence", out)
+
+    def test_second_send_back_of_the_same_finding_is_refused(self):
+        reply = self.answered("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                              "findings: 0 blocking, 0 non-blocking\n", sent=(1,))
+        self.assertEqual(self.recheck(reply)[0], 0)
+        code, out = self.script("send-back", "--task", "T01", "--findings",
+                                os.path.join(self.handoff, "findings-review.md"), "--row", "1")
+        self.assertEqual(code, 1, out)
+
+    def test_same_reply_answered_twice_is_refused(self):
+        reply = self.answered("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
+                              "findings: 0 blocking, 0 non-blocking\n", sent=(1,))
+        self.assertEqual(self.recheck(reply)[0], 0)
+        code, out = self.recheck(reply)
+        self.assertEqual(code, 1, out)
+        self.assertIn("already answered", out)
 
     def test_save_findings_refuses_a_security_withdrawal(self):
         code, out, err = run_script("collect_run_summary.py", "findings", os.path.join(
@@ -79,23 +198,51 @@ class FindingCheck(unittest.TestCase):
                                      "findings: 0 blocking, 0 non-blocking\n", "findings-security-recheck.md")))
         self.assertEqual(code, 1, out + err)
 
-    def test_summary_counts_withdrawals(self):
-        run_script("collect_run_summary.py", "record", self.spec_dir, "finding-check", "--task", "T01",
-                   "--reproduced", "3", "--security-routed", "1")
-        reply = self.reply("withdrawn: blocking: src/a.py:3 loop never ends, breaks plan T01 row 2\n"
-                           "findings: 0 blocking, 0 non-blocking\n")
-        self.assertEqual(self.recheck(reply)[0], 0)
-        run_script("collect_run_summary.py", "record", self.spec_dir, "stage", "--stage", "build")
-        code, out, err = run_script("collect_run_summary.py", "write", self.spec_dir)
-        self.assertEqual(code, 0, out + err)
+    def end_review(self, blocking, agent="reviewer-agent"):
+        """Record a reviewer's return with a blocking count and no file."""
+        self.script("begin", "--stage", "build", "--agent", agent, "--task", "T01")
+        return self.script("end", "--stage", "build", "--agent", agent, "--task", "T01", "--blocking", str(blocking),
+                           "--non-blocking", "0")
+
+    def test_summary_counts_send_back_from_its_own_record(self):
+        self.end_review(3)
+        self.end_review(1, agent="security-reviewer-agent")
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "1",
+                                "--security-routed", "1", "--sent-back", "2")
+        self.assertEqual(code, 0, out)
+        self.script("send-back", "--task", "T01", "--findings", os.path.join(self.handoff, "findings-review.md"),
+                    "--row", "1", "--row", "2")
+        self.script("record", "stage", "--stage", "build")
+        code, out = self.script("write")
+        self.assertEqual(code, 0, out)
         with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
             text = handle.read()
-        self.assertIn("3 reproduced, 1 security routed without reproduction, 1 sent back to their reviewer once, "
-                      "1 withdrawn by their reviewer, 0 stood with evidence", text)
+        self.assertIn("1 reproduced, 1 security routed without reproduction, 2 sent back to their reviewer once, "
+                      "0 withdrawn by their reviewer, 0 stood with evidence", text)
+
+    def test_finding_check_refuses_negative_counts(self):
+        self.end_review(1)
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "2",
+                                "--security-routed", "0", "--sent-back", "-1")
+        self.assertEqual(code, 2, out)
+        self.assertIn("negative", out)
+
+    def test_finding_check_refuses_counts_that_do_not_add_up(self):
+        self.end_review(3)
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "1",
+                                "--security-routed", "0", "--sent-back", "1")
+        self.assertEqual(code, 2, out)
+        self.assertIn("not yet tested", out)
+
+    def test_finding_check_refuses_when_no_reviewer_return_is_recorded(self):
+        code, out = self.script("record", "finding-check", "--task", "T01", "--reproduced", "1",
+                                "--security-routed", "0", "--sent-back", "0")
+        self.assertEqual(code, 2, out)
+        self.assertIn("cannot be checked", out)
 
     def test_finding_check_needs_its_counts(self):
-        code, out, err = run_script("collect_run_summary.py", "record", self.spec_dir, "finding-check", "--task", "T01")
-        self.assertNotEqual(code, 0, out + err)
+        code, out = self.script("record", "finding-check", "--task", "T01")
+        self.assertNotEqual(code, 0, out)
 
 
 if __name__ == "__main__":
