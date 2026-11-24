@@ -12,10 +12,12 @@
 
 ## Requirements
 <!-- Each: a trigger, a behaviour, and a number or clear pass/fail. One behaviour each. No design. -->
+<!-- Behaviour that must stay as it is: start the requirement with "Unchanged:"; it gets a pin test. -->
 <!-- An ID is R and digits only: R1, R2, ... Never R7a, R-7, R7.1 or REQ-7; renumber instead. -->
 | ID | Requirement | How it is tested (unit / integration / end-to-end) |
 | --- | --- | --- |
 | R1 | When …, the system … within … | |
+| R2 | Unchanged: …, as it does today | |
 
 ## Not doing
 - [What is deliberately out of scope]

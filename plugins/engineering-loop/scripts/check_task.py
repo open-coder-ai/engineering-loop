@@ -38,6 +38,7 @@ def main(argv=None):
     parser.add_argument("--head", help="the task's last commit; omit to compare the working tree")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--settings", help="the project's settings file (default: found through loop_paths.py)")
+    parser.add_argument("--tail", type=int, default=0, help="on a failure print only the last N lines of its text")
     args = parser.parse_args(argv)
     repo, spec_dir = os.path.abspath(args.repo), os.path.abspath(args.spec_dir)
     plan = os.path.join(spec_dir, "plan.md")
@@ -60,7 +61,10 @@ def main(argv=None):
             continue
         worst = max(worst, 1 if code == 1 else 2)
         print(f"{name}: {'FAILED' if code == 1 else 'COULD NOT CHECK'} (exit {code})")
-        for line in lines:
+        shown = lines[-args.tail:] if args.tail > 0 else lines
+        if len(shown) < len(lines):
+            print(f"  ({len(lines) - len(shown)} earlier line(s) left out: run {script} alone to read them)")
+        for line in shown:
             print(f"  {line}")
     print(f"task {args.task}: {'all three checks passed' if not worst else 'not passed; read the lines above'}")
     return worst

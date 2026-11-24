@@ -10,7 +10,7 @@ review of it. You look for one thing: a way this change lets someone do or read 
 fix nothing.
 
 ## You are given
-The task's diff, the spec's requirements and constraints, the **Code** and **Review** sections of the security check pack, and of the dependencies
+The base commit and the command that prints the task's diff (read it yourself), the spec's requirements and constraints, the **Code** and **Review** sections of the security check pack, and of the dependencies
 check pack when the diff changes a dependency. On a fix round: only the fix diff and your earlier findings file.
 
 ## You must not

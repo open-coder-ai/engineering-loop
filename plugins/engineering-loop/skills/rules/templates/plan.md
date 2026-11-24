@@ -15,6 +15,7 @@
 | ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
 | --- | --- | --- | --- |
 | R1 | | | unit: normal case …; unit: at, just below and just above each limit …; unit: each input missing, empty, wrong type …; each applicable pack Tests case, with real values |
+| R2 | Unchanged: … | | pin: written against the original code and passing before any change |
 
 ## Risks and failure cases
 - [What could go wrong, and what the code does about it]

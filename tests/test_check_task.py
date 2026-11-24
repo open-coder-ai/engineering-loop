@@ -94,5 +94,14 @@ class CheckTask(RepoCase):
         self.assertIn("sizing: COULD NOT CHECK (exit 2)", out)
         self.assertNotIn("all three checks passed", out)
 
+    def test_tail_keeps_only_the_last_lines_of_a_failing_check(self):
+        for name in ("a.py", "b.py", "c.py"):
+            write(self.repo, f"src/reports/{name}", "x = 1\n")
+        code, out, _ = self.check("--tail", "2")
+        self.assertEqual(code, 1, out)
+        self.assertIn("earlier line(s) left out", out)
+        self.assertNotIn("  tests locked: CHANGED", out)
+        self.assertIn("task T01: not passed", out)
+
     def test_a_missing_option_is_an_input_error(self):
         self.assertEqual(run_script("check_task.py", self.spec, "--task", "T01")[0], 2)
