@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 
+import check_backlog
 import check_tests_locked
 import loop_paths
 import project_verify
@@ -23,12 +24,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
 FINAL = ("merged", "failed", "parked")
 ENDED = ("failed", "parked", "blocked")
-ITEM = re.compile(r"^###\s+(W\d+):\s*(.*?)\s*$")
-AFTER = re.compile(r"\bAfter:\s*([^·\n]*)")
+WORK_ID = re.compile(r"^W\d+$")
 COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{40})(?![0-9a-fA-F])")
 FULL = re.compile(r"^[0-9a-f]{40}$")
 SETTING = r"^\s*-\s*{}:\s*(.*)$"
 GRACE = 5
+COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py takes it as its --timeout default
+MARGIN_SECONDS = 600
 HEARTBEAT = 30
 MAX_OUTPUT = 16 * 1024 * 1024
 SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
@@ -36,7 +38,6 @@ PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
 TOOLS = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
          "notebookedit", "todowrite")
 BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-PROJECT_BRANCH = re.compile(r"^project/[A-Za-z0-9][A-Za-z0-9._-]*$")
 BACKLOG_CHECK = [sys.executable, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
 PREFLIGHT = [sys.executable, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
 GATE_CHECK = [sys.executable, os.path.join(HERE, "loop_gate.py"), "check", "merge", "--base", "__BASE__", "--repo",
@@ -136,11 +137,27 @@ def count(value, unit):
     return None if found.group(1).lower() == "none" else float(found.group(1))
 
 
+def project_usd(budget):
+    """Return the optional project USD cap written as '[n] usd' on the Budget line: None when absent, else a float.
+
+    Raise Refused when the line names a usd amount that is not a positive finite number.
+    """
+    if not re.search(r"usd", budget or "", re.IGNORECASE):
+        return None
+    cap = count(budget, "usd")
+    if re.search(r"-\s*\d+(?:\.\d+)?\s*\]?\s*usd", budget, re.IGNORECASE) or cap == "missing" or (
+            cap is not None and (not math.isfinite(cap) or cap <= 0)):
+        raise Refused("preflight.md: the Budget line's '[n] usd' project cap is not a positive amount (write none, "
+                      "or leave the cap out)")
+    return cap
+
+
 def read_preflight(text):
     """Return what the driver acts on from the approved preflight.md, or raise Refused naming what is wrong."""
     branch = (field(text, "Project branch") or "").strip("[]` ")
-    if not PROJECT_BRANCH.match(branch):
-        raise Refused("preflight.md has no 'Project branch:' naming a branch such as project/demo")
+    if not loop_paths.PROJECT_BRANCH.match(branch):
+        raise Refused("preflight.md has no 'Project branch:' naming a branch such as project/demo (project/ then "
+                      f"lowercase letters, digits, single hyphens: what item sessions accept); got {branch!r}")
     default = (field(text, "Default branch") or "main").strip("[]` ")
     if not BRANCH.match(default):
         raise Refused(f"preflight.md names the default branch {default!r}, which is not a plain branch name")
@@ -152,6 +169,7 @@ def read_preflight(text):
     if budget is None or "missing" in limits.values():
         raise Refused("preflight.md has no 'Budget: per item [n] agent runs \u00b7 project [n or none] sessions \u00b7 "
                       "[n or none] tokens \u00b7 [n or none] hours' line")
+    usd_cap = project_usd(budget)
     per_session = setting(text, "Per session")
     session_limits = {"turns": None, "usd": None} if per_session is None else {
         unit: count(per_session, unit) for unit in ("turns", "usd")}
@@ -167,7 +185,8 @@ def read_preflight(text):
         suite += [] if value.strip("[]` .").lower() in ("", "none") else [
             command.strip() for command in re.findall(r"`([^`]+)`", value)]
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
-            "session_limits": session_limits, "stop_after": int(after.group()) if after else 3, "suite": suite}
+            "session_limits": session_limits, "usd_cap": usd_cap,
+            "stop_after": int(after.group()) if after else 3, "suite": suite}
 
 
 def allowed_commands(preflight):
@@ -197,15 +216,9 @@ def tool_rules(commands):
 
 
 def parse_backlog(text):
-    """Return the backlog's items in order as {id, title, after}."""
-    items = []
-    for line in text.splitlines():
-        found = ITEM.match(line)
-        if found:
-            items.append({"id": found.group(1), "title": found.group(2), "after": []})
-        elif items and AFTER.search(line):
-            items[-1]["after"] = re.findall(r"W\d+", AFTER.search(line).group(1))
-    return items
+    """Return the backlog's items in order as {id, title, after}, read as check_backlog.py reads them."""
+    return [{"id": token, "title": title, "after": check_backlog.after_of(fields)}
+            for token, title, fields, _ in check_backlog.parse_items(text) if WORK_ID.match(token)]
 
 
 def headless_entry(agent):
@@ -240,8 +253,20 @@ def session_argv(agent, prompt, commands, override=None, limits=None):
     return argv
 
 
+def result_of_output(output):
+    """Return the last JSON object of a session's output (the CLI's result), or None."""
+    try:
+        data = json.loads(output)
+    except ValueError:
+        return None
+    return next((item for item in reversed(data if isinstance(data, list) else [data]) if isinstance(item, dict)), None)
+
+
 def usage_of(output):
-    """Return (input plus output tokens, cache-read tokens) a session's JSON output reports, or None when none."""
+    """Return (all tokens, cache-read tokens) a session's JSON output reports, or None when it reports none.
+
+    All tokens are input, output, cache-creation and cache-read: every one of them counts against the budget.
+    """
     try:
         data = json.loads(output)
     except ValueError:
@@ -249,14 +274,22 @@ def usage_of(output):
     for item in reversed(data if isinstance(data, list) else [data]):
         usage = item.get("usage") if isinstance(item, dict) else None
         counts = [usage.get(key) for key in ("input_tokens", "output_tokens")] if isinstance(usage, dict) else [None]
-        if all(type(number) is int for number in counts):
-            cache = usage.get("cache_read_input_tokens")
-            return sum(counts), cache if type(cache) is int else 0
+        if all(type(number) is int and number >= 0 for number in counts):
+            extra = [usage.get(key) for key in ("cache_creation_input_tokens", "cache_read_input_tokens")]
+            extra = [number if type(number) is int and number >= 0 else 0 for number in extra]
+            return sum(counts) + sum(extra), extra[1]
     return None
 
 
+def cost_of(output):
+    """Return the USD a session's JSON output reports as total_cost_usd, or None when it reports none."""
+    item = result_of_output(output)
+    cost = item.get("total_cost_usd") if item else None
+    return float(cost) if type(cost) in (int, float) and math.isfinite(cost) and cost >= 0 else None
+
+
 def tokens_of(output):
-    """Return the tokens (input plus output) a session's JSON output reports, or None when it reports none."""
+    """Return the tokens a session's JSON output reports (cache tokens included), or None when it reports none."""
     found = usage_of(output)
     return found[0] if found else None
 
@@ -289,29 +322,36 @@ def output_of(path):
         return ""
 
 
-def run_command(argv, folder, env=None, base=""):
-    """Run an external check with __FOLDER__ and __BASE__ filled in; return its exit code, 2 when it cannot run."""
+def run_command(argv, folder, env=None, base="", timeout=600):
+    """Run an external check with __FOLDER__ and __BASE__ filled in; return its exit code, 2 when it cannot run.
+
+    It runs in its own process group; on a timeout the whole group is ended, not only the direct child.
+    """
     argv = [word.replace("__FOLDER__", folder).replace("__BASE__", base) for word in argv]
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
-        return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=600, env=env).returncode
-    except (OSError, subprocess.TimeoutExpired):
+        process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, env=env, **flags)
+    except OSError:
         return 2
+    try:
+        process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        end_group(process)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.communicate(timeout=GRACE)
+        return 2
+    except BaseException:
+        end_group(process)
+        raise
+    end_group(process, grace=False)
+    return process.returncode
 
 
 def run_git(repo, *args):
     """Run a git command and return (exit code, output)."""
     result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False, timeout=300)
     return result.returncode, (result.stdout if result.returncode == 0 else result.stdout + result.stderr).strip()
-
-
-def ask_gh(ctx, *args):
-    """Return the parsed JSON of a gh command, or raise Refused when GitHub could not be asked."""
-    try:
-        result = subprocess.run([*ctx["gh"], *args], capture_output=True, text=True, check=False, timeout=120,
-                                cwd=ctx["production"])
-        return json.loads(result.stdout) if result.returncode == 0 else None
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
 
 
 def context(args):
@@ -336,28 +376,72 @@ def context(args):
     }
 
 
+def start_time(pid):
+    """Return a process's start time as text (from /proc on Linux), or None when it cannot be read here."""
+    try:
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+            return handle.read().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def holder_alive(held):
+    """Say whether the process a lock names is still the one that took it: alive, and the same start time if known."""
+    if not alive(held.get("pid")):
+        return False
+    seen, recorded = start_time(held["pid"]), held.get("start")
+    return not (seen and recorded and seen != recorded)
+
+
 def take_lock(ctx):
-    """Take the driver lock for this project, or raise Refused when a live driver holds it."""
-    os.makedirs(os.path.dirname(ctx["lock"]), exist_ok=True)
-    for _ in range(2):
-        try:
-            handle = os.open(ctx["lock"], os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            held = read_json(ctx["lock"]) or {}
-            if alive(held.get("pid")):
-                raise Refused(f"another driver (process {held['pid']}) holds the lock for this project")
-            with contextlib.suppress(OSError):
-                os.remove(ctx["lock"])
-            continue
+    """Take the driver lock for this project, or raise Refused when a live driver holds it.
+
+    The lock is a file with this process's pid and start time, created whole and atomically (a hard link of a
+    finished temporary file, which fails if the lock exists). A stale lock is moved aside with one rename and
+    removed only when what was moved is the stale content that was judged; a lock another driver just created is put
+    back and respected.
+    """
+    folder = os.path.dirname(ctx["lock"])
+    os.makedirs(folder, exist_ok=True)
+    me = {"pid": os.getpid(), "start": start_time(os.getpid()), "at": now()}
+    handle, mine = tempfile.mkstemp(dir=folder, prefix=".lock-")
+    try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
-            out.write(json.dumps({"pid": os.getpid(), "at": now()}))
-        return
-    raise Refused(f"could not take the driver lock {ctx['lock']}")
+            out.write(json.dumps(me))
+        for _ in range(3):
+            try:
+                os.link(mine, ctx["lock"])
+                return
+            except FileExistsError:
+                pass
+            judged = read(ctx["lock"])
+            held = read_json(ctx["lock"]) or {}
+            if holder_alive(held):
+                raise Refused(f"another driver (process {held['pid']}) holds the lock for this project")
+            aside = f"{mine}.stale"
+            try:
+                os.rename(ctx["lock"], aside)
+            except OSError:
+                continue
+            if read(aside) == judged:
+                with contextlib.suppress(OSError):
+                    os.remove(aside)
+                continue
+            with contextlib.suppress(OSError):
+                os.link(aside, ctx["lock"])
+            with contextlib.suppress(OSError):
+                os.remove(aside)
+            raise Refused("another driver took the lock for this project while it was being checked")
+        raise Refused(f"could not take the driver lock {ctx['lock']}")
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(mine)
 
 
 def drop_lock(ctx):
     """Release the driver lock if this process holds it."""
-    if (read_json(ctx["lock"]) or {}).get("pid") == os.getpid():
+    held = read_json(ctx["lock"]) or {}
+    if held.get("pid") == os.getpid() and held.get("start") == start_time(os.getpid()):
         with contextlib.suppress(OSError):
             os.remove(ctx["lock"])
 
@@ -365,10 +449,11 @@ def drop_lock(ctx):
 def render(status):
     """Return status.md: one line of totals and a table of the items."""
     totals = status["totals"]
+    usd = f" · usd {totals['usd']:.4f}" if totals.get("sessions_costed") else ""
     lines = [f"# Project status: {status['project']}", "",
              f"Branch: {status['branch']} · started {totals['started_at']} · sessions {totals['sessions']} · tokens "
              f"{totals['tokens'] if totals['tokens'] is not None else 'unmeasured'} (cache reads "
-             f"{totals.get('cache_read_tokens', 0)}) · agent runs "
+             f"{totals.get('cache_read_tokens', 0)}){usd} · agent runs "
              f"{totals['agent_runs']} (self-reported, never a limit)"]
     if status.get("session"):
         held = status["session"]
@@ -466,12 +551,21 @@ def check_project(ctx, expected, preflight=False):
     load_preflight(ctx)
     checks = [(ctx["backlog_check"], "check_backlog.py verify-approval")]
     for argv, label in checks + [(ctx["preflight"], "preflight")] * preflight:
-        code = run_command(argv, ctx["folder"])
+        code = run_command(argv, ctx["folder"], timeout=preflight_seconds(ctx) if label == "preflight" else 600)
         if code == 2:
             raise Refused(f"{label} could not run")
         if code != 0:
             raise Stopped(f"{label} no longer passes", "a person to fix what it reports, then resume")
     return seen
+
+
+def preflight_seconds(ctx):
+    """Return how long the driver lets the preflight run: its per-command limit for every test command and the probe.
+
+    preflight.md has no per-command limit; preflight.py gives each command and the probe COMMAND_SECONDS, so the
+    driver allows that for each of them plus one more, and a margin for the checks that take no command.
+    """
+    return COMMAND_SECONDS * (len(ctx["cfg"]["suite"]) + 2) + MARGIN_SECONDS
 
 
 def load_preflight(ctx):
@@ -501,6 +595,16 @@ def budget_stop(ctx, status):
                           "a person to remove the token limit or fix the report")
         if (totals["tokens"] or 0) >= limits["tokens"]:
             raise Stopped(f"the project budget of {int(limits['tokens'])} tokens is reached", "a person to raise it")
+    cap = ctx["cfg"].get("usd_cap")
+    if cap is not None:
+        unreported = totals["sessions"] - totals.get("sessions_costed", 0)
+        per_session = ctx["cfg"].get("session_limits", {}).get("usd")
+        if unreported > 0 and per_session is None:
+            raise Stopped("a session did not report its cost and no per-session usd cap is set, so the usd budget "
+                          "cannot be checked (an unreported session counts at the per-session cap when there is one)",
+                          "a person to set a per-session usd cap, remove the usd cap, or fix the report")
+        if totals.get("usd", 0.0) + max(unreported, 0) * (per_session or 0.0) >= cap:
+            raise Stopped(f"the project budget of {cap:g} usd is reached", "a person to raise it")
     if limits["hours"] is not None:
         spent = datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(totals["started_at"])
         if spent.total_seconds() / 3600 >= limits["hours"]:
@@ -511,13 +615,25 @@ def run_suite(ctx, tree):
     """Run the approved test commands in a checkout; return the first command that fails or times out, else None."""
     if not ctx["cfg"]["suite"]:
         raise Refused("preflight.md names no test command to run on the project branch")
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     for command in ctx["cfg"]["suite"]:
         try:
-            done = subprocess.run(command, shell=True, cwd=tree, capture_output=True, text=True, check=False,
-                                  timeout=ctx["cfg"]["hours"] * 3600)
-        except subprocess.TimeoutExpired:
+            process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **flags)
+        except OSError:
             return command
-        if done.returncode != 0:
+        try:
+            process.communicate(timeout=ctx["cfg"]["hours"] * 3600)
+        except subprocess.TimeoutExpired:
+            end_group(process)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                process.communicate(timeout=GRACE)
+            return command
+        except BaseException:
+            end_group(process)
+            raise
+        end_group(process, grace=False)
+        if process.returncode != 0:
             return command
     return None
 
@@ -571,13 +687,15 @@ def settle(status, backlog):
 def new_item():
     """Return the status entry of an item that has not run."""
     return {"state": "waiting", "spec": None, "commit": None, "agent_runs": 0, "reason": None,
-            "attempts": 0, "floor": None, "base": None}
+            "attempts": 0, "elapsed": 0.0, "floor": None, "base": None}
 
 
-def run_session(ctx, status, prompt):
-    """Start one session in its own process group, wait up to the item time limit; return whether it ended itself.
+def run_session(ctx, status, prompt, entry=None):
+    """Start one session in its own process group, wait up to what is left of the item's time; return whether it ended.
 
-    The project budget is checked first, so no launch, a retry included, goes past it.
+    The project budget is checked first, so no launch, a retry included, goes past it. The seconds the session
+    runs are added to the item's `elapsed`, so the item's time limit holds across all of its sessions. Any exit,
+    an interrupt included, ends the session's process group and clears status["session"] before it propagates.
     """
     budget_stop(ctx, status)
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"])
@@ -592,28 +710,48 @@ def run_session(ctx, status, prompt):
                                        **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
-    status["session"] = {"pid": process.pid, "started_at": now()}
-    save(ctx, status)
+    begun = time.monotonic()
+    before = (entry or {}).get("elapsed") or 0.0
     finished = True
-    deadline = time.monotonic() + ctx["cfg"]["hours"] * 3600
-    while True:
-        try:
-            process.wait(timeout=max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
-            end_group(process, grace=False)
-            break
-        except subprocess.TimeoutExpired:
-            if time.monotonic() >= deadline:
-                end_group(process)
-                finished = False
+    try:
+        status["session"] = {"pid": process.pid, "started_at": now()}
+        save(ctx, status)
+        deadline = begun + max(0.0, ctx["cfg"]["hours"] * 3600 - before)
+        while True:
+            try:
+                process.wait(timeout=max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
+                end_group(process, grace=False)
                 break
-            status["session"]["heartbeat_at"] = now()
+            except subprocess.TimeoutExpired:
+                if time.monotonic() >= deadline:
+                    end_group(process)
+                    finished = False
+                    break
+                status["session"]["heartbeat_at"] = now()
+                if entry is not None:
+                    entry["elapsed"] = before + time.monotonic() - begun
+                save(ctx, status)
+    except BaseException:
+        end_group(process)
+        status["session"] = None
+        if entry is not None:
+            entry["elapsed"] = before + time.monotonic() - begun
+        with contextlib.suppress(Exception):
             save(ctx, status)
+        raise
     status["session"] = None
-    measured = usage_of(output_of(stem + ".out"))
+    if entry is not None:
+        entry["elapsed"] = before + time.monotonic() - begun
+    output = output_of(stem + ".out")
+    measured = usage_of(output)
     if measured is not None:
         totals["sessions_measured"] += 1
         totals["tokens"] = (totals["tokens"] or 0) + measured[0]
         totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + measured[1]
+    cost = cost_of(output)
+    if cost is not None:
+        totals["sessions_costed"] = totals.get("sessions_costed", 0) + 1
+        totals["usd"] = totals.get("usd", 0.0) + cost
     return finished
 
 
@@ -747,8 +885,25 @@ def deliver(ctx, status, item, result, spec):
     return None
 
 
+def end_item(ctx, status, item, entry, spec):
+    """Record an item's spec and runs, count the streak, settle the items after it, save and publish."""
+    entry["spec"] = os.path.basename(spec) if spec else None
+    entry["agent_runs"] = agent_runs(spec)
+    status["streak"] = 0 if entry["state"] == "merged" else status["streak"] + 1
+    settle(status, ctx["backlog"])
+    save(ctx, status)
+    publish(ctx, f"project status: {item} {entry['state']}")
+    print(f"{item}: {entry['state']}" + (f" ({entry['reason']})" if entry["reason"] else ""))
+
+
 def drive_item(ctx, status, item, prompt):
-    """Run sessions for one item until it has a result or has ended twice without one; set its state."""
+    """Run sessions for one item until it has a result or has ended twice without one; set its state.
+
+    The item stays `running` until deliver() returns None; only then is it `merged`. When deliver() raises, the item
+    is parked with the reason, the items after it are blocked by settle(), and the error goes on to stop the driver.
+    The item's time limit covers all its sessions (`elapsed`), and a session is counted in `attempts` when it
+    starts, so neither resets when the driver restarts.
+    """
     entry = status["items"][item]
     entry["state"] = "running"
     if entry.get("floor") is None:
@@ -761,32 +916,38 @@ def drive_item(ctx, status, item, prompt):
         if entry["attempts"] >= 2:
             entry.update(state="failed", reason="ended twice without a result")
             break
+        if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
+            entry.update(state="failed", reason=f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up")
+            break
         check_project(ctx, status["approval"])  # the agent does not check at step 0
-        print(f"{item}: starting a session (attempt {entry['attempts'] + 1})")
-        run_session(ctx, status, prompt)
+        entry["attempts"] += 1
+        save(ctx, status)
+        print(f"{item}: starting a session (attempt {entry['attempts']})")
+        run_session(ctx, status, prompt, entry)
         spec = spec_for(ctx, item, entry["floor"])
-        if not result_of(spec, item):
-            entry["attempts"] += 1
         save(ctx, status)
     else:
         result = result_of(spec, item)
-        entry.update(commit=result.get("commit"), reason=result.get("reason"), state=result["state"])
+        entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
         if any(key in result for key in OLD_KEYS):
             entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
                                                 "it now carries commit")
-        elif result["state"] == "merged":
+        elif result["state"] != "merged":
+            entry["state"] = result["state"]
+        else:
             check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
-            outcome = deliver(ctx, status, item, result, spec)
+            try:
+                outcome = deliver(ctx, status, item, result, spec)
+            except Exception as error:
+                entry.update(state="parked", reason=f"result.json says merged but it was not delivered: {error}")
+                end_item(ctx, status, item, entry, spec)
+                raise
             if outcome:
                 entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \
                     if outcome[0] == "failed" else outcome[1]
-    entry["spec"] = os.path.basename(spec) if spec else None
-    entry["agent_runs"] = agent_runs(spec)
-    status["streak"] = 0 if entry["state"] == "merged" else status["streak"] + 1
-    settle(status, ctx["backlog"])
-    save(ctx, status)
-    publish(ctx, f"project status: {item} {entry['state']}")
-    print(f"{item}: {entry['state']}" + (f" ({entry['reason']})" if entry["reason"] else ""))
+            else:
+                entry["state"] = "merged"
+    end_item(ctx, status, item, entry, spec)
 
 
 def next_repair(status):
@@ -935,7 +1096,7 @@ def start(args):
         status = {"project": ctx["project"], "branch": branch, "approval": approval,
                   "items": {item["id"]: new_item() for item in backlog},
                   "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
-                             "sessions_measured": 0,
+                             "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
                              "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
                   "incomplete": False, "final_pr": None}
         save(ctx, status)
@@ -960,9 +1121,12 @@ def resume(args):
             raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
         for entry in status["items"].values():
             entry.setdefault("attempts", 0)
+            entry.setdefault("elapsed", 0.0)
             entry.setdefault("floor", None)
             entry.setdefault("base", None)
         status["totals"].setdefault("cache_read_tokens", 0)
+        status["totals"].setdefault("sessions_costed", 0)
+        status["totals"].setdefault("usd", 0.0)
         return loop(ctx, status, backlog, preflight=True)
     finally:
         drop_lock(ctx)
@@ -979,7 +1143,7 @@ def stop(args):
     """Leave a stop request for a running driver."""
     ctx = context(args)
     held = read_json(ctx["lock"]) or {}
-    if not alive(held.get("pid")):
+    if not holder_alive(held):
         print("no driver is running for this project; nothing to stop")
         return 0
     write_atomic(ctx["stop_file"], now() + "\n")

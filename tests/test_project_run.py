@@ -351,7 +351,7 @@ class Unit(unittest.TestCase):
         self.assertIsNone(project_run.tokens_of("done"))
         self.assertIsNone(project_run.tokens_of('{"usage": {}}'))
         usage = '{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_read_input_tokens": 100}}'
-        self.assertEqual(project_run.usage_of(usage), (7, 100))
+        self.assertEqual(project_run.usage_of(usage), (107, 100))
 
     def test_the_render_has_no_pull_request_column(self):
         status = {"project": "demo", "branch": "project/demo", "stopped": None, "final_pr": None, "incomplete": False,
@@ -360,6 +360,180 @@ class Unit(unittest.TestCase):
         shown = project_run.render(status)
         self.assertIn("| Item | State | Spec | Commit |", shown)
         self.assertNotIn("Pull request |", shown)
+
+    def test_a_project_branch_the_item_sessions_refuse_is_refused_before_any_session(self):
+        for branch in ("project/Demo", "project/my_app", "project/v1.2", "project/a--b", "project/-a"):
+            with self.assertRaises(project_run.Refused, msg=branch):
+                project_run.read_preflight(preflight(**{"Project branch": branch}))
+        for branch in ("project/demo", "project/my-app", "project/v12"):
+            self.assertEqual(project_run.read_preflight(preflight(**{"Project branch": branch}))["branch"], branch)
+
+    def test_cache_tokens_count_and_the_cost_is_read_from_the_result(self):
+        usage = ('{"usage": {"input_tokens": 3, "output_tokens": 4, "cache_creation_input_tokens": 10, '
+                 '"cache_read_input_tokens": 100}, "total_cost_usd": 0.25}')
+        self.assertEqual(project_run.usage_of(usage), (117, 100))
+        self.assertEqual(project_run.tokens_of(usage), 117)
+        self.assertEqual(project_run.cost_of(usage), 0.25)
+        self.assertIsNone(project_run.cost_of('{"usage": {}}'))
+        self.assertIsNone(project_run.cost_of('{"total_cost_usd": -1}'))
+        self.assertIsNone(project_run.cost_of("done"))
+
+    def test_the_project_usd_cap_is_optional_and_a_malformed_one_is_refused(self):
+        budget = "per item [80] agent runs · project [80] sessions · [none] tokens · [none] hours"
+        self.assertIsNone(project_run.read_preflight(preflight())["usd_cap"])
+        self.assertIsNone(project_run.read_preflight(preflight(Budget=budget + " · [none] usd"))["usd_cap"])
+        self.assertEqual(project_run.read_preflight(preflight(Budget=budget + " · [12.5] usd"))["usd_cap"], 12.5)
+        for bad in ("[x] usd", "[0] usd", "-3 usd", "usd"):
+            with self.assertRaises(project_run.Refused, msg=bad):
+                project_run.read_preflight(preflight(Budget=budget + " · " + bad))
+
+    def test_the_usd_cap_stops_the_run_and_needs_every_session_to_report_its_cost(self):
+        ctx = {"cfg": {"limits": {"sessions": None, "tokens": None, "hours": None}, "usd_cap": 2.0}}
+        totals = {"sessions": 2, "sessions_costed": 2, "usd": 1.5}
+        project_run.budget_stop(ctx, {"totals": totals})
+        for changed, text in (({"usd": 2.0}, "2 usd"), ({"sessions_costed": 1}, "did not report its cost")):
+            with self.assertRaises(project_run.Stopped, msg=text) as caught:
+                project_run.budget_stop(ctx, {"totals": {**totals, **changed}})
+            self.assertIn(text, str(caught.exception))
+        ctx["cfg"]["usd_cap"] = None
+        project_run.budget_stop(ctx, {"totals": {**totals, "usd": 99.0, "sessions_costed": 0}})
+
+    def test_an_unreported_session_counts_at_the_per_session_usd_cap_when_there_is_one(self):
+        ctx = {"cfg": {"limits": {"sessions": None, "tokens": None, "hours": None}, "usd_cap": 2.0,
+                       "session_limits": {"turns": None, "usd": 0.5}}}
+        totals = {"sessions": 3, "sessions_costed": 2, "usd": 1.0}
+        project_run.budget_stop(ctx, {"totals": totals})
+        with self.assertRaises(project_run.Stopped) as caught:
+            project_run.budget_stop(ctx, {"totals": {**totals, "usd": 1.5}})
+        self.assertIn("2 usd", str(caught.exception))
+        ctx["cfg"]["session_limits"]["usd"] = None
+        with self.assertRaises(project_run.Stopped) as caught:
+            project_run.budget_stop(ctx, {"totals": totals})
+        self.assertIn("did not report its cost", str(caught.exception))
+        self.assertIn("per-session usd cap", str(caught.exception))
+
+    def test_run_suite_ends_the_whole_group_on_a_timeout_and_on_an_interrupt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; wait"], "hours": 2 / 3600}}
+            self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
+            with open(os.path.join(tmp, "pids"), encoding="utf-8") as handle:
+                pid = int(handle.read())
+            for _ in range(100):
+                if not project_run.alive(pid):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(pid))
+            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; wait"], "hours": 1}
+            def interrupt(*_args, **_kwargs):
+                """Wait for the suite to start its child, then interrupt."""
+                for _ in range(100):
+                    if os.path.exists(os.path.join(tmp, "pids2")):
+                        break
+                    time.sleep(0.1)
+                raise KeyboardInterrupt
+
+            with mock.patch.object(subprocess.Popen, "communicate", side_effect=interrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    project_run.run_suite(ctx, tmp)
+            with open(os.path.join(tmp, "pids2"), encoding="utf-8") as handle:
+                pid = int(handle.read())
+            for _ in range(100):
+                if not project_run.alive(pid):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(pid))
+            ctx["cfg"] = {"suite": ["true", "false", "true"], "hours": 1}
+            self.assertEqual(project_run.run_suite(ctx, tmp), "false")
+            ctx["cfg"]["suite"] = ["true"]
+            self.assertIsNone(project_run.run_suite(ctx, tmp))
+
+    def test_after_is_read_from_the_items_own_field_and_nowhere_else(self):
+        text = ("## M1: x\n\n### W001: One\n- After: none\n\n### W002: Two\n- After: W001 and W003\n- Must:\n"
+                "  - runs After: W009 first\n- Goal: see After: W008\n\n### W003: Three\n- Milestone: M1 · After: none\n")
+        self.assertEqual([(item["id"], item["after"]) for item in project_run.parse_backlog(text)],
+                         [("W001", []), ("W002", ["W001", "W003"]), ("W003", [])])
+        self.assertFalse(hasattr(project_run, "ask_gh"))
+
+    def test_run_command_ends_the_whole_group_on_a_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "child")
+            code = ("import subprocess, sys, time\n"
+                    f"child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    f"open({marker!r}, 'w').write(str(child.pid))\ntime.sleep(60)\n")
+            started = time.time()
+            self.assertEqual(project_run.run_command([sys.executable, "-c", code], tmp, timeout=2), 2)
+            self.assertLess(time.time() - started, 30)
+            child = int(open(marker, encoding="utf-8").read())
+            for _ in range(100):
+                if not project_run.alive(child):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(child))
+            self.assertEqual(project_run.run_command([sys.executable, "-c", "pass"], tmp, timeout=20), 0)
+
+    def test_the_preflight_gets_its_per_command_limit_for_each_command_plus_the_probe_and_a_margin(self):
+        ctx = {"cfg": {"suite": ["a", "b", "c"]}}
+        self.assertEqual(project_run.preflight_seconds(ctx), 900 * 5 + 600)
+        self.assertGreaterEqual(project_run.preflight_seconds(ctx), 900 * (3 + 1) + project_run.MARGIN_SECONDS)
+
+    def test_an_interrupted_session_ends_its_process_group_and_clears_the_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp,
+                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(60)' __PROMPT__",
+                   "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
+                   "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
+                           "session_limits": {"turns": None, "usd": None}}}
+            status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {},
+                      "totals": {"started_at": project_run.now(), "sessions": 0, "sessions_measured": 0, "tokens": None,
+                                 "agent_runs": 0}}
+            pids, real = [], project_run.save
+
+            def save(context, current):
+                """Save as usual; at the first heartbeat, interrupt."""
+                pids.append((current["session"] or {}).get("pid"))
+                real(context, current)
+                if len(pids) == 2:
+                    raise KeyboardInterrupt
+
+            with mock.patch.object(project_run, "HEARTBEAT", 0.3), mock.patch.object(project_run, "save", save):
+                with self.assertRaises(KeyboardInterrupt):
+                    project_run.run_session(ctx, status, "p")
+            self.assertIsNone(status["session"])
+            self.assertTrue(pids[0])
+            for _ in range(100):
+                if not project_run.alive(pids[0]):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(pids[0]))
+
+    def test_an_attempt_is_counted_and_saved_when_its_session_starts(self):
+        ctx = {"backlog": [], "cfg": {"hours": 1.0}}
+        status = {"approval": "h", "streak": 0, "items": {"W001": {**project_run.new_item(), "base": "t"}}}
+        seen = []
+        with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
+                                 project_tip=mock.DEFAULT, result_of=mock.DEFAULT, run_session=mock.DEFAULT,
+                                 check_project=mock.DEFAULT) as fakes:
+            fakes["result_of"].return_value = None
+            fakes["spec_for"].return_value = "/spec"
+            fakes["save"].side_effect = lambda c, st: seen.append(st["items"]["W001"]["attempts"])
+            fakes["run_session"].side_effect = KeyboardInterrupt
+            with self.assertRaises(KeyboardInterrupt):
+                project_run.drive_item(ctx, status, "W001", "prompt")
+        self.assertEqual(status["items"]["W001"]["attempts"], 1)
+        self.assertIn(1, seen)
+
+    def test_a_driver_that_died_after_two_started_sessions_does_not_start_a_third(self):
+        ctx = {"backlog": [], "cfg": {"hours": 1.0}}
+        status = {"approval": "h", "streak": 0, "totals": {},
+                  "items": {"W001": {**project_run.new_item(), "base": "t", "attempts": 2}}}
+        with mock.patch.multiple(project_run, save=mock.DEFAULT, spec_for=mock.DEFAULT, highest_spec=mock.DEFAULT,
+                                 project_tip=mock.DEFAULT, result_of=mock.DEFAULT, run_session=mock.DEFAULT,
+                                 check_project=mock.DEFAULT, publish=mock.DEFAULT, agent_runs=mock.DEFAULT) as fakes:
+            fakes["result_of"].return_value = None
+            fakes["spec_for"].return_value = None
+            project_run.drive_item(ctx, status, "W001", "prompt")
+            fakes["run_session"].assert_not_called()
+        self.assertEqual(status["items"]["W001"]["state"], "failed")
 
 
 class EachStepOnce(unittest.TestCase):
@@ -746,7 +920,8 @@ class Projects(unittest.TestCase):
         self.set_plan({"W001": "hang"})
         self.driver("start")
         item = self.status()["items"]["W001"]
-        self.assertEqual((item["state"], item["reason"]), ("failed", "ended twice without a result"))
+        self.assertEqual((item["state"], item["reason"]), ("failed", "the item's time limit of 0.0005 hours is used up"))
+        self.assertEqual(self.events_seen().count("session W001"), 1)
 
     def test_a_red_project_branch_gets_a_repair_item_before_any_other_item(self):
         self.set_plan({"W001": "break", "R001": "repair"})
@@ -1013,6 +1188,82 @@ class Projects(unittest.TestCase):
         self.assertIn("preflight.md", self.status()["stopped"]["reason"])
         self.assertFalse(os.path.exists(evil))
         self.assertEqual(self.events_seen().count("session W002"), 0)
+
+    def lock_ctx(self, tmp):
+        """Return a context holding only the lock path."""
+        return {"lock": os.path.join(tmp, "run", "demo.lock")}
+
+    def test_a_lock_is_written_whole_with_the_pid_and_start_time_and_dropped_only_by_its_owner(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = self.lock_ctx(tmp)
+            project_run.take_lock(ctx)
+            held = json.load(open(ctx["lock"], encoding="utf-8"))
+            self.assertEqual((held["pid"], held["start"]), (os.getpid(), project_run.start_time(os.getpid())))
+            self.assertEqual([name for name in os.listdir(os.path.dirname(ctx["lock"]))], ["demo.lock"])
+            with self.assertRaises(project_run.Refused):
+                project_run.take_lock(ctx)
+            project_run.drop_lock(ctx)
+            self.assertFalse(os.path.exists(ctx["lock"]))
+
+    def test_a_lock_of_a_dead_process_is_taken_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = self.lock_ctx(tmp)
+            os.makedirs(os.path.dirname(ctx["lock"]))
+            write(os.path.dirname(ctx["lock"]), "demo.lock", json.dumps({"pid": 2 ** 22 + 1234, "start": "1"}))
+            project_run.take_lock(ctx)
+            self.assertEqual(json.load(open(ctx["lock"], encoding="utf-8"))["pid"], os.getpid())
+
+    @unittest.skipIf(project_run.start_time(os.getpid()) is None, "no process start time on this system")
+    def test_a_live_pid_with_another_start_time_is_a_reused_pid_and_the_lock_is_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = self.lock_ctx(tmp)
+            os.makedirs(os.path.dirname(ctx["lock"]))
+            write(os.path.dirname(ctx["lock"]), "demo.lock", json.dumps({"pid": os.getpid(), "start": "1"}))
+            project_run.take_lock(ctx)
+            self.assertEqual(json.load(open(ctx["lock"], encoding="utf-8"))["start"], project_run.start_time(os.getpid()))
+
+    def test_a_lock_another_driver_creates_while_a_stale_one_is_judged_is_never_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = self.lock_ctx(tmp)
+            folder = os.path.dirname(ctx["lock"])
+            os.makedirs(folder)
+            write(folder, "demo.lock", json.dumps({"pid": 2 ** 22 + 1234, "start": "1"}))
+            fresh = json.dumps({"pid": os.getpid(), "start": project_run.start_time(os.getpid()), "at": "other"})
+            real = project_run.alive
+
+            def alive(pid):
+                """Judge the stale holder dead, as another driver replaces its lock with a fresh one."""
+                if pid == 2 ** 22 + 1234:
+                    write(folder, "demo.lock", fresh)
+                    return False
+                return real(pid)
+
+            with mock.patch.object(project_run, "alive", alive):
+                with self.assertRaises(project_run.Refused):
+                    project_run.take_lock(ctx)
+            self.assertEqual(open(ctx["lock"], encoding="utf-8").read(), fresh)
+            self.assertEqual(os.listdir(folder), ["demo.lock"])
+
+    def test_a_merged_claim_whose_delivery_is_refused_is_parked_and_no_later_item_runs(self):
+        write(self.tmp, "gate-rc", "2")
+        code, _, err = self.driver("start")
+        self.assertEqual(code, 2, err)
+        self.assertIn("could not run", err)
+        first = self.status()["items"]["W001"]
+        self.assertEqual(first["state"], "parked")
+        self.assertIn("was not delivered", first["reason"])
+        self.assertEqual(self.states()["W002"], "blocked")
+        self.assertNotIn("session W002", self.events_seen())
+        self.assertFalse(self.on_project_branch(first["commit"]))
+        shown = open(os.path.join(self.project, "status.md"), encoding="utf-8").read()
+        self.assertIn("| W001 | parked |", shown)
+
+    def test_the_status_carries_the_attempts_and_the_time_an_item_used(self):
+        self.set_plan({"W001": "crash"})
+        self.driver("start")
+        item = self.status()["items"]["W001"]
+        self.assertEqual((item["state"], item["attempts"]), ("failed", 2))
+        self.assertGreater(item["elapsed"], 0)
 
     def test_status_prints_the_item_table(self):
         self.driver("start")

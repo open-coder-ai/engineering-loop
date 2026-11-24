@@ -2,10 +2,15 @@
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 
-from helpers import can_symlink, run_script, write
+from helpers import SCRIPTS, can_symlink, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import check_backlog  # noqa: E402
+import project_run  # noqa: E402
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop",
                          "skills", "rules", "templates")
@@ -230,6 +235,45 @@ class CheckFaults(Folder):
         for entry in ("Bash(*)", "Bash", "*", "WebFetch", "rm -rf /;", "git push --force $X"):
             preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, {entry}\n"
             self.refused(f"preflight.md: '{entry}' is not a plain command prefix", preflight_md=preflight)
+
+    def test_a_bare_git_gh_shell_env_or_python_prefix_is_too_broad(self):
+        for entry in ("git", "gh", "sh", "zsh", "env", "python", "python3", "python3.12", "sh -c", "env FOO",
+                      "zsh run.sh", "git -c", "python3 -c", "SH"):
+            preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, `{entry}`\n"
+            self.refused(f"preflight.md: '{entry}' is too broad", preflight_md=preflight)
+
+    def test_a_path_wrapper_or_scriptless_interpreter_prefix_is_too_broad(self):
+        for entry in ("/usr/bin/git", "./git", "/bin/sh", "command git", "xargs git", "nice git", "sudo git", "find",
+                      "perl", "node", "timeout 5 git", "exec git", "find . -exec", "ruby", "php", "awk",
+                      "python3 -m", "/usr/bin/python3", "node -e", "perl -e", "git -C", "gh --repo"):
+            preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, `{entry}`\n"
+            self.refused(f"preflight.md: '{entry}' is too broad", preflight_md=preflight)
+
+    def test_a_named_subcommand_or_module_is_not_too_broad(self):
+        preflight = PREFLIGHT + (f"- Agent tool: claude 2 · {ALLOWED}"
+                                "`git add`, `git commit`, `git push`, `gh pr view`, `python3 -m unittest`, "
+                                "`python3 scripts/x.py`, `/usr/bin/git add`, `pytest`, `node tools/x.js`\n")
+        self.assertEqual(self.check(self.build(preflight_md=preflight))[0], 0)
+
+    def test_a_project_branch_the_item_sessions_refuse_is_refused_with_its_name(self):
+        for branch in ("project/Demo", "project/my_app", "project/v1.2", "project/a--b", "main"):
+            preflight = edit(PREFLIGHT, "Project branch: project/demo", f"Project branch: {branch}")
+            self.refused(f"Project branch '{branch}' is not accepted by the loop", preflight_md=preflight)
+
+    def test_the_project_usd_cap_is_optional_and_refused_when_malformed(self):
+        budget = "- Budget: per item 80 agent runs · project 400 sessions · none tokens · none hours"
+        for cap in ("", " · 12.5 usd", " · none usd", " · [3] usd"):
+            code, out = self.check(self.build(preflight_md=edit(PREFLIGHT, budget, budget + cap)))
+            self.assertEqual(code, 0, out)
+        for cap in (" · x usd", " · 0 usd", " · -2 usd", " · usd"):
+            self.refused("Budget has a usd cap that is not a positive number", preflight_md=edit(
+                PREFLIGHT, budget, budget + cap))
+
+    def test_after_reads_the_same_in_the_check_and_the_driver(self):
+        found = project_run.parse_backlog(BACKLOG)
+        parsed = check_backlog.parse_items(BACKLOG)
+        self.assertEqual([(item["id"], item["after"]) for item in found],
+                         [(token, check_backlog.after_of(fields)) for token, _, fields, _ in parsed])
 
     def test_a_wrapped_bash_rule_is_not_a_plain_prefix(self):
         preflight = PREFLIGHT + f"- Agent tool: claude 2 · {ALLOWED}python -m unittest, Bash(git diff *)\n"

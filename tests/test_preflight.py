@@ -13,6 +13,7 @@ from helpers import SCRIPTS, RepoCase, run_script, stand_in, write
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import preflight  # noqa: E402
+import project_run  # noqa: E402
 
 GH = """#!{python}
 import os, sys
@@ -51,7 +52,8 @@ def preflight_text(**changes):
         "Lint / format / type check": "`none`", "Rule tests": "`none`", "CI": "ci",
         "Outside programs": "none", "Keys and accounts": "none",
         "Guardrails": "none · Policies: none · Dependency allowlist: not used",
-        "Agent tool": "claude · Commands allowed without a prompt: `git status`", "Item merges": "pr-only",
+        "Agent tool": "claude · Commands allowed without a prompt: `git status`, `git add`, "
+                      "`git commit`, `python3 -m unittest`", "Item merges": "pr-only",
         "Budget": "per item [80] agent runs · project [80] sessions · [none] tokens · [none] hours",
         "Time limit per item": "1 hours", "Stop after": "[3] items failed or parked in a row",
     }
@@ -245,6 +247,12 @@ class DefaultBranch(Case):
         self.set_preflight(**{"Project branch": "main", "Item merges": "auto"})
         status, message = self.status(preflight.check_default_branch)
         self.assertEqual((status, "Item merges: auto" in message), ("FAIL", True))
+
+    def test_fails_when_the_project_branch_is_one_the_loop_refuses(self):
+        for branch in ("project/Demo", "project/my_app", "project/v1.2"):
+            self.set_preflight(**{"Project branch": branch})
+            status, message = self.status(preflight.check_default_branch)
+            self.assertEqual((status, branch in message), ("FAIL", True), branch)
 
     def test_item_merges_auto_on_a_project_branch_is_not_refused(self):
         self.set_preflight(**{"Item merges": "auto"})
@@ -550,6 +558,18 @@ class Agent(Case):
         status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
         self.assertEqual(status, "PASS", message)
         self.assertIn("refused", message)
+
+    def test_fails_when_the_allowed_commands_lack_what_an_item_session_runs(self):
+        for allowed, lacking in (("`git status`", "git add, git commit, python3"), ("`git add`, `python3 -m x`", "git commit"),
+                                 ("`git add`, `git commit`", "python3")):
+            self.set_preflight(**{"Agent tool": f"claude · Commands allowed without a prompt: {allowed}"})
+            status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
+            self.assertEqual(status, "FAIL", allowed)
+            self.assertIn(lacking, message)
+
+    def test_the_built_in_project_dry_run_fixture_lists_what_an_item_session_runs(self):
+        text = read(os.path.join(SCRIPTS, "dry_run_cases", "project-three-items", "project-folder"), "preflight.md")
+        self.assertEqual(preflight.missing_commands(project_run.allowed_commands(text)), [])
 
     def test_fails_when_the_session_runs_but_no_decision_appears(self):
         with mock.patch.dict(os.environ, {"FAKE_AGENT": "silent"}):

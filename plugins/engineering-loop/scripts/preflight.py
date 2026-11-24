@@ -34,6 +34,7 @@ MAX_TURNS = ("--max-turns", "4")
 DUMMY_PUSH = "https://127.0.0.1:9/unreachable.git"
 VERSION = re.compile(r"\d+(?:\.\d+)*")
 LATER = "after the skeleton item"
+NEEDED = ("git add", "git commit")
 
 
 class CouldNot(Exception):
@@ -162,6 +163,10 @@ def check_default_branch(ctx):
     if merges == "auto" and (branch == default or not branch.startswith("project/")):
         return "FAIL", (f"'Item merges: auto' aims at {branch or 'no project branch'}, not a project/ branch; a person "
                         "must set it to pr-only and approve again")
+    if branch and not loop_paths.PROJECT_BRANCH.match(branch):
+        return "FAIL", (f"the project branch '{branch}' is not one the loop accepts (item sessions refuse it as "
+                        "--base); a person must write project/ then lowercase letters, digits and single hyphens, "
+                        "and approve again")
     settings = read(ctx["settings"]) or ""
     found = re.search(r"^\s*-\s*Merge policy:\s*(.*)$", settings, re.MULTILINE)
     left = found and plain(found.group(1).split("<!--")[0]).lower() == "auto"
@@ -435,6 +440,18 @@ def probe_clone(root, where):
     return clone
 
 
+def missing_commands(allowed):
+    """Return the commands an item session needs (stage, commit, python for the plugin scripts) that are not allowed."""
+    def covers(need):
+        """Say whether an allowed prefix is the command or a longer form of it."""
+        return any(entry == need or entry.startswith(need + " ") for entry in allowed)
+
+    lacking = [need for need in NEEDED if not covers(need)]
+    if not any(re.match(r"^python[0-9.]*(?: |$)", entry) for entry in allowed):
+        lacking.append("python3 (for the plugin scripts)")
+    return lacking
+
+
 def check_agent(ctx):
     """Check 11: the agent tool starts a non-interactive session, and the gate's hook decision appears in its output."""
     text = ctx["pre"]
@@ -442,9 +459,14 @@ def check_agent(ctx):
     headless = project_run.read_json(project_run.HEADLESS) or {}
     agent = ctx["agent"] or (named if named in headless else "claude")
     try:
-        argv = project_run.session_argv(agent, PROBE, project_run.allowed_commands(text), ctx["agent_command"])
+        allowed = project_run.allowed_commands(text)
+        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"])
     except project_run.Refused as error:
         return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
+    lacking = missing_commands(allowed)
+    if lacking:
+        return "FAIL", (f"'Commands allowed without a prompt' lacks what an item session runs: {', '.join(lacking)}; "
+                        "a person must add them and approve again")
     if not ctx["agent_command"] and os.path.basename(argv[0]) == "claude":
         argv = argv[:1] + list(MAX_TURNS) + argv[1:]
     if shutil.which(argv[0]) is None:
@@ -570,7 +592,8 @@ def main(argv=None):
     parser.add_argument("--gh", default="gh", help="the gh command line")
     parser.add_argument("--agent", help="the agent tool whose headless command is probed (default: from preflight.md)")
     parser.add_argument("--agent-command", help="probe with this command line; __PROMPT__ and __ALLOWED__ stand in")
-    parser.add_argument("--timeout", type=int, default=900, help="seconds a command or the probe session may take")
+    parser.add_argument("--timeout", type=int, default=project_run.COMMAND_SECONDS,
+                        help="seconds a command or the probe session may take")
     args = parser.parse_args(argv)
     words = args.words[1:] if args.words[:1] == ["check"] else args.words
     if len(words) > 1:
