@@ -17,7 +17,8 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   `fix-round` for each fix round, `refusal` for each refusal, whether
   from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
   script's name; agent: the one whose work it stopped; where),
-  `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
+  `red` for each locked test whose red run you watched in build step 3 (task, `--test` the file and name,
+  `--output` the runner's own one failing line; refused when it shows no failure), `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
   Every agent run has one `start` before and one `agent` after, each with `--model`.
 - **Saving a reply.** An agent with no shell (the spec critic and plan challenger agents) cannot write
@@ -28,6 +29,10 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   file; a refusal wrote nothing: save the reply again, in full. It records nothing and proves the count, not the
   wording. Then `end` with `--findings-file`. The two reviewer agents have a shell and save their own file with the
   same command (build stage). The explorer agent's reply is not findings: `plan` saves it with one plain write.
+- **Branch triage.** `collect_run_summary.py triage [spec-folder]` checks the verdicts saved in
+  `.run/handoff/branch/triage.md` (format: `findings-format.md`, Verdicts) against `non-blocking.md`: one each. Any other
+  line, or a different number of lines, is refused and records nothing; it records the counts, and the run summary
+  shows them. `collect_run_summary.py red-runs [spec-folder]` prints the `red` records.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.

@@ -107,9 +107,9 @@ folder of the `SKILL.md` you are reading.
   estimate spend), and add `--wrong-report` when your check showed the return wrong. The run summary is refused while
   an agent's `start` and `agent` records differ in number, or while a committed task has no build agent run recorded.
   The other record kinds, `save-findings` and `--amend` are in `run-log.md`, read where a stage names it.
-- **Fix round.** Give the real output, the findings file or the refusal text to the **same agent**, with its own
-  `begin` before and `end` after, and record a `fix-round`. Re-run only the check that failed, and have a reviewer
-  re-review only what changed. The limits are under Limits.
+- **Fix round.** Give the real output, the findings file or the refusal text to the agent build step 7 names for
+  that round (a fresh one for the last), with its own `begin` before and `end` after, and record a `fix-round`.
+  Re-run only the check that failed, and have a reviewer re-review only what changed. The limits are under Limits.
 - **spec.md changed after the spec stage.** The spec critic agent reads the changed requirements again before any work
   goes on, and `check_coverage.py [spec-folder] --stage plan` runs again.
 

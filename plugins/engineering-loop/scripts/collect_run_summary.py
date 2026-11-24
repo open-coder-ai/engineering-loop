@@ -29,16 +29,19 @@ REQUIRED = {
     "question": (),
     "guardrails": ("policies",),
     "fingerprint": ("task", "fingerprint"),
+    "red": ("task", "test", "output"),
+    "triage": ("total", "fix", "leave"),
 }
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
+VERDICT_LINE = re.compile(r"^(fix before merge|leave):\s*\S", re.IGNORECASE)
 PLANNER_LINE = re.compile(r"^planner:\s*(?:yes|no)\s*$", re.IGNORECASE)
 LABEL_WORD = re.compile(r"\bblocking\b", re.IGNORECASE)
 FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
-    "fingerprint",
+    "fingerprint", "test", "output", "total", "fix", "leave",
 )
 
 
@@ -67,7 +70,10 @@ def given(args):
 
 
 def record(args):
-    """Append one event to the run log."""
+    """Append one event to the run log; a red record must be one line that shows a failure."""
+    if args.kind == "red" and args.output is not None and (
+            "\n" in args.output.strip() or not FAILURE_LINE.search(args.output)):
+        stop("red --output is the runner's one failing line for the test (it names an error, failure or assertion)")
     add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")
     return 0
@@ -180,6 +186,17 @@ def decisions(spec_dir):
     return len(rows), [cells[0] for cells in rows if len(cells) > 4 and cells[4].lower() == "low"]
 
 
+def non_blocking_line(events):
+    """Return the non-blocking line: how many were returned and the branch review's verdict on each."""
+    returned = sum(event.get("non_blocking", 0) for event in events if event["kind"] == "agent")
+    verdicts = [event for event in events if event["kind"] == "triage"]
+    if not verdicts:
+        return f"Non-blocking findings: {returned} returned · branch review verdicts: none recorded"
+    last = verdicts[-1]
+    return (f"Non-blocking findings: {returned} returned · branch review verdicts on {last['total']}: "
+            f"{last['fix']} fix before merge, {last['leave']} leave")
+
+
 def summary(spec_dir, events, result, ci, left_open):
     """Return the text of run-summary.md."""
     heading = re.search(r"^# Spec (.+)$", read_text(os.path.join(spec_dir, "spec.md")), re.MULTILINE)
@@ -210,6 +227,7 @@ def summary(spec_dir, events, result, ci, left_open):
         "| --- | --- | --- | --- | --- | --- |",
         *refusal_rows(events),
         "",
+        f"- {non_blocking_line(events)}",
         f"- CI: {ci} · Left open (non-blocking): {left_open}",
     ]
     return "\n".join(lines) + "\n"
@@ -371,6 +389,17 @@ def fingerprint_of(text):
             lines.append(line)
     failing = [line for line in lines if FAILURE_LINE.search(line)] or lines
     return hashlib.sha256("\n".join(failing).encode("utf-8")).hexdigest()[:16]
+
+
+def red_runs(args):
+    """Print the red runs recorded in build, one line per locked test; exit 1 when there are none."""
+    events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
+    reds = [event for event in events if event["kind"] == "red"]
+    for event in reds:
+        print(f"{event['task']} | {event['test']} | {event['output']}")
+    if not reds:
+        print("red runs: none recorded; break each requirement's test yourself")
+    return 0 if reds else 1
 
 
 def fingerprint(args):
@@ -544,6 +573,27 @@ def findings(args):
     return 0 if counts else 1
 
 
+def triage(args):
+    """Check the branch review's verdict on each rolled-up non-blocking line, then record the counts."""
+    handoff = os.path.join(args.spec_dir, ".run", "handoff", "branch")
+    rolled = [line for line in read_text(os.path.join(handoff, "non-blocking.md")).splitlines() if line.strip()]
+    said = [(number, line.strip()) for number, line in enumerate(
+        read_text(os.path.join(handoff, "triage.md")).splitlines(), 1) if line.strip()]
+    for number, line in said:
+        if not VERDICT_LINE.match(line):
+            print(f"triage: REFUSED, nothing recorded (triage.md line {number} is not 'fix before merge:' or "
+                  f"'leave:' followed by the finding: {line[:80]!r})")
+            return 1
+    if len(said) != len(rolled):
+        print(f"triage: REFUSED, nothing recorded (non-blocking.md has {len(rolled)} line(s), "
+              f"triage.md has {len(said)} verdict(s); one verdict for each, in order)")
+        return 1
+    fix = sum(1 for _, line in said if line.lower().startswith("fix"))
+    add_event(args.spec_dir, "triage", {"total": len(said), "fix": fix, "leave": len(said) - fix})
+    print(f"triage: recorded {len(said)} verdict(s): {fix} fix before merge, {len(said) - fix} leave")
+    return 0
+
+
 TASK_STATES = ("not-started", "in-progress", "done", "failed", "blocked")
 HEAD_FIELDS = ("Production repo", "Branch", "Head commit", "Pushed", "Stage", "State", "Build↔verify cycle",
                "Verification", "Pull request", "Merge policy")
@@ -696,7 +746,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")
     rec.add_argument("spec_dir", help="the spec folder in the specs repo")
-    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint"}),
+    rec.add_argument("kind", choices=sorted(set(REQUIRED) - {"fingerprint", "triage"}),
                      help="cancelled: a started agent you stopped before it returned; stage: a stage that ran")
     rec.add_argument("--stage", choices=STAGES)
     rec.add_argument("--agent", help="agent name, for example reviewer-agent")
@@ -716,6 +766,8 @@ def main(argv=None):
     rec.add_argument("--actual", type=int, help="task: files the diff changed")
     rec.add_argument("--commit", action="append", help="task: a commit hash; repeat for more")
     rec.add_argument("--policies", help="guardrails: the armed policies, or 'none (instructions only)'")
+    rec.add_argument("--test", help="red: the locked test, file and name")
+    rec.add_argument("--output", help="red: the runner's own failing line for that test, observed in step 3")
     rec.add_argument("--count", type=int, help="question: how many were asked in the batch (default 1)")
     rec.set_defaults(run=record)
     wri = commands.add_parser("write", help="write run-summary.md from the run log")
@@ -764,6 +816,13 @@ def main(argv=None):
     fpr.add_argument("--task", required=True, help="task ID, for example T01")
     fpr.add_argument("--file", help="the failing check output (default: stdin)")
     fpr.set_defaults(run=fingerprint)
+
+    tri = commands.add_parser("triage", help="check the branch review verdicts on non-blocking lines")
+    tri.add_argument("spec_dir", help="the spec folder in the specs repo")
+    tri.set_defaults(run=triage)
+    red = commands.add_parser("red-runs", help="print the red runs recorded for the locked tests")
+    red.add_argument("spec_dir", help="the spec folder in the specs repo")
+    red.set_defaults(run=red_runs)
 
     prg = commands.add_parser("progress", help="render .run/progress.md from the run log and git")
     prg.add_argument("spec_dir", help="the spec folder in the specs repo")

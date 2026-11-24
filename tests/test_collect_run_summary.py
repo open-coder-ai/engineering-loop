@@ -895,3 +895,54 @@ class Fingerprint(unittest.TestCase):
 
     def test_empty_output_is_refused(self):
         self.assertNotEqual(self.fingerprint("")[0], 0)
+
+
+class RedAndTriage(unittest.TestCase):
+    """collect_run_summary.py red records and the branch triage line."""
+
+    setUp = CollectRunSummary.setUp
+    record = CollectRunSummary.record
+    ran = CollectRunSummary.ran
+    summary = CollectRunSummary.summary
+
+    def triage(self, rolled, verdicts):
+        """Write the roll-up and the verdict files and run triage."""
+        write(self.spec_dir, ".run/handoff/branch/non-blocking.md", rolled)
+        write(self.spec_dir, ".run/handoff/branch/triage.md", verdicts)
+        return run_script("collect_run_summary.py", "triage", self.spec_dir)
+
+    def test_red_is_recorded_and_printed(self):
+        self.record("red", "--task", "T01", "--test", "tests/t.py: empty", "--output", "FAIL: test_empty 0 != 1")
+        code, out, _ = run_script("collect_run_summary.py", "red-runs", self.spec_dir)
+        self.assertEqual(code, 0)
+        self.assertIn("T01 | tests/t.py: empty | FAIL: test_empty 0 != 1", out)
+
+    def test_red_without_a_failure_is_refused(self):
+        for output in ("ok", "FAIL a\nFAIL b"):
+            code, _, _ = run_script("collect_run_summary.py", "record", self.spec_dir, "red", "--task", "T01",
+                                    "--test", "t", "--output", output)
+            self.assertNotEqual(code, 0, output)
+
+    def test_no_red_runs_is_exit_1(self):
+        write(self.spec_dir, ".run/run-log.jsonl", "")
+        self.assertEqual(run_script("collect_run_summary.py", "red-runs", self.spec_dir)[0], 1)
+
+    def test_triage_counts_reach_the_summary(self):
+        self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--non-blocking", "3")
+        code, out, err = self.triage("non-blocking: a\nnon-blocking: b\nnon-blocking: c\n",
+                                     "fix before merge: a\nleave: b\nLeave: c\n")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("Non-blocking findings: 3 returned · branch review verdicts on 3: 1 fix before merge, 2 leave",
+                      self.summary())
+
+    def test_no_triage_is_said_so(self):
+        self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--non-blocking", "1")
+        self.assertIn("branch review verdicts: none recorded", self.summary())
+
+    def test_malformed_or_missing_verdict_records_nothing(self):
+        self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--non-blocking", "2")
+        for verdicts in ("fix before merge: a\nmaybe: b\n", "leave: a\n", "leave: a\nleave:\n"):
+            code, out, _ = self.triage("non-blocking: a\nnon-blocking: b\n", verdicts)
+            self.assertEqual(code, 1, verdicts)
+            self.assertIn("REFUSED", out)
+        self.assertIn("none recorded", self.summary())
