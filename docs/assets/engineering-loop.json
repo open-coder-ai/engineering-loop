@@ -97,7 +97,7 @@
     "gate": "the plugin's own gate refuses here: the loop's five rules, checked by a script, no model",
     "script": "a check script the orchestrator agent runs, before checking again by reading",
     "agent": "an agent in its own fresh session: it gets files, never the conversation",
-    "outer": "outer loop: the run skill takes the orchestrator agent through the five stages, and back from verify to build on a fail",
+    "outer": "outer loop: the run skill takes the orchestrator agent through the five stages, and back to plan, then build, on a fail",
     "inner": "inner loop: inside a stage, that stage's skill has the orchestrator agent start agents, check their work itself and send fixes back",
     "production": "production repo: code and tests only, through a pull request",
     "specs": "specs repo, the one you point the loop at: every spec, plan and record; nothing of the loop is in the production repo"

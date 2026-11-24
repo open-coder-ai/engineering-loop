@@ -18,7 +18,7 @@ plan that breaks a rule or a decision, or an architectural decision citing no ID
 - Write or edit any file: your whole reply is the findings, in the findings format; the orchestrator agent saves it
 
 ## Check
-1. **Coverage.** Every requirement has real test cases, including each pack's **Tests** cases and the boundary
+1. **Coverage.** Every requirement has real test cases, including the boundary
    cases, and a task. Nothing in the plan lacks a requirement, and every document the change makes untrue has a task.
    The script already checked IDs, wording, sizing blocks, task order, shared test files, Interfaces lines and the
    Checks line against the areas: do not repeat it.

@@ -28,7 +28,7 @@ Everything below is on `main`. Plugin version 0.11.0.
   loop. Ten agents, listed in `plugin.json`.
 - **Check scripts** in `plugins/engineering-loop/scripts/`, with unit tests and a CI workflow. Measured on
   2026-11-22: 562 tests, all passing on Linux (the Windows run is unmeasured) (`python3 -m unittest discover -s tests`).
-- **The loop's own four rules**, enforced by `scripts/loop_gate.py`: a hook in Claude Code, a script the
+- **The loop's own five rules**, enforced by `scripts/loop_gate.py`: a hook in Claude Code, a script the
   orchestrator agent runs in every agent.
 - **Check packs** chosen by what a change touches (`skills/rules/checks/`, `scripts/select_checks.py`), the
   security reviewer agent, and a budget per run (`collect_run_summary.py budget`).
