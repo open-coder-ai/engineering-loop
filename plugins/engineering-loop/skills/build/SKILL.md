@@ -118,9 +118,10 @@ Write a short diagnosis in `[spec-folder]/.run/handoff/T[nn]/diagnosis.md`, then
 | Still failing | Mark failed; dependents are blocked; independent tasks carry on |
 
 ## A PLAN GAP
-An agent returns "PLAN GAP", or your check finds EXCEEDED, UNDECLARED or an unlisted dependency: stop that task and
+An agent returns "PLAN GAP" or "TEST QUESTION", or your check finds EXCEEDED, UNDECLARED or an unlisted dependency: stop that task and
 write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
-step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md.
+step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md. A gap whose answer is already in the plan is a fix round for the task, not a gap. Record
+every PLAN GAP in the run log ("Run log" in the rules core); the third on one task fails it.
 
 ## After the last task
 - If there are two or more tasks, start `engineering-loop:reviewer-agent` once on the whole branch diff against the whole

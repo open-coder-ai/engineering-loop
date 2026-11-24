@@ -36,4 +36,4 @@ Each pack has five sections, and each agent applies its own:
   is acceptable; if it cannot be fixed within the task, the task is failed or goes to the user.
 - The selection sees paths, lines added and lines removed, and the settings file's "Sensitive paths": any change to
   a file listed there, a deletion included, selects the security pack and the security reviewer agent. It prints why
-  it picked each area. A pack that plainly applies and was not picked is yours to add.
+  it picked each area. A pack that plainly applies and was not picked is a PLAN GAP: the planner adds it to the task's Checks.

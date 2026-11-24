@@ -297,10 +297,6 @@ class ShowOneTask(unittest.TestCase):
         self.assertEqual((code, err), (0, ""), out)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class PlanTasks(unittest.TestCase):
     """check_coverage.py --stage plan checks the tasks the orchestrator agent used to check by hand."""
 
@@ -367,3 +363,7 @@ class PlanTasks(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"check packs \(as planned\): .*api\.md, .*security\.md")
         self.assertIn("security reviewer agent: yes", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

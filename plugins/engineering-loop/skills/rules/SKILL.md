@@ -141,12 +141,14 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   so (see `check-packs.md`).
 - The path is the plan's `→ small` or `→ full`. A diff that exceeds the block or touches an undeclared area is a PLAN
   GAP. Two wrong reports caught by your own check, or the reviewer agent saying a test does not test its requirement,
-  move the task to full.
-- **Quick work**: a spec with three requirements or fewer and a single small task skips the plan challenger agent.
+  report it to the planner as a PLAN GAP (the planner changes the path).
+- **Quick work**: a spec with three requirements or fewer and a single small task skips the plan challenger agent, so you check that every file a task lists that is not new exists and that every
+  untrue document has a task.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
 ## Limits
 - Fix rounds: three per task in build; two in spec and plan; three for CI failures in ship; two build↔verify cycles.
+  At most two PLAN GAPs per task; a third marks the task failed and its dependents blocked.
 - A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks
   that depend on it. If any task is failed at the end, do not ship: stop and report.
 - **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
