@@ -203,6 +203,14 @@ class OutsideTheRepo(Gate):
         for command in self.MERGES:
             self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
 
+    def test_gh_repo_from_the_environment_is_read_like_dash_r(self):
+        for command in ("GH_REPO=o/r gh pr merge 5", "env GH_REPO=o/r gh pr merge 5", "export GH_REPO=o/r; gh pr merge 5",
+                        "GH_REPO=o/r gh api -X PUT repos/o/r/pulls/5/merge"):
+            self.assertTrue(self.hook(command, cwd=self.tools), command)
+        env = dict(self.env, GH_REPO=self.slug)
+        self.assertTrue(self.hook("gh pr merge 5", cwd=self.tools, env=env))
+        self.silent(("GH_REPO=other/repo gh pr merge 5", "GH_REPO=o/r gh pr merge 5 -R other/repo"), cwd=self.tools)
+
     def test_the_repo_is_found_from_the_saved_links_too(self):
         home = self.env["ENGINEERING_LOOP_HOME"]
         env = {"ENGINEERING_LOOP_HOME": home, "PATH": self.env["PATH"], "FAKE_GH_LOG": self.env["FAKE_GH_LOG"],
@@ -544,6 +552,17 @@ class Lookups(Gate):
                     "gh pr merge 5 -R ../x", "gh pr merge 5 -R o/r/extra")
         for command in commands:
             self.assertIn("could not find which branch", self.hook(command) or "", command)
+        self.assertEqual(self.calls(), [])
+
+    def test_a_gh_repo_that_is_not_owner_name_is_never_sent_to_gh(self):
+        self.git("checkout", "-q", "main")
+        self.env.update({"FAKE_GH_HEAD": "loop/001-export", "FAKE_GH_BASE": "main"})
+        for value in ("attacker.example/o/r", "github.com/o/r", "'a b/c'", "../x", "o/r/extra"):
+            self.assertIn("could not find which branch", self.hook(f"GH_REPO={value} gh pr merge 5") or "", value)
+            self.assertIn("could not find which branch",
+                          self.hook("gh pr merge 5", env=dict(self.env, GH_REPO=value.strip("'"))) or "", value)
+        for command, env in (("gh pr merge 5 -R 'o/r\n'", self.env), ("gh pr merge 5", dict(self.env, GH_REPO="o/r\n"))):
+            self.assertIn("could not find which branch", self.hook(command, env=env) or "", command)
         self.assertEqual(self.calls(), [])
 
     def test_a_bare_number_and_the_origins_own_url_are_still_asked(self):

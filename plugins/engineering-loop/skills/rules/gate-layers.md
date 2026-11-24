@@ -12,8 +12,12 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   It also reads the commands that `git bisect run`, `git submodule foreach`, `git difftool -x` and
   `git -c core.fsmonitor=` run. It reads `#` comments as bash does, and it refuses a git or gh command whose quoting it
   cannot read (an unclosed quote, or `$'...'` and `$"..."` words, except as the value of `-m`). It does not see other
-  interpreters or binaries that call git, or changes made earlier in the same command.
-- It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` only as
+  interpreters or binaries that call git, or changes made earlier in the same command, except a branch switch: after
+  `git checkout <branch>`, `-b`, `-B`, `--detach`, `git switch` or `git worktree add` with a later `cd`, a push of `HEAD`,
+  `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
+  (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
+  the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
+- It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` (or `GH_REPO`, when there is no `-R`) only as
   `OWNER/NAME`; a branch name, another host or any other text from the command is never sent to gh, so a merge or base
   change it names that way is refused as one it cannot tie to a branch. Name the pull request by its number.
 - In a known production repo it refuses to rewrite, move or delete a loop branch (`git branch -f|-m|-M|-d|-D`,
@@ -37,7 +41,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   are read after percent-decoding, without a host or trailing slash, GraphQL at `graphql` or `/graphql`, and the last
   `-X` or `--method` wins.
 - The secret-file rule also covers the untracked files a `git add -A`, `--all`, `.` or a folder in the same command
-  stages, and runs over every commit being pushed, opened or merged, not only at commit.
+  stages, and runs over every commit being pushed, opened or merged, not only at commit. `verify_record.py ci` runs
+  it over the commits the verified head adds.
 - Git hooks, which a person may install (`loop_gate.py git-hooks install`), judge what is actually committed, merged
   and pushed, by any program. `--no-verify`, deleting them and setting another hooks path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.

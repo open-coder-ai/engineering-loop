@@ -14,7 +14,7 @@ KEY = "github.com/acme/app"
 LIMIT = 140
 PREFIXES = {0: "engineering-loop: verified", 1: "engineering-loop: not verified:",
             2: "engineering-loop: could not judge:"}
-LINE_STARTS = ("verified: ", "tests locked: ", "loop files: ", "engineering-loop: ")
+LINE_STARTS = ("verified: ", "tests locked: ", "loop files: ", "secret files: ", "engineering-loop: ")
 NOTE = "lock history: not available in this checkout"
 
 
@@ -108,6 +108,17 @@ class CiVerify(RepoCase):
         self.assertEqual(self.ci(), (0, ["engineering-loop: verified"]))
         self.assertEqual(self.ci("--merge"), (0, ["engineering-loop: verified"]))
         self.assertEqual(self.snapshot(), before)
+
+    def test_a_range_that_adds_a_secret_named_file_is_refused_and_a_public_key_passes(self):
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        write(self.repo, "id_rsa.pub", "ssh-rsa AAAA\n")
+        self.commit("public key")
+        self.finished()
+        self.assertEqual(self.ci()[0], 0)
+        write(self.repo, ".env", "TOKEN=1\n")
+        self.commit("env")
+        self.finished()
+        self.refused("secret files: .env")
 
     def test_a_run_without_a_tests_lock_passes_when_the_record_says_none(self):
         self.finished(lock=False)
@@ -203,6 +214,31 @@ class CiVerify(RepoCase):
         self.assertEqual(lines[-1], f"engineering-loop: verified ({NOTE})")
         self.assertIn(f"engineering-loop: note: {NOTE}", lines)
         self.assertEqual(self.ci()[1], ["engineering-loop: verified"])
+
+    def test_the_secret_check_in_a_shallow_production_clone_passes_or_could_not_judge_without_a_crash(self):
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        self.finished()
+        head = self.git("rev-parse", "HEAD")
+        outcomes = {}
+        for name in ("with the default branch", "without it"):
+            folder = tempfile.TemporaryDirectory()
+            self.addCleanup(folder.cleanup)
+            clone = os.path.join(folder.name, "clone")
+            if name == "without it":
+                self.git("init", "-q", clone)
+                self.git("fetch", "-q", "--depth", "1", f"file://{self.repo}", head, repo=clone)
+                self.git("checkout", "-q", "--detach", "FETCH_HEAD", repo=clone)
+            else:
+                self.git("clone", "-q", "--depth", "1", f"file://{self.repo}", clone)
+            code, out, err = run_script("verify_record.py", "ci", "--specs", self.specs, "--production", clone,
+                                        "--head", head, "--spec-folder", self.name, env=self.env)
+            self.assertNotIn("Traceback", err, name)
+            outcomes[name] = (code, out.splitlines()[-1])
+        self.assertEqual(outcomes["with the default branch"], (0, "engineering-loop: verified"))
+        code, last = outcomes["without it"]
+        self.assertEqual(code, 2)
+        self.assertTrue(last.startswith("engineering-loop: could not judge: the secret-name check cannot run"), last)
+        self.assertLessEqual(len(last), LIMIT)
 
     def test_rule_7_a_loop_file_in_the_production_tree_at_the_head_is_refused(self):
         write(self.repo, ".engineering-loop.md", "settings\n")

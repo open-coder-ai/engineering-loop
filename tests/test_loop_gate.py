@@ -1163,6 +1163,55 @@ class LoopGate(RepoCase):
         self.assertIn("loop files", self.hook("git push origin loop/001-export")["permissionDecisionReason"])
         self.assertIn("default-merge", self.hook("git push origin main")["permissionDecisionReason"])
 
+    def test_G3_a_branch_switch_before_a_push_of_head_or_a_commit_on_the_default_branch_is_refused(self):
+        self.small_task()
+        self.finish()
+        for command in ("git checkout main && git merge --no-edit loop/001-export && git push origin HEAD",
+                        "git switch main; git push", "git checkout main && git push", "git checkout main && git push @",
+                        "git switch main && git push -u origin HEAD", "git checkout -B main && git push origin HEAD",
+                        "git checkout main && git commit -m x", "git switch main && git merge --no-edit loop/001-export",
+                        "git checkout main && git cherry-pick abc", "git switch main && git pull",
+                        "git checkout main && git rebase loop/001-export", "git checkout main && git am p.patch"):
+            self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        for command in ("git checkout --detach && git push origin HEAD", "git switch --detach && git push",
+                        "git checkout v1 && git push origin HEAD", "git switch - && git push",
+                        "git worktree add ../wt loop/001-export && cd ../wt && git push origin HEAD",
+                        "git worktree add ../wt loop/001-export && cd ../wt && git push"):
+            self.assertIn("cannot read", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+
+    def test_G3_a_branch_made_from_a_start_point_cannot_be_pushed_by_head_or_no_refspec(self):
+        self.small_task()
+        self.finish()
+        for command in ("git checkout -b feature origin/main && git -c push.default=upstream push",
+                        "git checkout -b f --track origin/main && git push", "git switch -c f origin/main && git push",
+                        "git checkout -B f origin/main && git push -u origin",
+                        "git switch -c f -t origin/main && git push origin"):
+            self.assertIn("cannot read", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
+        self.git("config", "push.default", "upstream")
+        self.assertIn("cannot read", (self.hook("git checkout -b f --track origin/main && git push") or {}).get(
+            "permissionDecisionReason", ""))
+        self.assertIn("default-merge", (self.hook("git checkout -B main origin/main && git push origin HEAD") or {}).get(
+            "permissionDecisionReason", ""))
+        for command in ("git checkout -b loop/003-a origin/main && git push -u origin HEAD",
+                        "git checkout --track origin/loop/001-export && git push origin HEAD",
+                        "git switch -c loop/002-y && git push -u origin HEAD",
+                        "git checkout -b feature && git push -u origin HEAD",
+                        "git checkout -b feature origin/main && git push -u origin feature"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_G3_pushes_that_name_their_branch_and_restores_of_paths_stay_silent(self):
+        self.small_task()
+        self.finish()
+        for command in ("git push -u origin loop/001-export", "git switch loop/001-export && git push -u origin "
+                        "loop/001-export", "git checkout loop/001-export && git push origin HEAD:loop/001-export",
+                        "git checkout -- README.md && git commit -m x", "git checkout HEAD -- README.md && git push",
+                        "git checkout . && git push", "git checkout README.md && git push",
+                        "git checkout -b feature && git push -u origin feature",
+                        "git worktree add ../wt loop/001-export && git push origin HEAD",
+                        "git checkout loop/001-export && git push origin abc123:refs/heads/project/demo",
+                        "git fetch origin main && git merge --no-edit FETCH_HEAD && git push"):
+            self.assertIsNone(self.hook(command), command)
+
     def test_B5_a_push_check_from_the_git_hook_reads_head_and_refuses_the_default_branch(self):
         self.small_task()
         self.finish()

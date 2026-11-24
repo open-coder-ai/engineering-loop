@@ -75,6 +75,7 @@ CURRENT_BRANCH = re.compile(rf"\$\(\s*{CURRENT}\s*\)|`\s*{CURRENT}\s*`")
 PUSH_LIKE = ("push", "send-pack")
 REF_WRITERS = ("push", "send-pack", "fetch", "pull", "branch", "checkout", "switch", "symbolic-ref", "update-ref",
                "worktree", "config", "tag")
+AFTER_SWITCH = ("merge", "commit", "cherry-pick", "pull", "rebase", "am")
 PUSH_CONFIG = re.compile(r"^(?:remote\..+\.(?:push|mirror)|push\.default)$", re.IGNORECASE)
 PUSH_CONFIG_REFUSAL = ("git config of remote.<name>.push, remote.<name>.mirror or push.default: what a push with no "
                        "refspec sends may only be changed by a person.")
@@ -1297,6 +1298,9 @@ def programs(command, cwd, variables=None):
         elif tokens:
             if program_name(tokens[0]) == "git":
                 tokens = with_git_env(tokens, env, variables)
+            elif program_name(tokens[0]) == "gh" and gh_repo(tokens) is None:
+                named = env.get("GH_REPO") or variables.get("GH_REPO") or os.environ.get("GH_REPO")
+                tokens = [tokens[0], "-R", named, *tokens[1:]] if named else tokens
             add(tokens, cwd, text)
     return found
 
@@ -1546,6 +1550,65 @@ def rewritten_ref(word, args, repo):
             if destination and LOOP_PREFIX.match(destination):
                 return destination
     return None
+
+
+def branch_switch(word, args, repo):
+    """Return the branch a checkout or switch moves to ("" when it names none), None when it switches nothing.
+
+    A path restore is no switch: checkout -- <paths>, <tree> -- <paths>, <tree> <paths>, a path no commit is named.
+    """
+    if word == "switch":
+        made = flag_values(args, "c", "create") + flag_values(args, "C", "force-create") + flag_values(
+            args, "c", "orphan")
+        given = operands(args, "cC", ("--create", "--force-create", "--conflict", "--orphan"))
+        return made[0] if made else local_branch(repo, given[0] if given else "")
+    if word != "checkout" or {"p", "h"} & letters(args) or {"--patch", "--help"} & set(args):
+        return None
+    made = flag_values(args, "b", "orphan") + flag_values(args, "B", "orphan")
+    if made:
+        return made[0]
+    if "--detach" in args or "d" in letters(args, "bB"):
+        return ""
+    if "--" in args and args[args.index("--") + 1:]:
+        return None
+    given = operands(args[:args.index("--")] if "--" in args else args, "bB",
+                     ("--conflict", "--pathspec-from-file", "--orphan"))
+    if not given or given[0] in ("HEAD", "@"):
+        return None
+    if len(given) > 1 and "--" not in args:
+        return None
+    if not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{given[0]}^{{commit}}") and os.path.exists(
+            os.path.join(repo, given[0])):
+        return None
+    if {"t", "--track"} & (letters(args) | set(args)) and "/" in given[0]:
+        return given[0].partition("/")[2]
+    return local_branch(repo, given[0])
+
+
+def creates_from(word, args):
+    """Say whether a checkout or switch creates a branch from a start point or with --track: it gets an upstream."""
+    if word == "switch":
+        made = flag_values(args, "c", "create") + flag_values(args, "C", "force-create")
+        given = operands(args, "cC", ("--create", "--force-create", "--conflict", "--orphan"))
+    elif word == "checkout":
+        made = flag_values(args, "b", "orphan") + flag_values(args, "B", "orphan")
+        given = operands(args, "bB", ("--conflict", "--pathspec-from-file", "--orphan"))
+    else:
+        return False
+    return bool(made and (given or {"t", "--track"} & (letters(args) | set(args))))
+
+
+def local_branch(repo, name):
+    """Return the name when it is a local branch, else "": a tag, a commit or a remote branch detaches HEAD."""
+    return name if name and subprocess_ok(repo, "show-ref", "--verify", "--quiet", f"refs/heads/{name}") else ""
+
+
+def reads_head(args):
+    """Say whether a git push sends the checked-out branch: no refspec, or HEAD or @ as a source."""
+    if {"--all", "--mirror", "--tags", "--delete", "-d"} & set(args):
+        return False
+    refspecs = push_operands(args)
+    return not refspecs or any(spec.lstrip("+").partition(":")[0] in ("HEAD", "@") for spec in refspecs)
 
 
 def foreign_tree(word, args, repo):
@@ -2036,6 +2099,7 @@ class Judge:
         self.lost = False
         self.start = None
         self.roots, self.swept = {}, {}
+        self.switched, self.worktree, self.started = {}, None, set()
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2187,12 +2251,18 @@ class Judge:
                 found.append(f"git {word} takes the tree of {foreign} onto a loop branch, which is neither HEAD nor "
                              "behind it: the gate judges only commits made on the branch itself.")
             found += self.git_runs(options, word, args, where, depth, hops)
+            found += self.after_switch(word, args, where, folder)
         if (event or word == "push") and refusable(target if resolved else folder):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
                              for flag, value in option_pairs(options))
             if word in ("commit", "push", "merge", "am") and skips_hooks(word, args) or hooks_path:
                 found.append(f"git {word} skips git hooks (--no-verify, -n or core.hooksPath). Run it without.")
             found += self.lost_folder(folder, f"git {word}")
+        if word == "push" and self.worktree and reads_head(args) and known(self.worktree[0]) and os.path.realpath(
+                target if resolved else folder) != self.worktree[1]:
+            found.append(f"{UNREADABLE} (a push of HEAD, or with no refspec, follows git worktree add and a cd in the "
+                         "same command: the gate cannot tell which branch is sent. Push in its own command and name "
+                         "the branch).")
         if word == "push" and resolved:
             found += self.push_rules(args, target, options)
         if word in ("add", "commit", "rm", "mv") and resolved:
@@ -2204,6 +2274,26 @@ class Judge:
         if event and refusable(target):
             found += secret_refusal(self.swept.get(target, []), "would be staged by the git add in this command")
         return found + (self.verdict("commit", target, text) if event else [])
+
+    def after_switch(self, word, args, where, folder):
+        """Return the refusal for a commit, merge or the like after a switch to a default-named branch in one command.
+
+        Notes a switch, or a worktree add, for the push that may follow.
+        """
+        key, found = os.path.realpath(where), []
+        held = self.switched.get(key)
+        if word in AFTER_SWITCH and held and re.sub(r"^(?:refs/heads/|refs/remotes/)?(?:origin/)?", "", held) in (
+                default_names(where)):
+            found.append(f"default-merge: git {word} runs after a switch to the default branch {held} in the same "
+                         "command. Only a person commits or merges into it.")
+        if word == "worktree" and args[:1] == ["add"]:
+            self.worktree = (where, os.path.realpath(folder))
+        elif branch_switch(word, args, where) is not None:
+            self.switched[key] = branch_switch(word, args, where)
+            self.started.discard(key)
+            if creates_from(word, args):
+                self.started.add(key)
+        return found
 
     def git_runs(self, options, word, args, where, depth, hops):
         """Return the findings for the commands a git command runs: bisect run, submodule foreach, difftool -x, -c."""
@@ -2328,6 +2418,14 @@ class Judge:
             return []
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
         found = []
+        switched = self.switched.get(os.path.realpath(where))
+        if switched is not None:
+            current = switched or None
+            follows = os.path.realpath(where) in self.started and reads_head(args) and not push_operands(args)
+            if (not switched and reads_head(args)) or follows:
+                return [f"{UNREADABLE} (a push of HEAD, or with no refspec, follows a git checkout or switch in the "
+                        "same command that names no branch, or makes one from a start point and names no refspec: the "
+                        "gate cannot tell which branch is sent. Push in its own command and name the branch)."]
         if any(flag == "--config-env" and PUSH_CONFIG.match(value.partition("=")[0]) for flag, value in
                option_pairs(options)):
             found.append(f"{UNREADABLE} (git --config-env sets a push setting from the environment).")
@@ -2448,7 +2546,7 @@ class Judge:
         Only a bare number, or a URL of the folder's own origin (its host, owner and name), is asked about, and -R may
         name only OWNER/NAME: the hook runs before any permission decision, so other text never reaches gh.
         """
-        if repo is not None and not SLUG.match(repo):
+        if repo is not None and not SLUG.fullmatch(repo):
             return None
         if reference is None or re.fullmatch(r"[0-9]+", reference):
             return reference or ""
