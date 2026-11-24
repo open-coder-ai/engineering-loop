@@ -54,9 +54,9 @@ Verification is about one commit. It is run on the final candidate, and run agai
    the same verifier agent as a fix round; a report your check shows wrong is recorded on that return
    (`--wrong-report`), and the refusal as a refusal. Then re-run the full suite once yourself, in the checkout
    folder, and compare with the output the verifier agent recorded (this and the verifier's run are the only two
-   suite runs of a verify cycle), and open the tests and code lines it cites; a test red in the baseline and red now is "pre-existing" in verify.md,
-   one green in the baseline and red now is a regression, and either way the suite is not green: the requirement it
-   proves is a "fail" unless the spec says otherwise. Then
+   suite runs of a verify cycle), and open the tests and code lines it cites; a red test is "pre-existing" in verify.md only when its failing line equals
+   its failing line in `baseline.md`; any other red test is a regression, and every red test is when `baseline.md` is
+   absent. A red suite never passes: the requirement a red test proves is a "fail". Then
    `end` that return (`--wrong-report` as above).
 6. **Decide by the result, not by judgement:**
    - all pass → commit verify.md and continue to ship;

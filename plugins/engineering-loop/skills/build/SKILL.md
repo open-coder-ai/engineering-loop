@@ -33,8 +33,7 @@ progress.md that the baseline was red; verify still needs the suite green.
    - Full: start `engineering-loop:test-author-agent`.
    - Small: start `engineering-loop:builder-agent` and ask for tests only.
    Run the new tests yourself. They must fail because the behaviour is missing, not because of setup errors; record
-   each one's red run (`collect_run_summary.py record [spec-folder] red --task T[nn] --test [file and name] --output
-   [the runner's failing line]`; none for a pin test). The
+   each one's red run (`collect_run_summary.py record [spec-folder] red`, `run-log.md`, Red record; none for a pin test). The
    exception is a pin test, the test of a requirement the spec marks as unchanged behaviour (`templates/spec.md`): it is
    written against the original code and must pass before any change; run it and then lock it as below. A pin test
    that fails on the original code is a test question for the test author agent, not a task for the implementer.

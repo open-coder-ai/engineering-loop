@@ -69,11 +69,34 @@ def given(args):
     return {name: getattr(args, name, None) for name in FIELDS}
 
 
+SETUP_FAILURE = re.compile(r"ImportError|ModuleNotFoundError|SyntaxError|NameError|collected 0 items|no tests ran"
+                           r"|Ran 0 tests", re.IGNORECASE)
+
+
+def test_name(test):
+    """Return the part of --test after its last '::', ':', '.' or space, with a trailing [parameters] dropped."""
+    text = re.sub(r"\[[^\]]*\]$", "", test.strip())
+    return re.split(r"::|[:. ]", text)[-1]
+
+
+def red_refusal(test, output):
+    """Return why a red --output is refused, or '' when it is one line that shows the named test failing."""
+    name = test_name(test)
+    if "\n" in output.strip() or not FAILURE_LINE.search(output):
+        return "red --output is the runner's one failing line for the test (it names an error, failure or assertion)"
+    if SETUP_FAILURE.search(output):
+        return "red --output shows a setup failure (import, syntax or name error, no test run), not the test failing"
+    if not name or not re.search(rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])", output):
+        return f"red --output does not name the test {name!r} (--test after its last '::', ':', '.' or space)"
+    return ""
+
+
 def record(args):
     """Append one event to the run log; a red record must be one line that shows a failure."""
-    if args.kind == "red" and args.output is not None and (
-            "\n" in args.output.strip() or not FAILURE_LINE.search(args.output)):
-        stop("red --output is the runner's one failing line for the test (it names an error, failure or assertion)")
+    if args.kind == "red" and args.output is not None and args.test is not None:
+        refusal = red_refusal(args.test, args.output)
+        if refusal:
+            stop(refusal)
     add_event(args.spec_dir, args.kind, given(args))
     print(f"recorded: {args.kind}")
     return 0
@@ -588,6 +611,11 @@ def triage(args):
         print(f"triage: REFUSED, nothing recorded (non-blocking.md has {len(rolled)} line(s), "
               f"triage.md has {len(said)} verdict(s); one verdict for each, in order)")
         return 1
+    for (number, line), roll in zip(said, rolled):
+        if not line.partition(":")[2].strip().startswith(roll.strip()):
+            print(f"triage: REFUSED, nothing recorded (triage.md line {number} does not carry the roll-up line "
+                  f"at its position: {roll.strip()[:80]!r})")
+            return 1
     fix = sum(1 for _, line in said if line.lower().startswith("fix"))
     add_event(args.spec_dir, "triage", {"total": len(said), "fix": fix, "leave": len(said) - fix})
     print(f"triage: recorded {len(said)} verdict(s): {fix} fix before merge, {len(said) - fix} leave")

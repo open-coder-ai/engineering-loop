@@ -1,10 +1,11 @@
 """Tests for collect_run_summary.py."""
 import json
 import os
+import sys
 import tempfile
 import unittest
 
-from helpers import RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write
 from test_check_coverage import PLAN, SPEC
 
 
@@ -912,16 +913,46 @@ class RedAndTriage(unittest.TestCase):
         return run_script("collect_run_summary.py", "triage", self.spec_dir)
 
     def test_red_is_recorded_and_printed(self):
-        self.record("red", "--task", "T01", "--test", "tests/t.py: empty", "--output", "FAIL: test_empty 0 != 1")
+        self.record("red", "--task", "T01", "--test", "tests/t.py: test_empty", "--output", "FAIL: test_empty 0 != 1")
         code, out, _ = run_script("collect_run_summary.py", "red-runs", self.spec_dir)
         self.assertEqual(code, 0)
-        self.assertIn("T01 | tests/t.py: empty | FAIL: test_empty 0 != 1", out)
+        self.assertIn("T01 | tests/t.py: test_empty | FAIL: test_empty 0 != 1", out)
 
     def test_red_without_a_failure_is_refused(self):
         for output in ("ok", "FAIL a\nFAIL b"):
             code, _, _ = run_script("collect_run_summary.py", "record", self.spec_dir, "red", "--task", "T01",
                                     "--test", "t", "--output", output)
             self.assertNotEqual(code, 0, output)
+
+    def red(self, test, output):
+        """Run record red for a test and one output line; return the exit code and stderr."""
+        code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "red", "--task", "T01",
+                                  "--test", test, "--output", output)
+        return code, err
+
+    def test_red_must_name_the_test(self):
+        self.assertNotEqual(self.red("tests/t.py::test_empty", "FAILED tests/t.py::test_other - assert 0")[0], 0)
+        self.assertNotEqual(self.red("tests/t.py::test_empty", "AssertionError: unrelated line")[0], 0)
+        self.assertNotEqual(self.red("tests/t.py::test_empty", "FAIL: test_empty_more (t.T) AssertionError")[0], 0)
+
+    def test_red_name_parsing(self):
+        sys.path.insert(0, SCRIPTS)
+        from collect_run_summary import test_name
+        for test, name in (("tests/t.py::Cls::test_a", "test_a"), ("tests/t.py: test_a", "test_a"),
+                           ("tests.t.Cls.test_a", "test_a"), ("tests/t.py::test_a[x.y-1]", "test_a"),
+                           ("t.py test_a ", "test_a")):
+            self.assertEqual(test_name(test), name, test)
+        for test, output in (("tests/t.py::Cls::test_a", "FAILED tests/t.py::Cls::test_a - assert 1 == 2"),
+                             ("tests.t.Cls.test_a", "FAIL: test_a (tests.t.Cls) AssertionError")):
+            self.assertEqual(self.red(test, output)[0], 0, test)
+
+    def test_red_setup_failure_is_refused(self):
+        for output in ("ERROR: test_a ImportError: cannot import name x", "test_a ModuleNotFoundError: no module y",
+                       "test_a SyntaxError: invalid syntax", "test_a NameError: name z is not defined",
+                       "test_a error: collected 0 items", "test_a failed: no tests ran in 0.01s"):
+            code, err = self.red("tests/t.py::test_a", output)
+            self.assertNotEqual(code, 0, output)
+            self.assertIn("setup failure", err + "")
 
     def test_no_red_runs_is_exit_1(self):
         write(self.spec_dir, ".run/run-log.jsonl", "")
@@ -930,7 +961,8 @@ class RedAndTriage(unittest.TestCase):
     def test_triage_counts_reach_the_summary(self):
         self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--non-blocking", "3")
         code, out, err = self.triage("non-blocking: a\nnon-blocking: b\nnon-blocking: c\n",
-                                     "fix before merge: a\nleave: b\nLeave: c\n")
+                                     "fix before merge: non-blocking: a\nleave: non-blocking: b\n"
+                                     "Leave: non-blocking: c (x)\n")
         self.assertEqual(code, 0, out + err)
         self.assertIn("Non-blocking findings: 3 returned · branch review verdicts on 3: 1 fix before merge, 2 leave",
                       self.summary())
@@ -945,4 +977,12 @@ class RedAndTriage(unittest.TestCase):
             code, out, _ = self.triage("non-blocking: a\nnon-blocking: b\n", verdicts)
             self.assertEqual(code, 1, verdicts)
             self.assertIn("REFUSED", out)
+        self.assertIn("none recorded", self.summary())
+
+    def test_verdict_paired_with_the_wrong_line_records_nothing(self):
+        self.ran("--stage", "build", "--agent", "reviewer-agent", "--task", "T01", "--non-blocking", "2")
+        code, out, _ = self.triage("non-blocking: a\nnon-blocking: b\n",
+                                   "fix before merge: non-blocking: b\nleave: non-blocking: a\n")
+        self.assertEqual(code, 1)
+        self.assertIn("does not carry the roll-up line", out)
         self.assertIn("none recorded", self.summary())

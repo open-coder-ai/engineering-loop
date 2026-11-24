@@ -17,10 +17,15 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   `fix-round` for each fix round, `refusal` for each refusal, whether
   from a Chock policy or from the loop's own gate or a check script that printed REFUSED (policy: loop-gate or the
   script's name; agent: the one whose work it stopped; where),
-  `red` for each locked test whose red run you watched in build step 3 (task, `--test` the file and name,
-  `--output` the runner's own one failing line; refused when it shows no failure), `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
+  `red` for each locked test whose red run you watched in build step 3 (below, Red record), `task` when a task is committed, `question` when you ask the user, `guardrails` once at the start. Leave
   `--tokens` out when the tool reports no number: the summary then says "unmeasured". Never estimate spend.
   Every agent run has one `start` before and one `agent` after, each with `--model`.
+- **Red record.** `record [spec-folder] red --task T[nn] --test [file and name] --output [line]`: `--output` is the
+  runner's own one failing line for that test. It is refused unless the line names the test (the part of `--test`
+  after its last `::`, `:`, `.` or space, a trailing `[parameters]` dropped), and refused when it shows a setup
+  failure instead of the test failing (ImportError, ModuleNotFoundError, SyntaxError, NameError, "collected 0 items",
+  "no tests ran", "Ran 0 tests"). A red line proves that test went red; it skips the verifier agent's mutation only
+  for a test in the task's tests lock (verify, step 5).
 - **Saving a reply.** An agent with no shell (the spec critic and plan challenger agents) cannot write
   files: before acting on its reply, save it, unchanged and in full, with one call, the reply as a whole on stdin:
   `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" save-findings [spec-folder] [the file named at its
@@ -30,8 +35,8 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
   wording. Then `end` with `--findings-file`. The two reviewer agents have a shell and save their own file with the
   same command (build stage). The explorer agent's reply is not findings: `plan` saves it with one plain write.
 - **Branch triage.** `collect_run_summary.py triage [spec-folder]` checks the verdicts saved in
-  `.run/handoff/branch/triage.md` (format: `findings-format.md`, Verdicts) against `non-blocking.md`: one each. Any other
-  line, or a different number of lines, is refused and records nothing; it records the counts, and the run summary
+  `.run/handoff/branch/triage.md` (format: `findings-format.md`, Verdicts) against `non-blocking.md`: one each, each carrying the roll-up
+  line at its position. Anything else is refused and records nothing; it records the counts, and the run summary
   shows them. `collect_run_summary.py red-runs [spec-folder]` prints the `red` records.
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
