@@ -398,6 +398,24 @@ class StepOneFixes(unittest.TestCase):
         self.assertIn("The small path records the builder agent and the reviewer agent the same way", build)
         self.assertIn("--agent verifier-agent --model [model, or inherit]", self.text("verify"))
 
+    def test_verify_runs_the_suite_twice_checks_the_record_once_and_hands_over_the_template(self):
+        verify = self.text("verify")
+        agent = " ".join(read(os.path.join(SKILLS, "verify", "agents", "verifier-agent.md")).split())
+        self.assertNotIn("Run the full suite yourself.", verify)
+        self.assertEqual(verify.count("re-run the full suite once yourself"), 1)
+        self.assertEqual(verify.count("verify_record.py\" check"), 1)
+        self.assertEqual(verify.count("check_coverage.py"), 1)
+        self.assertIn("Do not read `templates/verify.md`", verify)
+        self.assertIn("the path of `templates/verify.md`", verify)
+        self.assertIn("the path of the verify.md template", agent)
+
+    def test_verify_fix_tasks_are_written_by_the_planner_and_checked_by_the_challenger(self):
+        verify = self.text("verify")
+        self.assertIn("the planner agent adds one fix task per failed requirement", verify)
+        self.assertNotIn("the plan's tasks section gains", verify)
+        self.assertIn("then run plan step 4 (`check_coverage.py --stage plan`) on the amended plan.md", verify)
+        self.assertIn("have the plan challenger agent check only the new tasks", verify)
+
     def test_ship_records_its_stage_and_the_closing_report_reads_the_summary(self):
         self.assertIn("record [spec-folder] stage --stage ship", self.text("ship"))
         self.assertIn("from `run-summary.md`, never from memory", self.text("run"))

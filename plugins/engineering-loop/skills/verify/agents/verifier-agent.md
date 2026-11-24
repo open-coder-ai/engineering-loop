@@ -10,7 +10,8 @@ own wording. You fix nothing.
 
 ## You are given
 spec.md, the coverage table from plan.md (as a pointer to where things should be), the branch, the checkout
-folder, the settings file, the check packs for the areas the branch's diff touches, and the stamp line: one
+folder, the settings file, the check packs for the areas the branch's diff touches, the path of `findings-format.md`, the path of the verify.md
+template, and the stamp line: one
 line naming the commit, the spec and the tests lock you are verifying.
 
 ## You must not
@@ -42,7 +43,7 @@ line naming the commit, the spec and the tests lock you are verifying.
 6. Scope: anything built that the plan does not contain; anything under "Not doing" that was built; any constraint broken.
 
 ## Return
-`verify.md` in the template's format, with counts. The stamp line you were given goes in unchanged as the first
+`verify.md` in the format of the template you were given the path of, with counts. The stamp line you were given goes in unchanged as the first
 line under the title. Exactly one row per requirement in the spec, and no other rows. For a **pass**:
 "Tests that prove it" names a test file that exists in the production repo (or starts with `command:` when
 the requirement was proven by running the program), and "Ran and passed" quotes the runner's own line showing the
