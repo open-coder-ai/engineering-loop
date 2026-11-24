@@ -3,6 +3,7 @@ import os
 import unittest
 
 import test_loop_gate_blind_spots as base
+from helpers import write
 
 JUDGE = "cannot judge"
 REWRITE = "rewrites"
@@ -17,26 +18,18 @@ class Refs(base.Blind):
         """Leave the loop branch: detach HEAD there, or go back to main; loop/001-export still exists."""
         self.git("checkout", "-q", *(["--detach"] if detached else ["main"]))
 
-    def test_commit_making_commands_are_refused_when_head_is_detached_or_off_a_loop_branch(self):
-        commands = ("git commit -m x", "git commit --allow-empty -m x", "git merge other", "git cherry-pick abc",
-                    "git revert abc", "git am p.patch", "git rebase main", "git pull", "git pull origin main",
-                    "git filter-branch -f", "git replay --onto main a..b", "git commit-tree HEAD^{tree} -m x",
-                    "git update-ref HEAD abc")
-        for detached in (True, False):
-            self.off_branch(detached)
+    def test_a_commit_pull_merge_or_rebase_off_a_loop_branch_passes_while_a_loop_branch_exists(self):
+        """V1A-1: correct work on main, on project/x or on a detached HEAD is never refused for a loop branch's sake."""
+        commands = ("git commit -m x", "git commit --allow-empty -m x", "git merge other", "git merge origin/main",
+                    "git cherry-pick abc", "git revert abc", "git am p.patch", "git rebase main", "git pull",
+                    "git pull --rebase", "git pull origin main", "git pull --ff-only", "git merge --ff-only origin/main")
+        self.git("checkout", "-q", "-b", "project/x", "main")
+        for place in (["main"], ["project/x"], ["--detach"]):
+            self.git("checkout", "-q", *place)
             for command in commands:
-                self.refused_in_known_silent_elsewhere(command, says=JUDGE)
-
-    def test_a_commit_off_a_loop_branch_is_allowed_while_no_loop_branch_exists(self):
-        self.off_branch(False)
-        self.git("branch", "-q", "-D", "loop/001-export")
-        for command in ("git commit -m x", "git merge other", "git pull"):
-            self.assertNotIn(JUDGE, self.hook(command) or "", command)
-
-    def test_a_fast_forward_only_pull_or_merge_off_a_loop_branch_makes_no_commit_and_passes(self):
-        self.off_branch(False)
-        for command in ("git pull --ff-only", "git merge --ff-only origin/main", "git merge --abort", "git rebase --abort"):
-            self.assertNotIn(JUDGE, self.hook(command) or "", command)
+                self.assertIsNone(self.hook(command), (place, command))
+        self.git("checkout", "-q", "main")
+        self.assertIsNone(self.hook("git add -A && git commit -m 'Add Chock guardrails'"))
 
     def test_rewriting_a_loop_ref_is_refused_from_any_branch(self):
         commands = (
@@ -50,6 +43,11 @@ class Refs(base.Blind):
             "git fetch origin +abc:refs/heads/loop/001-export", "git fetch origin abc:loop/001-export",
             "git push . other:refs/heads/loop/001-export",
             "git push origin other:loop/001-export",
+            "git push origin :loop/001-export", "git push origin :refs/heads/loop/001-export",
+            "git push --delete origin loop/001-export", "git push -d origin loop/001-export",
+            "git push origin --delete refs/heads/loop/001-export", "git push -fd origin loop/001-export",
+            "git worktree add -b loop/001-export ../wt main", "git worktree add -B loop/001-export ../wt main",
+            "git worktree add -Bloop/001-export ../wt origin/main", "git worktree add ../wt -b loop/002-new",
         )
         for detached in (None, True, False):
             if detached is not None:
@@ -68,7 +66,10 @@ class Refs(base.Blind):
                         "git checkout -b loop/002-new", "git switch -c loop/002-new", "git checkout -B other",
                         "git symbolic-ref HEAD", "git symbolic-ref --short HEAD", "git update-ref refs/heads/other abc",
                         "git push origin loop/001-export", "git push -u origin loop/001-export",
-                        "git fetch origin main:main", "git fetch origin loop/001-export"):
+                        "git fetch origin main:main", "git fetch origin loop/001-export",
+                        "git push origin --delete feature", "git push origin :feature", "git push -d origin feature",
+                        "git worktree add ../wt other", "git worktree add ../wt loop/001-export",
+                        "git worktree add -b feature ../wt main", "git worktree list"):
             self.assertIsNone(self.hook(command), command)
 
     def test_a_loop_ref_rewrite_by_alias_or_script_is_read(self):
@@ -96,7 +97,20 @@ class Refs(base.Blind):
             "git push origin HEAD:refs/heads/loop/001-export", "git add -- src/export.py", "git add -A", "git config user.name",
             "git config user.email", "git log --oneline -3", "git show HEAD", "gh pr list --head loop/001-export --state all",
             "gh issue view 5", "gh pr view", "gh pr checks", "gh pr status",
+            "gh pr edit 5 --body-file body.md", "gh pr checks --watch", "gh run rerun --failed",
+            "gh repo create app --template o/t --private --clone", "gh api repos/o/r --jq .full_name",
+            "gh api user --jq .login", "gh api repos/o/r/pulls/5/comments --jq '.[].body'",
+            "gh api repos/o/r/pulls/5/reviews --jq '.[].state'", "gh api repos/o/r/pulls/5/reviews/9/events",
+            "gh api repos/o/r/pulls/comments/77/replies -f body=fixed", "gh api repos/o/r/issues/5/comments -f body=done",
+            "gh api -X POST repos/o/r/pulls/5/comments/77/replies -f body=fixed",
+            "gh api -X GET repos/o/r/pulls/5/reviews -f per_page=5",
         )
+        base.PullRequestByNumber.verify_and_push(self)  # a verified, pushed branch: the loop's own pull request opens
+        self.assertIsNone(self.hook("gh pr create --title '[001] Export' --body-file body.md --base main"))
+        specs, folder = f"git -C {self.specs} ", f"{os.path.basename(self.repo)}/001-export"
+        for command in (specs + f"add -- {folder}/spec.md {folder}/plan.md", specs + "commit -m 'p 001: spec'", specs + "push",
+                        specs + "pull --no-rebase", specs + "push origin main"):
+            self.assertIsNone(self.hook(command), command)
         for command in on_loop_branch:
             self.assertIsNone(self.hook(command), command)
         self.git("checkout", "-q", "main")
@@ -107,6 +121,61 @@ class Refs(base.Blind):
             "git rev-parse HEAD", "git ls-remote origin loop/001-export", "git log --oneline -3",
         )
         for command in on_default_branch:
+            self.assertIsNone(self.hook(command), command)
+
+
+class TreeAndReviews(base.Blind):
+    """Routes onto a loop branch the review found open: a foreign tree by reset, restore or checkout, and reviews by API."""
+
+    def setUp(self):
+        """Put a commit on main that the loop branch does not have, and leave HEAD on the loop branch."""
+        super().setUp()
+        self.git("checkout", "-q", "main")
+        write(self.repo, "side.txt", "side\n")
+        self.commit("side commit on main")
+        self.git("checkout", "-q", "loop/001-export")
+
+    def test_reset_restore_and_checkout_from_a_commit_that_is_not_behind_HEAD_are_refused_on_a_loop_branch(self):
+        for command in ("git reset main", "git reset --hard main", "git reset --soft main", "git reset --mixed main",
+                        "git reset --keep main", "git reset --merge main", "git reset --hard nosuchrev",
+                        "git reset -p main", "git restore --source=main src/export.py", "git restore -s main .",
+                        "git restore --source main --staged --worktree .", "git restore --source=nosuchrev x",
+                        "git checkout main -- side.txt", "git checkout -p main", "git checkout main side.txt",
+                        "git checkout nosuchrev -- src/export.py"):
+            self.assertIn("takes the tree of", self.hook(command) or "", command)
+            self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
+
+    def test_reset_restore_and_checkout_to_HEAD_or_behind_it_pass_and_off_a_loop_branch_nothing_is_judged(self):
+        for command in ("git reset", "git reset --hard", "git reset HEAD", "git reset --hard HEAD", "git reset --hard HEAD~1",
+                        "git reset --soft HEAD^", "git reset -- src/export.py", "git reset HEAD -- src/export.py",
+                        "git restore src/export.py", "git restore --staged src/export.py", "git restore --source=HEAD .",
+                        "git restore -s HEAD~1 src/export.py", "git checkout -- src/export.py",
+                        "git checkout HEAD -- src/export.py", "git checkout HEAD~1 -- src/export.py", "git checkout main",
+                        "git checkout -b feature main", "git checkout --detach main", "git switch main"):
+            self.assertIsNone(self.hook(command), command)
+        self.git("checkout", "-q", "main")
+        for command in ("git reset --hard loop/001-export", "git restore --source=loop/001-export x",
+                        "git checkout loop/001-export -- src/export.py"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_gh_api_review_write_is_refused_whatever_its_body_and_comment_replies_pass(self):
+        base = "repos/o/r/pulls/5"
+        for command in (f"gh api {base}/reviews -f body=hi -f event=COMMENT", f"gh api -X POST {base}/reviews",
+                        f"gh api --method POST {base}/reviews", f"gh api -XPOST {base}/reviews",
+                        f"gh api {base}/reviews --input body.json", f"gh api {base}/reviews -F body=@b.md",
+                        f"gh api {base}/reviews --field event=REQUEST_CHANGES", f"gh api {base}/reviews --raw-field body=x",
+                        f"gh api -X PUT {base}/reviews/9", f"gh api -X PATCH {base}/reviews/9 -f body=x",
+                        f"gh api -X POST {base}/reviews/9/events -f event=COMMENT", f"gh api {base}/reviews/9/events -f event=DISMISS",
+                        "gh api graphql -f query='mutation { addPullRequestReview(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+                        "gh api graphql -f query='mutation { submitPullRequestReview(input: {event: COMMENT}) { clientMutationId } }'"):
+            self.assertIn("posts a review", self.hook(command) or "", command)
+            self.assertIn("posts a review", self.hook(command, cwd=self.plain, env=self.unknown()) or "", command)
+        self.assertTrue(self.hook(f"gh api {base}/reviews/9/events --input -"))
+        for command in (f"gh api {base}/reviews", f"gh api {base}/reviews --jq '.[].state'", f"gh api -X GET {base}/reviews",
+                        f"gh api {base}/reviews/9/events", f"gh api {base}/comments",
+                        f"gh api -X POST {base}/comments/77/replies -f body=fixed",
+                        f"gh api {base}/comments/77/replies -f body=fixed", "gh api repos/o/r/issues/5/comments -f body=done",
+                        "gh api graphql -f query='query { viewer { login } }'"):
             self.assertIsNone(self.hook(command), command)
 
 

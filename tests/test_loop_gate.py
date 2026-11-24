@@ -122,7 +122,6 @@ class LoopGate(RepoCase):
 
     def test_other_branches_are_never_judged(self):
         self.git("checkout", "-q", "main")
-        self.git("branch", "-q", "-D", "loop/001-export")  # V1A-1: with a loop branch left a commit here is refused
         write(self.repo, "src/anything.py", "x = 1\n")
         self.assertEqual(self.gate("commit")[0], 0)
         self.assertIsNone(self.hook("git commit -m 'no spec here'"))
@@ -1136,9 +1135,10 @@ class LoopGate(RepoCase):
                           command)
         for command in ("git push", "git push origin", "git push origin HEAD", "git push -u origin HEAD",
                         "git push origin loop/001-export", "git push origin HEAD:refs/heads/loop/001-export",
-                        "git push origin HEAD:feature", "git push origin --delete loop/001-export",
-                        "git push origin :loop/001-export", "git push --tags", "git status"):
+                        "git push origin HEAD:feature", "git push --tags", "git status"):
             self.assertIsNone(self.hook(command), command)
+        for command in ("git push origin --delete loop/001-export", "git push origin :loop/001-export"):  # V1A-1: a person deletes
+            self.assertIn("rewrites", self.hook(command)["permissionDecisionReason"], command)
         self.git("checkout", "-q", "main")
         self.assertIsNone(self.hook("git push origin HEAD:feature"))
         for command in ("git push origin main", "git push origin HEAD:main", "git push origin HEAD"):

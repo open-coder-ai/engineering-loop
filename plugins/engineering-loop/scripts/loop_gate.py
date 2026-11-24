@@ -1261,6 +1261,8 @@ def api_values(args, files, key):
     return found
 
 
+REVIEW_REFUSAL = ("gh api writes a pull request review: no agent posts a review. Reply to a review comment or an "
+                  "issue comment instead.")
 APPROVE_REFUSAL = "gh pr review --approve and an API review with event=APPROVE: no agent approves a pull request."
 
 
@@ -1361,12 +1363,56 @@ def rewritten_ref(word, args, repo):
         if "--stdin" in args:
             return "--stdin"
         return named[0] if named and LOOP_PREFIX.match(named[0]) else None
+    if word == "worktree" and args[:1] == ["add"]:
+        return next((name for name in flag_values(args, "b", "branch") + flag_values(args, "B", "branch")
+                     if LOOP_PREFIX.match(name)), None)
+    if word == "push":
+        deleting = "d" in letters(args) or "--delete" in args
+        for spec in push_operands(args):
+            source, colon, destination = spec.lstrip("+").partition(":")
+            target = (destination if colon else source) if deleting or colon and not source else None
+            if target and re.match(r"^(?:refs/heads/)?loop/", target):
+                return target
     if word in ("fetch", "pull"):
         for spec in operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j")):
             destination = spec.lstrip("+").partition(":")[2]
             if destination and LOOP_PREFIX.match(destination):
                 return destination
     return None
+
+
+def foreign_tree(word, args, repo):
+    """Return the rev a reset, restore or checkout takes its tree from when it is not HEAD or behind it, else None."""
+    revs = []
+    if word == "reset":
+        before = args[:args.index("--")] if "--" in args else args
+        given = operands(before)
+        if given:
+            path = not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{given[0]}^{{commit}}")
+            if not (path and "--" not in args and os.path.exists(os.path.join(repo, given[0]))):
+                revs.append(given[0])
+    elif word == "restore":
+        revs += flag_values(args, "s", "source")
+    elif word == "checkout":
+        letter = letters(args, "bB")
+        if "--" in args:
+            given = operands(args[:args.index("--")], "bB", ("--orphan", "--conflict"))
+            revs += given[:1]
+        elif not letter & set("bB") and "--orphan" not in args:
+            given = operands(args, "bB", ("--conflict", "--pathspec-from-file"))
+            if len(given) >= 2 or given and ("p" in letter or "--patch" in args):
+                revs.append(given[0])
+    for rev in revs:
+        if not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"):
+            return f"{rev} (it names no commit)"
+        if not subprocess_ok(repo, "merge-base", "--is-ancestor", rev, "HEAD"):
+            return rev
+    return None
+
+
+def subprocess_ok(repo, *args):
+    """Say whether a git command in the repo exits 0."""
+    return git(repo, *args, check=False) is not None
 
 
 def commit_event(word, args):
@@ -1849,10 +1895,10 @@ class Judge:
             if moved:
                 found.append(f"git {word} rewrites {moved}: a loop branch moves only by commits the gate judges. "
                              "Only a person rewrites or deletes it.")
-            fast = word in ("merge", "pull") and "--ff-only" in args
-            if event and not fast and loop_branch(where) is None and loop_refs(where):
-                found.append(f"git {word} makes a commit where the gate cannot judge it: HEAD is detached or not on a "
-                             "loop branch while loop branches exist. Commit on the loop branch itself.")
+            foreign = foreign_tree(word, args, where) if loop_branch(where) is not None else None
+            if foreign:
+                found.append(f"git {word} takes the tree of {foreign} onto a loop branch, which is neither HEAD nor "
+                             "behind it: the gate judges only commits made on the branch itself.")
             found += self.git_runs(options, word, args, where, depth, hops)
         if (event or word == "push") and refusable(target if resolved else folder):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
@@ -2210,6 +2256,8 @@ class Judge:
             blob = " ".join(after) + " " + " ".join(self.query_files(after, folder))
             if self.approves_by_api(after, blob, folder):
                 return [APPROVE_REFUSAL]
+            if self.reviews_by_api(after, blob):
+                return [REVIEW_REFUSAL]
             if "graphql" in after and GRAPHQL_MERGE.search(blob):
                 return self.graphql_merge(blob, folder, text, repo)
             if "graphql" in after and GRAPHQL_REF_ANY.search(blob):
@@ -2257,6 +2305,20 @@ class Judge:
         if any(value.upper() == "APPROVE" for value in api_values(args, files, "event")):
             return True
         return any(token == "--input" and args[at + 1:at + 2] == ["-"] for at, token in enumerate(args))
+
+    @staticmethod
+    def reviews_by_api(args, blob):
+        """Say whether a gh api call writes a pull request review (an endpoint write, or a GraphQL review mutation)."""
+        if "graphql" in args:
+            return bool(GRAPHQL_REVIEW.search(blob))
+        if not any(REVIEW_ENDPOINT.search(token) for token in args):
+            return False
+        method = next((args[i + 1].upper() for i, t in enumerate(args[:-1]) if t in ("-X", "--method")), None)
+        method = method or next((t[2:].upper() for t in args if re.match(r"^-X\w+$", t)), None)
+        method = method or next((t.split("=", 1)[1].upper() for t in args if t.startswith("--method=")), None)
+        fields = any(re.match(r"^(-f|-F|--field|--raw-field|--input)(=|$)", token) for token in args)
+        body = any(re.match(r"^--input(=|$)", token) for token in args)
+        return body or method not in (None, "GET") or method is None and fields
 
     @staticmethod
     def names_default(text, folder):
