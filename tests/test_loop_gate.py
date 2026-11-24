@@ -517,6 +517,7 @@ class LoopGate(RepoCase):
         self.full_task()
         write(self.repo, "tests/fixtures/report.json", "{\"rows\": 0}\n")
         self.refused("commit", "tests locked: tests/fixtures/report.json")
+        self.assertIn("(reviewer-agent, security-reviewer-agent, verifier-agent or person:[name])", self.gate("commit")[1])
         self.git("checkout", "-q", "--", "tests/fixtures/report.json")
         write(self.repo, "pytest.ini", "[pytest]\naddopts = -q --deselect tests/test_export.py\n")
         self.commit("[001] T01: quieter run")
@@ -827,14 +828,18 @@ class LoopGate(RepoCase):
         self.env["FAKE_GH_HEAD"] = "feature"
         for base in ("main", "master"):
             self.env["FAKE_GH_BASE"] = base
-            for command in ("gh pr merge --squash", "gh pr merge feature --squash", "gh pr merge --auto",
-                            "gh pr merge feature -R o/r --squash"):
+            for command in ("gh pr merge --squash", "gh pr merge --auto"):
                 answer = self.hook(command)
                 self.assertIn("Only a person merges into it", (answer or {}).get("permissionDecisionReason", ""),
                               (base, command))
+            # V2 F2: a branch name from the command is not sent to gh, so the merge is refused as untied
+            for command in ("gh pr merge feature --squash", "gh pr merge feature -R o/r --squash"):
+                answer = self.hook(command)
+                self.assertIn("could not find which branch", (answer or {}).get("permissionDecisionReason", ""),
+                              (base, command))
         self.env["FAKE_GH_BASE"] = "feature/base"
-        for command in ("gh pr merge --squash", "gh pr merge feature --squash"):
-            self.assertIsNone(self.hook(command), command)
+        self.assertIsNone(self.hook("gh pr merge --squash"))
+        self.assertIsNotNone(self.hook("gh pr merge feature --squash"))
 
     def test_default_merge_an_unknown_base_is_refused_and_said_to_be_unknown(self):
         self.git("checkout", "-q", "main")

@@ -324,13 +324,19 @@ class PullRequestByNumber(Blind):
         self.git("checkout", "-q", "main")
         self.env["FAKE_GH_HEAD"] = "loop/001-export"
         for command in ("gh pr merge 12", "gh pr merge 12 --squash --delete-branch", "gh pr merge --squash 12",
-                        "gh pr merge https://github.com/o/r/pull/12", "gh -R o/r pr merge 12",
+                        "gh -R o/r pr merge 12",
                         "gh api -X PUT repos/o/r/pulls/12/merge", "gh api --method PUT -f merge_method=squash "
                         "https://api.github.com/repos/o/r/pulls/12/merge"):
             self.assertIn("Run it from the branch", self.hook(command) or "", command)
         self.assertIn("pr view 12 --json headRefName --jq .headRefName", self.calls()[0])
         self.assertTrue(any("pr view 12" in call and "-R o/r" in call for call in self.calls()))
-        self.assertTrue(any("pr view https://github.com/o/r/pull/12" in call for call in self.calls()))
+        # V2 F2: a URL is asked about only when it is the origin's own (host, owner and name)
+        self.git("remote", "add", "origin", f"https://github.com/o/{os.path.basename(self.repo)}.git")
+        link = f"gh pr merge https://github.com/o/{os.path.basename(self.repo)}/pull/12"
+        self.assertIn("Run it from the branch", self.hook(link) or "")
+        self.assertTrue(any(f"pr view https://github.com/o/{os.path.basename(self.repo)}/pull/12" in call
+                            for call in self.calls()))
+        self.assertIn("could not find which branch", self.hook("gh pr merge https://github.com/o/r/pull/12") or "")
 
     def test_another_branch_is_silent_and_a_failed_lookup_is_refused(self):
         self.git("checkout", "-q", "main")
