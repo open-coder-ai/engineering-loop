@@ -110,12 +110,11 @@ def project_key(root):
     url = git(root, "remote", "get-url", "origin")
     if not url:
         return root
-    url = re.sub(r"[?#].*$", "", url.strip())
-    url = re.sub(r"^[\w+.-]+::", "", url)
+    url = re.sub(r"^[\w+.-]+::", "", url.strip())
     scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*://", url)
     url = url[scheme.end():] if scheme else url
     credentials = "@" in url
-    url = url.rpartition("@")[2]
+    url = re.sub(r"[?#].*$", "", url.rpartition("@")[2])
     url = url.replace(":", "/", 1) if credentials and not scheme else url
     return re.sub(r"\.git$", "", url.strip("/")).lower()
 

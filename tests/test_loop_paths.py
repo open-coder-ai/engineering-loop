@@ -312,7 +312,8 @@ class LoopPaths(RepoCase):
                     "gcrypt::https://user:s3cr3tpass@github.com/o/r", "hg::https://user:s3cr3tpass@github.com/o/r",
                     "persistent-https://user:s3cr3tpass@github.com/o/r.git", "git+ssh://user:s3cr3tpass@github.com/o/r",
                     "user:s3cr3tpass@github.com:o/r.git", "https://github.com/o/r.git?token=s3cr3tpass",
-                    "https://user:s3cr3t@pass@github.com/o/r"):
+                    "https://user:s3cr3t@pass@github.com/o/r", "https://user:s3cr3t#pass@github.com/o/r",
+                    "https://user:s3cr3t?pass@github.com/o/r", "https://user:s3?cr#3t@github.com/o/r?x=1#y"):
             with self.subTest(url=url):
                 self.git("remote", "set-url", "origin", url)
                 self.paths("set", "--specs", self.specs)

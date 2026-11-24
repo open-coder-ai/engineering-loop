@@ -494,7 +494,9 @@ def settings_lines(preflight):
         elif value:
             lines.append((label, value))
         if label == "Project budget" and runs:
-            lines.append(("Budget per run", f"[{runs}] agent runs \u00b7 [none] tokens"))
+            cap = budget_count(found["Project budget"], "tokens")
+            cap = "none" if cap in (None, "absent") else int(cap)
+            lines.append(("Budget per run", f"[{runs}] agent runs \u00b7 [{cap}] tokens"))
     return lines, problems
 
 

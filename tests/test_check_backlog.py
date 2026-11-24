@@ -433,6 +433,11 @@ class Approval(Folder):
         self.assertEqual(code, 0, out + err)
         self.assertIn("0 of 80 agent runs", out)
 
+    def test_approve_copies_a_token_cap_into_the_budget_per_run_line(self):
+        folder = self.build(preflight_md=edit(PREFLIGHT, "none tokens", "50000 tokens"))
+        self.assertEqual(self.approve(folder)[0], 0)
+        self.assertIn("- Budget per run: [80] agent runs \u00b7 [50000] tokens", self.settings(folder))
+
     def test_approve_copies_the_line_check_reads_not_one_hidden_in_another_line(self):
         folder = self.build(preflight_md=PREFLIGHT + "- Note: y\u00b7Item merges: auto\n- Item merges: pr-only\n")
         self.assertEqual(self.approve(folder)[0], 0)
