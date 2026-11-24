@@ -14,7 +14,7 @@
 ## Requirement coverage
 | ID | Requirement (exact wording from the spec) | Where (files / modules) | Tests to write (kind: case) |
 | --- | --- | --- | --- |
-| R1 | | | unit: normal case …; unit: boundary …; e2e: … |
+| R1 | | | unit: normal case …; unit: at, just below and just above each limit …; unit: each input missing, empty, wrong type …; each applicable pack Tests case, with real values |
 
 ## Risks and failure cases
 - [What could go wrong, and what the code does about it]
@@ -31,5 +31,6 @@
 - Requirements: R1, R2 · Approach sections: [2.1] · After: [none | T..]
 - Do: [what to build]
 - Done when: [tests that must pass; command to run]
+- Test files: [paths, each added to by this task only] · Interfaces: [names and signatures other tasks or callers use, or none]
 - Sizing: files [n: list] · module [name] · public interface [yes/no] · data or migration [yes/no] · config or CI [yes/no] → [small | full]
 - Risk: [normal | high] · Checks: [areas, or none]   <!-- areas: api, ui, data, security, infra, dependencies, docs. A high-risk task is never small. -->

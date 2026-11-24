@@ -63,6 +63,7 @@ PLAN = """# Plan 001: Report export
 - Requirements: R1, R2 · Approach sections: 2.1 · After: none
 - Do: export a report's rows as CSV text
 - Done when: python -m unittest tests.test_export
+- Test files: tests/test_export.py · Interfaces: none
 - Sizing: files [2: src/reports/export.py, tests/test_export.py] · module [src/reports] · public interface [no] · data or migration [no] · config or CI [no] → [small]
 - Risk: normal · Checks: none
 
@@ -70,6 +71,7 @@ PLAN = """# Plan 001: Report export
 - Requirements: R3 · Approach sections: 2.2 · After: T01
 - Do: refuse a caller whose token does not match
 - Done when: python -m unittest tests.test_login
+- Test files: tests/test_login.py · Interfaces: none
 - Sizing: files [2: src/auth/login.py, tests/test_login.py] · module [src/auth] · public interface [no] · data or migration [no] · config or CI [no] → [full]
 - Risk: high · Checks: security
 
@@ -77,6 +79,7 @@ PLAN = """# Plan 001: Report export
 - Requirements: R1 · Approach sections: 2.1 · After: T02
 - Do: say in the README how to export a report
 - Done when: the README's example runs
+- Test files: none · Interfaces: none
 - Sizing: files [1: README.md] · module [.] · public interface [no] · data or migration [no] · config or CI [no] → [small]
 - Risk: normal · Checks: docs
 """

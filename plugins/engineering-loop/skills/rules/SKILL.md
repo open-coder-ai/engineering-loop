@@ -59,7 +59,13 @@ the core every stage follows.
 - Carry on through the stages without waiting for approval between them.
 
 ## Autonomy: decide and log
-- Decide every choice yourself and record it in the plan's decision log: decision, options rejected, why, confidence.
+- In the spec and plan stages, decide every choice yourself and record it in the plan's decision log: decision, options
+  rejected, why, confidence.
+- **The plan decides; build implements.** The plan's approach sections are the design; from build on, nobody decides
+  what the plan decided. A task that cannot be built as planned (the plan is silent or wrong, or the work needs a
+  file, document, dependency, test, size, path or pack the plan did not list) is a **PLAN GAP**: build stops that task,
+  the planner agent amends it, the plan challenger agent checks only it, and build resumes. Sizing, path, packs and
+  new tasks are decided in the plan only. Reviewing the work against the plan or the spec reports; it decides nothing.
 - Ask the user **only** when (a) the intent of the request is ambiguous in a way that changes what gets built, or
   (b) a choice has architectural impact: a public API or data format others depend on, a new runtime dependency
   family or service, a change of project structure or licence. Ask once, in one batch, at the spec or plan stage,
@@ -133,14 +139,16 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   implementer agent; reviewer agent.
 - On either path the security reviewer agent also runs, in its own session, when the selection of check packs says
   so (see `check-packs.md`).
-- Escalate small → full, never back, when the real diff exceeds the block, when the diff touches an area the plan
-  did not declare, when your own check catches two wrong reports, or when the reviewer agent says a test does not
-  test its requirement.
-- **Quick work**: a spec with three requirements or fewer and a single small task skips the plan challenger agent.
+- The path is the plan's `→ small` or `→ full`. A diff that exceeds the block or touches an undeclared area is a PLAN
+  GAP. Two wrong reports caught by your own check, or the reviewer agent saying a test does not test its requirement,
+  report it to the planner as a PLAN GAP (the planner changes the path).
+- **Quick work**: a spec with three requirements or fewer and a single small task skips the plan challenger agent, so you check that every file a task lists that is not new exists and that every
+  untrue document has a task.
 - Start an agent on a trigger, not by default. After a fix, re-review only what changed.
 
 ## Limits
 - Fix rounds: three per task in build; two in spec and plan; three for CI failures in ship; two build↔verify cycles.
+  At most two PLAN GAPs per task; a third marks the task failed and its dependents blocked.
 - A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks
   that depend on it. If any task is failed at the end, do not ship: stop and report.
 - **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
