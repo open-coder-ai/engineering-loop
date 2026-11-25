@@ -25,6 +25,20 @@ class Parsing(base.Blind):
         if not names_repo:
             self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
 
+    def test_a_diff_log_or_show_that_writes_a_file_with_output_is_refused_and_the_plain_forms_are_silent(self):
+        says = "writes a file"
+        for command in ("git diff --output=x.patch", "git diff --output x.patch", "git diff HEAD~1 HEAD --output=x",
+                        "git log -p --output=x", "git show --output=x HEAD", "git diff --stat --output=/tmp/x",
+                        "git diff --output=x -- src", "echo y; git diff --output=x"):
+            self.refused_from(command, says=says)
+        for command in (f"git -C {self.repo} diff --output=x", f"git -C {self.repo} diff HEAD~1 HEAD --output y"):
+            self.refused_from(command, says=says, cwd=self.tools, names_repo=True)
+        for command in ("git diff", "git diff --stat", "git diff --name-only HEAD~1 HEAD", "git diff HEAD~1 HEAD -- src",
+                        "git diff --output-indicator-new=+", "git diff -- --output", "git diff -- --output=x",
+                        "git log -p -1", "git show HEAD", "git status --short", f"git -C {self.repo} diff --stat",
+                        f"git -C {self.repo} status --short", "git ls-tree -r HEAD", "git diff HEAD > /dev/null"):
+            self.assertIsNone(self.hook(command), command)
+
     def test_cd_and_pushd_options_are_skipped_when_finding_the_folder(self):
         self.dirty()
         for command in ("cd -P . && git commit -m x", "cd -L . && git commit -m x", "cd -- . && git commit -m x"):

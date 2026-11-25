@@ -282,7 +282,23 @@ def driver_rules(agent):
                     for token, value in values:
                         rule = rule.replace(token, value or "")
                     rules.append(rule)
+    for where in roots:
+        for name in entry.get("scripts", []):
+            for sub in entry.get("script_subs", {}).get(name) or [None]:
+                for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
+                    for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
+                        rule = rule.replace(token, value)
+                    rules.append(rule)
     return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
+
+
+def twinned(rules, entry):
+    """Return the rules with each one that runs the entry's twin program also written with its flag (python -B)."""
+    before, after = entry.get("twin", [None, None])
+    head, flagged = f"Bash({before}", f"Bash({after}"
+    extra = [flagged + rule[len(head):] for rule in rules if before and rule.startswith(head)
+             and not rule.startswith(flagged)]
+    return list(dict.fromkeys(rules + extra))
 
 
 def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None):
@@ -292,7 +308,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
-    rules = tool_rules(commands) + driver_rules(agent)
+    rules = twinned(tool_rules(commands) + driver_rules(agent), entry)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
         with open(settings, "w", encoding="utf-8") as handle:

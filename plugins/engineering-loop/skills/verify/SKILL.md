@@ -43,7 +43,11 @@ Verification is about one commit. It is run on the final candidate, and run agai
    (`env -u` or the shell's own), and use a virtual environment or install created inside the checkout, never the
    original folder's. A setup step that downloads or generates code is trusted as far as the project's own install
    is; say so in the record. Test output, logs and its working files go to the spec folder's `.run/`, never into
-   either checkout's tree.
+   either checkout's tree: it saves them with the Write tool, never a shell redirection, `cp` or `rm`, which an item
+   session is not allowed. It runs the program the way the project's own commands do, `python -m [package] [arguments]`
+   with the checkout folder as the working directory, never `python` and the path of the package's main file, which
+   no rule matches. A scratch copy (to break a behaviour and see its test go red) is a file the Write tool makes
+   under `build/scratch/` in the checkout folder; it is never removed, `status` lists it as build output, and `clean` removes it with the checkout.
    When it returns, run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" status [checkout folder]`. A
    non-zero status discards the result ("setup or tests changed candidate files; verify again"): nothing is stamped,
    and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,

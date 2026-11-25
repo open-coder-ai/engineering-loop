@@ -39,8 +39,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
    show it; say what would). No other word, and never blank.
 4. Do what the **Verify** section of each check pack says, for real, and record the command and what it showed.
 5. A test proves a requirement only if it can fail: where the branch history does not show the test failing
-   before its code existed, break the behaviour yourself in a scratch copy (never on the branch), confirm the test
-   goes red, and discard the copy. A test that stays green is a "fail" for its requirement. Skip this only for a
+   before its code existed, break the behaviour yourself in a scratch copy under `build/scratch/` in the checkout folder (never on the
+   branch), confirm the test goes red, and leave the copy there (no `rm`; the checkout's `clean` removes it). A test that stays green is a "fail" for its requirement. Skip this only for a
    requirement whose proving test has a recorded red run (`run-log.md`, Red record) whose line names that test and
    whose test file is a key under `tasks` in the spec folder's `tests-lock.json` (and `check_tests_locked.py
    verify-lock [spec-folder]` prints ok); otherwise do it.

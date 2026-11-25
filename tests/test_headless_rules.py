@@ -163,17 +163,29 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
             self.assertFalse(allowed(command, rules), command)
 
     def test_the_script_rules_name_real_skill_folders_with_no_wildcard_in_the_path(self):
-        rules = [rule for rule in session_rules() if "/scripts/" in rule]
+        rules = [rule for rule in session_rules() if "/skills/" in rule and "/scripts/" in rule]
         self.assertEqual(len(rules), len(set(rules)))
         real = {name for name in os.listdir(os.path.join(ROOT, "skills"))}
         for rule in rules:
-            found = re.fullmatch(r'Bash\(python "(.*)/skills/([a-z-]+)/\.\./\.\./scripts/([a-z_]+)\.py" (?:[a-z-]+ )?\*\)', rule)
+            found = re.fullmatch(r'Bash\(python (?:-B )?"(.*)/skills/([a-z-]+)/\.\./\.\./scripts/([a-z_]+)\.py" (?:[a-z-]+ )?\*\)', rule)
             self.assertTrue(found, rule)
             self.assertEqual(found.group(1), ROOT)
             self.assertIn(found.group(2), real)
             self.assertNotIn(found.group(3) + ".py", PERSON_SCRIPTS)
             self.assertNotIn("*", rule[:rule.rindex(" *")])
-        self.assertLess(len(",".join(rules)), 20000)
+        self.assertLess(len(",".join(rule for rule in rules if not rule.startswith("Bash(python -B "))), 20000)
+
+    def test_the_plain_path_rules_have_no_wildcard_in_the_path_and_a_quoted_and_an_unquoted_form(self):
+        plain = [rule for rule in session_rules() if "/skills/" not in rule and "/scripts/" in rule
+                 and not rule.startswith("Bash(python -B ")]
+        self.assertTrue(plain)
+        for rule in plain:
+            found = re.fullmatch(r'Bash\(python ("?)(.*)/scripts/([a-z_]+)\.py\1 (?:[a-z-]+ )?\*\)', rule)
+            self.assertTrue(found, rule)
+            self.assertNotIn("*", rule[:rule.rindex(" *")])
+            self.assertNotIn(found.group(3) + ".py", PERSON_SCRIPTS)
+        for quote in ('"', ""):
+            self.assertIn(f"Bash(python {quote}{ROOT}/scripts/verify_record.py{quote} *)", plain)
 
     def test_a_script_outside_the_plugin_is_not_reached_through_dot_dot(self):
         rules = session_rules()
@@ -197,6 +209,105 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
                         "git merge main", "git merge --abort now", "git merge -s ours origin/main",
                         "git merge --squash x", "git merge feature"):
             self.assertFalse(allowed(command, rules), command)
+
+
+def rules_with(*prefixes):
+    """Return the session rules for the case's commands and more project prefixes, as the driver builds them."""
+    with open(CASE, encoding="utf-8") as handle:
+        commands = project_run.allowed_commands(handle.read()) + list(prefixes)
+    return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS,
+                                             settings=os.path.join(tempfile.mkdtemp(), "s.json")))
+
+
+CHECKOUT = os.path.join(os.sep, "scratch", "engineering-loop-verify-abcd1234")
+SHA = "0123456789abcdef0123456789abcdef01234567"
+SPEC_FOLDER = os.path.join(os.sep, "specs-repo", "proj", "001-export")
+
+
+def read(*parts):
+    """Return a plugin file's text."""
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
+        return handle.read()
+
+
+class RunThreeDenials(unittest.TestCase):
+    """The commands run 3's item sessions were denied (2026-11-25) are allowed, or no skill asks for them."""
+
+    def setUp(self):
+        """Build the rules of a project whose own commands are python -m unittest and python -m tally."""
+        self.rules = rules_with("python -m tally")
+
+    def test_a_plugin_script_by_its_plain_path_is_allowed_quoted_and_unquoted(self):
+        for quote in ('"', ""):
+            for command in (f"python {quote}{ROOT}/scripts/check_tests_locked.py{quote} verify-lock {SPEC_FOLDER}",
+                            f"python {quote}{ROOT}/scripts/verify_record.py{quote} check {SPEC_FOLDER}"):
+                self.assertTrue(allowed(command, self.rules), command)
+
+    def test_the_plain_path_stays_exact(self):
+        for command in (f'python "{ROOT}/scripts/../../elsewhere/scripts/verify_record.py" check x',
+                        f'python "{ROOT}/../elsewhere/scripts/verify_record.py" check x',
+                        f'python "{ROOT}/scripts/project_run.py" start', f'python "{ROOT}/scripts/other.py" x',
+                        f'python {ROOT}/scripts/dry_run.py start', f'python "{ROOT}/scripts/check_backlog.py" approve p',
+                        f"python {ROOT}/scripts/check_backlog.py", f"python {ROOT}/scripts/verify_record.py x; rm y"):
+            self.assertFalse(allowed(command, self.rules), command)
+        self.assertTrue(allowed(f'python "{ROOT}/scripts/check_backlog.py" check p', self.rules))
+
+    def test_python_dash_b_is_allowed_wherever_python_is_and_dash_x_is_not(self):
+        for command in ("python -B -m unittest discover -s tests", "python -B -m tally --version",
+                        f'python -B "{ROOT}/skills/verify/../../scripts/verify_record.py" check x',
+                        f"python -B {ROOT}/scripts/verify_record.py check x"):
+            self.assertTrue(allowed(command, self.rules), command)
+        for command in ("python -B -m pip install x", "python -B -c pass", "python -B", "python -B -B -m tally",
+                        f'python -X utf8 "{ROOT}/skills/verify/../../scripts/check_coverage.py" --stage verify --task T01',
+                        f'python -X utf8 -B "{ROOT}/scripts/check_coverage.py" x'):
+            self.assertFalse(allowed(command, self.rules), command)
+        python = [rule for rule in self.rules if rule.startswith("Bash(python ") and not rule.startswith("Bash(python -B ")]
+        for rule in python:
+            self.assertIn("Bash(python -B " + rule[len("Bash(python "):], self.rules)
+        self.assertFalse([rule for rule in self.rules if "-X" in rule])
+
+    def test_no_skill_asks_for_python_dash_x(self):
+        self.assertEqual([found for found in skill_commands() if "python -X" in found[1]], [])
+
+    def test_read_only_git_through_dash_c_and_ls_tree_are_allowed(self):
+        for command in ("git -C ../specs diff --stat", f"git -C {CHECKOUT} diff {SHA} HEAD",
+                        f"git -C {CHECKOUT} status --short", f"git ls-tree -r {SHA}",
+                        f"git -C {CHECKOUT} ls-tree -r --name-only {SHA}"):
+            self.assertTrue(allowed(command, self.rules), command)
+
+    def test_git_through_dash_c_stays_narrow(self):
+        for command in ("git -C x diffx", "git -C x difftool -x sh", "git -C x config core.pager x", "git -C x reset --hard",
+                        "git -C x ls-files", "git ls-treex", "git ls-tree", "git status --short; rm x"):
+            self.assertEqual(allowed(command, self.rules), command == "git ls-tree", command)
+
+    def test_the_program_is_run_from_the_checkout_in_the_preflight_form(self):
+        self.assertTrue(allowed("python -m tally --version", self.rules))
+        self.assertFalse(allowed(f"python {CHECKOUT}/tally/__main__.py --version", self.rules))
+        text = " ".join(read("skills", "verify", "SKILL.md").split())
+        self.assertIn("`python -m [package] [arguments]` with the checkout folder as the working directory", text)
+        self.assertIn("never `python` and the path of the package's main file", text)
+
+    def test_no_rule_for_cp_rm_or_redirection_and_no_skill_asks_for_one(self):
+        for command in ("cp -r tests scratch", "rm -r scratch", "cat x > baseline.log", "echo x >> baseline.log"):
+            self.assertFalse(allowed(command, self.rules), command)
+        for rule in self.rules:
+            self.assertNotRegex(rule, r"Bash\((?:cp|rm|mv|tee|cat|echo)\b")
+        asked = [found for found in skill_commands() if re.match(r"(?:cp|rm) ", found[1]) or "baseline.log" in found[1]]
+        self.assertEqual(asked, [])
+
+    def test_the_build_skill_writes_baseline_log_with_the_write_tool(self):
+        text = " ".join(read("skills", "build", "SKILL.md").split())
+        self.assertIn("`[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection", text)
+        self.assertNotRegex(text, r"baseline\.log[^.]{0,40}2>&1")
+
+    def test_the_verify_skill_keeps_scratch_in_the_checkout_and_writes_without_cp_or_rm(self):
+        text = " ".join(read("skills", "verify", "SKILL.md").split())
+        self.assertIn("never a shell redirection, `cp` or `rm`", text)
+        self.assertIn("under `build/scratch/` in the checkout folder; it is never removed", text)
+        self.assertIn("`clean` removes it with the checkout", text)
+        agent = " ".join(read("skills", "verify", "agents", "verifier-agent.md").split())
+        self.assertIn("scratch copy under `build/scratch/` in the checkout folder", agent)
+        self.assertNotIn("discard the copy", agent)
 
 
 class Matcher(unittest.TestCase):

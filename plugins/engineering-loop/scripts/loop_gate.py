@@ -110,6 +110,8 @@ BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|bra
                           r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
 CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list")
+OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at the changes writes none."
+OUTPUT_WORDS = ("diff", "log", "show")
 SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
                     "by a person")
 WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", ("--target-directory", "--suffix")),
@@ -1767,6 +1769,16 @@ def builtins():
     return frozenset(listed) | {"commit", "push", "status", "add", "diff", "log", "checkout", "branch", "merge", "pull"}
 
 
+def writes_output(args):
+    """Say whether a git diff, log or show names --output (an unabbreviated flag, bare or with =), before any --."""
+    for token in args:
+        if token == "--":
+            return False
+        if token == "--output" or token.startswith("--output="):
+            return True
+    return False
+
+
 @functools.lru_cache(maxsize=None)
 def known(folder):
     """Say whether the loop knows this folder as a production repo: a specs folder setting resolves for it."""
@@ -2242,6 +2254,8 @@ class Judge:
         found = []
         event = commit_event(word, args)
         where = target if resolved else folder
+        if word in OUTPUT_WORDS and writes_output(args) and known(where):
+            found.append(OUTPUT_REFUSAL)
         if known(where):
             moved = rewritten_ref(word, args, where)
             if moved:
