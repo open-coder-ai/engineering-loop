@@ -9,6 +9,7 @@ import math
 import os
 import re
 import shlex
+import selectors
 import signal
 import subprocess
 import sys
@@ -345,16 +346,67 @@ def exited_unreaped(process, timeout):
         time.sleep(0.02)
 
 
+def wait_leader(process, timeout):
+    """Wait for the leader to exit without reaping it, so its zombie keeps the pgid for the sweep; raise on timeout.
+
+    Without os.waitid (macOS) this is Popen.wait, which reaps: the old behaviour, with its pid-reuse window.
+    """
+    if not hasattr(os, "waitid"):
+        return process.wait(timeout=timeout)
+    if exited_unreaped(process, timeout) is False:
+        raise subprocess.TimeoutExpired(process.args, timeout)
+    return None
+
+
+def communicate(process, timeout):
+    """Return (stdout, stderr) once the leader exits, leaving it unreaped; raise TimeoutExpired at the limit.
+
+    Pipes are drained while waiting but not to end of file: a grandchild holding one open must not stall the caller,
+    which sweeps the group next. Without os.waitid this is Popen.communicate.
+    """
+    pipes = [pipe for pipe in (process.stdout, process.stderr) if pipe is not None]
+    if not hasattr(os, "waitid"):
+        return process.communicate(timeout=timeout)
+    if not pipes:
+        wait_leader(process, timeout)
+        return None, None
+    chunks = {pipe: [] for pipe in pipes}
+    deadline = time.monotonic() + timeout
+    with selectors.DefaultSelector() as selector:
+        for pipe in pipes:
+            os.set_blocking(pipe.fileno(), False)
+            selector.register(pipe, selectors.EVENT_READ)
+        while True:
+            exited = exited_unreaped(process, 0)
+            for key, _ in selector.select(0 if exited else 0.05):
+                data = os.read(key.fileobj.fileno(), 65536)
+                if data:
+                    chunks[key.fileobj].append(data)
+                else:
+                    selector.unregister(key.fileobj)
+            if exited is not False:
+                break
+            if time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(process.args, timeout)
+    texts = []
+    for pipe in (process.stdout, process.stderr):
+        raw = b"".join(chunks.get(pipe, []))
+        texts.append(None if pipe is None else raw.decode(pipe.encoding, pipe.errors or "strict")
+                     if hasattr(pipe, "encoding") else raw)
+    return tuple(texts)
+
+
 def end_group(process, grace=True):
     """End a session and its process group: TERM, a grace period, then KILL; never wait without a limit.
 
     A group is signalled only while its leader is unreaped: a zombie leader keeps the pgid reserved, a reaped one
-    frees it for an unrelated process. A leader already reaped means nothing is signalled.
+    frees it for an unrelated process. A leader already reaped means nothing is signalled, so a normal exit is
+    waited for with wait_leader or communicate, then swept here with grace=False, which reaps last.
     """
     if os.name == "nt":
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=30)
-    elif process.returncode is not None:
+    elif process.returncode is not None or (hasattr(os, "waitid") and exited_unreaped(process, 0) is None):
         return
     elif hasattr(os, "waitid"):
         for sig in (signal.SIGTERM, signal.SIGKILL)[0 if grace else 1:]:
@@ -373,6 +425,10 @@ def end_group(process, grace=True):
             os.killpg(process.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=GRACE)
+    if not grace:  # a normal exit: communicate() did not close the pipes
+        for pipe in (process.stdout, process.stderr):
+            if pipe is not None:
+                pipe.close()
 
 
 def output_of(path):
@@ -399,7 +455,7 @@ def run_command(argv, folder, env=None, base="", timeout=600):
     except OSError:
         return 2
     try:
-        process.communicate(timeout=timeout)
+        communicate(process, timeout)
     except subprocess.TimeoutExpired:
         end_group(process)
         with contextlib.suppress(subprocess.TimeoutExpired):
@@ -721,7 +777,7 @@ def run_suite(ctx, tree, commands=None):
         except OSError:
             return command
         try:
-            process.communicate(timeout=ctx["cfg"]["hours"] * 3600)
+            communicate(process, ctx["cfg"]["hours"] * 3600)
         except subprocess.TimeoutExpired:
             end_group(process)
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -828,7 +884,7 @@ def run_session(ctx, status, prompt, entry=None):
         deadline = begun + max(0.0, min(ctx["cfg"]["hours"] * 3600 - before, project_seconds_left(ctx, status)))
         while True:
             try:
-                process.wait(timeout=max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
+                wait_leader(process, max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
                 end_group(process, grace=False)
                 break
             except subprocess.TimeoutExpired:

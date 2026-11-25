@@ -434,7 +434,7 @@ class Unit(unittest.TestCase):
                     time.sleep(0.1)
                 raise KeyboardInterrupt
 
-            with mock.patch.object(subprocess.Popen, "communicate", side_effect=interrupt):
+            with mock.patch.object(project_run, "communicate", side_effect=interrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     project_run.run_suite(ctx, tmp)
             with open(os.path.join(tmp, "pids2"), encoding="utf-8") as handle:
@@ -479,6 +479,43 @@ class Unit(unittest.TestCase):
             project_run.end_group(process)
             project_run.end_group(process, grace=False)
         killpg.assert_not_called()
+
+    def test_a_leftover_grandchild_is_killed_after_a_normal_exit_and_the_output_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "child")
+            code = ("import subprocess, sys\n"
+                    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    f"open({marker!r}, 'w').write(str(child.pid))\nprint('done')\n")
+            process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       text=True, start_new_session=True)
+            self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
+            child = int(open(marker, encoding="utf-8").read())
+            self.assertTrue(project_run.alive(child))
+            project_run.end_group(process, grace=False)
+            self.assertEqual(process.returncode, 0)
+            for _ in range(100):
+                if not project_run.alive(child):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(child))
+
+    def test_a_normal_exit_is_swept_before_the_leader_is_reaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(project_run.run_command([sys.executable, "-c", "pass"], tmp, timeout=20), 0)
+            process = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+            seen, real = [], os.killpg
+
+            def killpg(pid, sig):
+                """Record whether the leader was still unreaped, then signal."""
+                seen.append(process.returncode)
+                real(pid, sig)
+
+            project_run.wait_leader(process, 30)
+            self.assertIsNone(process.returncode)
+            with mock.patch.object(os, "killpg", killpg):
+                project_run.end_group(process, grace=False)
+            self.assertEqual(seen, [None])
+            self.assertEqual(process.returncode, 0)
 
     def test_run_command_ends_the_whole_group_on_a_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -745,8 +782,8 @@ class DriverFixes(unittest.TestCase):
             if len(seen) == 1:
                 raise subprocess.TimeoutExpired("x", timeout)
 
-        process.wait.side_effect = wait
-        with mock.patch.object(project_run, "session_argv", return_value=["x"]), \
+        with mock.patch.object(project_run, "wait_leader", side_effect=wait), \
+                mock.patch.object(project_run, "session_argv", return_value=["x"]), \
                 mock.patch.object(project_run.subprocess, "Popen", return_value=process), \
                 mock.patch.object(project_run, "end_group"), mock.patch.object(project_run, "save"), \
                 mock.patch.object(project_run, "budget_stop"), mock.patch.object(project_run, "HEARTBEAT", 10 ** 6):
