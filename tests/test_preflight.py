@@ -560,16 +560,19 @@ class Agent(Case):
         self.assertIn("refused", message)
 
     def test_fails_when_the_allowed_commands_lack_what_an_item_session_runs(self):
-        full = "`git add`, `git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`"
         for allowed, lacking in (("`git status`", "git add, git commit, git checkout or git switch, git fetch, git push, "
-                                                  "git rev-parse, python3"),
+                                                  "git rev-parse"),
                                  ("`git add`, `python3 -m x`", "git commit, git checkout or git switch"),
-                                 (full, "python3"), ("`git add`, `git commit`, `git switch`, `git fetch`, `git rev-parse`, "
-                                                     "`python3 -m x`", "git push")):
+                                 ("`git add`, `git commit`, `git switch`, `git fetch`, `git rev-parse`, "
+                                  "`python3 -m x`", "git push")):
             self.set_preflight(**{"Agent tool": f"claude · Commands allowed without a prompt: {allowed}"})
             status, message = self.status(preflight.check_agent, agent_command=self.agent_command())
             self.assertEqual(status, "FAIL", allowed)
             self.assertIn(lacking, message)
+
+    def test_the_git_commands_alone_pass_because_the_driver_allows_the_plugin_scripts(self):
+        full = "`git add`, `git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`"
+        self.assertEqual(preflight.missing_commands(project_run.allowed_commands(f"Commands allowed without a prompt: {full}")), [])
 
     def test_git_switch_covers_the_branch_change_and_a_pass_needs_every_git_command(self):
         text = preflight_text()

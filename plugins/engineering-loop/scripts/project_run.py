@@ -239,12 +239,44 @@ def exact(unit, value):
     return str(int(value)) if unit == "turns" else format(decimal.Decimal(repr(value)), "f")
 
 
-def session_argv(agent, prompt, commands, override=None, limits=None):
-    """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags."""
+def driver_rules(agent):
+    """Return the Bash rules the driver adds: the plugin scripts by real folder, and the git forms the skills use."""
+    entry = (read_json(HEADLESS) or {}).get(agent) or {}
+    root = os.path.dirname(HERE)
+    if any(char in root for char in "*)"):
+        raise Refused(f"the plugin folder {root!r} holds a character a permission rule cannot carry")
+    roots = list(dict.fromkeys([root, os.path.realpath(root), root.replace("\\", "/")]))
+    skills = [name for name in entry.get("item_skills", []) if os.path.isdir(os.path.join(root, "skills", name))]
+    rules = []
+    for where in roots:
+        for skill in skills:
+            for name in entry.get("scripts", []):
+                for sub in entry.get("script_subs", {}).get(name) or [None]:
+                    rule = entry["sub_rule" if sub else "script_rule"]
+                    values = (("__ROOT__", where), ("__SKILL__", skill), ("__NAME__", name), ("__SUB__", sub))
+                    for token, value in values:
+                        rule = rule.replace(token, value or "")
+                    rules.append(rule)
+    return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
+
+
+def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None):
+    """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags.
+
+    With a settings path the Bash rules go into that file, written fresh, and the command line stays short.
+    """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
-    allowed = entry["join"].join(list(entry.get("tools", [])) + tool_rules(commands))
+    rules = tool_rules(commands) + driver_rules(agent)
+    if settings and not override and entry.get("settings"):
+        os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
+        with open(settings, "w", encoding="utf-8") as handle:
+            json.dump({"permissions": {"allow": rules}}, handle, indent=2)
+        template, rules = template + [word.replace("__SETTINGS__", settings) for word in entry["settings"]], []
+    allowed = entry["join"].join(list(entry.get("tools", [])) + rules)
     argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
+    if add_dir and not override:
+        argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
         if value is not None and override:
@@ -747,11 +779,12 @@ def run_session(ctx, status, prompt, entry=None):
     an interrupt included, ends the session's process group and clears status["session"] before it propagates.
     """
     budget_stop(ctx, status)
-    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"])
-    os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals = status["totals"]
+    stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
+    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"],
+                        ctx["specs"], stem + ".settings.json")
+    os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals["sessions"] += 1
-    stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions']:04d}")
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:

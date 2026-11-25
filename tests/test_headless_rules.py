@@ -1,0 +1,312 @@
+"""Tests that an item session's allowed-tools list covers every command the skills tell it to run."""
+import glob
+import json
+import os
+import re
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
+import project_run  # noqa: E402
+
+ROOT = os.path.dirname(SCRIPTS)
+CASE = os.path.join(SCRIPTS, "dry_run_cases", "project-three-items", "project-folder", "preflight.md")
+TEMPLATE = os.path.join(ROOT, "skills", "rules", "templates", "project-preflight.md")
+SPECS = os.path.join(os.sep, "specs-repo")
+
+# Run by a person, never by an item session: the driver adds no rule for them.
+PERSON_SCRIPTS = {"dry_run.py", "preflight.py", "project_run.py", "project_verify.py"}
+# git forms the skills only name as refused, as gate documentation, or in setup (a person runs setup).
+NOT_RUN = (
+    "git reset", "git restore --source", "git send-pack", "git bisect run", "git difftool -x",
+    "git submodule foreach", "git worktree add", "git branch -f", "git config", "git -c core.fsmonitor=",
+    "git add -A && git commit",
+)
+# Spans that name a command without running it (a project lists git checkout or git switch itself).
+NAMES = ("git -C", "git switch", "git ls-remote")
+# Skill folders a person's session runs (their commands are not an item session's).
+PERSON_SKILLS = ("project", "dry-run", "setup", "retro")
+# Built in read-only commands: Claude Code runs them without a rule (permissions page, "Read-only commands").
+READ_ONLY = ("git status", "git diff")
+# gh is allowed only through a project's own prefixes (its preflight.md); the driver adds none.
+GH = re.compile(r"^gh ")
+
+
+def rules_of(argv):
+    """Return the Bash rules a session command line carries: in its settings file, or in the allowed-tools value."""
+    found = [rule for rule in argv[argv.index("--allowedTools") + 1].split(",") if rule.startswith("Bash(")]
+    if "--settings" in argv:
+        with open(argv[argv.index("--settings") + 1], encoding="utf-8") as handle:
+            found += json.load(handle)["permissions"]["allow"]
+    return found
+
+
+WRAPPER = re.compile(r"^(?:timeout(?: -\S+)* \d+\S*|time|nice(?: -n \d+| -\d+)?|nohup|stdbuf(?: -\w\S*)*) ")
+
+
+def matches(rule, command):
+    """Say whether a Bash(...) rule matches one simple command as Claude Code documents: text before a * is literal."""
+    body = rule[len("Bash("):-1]
+    pattern = ".*".join(re.escape(part) for part in body.split("*"))
+    if body.endswith(" *") and body.count("*") == 1:
+        pattern = re.escape(body[:-2]) + "(?: .*)?"
+    return re.fullmatch(pattern, command) is not None  # . does not match a newline
+
+
+def parts(command):
+    """Split a command on && || ; | |& & and newline outside quotes (a redirect's & is no separator)."""
+    found, current, quote, index = [], "", None, 0
+    while index < len(command):
+        char, pair = command[index], command[index:index + 2]
+        step = 1
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif pair in ("&&", "||", "|&"):
+            found.append(current)
+            current, step = "", 2
+            index += step
+            continue
+        elif char in ";|\n" or (char == "&" and not current.endswith((">", "<"))):
+            found.append(current)
+            current = ""
+            index += 1
+            continue
+        current += char
+        index += step
+    return [part.strip() for part in found + [current] if part.strip()]
+
+
+def allowed(command, rules):
+    """Say whether every part of a command matches a rule once the documented wrappers are stripped."""
+    for part in parts(command):
+        while WRAPPER.match(part):
+            part = WRAPPER.sub("", part, count=1)
+        if not any(matches(rule, part) for rule in rules):
+            return False
+    return True
+
+
+def skill_commands():
+    """Return (file, command) for every code span in skills/**/*.md that starts python, git or gh, expanded."""
+    found = []
+    person = tuple(os.path.join(ROOT, "skills", name) + os.sep for name in PERSON_SKILLS)
+    for path in sorted(glob.glob(os.path.join(ROOT, "skills", "**", "*.md"), recursive=True)):
+        if path.startswith(person):
+            continue
+        relative = os.path.relpath(path, os.path.join(ROOT, "skills"))
+        skill = relative.split(os.sep)[0]
+        with open(path, encoding="utf-8") as handle:
+            text = handle.read()
+        for span in re.findall(r"(?<!`)`([^`\n]+(?:\n[^`\n]+)*)`(?!`)", text):
+            command = re.sub(r"\s+", " ", span).strip()
+            if re.match(r"^(?:timeout \d+ )?(?:python3?|git|gh)\b", command):
+                command = command.replace("${CLAUDE_SKILL_DIR}", f"{ROOT}/skills/{skill}")
+                found.append((relative, command))
+    return found
+
+
+def session_rules():
+    """Return the Bash rules the driver builds for the case's own project."""
+    with open(CASE, encoding="utf-8") as handle:
+        commands = project_run.allowed_commands(handle.read())
+    where = tempfile.mkdtemp()
+    return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS,
+                                             settings=os.path.join(where, "s.json")))
+
+
+class EveryCommandTheSkillsGive(unittest.TestCase):
+    """What the skills tell a session to run is allowed, and only what is listed above is left out."""
+
+    def test_the_extraction_finds_the_scripts_and_git_dash_c(self):
+        commands = [command for _, command in skill_commands()]
+        self.assertGreater(sum("/scripts/" in command for command in commands), 40)
+        self.assertTrue(any(command.startswith("git -C ") for command in commands))
+        self.assertFalse(any("/skills/setup/" in command or "/skills/project/" in command for command in commands))
+
+    def test_every_script_call_is_allowed_unless_only_a_person_runs_it(self):
+        rules, refused = session_rules(), []
+        for relative, command in skill_commands():
+            script = re.search(r"/scripts/([a-z_]+\.py)\"", command)
+            if script and script.group(1) not in PERSON_SCRIPTS and not allowed(command, rules):
+                refused.append((relative, command))
+        self.assertEqual(refused, [])
+
+    def test_every_git_command_is_allowed_built_in_or_listed_as_not_run(self):
+        rules, refused = session_rules(), []
+        for relative, command in skill_commands():
+            if not command.startswith("git ") or command in NAMES or command.startswith(NOT_RUN) or command.startswith(READ_ONLY):
+                continue
+            if not allowed(command, rules):
+                refused.append((relative, command))
+        self.assertEqual(refused, [])
+
+    def test_no_gh_command_is_allowed_by_the_driver_and_none_by_the_case(self):
+        rules = session_rules()
+        for _, command in skill_commands():
+            if GH.match(command):
+                self.assertFalse(allowed(command, rules), command)
+
+    def test_a_person_only_script_and_other_commands_stay_refused(self):
+        rules = session_rules()
+        base = f"{ROOT}/skills/run/../../scripts"
+        for command in (f'python "{base}/project_run.py" start', f'python "{base}/dry_run.py" start',
+                        f'python "{base}/preflight.py" check x', f'python "{ROOT}/../elsewhere/scripts/loop_paths.py" show',
+                        f'python "{base}/loop_paths.py"; rm -rf x', f'python "{base}/other.py" x', "python -c pass",
+                        "python3 -c pass", "git -C x reset --hard", "git -C x branch -D y", "git -c core.fsmonitor=x add .",
+                        "git clean -fd", "gh pr merge", "rm -rf x"):
+            self.assertFalse(allowed(command, rules), command)
+
+    def test_the_script_rules_name_real_skill_folders_with_no_wildcard_in_the_path(self):
+        rules = [rule for rule in session_rules() if "/scripts/" in rule]
+        self.assertEqual(len(rules), len(set(rules)))
+        real = {name for name in os.listdir(os.path.join(ROOT, "skills"))}
+        for rule in rules:
+            found = re.fullmatch(r'Bash\(python "(.*)/skills/([a-z-]+)/\.\./\.\./scripts/([a-z_]+)\.py" (?:[a-z-]+ )?\*\)', rule)
+            self.assertTrue(found, rule)
+            self.assertEqual(found.group(1), ROOT)
+            self.assertIn(found.group(2), real)
+            self.assertNotIn(found.group(3) + ".py", PERSON_SCRIPTS)
+            self.assertNotIn("*", rule[:rule.rindex(" *")])
+        self.assertLess(len(",".join(rules)), 20000)
+
+    def test_a_script_outside_the_plugin_is_not_reached_through_dot_dot(self):
+        rules = session_rules()
+        for command in (f'python "{ROOT}/skills/run/../../../evil/skills/run/../../scripts/loop_paths.py" show',
+                        f'python "{ROOT}/skills/a/../../elsewhere/b/../../scripts/loop_paths.py" show',
+                        f'python "{ROOT}/skills/nosuch/../../scripts/loop_paths.py" show'):
+            self.assertFalse(allowed(command, rules), command)
+
+    def test_check_backlog_is_allowed_for_check_only(self):
+        rules, base = session_rules(), f"{ROOT}/skills/plan/../../scripts/check_backlog.py"
+        self.assertTrue(allowed(f'python "{base}" check proj', rules))
+        for sub in ("approve proj --by x", "verify-approval proj", "", "--help"):
+            self.assertFalse(allowed(f'python "{base}" {sub}'.strip(), rules), sub)
+
+    def test_git_ls_remote_and_merge_carry_only_the_forms_the_skills_write(self):
+        rules = session_rules()
+        for command in ("git ls-remote origin loop/012-x", "git merge --abort", "git merge origin/main",
+                        "git merge --no-edit origin/main"):
+            self.assertTrue(allowed(command, rules), command)
+        for command in ("git ls-remote --upload-pack=x origin", "git ls-remote", "git ls-remote /tmp/x loop/a",
+                        "git merge main", "git merge --abort now", "git merge -s ours origin/main",
+                        "git merge --squash x", "git merge feature"):
+            self.assertFalse(allowed(command, rules), command)
+
+
+class Matcher(unittest.TestCase):
+    """The test's matcher is as strict as the documented Bash rule semantics."""
+
+    def test_every_part_of_a_compound_command_must_match(self):
+        rules = ["Bash(git add *)", "Bash(git commit *)"]
+        self.assertTrue(allowed("git add x && git commit -m y", rules))
+        for command in ("git add x && rm -rf y", "git add x; rm y", "git add x | rm y", "git add x |& rm y",
+                        "git add x || rm y", "git add x & rm y", "git add x\nrm y"):
+            self.assertFalse(allowed(command, rules), command)
+        self.assertTrue(allowed('git commit -m "a && b; c"', rules))
+        self.assertTrue(allowed("git add x 2>&1", rules))
+
+    def test_a_star_does_not_span_a_newline(self):
+        self.assertFalse(matches("Bash(git add *)", "git add x\ny"))
+
+    def test_the_documented_wrappers_are_stripped_and_no_others(self):
+        rules = ["Bash(git add *)"]
+        for wrapper in ("timeout 30 ", "time ", "nice ", "nice -n 5 ", "nohup ", "stdbuf -oL "):
+            self.assertTrue(allowed(wrapper + "git add x", rules), wrapper)
+        for wrapper in ("sudo ", "env ", "xargs -n1 ", "watch ", "FOO=1 "):
+            self.assertFalse(allowed(wrapper + "git add x", rules), wrapper)
+
+    def test_a_trailing_star_matches_the_bare_command_only_when_it_is_the_one_wildcard(self):
+        self.assertTrue(matches("Bash(ls *)", "ls"))
+        self.assertFalse(matches("Bash(ls *)", "lsof"))
+        self.assertFalse(matches("Bash(git * x *)", "git x"))
+
+
+    def test_the_template_and_the_case_allow_no_bare_python(self):
+        for path in (TEMPLATE, CASE):
+            with open(path, encoding="utf-8") as handle:
+                names = project_run.allowed_commands(handle.read().replace("[and the project's own prefixes, "
+                                                                           "comma-separated]", "`./run.sh`"))
+            self.assertFalse([name for name in names if re.fullmatch(r"python[0-9.]*", name)], path)
+
+
+class RulesInASettingsFile(unittest.TestCase):
+    """The allow rules ride in a per-session settings file, so the command line does not grow with them."""
+
+    def argv(self, here):
+        """Return (argv, settings path) built as if the plugin were at here."""
+        path = os.path.join(tempfile.mkdtemp(), "session-0001.settings.json")
+        with mock.patch.object(project_run, "HERE", here), \
+                mock.patch.object(project_run.os.path, "isdir", return_value=True), \
+                mock.patch.object(project_run.os.path, "realpath", side_effect=lambda value: value + "/r"):
+            return project_run.session_argv("claude", "p", ["git status"], add_dir=SPECS, settings=path), path
+
+    def test_the_command_line_is_short_for_a_linux_and_a_windows_plugin_path(self):
+        windows = "C:\\Users\\owner\\.claude\\plugins\\cache\\engineering-loop\\engineering-loop\\1.0.0\\scripts"
+        for here in (SCRIPTS, windows, "/home/owner/.claude/plugins/cache/engineering-loop/engineering-loop/1.0.0/scripts"):
+            argv, path = self.argv(here)
+            self.assertLess(len(" ".join(argv)), 2000, here)
+            self.assertNotIn("Bash(python", " ".join(argv))
+            with open(path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+            self.assertEqual(list(saved), ["permissions"])
+            self.assertEqual(list(saved["permissions"]), ["allow"])
+            self.assertGreater(len(saved["permissions"]["allow"]), 90)
+            self.assertEqual(argv[argv.index("--settings") + 1], path)
+
+    def test_the_settings_file_is_written_fresh_for_each_session(self):
+        argv, path = self.argv(SCRIPTS)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("stale")
+        again = project_run.session_argv("claude", "p", ["git diff"], settings=path)
+        with open(argv[argv.index("--settings") + 1], encoding="utf-8") as handle:
+            allow = json.load(handle)["permissions"]["allow"]
+        self.assertIn("Bash(git diff *)", allow)
+        self.assertNotIn("Bash(git status *)", allow)
+        self.assertEqual(again[again.index("--settings") + 1], path)
+
+    def test_the_built_in_tools_stay_on_the_command_line_and_a_stand_in_gets_no_settings(self):
+        argv, _ = self.argv(SCRIPTS)
+        self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep,Edit,Write,Skill,Agent")
+        stand_in = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __ALLOWED__",
+                                            settings=os.path.join(tempfile.mkdtemp(), "x.json"))
+        self.assertNotIn("--settings", stand_in)
+
+    def test_the_driver_passes_a_settings_path_beside_the_session_files(self):
+        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": None, "specs": SPECS,
+               "cfg": {"session_limits": {"turns": None, "usd": None}}, "sessions_dir": "/sessions"}
+        with mock.patch.object(project_run, "session_argv", side_effect=RuntimeError) as built, \
+                mock.patch.object(project_run, "budget_stop"):
+            with self.assertRaises(RuntimeError):
+                project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
+        self.assertEqual(built.call_args[0][-1], "/sessions/session-0007.settings.json")
+
+
+class SpecsFolder(unittest.TestCase):
+    """The specs repo is outside the item session's folder, so the session is given it."""
+
+    def test_the_claude_command_line_adds_the_specs_repo(self):
+        argv = project_run.session_argv("claude", "p", ["git status"], add_dir=SPECS)
+        self.assertEqual(argv[argv.index("--add-dir") + 1], SPECS)
+        self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"]))
+
+    def test_a_stand_in_command_is_not_given_the_flag(self):
+        self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__", None, SPECS))
+
+    def test_the_driver_passes_the_specs_repo_when_it_starts_a_session(self):
+        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": None, "specs": SPECS,
+               "cfg": {"session_limits": {"turns": None, "usd": None}}, "sessions_dir": os.devnull + "x"}
+        with mock.patch.object(project_run, "session_argv", side_effect=RuntimeError) as built, \
+                mock.patch.object(project_run, "budget_stop"):
+            with self.assertRaises(RuntimeError):
+                project_run.run_session(ctx, {"totals": {"sessions": 0}}, "p")
+        self.assertEqual(built.call_args[0][5], SPECS)
+
+
+if __name__ == "__main__":
+    unittest.main()
