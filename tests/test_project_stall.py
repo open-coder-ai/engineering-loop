@@ -110,6 +110,34 @@ class Recovery(Layout):
         self.assertIsNone(project_run.recover_usage(SID, since=time.time() + 60))  # older than the session
 
 
+class Malformed(Layout):
+    """A crafted or damaged transcript never crashes the driver and never inflates the budget."""
+
+    def test_an_unhashable_message_id_and_bad_counts_are_skipped_not_fatal(self):
+        bad = {"input_tokens": -5, "output_tokens": "9", "cache_read_input_tokens": 10 ** 12,
+               "cache_creation_input_tokens": [1]}
+        put_rows(self.main_path(), [
+            row("assistant", message={"id": ["x"], "usage": USAGE}), row("assistant", message={"id": {"a": 1}, "usage": bad}),
+            row("assistant", message={"usage": {}}), row("assistant", message={"id": "m", "usage": "text"}),
+            row("cost-state", totalCostUSD=10 ** 9)])
+        found = project_run.recover_usage(SID)
+        self.assertEqual(found["tokens"], 1132)
+        self.assertIsNone(found["cost"])
+
+    def test_the_default_stall_is_longer_than_a_driver_command(self):
+        self.assertGreater(project_run.STALL_MINUTES * 60, project_run.COMMAND_SECONDS)
+
+    def test_a_recovered_session_marks_the_tokens_at_least(self):
+        totals = {"sessions": 1, "sessions_measured": 1, "sessions_costed": 1, "sessions_recovered": 1, "tokens": 5,
+                  "usd": 1.0, "started_at": project_run.now(), "agent_runs": 0}
+        status = {"project": "d", "branch": "b", "stopped": None, "session": None, "items": {}, "totals": totals}
+        folder = os.path.join(self.tmp, "q")
+        os.makedirs(folder)
+        project_run.save({"status": os.path.join(folder, "s.json"), "status_md": os.path.join(folder, "s.md")}, status)
+        self.assertTrue(totals["tokens_lower_bound"])
+        self.assertFalse(totals["usd_lower_bound"])
+
+
 class Counting(Layout):
     """What recovered usage does to the totals and the status."""
 
@@ -327,7 +355,8 @@ class Item(unittest.TestCase):
             fakes["result_of"].return_value = None
             fakes["run_session"].side_effect = stall
             project_run.drive_item(ctx, status, "W001", "prompt")
-        self.assertEqual((entry["state"], entry["reason"]), ("failed", "stalled: no progress for 20 minutes"))
+        self.assertEqual((entry["state"], entry["reason"]), ("failed", "stalled: no progress for 20 minutes; raise `Stall after:` in preflight.md if "
+                          "this project's commands or replies run longer"))
         self.assertEqual(fakes["run_session"].call_count, 1)
         self.assertNotIn("stalled", entry)
         fakes["end_item"].assert_called_once()

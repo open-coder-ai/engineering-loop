@@ -36,7 +36,11 @@ GRACE = 5
 COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py takes it as its --timeout default
 MARGIN_SECONDS = 600
 HEARTBEAT = 30
-STALL_MINUTES = 20  # longer than the 13 minutes of silence between two requests that run 2 measured
+# Longer than the 13 minutes of silence between two requests that run 2 measured, and than COMMAND_SECONDS (900 s):
+# a silent command or a sub-agent waiting on the model writes no rows, so a shorter default would stop working sessions.
+STALL_MINUTES = 20
+MAX_COST = 10 ** 6
+MAX_TOKENS = 10 ** 9  # a row claiming more than this in one count is not believed
 MINUTE = 60
 STALL = re.compile(r"^\[?\s*(\d+|none)\s*\]?\s*(?:minutes?)?$", re.IGNORECASE)
 MAX_OUTPUT = 16 * 1024 * 1024
@@ -417,16 +421,16 @@ def transcript_usage(paths, session_id):
                 message = row.get("message")
                 if row.get("type") == "assistant" and isinstance(message, dict) and isinstance(
                         message.get("usage"), dict):
-                    key = message.get("id") or row.get("requestId") or row.get("uuid") or len(messages)
+                    key = str(message.get("id") or row.get("requestId") or row.get("uuid") or len(messages))
                     messages[key] = message["usage"]
                 elif row.get("type") == "cost-state":
                     value = row.get("totalCostUSD")
-                    if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+                    if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= MAX_COST:
                         cost = value
     if not messages:
         return None
     keys = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
-    counted = [[usage[key] if type(usage.get(key)) is int and usage[key] >= 0 else 0 for key in keys]
+    counted = [[usage[key] if type(usage.get(key)) is int and 0 <= usage[key] <= MAX_TOKENS else 0 for key in keys]
                for usage in messages.values()]
     return {"tokens": sum(sum(row) for row in counted), "cache_read": sum(row[3] for row in counted), "cost": cost,
             "messages": len(messages)}
@@ -753,7 +757,8 @@ def save(ctx, status):
     """Write status.json and status.md in the project folder."""
     totals = status["totals"]
     totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
-    totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0)
+    totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
+        totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
     totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
     write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
     write_atomic(ctx["status_md"], render(status))
@@ -1316,7 +1321,8 @@ def drive_item(ctx, status, item, prompt):
         spec = spec_for(ctx, item, entry["floor"])
         stalled = entry.pop("stalled", None)
         if stalled:
-            entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes")
+            entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes; raise `Stall after:` in "
+                         "preflight.md if this project's commands or replies run longer")
             break
         save(ctx, status)
     else:
