@@ -135,7 +135,7 @@ class ConsoleReplace(unittest.TestCase):
             loop_md.console_replace()
 
     def test_every_script_that_prints_calls_it_in_main(self):
-        quiet = {"check_author.py", "loop_gate.py", "scrub_content.py"}
+        quiet = {"check_author.py", "scrub_content.py"}
         missing = []
         for path in sorted(glob.glob(os.path.join(SCRIPTS, "*.py"))):
             with open(path, encoding="utf-8") as handle:

@@ -10,7 +10,7 @@ import sys
 import time
 
 import loop_paths
-from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
+from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -573,7 +573,7 @@ def red_runs(args):
 
 def fingerprint(args):
     """Record a task's failure fingerprint; exit 1 when the same failure came twice running."""
-    text = read_text(args.file) if args.file else sys.stdin.read()
+    text = read_text(args.file) if args.file else stdin_text()
     if not text.strip():
         stop("fingerprint needs the failing check output, from --file or stdin")
     value = fingerprint_of(text)
@@ -729,7 +729,7 @@ def given_paths(spec_dir):
 def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
-    text = sys.stdin.read().rstrip() + "\n"
+    text = stdin_text().rstrip() + "\n"
     if findings_rel(args.spec_dir, target) not in given_paths(args.spec_dir):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
               "(begin --findings-file); write only the exact file you were given")

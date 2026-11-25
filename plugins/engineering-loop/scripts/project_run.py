@@ -289,7 +289,7 @@ def driver_rules(agent):
                     for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
                         rule = rule.replace(token, value)
                     rules.append(rule)
-    return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
+    return list(dict.fromkeys(rules + list(entry.get("git_rules", [])) + list(entry.get("chock_rules", []))))
 
 
 def twinned(rules, entry):

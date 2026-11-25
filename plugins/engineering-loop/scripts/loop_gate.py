@@ -19,6 +19,7 @@ import check_tests_locked
 import loop_paths
 import project_verify
 import verify_record
+from loop_md import console_replace, stdin_text
 
 BRANCH = re.compile(r"^loop/([0-9]+)-", re.ASCII)
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
@@ -2983,7 +2984,7 @@ def hook():
     PowerShell tool call is refused there, unread, because the gate reads only POSIX shell; elsewhere it passes.
     """
     try:
-        payload = json.load(sys.stdin)
+        payload = json.loads(stdin_text())
         command = payload["tool_input"]["command"]
         repo = payload.get("cwd") or "."
         tool = payload.get("tool_name")
@@ -3151,6 +3152,7 @@ def check_push(repo, lines):
 
 def main(argv=None):
     """Run as a hook, or check one event; exit 0 when allowed, 1 when refused, 2 when it could not check."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks a rule")
@@ -3177,7 +3179,7 @@ def main(argv=None):
         return 0
     try:
         if args.git_hook and args.event == "push":
-            findings = check_push(args.repo, sys.stdin.read())
+            findings = check_push(args.repo, stdin_text())
         else:
             message = read(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,

@@ -32,6 +32,12 @@ def console_replace():
             pass
 
 
+def stdin_text():
+    """Return stdin decoded as UTF-8 (a bad byte becomes U+FFFD), whatever code page the console defaults to."""
+    raw = getattr(sys.stdin, "buffer", None)
+    return raw.read().decode("utf-8", errors="replace") if raw else sys.stdin.read()
+
+
 def split_command(text, windows=None):
     """Split a command line into words; on Windows a backslash stays in the word, and outer quotes are dropped."""
     if not (WINDOWS if windows is None else windows):
