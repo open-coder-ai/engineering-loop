@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import datetime
 import decimal
+import glob
 import hashlib
 import json
 import math
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 import check_backlog
 import check_tests_locked
@@ -34,6 +36,13 @@ GRACE = 5
 COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py takes it as its --timeout default
 MARGIN_SECONDS = 600
 HEARTBEAT = 30
+# Longer than the 13 minutes of silence between two requests that run 2 measured, and than COMMAND_SECONDS (900 s):
+# a silent command or a sub-agent waiting on the model writes no rows, so a shorter default would stop working sessions.
+STALL_MINUTES = 20
+MAX_COST = 10 ** 6
+MAX_TOKENS = 10 ** 9  # a row claiming more than this in one count is not believed
+MINUTE = 60
+STALL = re.compile(r"^\[?\s*(\d+|none)\s*\]?\s*(?:minutes?)?$", re.IGNORECASE)
 MAX_OUTPUT = 16 * 1024 * 1024
 SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
 PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
@@ -184,6 +193,7 @@ def read_preflight(text):
         raise Refused("preflight.md has no 'Per session: [n or none] turns \u00b7 [n or none] usd' line, a "
                       "positive whole number of turns and a positive amount, or none")
     after = re.search(r"\d+", field(text, "Stop after") or "")
+    stall = stall_minutes(field(text, "Stall after"))
     suite, later = [], []
     for name in SUITE:
         value = field(text, name) or ""
@@ -192,7 +202,21 @@ def read_preflight(text):
                 command.strip() for command in re.findall(r"`([^`]+)`", value)])
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
-            "stop_after": int(after.group()) if after else 3, "suite": suite, "later": later}
+            "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "suite": suite, "later": later}
+
+
+def stall_minutes(value):
+    """Return the minutes of silence that stop a session: the default when the line is absent, None for none.
+
+    Raise Refused when the line is there but is not a positive whole number of minutes, or none.
+    """
+    if value is None:
+        return STALL_MINUTES
+    found = STALL.match(value)
+    if not found or (found.group(1).lower() != "none" and int(found.group(1)) <= 0):
+        raise Refused("preflight.md has no 'Stall after: [n] minutes' line with a positive whole number of minutes, "
+                      "or none (leave the line out for 20)")
+    return None if found.group(1).lower() == "none" else int(found.group(1))
 
 
 def allowed_commands(preflight):
@@ -261,7 +285,7 @@ def driver_rules(agent):
     return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
 
 
-def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None):
+def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None):
     """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags.
 
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short.
@@ -278,6 +302,8 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
     if add_dir and not override:
         argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
+    if session_id and not override:
+        argv += [word.replace("__SESSION__", session_id) for word in entry.get("session_id", [])]
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
         if value is not None and override:
@@ -330,6 +356,109 @@ def tokens_of(output):
     """Return the tokens a session's JSON output reports (cache tokens included), or None when it reports none."""
     found = usage_of(output)
     return found[0] if found else None
+
+
+def projects_root():
+    """Return the folder Claude Code keeps its transcripts in (its config folder's projects)."""
+    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
+                        "projects")
+
+
+def first_session(path):
+    """Return the sessionId of the first row of a transcript that has one, or None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for _, line in zip(range(20), handle):
+                with contextlib.suppress(ValueError):
+                    row = json.loads(line)
+                    if isinstance(row, dict) and isinstance(row.get("sessionId"), str):
+                        return row["sessionId"]
+    except OSError:
+        pass
+    return None
+
+
+def transcripts_of(session_id, since=None):
+    """Return the transcript files of a session: by its id in the path, then any other by the sessionId in its rows.
+
+    Claude Code keeps <projects>/<cwd with separators as '-'>/<sessionId>.jsonl and, for each sub-agent,
+    <projects>/<same>/<sessionId>/subagents/agent-<id>.jsonl. The cwd encoding differs between systems, so a
+    file whose path does not name the session is still taken when its rows do; `since` (a time) skips older ones.
+    """
+    root = glob.escape(projects_root())
+    found = set(glob.glob(os.path.join(root, "*", glob.escape(session_id) + ".jsonl")))
+    found.update(glob.glob(os.path.join(root, "*", glob.escape(session_id), "**", "*.jsonl"), recursive=True))
+    if since is not None:
+        for pattern in (("*", "*.jsonl"), ("*", "*", "subagents", "*.jsonl")):
+            for path in glob.glob(os.path.join(root, *pattern)):
+                with contextlib.suppress(OSError):
+                    if path not in found and os.path.getmtime(path) >= since and first_session(path) == session_id:
+                        found.add(path)
+    return sorted(found)
+
+
+def transcript_usage(paths, session_id):
+    """Return what the transcripts record for a session, or None when they hold no assistant message.
+
+    One API message appears in several rows (one per content block) with the same id and usage, so it is counted
+    once. {"tokens": input + output + cache creation + cache read, "cache_read", "cost": the last cost-state
+    totalCostUSD, which covers the sub-agents, or None when no transcript records one, "messages"}.
+    """
+    messages, cost = {}, None
+    for path in paths:
+        try:
+            handle = open(path, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or row.get("sessionId", session_id) != session_id:
+                    continue
+                message = row.get("message")
+                if row.get("type") == "assistant" and isinstance(message, dict) and isinstance(
+                        message.get("usage"), dict):
+                    key = str(message.get("id") or row.get("requestId") or row.get("uuid") or len(messages))
+                    messages[key] = message["usage"]
+                elif row.get("type") == "cost-state":
+                    value = row.get("totalCostUSD")
+                    if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= MAX_COST:
+                        cost = value
+    if not messages:
+        return None
+    keys = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    counted = [[usage[key] if type(usage.get(key)) is int and 0 <= usage[key] <= MAX_TOKENS else 0 for key in keys]
+               for usage in messages.values()]
+    return {"tokens": sum(sum(row) for row in counted), "cache_read": sum(row[3] for row in counted), "cost": cost,
+            "messages": len(messages)}
+
+
+def recover_usage(session_id, since=None):
+    """Return the usage a session's transcripts record (see transcript_usage), or None when none can be read."""
+    return transcript_usage(transcripts_of(session_id, since), session_id) if session_id else None
+
+
+def watched_files(ctx, entry, session_id):
+    """Return the files whose growth shows a session is working: its transcripts and the item's run logs."""
+    found = set(transcripts_of(session_id))
+    if entry is not None and ctx.get("folder") and entry.get("floor") is not None:
+        for number, name in loop_paths.numbered(ctx["folder"]):
+            if number > entry["floor"]:
+                found.add(os.path.join(ctx["folder"], name, ".run", "run-log.jsonl"))
+    return found
+
+
+def growth_mark(paths):
+    """Return a value that changes whenever one of the files appears, grows or is written."""
+    mark = []
+    for path in sorted(paths):
+        with contextlib.suppress(OSError):
+            info = os.stat(path)
+            mark.append((path, info.st_size, info.st_mtime_ns))
+    return tuple(mark)
 
 
 def exited_unreaped(process, timeout):
@@ -596,16 +725,20 @@ def drop_lock(ctx):
 def render(status):
     """Return status.md: one line of totals and a table of the items."""
     totals = status["totals"]
-    usd = f" · usd {totals['usd']:.4f}" if totals.get("sessions_costed") else ""
+    least = "at least " if totals.get("tokens_lower_bound") else ""
+    usd = ""
+    if totals.get("sessions_costed") or totals.get("sessions_recovered"):
+        usd = f" · usd {'at least ' if totals.get('usd_lower_bound') else ''}{totals.get('usd', 0.0):.4f}"
     lines = [f"# Project status: {status['project']}", "",
              f"Branch: {status['branch']} · started {totals['started_at']} · sessions {totals['sessions']} · tokens "
-             f"{totals['tokens'] if totals['tokens'] is not None else 'unmeasured'} (cache reads "
+             f"{least + str(totals['tokens']) if totals['tokens'] is not None else 'unmeasured'} (cache reads "
              f"{totals.get('cache_read_tokens', 0)}){usd} · agent runs "
              f"{totals['agent_runs']} (self-reported, never a limit)"]
     if status.get("session"):
         held = status["session"]
         lines += ["", f"Session running: process {held.get('pid')} since {held.get('started_at')}, last heartbeat "
-                      f"{held.get('heartbeat_at') or 'none yet'}"]
+                      f"{held.get('heartbeat_at') or 'none yet'}, last progress "
+                      f"{held.get('progress_at') or 'none yet'}"]
     if status["stopped"]:
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("probe_note"):
@@ -622,7 +755,11 @@ def render(status):
 
 def save(ctx, status):
     """Write status.json and status.md in the project folder."""
-    status["totals"]["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
+    totals = status["totals"]
+    totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
+    totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
+        totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
+    totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
     write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
     write_atomic(ctx["status_md"], render(status))
 
@@ -890,8 +1027,9 @@ def run_session(ctx, status, prompt, entry=None):
     budget_stop(ctx, status)
     totals = status["totals"]
     stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
+    session_id = str(uuid.uuid4())
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"],
-                        ctx["specs"], stem + ".settings.json")
+                        ctx["specs"], stem + ".settings.json", session_id)
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals["sessions"] += 1
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -901,11 +1039,17 @@ def run_session(ctx, status, prompt, entry=None):
                                        **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
-    begun = time.monotonic()
+    begun = last_progress = time.monotonic()
+    started = time.time() - 5
     before = (entry or {}).get("elapsed") or 0.0
     finished = True
+    stall = ctx["cfg"].get("stall_minutes", STALL_MINUTES)
     try:
-        status["session"] = {"pid": process.pid, "started_at": now()}
+        status["session"] = {"pid": process.pid, "started_at": now(), "session_id": session_id,
+                             "progress_at": now()}
+        if entry is not None:
+            entry.setdefault("session_ids", []).append(session_id)
+        mark = growth_mark(watched_files(ctx, entry, session_id)) if stall else ()
         save(ctx, status)
         deadline = begun + max(0.0, min(ctx["cfg"]["hours"] * 3600 - before, project_seconds_left(ctx, status)))
         while True:
@@ -918,6 +1062,17 @@ def run_session(ctx, status, prompt, entry=None):
                     end_group(process)
                     finished = False
                     break
+                if stall:
+                    seen = growth_mark(watched_files(ctx, entry, session_id))
+                    if seen != mark:
+                        mark, last_progress = seen, time.monotonic()
+                        status["session"]["progress_at"] = now()
+                    elif time.monotonic() - last_progress >= stall * MINUTE:
+                        end_group(process)
+                        finished = False
+                        if entry is not None:
+                            entry["stalled"] = stall
+                        break
                 status["session"]["heartbeat_at"] = now()
                 if entry is not None:
                     entry["elapsed"] = before + time.monotonic() - begun
@@ -928,23 +1083,40 @@ def run_session(ctx, status, prompt, entry=None):
         if entry is not None:
             entry["elapsed"] = before + time.monotonic() - begun
         with contextlib.suppress(Exception):
+            count_session(totals, stem + ".out", session_id, started)
+        with contextlib.suppress(Exception):
             save(ctx, status)
         raise
     status["session"] = None
     if entry is not None:
         entry["elapsed"] = before + time.monotonic() - begun
-    add_usage(totals, output_of(stem + ".out"))
+    count_session(totals, stem + ".out", session_id, started)
     return finished
 
 
-def add_usage(totals, output):
-    """Add the tokens and cost a session's output reports to the totals; a session that reports none is unmeasured."""
+def count_session(totals, output_path, session_id, started):
+    """Count a session in the totals: from its output, or, when that holds no usage, from its transcripts."""
+    output = output_of(output_path)
+    add_usage(totals, output, None if usage_of(output) is not None else recover_usage(session_id, started))
+
+
+def add_usage(totals, output, recovered=None):
+    """Add the tokens and cost a session's output reports to the totals; a session that reports none is unmeasured.
+
+    `recovered` is what its transcripts record, used only when the output reports no usage. Its cost is the
+    cost-state of the main transcript; with none, the session stays uncosted and the usd total a lower bound.
+    """
     measured = usage_of(output)
+    if measured is None and recovered:
+        measured = (recovered["tokens"], recovered["cache_read"])
+        totals["sessions_recovered"] = totals.get("sessions_recovered", 0) + 1
     if measured is not None:
         totals["sessions_measured"] += 1
         totals["tokens"] = (totals["tokens"] or 0) + measured[0]
         totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + measured[1]
     cost = cost_of(output)
+    if cost is None and recovered and usage_of(output) is None:
+        cost = recovered["cost"]
     if cost is not None:
         totals["sessions_costed"] = totals.get("sessions_costed", 0) + 1
         totals["usd"] = totals.get("usd", 0.0) + cost
@@ -1147,6 +1319,11 @@ def drive_item(ctx, status, item, prompt):
         print(f"{item}: starting a session (attempt {entry['attempts']})")
         run_session(ctx, status, prompt, entry)
         spec = spec_for(ctx, item, entry["floor"])
+        stalled = entry.pop("stalled", None)
+        if stalled:
+            entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes; raise `Stall after:` in "
+                         "preflight.md if this project's commands or replies run longer")
+            break
         save(ctx, status)
     else:
         result = result_of(spec, item)
