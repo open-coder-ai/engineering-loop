@@ -157,6 +157,12 @@ class ProjectDryRun(Sandbox):
         self.assertEqual(self.git(self.production, "branch", "--format=%(refname:short)"), "main")
         self.assertEqual(self.git(self.production, "remote"), "origin")
 
+    def test_the_case_decides_that_version_is_an_option_not_a_file_name(self):
+        with open(os.path.join(self.inner, "decisions.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        self.assertIn("`--version` is an option, not a file name", text)
+        self.assertIn("does not count a file named `--version`", text)
+
     def test_the_case_has_three_items_and_one_depends_on_another(self):
         with open(os.path.join(self.inner, "backlog.md"), encoding="utf-8") as handle:
             backlog = handle.read()
@@ -237,6 +243,7 @@ class ProjectDryRun(Sandbox):
         self.assertEqual(code, 0, report)
         self.assertNotIn("FAIL", report)
         self.assertIn("dry run: PASS", report)
+        self.assertNotIn("no task of", report)
         for name in ITEMS:
             for line in (f"{name} ends merged in status.json", f"{name}'s commit is on the project branch",
                          f"{name}'s item branch holds the same commit", f"the project lock holds {name}'s tests"):
@@ -294,6 +301,8 @@ class ProjectDryRun(Sandbox):
             json.dump(lock, handle)
         out = self.fails("the project lock holds W002's tests")
         self.assertIn("PASS  the project lock holds W001's tests", out)
+        self.assertIn("no task of W002 in tests-lock.json", out)
+        self.assertEqual(out.count("no task of"), 1)
 
     def test_a_project_folder_edited_after_the_approval_fails_the_report(self):
         self.delivered()
