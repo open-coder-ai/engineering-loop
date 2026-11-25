@@ -60,10 +60,12 @@ class LoopGate(RepoCase):
         base = ["--base", "project/demo"] if event == "merge" else []
         return run_script("loop_gate.py", "check", event, "--repo", self.repo, *base, env=self.env)
 
-    def hook(self, command, cwd=None):
+    def hook(self, command, cwd=None, tool="Bash"):
         """Send a pre-tool hook event for a shell command and return the parsed answer, or None when silent."""
-        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": command},
                    "cwd": cwd or self.repo}
+        if tool is None:
+            del payload["tool_name"]
         code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
         return json.loads(out) if out.strip() else None
@@ -1689,6 +1691,27 @@ class LoopGate(RepoCase):
         for command in (f"sed -n p {settings}", f"sed s/a/b/ {settings}", f"sed -i s/a/b/ {self.spec}/notes.md",
                         f"cat {claim}"):
             self.assertIsNone(self.hook(command), command)
+
+    def test_a_powershell_call_is_refused_where_the_loop_judges_and_silent_elsewhere(self):
+        for command in ("Get-ChildItem", "git commit -am wip", "& git status"):
+            answer = self.hook(command, tool="PowerShell")
+            self.assertIn("Run it with the Bash tool", answer["permissionDecisionReason"], command)
+            self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.git("checkout", "-q", "main")
+        self.assertIsNone(self.hook("git commit -am wip", tool="PowerShell"))
+        with tempfile.TemporaryDirectory() as unknown:
+            self.assertIsNone(self.hook("git commit -am wip", cwd=unknown, tool="PowerShell"))
+
+    def test_a_powershell_call_is_refused_in_a_dry_run_sandbox(self):
+        self.dry_run()
+        self.git("checkout", "-q", "-b", "feature")
+        self.assertIn("Run it with the Bash tool", self.hook("Get-Date", tool="PowerShell")["permissionDecisionReason"])
+
+    def test_bash_and_a_payload_without_tool_name_are_judged_as_before(self):
+        write(self.repo, "src/export.py", "def export(): return 1\n")
+        for tool in ("Bash", None):
+            self.assertIn("spec first", self.hook("git commit -am wip", tool=tool)["permissionDecisionReason"])
+            self.assertIsNone(self.hook("git status", tool=tool))
 
 
 if __name__ == "__main__":
