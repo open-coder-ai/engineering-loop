@@ -117,10 +117,6 @@ class GitOutputIsUtf8(unittest.TestCase):
             self.assertEqual(second, MESSAGE.strip())
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ConsoleReplace(unittest.TestCase):
     """console_replace keeps a console that cannot encode a character from crashing a script that prints it."""
 
@@ -148,3 +144,7 @@ class ConsoleReplace(unittest.TestCase):
             if entry and os.path.basename(path) not in quiet and "\n    console_replace()\n" not in entry.group(0):
                 missing.append(os.path.basename(path))
         self.assertEqual(missing, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
