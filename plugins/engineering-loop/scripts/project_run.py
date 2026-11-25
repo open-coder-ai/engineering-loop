@@ -346,48 +346,74 @@ def exited_unreaped(process, timeout):
         time.sleep(0.02)
 
 
+def can_wait_unreaped():
+    """Say whether this platform can wait for a child without reaping it (os.waitid; not on macOS)."""
+    return hasattr(os, "waitid")
+
+
 def wait_leader(process, timeout):
     """Wait for the leader to exit without reaping it, so its zombie keeps the pgid for the sweep; raise on timeout.
 
-    Without os.waitid (macOS) this is Popen.wait, which reaps: the old behaviour, with its pid-reuse window.
+    Without os.waitid (macOS) this is Popen.wait, which reaps; end_group then takes its no-waitid branch, the old
+    sweep, which signals the group even though the leader is reaped.
     """
-    if not hasattr(os, "waitid"):
+    if not can_wait_unreaped():
         return process.wait(timeout=timeout)
     if exited_unreaped(process, timeout) is False:
         raise subprocess.TimeoutExpired(process.args, timeout)
     return None
 
 
+def drain(pipe, sink):
+    """Read what a non-blocking pipe holds now into sink; return False at end of file."""
+    while True:
+        try:
+            data = os.read(pipe.fileno(), 65536)
+        except BlockingIOError:
+            return True
+        if not data:
+            return False
+        sink.append(data)
+
+
 def communicate(process, timeout):
     """Return (stdout, stderr) once the leader exits, leaving it unreaped; raise TimeoutExpired at the limit.
 
-    Pipes are drained while waiting but not to end of file: a grandchild holding one open must not stall the caller,
-    which sweeps the group next. Without os.waitid this is Popen.communicate.
+    Pipes are drained while waiting, and after the leader exits until each is empty, but not waited on to end of
+    file: a grandchild holding one open must not stall the caller, which sweeps the group next. On a timeout the
+    pipes stay open for the caller's Popen.communicate; on any other exception they are closed.
+    Without os.waitid this is Popen.communicate.
     """
     pipes = [pipe for pipe in (process.stdout, process.stderr) if pipe is not None]
-    if not hasattr(os, "waitid"):
+    if not can_wait_unreaped():
         return process.communicate(timeout=timeout)
     if not pipes:
         wait_leader(process, timeout)
         return None, None
     chunks = {pipe: [] for pipe in pipes}
     deadline = time.monotonic() + timeout
-    with selectors.DefaultSelector() as selector:
+    try:
+        with selectors.DefaultSelector() as selector:
+            for pipe in pipes:
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ)
+            while True:
+                exited = exited_unreaped(process, 0)
+                for key, _ in selector.select(0 if exited else 0.05):
+                    if not drain(key.fileobj, chunks[key.fileobj]):
+                        selector.unregister(key.fileobj)
+                if exited is not False:
+                    for pipe in pipes:
+                        drain(pipe, chunks[pipe])
+                    break
+                if time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(process.args, timeout)
+    except subprocess.TimeoutExpired:
+        raise
+    except BaseException:
         for pipe in pipes:
-            os.set_blocking(pipe.fileno(), False)
-            selector.register(pipe, selectors.EVENT_READ)
-        while True:
-            exited = exited_unreaped(process, 0)
-            for key, _ in selector.select(0 if exited else 0.05):
-                data = os.read(key.fileobj.fileno(), 65536)
-                if data:
-                    chunks[key.fileobj].append(data)
-                else:
-                    selector.unregister(key.fileobj)
-            if exited is not False:
-                break
-            if time.monotonic() >= deadline:
-                raise subprocess.TimeoutExpired(process.args, timeout)
+            pipe.close()
+        raise
     texts = []
     for pipe in (process.stdout, process.stderr):
         raw = b"".join(chunks.get(pipe, []))
@@ -400,22 +426,13 @@ def end_group(process, grace=True):
     """End a session and its process group: TERM, a grace period, then KILL; never wait without a limit.
 
     A group is signalled only while its leader is unreaped: a zombie leader keeps the pgid reserved, a reaped one
-    frees it for an unrelated process. A leader already reaped means nothing is signalled, so a normal exit is
-    waited for with wait_leader or communicate, then swept here with grace=False, which reaps last.
+    frees it for an unrelated process. A normal exit is waited for with wait_leader or communicate, then swept here
+    with grace=False, which reaps last. Without os.waitid (macOS) the old order stays, reuse window included.
     """
     if os.name == "nt":
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=30)
-    elif process.returncode is not None or (hasattr(os, "waitid") and exited_unreaped(process, 0) is None):
-        return
-    elif hasattr(os, "waitid"):
-        for sig in (signal.SIGTERM, signal.SIGKILL)[0 if grace else 1:]:
-            with contextlib.suppress(OSError):
-                os.killpg(process.pid, sig)
-            if sig == signal.SIGKILL or exited_unreaped(process, GRACE) is None:
-                break
-        exited_unreaped(process, GRACE)
-    else:  # no waitid (macOS): the old order, with the same reuse window
+    elif not can_wait_unreaped():
         if grace:
             with contextlib.suppress(OSError):
                 os.killpg(process.pid, signal.SIGTERM)
@@ -423,6 +440,15 @@ def end_group(process, grace=True):
                 process.wait(timeout=GRACE)
         with contextlib.suppress(OSError):
             os.killpg(process.pid, signal.SIGKILL)
+    elif process.returncode is not None or exited_unreaped(process, 0) is None:
+        return  # reaped elsewhere: its pgid may already be someone else's, so signalling nothing is the safe choice
+    else:
+        for sig in (signal.SIGTERM, signal.SIGKILL)[0 if grace else 1:]:
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, sig)
+            if sig == signal.SIGKILL or exited_unreaped(process, GRACE) is None:
+                break
+        exited_unreaped(process, GRACE)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=GRACE)
     if not grace:  # a normal exit: communicate() did not close the pipes

@@ -517,6 +517,41 @@ class Unit(unittest.TestCase):
             self.assertEqual(seen, [None])
             self.assertEqual(process.returncode, 0)
 
+    def test_without_waitid_the_old_sweep_still_kills_a_leftover_grandchild_of_a_reaped_leader(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "child")
+            code = ("import subprocess, sys\n"
+                    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    f"open({marker!r}, 'w').write(str(child.pid))\n")
+            with mock.patch.object(project_run, "can_wait_unreaped", return_value=False):
+                process = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+                project_run.wait_leader(process, 30)
+                self.assertIsNotNone(process.returncode)
+                child = int(open(marker, encoding="utf-8").read())
+                project_run.end_group(process, grace=False)
+            for _ in range(100):
+                if not project_run.alive(child):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(child))
+
+    def test_communicate_returns_all_of_a_large_output_written_just_before_the_exit(self):
+        code = "import sys\nsys.stdout.write('a' * 300000)\nsys.stderr.write('b' * 200000)\n"
+        process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, start_new_session=True)
+        out, err = project_run.communicate(process, 30)
+        project_run.end_group(process, grace=False)
+        self.assertEqual((len(out), len(err)), (300000, 200000))
+
+    def test_communicate_closes_the_pipes_on_an_exception_other_than_a_timeout(self):
+        process = subprocess.Popen(["sleep", "30"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   start_new_session=True)
+        self.addCleanup(project_run.end_group, process)
+        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                project_run.communicate(process, 30)
+        self.assertTrue(process.stdout.closed and process.stderr.closed)
+
     def test_run_command_ends_the_whole_group_on_a_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = os.path.join(tmp, "child")
