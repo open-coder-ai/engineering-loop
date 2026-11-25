@@ -540,7 +540,7 @@ class SpecGap(unittest.TestCase):
                       "when its only effect is what an approved backlog item's Must line requires, that item and "
                       "line (for example `W003 Must`)", rule)
         self.assertIn("Never cite a Must line that is not this item's, as `spec.md` states it, and never cite one "
-                      "whose text does not require the decision, or a decision that goes beyond it: it needs an ID "
+                      "whose text does not require the decision, or cite one for a decision that goes beyond it: it needs an ID "
                       "in `decisions.md`, or the item parks", rule)
         for parts in (("plan", "agents", "planner-agent.md"), ("plan", "agents", "plan-challenger-agent.md")):
             text = self.flat(*parts)
