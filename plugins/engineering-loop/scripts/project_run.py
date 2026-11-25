@@ -19,6 +19,7 @@ import check_backlog
 import check_tests_locked
 import loop_paths
 import project_verify
+from loop_md import shell_command, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
@@ -265,7 +266,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short.
     """
     entry = headless_entry(agent) if not override else {"join": ","}
-    template = shlex.split(override) if override else entry["command"]
+    template = split_command(override) if override else entry["command"]
     rules = tool_rules(commands) + driver_rules(agent)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
@@ -367,7 +368,7 @@ def run_command(argv, folder, env=None, base="", timeout=600):
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, env=env, **flags)
+                                   text=True, encoding="utf-8", errors="replace", env=env, **flags)
     except OSError:
         return 2
     try:
@@ -386,7 +387,8 @@ def run_command(argv, folder, env=None, base="", timeout=600):
 
 def run_git(repo, *args):
     """Run a git command and return (exit code, output)."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False, timeout=300)
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False, timeout=300)
     return result.returncode, (result.stdout if result.returncode == 0 else result.stdout + result.stderr).strip()
 
 
@@ -401,10 +403,10 @@ def context(args):
     tag = hashlib.sha256(paths["folder"].encode("utf-8")).hexdigest()[:10]
     return {
         **paths, "project_dir": folder, "agent": args.agent,
-        "agent_command": args.agent_command, "gh": shlex.split(args.gh),
-        "backlog_check": shlex.split(args.backlog_check) if args.backlog_check else BACKLOG_CHECK,
-        "preflight": shlex.split(args.preflight) if args.preflight else PREFLIGHT,
-        "gate_check": shlex.split(args.gate_check) if args.gate_check else GATE_CHECK,
+        "agent_command": args.agent_command, "gh": split_command(args.gh),
+        "backlog_check": split_command(args.backlog_check) if args.backlog_check else BACKLOG_CHECK,
+        "preflight": split_command(args.preflight) if args.preflight else PREFLIGHT,
+        "gate_check": split_command(args.gate_check) if args.gate_check else GATE_CHECK,
         "lock": os.path.join(run_dir, f"{paths['project']}-{tag}.lock"),
         "sessions_dir": os.path.join(run_dir, f"{paths['project']}-{tag}-sessions"),
         "stop_file": os.path.join(run_dir, f"{paths['project']}-{tag}.stop"),
@@ -687,7 +689,8 @@ def run_suite(ctx, tree, commands=None):
     for command in commands:
         try:
             process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,
-                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **flags)
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                       encoding="utf-8", errors="replace", **flags)
         except OSError:
             return command
         try:
@@ -1112,8 +1115,8 @@ def say_next(ctx, status, record):
     branch, default = status["branch"], ctx["cfg"]["default"]
     print(f"finish: the project branch {branch} is green; the record is {record}")
     print("finish: it opens nothing and merges nothing. When the record is filled in, check it:")
-    print(f"  {shlex.quote(sys.executable)} {shlex.quote(os.path.join(HERE, 'project_verify.py'))} check "
-          f"{shlex.quote(ctx['folder'])} --repo {shlex.quote(ctx['production'])}")
+    print("  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", ctx["folder"],
+                               "--repo", ctx["production"]]))
     print("finish: then a person opens the pull request (the gate refuses it without a current record):")
     print(f"  gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
           f"--body-file {shlex.quote(record)}")

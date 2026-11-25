@@ -186,7 +186,7 @@ class within:
 
 def git(repo, *args, check=True):
     """Return a git command's output, or None when it fails and check is off."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
                             errors="surrogateescape", check=False, timeout=120)
     if result.returncode != 0:
         if check:
@@ -1761,7 +1761,8 @@ def skips_hooks(word, args):
 @functools.lru_cache(maxsize=None)
 def builtins():
     """Return the names of git's own commands, which no alias can replace."""
-    result = subprocess.run(["git", "--list-cmds=builtins"], capture_output=True, text=True, check=False, timeout=30)
+    result = subprocess.run(["git", "--list-cmds=builtins"], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False, timeout=30)
     listed = result.stdout.split() if result.returncode == 0 else []
     return frozenset(listed) | {"commit", "push", "status", "add", "diff", "log", "checkout", "branch", "merge", "pull"}
 
@@ -2567,7 +2568,7 @@ class Judge:
                     self.heads[key] = None
                     return None
                 result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
-                                        text=True, check=False, timeout=10)
+                                        text=True, encoding="utf-8", errors="replace", check=False, timeout=10)
                 self.heads[key] = result.stdout.strip() or None if result.returncode == 0 else None
             except (OSError, subprocess.SubprocessError):
                 self.heads[key] = None
@@ -2582,7 +2583,7 @@ class Judge:
                                                                         ".baseRefName"]
         try:
             result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
-                                    text=True, check=False, timeout=10)
+                                    text=True, encoding="utf-8", errors="replace", check=False, timeout=10)
         except (OSError, subprocess.SubprocessError):
             return None
         return result.stdout.strip() or None if result.returncode == 0 else None
@@ -2928,21 +2929,31 @@ def judged(command, repo):
     return head + "\n".join(f"- {item}" for item in [*dry, *rest]) if findings else ""
 
 
+POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bash commands, not PowerShell, so it "
+                      "cannot judge this one. Run it with the Bash tool.")
+
+
 def hook():
     """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
 
-    A failure while judging refuses the command where the loop judges commits or a dry run holds the folder.
+    A failure while judging refuses the command where the loop judges commits or a dry run holds the folder. A
+    PowerShell tool call is refused there, unread, because the gate reads only POSIX shell; elsewhere it passes.
     """
     try:
         payload = json.load(sys.stdin)
         command = payload["tool_input"]["command"]
         repo = payload.get("cwd") or "."
+        tool = payload.get("tool_name")
     except (ValueError, KeyError, TypeError, AttributeError):
         return 0
     reason = ""
     try:
         with within(HOOK_BUDGET):
             guarded = watching(repo)
+            if tool == "PowerShell":
+                if guarded:
+                    deny(POWERSHELL_REFUSAL)
+                return 0
             try:
                 reason = judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers

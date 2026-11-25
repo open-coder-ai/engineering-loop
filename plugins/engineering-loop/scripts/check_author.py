@@ -34,7 +34,8 @@ def main(argv=None):
         return refuse(f"{args.login!r} is not a valid user login (bots are refused)")
     command = ["gh", "api", f"repos/{args.repo}/collaborators/{args.login}/permission", "--jq", ".permission"]
     try:
-        done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=TIMEOUT, shell=False)
+        done = subprocess.run(command, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False, timeout=TIMEOUT, shell=False)
     except (OSError, subprocess.SubprocessError) as error:
         return refuse(f"could not run gh: {type(error).__name__}")
     answer = done.stdout.strip()

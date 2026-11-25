@@ -470,6 +470,7 @@ def history_of(spec_dir):
         return None
     try:
         top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             encoding="utf-8",
                              errors="surrogateescape", check=False, timeout=GIT_TIMEOUT)
     except subprocess.TimeoutExpired as error:
         raise HistoryUnreadable(UNREADABLE) from error
@@ -785,6 +786,7 @@ def accepted_hashes(held, corrections):
 def committed_lock(folder, spec):
     """Return the tests lock of a spec folder as committed in the specs repo's HEAD, None when there is none."""
     top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace",
                          check=False, timeout=GIT_TIMEOUT)
     if top.returncode != 0:
         return None
@@ -803,6 +805,7 @@ def reached(repo, head, files):
     for name, value in sorted(files.items()):
         log = subprocess.run(["git", "--literal-pathspecs", "-C", repo, "log", f"--max-count={HISTORY_COMMITS}",
                               "--format=%H", head or "HEAD", "--", name], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace",
                              check=False, timeout=GIT_TIMEOUT)
         if any(digest_at(repo, commit, name) == value for commit in log.stdout.split()):
             return True

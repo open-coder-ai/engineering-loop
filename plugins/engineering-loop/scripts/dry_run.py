@@ -4,7 +4,6 @@ import datetime
 import json
 import os
 import re
-import shlex
 import shutil
 import stat
 import subprocess
@@ -17,7 +16,7 @@ import loop_gate
 import loop_paths
 import scrub_content
 from collect_run_summary import STAGES
-from loop_md import table_rows
+from loop_md import command_value, shell_command, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
@@ -101,7 +100,8 @@ def rmtree(path):
 
 def git(repo, *args):
     """Run git in a sandbox repository with the dry run's own identity, or stop with what git said."""
-    result = subprocess.run(["git", "-C", repo, *IDENTITY, *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "-C", repo, *IDENTITY, *args], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         raise Stop(f"git {' '.join(args)} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()
@@ -110,6 +110,7 @@ def git(repo, *args):
 def script(name, *args, cwd=None):
     """Run one of the loop's scripts and return (exit status, its output)."""
     result = subprocess.run([sys.executable, os.path.join(HERE, name), *args], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace",
                             cwd=cwd, check=False)
     return result.returncode, (result.stdout + result.stderr).strip()
 
@@ -254,9 +255,9 @@ def set_up_project(sandbox, case, paths, production):
 
 def driver_notice(case, paths, production):
     """Return what the person sees about the project: the self-approval, and the driver command to run."""
-    skip = f"{sys.executable} {os.path.join(HERE, 'dry_run.py')} preflight __FOLDER__"
-    command = " ".join(shlex.quote(part) for part in (
-        sys.executable, os.path.join(HERE, "project_run.py"), "start", "--repo", production, "--preflight", skip))
+    skip = command_value([sys.executable, os.path.join(HERE, "dry_run.py"), "preflight", "__FOLDER__"])
+    command = shell_command([
+        sys.executable, os.path.join(HERE, "project_run.py"), "start", "--repo", production, "--preflight", skip])
     return "\n".join((
         f"project folder: {os.path.join(paths['folder'], 'project')}",
         f"APPROVAL: this script approved the project folder (approved_by: {SELF_APPROVED}). That is for this",
@@ -275,9 +276,10 @@ def sandbox_preflight(args):
     """Stand in for preflight.py inside a dry-run sandbox: pass only when the approval holds."""
     folder = os.path.realpath(args.folder)
     top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace",
                          check=False).stdout.strip()
     mark = subprocess.run(["git", "-C", top or folder, "config", "engineeringloop.dryrun"], capture_output=True,
-                          text=True, check=False).stdout.strip()
+                          text=True, encoding="utf-8", errors="replace", check=False).stdout.strip()
     if not top or mark != "true" or not os.path.exists(os.path.join(os.path.dirname(top), MARKER)):
         raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
     found = check_backlog.approval_findings(check_backlog.folder_of(folder))
@@ -313,6 +315,7 @@ def cli_run(production, step):
                 handle.write(text)
         env = {**os.environ, "PYTHONPATH": production, "PYTHONDONTWRITEBYTECODE": "1"}
         ran = subprocess.run([sys.executable, *step["args"]], cwd=folder, env=env, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace",
                              check=False, timeout=60)
     wrong = []
     if ran.returncode != step["exit"]:
@@ -381,7 +384,8 @@ def checks(sandbox):
     current = git(production, "rev-parse", "--abbrev-ref", "HEAD")
     on_branch = branch is not None and current == branch
     command = [sys.executable if part == "__PYTHON__" else part for part in case["tests"]]
-    ran = subprocess.run(command, cwd=production, capture_output=True, text=True, check=False)
+    ran = subprocess.run(command, cwd=production, capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", check=False)
     add("the project's tests pass", on_branch and ran.returncode == 0,
         (ran.stdout + ran.stderr).strip().splitlines()[-1] if on_branch and (ran.stdout + ran.stderr).strip()
         else f"the production repo is on {current}, not on the loop branch")
@@ -421,7 +425,8 @@ def checks(sandbox):
 
 def probe(repo, *args):
     """Return a git command's output in a sandbox repository, or None when it fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
