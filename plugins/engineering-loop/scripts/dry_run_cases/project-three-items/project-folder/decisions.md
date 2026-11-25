@@ -2,6 +2,7 @@
 | ID | Decision | Options rejected | Why | Basis |
 | --- | --- | --- | --- | --- |
 | D1 | Python standard library only | a third-party parser | nothing to install | the dry run's case |
+| D2 | `--version` is an option, not a file name: `python -m tally --version` prints the version and does not count a file named `--version` | counting a file named `--version` | W003 requires it, and a file named `--version` is not a real use | the dry run's case |
 
 ## Stack
 | Part | Choice | Fixed or swappable |
