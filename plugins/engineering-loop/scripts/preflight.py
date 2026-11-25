@@ -78,7 +78,7 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
     except OSError as error:
         return None, error.strerror or "it could not start"
     try:
-        out, _ = process.communicate(timeout=timeout)
+        out, _ = project_run.communicate(process, timeout)
     except subprocess.TimeoutExpired:
         project_run.end_group(process)
         try:
