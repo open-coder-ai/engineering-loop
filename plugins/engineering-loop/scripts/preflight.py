@@ -453,6 +453,12 @@ def missing_commands(allowed):
 
 def check_agent(ctx):
     """Check 11: the agent tool starts a non-interactive session, and the gate's hook decision appears in its output."""
+    with tempfile.TemporaryDirectory() as where:
+        return probe_agent(ctx, os.path.join(where, "settings.json"))
+
+
+def probe_agent(ctx, settings):
+    """Run check 11's probe, with the session's allow rules written to the settings path."""
     text = ctx["pre"]
     named = plain(raw(text, "Agent tool")).split(" ")[0].lower()
     headless = project_run.read_json(project_run.HEADLESS) or {}
@@ -461,7 +467,8 @@ def check_agent(ctx):
         allowed = project_run.allowed_commands(text)
         limits = project_run.read_preflight(text)["session_limits"]
         top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
-        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None)
+        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
+                                        settings=settings)
     except project_run.Refused as error:
         return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
     lacking = missing_commands(allowed)

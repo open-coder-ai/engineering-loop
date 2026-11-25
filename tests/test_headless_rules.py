@@ -1,8 +1,10 @@
 """Tests that an item session's allowed-tools list covers every command the skills tell it to run."""
 import glob
+import json
 import os
 import re
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -35,8 +37,12 @@ GH = re.compile(r"^gh ")
 
 
 def rules_of(argv):
-    """Return the Bash rules in a session command line's allowed-tools value."""
-    return [rule for rule in argv[argv.index("--allowedTools") + 1].split(",") if rule.startswith("Bash(")]
+    """Return the Bash rules a session command line carries: in its settings file, or in the allowed-tools value."""
+    found = [rule for rule in argv[argv.index("--allowedTools") + 1].split(",") if rule.startswith("Bash(")]
+    if "--settings" in argv:
+        with open(argv[argv.index("--settings") + 1], encoding="utf-8") as handle:
+            found += json.load(handle)["permissions"]["allow"]
+    return found
 
 
 WRAPPER = re.compile(r"^(?:timeout(?: -\S+)* \d+\S*|time|nice(?: -n \d+| -\d+)?|nohup|stdbuf(?: -\w\S*)*) ")
@@ -109,7 +115,9 @@ def session_rules():
     """Return the Bash rules the driver builds for the case's own project."""
     with open(CASE, encoding="utf-8") as handle:
         commands = project_run.allowed_commands(handle.read())
-    return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS))
+    where = tempfile.mkdtemp()
+    return rules_of(project_run.session_argv("claude", "p", commands, add_dir=SPECS,
+                                             settings=os.path.join(where, "s.json")))
 
 
 class EveryCommandTheSkillsGive(unittest.TestCase):
@@ -227,6 +235,58 @@ class Matcher(unittest.TestCase):
             self.assertFalse([name for name in names if re.fullmatch(r"python[0-9.]*", name)], path)
 
 
+class RulesInASettingsFile(unittest.TestCase):
+    """The allow rules ride in a per-session settings file, so the command line does not grow with them."""
+
+    def argv(self, here):
+        """Return (argv, settings path) built as if the plugin were at here."""
+        path = os.path.join(tempfile.mkdtemp(), "session-0001.settings.json")
+        with mock.patch.object(project_run, "HERE", here), \
+                mock.patch.object(project_run.os.path, "isdir", return_value=True), \
+                mock.patch.object(project_run.os.path, "realpath", side_effect=lambda value: value + "/r"):
+            return project_run.session_argv("claude", "p", ["git status"], add_dir=SPECS, settings=path), path
+
+    def test_the_command_line_is_short_for_a_linux_and_a_windows_plugin_path(self):
+        windows = "C:\\Users\\owner\\.claude\\plugins\\cache\\engineering-loop\\engineering-loop\\1.0.0\\scripts"
+        for here in (SCRIPTS, windows, "/home/owner/.claude/plugins/cache/engineering-loop/engineering-loop/1.0.0/scripts"):
+            argv, path = self.argv(here)
+            self.assertLess(len(" ".join(argv)), 2000, here)
+            self.assertNotIn("Bash(python", " ".join(argv))
+            with open(path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+            self.assertEqual(list(saved), ["permissions"])
+            self.assertEqual(list(saved["permissions"]), ["allow"])
+            self.assertGreater(len(saved["permissions"]["allow"]), 90)
+            self.assertEqual(argv[argv.index("--settings") + 1], path)
+
+    def test_the_settings_file_is_written_fresh_for_each_session(self):
+        argv, path = self.argv(SCRIPTS)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("stale")
+        again = project_run.session_argv("claude", "p", ["git diff"], settings=path)
+        with open(argv[argv.index("--settings") + 1], encoding="utf-8") as handle:
+            allow = json.load(handle)["permissions"]["allow"]
+        self.assertIn("Bash(git diff *)", allow)
+        self.assertNotIn("Bash(git status *)", allow)
+        self.assertEqual(again[again.index("--settings") + 1], path)
+
+    def test_the_built_in_tools_stay_on_the_command_line_and_a_stand_in_gets_no_settings(self):
+        argv, _ = self.argv(SCRIPTS)
+        self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep,Edit,Write,Skill,Agent")
+        stand_in = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __ALLOWED__",
+                                            settings=os.path.join(tempfile.mkdtemp(), "x.json"))
+        self.assertNotIn("--settings", stand_in)
+
+    def test_the_driver_passes_a_settings_path_beside_the_session_files(self):
+        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": None, "specs": SPECS,
+               "cfg": {"session_limits": {"turns": None, "usd": None}}, "sessions_dir": "/sessions"}
+        with mock.patch.object(project_run, "session_argv", side_effect=RuntimeError) as built, \
+                mock.patch.object(project_run, "budget_stop"):
+            with self.assertRaises(RuntimeError):
+                project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
+        self.assertEqual(built.call_args[0][-1], "/sessions/session-0007.settings.json")
+
+
 class SpecsFolder(unittest.TestCase):
     """The specs repo is outside the item session's folder, so the session is given it."""
 
@@ -245,7 +305,7 @@ class SpecsFolder(unittest.TestCase):
                 mock.patch.object(project_run, "budget_stop"):
             with self.assertRaises(RuntimeError):
                 project_run.run_session(ctx, {"totals": {"sessions": 0}}, "p")
-        self.assertEqual(built.call_args[0][-1], SPECS)
+        self.assertEqual(built.call_args[0][5], SPECS)
 
 
 if __name__ == "__main__":
