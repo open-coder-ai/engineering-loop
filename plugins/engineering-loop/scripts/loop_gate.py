@@ -112,8 +112,8 @@ INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
 CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list")
 OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at the changes writes none."
 EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
-CONFIG_OPTION_REFUSAL = ("git -c, --config-env or --exec-path before the subcommand can make git run a command "
-                         "(core.fsmonitor, diff.external): no agent passes them.")
+CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
+                         "diff.external) under a rule that allows git -C: no agent passes them together.")
 OUTPUT_WORDS = ("diff", "log", "show")
 SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
                     "by a person")
@@ -1789,11 +1789,9 @@ def abbreviates(flag, name, least):
 
 
 def injects_config(options):
-    """Say whether git's own options carry -c (apart or attached), --config-env or --exec-path."""
-    for token in options:
-        if token.startswith("-c") or token.startswith(("--config-env", "--exec-path")):
-            return True
-    return False
+    """Say whether git's own options carry -c (apart or attached), --config-env or --exec-path beside a -C."""
+    return any(token.startswith("-C") for token in options) and any(
+        token.startswith("-c") or token.startswith(("--config-env", "--exec-path")) for token in options)
 
 
 def git_attacks(word, options, args):

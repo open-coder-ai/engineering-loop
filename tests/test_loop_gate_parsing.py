@@ -39,7 +39,7 @@ class Parsing(base.Blind):
             self.attacked(command, output)
         for command in ("git -C x -c core.fsmonitor='touch /tmp/p; echo' status",
                         "git -c core.fsmonitor='touch p' -C x status", "git -C x -c diff.external=sh diff --ext-diff",
-                        "git -ccore.pager=x -C x diff", "git -C x --config-env=core.pager=V diff",
+                        "git -ccore.pager=x -C x diff", "git -C x --config-env=core.pager=V diff", "git -Cx -cx.y=z status",
                         "git --exec-path=/tmp/x -C x status", "git -C x --exec-path status", "git -c a=b -C x add .",
                         "git -C x -c user.name=a commit -m x", "git -C x -c a=b rev-parse HEAD"):
             self.attacked(command, config)
@@ -57,7 +57,8 @@ class Parsing(base.Blind):
                         f"git -C {self.repo} diff main HEAD", f"git -C {self.repo} ls-tree -r HEAD",
                         "git ls-tree -r HEAD", "git diff HEAD > /dev/null", "git merge-base HEAD main",
                         "git fetch origin", "git ls-remote origin loop/001-export", "git -C x -C y status",
-                        "git --no-pager diff", "git -P log -1", "git -C /tmp/some-dir status --short"):
+                        "git --no-pager diff", "git -P log -1", "git -C /tmp/some-dir status --short",
+                        "git -c user.name=a status", "git -c push.default=simple push", "git -c core.fsmonitor=true status"):
             self.assertIsNone(self.hook(command), command)
 
     def test_cd_and_pushd_options_are_skipped_when_finding_the_folder(self):
