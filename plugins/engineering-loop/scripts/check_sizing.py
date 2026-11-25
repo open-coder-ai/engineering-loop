@@ -8,7 +8,7 @@ import re
 import sys
 
 import loop_paths
-from loop_md import git, read_text, stop, untracked
+from loop_md import console_replace, git, read_text, stop, untracked
 
 FLAGS = (
     ("public interface", "public_interface"),
@@ -143,6 +143,7 @@ def check(repo, block, files, patterns, line):
 
 def main(argv=None):
     """Run the check; exit 0 when inside the block, 1 when exceeded, 2 when it could not be checked."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("plan", help="path to plan.md")
     parser.add_argument("task", help="task ID, for example T01")

@@ -12,6 +12,7 @@ import urllib.parse
 
 import loop_gate
 import loop_paths
+from loop_md import console_replace
 
 BRANCH = re.compile(r"^loop/(\d+)-")
 POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
@@ -231,6 +232,7 @@ def decide(repo, pr_only):
 
 def main(argv=None):
     """Print the merge policy for this run; exit 0 with a decision, 2 outside a repository."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--pr-only", action="store_true", help="stop at an open pull request whatever the settings say")

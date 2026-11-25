@@ -14,7 +14,7 @@ import unicodedata
 
 import check_tests_locked
 import loop_paths
-from loop_md import requirement_rows, section, table_rows
+from loop_md import console_replace, requirement_rows, section, table_rows
 
 RESULTS = ("pass", "fail", "cannot tell")
 BAD = r"(?:failed|fail|failures?|failing|errors?|errored)"
@@ -562,6 +562,7 @@ def ci(args):
 
 def main(argv=None):
     """Run check, stamp or ci; exit 0 when the record stands, 1 when it does not, 2 when not checkable."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     chk = commands.add_parser("check", help="is verify.md well formed and about the current commit, spec and tests")

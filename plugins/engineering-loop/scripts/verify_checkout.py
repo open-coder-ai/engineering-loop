@@ -5,13 +5,12 @@ import os
 import posixpath
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
 
 import loop_paths
-from loop_md import is_build_output, stop
+from loop_md import console_replace, is_build_output, stop
 
 MARKER = "engineering-loop-verify-checkout"
 RECORD = "verify-checkouts.json"
@@ -154,7 +153,7 @@ def prepare(repo, commit, into):
         run_git(target, "checkout", "--quiet", "--detach", sha)
         refuse_escaping_links(target, links)
     except SystemExit:
-        shutil.rmtree(target, ignore_errors=True)
+        loop_paths.rmtree(target, ignore_errors=True)
         raise
     with open(marker_path(target), "w", encoding="utf-8") as handle:
         handle.write(f"{sha}\n{token}\n")
@@ -238,7 +237,7 @@ def clean(checkout):
     if any(inside(path, real) for path in guarded):
         stop(f"{checkout} is, or holds, the root, your home, the loop folder or the current folder: left alone")
     try:
-        shutil.rmtree(real)
+        loop_paths.rmtree(real)
     except OSError as error:
         stop(f"{checkout} could not be removed: {error.strerror}")
     del checkouts[real]
@@ -249,6 +248,7 @@ def clean(checkout):
 
 def main(argv=None):
     """Run prepare, status or clean; exit 0 when done, 1 when the checkout changed, 2 when it could not run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare", help="create a fresh checkout of one commit in a new folder")

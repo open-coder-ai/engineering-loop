@@ -14,7 +14,7 @@ import loop_paths
 import merge_policy
 import project_run
 import select_checks
-from loop_md import section, split_command
+from loop_md import console_replace, section, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
@@ -594,6 +594,7 @@ def run_checks(ctx, out=sys.stdout):
 
 def main(argv=None):
     """Run the checks; exit 0 when every one passes or skips, 1 when any fails, 2 when they could not run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("words", nargs="*", help="[check] [project folder]; found from the repo if omitted")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")

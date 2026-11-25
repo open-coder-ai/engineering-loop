@@ -9,7 +9,7 @@ import sys
 import select_checks
 import verify_record
 from check_sizing import parse_block
-from loop_md import malformed_ids, read_text, requirement_rows, section, stop, table_rows
+from loop_md import console_replace, malformed_ids, read_text, requirement_rows, section, stop, table_rows
 
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
@@ -252,6 +252,7 @@ def show_task(spec_dir, task, repo="."):
 
 def main(argv=None):
     """Run the check; exit 0 when covered, 1 when not, 2 when the files cannot be read."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec_dir", help="the spec folder in the specs repo")
     parser.add_argument(

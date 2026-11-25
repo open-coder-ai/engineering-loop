@@ -1,5 +1,8 @@
 """Tests that command values keep Windows paths, the printed driver command runs in PowerShell, and git output is UTF-8."""
+import glob
+import io
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -116,3 +119,32 @@ class GitOutputIsUtf8(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConsoleReplace(unittest.TestCase):
+    """console_replace keeps a console that cannot encode a character from crashing a script that prints it."""
+
+    def test_a_cp1252_stream_prints_a_question_mark_after_it_where_it_raised_before(self):
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="cp1252", errors="strict", write_through=True)
+        with self.assertRaises(UnicodeEncodeError):
+            stream.write("a \u2192 b")
+        with mock.patch.object(sys, "stdout", stream), mock.patch.object(sys, "stderr", io.StringIO()):
+            loop_md.console_replace()
+            print("a \u2192 b")
+        self.assertEqual(raw.getvalue(), b"a ? b\r\n" if os.name == "nt" else b"a ? b\n")
+
+    def test_a_stream_that_cannot_be_reconfigured_is_left_alone(self):
+        with mock.patch.object(sys, "stdout", io.StringIO()), mock.patch.object(sys, "stderr", io.StringIO()):
+            loop_md.console_replace()
+
+    def test_every_script_that_prints_calls_it_in_main(self):
+        quiet = {"check_author.py", "loop_gate.py", "scrub_content.py"}
+        missing = []
+        for path in sorted(glob.glob(os.path.join(SCRIPTS, "*.py"))):
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            entry = re.search(r"^def main\(argv=None\):.*?(?=^if __name__)", text, re.MULTILINE | re.DOTALL)
+            if entry and os.path.basename(path) not in quiet and "\n    console_replace()\n" not in entry.group(0):
+                missing.append(os.path.basename(path))
+        self.assertEqual(missing, [])
