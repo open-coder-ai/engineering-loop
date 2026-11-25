@@ -8,10 +8,12 @@
 - Keys and accounts: [names only, never values]
 - Guardrails: [repo | agent | none] · Policies: [ids] · Dependency allowlist: [in place | not used]
 - Git hooks: [installed]
-- Agent tool: [name and version] · Commands allowed without a prompt: `git add`, `git commit`, `git checkout` or `git switch`, `git fetch`, `git push`, `git rev-parse`, `python3`, [and the project's own prefixes, comma-separated]
-- Command prefix format: a program name and plain words of letters, digits, - _ . / (`python3 -m unittest`);
+- Agent tool: [name and version] · Commands allowed without a prompt: `git add`, `git commit`, `git checkout` or `git switch`, `git fetch`, `git push`, `git rev-parse`, [and the project's own prefixes, comma-separated]
+- Command prefix format: a program name and plain words of letters, digits, - _ . / (`python -m unittest`);
   never a tool name, a pattern, `*` or a wrapped `Bash(...)` form: the plain prefix is the only form accepted
-  here, and the driver builds the tool rule from it itself. Delete this line when you fill the file in.
+  here, and the driver builds the tool rule from it itself. The driver also allows the loop's own scripts and
+  `git -C`; list no bare `python` for them. Write each prefix as the session will run it (the skills write
+  `python`). Delete this line when you fill the file in.
 - Item merges: pr-only
   Only a person sets this. `auto` also needs GitHub to require a status check on the project branch,
   the loop's git hooks installed and a recent hook marker.

@@ -238,12 +238,27 @@ def exact(unit, value):
     return str(int(value)) if unit == "turns" else format(decimal.Decimal(repr(value)), "f")
 
 
-def session_argv(agent, prompt, commands, override=None, limits=None):
+def driver_rules(agent):
+    """Return the Bash rules the driver adds: the plugin scripts by real folder, and the git forms the skills use."""
+    entry = (read_json(HEADLESS) or {}).get(agent) or {}
+    root = os.path.dirname(HERE)
+    if any(char in root for char in "*)"):
+        raise Refused(f"the plugin folder {root!r} holds a character a permission rule cannot carry")
+    roots = list(dict.fromkeys([root, os.path.realpath(root), root.replace("\\", "/")]))
+    rules = [entry[kind].replace("__ROOT__", where).replace("__NAME__", name)
+             for where in roots for kind, names in (("script_rule", "scripts"), ("bare_rule", "bare_scripts"))
+             for name in entry.get(names, [])]
+    return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
+
+
+def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None):
     """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags."""
     entry = headless_entry(agent) if not override else {"join": ","}
     template = shlex.split(override) if override else entry["command"]
-    allowed = entry["join"].join(list(entry.get("tools", [])) + tool_rules(commands))
+    allowed = entry["join"].join(list(entry.get("tools", [])) + tool_rules(commands) + driver_rules(agent))
     argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
+    if add_dir and not override:
+        argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
         if value is not None and override:
@@ -744,7 +759,8 @@ def run_session(ctx, status, prompt, entry=None):
     an interrupt included, ends the session's process group and clears status["session"] before it propagates.
     """
     budget_stop(ctx, status)
-    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"])
+    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"],
+                        ctx["specs"])
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals = status["totals"]
     totals["sessions"] += 1

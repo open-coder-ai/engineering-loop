@@ -442,14 +442,12 @@ def probe_clone(root, where):
 
 
 def missing_commands(allowed):
-    """Return what an item session needs (git stage, commit, branch, fetch, push, rev-parse, python) and lacks."""
+    """Return the git commands an item session needs and the allowed list lacks (the driver adds the plugin scripts)."""
     def covers(need):
         """Say whether an allowed prefix is the command or a longer form of it."""
         return any(entry == need or entry.startswith(need + " ") for entry in allowed)
 
     lacking = [" or ".join(need) for need in NEEDED if not any(covers(one) for one in need)]
-    if not any(re.match(r"^python[0-9.]*(?: |$)", entry) for entry in allowed):
-        lacking.append("python3 (for the plugin scripts)")
     return lacking
 
 
@@ -462,7 +460,8 @@ def check_agent(ctx):
     try:
         allowed = project_run.allowed_commands(text)
         limits = project_run.read_preflight(text)["session_limits"]
-        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits)
+        top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
+        argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None)
     except project_run.Refused as error:
         return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
     lacking = missing_commands(allowed)
@@ -476,7 +475,6 @@ def check_agent(ctx):
     with tempfile.TemporaryDirectory() as where:
         clone = probe_clone(ctx["root"], where)
         env = dict(os.environ)
-        top = loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
         if top and not env.get(loop_paths.ENV_SPECS):
             env[loop_paths.ENV_SPECS] = top
         code, out = run(argv, clone, ctx["timeout"], env)

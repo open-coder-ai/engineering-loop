@@ -326,7 +326,7 @@ class Unit(unittest.TestCase):
 
     def test_a_running_session_writes_a_heartbeat_into_the_status(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp,
+            ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp, "specs": tmp,
                    "agent_command": f"{sys.executable} -c 'import time; time.sleep(1.2)' __PROMPT__",
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
@@ -480,7 +480,7 @@ class Unit(unittest.TestCase):
 
     def test_an_interrupted_session_ends_its_process_group_and_clears_the_status(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp,
+            ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp, "specs": tmp,
                    "agent_command": f"{sys.executable} -c 'import time; time.sleep(60)' __PROMPT__",
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
@@ -708,7 +708,7 @@ class DriverFixes(unittest.TestCase):
     def session(self, hours, spent_hours, item_before=0.0):
         """Run run_session() against a stand-in that waits for the deadline; return the seconds it waited."""
         started = (datetime.datetime.now().astimezone() - datetime.timedelta(hours=spent_hours)).isoformat()
-        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": "x", "sessions_dir": tempfile.mkdtemp(),
+        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": "x", "specs": "x", "sessions_dir": tempfile.mkdtemp(),
                "production": os.getcwd(), "cfg": {"hours": 1.0, "session_limits": {"turns": None, "usd": None},
                                                   "limits": {"hours": hours, "sessions": None, "tokens": None}}}
         status = {"totals": {"sessions": 0, "tokens": None, "started_at": started, "sessions_measured": 0},
