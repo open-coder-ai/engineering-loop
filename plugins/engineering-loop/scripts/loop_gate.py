@@ -186,7 +186,7 @@ class within:
 
 def git(repo, *args, check=True):
     """Return a git command's output, or None when it fails and check is off."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
                             errors="surrogateescape", check=False, timeout=120)
     if result.returncode != 0:
         if check:
@@ -1761,7 +1761,8 @@ def skips_hooks(word, args):
 @functools.lru_cache(maxsize=None)
 def builtins():
     """Return the names of git's own commands, which no alias can replace."""
-    result = subprocess.run(["git", "--list-cmds=builtins"], capture_output=True, text=True, check=False, timeout=30)
+    result = subprocess.run(["git", "--list-cmds=builtins"], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False, timeout=30)
     listed = result.stdout.split() if result.returncode == 0 else []
     return frozenset(listed) | {"commit", "push", "status", "add", "diff", "log", "checkout", "branch", "merge", "pull"}
 
@@ -2567,7 +2568,7 @@ class Judge:
                     self.heads[key] = None
                     return None
                 result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
-                                        text=True, check=False, timeout=10)
+                                        text=True, encoding="utf-8", errors="replace", check=False, timeout=10)
                 self.heads[key] = result.stdout.strip() or None if result.returncode == 0 else None
             except (OSError, subprocess.SubprocessError):
                 self.heads[key] = None
@@ -2582,7 +2583,7 @@ class Judge:
                                                                         ".baseRefName"]
         try:
             result = subprocess.run(command + (["-R", repo] if repo else []), cwd=folder, capture_output=True,
-                                    text=True, check=False, timeout=10)
+                                    text=True, encoding="utf-8", errors="replace", check=False, timeout=10)
         except (OSError, subprocess.SubprocessError):
             return None
         return result.stdout.strip() or None if result.returncode == 0 else None

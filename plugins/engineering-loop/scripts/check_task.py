@@ -11,6 +11,7 @@ def run(script, *args, repo):
     """Run one check script in the production repo; return (exit code, its output lines)."""
     try:
         result = subprocess.run([sys.executable, os.path.join(HERE, script), *args], capture_output=True, text=True,
+                                encoding="utf-8",
                                 errors="replace", cwd=repo, check=False, timeout=600)
     except subprocess.TimeoutExpired:
         return 2, [f"{script} did not finish in 600 seconds"]

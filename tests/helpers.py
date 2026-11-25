@@ -13,7 +13,8 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 def run_script(name, *args, cwd=None, env=None, stdin=None):
     """Run a script as the orchestrator agent would and return (exit code, stdout, stderr)."""
     result = subprocess.run(
-        [sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, text=True, cwd=cwd, check=False,
+        [sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=cwd, check=False,
         env={**os.environ, **(env or {})}, input=stdin,
     )
     return result.returncode, result.stdout, result.stderr
@@ -92,8 +93,8 @@ class RepoCase(unittest.TestCase):
         """Run git in the repository (or another one), optionally feeding it text, and return its output."""
         identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
         result = subprocess.run(
-            ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True, check=True,
-            input=input_text,
+            ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", check=True, input=input_text,
         )
         return result.stdout.strip()
 

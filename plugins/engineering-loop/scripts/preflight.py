@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -15,7 +14,7 @@ import loop_paths
 import merge_policy
 import project_run
 import select_checks
-from loop_md import section
+from loop_md import section, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
@@ -71,7 +70,8 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True, errors="replace", env=env, shell=shell,
+                                   stderr=subprocess.STDOUT, text=True,
+                                   encoding="utf-8", errors="replace", env=env, shell=shell,
                                    **flags)
     except FileNotFoundError:
         return None, f"{argv if shell else argv[0]} is not installed"
@@ -430,7 +430,7 @@ def probe_clone(root, where):
     """Make a bare-bones clone of the production repo on a loop branch, with the same origin; return its path."""
     clone = os.path.join(where, "clone")
     done = subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", root, clone], capture_output=True,
-                          text=True, check=False, timeout=300)
+                          text=True, encoding="utf-8", errors="replace", check=False, timeout=300)
     if done.returncode != 0:
         raise CouldNot("could not make a probe clone for the agent check")
     origin = loop_paths.git(root, "remote", "get-url", "origin")
@@ -564,7 +564,7 @@ def build_context(args, words):
     pre = read(os.path.join(folder, "preflight.md"))
     if pre is None:
         raise CouldNot(f"cannot read {os.path.join(folder, 'preflight.md')}")
-    return {"root": root, "folder": folder, "pre": pre, "gh": shlex.split(args.gh), "agent": args.agent,
+    return {"root": root, "folder": folder, "pre": pre, "gh": split_command(args.gh), "agent": args.agent,
             "agent_command": args.agent_command, "timeout": args.timeout, "rules": merge_policy.requires_checks,
             "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS)}
 

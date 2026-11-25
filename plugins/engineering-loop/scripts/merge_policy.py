@@ -64,7 +64,8 @@ def hook_recorded(root):
 def gh_json(gh, path):
     """Return the parsed answer of `gh api <path>`, or None when GitHub could not be asked."""
     try:
-        result = subprocess.run([gh, "api", path], capture_output=True, text=True, check=False, timeout=60)
+        result = subprocess.run([gh, "api", path], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", check=False, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return None
     if result.returncode != 0:

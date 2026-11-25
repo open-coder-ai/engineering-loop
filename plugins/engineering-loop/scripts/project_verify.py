@@ -51,7 +51,8 @@ def sha256(path):
 def run_git(repo, *args):
     """Return (exit code, stdout) of a git command in a repo; (2, '') when git cannot run."""
     try:
-        done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False,
+        done = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False,
                               timeout=GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return 2, ""
