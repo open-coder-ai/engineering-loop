@@ -434,7 +434,7 @@ class Unit(unittest.TestCase):
                     time.sleep(0.1)
                 raise KeyboardInterrupt
 
-            with mock.patch.object(subprocess.Popen, "communicate", side_effect=interrupt):
+            with mock.patch.object(project_run, "communicate", side_effect=interrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     project_run.run_suite(ctx, tmp)
             with open(os.path.join(tmp, "pids2"), encoding="utf-8") as handle:
@@ -455,6 +455,102 @@ class Unit(unittest.TestCase):
         self.assertEqual([(item["id"], item["after"]) for item in project_run.parse_backlog(text)],
                          [("W001", []), ("W002", ["W001", "W003"]), ("W003", [])])
         self.assertFalse(hasattr(project_run, "ask_gh"))
+
+    def test_end_group_signals_a_group_only_while_its_leader_is_unreaped(self):
+        for grace in (True, False):
+            process = subprocess.Popen(["sleep", "30"], start_new_session=True)
+            seen, real = [], os.killpg
+
+            def killpg(pid, sig):
+                """Record whether the leader was still unreaped, then signal."""
+                seen.append((sig, process.returncode))
+                real(pid, sig)
+
+            with mock.patch.object(os, "killpg", killpg):
+                project_run.end_group(process, grace=grace)
+            self.assertTrue(seen)
+            self.assertEqual({returncode for _, returncode in seen}, {None})
+            self.assertIsNotNone(process.returncode)
+
+    def test_end_group_signals_nothing_when_the_leader_was_already_reaped(self):
+        process = subprocess.Popen(["true"], start_new_session=True)
+        process.wait()
+        with mock.patch.object(os, "killpg") as killpg:
+            project_run.end_group(process)
+            project_run.end_group(process, grace=False)
+        killpg.assert_not_called()
+
+    def test_a_leftover_grandchild_is_killed_after_a_normal_exit_and_the_output_is_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "child")
+            code = ("import subprocess, sys\n"
+                    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    f"open({marker!r}, 'w').write(str(child.pid))\nprint('done')\n")
+            process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                       text=True, start_new_session=True)
+            self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
+            child = int(open(marker, encoding="utf-8").read())
+            self.assertTrue(project_run.alive(child))
+            project_run.end_group(process, grace=False)
+            self.assertEqual(process.returncode, 0)
+            for _ in range(100):
+                if not project_run.alive(child):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(child))
+
+    def test_a_normal_exit_is_swept_before_the_leader_is_reaped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(project_run.run_command([sys.executable, "-c", "pass"], tmp, timeout=20), 0)
+            process = subprocess.Popen([sys.executable, "-c", "pass"], start_new_session=True)
+            seen, real = [], os.killpg
+
+            def killpg(pid, sig):
+                """Record whether the leader was still unreaped, then signal."""
+                seen.append(process.returncode)
+                real(pid, sig)
+
+            project_run.wait_leader(process, 30)
+            self.assertIsNone(process.returncode)
+            with mock.patch.object(os, "killpg", killpg):
+                project_run.end_group(process, grace=False)
+            self.assertEqual(seen, [None])
+            self.assertEqual(process.returncode, 0)
+
+    def test_without_waitid_the_old_sweep_still_kills_a_leftover_grandchild_of_a_reaped_leader(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            marker = os.path.join(tmp, "child")
+            code = ("import subprocess, sys\n"
+                    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                    f"open({marker!r}, 'w').write(str(child.pid))\n")
+            with mock.patch.object(project_run, "can_wait_unreaped", return_value=False):
+                process = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+                project_run.wait_leader(process, 30)
+                self.assertIsNotNone(process.returncode)
+                child = int(open(marker, encoding="utf-8").read())
+                project_run.end_group(process, grace=False)
+            for _ in range(100):
+                if not project_run.alive(child):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(project_run.alive(child))
+
+    def test_communicate_returns_all_of_a_large_output_written_just_before_the_exit(self):
+        code = "import sys\nsys.stdout.write('a' * 300000)\nsys.stderr.write('b' * 200000)\n"
+        process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, start_new_session=True)
+        out, err = project_run.communicate(process, 30)
+        project_run.end_group(process, grace=False)
+        self.assertEqual((len(out), len(err)), (300000, 200000))
+
+    def test_communicate_closes_the_pipes_on_an_exception_other_than_a_timeout(self):
+        process = subprocess.Popen(["sleep", "30"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   start_new_session=True)
+        self.addCleanup(project_run.end_group, process)
+        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                project_run.communicate(process, 30)
+        self.assertTrue(process.stdout.closed and process.stderr.closed)
 
     def test_run_command_ends_the_whole_group_on_a_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -715,14 +811,14 @@ class DriverFixes(unittest.TestCase):
                   "session": None}
         seen = []
         process = mock.Mock(pid=1)
-        def wait(timeout=None):
+        def wait(_process, timeout=None):
             """Time out once, as a running session does, then end."""
             seen.append(timeout)
             if len(seen) == 1:
                 raise subprocess.TimeoutExpired("x", timeout)
 
-        process.wait.side_effect = wait
-        with mock.patch.object(project_run, "session_argv", return_value=["x"]), \
+        with mock.patch.object(project_run, "wait_leader", side_effect=wait), \
+                mock.patch.object(project_run, "session_argv", return_value=["x"]), \
                 mock.patch.object(project_run.subprocess, "Popen", return_value=process), \
                 mock.patch.object(project_run, "end_group"), mock.patch.object(project_run, "save"), \
                 mock.patch.object(project_run, "budget_stop"), mock.patch.object(project_run, "HEARTBEAT", 10 ** 6):
@@ -931,6 +1027,32 @@ class Projects(unittest.TestCase):
         self.assertEqual(self.gh_state()["prs"], [])
         self.assertIn("gh pr create --base main --head project/demo", out)
         self.assertIn("project_verify.py", out)
+
+    def test_a_merged_item_leaves_its_result_json_committed_and_the_specs_repo_clean(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        committed = self.run_git(self.specs, "ls-files").splitlines()
+        self.assertEqual(sum(name.endswith("/result.json") for name in committed), 5)
+        dirty = self.run_git(self.specs, "status", "--porcelain").splitlines()
+        self.assertEqual([line for line in dirty if line[:2] != "??"], [])
+        self.assertEqual([line for line in dirty if "result.json" in line or "project-verify" in line], [])
+
+    def test_finish_leaves_the_production_clone_on_the_project_branch_at_its_head(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        self.assertEqual(self.run_git(self.prod, "rev-parse", "--abbrev-ref", "HEAD"), "project/demo")
+        self.assertEqual(self.run_git(self.prod, "rev-parse", "HEAD"), self.status()["items"]["W005"]["commit"])
+        self.assertEqual(self.run_git(self.prod, "status", "--porcelain"), "")
+
+    def test_an_incomplete_project_leads_with_incomplete_and_the_item_states_and_calls_nothing_green(self):
+        self.set_plan({"W002": "fail"})
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 1, out + err)
+        lines = [line for line in out.splitlines() if line.startswith("finish:") or line.startswith("  ")]
+        self.assertTrue(lines[0].startswith("finish: incomplete: W001 merged; W002 failed"), lines[0])
+        self.assertIn("W003 blocked", lines[0])
+        self.assertNotIn("green", out)
+        command = next(number for number, line in enumerate(lines) if "gh pr create" in line)
+        self.assertIn("only after a person has read the record", lines[command - 1])
+        self.assertLess(next(number for number, line in enumerate(lines) if "project_verify.py" in line), command)
 
     def approve_backlog(self):
         """Approve the preflight and the backlog, so a record can be checked against the whole folder."""

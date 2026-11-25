@@ -140,6 +140,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
 ## Limits
 - Fix rounds: three per task in build; two in spec and plan; three for CI failures in ship; two build↔verify cycles.
   At most two PLAN GAPs per task; a third marks the task failed and its dependents blocked.
+  At most one SPEC GAP (build) per run; a second marks its task failed, with the finding as the reason.
 - A task still failing after its rounds and one redirect is marked failed with a diagnosis; it blocks only the tasks
   that depend on it. If any task is failed at the end, do not ship: stop and report.
 - **Budget.** Every run has a budget, "Budget per run" in the settings file: a number of agent runs and, where the
