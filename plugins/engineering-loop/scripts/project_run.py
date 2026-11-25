@@ -245,9 +245,17 @@ def driver_rules(agent):
     if any(char in root for char in "*)"):
         raise Refused(f"the plugin folder {root!r} holds a character a permission rule cannot carry")
     roots = list(dict.fromkeys([root, os.path.realpath(root), root.replace("\\", "/")]))
-    rules = [entry[kind].replace("__ROOT__", where).replace("__NAME__", name)
-             for where in roots for kind, names in (("script_rule", "scripts"), ("bare_rule", "bare_scripts"))
-             for name in entry.get(names, [])]
+    skills = [name for name in entry.get("item_skills", []) if os.path.isdir(os.path.join(root, "skills", name))]
+    rules = []
+    for where in roots:
+        for skill in skills:
+            for name in entry.get("scripts", []):
+                for sub in entry.get("script_subs", {}).get(name) or [None]:
+                    rule = entry["sub_rule" if sub else "script_rule"]
+                    values = (("__ROOT__", where), ("__SKILL__", skill), ("__NAME__", name), ("__SUB__", sub))
+                    for token, value in values:
+                        rule = rule.replace(token, value or "")
+                    rules.append(rule)
     return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
 
 

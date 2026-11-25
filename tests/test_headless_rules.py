@@ -17,7 +17,7 @@ TEMPLATE = os.path.join(ROOT, "skills", "rules", "templates", "project-preflight
 SPECS = os.path.join(os.sep, "specs-repo")
 
 # Run by a person, never by an item session: the driver adds no rule for them.
-PERSON_SCRIPTS = {"dry_run.py", "preflight.py", "project_run.py"}
+PERSON_SCRIPTS = {"dry_run.py", "preflight.py", "project_run.py", "project_verify.py"}
 # git forms the skills only name as refused, as gate documentation, or in setup (a person runs setup).
 NOT_RUN = (
     "git reset", "git restore --source", "git send-pack", "git bisect run", "git difftool -x",
@@ -25,7 +25,9 @@ NOT_RUN = (
     "git add -A && git commit",
 )
 # Spans that name a command without running it (a project lists git checkout or git switch itself).
-NAMES = ("git -C", "git switch")
+NAMES = ("git -C", "git switch", "git ls-remote")
+# Skill folders a person's session runs (their commands are not an item session's).
+PERSON_SKILLS = ("project", "dry-run", "setup", "retro")
 # Built in read-only commands: Claude Code runs them without a rule (permissions page, "Read-only commands").
 READ_ONLY = ("git status", "git diff")
 # gh is allowed only through a project's own prefixes (its preflight.md); the driver adds none.
@@ -37,25 +39,60 @@ def rules_of(argv):
     return [rule for rule in argv[argv.index("--allowedTools") + 1].split(",") if rule.startswith("Bash(")]
 
 
+WRAPPER = re.compile(r"^(?:timeout(?: -\S+)* \d+\S*|time|nice(?: -n \d+| -\d+)?|nohup|stdbuf(?: -\w\S*)*) ")
+
+
 def matches(rule, command):
-    """Say whether a Bash(...) rule matches a command as Claude Code documents: text before a * is literal."""
+    """Say whether a Bash(...) rule matches one simple command as Claude Code documents: text before a * is literal."""
     body = rule[len("Bash("):-1]
     pattern = ".*".join(re.escape(part) for part in body.split("*"))
     if body.endswith(" *") and body.count("*") == 1:
         pattern = re.escape(body[:-2]) + "(?: .*)?"
-    return re.fullmatch(pattern, command, re.DOTALL) is not None
+    return re.fullmatch(pattern, command) is not None  # . does not match a newline
+
+
+def parts(command):
+    """Split a command on && || ; | |& & and newline outside quotes (a redirect's & is no separator)."""
+    found, current, quote, index = [], "", None, 0
+    while index < len(command):
+        char, pair = command[index], command[index:index + 2]
+        step = 1
+        if quote:
+            quote = None if char == quote else quote
+        elif char in "\"'":
+            quote = char
+        elif pair in ("&&", "||", "|&"):
+            found.append(current)
+            current, step = "", 2
+            index += step
+            continue
+        elif char in ";|\n" or (char == "&" and not current.endswith((">", "<"))):
+            found.append(current)
+            current = ""
+            index += 1
+            continue
+        current += char
+        index += step
+    return [part.strip() for part in found + [current] if part.strip()]
 
 
 def allowed(command, rules):
-    """Say whether any rule matches the command, or a stripped timeout wrapper leaves one that does."""
-    command = re.sub(r"^timeout \d+ ", "", command)
-    return any(matches(rule, command) for rule in rules)
+    """Say whether every part of a command matches a rule once the documented wrappers are stripped."""
+    for part in parts(command):
+        while WRAPPER.match(part):
+            part = WRAPPER.sub("", part, count=1)
+        if not any(matches(rule, part) for rule in rules):
+            return False
+    return True
 
 
 def skill_commands():
     """Return (file, command) for every code span in skills/**/*.md that starts python, git or gh, expanded."""
     found = []
+    person = tuple(os.path.join(ROOT, "skills", name) + os.sep for name in PERSON_SKILLS)
     for path in sorted(glob.glob(os.path.join(ROOT, "skills", "**", "*.md"), recursive=True)):
+        if path.startswith(person):
+            continue
         relative = os.path.relpath(path, os.path.join(ROOT, "skills"))
         skill = relative.split(os.sep)[0]
         with open(path, encoding="utf-8") as handle:
@@ -82,6 +119,7 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
         commands = [command for _, command in skill_commands()]
         self.assertGreater(sum("/scripts/" in command for command in commands), 40)
         self.assertTrue(any(command.startswith("git -C ") for command in commands))
+        self.assertFalse(any("/skills/setup/" in command or "/skills/project/" in command for command in commands))
 
     def test_every_script_call_is_allowed_unless_only_a_person_runs_it(self):
         rules, refused = session_rules(), []
@@ -116,15 +154,70 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
                         "git clean -fd", "gh pr merge", "rm -rf x"):
             self.assertFalse(allowed(command, rules), command)
 
-    def test_the_script_rules_are_one_per_script_and_name_the_real_plugin_folder(self):
+    def test_the_script_rules_name_real_skill_folders_with_no_wildcard_in_the_path(self):
+        rules = [rule for rule in session_rules() if "/scripts/" in rule]
+        self.assertEqual(len(rules), len(set(rules)))
+        real = {name for name in os.listdir(os.path.join(ROOT, "skills"))}
+        for rule in rules:
+            found = re.fullmatch(r'Bash\(python "(.*)/skills/([a-z-]+)/\.\./\.\./scripts/([a-z_]+)\.py" (?:[a-z-]+ )?\*\)', rule)
+            self.assertTrue(found, rule)
+            self.assertEqual(found.group(1), ROOT)
+            self.assertIn(found.group(2), real)
+            self.assertNotIn(found.group(3) + ".py", PERSON_SCRIPTS)
+            self.assertNotIn("*", rule[:rule.rindex(" *")])
+        self.assertLess(len(",".join(rules)), 20000)
+
+    def test_a_script_outside_the_plugin_is_not_reached_through_dot_dot(self):
         rules = session_rules()
-        scripts = [rule for rule in rules if "/scripts/" in rule]
-        self.assertEqual(len(scripts), len(set(scripts)))
-        for rule in scripts:
-            self.assertIn(f'python "{ROOT}/skills/*/../../scripts/', rule)
-        names = {re.search(r"scripts/([a-z_]+)\.py", rule).group(1) + ".py" for rule in scripts}
-        self.assertFalse(names & PERSON_SCRIPTS)
-        self.assertTrue(names <= {os.path.basename(path) for path in glob.glob(os.path.join(SCRIPTS, "*.py"))})
+        for command in (f'python "{ROOT}/skills/run/../../../evil/skills/run/../../scripts/loop_paths.py" show',
+                        f'python "{ROOT}/skills/a/../../elsewhere/b/../../scripts/loop_paths.py" show',
+                        f'python "{ROOT}/skills/nosuch/../../scripts/loop_paths.py" show'):
+            self.assertFalse(allowed(command, rules), command)
+
+    def test_check_backlog_is_allowed_for_check_only(self):
+        rules, base = session_rules(), f"{ROOT}/skills/plan/../../scripts/check_backlog.py"
+        self.assertTrue(allowed(f'python "{base}" check proj', rules))
+        for sub in ("approve proj --by x", "verify-approval proj", "", "--help"):
+            self.assertFalse(allowed(f'python "{base}" {sub}'.strip(), rules), sub)
+
+    def test_git_ls_remote_and_merge_carry_only_the_forms_the_skills_write(self):
+        rules = session_rules()
+        for command in ("git ls-remote origin loop/012-x", "git merge --abort", "git merge origin/main",
+                        "git merge --no-edit origin/main"):
+            self.assertTrue(allowed(command, rules), command)
+        for command in ("git ls-remote --upload-pack=x origin", "git ls-remote", "git ls-remote /tmp/x loop/a",
+                        "git merge main", "git merge --abort now", "git merge -s ours origin/main",
+                        "git merge --squash x", "git merge feature"):
+            self.assertFalse(allowed(command, rules), command)
+
+
+class Matcher(unittest.TestCase):
+    """The test's matcher is as strict as the documented Bash rule semantics."""
+
+    def test_every_part_of_a_compound_command_must_match(self):
+        rules = ["Bash(git add *)", "Bash(git commit *)"]
+        self.assertTrue(allowed("git add x && git commit -m y", rules))
+        for command in ("git add x && rm -rf y", "git add x; rm y", "git add x | rm y", "git add x |& rm y",
+                        "git add x || rm y", "git add x & rm y", "git add x\nrm y"):
+            self.assertFalse(allowed(command, rules), command)
+        self.assertTrue(allowed('git commit -m "a && b; c"', rules))
+        self.assertTrue(allowed("git add x 2>&1", rules))
+
+    def test_a_star_does_not_span_a_newline(self):
+        self.assertFalse(matches("Bash(git add *)", "git add x\ny"))
+
+    def test_the_documented_wrappers_are_stripped_and_no_others(self):
+        rules = ["Bash(git add *)"]
+        for wrapper in ("timeout 30 ", "time ", "nice ", "nice -n 5 ", "nohup ", "stdbuf -oL "):
+            self.assertTrue(allowed(wrapper + "git add x", rules), wrapper)
+        for wrapper in ("sudo ", "env ", "xargs -n1 ", "watch ", "FOO=1 "):
+            self.assertFalse(allowed(wrapper + "git add x", rules), wrapper)
+
+    def test_a_trailing_star_matches_the_bare_command_only_when_it_is_the_one_wildcard(self):
+        self.assertTrue(matches("Bash(ls *)", "ls"))
+        self.assertFalse(matches("Bash(ls *)", "lsof"))
+        self.assertFalse(matches("Bash(git * x *)", "git x"))
+
 
     def test_the_template_and_the_case_allow_no_bare_python(self):
         for path in (TEMPLATE, CASE):
