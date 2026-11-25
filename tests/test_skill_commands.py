@@ -539,13 +539,17 @@ class SpecGap(unittest.TestCase):
         self.assertIn('Never mark a decision "architectural impact: yes" without citing an ID in `decisions.md` or, '
                       "when its only effect is what an approved backlog item's Must line requires, that item and "
                       "line (for example `W003 Must`)", rule)
-        self.assertIn("Never cite an item for a decision that goes beyond what its Must line requires: it needs an "
-                      "ID in `decisions.md`, or the item parks", rule)
+        self.assertIn("Never cite a Must line that is not this item's, as `spec.md` states it, and never cite one "
+                      "whose text does not require the decision, or a decision that goes beyond it: it needs an ID "
+                      "in `decisions.md`, or the item parks", rule)
         for parts in (("plan", "agents", "planner-agent.md"), ("plan", "agents", "plan-challenger-agent.md")):
             text = self.flat(*parts)
             self.assertIn("`project-mode.md` (Plan)", text)
             self.assertNotIn("Never mark a decision", text)
         self.assertIn("citing nothing that covers it", self.flat("plan", "agents", "plan-challenger-agent.md"))
+        self.assertIn("Compare the text of a cited Must line with the decision: a citation of another item's line, "
+                      "or of a line that does not require the decision, is blocking",
+                      self.flat("plan", "agents", "plan-challenger-agent.md"))
 
     def test_cannot_be_met_needs_evidence_and_the_spec_keeps_implied_precision(self):
         self.assertIn("a test that shows it, or a platform or language limit it cites from documentation",

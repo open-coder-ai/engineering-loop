@@ -44,8 +44,9 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   before any code when a decision marked "architectural impact: yes" cites nothing that covers it, when a guardrail
   forecast entry only a person can clear remains, or when a new dependency is not under "Allowed dependencies".
   Never mark a decision "architectural impact: yes" without citing an ID in `decisions.md` or, when its only effect is
-  what an approved backlog item's Must line requires, that item and line (for example `W003 Must`). Never cite an
-  item for a decision that goes beyond what its Must line requires: it needs an ID in `decisions.md`, or the item parks.
+  what an approved backlog item's Must line requires, that item and line (for example `W003 Must`). Never cite a
+  Must line that is not this item's, as `spec.md` states it, and never cite one whose text does not require the
+  decision, or a decision that goes beyond it: it needs an ID in `decisions.md`, or the item parks.
 - **SPEC GAP.** A finding that a requirement cannot be met as written parks the item: `result.json` `parked`, the
   finding as the reason. Never re-spec unattended.
 - **Build.** `select_checks.py` also reads `project/checks/`. A guardrail refusal that asks for a person parks that
