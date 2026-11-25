@@ -48,6 +48,28 @@ class Parsing(base.Blind):
                         "git show --ext HEAD"):
             self.attacked(command, external)
 
+    def test_a_diff_log_or_show_of_a_path_outside_the_repo_and_a_git_c_built_at_run_time_are_refused(self):
+        outside = "reads a file git does not track"
+        for command in ("git diff /etc/passwd /etc/hosts", "git -C x diff /etc/passwd /etc/hosts",
+                        "git -C /tmp diff /tmp/o1 /tmp/o2", "git diff -- /etc/passwd", "git diff ../x ../y",
+                        "git -C x diff ~/a ~/b", "git log -p -- ../x", "git show HEAD -- /etc/hosts",
+                        f"git -C {self.repo} diff /etc/passwd /etc/hosts", f"git -C {self.repo} diff ../a ../b",
+                        "git diff HEAD /etc/passwd"):
+            self.attacked(command, outside)
+        built = "built at run time"
+        for command in ("git -C x $(echo -c) a=b status", "git -C x `echo -c` a=b status", "git -C x {-c,a=b} status",
+                        "git -C x diff $(echo --output=f)", "git -C x diff `echo --output=f`",
+                        "git -C x -c$(echo a=b) status", "git -C x status {--output,b}"):
+            self.attacked(command, built)
+
+    def test_paths_inside_the_repo_and_ranges_stay_silent(self):
+        inside = os.path.join(self.repo, "src", "export.py")
+        for command in (f"git -C {self.repo} diff -- {inside}", f"git -C {self.repo} diff main HEAD -- src",
+                        f"git -C {self.repo} diff main..HEAD", f"git -C {self.repo} diff main...HEAD",
+                        "git diff HEAD~1..HEAD", "git diff HEAD~1 HEAD -- src/export.py", "git log -p -1 -- src",
+                        f"git diff -- {inside}", f"git -C {self.repo} diff ../{os.path.basename(self.repo)}/src"):
+            self.assertIsNone(self.hook(command, cwd=self.repo), command)
+
     def test_the_git_forms_the_skills_write_stay_silent(self):
         for command in ("git diff", "git diff --stat", "git diff --name-only HEAD~1 HEAD", "git diff HEAD~1 HEAD -- src",
                         "git diff --output-indicator-new=+", "git diff -- --output", "git diff -- --output=x --ext-diff",

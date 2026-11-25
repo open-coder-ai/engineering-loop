@@ -58,6 +58,7 @@ WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U",
                              "--log-timing", "--logging-format", "--output-limit"),
                   "watch": ("-n", "--interval")}
 WRAPPER_POSITIONAL = re.compile(r"^(?:\d+|0x[0-9a-fA-F,]+|[\d.]+[smhd])$")
+SUBSTITUTION = re.compile(r"\$(?![A-Za-z_{])|`")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
 EXEC_OFF = re.compile(r"^[ugoa]*-[rwXst]*x|^[ugoa]*=[rwXst]*(?:,|$)")
@@ -116,6 +117,10 @@ EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a c
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
                          "diff.external) under a rule that allows git -C: no agent passes them together.")
 OUTPUT_WORDS = ("diff", "log", "show")
+READ_ONLY_WORDS = ("diff", "log", "show", "status", "ls-tree", "rev-parse")
+BUILT_REFUSAL = "git -C with an option or a read-only argument built at run time (a substitution or {a,b})."
+OUTSIDE_REFUSAL = ("git diff, log or show of a path outside the repo reads a file git does not track "
+                   "(an absolute, ~ or .. path).")
 SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
                     "by a person")
 WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", ("--target-directory", "--suffix")),
@@ -1795,9 +1800,39 @@ def injects_config(options):
         token.startswith("-c") or token.startswith(("--config-env", "--exec-path")) for token in options)
 
 
-def git_attacks(word, options, args):
+def outside_paths(args, where):
+    """Return the path arguments of a git diff, log or show that are absolute, start with ~ or climb with .., and
+    that do not resolve inside the repo the command acts on."""
+    top = (git(where, "rev-parse", "--show-toplevel", check=False) or "").strip() if os.path.isdir(where) else ""
+    top = os.path.realpath(top) if top else ""
+    found, paths = [], False
+    for token in args:
+        if token == "--":
+            paths = True
+        elif paths or not token.startswith("-"):
+            plain = os.path.expanduser(token)
+            reaches = os.path.isabs(plain) or token.startswith("~") or ".." in re.split(r"[\\/]", token)
+            inside = top and os.path.realpath(os.path.join(where, plain)).startswith(top + os.sep)
+            if reaches and not inside:
+                found.append(token)
+    return found
+
+
+def built_at_run_time(options, args, word):
+    """Say whether a git command under a -C rule has a $(...), backtick or {a,b} in an option, its subcommand or a
+    read-only argument."""
+    values = [token for index, token in enumerate(options) if not index or options[index - 1] != "-C"]
+    values += [word or ""] + (args if word in READ_ONLY_WORDS else [])
+    return any(SUBSTITUTION.search(token) or BRACES.search(token) for token in values)
+
+
+def git_attacks(word, options, args, where):
     """Return the refusals for a git command that can run a program or write a file whatever repo it is in."""
     found = []
+    if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word):
+        found.append(BUILT_REFUSAL)
+    if word in OUTPUT_WORDS and outside_paths(args, where):
+        found.append(OUTSIDE_REFUSAL)
     if injects_config(options):
         found.append(CONFIG_OPTION_REFUSAL)
     if word in OUTPUT_WORDS:
@@ -2253,7 +2288,7 @@ class Judge:
         """Return the findings for a git command: a dry run's containment, then the loop's rules."""
         index, word = subcommand(rest, GIT_VALUE_FLAGS)
         return (self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
-                + git_attacks(word, rest[:index], rest[index + 1:]))
+                + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
 
     def git_rules(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
