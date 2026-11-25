@@ -277,16 +277,22 @@ class RunThreeDenials(unittest.TestCase):
     def test_no_skill_asks_for_python_dash_x(self):
         self.assertEqual([found for found in skill_commands() if "python -X" in found[1]], [])
 
-    def test_read_only_git_through_dash_c_and_ls_tree_are_allowed(self):
-        for command in ("git -C ../specs diff --stat", f"git -C {CHECKOUT} diff {SHA} HEAD",
-                        f"git -C {CHECKOUT} status --short", f"git ls-tree -r {SHA}",
-                        f"git -C {CHECKOUT} ls-tree -r --name-only {SHA}"):
+    def test_no_git_dash_c_rule_reads_a_diff_a_status_or_a_tree_and_loop_git_does_it_with_exact_path_rules(self):
+        for command in ("git -C ../specs diff --stat", f"git -C {CHECKOUT} diff {SHA} HEAD", f"git -C {CHECKOUT} status --short",
+                        f"git ls-tree -r {SHA}", f"git -C {CHECKOUT} ls-tree -r --name-only {SHA}", "git -C x diffx",
+                        "git -C x difftool -x sh", "git -C x config core.pager x", "git -C x reset --hard", "git -C x ls-files",
+                        "git -C x ${x}-c core.fsmonitor=x status", "git -C x diff ${x:-}--output=/srv/p", "git ls-treex",
+                        "git status --short; rm x"):
+            self.assertFalse(allowed(command, self.rules), command)
+        self.assertEqual([rule for rule in self.rules if re.search(r"git -C \* (?:diff|status|ls-tree)|ls-tree", rule)], [])
+        base = f"{ROOT}/skills/verify/../../scripts/loop_git.py"
+        for command in (f'python "{base}" status {CHECKOUT}', f'python "{base}" diff-stat {CHECKOUT} {SHA} HEAD',
+                        f'python "{ROOT}/scripts/loop_git.py" diff {CHECKOUT} {SHA} HEAD',
+                        f"python {ROOT}/scripts/loop_git.py status {CHECKOUT}"):
             self.assertTrue(allowed(command, self.rules), command)
-
-    def test_git_through_dash_c_stays_narrow(self):
-        for command in ("git -C x diffx", "git -C x difftool -x sh", "git -C x config core.pager x", "git -C x reset --hard",
-                        "git -C x ls-files", "git ls-treex", "git ls-tree", "git status --short; rm x"):
-            self.assertEqual(allowed(command, self.rules), command == "git ls-tree", command)
+        for command in (f'python "{ROOT}/skills/verify/../../../evil/scripts/loop_git.py" status x',
+                        f'python "{base}" status x; rm x'):
+            self.assertFalse(allowed(command, self.rules), command)
 
     def test_the_program_is_run_from_the_checkout_in_the_preflight_form(self):
         self.assertTrue(allowed("python -m tally --version", self.rules))

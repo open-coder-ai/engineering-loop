@@ -58,7 +58,7 @@ WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U",
                              "--log-timing", "--logging-format", "--output-limit"),
                   "watch": ("-n", "--interval")}
 WRAPPER_POSITIONAL = re.compile(r"^(?:\d+|0x[0-9a-fA-F,]+|[\d.]+[smhd])$")
-SUBSTITUTION = re.compile(r"\$(?![A-Za-z_{])|`")
+SUBSTITUTION = re.compile(r"[$`]")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
 EXEC_OFF = re.compile(r"^[ugoa]*-[rwXst]*x|^[ugoa]*=[rwXst]*(?:,|$)")
@@ -117,10 +117,9 @@ EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a c
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
                          "diff.external) under a rule that allows git -C: no agent passes them together.")
 OUTPUT_WORDS = ("diff", "log", "show")
-READ_ONLY_WORDS = ("diff", "log", "show", "status", "ls-tree", "rev-parse")
-BUILT_REFUSAL = "git -C with an option or a read-only argument built at run time (a substitution or {a,b})."
+BUILT_REFUSAL = "git -C with a $, a backtick or a {a,b} outside the -C folder: the command is built at run time."
 OUTSIDE_REFUSAL = ("git diff, log or show of a path outside the repo reads a file git does not track "
-                   "(an absolute, ~ or .. path).")
+                   "(an absolute, ~ or .. path, or two paths in a folder that is no repo).")
 SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
                     "by a person")
 WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", ("--target-directory", "--suffix")),
@@ -1800,29 +1799,46 @@ def injects_config(options):
         token.startswith("-c") or token.startswith(("--config-env", "--exec-path")) for token in options)
 
 
-def outside_paths(args, where):
-    """Return the path arguments of a git diff, log or show that are absolute, start with ~ or climb with .., and
-    that do not resolve inside the repo the command acts on."""
+def work_tree_top(where):
+    """Return the real top of the git work tree a folder is in, or "" when it is in none."""
     top = (git(where, "rev-parse", "--show-toplevel", check=False) or "").strip() if os.path.isdir(where) else ""
-    top = os.path.realpath(top) if top else ""
+    return os.path.realpath(top) if top else ""
+
+
+def path_arguments(args):
+    """Return the arguments of a git diff, log or show that name a path: all after --, else each non-option."""
     found, paths = [], False
     for token in args:
         if token == "--":
             paths = True
         elif paths or not token.startswith("-"):
-            plain = os.path.expanduser(token)
-            reaches = os.path.isabs(plain) or token.startswith("~") or ".." in re.split(r"[\\/]", token)
-            inside = top and os.path.realpath(os.path.join(where, plain)).startswith(top + os.sep)
-            if reaches and not inside:
-                found.append(token)
+            found.append(token)
     return found
 
 
+def outside_paths(args, where):
+    """Return the path arguments of a git diff, log or show that are absolute, start with ~ or climb with .., and
+    that do not resolve inside the repo the command acts on (its top included)."""
+    top = work_tree_top(where)
+    found = []
+    for token in path_arguments(args):
+        plain = os.path.expanduser(token)
+        reaches = os.path.isabs(plain) or token.startswith("~") or ".." in re.split(r"[\\/]", token)
+        real = os.path.realpath(os.path.join(where, plain))
+        if reaches and not (top and (real == top or real.startswith(top + os.sep))):
+            found.append(token)
+    return found
+
+
+def two_paths_outside_a_repo(word, args, where):
+    """Say whether a git diff names two or more paths in a folder that is in no work tree (an implicit --no-index)."""
+    return word == "diff" and len(path_arguments(args)) >= 2 and not work_tree_top(where)
+
+
 def built_at_run_time(options, args, word):
-    """Say whether a git command under a -C rule has a $(...), backtick or {a,b} in an option, its subcommand or a
-    read-only argument."""
+    """Say whether a git command under a -C rule has a $ or backtick anywhere but in a -C value, or a {a,b}."""
     values = [token for index, token in enumerate(options) if not index or options[index - 1] != "-C"]
-    values += [word or ""] + (args if word in READ_ONLY_WORDS else [])
+    values += [word or ""] + args
     return any(SUBSTITUTION.search(token) or BRACES.search(token) for token in values)
 
 
@@ -1831,7 +1847,7 @@ def git_attacks(word, options, args, where):
     found = []
     if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word):
         found.append(BUILT_REFUSAL)
-    if word in OUTPUT_WORDS and outside_paths(args, where):
+    if word in OUTPUT_WORDS and outside_paths(args, where) or two_paths_outside_a_repo(word, args, where):
         found.append(OUTSIDE_REFUSAL)
     if injects_config(options):
         found.append(CONFIG_OPTION_REFUSAL)

@@ -37,6 +37,11 @@ Verification is about one commit. It is run on the final candidate, and run agai
    sections it printed, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
    stamp line to put at the top of verify.md, build's `baseline.md` (when there is one) and the output of
    `collect_run_summary.py red-runs [spec-folder]`.
+   To look at another repo (the checkout, the specs repo) the verifier runs the script, never `git -C`:
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" status [checkout folder]`,
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" diff-stat [checkout folder] [base commit] [head commit]` or
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" diff [checkout folder] [base commit] [head commit]` (the folder is a
+   work tree's top). Give it the script's path.
    Give it nothing else from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs install, setup and every test command for real in the checkout folder, with a
    clean environment for the language: unset `PYTHONPATH`, `PYTHONHOME`, `NODE_PATH` and every `GIT_*` variable

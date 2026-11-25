@@ -79,7 +79,7 @@ class BuiltAtRunTime(Blind):
 
     def test_a_program_or_subcommand_built_at_run_time_is_refused_as_unreadable(self):
         commands = (
-            "$G commit -m x", "${GIT} push origin HEAD", "git $SUB", 'git -C "$NOWHERE" $SUB', 'git "$@"',
+            "$G commit -m x", "${GIT} push origin HEAD", "git $SUB", 'git "$@"',
             '"$(which git)" commit -m x', "`echo git` commit -m x", "$(which git) commit -m x", "$GH pr merge",
             "gh $SUB", 'gh pr "$ACTION"', "xargs $GIT commit", 'git -C "$NOT_SET_DIR" commit -m x',
             "printf 'git commit -m x' | sh", "echo 'git commit -m x' | bash", "sh <<EOF\ngit commit -m x\nEOF",
@@ -87,6 +87,11 @@ class BuiltAtRunTime(Blind):
         )
         for command in commands:
             self.refused_in_known_silent_elsewhere(command)
+
+    def test_a_git_c_command_with_a_variable_after_the_c_folder_is_refused_in_any_folder(self):
+        for command in ('git -C "$NOWHERE" $SUB', "git -C x $x-c core.fsmonitor=x status"):
+            for cwd, env in ((None, None), (self.tools, None), (self.plain, self.unknown())):
+                self.assertIn("built at run time", self.hook(command, cwd=cwd, env=env) or "", (command, cwd))
 
     def test_launchers_and_wrappers_are_read_through(self):
         self.dirty()

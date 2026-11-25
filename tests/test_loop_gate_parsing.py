@@ -1,4 +1,5 @@
 """Tests for loop_gate.py: how the text hook reads commands, and the git hooks that judge what is committed."""
+import json
 import ntpath
 import os
 import subprocess
@@ -37,7 +38,7 @@ class Parsing(base.Blind):
                         "git -C /tmp diff --output=/any/file", f"git -C {self.repo} diff --output x",
                         "git -C x diff --outp=y", "echo y; git diff --output=x", "git -C x diff --output=f --stat"):
             self.attacked(command, output)
-        for command in ("git -C x -c core.fsmonitor='touch /tmp/p; echo' status",
+        for command in ("git -C x -c core.fsmonitor='touch /srv/p; echo' status",
                         "git -c core.fsmonitor='touch p' -C x status", "git -C x -c diff.external=sh diff --ext-diff",
                         "git -ccore.pager=x -C x diff", "git -C x --config-env=core.pager=V diff", "git -Cx -cx.y=z status",
                         "git --exec-path=/tmp/x -C x status", "git -C x --exec-path status", "git -c a=b -C x add .",
@@ -61,6 +62,39 @@ class Parsing(base.Blind):
                         "git -C x diff $(echo --output=f)", "git -C x diff `echo --output=f`",
                         "git -C x -c$(echo a=b) status", "git -C x status {--output,b}"):
             self.attacked(command, built)
+
+    def test_a_dollar_brace_or_a_dollar_anywhere_but_the_c_folder_of_a_git_c_command_is_refused(self):
+        built = "built at run time"
+        for command in ("git -C x ${x}-c core.fsmonitor='touch /srv/p' status", "git -C x diff ${x:-}--output=/srv/p",
+                        "git -C x ${x}-c core.fsmonitor=x add .", "git -C x ${x}-c core.fsmonitor=x commit -m y",
+                        "git -C x ${y}-c core.fsmonitor=x push", "git -C x pull ${x}--upload-pack=sh",
+                        "git -C x rev-parse ${x}--git-dir", "git -C x add $x", "git -C x commit -m $y", "git -C x log $1",
+                        "git -C x diff HEAD -- ${x}", "git -C x status `id`", "git -C x add -- a$b"):
+            self.attacked(command, built)
+
+    def test_a_diff_of_two_paths_in_a_folder_that_is_no_work_tree_is_refused_and_one_in_a_repo_passes(self):
+        outside = "reads a file git does not track"
+        for command in ("git -C /etc diff passwd hosts", f"git -C {self.tools} diff a b", "git -C /nonexistent diff a b",
+                        f"git -C {self.tools} diff -- a b", f"git -C {self.tools} diff --stat a b c"):
+            self.attacked(command, outside)
+        for command in (f"git -C {self.repo} diff a b", f"git -C {self.repo} diff main HEAD", "git -C /etc diff passwd",
+                        f"git -C {self.tools} diff HEAD", f"git -C {self.tools} status"):
+            self.assertNotIn(outside, self.hook(command) or "", command)
+        self.assertNotIn(outside, self.hook("git diff main HEAD", cwd=self.repo) or "")
+
+    def test_a_path_that_is_the_repo_root_itself_is_inside_the_repo(self):
+        for command in (f"git -C {self.repo} diff -- {self.repo}", f"git diff -- {self.repo}", f"git -C {self.repo} diff -- {self.repo}/",
+                        f"git -C {self.repo} diff main HEAD -- {self.repo}", f"git -C {self.repo}/src diff -- {self.repo}"):
+            self.assertIsNone(self.hook(command, cwd=self.repo), command)
+
+    def test_a_hook_event_that_starts_with_a_byte_order_mark_is_judged(self):
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git diff --output=x.patch"},
+                   "cwd": self.repo}
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "hook"], capture_output=True,
+                              input=b"\xef\xbb\xbf" + json.dumps(payload).encode("utf-8"), check=False,
+                              env={**os.environ, **self.env})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("writes a file", json.loads(done.stdout)["permissionDecisionReason"])
 
     def test_paths_inside_the_repo_and_ranges_stay_silent(self):
         inside = os.path.join(self.repo, "src", "export.py")

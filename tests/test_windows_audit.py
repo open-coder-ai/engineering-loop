@@ -90,6 +90,12 @@ class StdinText(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace"))
         self.assertEqual(done.stdout.decode("ascii").strip(), "'\\u0401 \\u2192 ok'")
 
+    def test_a_byte_order_mark_from_a_windows_pipe_is_dropped(self):
+        code = "import loop_md\nprint(ascii(loop_md.stdin_text()))"
+        done = subprocess.run([sys.executable, "-c", code], cwd=SCRIPTS, input=b"\xef\xbb\xbf{\"a\": 1}", capture_output=True,
+                              env={**os.environ, **self.ENV}, check=False)
+        self.assertEqual(done.stdout.decode("ascii").strip(), "'{\"a\": 1}'")
+
     def test_a_bad_byte_becomes_a_replacement_character(self):
         code = "import loop_md\nprint(ascii(loop_md.stdin_text()))"
         done = subprocess.run([sys.executable, "-c", code], cwd=SCRIPTS, input=b"a\xffb", capture_output=True,

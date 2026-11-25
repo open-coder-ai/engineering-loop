@@ -33,9 +33,9 @@ def console_replace():
 
 
 def stdin_text():
-    """Return stdin decoded as UTF-8 (a bad byte becomes U+FFFD), whatever code page the console defaults to."""
+    """Return stdin decoded as UTF-8, a BOM dropped and a bad byte made U+FFFD, whatever the console's code page."""
     raw = getattr(sys.stdin, "buffer", None)
-    return raw.read().decode("utf-8", errors="replace") if raw else sys.stdin.read()
+    return raw.read().decode("utf-8-sig", errors="replace") if raw else sys.stdin.read()
 
 
 def split_command(text, windows=None):

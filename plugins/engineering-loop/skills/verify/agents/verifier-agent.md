@@ -23,6 +23,9 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 - Resolve a doubt in favour of pass
 - Run anything in the original repository: install, setup and tests run only in the checkout folder you were given
 - Write test output, logs or working files into any checkout's tree; they go to the spec folder's `.run/`
+- Run `git -C`, a git diff or a git status on a folder other than the one you were started in: to see the checkout's
+  or the specs repo's status or a diff, run the script loop_git.py from the path you were given, with `status`, `diff-stat` or
+  `diff`, then the folder, then the base and head commits for the two diffs
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git -C [checkout folder] rev-parse HEAD` before you start, and stop if they differ)
 

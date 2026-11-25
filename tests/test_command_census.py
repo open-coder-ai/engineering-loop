@@ -186,6 +186,13 @@ class Census(unittest.TestCase):
         self.assertEqual(fill("a [--x [spec-folder]] T[nn] [odd one] <owner/repo>", SHAPES["posix"], "run"),
                          "a --x /home/owner/specs/proj/001-export T01 value value")
 
+    def test_no_item_skill_writes_git_dash_c_diff_status_or_ls_tree_and_the_verify_skill_writes_loop_git(self):
+        for name, shape in SHAPES.items():
+            filled = [row[2] for row in census(shape)]
+            self.assertEqual([command for command in filled if re.match(r"git -C \S+ (?:diff|status|ls-tree)\b", command)], [], name)
+            for sub in ("status", "diff-stat", "diff"):
+                self.assertTrue(any(re.search(rf"/scripts/loop_git\.py\" {sub} \S", command) for command in filled), (name, sub))
+
     def test_every_skill_folder_is_an_item_stage_or_a_persons(self):
         folders = {name for name in os.listdir(SKILLS) if os.path.isdir(os.path.join(SKILLS, name))}
         self.assertEqual(folders, item_skills() | PERSON_SKILLS)
