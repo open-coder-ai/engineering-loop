@@ -71,6 +71,33 @@ class VersionCheck(unittest.TestCase):
         self.assertEqual(status, "skip")
         self.assertIn("skipped", message)
 
+    def test_an_explicit_missing_base_fails(self):
+        status, message = packaging.version_check(self.root, "origin/nowhere", explicit=True)
+        self.assertEqual(status, "fail")
+        self.assertIn("failed", message)
+
+    def test_a_version_that_goes_down_fails_and_names_both_versions(self):
+        self.write("plugins/engineering-loop/.claude-plugin/plugin.json", '{"version": "0.9.0"}\n')
+        self.commit("change")
+        status, message = packaging.version_check(self.root, "origin/main")
+        self.assertEqual(status, "fail")
+        self.assertIn("has 1.0.0, found 0.9.0", message)
+
+    def test_dotted_numbers_compare_as_numbers(self):
+        self.write("plugins/engineering-loop/.claude-plugin/plugin.json", '{"version": "1.0.10"}\n')
+        self.commit("change")
+        self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "ok")
+
+    def test_no_git_skips_by_default_and_fails_when_explicit(self):
+        original = packaging.subprocess.run
+        self.addCleanup(setattr, packaging.subprocess, "run", original)
+
+        def broken(*args, **kwargs):
+            raise FileNotFoundError("git")
+        packaging.subprocess.run = broken
+        self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "skip")
+        self.assertEqual(packaging.version_check(self.root, "origin/main", explicit=True)[0], "fail")
+
 
 if __name__ == "__main__":
     unittest.main()

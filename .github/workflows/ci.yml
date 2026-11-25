@@ -33,7 +33,7 @@ jobs:
       - name: Unit tests for the check scripts
         run: python3 -m unittest discover -s tests
       - name: Generated manifests are current
-        run: python3 tools/build_packaging.py --check
+        run: python3 tools/build_packaging.py --check --base origin/${{ github.base_ref || 'main' }}
 
   changes:
     runs-on: ubuntu-24.04
