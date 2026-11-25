@@ -25,18 +25,39 @@ class Parsing(base.Blind):
         if not names_repo:
             self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
 
-    def test_a_diff_log_or_show_that_writes_a_file_with_output_is_refused_and_the_plain_forms_are_silent(self):
-        says = "writes a file"
+    def attacked(self, command, says):
+        """The command is refused in the known repo, from a folder that is no repo, and where the loop knows none."""
+        for cwd, env in ((None, None), (self.tools, None), (self.plain, self.unknown())):
+            self.assertIn(says, self.hook(command, cwd=cwd, env=env) or "", (command, cwd))
+
+    def test_a_git_command_that_runs_a_program_or_writes_a_file_is_refused_in_any_repo(self):
+        output, config, external = "writes a file", "can make git run a command", "runs a configured program"
         for command in ("git diff --output=x.patch", "git diff --output x.patch", "git diff HEAD~1 HEAD --output=x",
-                        "git log -p --output=x", "git show --output=x HEAD", "git diff --stat --output=/tmp/x",
-                        "git diff --output=x -- src", "echo y; git diff --output=x"):
-            self.refused_from(command, says=says)
-        for command in (f"git -C {self.repo} diff --output=x", f"git -C {self.repo} diff HEAD~1 HEAD --output y"):
-            self.refused_from(command, says=says, cwd=self.tools, names_repo=True)
+                        "git log -p --output=x", "git show --output=x HEAD", "git diff --stat --output=/any/file",
+                        "git -C /tmp diff --output=/any/file", f"git -C {self.repo} diff --output x",
+                        "git -C x diff --outp=y", "echo y; git diff --output=x", "git -C x diff --output=f --stat"):
+            self.attacked(command, output)
+        for command in ("git -C x -c core.fsmonitor='touch /tmp/p; echo' status",
+                        "git -c core.fsmonitor='touch p' -C x status", "git -C x -c diff.external=sh diff --ext-diff",
+                        "git -ccore.pager=x -C x diff", "git -C x --config-env=core.pager=V diff",
+                        "git --exec-path=/tmp/x -C x status", "git -C x --exec-path status", "git -c a=b -C x add .",
+                        "git -C x -c user.name=a commit -m x", "git -C x -c a=b rev-parse HEAD"):
+            self.attacked(command, config)
+        for command in ("git -C x diff --ext-diff", "git diff --ext-diff", "git -C /tmp diff --ext-diff HEAD",
+                        "git -C x diff --no-index /etc/passwd y", "git diff --no-index a b", "git log --ext-diff -p",
+                        "git show --ext HEAD"):
+            self.attacked(command, external)
+
+    def test_the_git_forms_the_skills_write_stay_silent(self):
         for command in ("git diff", "git diff --stat", "git diff --name-only HEAD~1 HEAD", "git diff HEAD~1 HEAD -- src",
-                        "git diff --output-indicator-new=+", "git diff -- --output", "git diff -- --output=x",
-                        "git log -p -1", "git show HEAD", "git status --short", f"git -C {self.repo} diff --stat",
-                        f"git -C {self.repo} status --short", "git ls-tree -r HEAD", "git diff HEAD > /dev/null"):
+                        "git diff --output-indicator-new=+", "git diff -- --output", "git diff -- --output=x --ext-diff",
+                        "git diff --no-color --no-renames HEAD", "git log -p -1", "git log --format=%H -1",
+                        "git show HEAD", "git status --short", f"git -C {self.repo} diff --stat",
+                        f"git -C {self.repo} status --short", f"git -C {self.repo} rev-parse HEAD",
+                        f"git -C {self.repo} diff main HEAD", f"git -C {self.repo} ls-tree -r HEAD",
+                        "git ls-tree -r HEAD", "git diff HEAD > /dev/null", "git merge-base HEAD main",
+                        "git fetch origin", "git ls-remote origin loop/001-export", "git -C x -C y status",
+                        "git --no-pager diff", "git -P log -1", "git -C /tmp/some-dir status --short"):
             self.assertIsNone(self.hook(command), command)
 
     def test_cd_and_pushd_options_are_skipped_when_finding_the_folder(self):

@@ -173,7 +173,7 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
             self.assertIn(found.group(2), real)
             self.assertNotIn(found.group(3) + ".py", PERSON_SCRIPTS)
             self.assertNotIn("*", rule[:rule.rindex(" *")])
-        self.assertLess(len(",".join(rule for rule in rules if not rule.startswith("Bash(python -B "))), 20000)
+        self.assertLess(len(",".join(rules)), 20000)
 
     def test_the_plain_path_rules_have_no_wildcard_in_the_path_and_a_quoted_and_an_unquoted_form(self):
         plain = [rule for rule in session_rules() if "/skills/" not in rule and "/scripts/" in rule
@@ -253,18 +253,26 @@ class RunThreeDenials(unittest.TestCase):
         self.assertTrue(allowed(f'python "{ROOT}/scripts/check_backlog.py" check p', self.rules))
 
     def test_python_dash_b_is_allowed_wherever_python_is_and_dash_x_is_not(self):
-        for command in ("python -B -m unittest discover -s tests", "python -B -m tally --version",
-                        f'python -B "{ROOT}/skills/verify/../../scripts/verify_record.py" check x',
-                        f"python -B {ROOT}/scripts/verify_record.py check x"):
+        for command in ("python -B -m unittest discover -s tests", "python -B -m tally --version"):
             self.assertTrue(allowed(command, self.rules), command)
         for command in ("python -B -m pip install x", "python -B -c pass", "python -B", "python -B -B -m tally",
+                        f'python -B "{ROOT}/scripts/verify_record.py" check x',
                         f'python -X utf8 "{ROOT}/skills/verify/../../scripts/check_coverage.py" --stage verify --task T01',
                         f'python -X utf8 -B "{ROOT}/scripts/check_coverage.py" x'):
             self.assertFalse(allowed(command, self.rules), command)
-        python = [rule for rule in self.rules if rule.startswith("Bash(python ") and not rule.startswith("Bash(python -B ")]
-        for rule in python:
-            self.assertIn("Bash(python -B " + rule[len("Bash(python "):], self.rules)
+        for prefix in ("python -m unittest", "python -m tally"):
+            self.assertIn(f"Bash({prefix.replace('python ', 'python -B ')} *)", self.rules)
         self.assertFalse([rule for rule in self.rules if "-X" in rule])
+
+    def test_no_skill_writes_a_git_option_that_runs_a_program_or_a_diff_that_writes_or_leaves_the_repo(self):
+        bad = re.compile(r"^git (?:-C \S+ )?(?:-c|--config-env|--exec-path)|--ext-diff|--no-index|--output(?:\s|=|$)")
+        found = [(name, command) for name, command in skill_commands()
+                 if bad.search(command) and not command.startswith(NOT_RUN)]
+        self.assertEqual(found, [])
+
+    def test_python_dash_b_twins_only_the_projects_own_commands(self):
+        self.assertIn("Bash(python -B -m unittest *)", self.rules)
+        self.assertFalse([rule for rule in self.rules if rule.startswith("Bash(python -B ") and "/scripts/" in rule])
 
     def test_no_skill_asks_for_python_dash_x(self):
         self.assertEqual([found for found in skill_commands() if "python -X" in found[1]], [])
@@ -368,6 +376,7 @@ class RulesInASettingsFile(unittest.TestCase):
             self.assertEqual(list(saved), ["permissions"])
             self.assertEqual(list(saved["permissions"]), ["allow"])
             self.assertGreater(len(saved["permissions"]["allow"]), 90)
+            self.assertLess(os.path.getsize(path), 45000, here)  # measured 40,948 bytes at the widest (three roots)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

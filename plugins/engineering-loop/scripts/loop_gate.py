@@ -111,6 +111,9 @@ BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|bra
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
 CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list")
 OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at the changes writes none."
+EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
+CONFIG_OPTION_REFUSAL = ("git -c, --config-env or --exec-path before the subcommand can make git run a command "
+                         "(core.fsmonitor, diff.external): no agent passes them.")
 OUTPUT_WORDS = ("diff", "log", "show")
 SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
                     "by a person")
@@ -1769,14 +1772,42 @@ def builtins():
     return frozenset(listed) | {"commit", "push", "status", "add", "diff", "log", "checkout", "branch", "merge", "pull"}
 
 
-def writes_output(args):
-    """Say whether a git diff, log or show names --output (an unabbreviated flag, bare or with =), before any --."""
+def long_flags(args):
+    """Return each long option of a git command's arguments before any --, without its =value."""
+    found = []
     for token in args:
         if token == "--":
-            return False
-        if token == "--output" or token.startswith("--output="):
+            break
+        if token.startswith("--"):
+            found.append(token.split("=", 1)[0])
+    return found
+
+
+def abbreviates(flag, name, least):
+    """Say whether a flag is the long option name or an abbreviation of it at least `least` characters long."""
+    return len(flag) >= least and name.startswith(flag)
+
+
+def injects_config(options):
+    """Say whether git's own options carry -c (apart or attached), --config-env or --exec-path."""
+    for token in options:
+        if token.startswith("-c") or token.startswith(("--config-env", "--exec-path")):
             return True
     return False
+
+
+def git_attacks(word, options, args):
+    """Return the refusals for a git command that can run a program or write a file whatever repo it is in."""
+    found = []
+    if injects_config(options):
+        found.append(CONFIG_OPTION_REFUSAL)
+    if word in OUTPUT_WORDS:
+        flags = long_flags(args)
+        if any(abbreviates(flag, "--output", 6) for flag in flags):
+            found.append(OUTPUT_REFUSAL)
+        if any(abbreviates(flag, "--ext-diff", 5) or flag == "--no-index" for flag in flags):
+            found.append(EXTERNAL_REFUSAL)
+    return found
 
 
 @functools.lru_cache(maxsize=None)
@@ -2221,7 +2252,9 @@ class Judge:
 
     def git(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: a dry run's containment, then the loop's rules."""
-        return self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
+        index, word = subcommand(rest, GIT_VALUE_FLAGS)
+        return (self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
+                + git_attacks(word, rest[:index], rest[index + 1:]))
 
     def git_rules(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
@@ -2254,8 +2287,6 @@ class Judge:
         found = []
         event = commit_event(word, args)
         where = target if resolved else folder
-        if word in OUTPUT_WORDS and writes_output(args) and known(where):
-            found.append(OUTPUT_REFUSAL)
         if known(where):
             moved = rewritten_ref(word, args, where)
             if moved:

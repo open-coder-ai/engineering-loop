@@ -293,7 +293,7 @@ def driver_rules(agent):
 
 
 def twinned(rules, entry):
-    """Return the rules with each one that runs the entry's twin program also written with its flag (python -B)."""
+    """Return the project's command rules with each python one also written with its flag (python -B)."""
     before, after = entry.get("twin", [None, None])
     head, flagged = f"Bash({before}", f"Bash({after}"
     extra = [flagged + rule[len(head):] for rule in rules if before and rule.startswith(head)
@@ -308,7 +308,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
-    rules = twinned(tool_rules(commands) + driver_rules(agent), entry)
+    rules = twinned(tool_rules(commands), entry) + driver_rules(agent)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
         with open(settings, "w", encoding="utf-8") as handle:
