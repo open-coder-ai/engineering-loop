@@ -456,6 +456,30 @@ class Unit(unittest.TestCase):
                          [("W001", []), ("W002", ["W001", "W003"]), ("W003", [])])
         self.assertFalse(hasattr(project_run, "ask_gh"))
 
+    def test_end_group_signals_a_group_only_while_its_leader_is_unreaped(self):
+        for grace in (True, False):
+            process = subprocess.Popen(["sleep", "30"], start_new_session=True)
+            seen, real = [], os.killpg
+
+            def killpg(pid, sig):
+                """Record whether the leader was still unreaped, then signal."""
+                seen.append((sig, process.returncode))
+                real(pid, sig)
+
+            with mock.patch.object(os, "killpg", killpg):
+                project_run.end_group(process, grace=grace)
+            self.assertTrue(seen)
+            self.assertEqual({returncode for _, returncode in seen}, {None})
+            self.assertIsNotNone(process.returncode)
+
+    def test_end_group_signals_nothing_when_the_leader_was_already_reaped(self):
+        process = subprocess.Popen(["true"], start_new_session=True)
+        process.wait()
+        with mock.patch.object(os, "killpg") as killpg:
+            project_run.end_group(process)
+            project_run.end_group(process, grace=False)
+        killpg.assert_not_called()
+
     def test_run_command_ends_the_whole_group_on_a_timeout(self):
         with tempfile.TemporaryDirectory() as tmp:
             marker = os.path.join(tmp, "child")

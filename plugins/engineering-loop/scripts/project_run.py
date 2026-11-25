@@ -331,12 +331,39 @@ def tokens_of(output):
     return found[0] if found else None
 
 
+def exited_unreaped(process, timeout):
+    """Wait up to timeout for the leader to exit, unreaped: True if it has, False if running, None if reaped."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                return True
+        except ChildProcessError:
+            return None
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+
+
 def end_group(process, grace=True):
-    """End a session and its process group: TERM, a grace period, then KILL; never wait without a limit."""
+    """End a session and its process group: TERM, a grace period, then KILL; never wait without a limit.
+
+    A group is signalled only while its leader is unreaped: a zombie leader keeps the pgid reserved, a reaped one
+    frees it for an unrelated process. A leader already reaped means nothing is signalled.
+    """
     if os.name == "nt":
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=30)
-    else:
+    elif process.returncode is not None:
+        return
+    elif hasattr(os, "waitid"):
+        for sig in (signal.SIGTERM, signal.SIGKILL)[0 if grace else 1:]:
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, sig)
+            if sig == signal.SIGKILL or exited_unreaped(process, GRACE) is None:
+                break
+        exited_unreaped(process, GRACE)
+    else:  # no waitid (macOS): the old order, with the same reuse window
         if grace:
             with contextlib.suppress(OSError):
                 os.killpg(process.pid, signal.SIGTERM)
