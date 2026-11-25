@@ -90,6 +90,18 @@ class VerifyCheckout(RepoCase):
         self.assertEqual(run_script("verify_checkout.py", "status", folder)[0], 0)
         self.assertEqual(run_script("verify_checkout.py", "clean", folder)[0], 0)
 
+    def test_the_checkout_in_the_specs_repo_can_never_be_staged_even_without_a_gitignore(self):
+        specs = tempfile.TemporaryDirectory()
+        self.addCleanup(specs.cleanup)
+        root = os.path.realpath(specs.name)
+        self.git("init", "-q", repo=root)
+        code, folder, _, err = self.prepare(env={"ENGINEERING_LOOP_SPECS": root})
+        self.assertEqual(code, 0, err)
+        self.assertTrue(folder.startswith(root))
+        for args in (("add", "-A"), ("add", ".")):
+            self.git(*args, repo=root)
+        self.assertEqual(self.git("status", "--porcelain", repo=root), "")
+
     def test_a_fix_that_exists_only_in_the_original_checkout_is_absent_from_the_prepared_one(self):
         for name in ("unstaged", "staged"):
             with self.subTest(name):

@@ -120,6 +120,13 @@ def default_parent(repo):
         os.makedirs(parent, exist_ok=True)
     except OSError:
         return tempfile.gettempdir()
+    if git(specs, "check-ignore", "-q", parent).returncode == 1:
+        exclude = git(specs, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.strip()
+        try:
+            with open(exclude, "a", encoding="utf-8") as handle:
+                handle.write("\n" + loop_paths.WORKING + "\n")
+        except OSError:
+            return tempfile.gettempdir()
     return parent
 
 
