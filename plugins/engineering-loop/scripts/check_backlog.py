@@ -43,6 +43,8 @@ MOCK_BARRED = ("script", "iframe", "object", "embed", "base", "link", "frame", "
 MOCK_ADDRESS = ("href", "src", "action", "formaction", "data", "poster", "srcset", "ping", "background", "cite",
                 "xlink:href", "longdesc", "manifest", "codebase", "usemap", "lowsrc", "dynsrc", "profile", "icon",
                 "archive", "classid", "code", "srcdoc")
+MOCK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html")
+MOCK_COMMENT = re.compile(r"<!--(?:[^<>!-]|-(?!-))*-->")
 MOCK_IMAGE_TAGS = ("img", "source", "input", "image")
 MOCK_IMAGE_ATTRS = ("src", "srcset", "href", "xlink:href")
 KINDS = ("skeleton", "feature")
@@ -522,6 +524,8 @@ def mock_problems(text, siblings):
     Allowed, never listed refused: an address attribute holds only a #fragment, the file name of a mock in design/, or
     an inline image. A plain-text check with the standard library's parser, not a browser sandbox."""
     scan = MockScan(siblings)
+    if any(not MOCK_COMMENT.match(text, each.start()) for each in re.finditer(r"<!--", text)):
+        scan.note("holds a comment that browsers and the parser may read differently")
     try:
         scan.feed(text)
         scan.close()
@@ -548,12 +552,14 @@ def mock_findings(folder, screen, mock):
     """Return the findings for one screen's Mock path: it is an .html file under design/ with nothing refused."""
     path = posixpath.normpath(mock.replace("\\", "/"))
     full = os.path.join(folder, *path.split("/"))
-    if not path.startswith(DESIGN_DIR + "/") or ".." in path.split("/") or not path.endswith(".html"):
+    parts = path.split("/")
+    if not path.startswith(DESIGN_DIR + "/") or ".." in parts or not MOCK_NAME.fullmatch(parts[-1]):
         return [f"{DESIGN}: {screen} Mock '{mock}' is not an .html file under {DESIGN_DIR}/"]
     if through_link(folder, path) or not os.path.isfile(full):
         return [f"{DESIGN}: {screen} Mock '{mock}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
     inner = os.path.join(folder, DESIGN_DIR)
-    siblings = {name for name in os.listdir(inner) if os.path.isfile(os.path.join(inner, name))}
+    siblings = {name for name in os.listdir(inner)
+                if MOCK_NAME.fullmatch(name) and os.path.isfile(os.path.join(inner, name))}
     with open(full, "rb") as handle:
         text = handle.read().decode("utf-8", errors="replace")
     return [f"{path}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]

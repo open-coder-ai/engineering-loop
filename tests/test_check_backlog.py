@@ -558,6 +558,27 @@ class DesignChecks(Folder):
             self.mock_refused(body, "holds markup the parser could not read" if "?php" not in body and "CDATA" not in body
                               else "holds a")
 
+    def test_a_comment_a_browser_may_end_early_is_refused_on_every_python(self):
+        why = "holds a comment that browsers and the parser may read differently"
+        for comment in ("<!--><img src=\"#\" onerror=alert(1)> -->", "<!---><img src=\"#\" onerror=alert(1)> -->",
+                        "<!-- --!><img src=\"#\" onerror=alert(1)> -->", "<!-- a -- b -->", "<!-- a <b> -->",
+                        "<!-- never closed", "<!-- a ! b -->"):
+            self.mock_refused(comment, why)
+
+    def test_a_plain_comment_passes(self):
+        self.assertEqual(self.check(self.design(mock="<!doctype html><!-- a note - and more --><p>x</p>\n"))[0], 0)
+
+    def test_a_mock_file_name_must_be_plain_and_a_sibling_must_be_too(self):
+        for bad in ("design/javascript:alert(1).html", "design/-x.html", "design/a b.html", "design/a;b.html"):
+            self.refused("S1 Mock", design_md=edit(DESIGN, "design/S1-keys.html", bad))
+        folder = self.design(design_md=edit(DESIGN, "### Mock\nnone\n", "### Mock\ndesign/javascript:alert(1).html\n"),
+                             mock="<!doctype html><a href=\"javascript:alert(1).html\">x</a>\n")
+        self.refused("S2 Mock", folder)
+        sibling = edit(DESIGN, "### Mock\nnone\n", "### Mock\ndesign/S2-help.v2.html\n")
+        folder = self.design(design_md=sibling, mock="<!doctype html><a href=\"S2-help.v2.html\">x</a>\n")
+        write(folder, "design/S2-help.v2.html", MOCK)
+        self.assertEqual(self.check(folder)[0], 0)
+
     def test_benign_mocks_pass(self):
         sibling = edit(DESIGN, "### Mock\nnone\n", "### Mock\ndesign/S2-help.html\n")
         for body in ("<p>Phone = a thing; on = 1; option = default; a script is not here</p>",
@@ -565,7 +586,7 @@ class DesignChecks(Folder):
                      "<a href=\"S2-help.html\">Help</a><a href=\"S2-help.html#top\">Help</a><a href=\"#lock\">Lock</a>",
                      "<img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"logo\">",
                      "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\"><rect width=\"4\" fill=\"url(#g)\"/></svg>",
-                     "<p>Use &lt;b&gt; for bold</p><!-- <b> a comment -->"):
+                     "<p>Use &lt;b&gt; for bold</p><!-- a comment -->"):
             folder = self.design(mock=f"<!doctype html><meta charset=\"utf-8\"><body>{body}</body>\n", design_md=sibling)
             write(folder, "design/S2-help.html", MOCK)
             code, out = self.check(folder)
