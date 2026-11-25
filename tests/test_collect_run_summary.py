@@ -264,6 +264,15 @@ class CollectRunSummary(unittest.TestCase):
         code, _, err = run_script("collect_run_summary.py", "record", self.spec_dir, "plan-gap", "--task", "T01")
         self.assertEqual(code, 2, err)
 
+    def test_the_second_spec_gap_in_a_run_fails_its_task(self):
+        code, out, _ = run_script("collect_run_summary.py", "record", self.spec_dir, "spec-gap", "--task", "T01",
+                                  "--why", "R2 cannot be met")
+        self.assertEqual(code, 0, out)
+        code, out, _ = run_script("collect_run_summary.py", "record", self.spec_dir, "spec-gap", "--task", "T02",
+                                  "--why", "R3 cannot be met")
+        self.assertEqual(code, 1)
+        self.assertIn("second SPEC GAP in this run", out)
+
     def test_the_summary_says_no_plan_gap_when_none_is_recorded(self):
         self.record("stage", "--stage", "build")
         self.assertIn("- PLAN GAPs: none recorded", self.summary())

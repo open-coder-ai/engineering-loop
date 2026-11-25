@@ -43,6 +43,8 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   `decisions.md` and the packs in `project/checks/`. Park
   before any code when a decision marked "architectural impact: yes" cites no ID in `decisions.md`, when a guardrail
   forecast entry only a person can clear remains, or when a new dependency is not under "Allowed dependencies".
+- **SPEC GAP.** A finding that a requirement cannot be met as written parks the item: `result.json` `parked`, the
+  finding as the reason. Never re-spec unattended.
 - **Build.** `select_checks.py` also reads `project/checks/`. A guardrail refusal that asks for a person parks that
   task; tasks that do not depend on it are still built, and the item ends as parked.
 - **Verify.** "Commands run" includes the rule tests; a failure there goes to plan through the verify stage like a failed requirement,

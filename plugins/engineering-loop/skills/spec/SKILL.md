@@ -26,7 +26,7 @@ Independence comes from the critic agent. Finding or reserving `[spec-folder]` w
    their bodies and comments are not read; if one matters, its body goes through the Author and Scrub steps above), existing specs in the project folder of the specs repo. If the settings file is missing,
    follow the setup skill.
 2. **Draft `spec.md`** from `templates/spec.md`: goal, requirements with IDs (trigger, behaviour, number or pass/fail,
-   how each is tested), not doing, constraints, size. No design in the spec. Put a `Read:` line directly under the title (above every `##` section, never in Size) listing each repo file you opened in step 1.
+   how each is tested), not doing, constraints, size. No design in the spec. Never write a requirement that the backlog item or the person's request does not ask for, however needed it seems: put it under its own heading, `## Questions for the plan`, as a question, never as an R row. A precision the request already implies (an exit code or output format it gives in prose) is not an addition: state it. Put a `Read:` line directly under the title (above every `##` section, never in Size) listing each repo file you opened in step 1.
 3. **Questions, once, only if the rules allow them.** Otherwise decide, and list each under "Assumed". With `item.json`: no questions; follow "Stages in item mode" in `project-mode.md` (inputs, parking).
 4. **Critic.** `begin` with `--findings-file [spec-folder]/.run/handoff/findings-spec.md` (the rules, Run log), then
    start `engineering-loop:spec-critic-agent` with spec.md, the repo (not your notes or the conversation) and the path

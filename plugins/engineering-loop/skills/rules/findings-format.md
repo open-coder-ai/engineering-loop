@@ -15,6 +15,10 @@ and nothing else; the text after the colon is the roll-up line itself, unchanged
 ## Findings (spec critic, plan challenger, reviewer and security reviewer agents)
 - One line per finding, starting with `blocking:` or `non-blocking:`, then what your agent file says it carries. A
   finding is never split over lines or put in a table.
+- A finding that a requirement cannot be met as written, on this platform or at all, is `blocking:`. Never mark it
+  `non-blocking:`, whatever the rest of the spec or diff gets right; it goes back to the spec, not to a fix round.
+  "Cannot be met" needs evidence in the finding: a test that shows it, or a platform or language limit it cites from
+  documentation. Without that, it is an ordinary finding.
 - If there are no findings, say what you checked and found sound, in lines that each start with `none:`;
   "No findings" alone is not a report.
 - Every line before the last is a finding row, or (no findings only) a line starting `none:`, which never contains the
