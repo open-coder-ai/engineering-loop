@@ -990,7 +990,8 @@ def end_item(ctx, status, item, entry, spec):
     status["streak"] = 0 if entry["state"] == "merged" else status["streak"] + 1
     settle(status, ctx["backlog"])
     save(ctx, status)
-    publish(ctx, f"project status: {item} {entry['state']}")
+    result = os.path.join(spec, "result.json") if spec else None
+    publish(ctx, f"project status: {item} {entry['state']}", (result,) if result and os.path.isfile(result) else ())
     print(f"{item}: {entry['state']}" + (f" ({entry['reason']})" if entry["reason"] else ""))
 
 
@@ -1067,8 +1068,25 @@ def next_repair(status):
     return f"R{sum(1 for name in status['items'] if name.startswith('R')) + 1:03d}"
 
 
+def leave_on_project_branch(ctx, status, tip):
+    """Check the project branch out in the production clone, so a record is committed where the gate allows it."""
+    repo, branch = ctx["production"], status["branch"]
+    if run_git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1] == branch and run_git(repo, "rev-parse", "HEAD")[1] == tip:
+        return
+    local = run_git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+    if local[0] == 0 and not is_ancestor(repo, local[1], tip):
+        print(f"warning: the local {branch} is not behind the project branch head; the clone is left where it is",
+              file=sys.stderr)
+        return
+    code, output = run_git(repo, "checkout", "--quiet", "-B", branch, tip)
+    if code != 0:
+        print(f"warning: the production clone could not be left on {branch}: {output}", file=sys.stderr)
+
+
 def finish(ctx, status, checked=False):
-    """Prepare the final record on the project branch head and print the pull request command; open nothing.
+    """Leave the clone on the project branch, prepare the final record and print the next steps; open nothing.
+
+    The driver commits the draft record to the specs repo (publish below); the judge commits the judged one.
 
     Return 0 when the project is complete and the record stands, 1 otherwise (the reason is in the status).
     """
@@ -1078,6 +1096,7 @@ def finish(ctx, status, checked=False):
         if item["state"] == "merged" and not (FULL.match(str(item.get("commit"))) and is_ancestor(
                 ctx["production"], item["commit"], tip)):
             raise Refused(f"status.json says {name} is merged, but git does not have its commit on {status['branch']}")
+    leave_on_project_branch(ctx, status, tip)
     tested = ctx.get("suite_tip") in (None, tip)  # a green run of the loop on an earlier tip is run again
     failing = None if checked and tested else suite_state(ctx, status, tip)
     record = os.path.join(ctx["folder"], project_verify.RECORD)
@@ -1095,6 +1114,8 @@ def finish(ctx, status, checked=False):
         status["stopped"] = {"reason": "the project is incomplete: items are failed, parked or blocked",
                              "needs": "a person to read the status and the record before opening the pull request"}
     save(ctx, status)
+    if status["incomplete"] and (failing or not commands):
+        print(f"finish: incomplete: {item_states(status)}")
     publish(ctx, "project status: final record", (record,) if failing is None and commands else ())
     if failing is None and commands:
         say_next(ctx, status, record)
@@ -1110,16 +1131,33 @@ def record_stands(ctx, status):
         return False
 
 
+def item_states(status):
+    """Return one line naming each item and its state, with the reason where there is one."""
+    return "; ".join(f"{name} {item['state']}" + (f" ({item['reason']})" if item.get("reason") else "")
+                     for name, item in status["items"].items())
+
+
 def say_next(ctx, status, record):
     """Print what a person does next: have the record filled in and checked, then open the pull request."""
     branch, default = status["branch"], ctx["cfg"]["default"]
+    command = (f"gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
+               f"--body-file {shlex.quote(record)}")
+    check = "  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", ctx["folder"],
+                                  "--repo", ctx["production"]])
+    if status["incomplete"]:
+        print(f"finish: incomplete: {item_states(status)}")
+        print(f"finish: the tests pass on the head of {branch}, but not every item merged. The record is {record}")
+        print("finish: it opens nothing and merges nothing. A person reads the status and the record, then checks it:")
+        print(check)
+        print("finish: only after a person has read the record, and chooses to open a pull request for an "
+              "incomplete project:")
+        print("  " + command)
+        return
     print(f"finish: the project branch {branch} is green; the record is {record}")
     print("finish: it opens nothing and merges nothing. When the record is filled in, check it:")
-    print("  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", ctx["folder"],
-                               "--repo", ctx["production"]]))
+    print(check)
     print("finish: then a person opens the pull request (the gate refuses it without a current record):")
-    print(f"  gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
-          f"--body-file {shlex.quote(record)}")
+    print("  " + command)
 
 
 def loop(ctx, status, backlog, preflight=False):

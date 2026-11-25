@@ -932,6 +932,32 @@ class Projects(unittest.TestCase):
         self.assertIn("gh pr create --base main --head project/demo", out)
         self.assertIn("project_verify.py", out)
 
+    def test_a_merged_item_leaves_its_result_json_committed_and_the_specs_repo_clean(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        committed = self.run_git(self.specs, "ls-files").splitlines()
+        self.assertEqual(sum(name.endswith("/result.json") for name in committed), 5)
+        dirty = self.run_git(self.specs, "status", "--porcelain").splitlines()
+        self.assertEqual([line for line in dirty if line[:2] != "??"], [])
+        self.assertEqual([line for line in dirty if "result.json" in line or "project-verify" in line], [])
+
+    def test_finish_leaves_the_production_clone_on_the_project_branch_at_its_head(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        self.assertEqual(self.run_git(self.prod, "rev-parse", "--abbrev-ref", "HEAD"), "project/demo")
+        self.assertEqual(self.run_git(self.prod, "rev-parse", "HEAD"), self.status()["items"]["W005"]["commit"])
+        self.assertEqual(self.run_git(self.prod, "status", "--porcelain"), "")
+
+    def test_an_incomplete_project_leads_with_incomplete_and_the_item_states_and_calls_nothing_green(self):
+        self.set_plan({"W002": "fail"})
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 1, out + err)
+        lines = [line for line in out.splitlines() if line.startswith("finish:") or line.startswith("  ")]
+        self.assertTrue(lines[0].startswith("finish: incomplete: W001 merged; W002 failed"), lines[0])
+        self.assertIn("W003 blocked", lines[0])
+        self.assertNotIn("green", out)
+        command = next(number for number, line in enumerate(lines) if "gh pr create" in line)
+        self.assertIn("only after a person has read the record", lines[command - 1])
+        self.assertLess(next(number for number, line in enumerate(lines) if "project_verify.py" in line), command)
+
     def approve_backlog(self):
         """Approve the preflight and the backlog, so a record can be checked against the whole folder."""
         text = preflight("`git status`, `python3 -m unittest`")
