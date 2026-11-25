@@ -17,6 +17,10 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
+- It reads Bash commands only. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose
+  syntax it cannot read (backtick escapes, the `&` call operator, other quoting). On a loop branch or in a dry-run
+  sandbox it refuses such a call unread and says to run the command with the Bash tool; anywhere else it stays silent,
+  so ordinary Windows work is untouched. A payload with no `tool_name` is judged as Bash.
 - It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` (or `GH_REPO`, when there is no `-R`) only as
   `OWNER/NAME`; a branch name, another host or any other text from the command is never sent to gh, so a merge or base
   change it names that way is refused as one it cannot tie to a branch. Name the pull request by its number.
