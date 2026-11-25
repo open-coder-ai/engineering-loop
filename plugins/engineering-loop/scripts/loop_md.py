@@ -4,11 +4,13 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import stat
 import subprocess
 import sys
 import tempfile
 
+WINDOWS = os.name == "nt"
 REQUIREMENT_ID = re.compile(r"^R\d+$")
 ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
@@ -19,6 +21,29 @@ def stop(message):
     """Exit 2 with a message: the input could not be read, so nothing was checked."""
     print(f"error: {message}", file=sys.stderr)
     sys.exit(2)
+
+
+def split_command(text, windows=None):
+    """Split a command line into words; on Windows a backslash stays in the word, and outer quotes are dropped."""
+    if not (WINDOWS if windows is None else windows):
+        return shlex.split(text)
+    words = shlex.split(text, posix=False)
+    return [word[1:-1] if len(word) > 1 and word[0] == word[-1] and word[0] in "\"'" else word for word in words]
+
+
+def command_value(argv, windows=None):
+    """Return argv as a value that split_command reads back as argv: double quotes on Windows, shlex.quote elsewhere."""
+    if not (WINDOWS if windows is None else windows):
+        return " ".join(shlex.quote(part) for part in argv)
+    return " ".join('"' + part + '"' if re.search(r"\s", part) else part for part in argv)
+
+
+def shell_command(argv, windows=None):
+    """Return argv as one line that runs as printed: POSIX quoting, or on Windows a PowerShell call with `&`."""
+    if not (WINDOWS if windows is None else windows):
+        return " ".join(shlex.quote(part) for part in argv)
+    quoted = [part if re.fullmatch(r"[\w./:\\=@%+,-]+", part) else "'" + part.replace("'", "''") + "'" for part in argv]
+    return "& " + " ".join(quoted)
 
 
 def read_text(path):
@@ -32,7 +57,8 @@ def read_text(path):
 
 def git(repo, *args):
     """Return the NUL-separated output of a git command as a list, or stop when git fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, check=False)
+    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         stop(f"git {' '.join(args)}: {result.stderr.strip()}")
     return [item for item in result.stdout.split("\0") if item]

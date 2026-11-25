@@ -125,7 +125,8 @@ def sha256(path):
 def head(repo, rev="HEAD"):
     """Return the production repo's current commit, or the commit a revision names."""
     result = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", f"{rev}^{{commit}}"],
-                            capture_output=True, text=True, check=False, timeout=NET_TIMEOUT)
+                            capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False, timeout=NET_TIMEOUT)
     if result.returncode != 0:
         raise CannotCheck(f"git rev-parse {rev} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()

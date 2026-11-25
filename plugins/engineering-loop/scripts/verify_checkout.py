@@ -25,7 +25,8 @@ def git(folder, *args):
     """Run git in a folder with no GIT_* variable and return the finished process, or stop when git is missing."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     try:
-        return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, check=False, env=env)
+        return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", check=False, env=env)
     except OSError:
         stop("git is not available")
 
