@@ -29,8 +29,8 @@ If the input is `finish`, run only this. It starts no session, opens nothing and
    current record). Only a person opens and merges the final pull request; you run neither.
 
 ## Intake
-Write into `[specs repo]/[project]/project/` from the six templates in `skills/rules/templates/project-*.md`; IDs and
-fields are the templates'. Ask in batches, one recommendation with every question; an answer that settles a choice
+Write into `[specs repo]/[project]/project/` from the six templates in `skills/rules/templates/project-*.md` (and `project-design.md`
+when the project has screens); IDs and fields are the templates'. Ask in batches, one recommendation with every question; an answer that settles a choice
 goes into `decisions.md` with its reason. Existing documents are the person's input, not the folder: convert, do not
 copy.
 
@@ -39,15 +39,26 @@ copy.
    (preflight "Feasibility tests done at intake"). An item whose result could change the design is not an item.
 3. **Decisions.** Every choice the rules call architectural, plus stack, where it runs, the security model and the
    allowed dependencies, each with a reason: `decisions.md`.
-4. **Rules.** Standing rules, each naming how it is enforced, sensitive paths, paths the loop must not change, any
+4. **UX design (only when a person operates a screen).** Ask once whether the project has screens; "no" skips the
+   step and writes nothing (no `design.md`, no `Screens:` line in the backlog). Otherwise guide the person through
+   `project-design.md`, in batches, one recommendation with every question, in this order: who does what (from the
+   brief's Users) → the screen list → the flows → each screen's layout, controls, states and wording → the visual
+   language (ask first for an existing design system or brand) → write `design.md` → write one mock per screen in
+   `design/` (static, self-contained: no script, no event-handler attribute, no external address) → the person opens
+   the mocks in a browser and says what to change → revise until they accept. If they ask to use a design skill of
+   their own tool for the drafts, you may; the files and their format stay the template's. Then: each screen gets
+   a human check in step 6, each item with Areas `ui` names its `Screens:` in the backlog, and a choice the person
+   settled goes to `decisions.md`. How a screen looks is a human check; the loop checks only structure.
+5. **Rules.** Standing rules, each naming how it is enforced, sensitive paths, paths the loop must not change, any
    project check packs: `rules.md`, `checks/`.
-5. **Human checks.** Everything only a person can do: `human-checks.md`, each tied to its items.
-6. **Backlog.** Split, size, order into milestones: `backlog.md`. In an empty repo the first item is a skeleton. For a
+6. **Human checks.** Everything only a person can do: `human-checks.md`, each tied to its items; with a design, one
+   per screen, tied to the items that build it.
+7. **Backlog.** Split, size, order into milestones: `backlog.md`. In an empty repo the first item is a skeleton. For a
    repo that has code, start `engineering-loop:explorer-agent` first (as the plan skill does) and write the backlog
    from what exists, with no skeleton.
-7. **Preflight.** Repo, CI, guardrails, key names, agent tool, commands allowed, budget, phases: `preflight.md`.
+8. **Preflight.** Repo, CI, guardrails, key names, agent tool, commands allowed, budget, phases: `preflight.md`.
    Item merges stay `pr-only`; only a person sets otherwise.
-8. **Check.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]` and fix what it
+9. **Check.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]` and fix what it
    refuses. Then start `engineering-loop:backlog-challenger-agent` with the project folder, the repo and the path of
    `findings-format.md`. It cannot write: save its whole reply unchanged to `[project]/.intake/findings-backlog.md`
    (outside `project/`, so it is not hashed) and check its count line with
@@ -55,11 +66,12 @@ copy.
    Fix each blocking finding at the folder, rerun `check`, and start the agent again once more at most
    (`findings-backlog-round2.md`): two fix rounds. A blocking finding left after round two goes to the person with
    the file, not around it.
-9. **Approval.** Commit the folder by file, as the rules say ("Committing the specs repo" in `rules/SKILL.md`):
+10. **Approval.** Commit the folder by file, as the rules say ("Committing the specs repo" in `rules/SKILL.md`):
    `git add -- ` each file under `[project]/project/`, never `add [project]` or `add -A`. Also commit the findings
    files in `[project]/.intake/`, by file; they sit outside the approval hash, so committing them or not does not
    change it. Then show the person a summary, each figure read from the folder's `preflight.md` and not guessed:
-   the goals, the items by milestone, the rules and how each is enforced, the human checks, and:
+   the goals, the items by milestone, the rules and how each is enforced, the human checks, the screens (when there
+   is a `design.md`; say that the mocks are part of what is approved), and:
    - the budget: agent runs per item, sessions for the whole project (its "Budget" line);
    - the time limit per item ("Time limit per item");
    - the stop conditions: the project budget reached, the "Stop after" run of failed or parked items, a red project
@@ -72,7 +84,7 @@ copy.
    [name]` with this plugin's script path printed for them. `approve` writes `approval.json` and the settings lines
    and commits nothing: tell the person to commit `approval.json` and the settings file (`engineering-loop.md`)
    themselves after approving. You never run `approve` and never edit the folder after it.
-10. **Start.** After the person says they approved: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
+11. **Start.** After the person says they approved: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
     verify-approval [project]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]`
     from the production repo; report each FAIL and stop on one. On all PASS print
     `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` as the command the person runs, in their own
