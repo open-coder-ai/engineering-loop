@@ -292,7 +292,10 @@ class RunThreeDenials(unittest.TestCase):
         self.assertTrue(allowed("python -m tally --version", self.rules))
         self.assertFalse(allowed(f"python {CHECKOUT}/tally/__main__.py --version", self.rules))
         text = " ".join(read("skills", "verify", "SKILL.md").split())
-        self.assertIn("`python -m [package] [arguments]` with the checkout folder as the working directory", text)
+        self.assertIn("only through a command the project's preflight allows (`python -m [package] [arguments]` when "
+                      "that is listed)", text)
+        self.assertIn("never a command the preflight does not list", text)
+        self.assertNotIn(" cd ", text)
         self.assertIn("never `python` and the path of the package's main file", text)
 
     def test_no_rule_for_cp_rm_or_redirection_and_no_skill_asks_for_one(self):

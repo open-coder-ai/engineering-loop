@@ -4,7 +4,7 @@
 - Install: `none` · Unit tests: `python -m unittest discover -s tests` · Integration tests: `none`
 - Lint / format / type check: `none` · Rule tests: `none`
 - CI: none
-- Agent tool: claude · Commands allowed without a prompt: `git status`, `git diff`, `git add`, `git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`, `python -m unittest`
+- Agent tool: claude · Commands allowed without a prompt: `git status`, `git diff`, `git add`, `git commit`, `git checkout`, `git fetch`, `git push`, `git rev-parse`, `python -m unittest`, `python -m tally`
 - Item merges: pr-only
 - Budget: per item 80 agent runs · project 12 sessions · none tokens · none hours
 - Time limit per item: 1 hours
