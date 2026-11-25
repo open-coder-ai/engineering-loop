@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +56,30 @@ def expected():
     return files
 
 
+def git(root, *args):
+    """Return git's stdout in root, or None when the command fails."""
+    result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, check=False)
+    return result.stdout if result.returncode == 0 else None
+
+
+def version_check(root, base):
+    """Return (status, message): fail when the plugin changed against base but its version did not."""
+    if git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}") is None:
+        return "skip", f"version check skipped: no base ref {base} here (shallow clone?)"
+    point = git(root, "merge-base", base, "HEAD")
+    if point is None:
+        return "skip", f"version check skipped: no common ancestor with {base} here (shallow clone?)"
+    point = point.strip()
+    changed = (git(root, "diff", "--name-only", point, "--", "plugins/engineering-loop") or "").split()
+    old = git(root, "show", f"{point}:plugins/engineering-loop/{SOURCE}")
+    now = read(os.path.join(root, "plugins", "engineering-loop", SOURCE))
+    if not changed or old is None or json.loads(old)["version"] != json.loads(now)["version"]:
+        return "ok", "version check ok"
+    return "fail", (f"{changed[0]} changed against {base} ({len(changed)} file(s) under plugins/engineering-loop) "
+                    f"but the version did not: bump \"version\" in plugins/engineering-loop/{SOURCE}, "
+                    "then run: python tools/build_packaging.py")
+
+
 def build(name, out):
     """Build the plugin as a folder for a tool that installs from a local folder and reads only its own manifest."""
     vendors = json.loads(read(os.path.join(ROOT, "tools", "vendors.json")))
@@ -95,6 +120,8 @@ def main(argv=None):
                         help="build the plugin as a folder for this agent (antigravity, goose)")
     parser.add_argument("--out", metavar="FOLDER",
                         help="with --build: the folder to build into, outside this repo's plugin")
+    parser.add_argument("--base", default="origin/main",
+                        help="with --check: the ref the plugin version is compared against")
     args = parser.parse_args(argv)
     if args.build:
         if not args.out:
@@ -108,6 +135,10 @@ def main(argv=None):
             print(f"out of date: {path}")
         if drift:
             print("run: python tools/build_packaging.py")
+            return 1
+        status, message = version_check(ROOT, args.base)
+        print(f"packaging: {message}")
+        if status == "fail":
             return 1
         print(f"packaging: ok ({len(files)} generated file(s) current)")
         return 0
