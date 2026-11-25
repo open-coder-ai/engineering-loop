@@ -119,7 +119,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
    what changed, from its own earlier findings. A finding that asks for something the plan lacks is a PLAN GAP, not a
-   fix round.
+   fix round. A finding that a requirement cannot be met as written (`findings-format.md`) is neither: stop the task and
+   go back to the spec stage; never send it to the implementer.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
    its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", record the task in

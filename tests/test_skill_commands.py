@@ -487,5 +487,31 @@ class ApproverText(unittest.TestCase):
                                         r"--approved-by \[?test", relative(path))
 
 
+class SpecScope(unittest.TestCase):
+    """The spec adds no requirement nobody asked for, and a requirement that cannot be met blocks and returns to the spec."""
+
+    def flat(self, *parts):
+        """Return a skill file's text with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, *parts)).split())
+
+    def test_the_spec_stage_refuses_a_requirement_the_request_does_not_ask_for(self):
+        text = self.flat("spec", "SKILL.md")
+        self.assertIn("Never write a requirement that the backlog item or the person's request does not ask for", text)
+        self.assertIn("`## Questions for the plan`, as a question, never as an R row", text)
+
+    def test_the_critic_points_to_the_spec_rule_without_copying_it(self):
+        text = self.flat("spec", "agents", "spec-critic-agent.md")
+        self.assertIn("does not ask for (spec step 2 says where it goes instead)", text)
+        self.assertNotIn("Questions for the plan", text)
+
+    def test_an_unmeetable_requirement_is_blocking_and_goes_back_to_the_spec(self):
+        shared = self.flat("rules", "findings-format.md")
+        self.assertIn("cannot be met as written, on this platform or at all, is `blocking:`. Never mark it `non-blocking:`", shared)
+        self.assertIn("it goes back to the spec, not to a fix round", shared)
+        build = self.flat("build", "SKILL.md")
+        self.assertIn("cannot be met as written (`findings-format.md`) is neither: stop the task and go back to the spec stage", build)
+        self.assertIn("never send it to the implementer", build)
+
+
 if __name__ == "__main__":
     unittest.main()
