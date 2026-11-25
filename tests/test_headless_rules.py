@@ -284,7 +284,8 @@ class RulesInASettingsFile(unittest.TestCase):
                 mock.patch.object(project_run, "budget_stop"):
             with self.assertRaises(RuntimeError):
                 project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
-        self.assertEqual(built.call_args[0][-1], "/sessions/session-0007.settings.json")
+        self.assertEqual(built.call_args[0][-2], "/sessions/session-0007.settings.json")
+        self.assertRegex(built.call_args[0][-1], r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 
 class SpecsFolder(unittest.TestCase):

@@ -23,4 +23,7 @@
   The driver passes these to each headless session as its turn and cost caps and never raises one.
 - Time limit per item: [n] hours
 - Stop after: [3] items failed or parked in a row
+- Stall after: [20] minutes
+  Optional: a positive whole number, or none. The driver ends a session whose transcripts and run log have not
+  grown for this long, and the item fails as stalled. Leave the line out for 20.
 - Feasibility tests done at intake: [what, result, date]
