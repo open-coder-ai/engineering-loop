@@ -488,7 +488,8 @@ def project_facts(add, sandbox, case, paths, status, tip):
     tasks = (lock or {}).get("tasks", {})
     for name in (name for name, state in wanted.items() if state == "merged"):
         held = [key for key, body in tasks.items() if key.startswith(f"{name}:") and body.get("files")]
-        add(f"the project lock holds {name}'s tests", bool(held), bad or f"no task of {name} in tests-lock.json")
+        add(f"the project lock holds {name}'s tests", bool(held),
+            "" if held else bad or f"no task of {name} in tests-lock.json")
     try:
         problems = check_tests_locked.project_lock_problems(production, inner, tip) if tip else ["no branch tip"]
     except (OSError, subprocess.SubprocessError, SystemExit) as error:
