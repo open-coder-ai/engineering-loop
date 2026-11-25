@@ -10,7 +10,7 @@ import sys
 import time
 
 import loop_paths
-from loop_md import read_text, section, stop, table_rows, write_atomic
+from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -1077,6 +1077,7 @@ def progress(args):
 
 def main(argv=None):
     """Run record, write, budget or findings; exit 0 when done, 1 when a limit or count is not met, 2 on bad input."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")

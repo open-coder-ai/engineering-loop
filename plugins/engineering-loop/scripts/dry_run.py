@@ -16,7 +16,7 @@ import loop_gate
 import loop_paths
 import scrub_content
 from collect_run_summary import STAGES
-from loop_md import command_value, shell_command, table_rows
+from loop_md import command_value, console_replace, shell_command, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
@@ -574,6 +574,7 @@ def clean(args):
 
 def main(argv=None):
     """Run start, report, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it could not run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     sta = commands.add_parser("start", help="build the sandbox and print the use case")

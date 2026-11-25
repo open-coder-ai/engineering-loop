@@ -22,7 +22,7 @@ import check_backlog
 import check_tests_locked
 import loop_paths
 import project_verify
-from loop_md import shell_command, split_command
+from loop_md import console_replace, shell_command, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
@@ -1648,6 +1648,7 @@ def final(args):
 
 def main(argv=None):
     """Run a command; exit 0 when the project is complete, 1 when a stop condition stopped it, 2 when it cannot run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (
