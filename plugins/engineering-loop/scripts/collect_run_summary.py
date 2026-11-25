@@ -38,6 +38,7 @@ REQUIRED = {
     "send-back": ("task", "sent_back", "lines"),
     "recheck": ("task", "sent_back", "withdrawn", "stood"),
     "plan-gap": ("task", "why"),
+    "spec-gap": ("task", "why"),
 }
 PLAN_GAP_LIMIT = 3
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
@@ -195,6 +196,9 @@ def record(args):
                   "mark it failed and its dependents blocked")
             return 1
         print(f"plan-gap: {count} of {PLAN_GAP_LIMIT - 1} allowed for {args.task}")
+    if args.kind == "spec-gap" and sum(1 for event in load_or_empty(args.spec_dir) if event["kind"] == "spec-gap") > 1:
+        print(f"second SPEC GAP in this run: {args.task} fails, with the finding as the reason")
+        return 1
     return 0
 
 

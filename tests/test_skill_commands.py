@@ -509,8 +509,36 @@ class SpecScope(unittest.TestCase):
         self.assertIn("cannot be met as written, on this platform or at all, is `blocking:`. Never mark it `non-blocking:`", shared)
         self.assertIn("it goes back to the spec, not to a fix round", shared)
         build = self.flat("build", "SKILL.md")
-        self.assertIn("cannot be met as written (`findings-format.md`) is neither: stop the task and go back to the spec stage", build)
+        self.assertIn("cannot be met as written (`findings-format.md`) is neither: it is a SPEC GAP (below)", build)
         self.assertIn("never send it to the implementer", build)
+
+
+class SpecGap(unittest.TestCase):
+    """A requirement that cannot be met has a route: record, re-spec once, bound, and park in an item run."""
+
+    def flat(self, *parts):
+        """Return a skill file's text with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, *parts)).split())
+
+    def test_build_routes_it_through_a_spec_gap_with_a_record_and_one_respec(self):
+        text = self.flat("build", "SKILL.md")
+        self.assertIn("## A SPEC GAP", text)
+        self.assertIn("record [spec-folder] spec-gap --task T[nn] --why", text)
+        self.assertIn("run spec step 6 once for that requirement", text)
+        self.assertIn("do not re-spec: end the item `parked`", text)
+
+    def test_the_bound_and_the_log_kind_and_the_item_rule_are_stated_once_where_they_live(self):
+        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "SKILL.md"))
+        self.assertIn("`spec-gap` for a SPEC GAP", self.flat("rules", "run-log.md"))
+        text = self.flat("rules", "project-mode.md")
+        self.assertIn("Never re-spec unattended", text)
+        self.assertIn("`result.json` `parked`, the finding as the reason", text)
+
+    def test_cannot_be_met_needs_evidence_and_the_spec_keeps_implied_precision(self):
+        self.assertIn("a test that shows it, or a platform or language limit it cites from documentation",
+                      self.flat("rules", "findings-format.md"))
+        self.assertIn("is not an addition: state it", self.flat("spec", "SKILL.md"))
+        self.assertIn("## Questions for the plan", self.flat("rules", "templates", "spec.md"))
 
 
 if __name__ == "__main__":

@@ -19,6 +19,9 @@
 | R1 | When …, the system … within … | |
 | R2 | Unchanged: …, as it does today | |
 
+## Questions for the plan (only when the request seems to need more than it asks)
+- [A question, never a requirement]
+
 ## Not doing
 - [What is deliberately out of scope]
 
