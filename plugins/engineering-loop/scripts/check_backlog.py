@@ -2,13 +2,13 @@
 import argparse
 import datetime
 import hashlib
-import html
 import json
 import math
 import os
 import posixpath
 import re
 import sys
+from html.parser import HTMLParser
 
 import loop_paths
 from loop_md import read_text, section, stop, table_rows, write_atomic
@@ -38,14 +38,13 @@ DESIGN = "design.md"
 DESIGN_DIR = "design"
 DESIGN_SECTIONS = ("Screens", "Flows", "Visual language", "Components")
 SCREEN_PARTS = ("Purpose", "Layout", "Controls", "States", "Wording", "Mock")
-MOCK_REFUSED = (
-    (re.compile(r"<\s*script", re.IGNORECASE), "holds a script"),
-    (re.compile(r"<[^>]*[\s\"'/]on[a-z]+\s*=", re.IGNORECASE), "holds an event-handler attribute"),
-    (re.compile(r"<\s*(?:iframe|object|embed)\b", re.IGNORECASE), "holds an embedded frame or object"),
-    (re.compile(r"(?:href|src|action|formaction|data|poster|srcset)\s*=\s*[\"']?\s*//", re.IGNORECASE),
-     "holds an external URL"),
-    (re.compile(r"@import", re.IGNORECASE), "imports a stylesheet"),
-)
+MOCK_BARRED = ("script", "iframe", "object", "embed", "base", "link", "frame", "frameset", "applet", "portal",
+               "fencedframe")
+MOCK_ADDRESS = ("href", "src", "action", "formaction", "data", "poster", "srcset", "ping", "background", "cite",
+                "xlink:href", "longdesc", "manifest", "codebase", "usemap", "lowsrc", "dynsrc", "profile", "icon",
+                "archive", "classid", "code", "srcdoc")
+MOCK_IMAGE_TAGS = ("img", "source", "input", "image")
+MOCK_IMAGE_ATTRS = ("src", "srcset", "href", "xlink:href")
 KINDS = ("skeleton", "feature")
 ENFORCEMENTS = ("test", "guardrail", "sensitive path", "check pack", "gate")
 ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d+", "S": r"S\d+"}
@@ -402,6 +401,23 @@ def template_placeholders():
     return sorted(set(re.findall(r"\[[^\[\]\n]+\]", text)))
 
 
+def placeholders_left(text):
+    """Return the template placeholders that are the whole content of a table cell or of a line of the text.
+
+    A line is read after its heading marks, list marker and 'Label:' prefix, so 'Hello, [name]' is wording, not a
+    placeholder left."""
+    template, left = set(template_placeholders()), set()
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            candidates = [cell.strip() for cell in stripped.strip("|").split("|")]
+        else:
+            stripped = re.sub(r"^(?:#+|[-*+]|\d+[.)])\s+", "", stripped)
+            candidates = [stripped, re.sub(r"^[^\[\]:]{1,60}:\s+", "", stripped)]
+        left.update(each for each in candidates if each in template)
+    return left
+
+
 def screen_sections(lines):
     """Return [(token, {part name in lower case: its lines})] for each '## S..' section of design.md, in order."""
     found, part = [], None
@@ -425,16 +441,107 @@ def has_content(lines):
     return any(line.strip() and not line.strip().startswith("|") for line in lines) or bool(table_rows(lines))
 
 
-def mock_problems(text):
-    """Return what in a mock's text is refused: a script, an event handler, a frame, or any external address."""
-    seen = html.unescape(text).replace("\x00", "")
-    found = [why for pattern, why in MOCK_REFUSED if pattern.search(seen)]
-    flat = re.sub(r"[\s\x00-\x20]+", "", seen).lower()
-    if "javascript:" in flat:
-        found.append("holds a javascript: link")
-    if re.search(r"https?:", flat):
-        found.append("holds an http: or https: address")
+def css_problems(text):
+    """Return what in style text is refused: @import, image-set, expression, a url( that is not #id or an image."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    text = re.sub(r"\\([0-9a-fA-F]{1,6})\s?", lambda each: chr(min(int(each.group(1), 16), 0x10FFFF)), text)
+    flat = re.sub(r"\\(.)", r"\1", text, flags=re.DOTALL).lower()
+    found = ["imports a stylesheet"] if "@import" in flat else []
+    allowed = re.compile(r"url\(\s*[\"']?\s*(?:#|data:image/)")
+    if any(not allowed.match(flat[each.start():]) for each in re.finditer(r"url\(", flat)):
+        found.append("holds a style address that is not #id or an inline image")
+    if re.search(r"image-set\(|expression\(|(?<![\w-])src\(", flat):
+        found.append("holds a style function that loads an address")
     return found
+
+
+class MockScan(HTMLParser):
+    """Read a mock with the standard library's HTML parser and note what it must not hold."""
+
+    def __init__(self, siblings):
+        super().__init__(convert_charrefs=False)
+        self.siblings, self.problems, self.style, self.in_style, self.starts = siblings, [], [], False, 0
+
+    def note(self, why):
+        """Record a problem once."""
+        if why not in self.problems:
+            self.problems.append(why)
+
+    def address_ok(self, tag, name, value):
+        """Say whether an address attribute holds only a #fragment, another mock, or (for an image) an inline image."""
+        if re.fullmatch(r"#\S*", value) or value.split("#", 1)[0] in self.siblings:
+            return True
+        return tag in MOCK_IMAGE_TAGS and name in MOCK_IMAGE_ATTRS and re.fullmatch(
+            r"data:image/[a-z0-9.+-]+[;,][^\s\"'<>]*", value, re.IGNORECASE) is not None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = [(name.lower(), value or "") for name, value in attrs]
+        names = dict(attrs)
+        self.starts += tag != "style"
+        if tag in MOCK_BARRED:
+            self.note(f"holds the element <{tag}>")
+        if tag == "meta" and "http-equiv" in names:
+            self.note("holds <meta http-equiv>")
+        target = names.get("attributename", "").strip().lower()
+        if tag in ("set", "animate") and re.match(r"(?:xlink:)?href$|on", target):
+            self.note(f"holds <{tag}> that changes an address or a handler")
+        for name, value in attrs:
+            if name.startswith("on"):
+                self.note(f"holds the event-handler attribute {name}")
+            if name in MOCK_ADDRESS and not self.address_ok(tag, name, value):
+                self.note(f"holds the address {value[:40]!r} in {name}, which is not a #fragment, a mock in "
+                          f"{DESIGN_DIR}/ or an inline image")
+            if name == "style" or "url(" in value.lower():
+                for why in css_problems(value):
+                    self.note(why)
+        self.in_style = self.in_style or tag == "style"
+
+    def handle_endtag(self, tag):
+        self.in_style = self.in_style and tag != "style"
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.style.append(data)
+        elif re.search(r"<[A-Za-z/!?]", data):
+            self.note("holds markup the parser could not read")
+
+    def handle_decl(self, decl):
+        if not decl.lower().startswith("doctype"):
+            self.note("holds a declaration other than the doctype")
+
+    def handle_pi(self, data):
+        self.note("holds a processing instruction")
+
+    def unknown_decl(self, data):
+        self.note("holds a declaration the parser could not read")
+
+
+def mock_problems(text, siblings):
+    """Return what a mock holds that is refused: a script or frame, an event handler, or an address outside the folder.
+
+    Allowed, never listed refused: an address attribute holds only a #fragment, the file name of a mock in design/, or
+    an inline image. A plain-text check with the standard library's parser, not a browser sandbox."""
+    scan = MockScan(siblings)
+    try:
+        scan.feed(text)
+        scan.close()
+    except Exception:  # the parser cannot make sense of it: refuse, never pass
+        return ["cannot be read as HTML"]
+    bare = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    bare = re.sub(r"<style\b.*?</style\s*>", "", bare, flags=re.DOTALL | re.IGNORECASE)
+    if len(re.findall(r"<[A-Za-z]", bare)) != scan.starts or "<!--" in bare:
+        scan.note("holds markup the parser could not read")
+    if re.search(r"<\s*script", text, re.IGNORECASE):
+        scan.note("holds the element <script>")
+    for why in css_problems("\n".join(scan.style)):
+        scan.note(why)
+    return scan.problems
+
+
+def through_link(folder, path):
+    """Say whether any part of a relative path under the folder is a symbolic link."""
+    parts = path.split("/")
+    return any(os.path.islink(os.path.join(folder, *parts[:count])) for count in range(1, len(parts) + 1))
 
 
 def mock_findings(folder, screen, mock):
@@ -443,11 +550,13 @@ def mock_findings(folder, screen, mock):
     full = os.path.join(folder, *path.split("/"))
     if not path.startswith(DESIGN_DIR + "/") or ".." in path.split("/") or not path.endswith(".html"):
         return [f"{DESIGN}: {screen} Mock '{mock}' is not an .html file under {DESIGN_DIR}/"]
-    if os.path.islink(full) or not os.path.isfile(full):
+    if through_link(folder, path) or not os.path.isfile(full):
         return [f"{DESIGN}: {screen} Mock '{mock}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
+    inner = os.path.join(folder, DESIGN_DIR)
+    siblings = {name for name in os.listdir(inner) if os.path.isfile(os.path.join(inner, name))}
     with open(full, "rb") as handle:
         text = handle.read().decode("utf-8", errors="replace")
-    return [f"{path}: the mock of {screen} {why}" for why in mock_problems(text)]
+    return [f"{path}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
 
 
 def flow_findings(text, goals, known):
@@ -512,8 +621,8 @@ def design_findings(folder, goals, items):
     lines = text.splitlines()
     have = {line[3:].strip().lower() for line in lines if line.startswith("## ")}
     found = [f"{DESIGN}: section '## {title}' is missing" for title in DESIGN_SECTIONS if title.lower() not in have]
-    found += [f"{DESIGN}: the template's placeholder {each} is still there" for each in template_placeholders()
-              if each in text]
+    found += [f"{DESIGN}: the template's placeholder {each} is still there"
+              for each in sorted(placeholders_left(text))]
     rows = [cells for cells in table_rows(section(text, "Screens")) if re.match(r"^S", cells[0], re.IGNORECASE)]
     problems, known = id_findings(DESIGN, "S", rows)
     found += problems
@@ -538,7 +647,9 @@ def design_findings(folder, goals, items):
             found += mock_findings(folder, token, mock)
             named.add(posixpath.normpath(mock.replace("\\", "/")))
     inner = os.path.join(folder, DESIGN_DIR)
-    for root, dirs, names in os.walk(inner):
+    if os.path.islink(inner):
+        found.append(f"{DESIGN_DIR}: symbolic links are not allowed in the project folder")
+    for root, dirs, names in [] if os.path.islink(inner) else os.walk(inner):
         for name in dirs + names:
             full = os.path.join(root, name)
             rel = os.path.relpath(full, folder).replace(os.sep, "/")

@@ -509,26 +509,67 @@ class DesignChecks(Folder):
         write(folder, "design/extra.html", MOCK)
         self.refused("design/extra.html: named by the Mock of no screen", folder)
 
-    def test_a_mock_with_a_script_a_handler_a_javascript_link_or_an_address(self):
-        cases = {
-            "<p>hi</p><script>x()</script>": "holds a script",
-            "<SCRIPT src=a.js></SCRIPT>": "holds a script",
-            "<button onclick=\"go()\">Lock</button>": "holds an event-handler attribute",
-            "<svg/onload=go()></svg>": "holds an event-handler attribute",
-            "<a href=\"javascript:go()\">Lock</a>": "holds a javascript: link",
-            "<a href=\"java&#x73;cript:go()\">Lock</a>": "holds a javascript: link",
-            "<a href=\"java\tscript:go()\">Lock</a>": "holds a javascript: link",
-            "<img src=\"https://example.com/a.png\">": "holds an http: or https: address",
-            "<img src=\"http://example.com/a.png\">": "holds an http: or https: address",
-            "<img src=\"//example.com/a.png\">": "holds an external URL",
-            "<style>@import 'a.css';</style>": "imports a stylesheet",
-            "<iframe src=\"a.html\"></iframe>": "holds an embedded frame or object",
-        }
-        for body, why in cases.items():
-            self.refused(f"design/S1-keys.html: the mock of S1 {why}", mock=f"<!doctype html><body>{body}</body>\n")
+    def mock_refused(self, body, why):
+        """Assert a mock with the body is refused with the reason."""
+        self.refused(f"design/S1-keys.html: the mock of S1 {why}", mock=f"<!doctype html><body>{body}</body>\n")
 
-    def test_plain_words_that_look_like_a_handler_do_not_refuse_a_mock(self):
-        self.assertEqual(self.check(self.design(mock="<p>Phone = a thing; one = 1; a script is not here</p>\n"))[0], 0)
+    def test_a_mock_with_a_script_a_frame_or_a_head_element_that_loads_something(self):
+        for body, why in {
+            "<p>hi</p><script>x()</script>": "holds the element <script>",
+            "<SCRIPT src=a.js></SCRIPT>": "holds the element <script>",
+            "<iframe src=\"a.html\"></iframe>": "holds the element <iframe>",
+            "<object data=\"a.html\"></object>": "holds the element <object>",
+            "<embed src=\"a.html\">": "holds the element <embed>",
+            "<base href=\"x/\">": "holds the element <base>",
+            "<link rel=stylesheet href=a.css>": "holds the element <link>",
+            "<meta http-equiv=\"refresh\" content=\"0;url=//evil.example/\">": "holds <meta http-equiv>",
+        }.items():
+            self.mock_refused(body, why)
+
+    def test_a_mock_with_an_event_handler_however_it_is_reached(self):
+        for body in ("<button onclick=\"go()\">Lock</button>", "<svg/onload=go()></svg>",
+                     "<img src=\"x.png\" alt=\">\" onerror=\"alert(1)\">", "<a title=\"a>b\" onclick=alert(1)>x</a>"):
+            self.mock_refused(body, "holds the event-handler attribute on")
+
+    def test_a_mock_address_may_hold_only_a_fragment_a_mock_or_an_inline_image(self):
+        for body in ("<a href=\"javascript:go()\">Lock</a>", "<a href=\"java&#x73;cript:go()\">Lock</a>",
+                     "<a href=\"java\tscript:go()\">Lock</a>", "<a href=\"data:text/html;base64,AAAA\">x</a>",
+                     "<a href=\"#\" ping=\"//evil.example/p\">x</a>", "<a href=\"\">x</a>", "<a href=\"S9-none.html\">x</a>",
+                     "<img src=\"https://example.com/a.png\">", "<img src=\"http://example.com/a.png\">",
+                     "<img src=\"//example.com/a.png\">", "<img src=\"ftp://evil.example/a.png\">",
+                     "<img src=\"ws://evil.example/a\">", "<img src=\"/\\evil.example/a.png\">",
+                     "<img src=\"\\\\evil.example\\a.png\">", "<a href=\"data:image/png;base64,AAAA\">x</a>",
+                     "<form action=\"//evil.example/\"></form>"):
+            self.mock_refused(body, "holds the address")
+
+    def test_a_mock_style_may_not_load_anything(self):
+        for body, why in {
+            "<style>@import 'a.css';</style>": "imports a stylesheet",
+            "<style>body{background:url(//evil.example/t.png)}</style>": "holds a style address",
+            "<p style=\"background:url(//evil.example/t.png)\">x</p>": "holds a style address",
+            "<style>body{background:u\\72l(//evil.example/t.png)}</style>": "holds a style address",
+            "<style>body{background:image-set('//evil.example/a.png' 1x)}</style>": "holds a style function",
+            "<svg><rect fill=\"url(//evil.example/p)\"/></svg>": "holds a style address",
+        }.items():
+            self.mock_refused(body, why)
+
+    def test_markup_the_parser_cannot_read_is_refused(self):
+        for body in ("<img src=\"x", "<p>a</p><a href=\">x</a>", "<p>a</p><!-- never closed", "<?php x ?>", "<![CDATA[x]]>"):
+            self.mock_refused(body, "holds markup the parser could not read" if "?php" not in body and "CDATA" not in body
+                              else "holds a")
+
+    def test_benign_mocks_pass(self):
+        sibling = edit(DESIGN, "### Mock\nnone\n", "### Mock\ndesign/S2-help.html\n")
+        for body in ("<p>Phone = a thing; on = 1; option = default; a script is not here</p>",
+                     "<p style=\"color:#111;background:#fff\">x</p><style>body{color:#111;content:\"\\201C\"}</style>",
+                     "<a href=\"S2-help.html\">Help</a><a href=\"S2-help.html#top\">Help</a><a href=\"#lock\">Lock</a>",
+                     "<img src=\"data:image/png;base64,iVBORw0KGgo=\" alt=\"logo\">",
+                     "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\"><rect width=\"4\" fill=\"url(#g)\"/></svg>",
+                     "<p>Use &lt;b&gt; for bold</p><!-- <b> a comment -->"):
+            folder = self.design(mock=f"<!doctype html><meta charset=\"utf-8\"><body>{body}</body>\n", design_md=sibling)
+            write(folder, "design/S2-help.html", MOCK)
+            code, out = self.check(folder)
+            self.assertEqual(code, 0, f"{body}: {out}")
 
     def test_a_symbolic_link_in_design_is_refused(self):
         if not can_symlink():
@@ -536,6 +577,30 @@ class DesignChecks(Folder):
         folder = self.design()
         os.symlink(os.path.join(folder, "brief.md"), os.path.join(folder, "design", "link.html"))
         self.refused("design/link.html: symbolic links are not allowed", folder)
+
+    def test_a_design_folder_that_is_itself_a_symbolic_link_is_refused(self):
+        if not can_symlink():
+            self.skipTest("no symbolic links here")
+        folder = self.design(mock=None)
+        elsewhere = os.path.join(self.root, "elsewhere")
+        write(elsewhere, "S1-keys.html", MOCK)
+        os.symlink(elsewhere, os.path.join(folder, "design"))
+        self.refused("design: symbolic links are not allowed in the project folder", folder)
+        self.refused("S1 Mock 'design/S1-keys.html' is not a file", folder)
+
+    def test_a_placeholder_is_refused_only_as_the_whole_of_a_cell_or_a_line(self):
+        for old, new in (("Heading, then the phrase box, then the Lock button.", "[regions from top to bottom, as text]"),
+                         ("| Lock | locks the key |", "| Lock | [what it does] |"),
+                         ("- Radius: 4 px", "- Radius: [token name and value]"),
+                         ("### Purpose\nLock one key with a phrase.", "### Purpose\n[why the screen exists, in one sentence]"),
+                         ("## S2: Help", "## S2: [name]")):
+            self.refused("the template's placeholder", design_md=edit(DESIGN, old, new))
+
+    def test_wording_that_holds_a_template_placeholder_is_not_a_placeholder(self):
+        text = edit(DESIGN, 'Heading "Keys"; button "Lock";', 'Heading "Hello, [name]"; button "[label]" next to [S1];')
+        text = edit(text, "- Radius: 4 px", "- Radius: 4 px, as in [project] and [G1] notes")
+        text = edit(text, "| Lock | locks the key |", "| Lock [label] | locks the key for [name] |")
+        self.assertEqual(self.check(self.design(design_md=text))[0], 0)
 
     def test_design_without_design_md_is_refused(self):
         folder = self.build()
