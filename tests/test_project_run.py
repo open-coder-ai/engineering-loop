@@ -776,7 +776,7 @@ class DriverFixes(unittest.TestCase):
                   "session": None}
         seen = []
         process = mock.Mock(pid=1)
-        def wait(timeout=None):
+        def wait(_process, timeout=None):
             """Time out once, as a running session does, then end."""
             seen.append(timeout)
             if len(seen) == 1:
