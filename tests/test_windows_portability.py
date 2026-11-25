@@ -47,6 +47,11 @@ class ShellCommand(unittest.TestCase):
         line = loop_md.shell_command([PYTHON, DRY_RUN, "--note", "a b", "it's"], windows=True)
         self.assertEqual(line, f"& {PYTHON} {DRY_RUN} --note 'a b' 'it''s'")
 
+    def test_comma_and_at_are_quoted_for_powershell(self):
+        """A word with , or @ is single-quoted, as PowerShell would read it as an array or a splat."""
+        line = loop_md.shell_command([PYTHON, r"C:\a,b\x.py", r"C:\@x\y.py"], windows=True)
+        self.assertEqual(line, f"& {PYTHON} 'C:\\a,b\\x.py' 'C:\\@x\\y.py'")
+
     def test_posix_quoting_is_unchanged(self):
         """Off Windows the line is the shlex.quote join."""
         self.assertEqual(loop_md.shell_command(["/usr/bin/python3", "a b", "it's"], windows=False),

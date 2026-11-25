@@ -32,17 +32,19 @@ def split_command(text, windows=None):
 
 
 def command_value(argv, windows=None):
-    """Return argv as a value that split_command reads back as argv: double quotes on Windows, shlex.quote elsewhere."""
+    """Return argv as a value that split_command reads back as argv: single quotes on Windows, shlex.quote elsewhere."""
     if not (WINDOWS if windows is None else windows):
         return " ".join(shlex.quote(part) for part in argv)
-    return " ".join('"' + part + '"' if re.search(r"\s", part) else part for part in argv)
+    # single quotes: Windows PowerShell 5.1 strips double quotes from a native command's argument
+    return " ".join((("'" if "'" not in part else '"') + part + ("'" if "'" not in part else '"'))
+                    if re.search(r"\s", part) else part for part in argv)
 
 
 def shell_command(argv, windows=None):
     """Return argv as one line that runs as printed: POSIX quoting, or on Windows a PowerShell call with `&`."""
     if not (WINDOWS if windows is None else windows):
         return " ".join(shlex.quote(part) for part in argv)
-    quoted = [part if re.fullmatch(r"[\w./:\\=@%+,-]+", part) else "'" + part.replace("'", "''") + "'" for part in argv]
+    quoted = [part if re.fullmatch(r"[\w./:\\=+-]+", part) else "'" + part.replace("'", "''") + "'" for part in argv]
     return "& " + " ".join(quoted)
 
 
