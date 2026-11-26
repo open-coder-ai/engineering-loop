@@ -33,7 +33,27 @@ def rows(body):
 
 def paths_in(cell):
     """Return the backticked paths in a cell: a token with a slash or a file extension, never a bare word."""
-    return [token for token in TICKS.findall(cell) if "/" in token or re.search(r"\.\w+$", token)]
+    return [token for token in TICKS.findall(cell) if "/" in token or re.search(r"\.\w+$", token) or token.isupper()]
+
+
+def paths_in_token(cell):
+    """Return the text a row says to look for: the one backticked string of the cell."""
+    found = TICKS.findall(cell)
+    return found[0] if len(found) == 1 else ""
+
+
+def text_of(paths):
+    """Return the joined text of every file the basis paths name, folders read file by file."""
+    found = []
+    for path in paths:
+        for name in glob.glob(os.path.join(ROOT, path)):
+            names = [os.path.join(d, f) for d, _, fs in os.walk(name) for f in fs] if os.path.isdir(name) else [name]
+            for item in names:
+                try:
+                    found.append(read(item))
+                except (OSError, UnicodeDecodeError):
+                    continue
+    return "\n".join(found)
 
 
 class StandardsPage(unittest.TestCase):
@@ -53,12 +73,15 @@ class StandardsPage(unittest.TestCase):
         table = rows(self.parts["In use today"].split("### ")[0])
         self.assertTrue(table)
         for cells in table:
-            self.assertEqual(len(cells), 4, cells)
+            self.assertEqual(len(cells), 5, cells)
             basis = paths_in(cells[2])
             self.assertTrue(basis, f"no basis path in the row for {cells[0]}")
             for path in basis:
                 self.assertTrue(glob.glob(os.path.join(ROOT, path)), f"{cells[0]}: {path} does not exist")
             self.assertTrue(cells[3], f"{cells[0]} says nothing about what it does not cover")
+            token = paths_in_token(cells[4])
+            self.assertTrue(token, f"{cells[0]} has no look-for text")
+            self.assertIn(token, text_of(basis), f"{cells[0]}: {token!r} is in none of its basis files")
 
     def test_every_design_pattern_row_names_a_basis_that_exists(self):
         body = self.parts["In use today"].split("### Design patterns, by their common names")[1]
