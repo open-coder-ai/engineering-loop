@@ -103,6 +103,36 @@ class Parsing(base.Blind):
             self.assertNotIn(pack, out, command)
             self.assertNotIn(remote, out, command)
 
+    def test_every_prefix_of_a_pack_option_and_an_operand_after_dashes_are_judged(self):
+        pack, remote = "runs the program it names", "name a remote the repo has"
+        for command in ("git ls-remote origin loop/x --u=CMD", "git ls-remote origin loop/x --up=CMD",
+                        "git -C x ls-remote origin loop/x --u=CMD", "git ls-remote --u CMD origin", "git push origin HEAD --r=CMD",
+                        "git push origin HEAD --re=CMD", "git pull --e=CMD", "git fetch origin --ex=CMD"):
+            self.attacked(command, pack)
+        for command in ("git -C x push -- ../o main", "git pull -- ../o", "git fetch -- ../o", "git ls-remote -- ../o",
+                        "git push --rep=/srv/x main", "git push --rep /srv/x main", "git push --repo /srv/x", "git push -- http://e/x"):
+            self.attacked(command, remote)
+        for command in ("git push -- origin main", "git ls-remote -- origin loop/x", "git push --rep=origin main", "git ls-remote origin loop/x"):
+            out = self.hook(command, cwd=self.repo) or ""
+            self.assertNotIn(pack, out, command)
+            self.assertNotIn(remote, out, command)
+
+    def test_a_git_dir_or_work_tree_is_resolved_before_the_repo_is_judged(self):
+        self.dirty()
+        link = os.path.join(self.tools, "dotgit")
+        tree = os.path.join(self.tools, "tree")
+        try:
+            os.symlink(os.path.join(self.repo, ".git"), link)
+            os.symlink(self.repo, tree)
+        except (OSError, NotImplementedError):
+            link = tree = None
+        forms = [f"GIT_DIR={self.repo}/.git/. git commit -m x", f"GIT_DIR={self.repo}/x/../.git git commit -m x",
+                 f"git --git-dir={self.repo}/.git/. commit -m x", f"GIT_WORK_TREE={self.repo}/./src/.. git commit -m x"]
+        if link:
+            forms += [f"GIT_DIR={link} git commit -m x", f"GIT_WORK_TREE={tree} git commit -m x"]
+        for command in forms:
+            self.assertIn("spec first", self.hook(command, cwd=self.tools) or "", command)
+
     def test_a_commit_message_file_outside_the_repo_is_refused(self):
         file = "reads a file git does not track"
         for command in ("git -C x commit -F /etc/shadow", "git commit --file=/etc/passwd", "git commit --template=/etc/passwd",

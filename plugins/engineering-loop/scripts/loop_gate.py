@@ -1140,9 +1140,9 @@ def git_folder(cwd, tokens):
             else:
                 git_dir = value.rstrip("/\\")
     if work_tree:
-        return os.path.join(folder, work_tree), resolved
+        return os.path.realpath(os.path.join(folder, work_tree)), resolved
     if git_dir:
-        path = os.path.join(folder, git_dir)
+        path = os.path.realpath(os.path.join(folder, git_dir))
         return (os.path.dirname(path) if os.path.basename(path) == ".git" else path), resolved
     return folder, resolved
 
@@ -1860,18 +1860,24 @@ def built_at_run_time(options, args, word):
 
 
 def remote_arguments(args):
-    """Return the repository a git fetch, pull, push or ls-remote names: a --repo value, else its first operand."""
-    repo, first, index = [], [], 0
-    while index < len(args) and args[index] != "--":
+    """Return the repository a git fetch, pull, push or ls-remote names: a --repo value (or its abbreviation), else
+    its first operand, also after --."""
+    repo, first, index, ended = [], [], 0, False
+    while index < len(args):
         token = args[index]
-        if token.startswith("--repo="):
-            repo.append(token.partition("=")[2])
-        elif token == "--repo" and index + 1 < len(args):
-            repo.append(args[index + 1])
-        if token in REMOTE_VALUES:
+        flag, equals, value = token.partition("=")
+        if ended or not token.startswith("-"):
+            first = first or [token]
+        elif token == "--":
+            ended = True
+        elif token.startswith("--") and len(flag) >= 5 and "--repo".startswith(flag):
+            if equals:
+                repo.append(value)
+            elif index + 1 < len(args):
+                repo.append(args[index + 1])
+                index += 1
+        elif token in REMOTE_VALUES:
             index += 1
-        elif not token.startswith("-") and not first:
-            first.append(token)
         index += 1
     return [name for name in repo or first if name != "."]
 
@@ -1917,7 +1923,7 @@ def outside_repo(paths, where):
 def network_attacks(word, args, where):
     """Return the refusals for a git fetch, pull, push or ls-remote that runs a program or goes to an address."""
     found = []
-    packs = (("--upload-pack", 5), ("--receive-pack", 6), ("--exec", 3))
+    packs = (("--upload-pack", 3), ("--receive-pack", 3), ("--exec", 3))
     if any(abbreviates(flag, name, least) for flag in long_flags(args) for name, least in packs):
         found.append(PACK_REFUSAL)
     if any(name not in remote_names(where) for name in remote_arguments(args)):

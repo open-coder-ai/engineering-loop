@@ -17,6 +17,11 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
+- Known limits of the git network and config checks, kept as they are because an item session cannot reach them (no allow rule of the
+  headless session matches them, so dontAsk denies them; test_headless_rules asserts that): git send-pack and fetch-pack
+  with --receive-pack or --upload-pack, a raw git -c remote.origin.uploadpack pull without -C, a variable set by bash -c,
+  declare -x, xargs env or find -exec, and git remote add or git config remote.origin.url. A person's own session
+  has none of these denied, and the gate does not stop them there. Widening an allow rule makes them reachable: add the check first.
 - It reads Bash commands only. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose
   syntax it cannot read (backtick escapes, the `&` call operator, other quoting). On a loop branch or in a dry-run
   sandbox it refuses such a call unread and says to run the command with the Bash tool; anywhere else it stays silent,

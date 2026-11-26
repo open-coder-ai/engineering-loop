@@ -294,6 +294,14 @@ class RunThreeDenials(unittest.TestCase):
                         f'python "{base}" status x; rm x'):
             self.assertFalse(allowed(command, self.rules), command)
 
+    def test_the_known_limits_of_the_gate_match_no_rule_an_item_session_gets(self):
+        for command in ("git send-pack --receive-pack=CMD ../o main", "git fetch-pack --upload-pack=CMD ../o",
+                        "git -c remote.origin.uploadpack=CMD pull", "git -c remote.origin.uploadpack=CMD pull origin",
+                        "bash -c 'GIT_SSH_COMMAND=CMD git push'", "declare -x GIT_SSH_COMMAND=CMD", "export GIT_SSH_COMMAND=CMD",
+                        "xargs env GIT_SSH_COMMAND=CMD git push", "find . -exec env GIT_SSH_COMMAND=CMD git push ;",
+                        "git remote add o ../o", "git remote set-url origin ../o", "git config remote.origin.url ../o"):
+            self.assertFalse(allowed(command, self.rules), command)
+
     def test_the_program_is_run_from_the_checkout_in_the_preflight_form(self):
         self.assertTrue(allowed("python -m tally --version", self.rules))
         self.assertFalse(allowed(f"python {CHECKOUT}/tally/__main__.py --version", self.rules))
