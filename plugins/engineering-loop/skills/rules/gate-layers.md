@@ -26,6 +26,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   syntax it cannot read (backtick escapes, the `&` call operator, other quoting). On a loop branch or in a dry-run
   sandbox it refuses such a call unread and says to run the command with the Bash tool; anywhere else it stays silent,
   so ordinary Windows work is untouched. A payload with no `tool_name` is judged as Bash.
+- In a loop run it refuses a shell write (redirect, `tee`, `sed -i`, `cp`, `mv`, `rm`, `truncate`, `dd of=`, or a `python -c` that opens the file for writing) to the project's `status.json`, `status.md`, `approval.json` and `tests-lock.json` and to a spec folder's `item.json` and `.run/run-log.jsonl`; the loop's own scripts write them. The hook matcher sends only shell commands (a Write or Edit call reaches the same check once a person adds it to the matcher); the driver notices a changed `status.json` or `status.md` by hash and stops, whichever tool wrote it.
 - It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` (or `GH_REPO`, when there is no `-R`) only as
   `OWNER/NAME`; a branch name, another host or any other text from the command is never sent to gh, so a merge or base
   change it names that way is refused as one it cannot tie to a branch. Name the pull request by its number.

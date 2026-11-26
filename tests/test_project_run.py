@@ -1,5 +1,7 @@
 """Tests for project_run.py: the settings it reads, the command it builds, and whole projects run against stand-ins."""
 import datetime
+import fnmatch
+import glob
 import hashlib
 import json
 import os
@@ -16,6 +18,14 @@ from helpers import SCRIPTS, run_script, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
+
+def glob_one(folder, pattern):
+    """Return the one file named like pattern anywhere under folder."""
+    found = [os.path.join(root, name) for root, _, names in os.walk(folder) for name in names
+             if fnmatch.fnmatch(name, pattern)]
+    assert len(found) == 1, found
+    return found[0]
+
 
 AGENT = '''import json, os, re, subprocess, sys, time
 
@@ -95,6 +105,10 @@ if how == "double":
     new_spec("again", item, base)
 if how == "stop":
     subprocess.run([sys.executable, world["driver"], "stop", "--repo", world["prod"]], check=True, env=os.environ)
+    how = "merge"
+if how in ("tamper_json", "tamper_md"):
+    with open(os.path.join(world["folder"], "project", "status." + how[7:]), "a") as handle:
+        handle.write(" " if how == "tamper_json" else "x\\n")
     how = "merge"
 if how == "hang":
     time.sleep(120)
@@ -1006,6 +1020,55 @@ class Projects(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(self.folder, "project-verify.md")))
         self.assertIn("| W003 | blocked |", open(os.path.join(self.project, "status.md"), encoding="utf-8").read())
 
+    def tamper_case(self, how, name):
+        """Run a project whose first item's session edits one status file; check the stop and what it records."""
+        self.set_plan({"W001": how})
+        code, out, err = self.driver("start")
+        self.assertEqual(code, 1, out + err)
+        self.assertIn(f"{name} changed outside the driver", out)
+        self.assertIn("item W001 session ", out)
+        self.assertNotIn("session W004", self.events_seen())
+        stopped = self.status()["stopped"]
+        self.assertEqual(stopped["reason"], f"{name} changed outside the driver")
+        self.assertIn("item W001 session ", stopped["needs"])
+        self.assertTrue(os.path.exists(glob_one(os.path.join(self.tmp, "home"), f"changed-{name}")))
+        self.assertIn("project status: stopped, " + stopped["reason"], self.run_git(self.specs, "log", "-1", "--format=%s"))
+        self.set_plan({})
+        code, out, err = self.driver("resume")
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("changed outside the driver", out + err)
+
+    def test_C2_a_session_that_edits_status_json_stops_the_project_and_names_the_session(self):
+        self.tamper_case("tamper_json", "status.json")
+
+    def test_C2_a_session_that_edits_status_md_stops_the_project_and_names_the_session(self):
+        self.tamper_case("tamper_md", "status.md")
+
+    def test_C2_resume_and_finish_refuse_status_files_changed_since_the_driver_last_wrote_them(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        for command in ("resume", "finish"):
+            with open(os.path.join(self.project, "status.json"), "a", encoding="utf-8") as handle:
+                handle.write(" ")
+            code, out, err = self.driver(command)
+            self.assertEqual(code, 1, (command, out, err))
+            self.assertIn("status.json changed outside the driver", out)
+            self.assertIn("delete ", out)
+            os.remove(glob_one(os.path.join(self.tmp, "home"), "*.state.json"))  # the person accepts the file as it is
+            self.assertNotIn("changed outside the driver", "".join(self.driver("status")[1:]))
+            self.assertEqual(self.driver("resume")[0], 0)
+
+    def test_C2_the_drivers_own_writes_pass_and_the_record_lives_outside_the_specs_repo(self):
+        self.assertEqual(self.driver("start")[0], 0)
+        state = glob_one(os.path.join(self.tmp, "home"), "*.state.json")
+        self.assertFalse(state.startswith(self.specs))
+        with open(state, encoding="utf-8") as handle:
+            files = json.load(handle)["files"]
+        for name in ("status.json", "status.md"):
+            with open(os.path.join(self.project, name), "rb") as handle:
+                self.assertEqual(files[name], [hashlib.sha256(handle.read()).hexdigest()])
+        self.assertEqual(self.driver("status")[0], 0)
+        self.assertEqual(self.driver("resume")[0], 0)
+
     def test_status_is_committed_to_the_specs_repo_without_touching_the_project_files(self):
         self.driver("start")
         log = self.run_git(self.specs, "log", "--name-only", "--format=%s")
@@ -1061,6 +1124,11 @@ class Projects(unittest.TestCase):
                  for name, body in (("preflight.md", text), ("backlog.md", BACKLOG))}
         write(self.project, "approval.json", json.dumps({"approved_by": "test", "files": files}))
 
+    def accept_edit(self):
+        """Delete the driver's hash record, as a person does to accept a status file they edited by hand."""
+        for path in glob.glob(os.path.join(self.tmp, "home", "**", "*.state.json"), recursive=True):
+            os.remove(path)
+
     def record_path(self):
         """Return where the final record lives: beside the project folder, so the approval never sees it."""
         return os.path.join(self.folder, "project-verify.md")
@@ -1102,6 +1170,7 @@ class Projects(unittest.TestCase):
         status = self.status()
         status["items"]["W001"]["commit"] = "d" * 40
         write(self.project, "status.json", json.dumps(status))
+        self.accept_edit()
         code, _, err = self.driver("finish")
         self.assertEqual(code, 2)
         self.assertIn("git does not have its commit on project/demo", err)
@@ -1146,11 +1215,13 @@ class Projects(unittest.TestCase):
         status = self.status()
         status["session"] = {"pid": os.getpid(), "started_at": "x"}
         write(self.project, "status.json", json.dumps(status))
+        self.accept_edit()
         code, _, err = self.driver("resume")
         self.assertEqual(code, 2)
         self.assertIn("still running", err)
         status["session"] = None
         write(self.project, "status.json", json.dumps(status))
+        self.accept_edit()
         tag = hashlib.sha256(self.folder.encode("utf-8")).hexdigest()[:10]
         name = f"{os.path.basename(self.folder)}-{tag}.lock"
         write(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run"), name, json.dumps({"pid": os.getpid()}))
