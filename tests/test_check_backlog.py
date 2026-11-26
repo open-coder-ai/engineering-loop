@@ -553,6 +553,23 @@ class DesignChecks(Folder):
         }.items():
             self.mock_refused(body, why)
 
+    def test_a_style_inside_svg_or_math_or_holding_a_less_than_sign_is_refused(self):
+        inside = "holds <style> inside <svg> or <math>"
+        for body in ("<svg><style><img src=x onerror=\"alert(1)\"></style></svg>", "<svg><style><img src=//evil.example/a.png></style></svg>",
+                     "<math><style><img src=//evil.example/a.png></style></math>", "<SVG><STYLE>a{}</STYLE></SVG>",
+                     "<svg><g><svg><style>a{color:red}</style></svg></g></svg>", "<math><mrow><style>a{}</style></mrow></math>"):
+            self.mock_refused(body, inside)
+        self.mock_refused("<style>a{} <img src=//evil.example/a.png></style>", "holds a < inside <style>")
+
+    def test_a_style_function_that_loads_an_image_is_refused(self):
+        for fn in ("image('//evil.example/a.png')", "cross-fade(url(#a), url(#b), 50%)", "IMAGE(\"//evil.example/a.png\")"):
+            self.mock_refused(f"<style>body{{background:{fn}}}</style>", "holds a style function")
+
+    def test_a_plain_style_and_an_svg_without_style_pass(self):
+        for body in ("<style>a>b{color:#111}</style><p>x</p>", "<svg width=\"10\"><rect width=\"4\"/></svg><style>p{color:red}</style>"):
+            code, out = self.check(self.design(mock=f"<!doctype html><meta charset=\"utf-8\"><body>{body}</body>\n"))
+            self.assertEqual(code, 0, f"{body}: {out}")
+
     def test_markup_the_parser_cannot_read_is_refused(self):
         for body in ("<img src=\"x", "<p>a</p><a href=\">x</a>", "<p>a</p><!-- never closed", "<?php x ?>", "<![CDATA[x]]>"):
             self.mock_refused(body, "holds markup the parser could not read" if "?php" not in body and "CDATA" not in body

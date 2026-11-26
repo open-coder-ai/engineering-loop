@@ -452,7 +452,7 @@ def css_problems(text):
     allowed = re.compile(r"url\(\s*[\"']?\s*(?:#|data:image/)")
     if any(not allowed.match(flat[each.start():]) for each in re.finditer(r"url\(", flat)):
         found.append("holds a style address that is not #id or an inline image")
-    if re.search(r"image-set\(|expression\(|(?<![\w-])src\(", flat):
+    if re.search(r"image-set\(|image\(|cross-fade\(|expression\(|(?<![\w-])src\(", flat):
         found.append("holds a style function that loads an address")
     return found
 
@@ -463,6 +463,7 @@ class MockScan(HTMLParser):
     def __init__(self, siblings):
         super().__init__(convert_charrefs=False)
         self.siblings, self.problems, self.style, self.in_style, self.starts = siblings, [], [], False, 0
+        self.foreign = 0
 
     def note(self, why):
         """Record a problem once."""
@@ -496,14 +497,22 @@ class MockScan(HTMLParser):
             if name == "style" or "url(" in value.lower():
                 for why in css_problems(value):
                     self.note(why)
+        if tag in ("svg", "math"):
+            self.foreign += 1
+        if tag == "style" and self.foreign:
+            self.note("holds <style> inside <svg> or <math>, which browsers read as markup")
         self.in_style = self.in_style or tag == "style"
 
     def handle_endtag(self, tag):
         self.in_style = self.in_style and tag != "style"
+        if tag in ("svg", "math") and self.foreign:
+            self.foreign -= 1
 
     def handle_data(self, data):
         if self.in_style:
             self.style.append(data)
+            if "<" in data:
+                self.note("holds a < inside <style>, which a browser may read as markup")
         elif re.search(r"<[A-Za-z/!?]", data):
             self.note("holds markup the parser could not read")
 
