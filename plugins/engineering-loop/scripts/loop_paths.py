@@ -11,7 +11,7 @@ import sys
 import time
 import uuid
 
-from loop_md import write_atomic
+from loop_md import console_replace, write_atomic
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
@@ -599,6 +599,7 @@ def reserve(args):
 
 def main(argv=None):
     """Run show, identity, set or reserve; exit 0 when done, 2 when no specs repo is set or it could not be done."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     shw = commands.add_parser("show", help="print the specs repo, project folder, settings file and next spec number")

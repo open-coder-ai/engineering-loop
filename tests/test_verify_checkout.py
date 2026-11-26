@@ -1,6 +1,9 @@
 """verify_checkout.py: the verifier runs in a fresh checkout of the stamped commit, and nothing else leaks in."""
+import contextlib
+import io
 import json
 import os
+import stat
 import shutil
 import subprocess
 import sys
@@ -12,6 +15,7 @@ from helpers import SCRIPTS, RepoCase, SYMLINKS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
+import verify_checkout  # noqa: E402
 
 HEAD = "import unittest\n\nimport {}\n\n\nclass T(unittest.TestCase):\n    def test_x(self):\n        self.assert"
 FAILING = HEAD.format("mod") + "Equal(mod.value(), 2)\n"
@@ -392,6 +396,53 @@ class VerifyCheckout(RepoCase):
                      "pkg/__pycache__/x.cpython-313.pyo"):
             write(folder, path, "x")
         self.assertEqual(run_script("verify_checkout.py", "status", folder)[0], 0)
+
+    def windows_unlink(self):
+        """Patch os.unlink to refuse a read-only file as Windows does, which root on Linux would not."""
+        real = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            """Raise PermissionError for a file without the owner write bit, else unlink it."""
+            if not os.stat(path, dir_fd=kwargs.get("dir_fd"), follow_symlinks=False).st_mode & stat.S_IWUSR:
+                raise PermissionError(13, "Access is denied", str(path))
+            real(path, *args, **kwargs)
+
+        patch = mock.patch("os.unlink", unlink)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def read_only(self, folder):
+        """Clear the write bit of every file under folder, as git does for its object files."""
+        for here, _, names in os.walk(folder):
+            for name in names:
+                os.chmod(os.path.join(here, name), stat.S_IRUSR)
+
+    def test_clean_removes_a_checkout_holding_read_only_files(self):
+        _, folder, _, _ = self.prepare()
+        self.read_only(folder)
+        self.windows_unlink()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = verify_checkout.main(["clean", folder])
+        self.assertEqual((code, os.path.exists(folder)), (0, False), out.getvalue())
+
+    def test_a_prepare_that_fails_leaves_no_checkout_behind_even_with_read_only_files(self):
+        parent = tempfile.TemporaryDirectory()
+        self.addCleanup(parent.cleanup)
+        real = verify_checkout.run_git
+
+        def run_git(repo, *args):
+            """Run git, then make the clone read-only once the checkout has started."""
+            result = real(repo, *args)
+            if "checkout" in args:
+                self.read_only(os.path.join(parent.name, os.listdir(parent.name)[0]))
+            return result
+
+        self.windows_unlink()
+        with mock.patch.object(verify_checkout, "run_git", run_git), mock.patch.object(
+                verify_checkout, "refuse_escaping_links", side_effect=SystemExit(2)), self.assertRaises(SystemExit):
+            verify_checkout.main(["prepare", "--repo", self.repo, "--into", parent.name])
+        self.assertEqual(os.listdir(parent.name), [])
 
 
 if __name__ == "__main__":

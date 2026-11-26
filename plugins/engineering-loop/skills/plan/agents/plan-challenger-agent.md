@@ -1,6 +1,6 @@
 ---
 name: plan-challenger-agent
-description: Attacks a plan before any code is written: coverage, failure cases, task sizing, and whether each task could be built without guessing. Used by the engineering-loop plan stage.
+description: "Attacks a plan before any code is written: coverage, failure cases, task sizing, and whether each task could be built without guessing. Used by the engineering-loop plan stage."
 tools: Read, Grep, Glob
 model: inherit
 ---

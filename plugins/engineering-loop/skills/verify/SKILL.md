@@ -37,13 +37,22 @@ Verification is about one commit. It is run on the final candidate, and run agai
    sections it printed, the path of `evidence.md`, the path of `templates/verify.md` (in the rules skill), and the
    stamp line to put at the top of verify.md, build's `baseline.md` (when there is one) and the output of
    `collect_run_summary.py red-runs [spec-folder]`.
+   To look at another repo (the checkout, the specs repo) the verifier runs the script, never `git -C`:
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" status [checkout folder]`,
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" diff-stat [checkout folder] [base commit] [head commit]` or
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_git.py" diff [checkout folder] [base commit] [head commit]` (the folder is a
+   work tree's top). Give it the script's path.
    Give it nothing else from the build: no loop notes, no agent findings. It verifies **every** requirement, starting from
    the spec's wording, and runs install, setup and every test command for real in the checkout folder, with a
    clean environment for the language: unset `PYTHONPATH`, `PYTHONHOME`, `NODE_PATH` and every `GIT_*` variable
    (`env -u` or the shell's own), and use a virtual environment or install created inside the checkout, never the
    original folder's. A setup step that downloads or generates code is trusted as far as the project's own install
    is; say so in the record. Test output, logs and its working files go to the spec folder's `.run/`, never into
-   either checkout's tree.
+   either checkout's tree: it saves them with the Write tool, never a shell redirection, `cp` or `rm`, which an item
+   session is not allowed. It runs the program only through a command the project's preflight allows (`python -m [package] [arguments]` when
+   that is listed), never `python` and the path of the package's main file, and never a command the preflight does not
+   list; otherwise it relies on the tests' own runs. A scratch copy (to break a behaviour and see its test go red) is a file the Write tool makes
+   under `build/scratch/` in the checkout folder; it is never removed, `status` lists it as build output, and `clean` removes it with the checkout.
    When it returns, run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" status [checkout folder]`. A
    non-zero status discards the result ("setup or tests changed candidate files; verify again"): nothing is stamped,
    and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,

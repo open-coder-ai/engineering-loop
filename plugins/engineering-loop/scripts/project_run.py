@@ -22,7 +22,7 @@ import check_backlog
 import check_tests_locked
 import loop_paths
 import project_verify
-from loop_md import shell_command, split_command
+from loop_md import console_replace, shell_command, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
@@ -282,7 +282,23 @@ def driver_rules(agent):
                     for token, value in values:
                         rule = rule.replace(token, value or "")
                     rules.append(rule)
-    return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
+    for where in roots:
+        for name in entry.get("scripts", []):
+            for sub in entry.get("script_subs", {}).get(name) or [None]:
+                for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
+                    for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
+                        rule = rule.replace(token, value)
+                    rules.append(rule)
+    return list(dict.fromkeys(rules + list(entry.get("git_rules", [])) + list(entry.get("chock_rules", []))))
+
+
+def twinned(rules, entry):
+    """Return the project's command rules with each python one also written with its flag (python -B)."""
+    before, after = entry.get("twin", [None, None])
+    head, flagged = f"Bash({before}", f"Bash({after}"
+    extra = [flagged + rule[len(head):] for rule in rules if before and rule.startswith(head)
+             and not rule.startswith(flagged)]
+    return list(dict.fromkeys(rules + extra))
 
 
 def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None):
@@ -292,7 +308,7 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
-    rules = tool_rules(commands) + driver_rules(agent)
+    rules = twinned(tool_rules(commands), entry) + driver_rules(agent)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
         with open(settings, "w", encoding="utf-8") as handle:
@@ -1632,6 +1648,7 @@ def final(args):
 
 def main(argv=None):
     """Run a command; exit 0 when the project is complete, 1 when a stop condition stopped it, 2 when it cannot run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (

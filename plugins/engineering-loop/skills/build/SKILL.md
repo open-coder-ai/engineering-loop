@@ -11,8 +11,8 @@ orchestrator agent. Here you never write or fix code or tests: you start agents,
 The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
 
 ## Before the first task: the baseline
-Once, on the loop branch's head before any task, run the whole suite as step 5 does and save its output to
-`[spec-folder]/.run/handoff/baseline.log`; write the names of any failing tests to
+Once, on the loop branch's head before any task, run the whole suite as step 5 does and write its output to
+`[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection: `>` is not an allowed command); write the names of any failing tests to
 `[spec-folder]/.run/handoff/baseline.md` (none: say so). A test red there is pre-existing: name it as such and never
 send it to an agent as a regression of a task; a test red later that is not in `baseline.md` is the task's. Say in
 progress.md that the baseline was red; verify still needs the suite green.

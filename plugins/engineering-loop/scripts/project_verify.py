@@ -9,7 +9,7 @@ import sys
 
 import check_backlog
 import verify_record
-from loop_md import section, table_rows
+from loop_md import console_replace, section, table_rows
 
 RECORD = "project-verify.md"
 SECTIONS = ("Commands run (real output)", "Every goal", "Every rule", "Every item", "Human checks still to do", "Scope")
@@ -376,6 +376,7 @@ def read_bytes(path):
 
 def main(argv=None):
     """Run stamp or check; exit 0 when the record stands, 1 when it does not, 2 when it cannot be checked."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, text in (("stamp", "print the header lines the record must carry for the project branch as it is now"),

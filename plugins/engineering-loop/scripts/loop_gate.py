@@ -19,6 +19,7 @@ import check_tests_locked
 import loop_paths
 import project_verify
 import verify_record
+from loop_md import console_replace, stdin_text
 
 BRANCH = re.compile(r"^loop/([0-9]+)-", re.ASCII)
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
@@ -31,6 +32,7 @@ LOOP_PREFIX = re.compile(r"^(?:refs/heads/)?loop/\d+-")
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
 BUILT = "<built-script>"
+ENV_SET = "<git-env>"
 UNPARSED = "<unparsed>"
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
@@ -57,6 +59,7 @@ WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U",
                              "--log-timing", "--logging-format", "--output-limit"),
                   "watch": ("-n", "--interval")}
 WRAPPER_POSITIONAL = re.compile(r"^(?:\d+|0x[0-9a-fA-F,]+|[\d.]+[smhd])$")
+SUBSTITUTION = re.compile(r"[$`]")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
 EXEC_OFF = re.compile(r"^[ugoa]*-[rwXst]*x|^[ugoa]*=[rwXst]*(?:,|$)")
@@ -110,6 +113,27 @@ BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|bra
                           r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
 CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list")
+OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at the changes writes none."
+EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
+CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
+                         "diff.external) under a rule that allows git -C: no agent passes them together.")
+OUTPUT_WORDS = ("diff", "log", "show")
+NETWORK_WORDS = ("fetch", "pull", "push", "ls-remote")
+PACK_REFUSAL = "git network commands with --upload-pack, --receive-pack or --exec runs the program it names."
+REMOTE_REFUSAL = ("git fetch, pull, push or ls-remote of a URL or a path: name a remote the repo has (origin), "
+                  "never an address.")
+FILE_REFUSAL = "git commit -F, --file or --template of a file outside the repo reads a file git does not track."
+ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, GIT_DIR, HOME, GIT_CONFIG_* and "
+               "the like can run a program or move the repo); only GIT_TERMINAL_PROMPT is let through.")
+PLAIN_ENV = ("GIT_TERMINAL_PROMPT",)
+UNREADABLE_INPUT = ("Engineering loop: refused.\n- the gate could not read the hook input, "
+                    "so it cannot check this command.")
+GIT_DIR_REFUSAL = "git -C of a .git folder or a path inside one acts on no work tree: use git -C of the repo."
+REPO_OPTION_REFUSAL = ("git --git-dir, --work-tree or --namespace (or GIT_DIR, GIT_WORK_TREE, GIT_NAMESPACE) "
+                       "moves the repo the command acts on: use git -C.")
+BUILT_REFUSAL = "git -C with a $, a backtick or a {a,b} outside the -C folder: the command is built at run time."
+OUTSIDE_REFUSAL = ("git diff, log or show of a path outside the repo reads a file git does not track "
+                   "(an absolute, ~ or .. path, or two paths in a folder that is no repo).")
 SETTINGS_REFUSAL = ("git config --global, --system or an include path: the loop's git settings may only be changed "
                     "by a person")
 WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", ("--target-directory", "--suffix")),
@@ -118,6 +142,9 @@ WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", (
 COMMIT_LONG_VALUES = ("--message", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message",
                       "--fixup", "--squash", "--cleanup", "--trailer")
 PUSH_VALUES = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+REMOTE_VALUES = PUSH_VALUES + ("--upload-pack", "--sort", "--depth", "--deepen", "--shallow-since", "--shallow-exclude",
+                               "-j", "--jobs", "-s", "--strategy", "-X", "--strategy-option", "--refmap",
+                               "--server-option")
 EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
 SPECS_FILES = ("engineering-loop.md", ".production-key")
 HOOK_SECONDS = 60
@@ -1118,9 +1145,9 @@ def git_folder(cwd, tokens):
             else:
                 git_dir = value.rstrip("/\\")
     if work_tree:
-        return os.path.join(folder, work_tree), resolved
+        return os.path.realpath(os.path.join(folder, work_tree)), resolved
     if git_dir:
-        path = os.path.join(folder, git_dir)
+        path = os.path.realpath(os.path.join(folder, git_dir))
         return (os.path.dirname(path) if os.path.basename(path) == ".git" else path), resolved
     return folder, resolved
 
@@ -1297,6 +1324,9 @@ def programs(command, cwd, variables=None):
             cwd = cwd if target == "-" or built else moved_to(cwd, target)
         elif tokens:
             if program_name(tokens[0]) == "git":
+                if any(name not in PLAIN_ENV for name in env) or any(
+                        name.startswith("GIT_") and name not in PLAIN_ENV for name in variables):
+                    found.append(([ENV_SET], cwd, text))
                 tokens = with_git_env(tokens, env, variables)
             elif program_name(tokens[0]) == "gh" and gh_repo(tokens) is None:
                 named = env.get("GH_REPO") or variables.get("GH_REPO") or os.environ.get("GH_REPO")
@@ -1767,6 +1797,184 @@ def builtins():
     return frozenset(listed) | {"commit", "push", "status", "add", "diff", "log", "checkout", "branch", "merge", "pull"}
 
 
+def long_flags(args):
+    """Return each long option of a git command's arguments before any --, without its =value."""
+    found = []
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("--"):
+            found.append(token.split("=", 1)[0])
+    return found
+
+
+def abbreviates(flag, name, least):
+    """Say whether a flag is the long option name or an abbreviation of it at least `least` characters long."""
+    return len(flag) >= least and name.startswith(flag)
+
+
+def injects_config(options):
+    """Say whether git's own options carry -c (apart or attached), --config-env or --exec-path beside a -C."""
+    return any(token.startswith("-C") for token in options) and any(
+        token.startswith("-c") or token.startswith(("--config-env", "--exec-path")) for token in options)
+
+
+def moves_repo(options):
+    """Say whether git's own options carry --git-dir, --work-tree or --namespace, or an abbreviation of one."""
+    names = ("--git-dir", "--work-tree", "--namespace")
+    return any(token.startswith("--") and len(token.split("=")[0]) >= 4 and any(
+        name.startswith(token.split("=")[0]) for name in names) for token in options)
+
+
+def in_git_dir(options, where):
+    """Say whether a git command with a -C acts on a .git folder or inside one, which the gate cannot tie to a repo."""
+    parts = os.path.realpath(where).replace("\\", "/").lower().split("/")
+    return any(token.startswith("-C") for token in options) and ".git" in parts
+
+
+def work_tree_top(where):
+    """Return the real top of the git work tree a folder is in, or "" when it is in none."""
+    top = (git(where, "rev-parse", "--show-toplevel", check=False) or "").strip() if os.path.isdir(where) else ""
+    return os.path.realpath(top) if top else ""
+
+
+def path_arguments(args):
+    """Return the arguments of a git diff, log or show that name a path: all after --, else each non-option."""
+    found, paths = [], False
+    for token in args:
+        if token == "--":
+            paths = True
+        elif paths or not token.startswith("-"):
+            found.append(token)
+    return found
+
+
+def outside_paths(args, where):
+    """Return the path arguments of a git diff, log or show that are absolute, start with ~ or climb with .., and
+    that do not resolve inside the repo the command acts on (its top included)."""
+    top = work_tree_top(where)
+    found = []
+    for token in path_arguments(args):
+        plain = os.path.expanduser(token)
+        reaches = os.path.isabs(plain) or token.startswith("~") or ".." in re.split(r"[\\/]", token)
+        real = os.path.realpath(os.path.join(where, plain))
+        if reaches and not (top and (real == top or real.startswith(top + os.sep))):
+            found.append(token)
+    return found
+
+
+def two_paths_outside_a_repo(word, args, where):
+    """Say whether a git diff names two or more paths in a folder that is in no work tree (an implicit --no-index)."""
+    return word == "diff" and len(path_arguments(args)) >= 2 and not work_tree_top(where)
+
+
+def built_at_run_time(options, args, word):
+    """Say whether a git -C command has a $ or backtick anywhere (a -C value included), a brace in a -C value, or a
+    {a,b} in any other word."""
+    folders = [value for flag, value in option_pairs(options) if flag == "-C"]
+    values = [*options, word or "", *args]
+    return (any(SUBSTITUTION.search(token) or BRACES.search(token) for token in values)
+            or any(char in value for value in folders for char in "{}"))
+
+
+def remote_arguments(args):
+    """Return the repository a git fetch, pull, push or ls-remote names: a --repo value (or its abbreviation), else
+    its first operand, also after --."""
+    repo, first, index, ended = [], [], 0, False
+    while index < len(args):
+        token = args[index]
+        flag, equals, value = token.partition("=")
+        if ended or not token.startswith("-"):
+            first = first or [token]
+        elif token == "--":
+            ended = True
+        elif token.startswith("--") and len(flag) >= 5 and "--repo".startswith(flag):
+            if equals:
+                repo.append(value)
+            elif index + 1 < len(args):
+                repo.append(args[index + 1])
+                index += 1
+        elif token in REMOTE_VALUES:
+            index += 1
+        index += 1
+    return [name for name in repo or first if name != "."]
+
+
+def remote_names(where):
+    """Return the remotes the repo a git command acts on has, always with origin."""
+    listed = (git(where, "remote", check=False) or "").split() if os.path.isdir(where) else []
+    return {*listed, "origin"}
+
+
+def file_options(args):
+    """Return the files a git commit reads its message from: the values of -F, --file, -t and --template."""
+    found, index = [], 0
+    while index < len(args) and args[index] != "--":
+        token, value = args[index], None
+        flags = long_flags([token])
+        if flags and any(abbreviates(flags[0], name, least) for name, least in (("--file", 5), ("--template", 4))):
+            value = token.partition("=")[2] if "=" in token else (args[index + 1] if index + 1 < len(args) else "")
+        elif token.startswith("-") and not token.startswith("--"):
+            for at, letter in enumerate(token[1:], 1):
+                if letter in "Ft":
+                    value = token[at + 1:] or (args[index + 1] if index + 1 < len(args) else "")
+                    break
+                if letter in "mCcu":
+                    break
+        if value is not None:
+            found.append(value)
+        index += 1
+    return found
+
+
+def outside_repo(paths, where):
+    """Return the paths that do not resolve inside the work tree a command acts on (a lone - is stdin, not a path)."""
+    top = work_tree_top(where)
+    found = []
+    for token in paths:
+        real = os.path.realpath(os.path.join(where, os.path.expanduser(token)))
+        if token != "-" and not (top and (real == top or real.startswith(top + os.sep))):
+            found.append(token)
+    return found
+
+
+def network_attacks(word, args, where):
+    """Return the refusals for a git fetch, pull, push or ls-remote that runs a program or goes to an address."""
+    found = []
+    packs = (("--upload-pack", 3), ("--receive-pack", 3), ("--exec", 3))
+    if any(abbreviates(flag, name, least) for flag in long_flags(args) for name, least in packs):
+        found.append(PACK_REFUSAL)
+    if any(name not in remote_names(where) for name in remote_arguments(args)):
+        found.append(REMOTE_REFUSAL)
+    return found
+
+
+def git_attacks(word, options, args, where):
+    """Return the refusals for a git command that can run a program or write a file whatever repo it is in."""
+    found = []
+    if any(token.startswith("-C") for token in options) and built_at_run_time(options, args, word):
+        found.append(BUILT_REFUSAL)
+    if word in OUTPUT_WORDS and outside_paths(args, where) or two_paths_outside_a_repo(word, args, where):
+        found.append(OUTSIDE_REFUSAL)
+    if injects_config(options):
+        found.append(CONFIG_OPTION_REFUSAL)
+    if moves_repo(options):
+        found.append(REPO_OPTION_REFUSAL)
+    if in_git_dir(options, where):
+        found.append(GIT_DIR_REFUSAL)
+    if word in NETWORK_WORDS:
+        found += network_attacks(word, args, where)
+    if word == "commit" and outside_repo(file_options(args), where):
+        found.append(FILE_REFUSAL)
+    if word in OUTPUT_WORDS:
+        flags = long_flags(args)
+        if any(abbreviates(flag, "--output", 6) for flag in flags):
+            found.append(OUTPUT_REFUSAL)
+        if any(abbreviates(flag, "--ext-diff", 5) or flag == "--no-index" for flag in flags):
+            found.append(EXTERNAL_REFUSAL)
+    return found
+
+
 @functools.lru_cache(maxsize=None)
 def known(folder):
     """Say whether the loop knows this folder as a production repo: a specs folder setting resolves for it."""
@@ -2117,6 +2325,8 @@ class Judge:
                     folder) else []
             elif tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
+            elif tokens[0] == ENV_SET:
+                found.append(ENV_REFUSAL)
             else:
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command)
         return found
@@ -2209,7 +2419,9 @@ class Judge:
 
     def git(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: a dry run's containment, then the loop's rules."""
-        return self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
+        index, word = subcommand(rest, GIT_VALUE_FLAGS)
+        return (self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
+                + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
 
     def git_rules(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: its alias, its commit, a push, and a bypass of git hooks."""
@@ -2936,15 +3148,20 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
 def hook():
     """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
 
+    Input the gate cannot read (empty, malformed, no command for a Bash or PowerShell call) is refused, not allowed.
+
     A failure while judging refuses the command where the loop judges commits or a dry run holds the folder. A
     PowerShell tool call is refused there, unread, because the gate reads only POSIX shell; elsewhere it passes.
     """
     try:
-        payload = json.load(sys.stdin)
-        command = payload["tool_input"]["command"]
-        repo = payload.get("cwd") or "."
+        payload = json.loads(stdin_text())
         tool = payload.get("tool_name")
-    except (ValueError, KeyError, TypeError, AttributeError):
+        repo = payload.get("cwd") or "."
+        command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
+        if not isinstance(command, str) or not isinstance(repo, str):
+            raise TypeError("the command or folder is not text")
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        deny(UNREADABLE_INPUT)
         return 0
     reason = ""
     try:
@@ -3108,6 +3325,7 @@ def check_push(repo, lines):
 
 def main(argv=None):
     """Run as a hook, or check one event; exit 0 when allowed, 1 when refused, 2 when it could not check."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="mode", required=True)
     commands.add_parser("hook", help="read a pre-tool hook event from stdin and refuse a command that breaks a rule")
@@ -3134,7 +3352,7 @@ def main(argv=None):
         return 0
     try:
         if args.git_hook and args.event == "push":
-            findings = check_push(args.repo, sys.stdin.read())
+            findings = check_push(args.repo, stdin_text())
         else:
             message = read(args.message_file) if args.message_file else ""
             findings = check(args.repo, args.event, message or "", tests_commit=args.tests, asked=True,
