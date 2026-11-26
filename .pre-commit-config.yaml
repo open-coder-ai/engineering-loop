@@ -1,0 +1,10 @@
+repos:
+  - repo: local
+    hooks:
+      - id: dco-signoff
+        name: DCO sign-off
+        description: >-
+          Adds the Signed-off-by trailer the project requires, the same trailer `git commit -s` writes.
+        entry: .pre-commit-hooks/dco-signoff.sh
+        language: script
+        stages: [commit-msg]

@@ -1,0 +1,32 @@
+version: 2
+
+# Weekly, not daily: a PR stream nobody reads is worse than no automation.
+# The only npm folder is .github/ci, which pins the Claude Code CLI that CI uses to validate the
+# plugin manifests; the plugin itself has no runtime dependencies.
+updates:
+  - package-ecosystem: npm
+    directory: "/.github/ci"
+    schedule:
+      interval: weekly
+      day: monday
+    # A one-week cooldown before adopting a fresh release is the xz-class counter:
+    # a poisoned version is usually caught within days. Security advisories bypass this via alerts.
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels: [dependencies]
+
+  # A stale action version in a workflow is the supply-chain risk that matters most here.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    labels: [dependencies, ci]
+    groups:
+      # One weekly PR for all action bumps: they are the same kind of change.
+      actions:
+        patterns: ["*"]
