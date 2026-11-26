@@ -83,6 +83,16 @@ class StandardsPage(unittest.TestCase):
             self.assertTrue(token, f"{cells[0]} has no look-for text")
             self.assertIn(token, text_of(basis), f"{cells[0]}: {token!r} is in none of its basis files")
 
+    def test_every_skill_file_has_a_name_that_is_its_folder_and_a_description(self):
+        names = glob.glob(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "*", "SKILL.md"))
+        self.assertTrue(names)
+        for name in names:
+            head = re.match(r"---\r?\n(.*?)\r?\n---", read(name), re.DOTALL)
+            self.assertTrue(head, name)
+            folder = os.path.basename(os.path.dirname(name))
+            self.assertRegex(head.group(1), rf"(?m)^name: {re.escape(folder)}\s*$")
+            self.assertRegex(head.group(1), r"(?m)^description: \S")
+
     def test_every_design_pattern_row_names_a_basis_that_exists(self):
         body = self.parts["In use today"].split("### Design patterns, by their common names")[1]
         table = rows(body)
