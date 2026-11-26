@@ -126,6 +126,9 @@ FILE_REFUSAL = "git commit -F, --file or --template of a file outside the repo r
 ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, GIT_DIR, HOME, GIT_CONFIG_* and "
                "the like can run a program or move the repo); only GIT_TERMINAL_PROMPT is let through.")
 PLAIN_ENV = ("GIT_TERMINAL_PROMPT",)
+UNREADABLE_INPUT = ("Engineering loop: refused.\n- the gate could not read the hook input, "
+                    "so it cannot check this command.")
+GIT_DIR_REFUSAL = "git -C of a .git folder or a path inside one acts on no work tree: use git -C of the repo."
 REPO_OPTION_REFUSAL = ("git --git-dir, --work-tree or --namespace (or GIT_DIR, GIT_WORK_TREE, GIT_NAMESPACE) "
                        "moves the repo the command acts on: use git -C.")
 BUILT_REFUSAL = "git -C with a $, a backtick or a {a,b} outside the -C folder: the command is built at run time."
@@ -1823,6 +1826,12 @@ def moves_repo(options):
         name.startswith(token.split("=")[0]) for name in names) for token in options)
 
 
+def in_git_dir(options, where):
+    """Say whether a git command with a -C acts on a .git folder or inside one, which the gate cannot tie to a repo."""
+    parts = os.path.realpath(where).replace("\\", "/").lower().split("/")
+    return any(token.startswith("-C") for token in options) and ".git" in parts
+
+
 def work_tree_top(where):
     """Return the real top of the git work tree a folder is in, or "" when it is in none."""
     top = (git(where, "rev-parse", "--show-toplevel", check=False) or "").strip() if os.path.isdir(where) else ""
@@ -1951,6 +1960,8 @@ def git_attacks(word, options, args, where):
         found.append(CONFIG_OPTION_REFUSAL)
     if moves_repo(options):
         found.append(REPO_OPTION_REFUSAL)
+    if in_git_dir(options, where):
+        found.append(GIT_DIR_REFUSAL)
     if word in NETWORK_WORDS:
         found += network_attacks(word, args, where)
     if word == "commit" and outside_repo(file_options(args), where):
@@ -3137,15 +3148,20 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
 def hook():
     """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
 
+    Input the gate cannot read (empty, malformed, no command for a Bash or PowerShell call) is refused, not allowed.
+
     A failure while judging refuses the command where the loop judges commits or a dry run holds the folder. A
     PowerShell tool call is refused there, unread, because the gate reads only POSIX shell; elsewhere it passes.
     """
     try:
         payload = json.loads(stdin_text())
-        command = payload["tool_input"]["command"]
-        repo = payload.get("cwd") or "."
         tool = payload.get("tool_name")
-    except (ValueError, KeyError, TypeError, AttributeError):
+        repo = payload.get("cwd") or "."
+        command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
+        if not isinstance(command, str) or not isinstance(repo, str):
+            raise TypeError("the command or folder is not text")
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        deny(UNREADABLE_INPUT)
         return 0
     reason = ""
     try:

@@ -981,10 +981,19 @@ class LoopGate(RepoCase):
                                 text=True, check=False, env={**os.environ, **self.env})
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_the_hook_is_silent_outside_a_repository_and_on_a_broken_event(self):
+    def test_the_hook_is_silent_outside_a_repository_and_refuses_input_it_cannot_read(self):
         self.assertIsNone(self.hook("git commit -m x", cwd=os.path.dirname(self.repo)))
-        code, out, _ = run_script("loop_gate.py", "hook", env=self.env, stdin="not json")
-        self.assertEqual((code, out), (0, ""))
+        for text in ("not json", "", "   ", '{"tool_name": "Bash"', "[]", "null", '"x"', "{}", '{"tool_name": "Bash"}',
+                     '{"tool_name": "Bash", "tool_input": {}}', '{"tool_name": "Bash", "tool_input": {"command": 5}}',
+                     '{"tool_name": "PowerShell", "tool_input": "git commit"}', '{"tool_input": null}',
+                     '{"tool_name": "Bash", "tool_input": {"command": "ls"}, "cwd": 5}'):
+            code, out, _ = run_script("loop_gate.py", "hook", env=self.env, stdin=text)
+            self.assertEqual(code, 0, text)
+            self.assertIn("could not read the hook input", json.loads(out)["permissionDecisionReason"], text)
+        for text in ('{"tool_name": "Read", "tool_input": {"file_path": "x"}}', '{"tool_name": "Read"}',
+                     '\ufeff{"tool_name": "Bash", "tool_input": {"command": "ls"}}'):
+            code, out, _ = run_script("loop_gate.py", "hook", env=self.env, stdin=text)
+            self.assertEqual((code, out), (0, ""), text)
 
     def test_no_specs_repo_set_cannot_be_checked(self):
         self.env = {"ENGINEERING_LOOP_SPECS": "", "ENGINEERING_LOOP_HOME": os.path.join(self.specs, ".none")}

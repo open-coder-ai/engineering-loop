@@ -131,6 +131,18 @@ class Parsing(base.Blind):
                         "git rev-parse --git-dir", "git diff -- --git-dir"):
             self.assertNotIn(repo_option, self.hook(command, cwd=self.repo) or "", command)
 
+    def test_git_c_of_a_dot_git_folder_or_a_path_inside_one_is_refused(self):
+        inside = "acts on no work tree"
+        git_dir = os.path.join(self.repo, ".git")
+        for folder in (git_dir, git_dir + "/", os.path.join(git_dir, "refs"), os.path.join(git_dir, "hooks"),
+                       os.path.join(self.repo, "src", "..", ".git"), os.path.join(git_dir, "refs", "heads", "..")):
+            for command in ("push origin loop/001-export:main", "commit -m x", "pull", "status", "rev-parse HEAD"):
+                self.attacked(f"git -C {folder} {command}", inside)
+        self.attacked("git -C x -C ../.git push origin HEAD", inside)
+        for command in (f"git -C {self.repo} status", f"git -C {self.repo} push origin HEAD", "git -C .gitx status",
+                        f"git -C {self.repo}/src status", "git -C x/.github status", "git status"):
+            self.assertNotIn(inside, self.hook(command, cwd=self.repo) or "", command)
+
     def test_a_git_dir_or_work_tree_is_resolved_before_the_repo_is_judged(self):
         self.dirty()
         link = os.path.join(self.tools, "dotgit")
