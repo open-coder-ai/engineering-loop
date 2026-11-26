@@ -62,6 +62,7 @@ DENIED_ON_PURPOSE = {
     "gh issue list --json number,title": "spec step 1 by issue: a project item comes from the backlog",
     "gh pr list --json number,title": "spec step 1 by issue: a project item comes from the backlog",
     "gh api user --jq .login": "author check by issue: a project item has no issue author",
+    "chock sync --committed": "an item session never arms a clone; the person arms it before the project",
     "chock init": "named as forbidden: only a person changes enforcement (guardrails.md)",
     "git -C": "names the option the skill's commands use, not a command",
     "git switch": "names the alternative a project may list in its preflight, not a command",
@@ -200,12 +201,23 @@ class Census(unittest.TestCase):
 
     def test_the_chock_checks_the_guardrails_skill_asks_for_are_allowed_exactly_and_nothing_else_of_chock(self):
         rules = rules_for(SHAPES["posix"])
-        for command in ("chock sync --committed", "chock doctor", "chock status", "chock check"):
+        for command in ("chock doctor", "chock status", "chock check"):
             self.assertTrue(allowed(command, rules), command)
-        for command in ("chock init", "chock init .", "chock sync", "chock add x", "chock remove x", "chock enable x",
-                        "chock disable x", "chock check --fix", "chock status; rm x", "chock sync --committed --force",
+        for command in ("chock sync --committed", "chock init", "chock init .", "chock sync", "chock add x",
+                        "chock remove x", "chock enable x", "chock disable x", "chock check --fix", "chock status; rm x", "chock sync --committed --force",
                         "chock sync --committed && rm x", "chock"):
             self.assertFalse(allowed(command, rules), command)
+
+    def test_the_guardrails_rule_arms_nothing_and_finds_the_repo_level_only_from_committed_files(self):
+        """Q1: run 5 synced in a repo with no .chock/ committed and left 11 Chock files; the rule forbids it."""
+        with open(os.path.join(SKILLS, "rules", "guardrails.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        self.assertIn("`git ls-files .chock`", text)
+        self.assertIn("run no `chock` command and record the repo level as absent", text)
+        self.assertIn("never runs `chock sync --committed`, nor any other form of sync", text)
+        self.assertNotIn("then `chock doctor` and `chock status`. Agent level", text)
+        with open(os.path.join(SKILLS, "setup", "SKILL.md"), encoding="utf-8") as handle:
+            self.assertNotIn("arm this clone with", handle.read())
 
 
 if __name__ == "__main__":

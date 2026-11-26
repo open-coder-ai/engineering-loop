@@ -6,9 +6,12 @@ The rules above are instructions; an agent can ignore an instruction. Chock is w
 the agent's pre-tool hook, at commit, and in CI. It can sit at the **repo level** (`.chock/` committed: hook, commit
 gate and CI gate, for everyone in the repo), at the **agent level** (Chock plugins in the coding agent: this
 person's agent in every repo, hook only), at both, or at neither. Which, if any, is the person's choice.
-- **Start of every run:** check both levels as the setup skill says, installing nothing to do so. Repo level:
-  `chock sync --committed` (arms this clone from what is committed; silent if already armed), then `chock doctor`
-  and `chock status`. Agent level: read the tool's plugin list. Record what is there, by level, in the run summary.
+- **Start of every run:** check both levels as the setup skill says, installing nothing to do so. Repo level: Chock
+  is there only when `.chock/` is committed (`git ls-files .chock` lists a file). Then run `chock doctor` and
+  `chock status`. With nothing committed, run no `chock` command and record the repo level as absent. An item session
+  never runs `chock sync --committed`, nor any other form of sync: the person arms the clone before a project, and
+  a sync in an unarmed repo leaves uncommitted Chock files that park the item. Agent level: read the tool's plugin
+  list. Record what is there, by level, in the run summary.
 - **Never push Chock.** If it is at either level, use it as it is and do not offer the other. If it is at neither,
   read "Guardrail offer" in the settings file: when the person has already answered (repo, agent, both or
   none), honor it and do not ask again; only when there is no answer, and questions are allowed, ask once as the
