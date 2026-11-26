@@ -1,0 +1,51 @@
+{
+  "catalog": {
+    "source": "https://github.com/open-coder-ai/chock-catalog",
+    "ref": "e3d71d03e4dd32377ad5bc19fb6bacdfe6607ea4",
+    "release": "v1.2.0"
+  },
+  "engine": "1.2.0",
+  "bundle": {"name": "engineering-loop-guardrails", "version": "1.0.0"},
+  "packs": [
+    {
+      "id": "core",
+      "title": "Core safety",
+      "purpose": "Stops committed secrets, edits to agent configuration, wildcard permissions, hook bypasses and destructive or piped-install shell commands.",
+      "propose_when": "Always; on unless the person writes none.",
+      "policies": [
+        "scan-secrets", "scan-secret-files", "block-secret-store-reads", "protect-agent-config",
+        "agent-permissions-scan", "block-wildcard-agent-permissions", "block-hook-bypass-in-files",
+        "block-no-verify", "block-destructive-commands", "block-curl-pipe-sh", "block-unguarded-agent-spawn",
+        "block-invisible-unicode"
+      ]
+    },
+    {
+      "id": "dependencies",
+      "title": "Dependencies",
+      "purpose": "Checks lockfiles, known-compromised packages and package lifecycle scripts.",
+      "propose_when": "The project has a package manifest.",
+      "policies": ["lockfile-integrity", "compromised-package-ioc", "package-lifecycle-scripts"]
+    },
+    {
+      "id": "ci",
+      "title": "CI workflows",
+      "purpose": "Pins GitHub Actions by commit, protects CI workflow files and checks them for known weaknesses.",
+      "propose_when": "The project has or adds CI workflows.",
+      "policies": ["pin-github-actions", "protect-ci-workflows", "ci-github-actions-security"]
+    },
+    {
+      "id": "java",
+      "title": "Java security",
+      "purpose": "Eight Java security rules, checked on the code the item writes.",
+      "propose_when": "The brief names Java.",
+      "policies": ["java-security"]
+    },
+    {
+      "id": "web-a11y",
+      "title": "Web accessibility",
+      "purpose": "Stops ADA and WCAG regressions in markup.",
+      "propose_when": "The brief names a web UI.",
+      "policies": ["no-a11y-regression"]
+    }
+  ]
+}

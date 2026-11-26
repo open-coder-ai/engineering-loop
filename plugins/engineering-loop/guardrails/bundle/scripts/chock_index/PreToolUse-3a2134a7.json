@@ -1,0 +1,242 @@
+{
+  "members": [
+    {
+      "argv": [
+        "--guard",
+        "scripts/block-secret-store-reads/block-secret-store-reads.py"
+      ],
+      "files": {
+        "scripts/block-secret-store-reads/block-secret-store-reads.py": "5bd6e58272291570596864ec7fb7bb9a51000c8c780f47d01885f79d49fc4290",
+        "scripts/block-secret-store-reads/chock_scan/__init__.py": "2b874f5489fb4b059b06556e17224cc796086db1deb38eb360fa645614b3bf05",
+        "scripts/block-secret-store-reads/chock_scan/data_table.py": "a19b2df7efdd30e7bcc7ad96c6f82d43b972fd96172a819a04f218cdf9129b1e",
+        "scripts/block-secret-store-reads/chock_scan/safe_read.py": "af2e3a989ce83c39707b652fec88461ac821f6012da80f8f4ebb58a7890b6c67",
+        "scripts/block-secret-store-reads/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/block-secret-store-reads/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/block-secret-store-reads/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/block-secret-store-reads/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/block-secret-store-reads/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/block-secret-store-reads/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/block-secret-store-reads/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83",
+        "scripts/block-secret-store-reads/data/metadata_endpoints.json": "2763f5b58d97596811c9d90deb9b29bd82abab7db2b50009a567d0665e70097a",
+        "scripts/block-secret-store-reads/data/secret_stores.json": "308d3d19d3f264cc434250a47659aefb948f459620e509cfeb2d36a57f44ae2b",
+        "scripts/block-secret-store-reads/secret_metadata.py": "8a06954b1bee07ef03eb009b5ef7eb953a6c096b8a362a14cf47ada2e342485f",
+        "scripts/block-secret-store-reads/secret_paths.py": "f575fd48d9784c857c993901ce172beedb72192589a311864f376ebd94ff1293",
+        "scripts/block-secret-store-reads/secret_printers.py": "b108f5a47894fbb932b4e871433a3d810183aa57c9d2b7971fe0f41c31349519",
+        "scripts/block-secret-store-reads/secret_readers.py": "599ac356e44d69acc648237827fe4e04723ae4a46bcb634016c199d9fd7c2294"
+      },
+      "member": "block-secret-store-reads",
+      "timeout": 30
+    },
+    {
+      "argv": [
+        "--guard",
+        "scripts/protect-agent-config/protect-agent-config.py"
+      ],
+      "files": {
+        "scripts/protect-agent-config/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/protect-agent-config/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/protect-agent-config/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/protect-agent-config/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/protect-agent-config/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/protect-agent-config/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/protect-agent-config/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83",
+        "scripts/protect-agent-config/gate.json": "ea9838cd14e561064256bc09ab07f148c6b6666c2d7fd7e9d4627f947f9fdec0",
+        "scripts/protect-agent-config/gate.py": "d65ae785079f27cd2083c034b7c68b2248f9df41cd704d63d1a4677a5fdd3977",
+        "scripts/protect-agent-config/implementations/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/protect-agent-config/implementations/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/protect-agent-config/implementations/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/protect-agent-config/implementations/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/protect-agent-config/implementations/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/protect-agent-config/implementations/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/protect-agent-config/implementations/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83",
+        "scripts/protect-agent-config/implementations/pathconf.py": "e39c4b374c653823349b110859f9201e358d330e0249e2b3cfb71b1f91ea0013",
+        "scripts/protect-agent-config/implementations/pathescape.py": "200bbee512f3450a3259b894053143f5f2617edafffce314b803862ec2b46529",
+        "scripts/protect-agent-config/implementations/pathfeed.py": "a57e5615f5d622eb3271b7962f81079fa76a6c8046d470266ecb87d12ef47114",
+        "scripts/protect-agent-config/implementations/pathgit.py": "ad69ef2a00e9853840ceea4759887e227a1d2785644df55b2ca313286ad61d0e",
+        "scripts/protect-agent-config/implementations/pathguard.py": "025599b3fad81739c6489609f0b4334cd9ce9895aaab5bc6d4f2a7c1ad84f0bb",
+        "scripts/protect-agent-config/implementations/pathhooks.py": "1fe6f210d6d7ce20aee7075fac93b5d39dc24a94f39fa7caf757c279c5ec1e1c",
+        "scripts/protect-agent-config/implementations/pathlink.py": "c206c3300fe60c34510005492c439dd9eb402af236682b1f532df39a07323edb",
+        "scripts/protect-agent-config/implementations/pathload.py": "7488b1208aa57195a9d5ef3d1f87ba8f09ec1b6ae79c0dd4b958a771889faecd",
+        "scripts/protect-agent-config/implementations/pathmatch.py": "c0400ca93e6783b50666a3b49e9d5b0844f8a2a1fd7e51df615bdc2ce7b19d24",
+        "scripts/protect-agent-config/implementations/pathopaque.py": "4f482369def2cedf7e6bb3e341f825d946bd51dcbc2e189e544285df9619d30f",
+        "scripts/protect-agent-config/implementations/pathplugin.py": "08e9c42b934dc923c15979e8bd6037ba01ce0487950a4111d64fb181c1fa54de",
+        "scripts/protect-agent-config/implementations/pathpy.py": "bd5a6c87483fcc30f3d39d8b2943be482602a050df6d7a0fe95a0c1bbe1ef689",
+        "scripts/protect-agent-config/implementations/pathreach.py": "a48b125b13ad066002855757ddd08dafaab79d3318fa2413f16df5f96478733a",
+        "scripts/protect-agent-config/implementations/pathscript.py": "546a2b116e4dbf0a8b460a3a3a699965e3673ab625ed0eb5dbd5286d4992b87b",
+        "scripts/protect-agent-config/implementations/pathset.py": "479c77f1fd12fdb1ebb773cc15adac4abf098e46f401966b751db57fb92c56b3",
+        "scripts/protect-agent-config/implementations/pathsubst.py": "54347a43093cb301f7d64f974c2151f218af929bacc286f3375a82304f78edf1",
+        "scripts/protect-agent-config/implementations/pathtext.py": "f90d0834ec69c23842d3682fae06e89f4c53dbec86a3b404437f109f7c8d6824",
+        "scripts/protect-agent-config/implementations/pathwin.py": "c817b72dc8d4401b286023e433cb1388ccdd6246d0ac79899ac3f419101ce274",
+        "scripts/protect-agent-config/implementations/pathwords.py": "7cc266f5b5208f3eca630d03b1d4566b79a3d0b217f507a1952684cdb196283e",
+        "scripts/protect-agent-config/implementations/pathwrap.py": "f2b1beb2a9c36ca4b44e4cfa201db9eecdc796b4104bff173ac53e9f53656e8e",
+        "scripts/protect-agent-config/implementations/pathwriters.py": "98ba56bbb9b7b928b9af43bd040479902fe0765f964afb53b39b386f511a419c",
+        "scripts/protect-agent-config/implementations/protect-agent-config-gate.py": "dd2a6acfc481cbffff1f7797dcddaa58e75102ff070121a57f3e2926539e9411",
+        "scripts/protect-agent-config/implementations/protect-agent-config.py": "05bac1aa11815a3e85f045b809127746a97e80e827417003f2be7b6b95587751",
+        "scripts/protect-agent-config/pathconf.py": "e39c4b374c653823349b110859f9201e358d330e0249e2b3cfb71b1f91ea0013",
+        "scripts/protect-agent-config/pathescape.py": "200bbee512f3450a3259b894053143f5f2617edafffce314b803862ec2b46529",
+        "scripts/protect-agent-config/pathfeed.py": "a57e5615f5d622eb3271b7962f81079fa76a6c8046d470266ecb87d12ef47114",
+        "scripts/protect-agent-config/pathgit.py": "ad69ef2a00e9853840ceea4759887e227a1d2785644df55b2ca313286ad61d0e",
+        "scripts/protect-agent-config/pathguard.py": "025599b3fad81739c6489609f0b4334cd9ce9895aaab5bc6d4f2a7c1ad84f0bb",
+        "scripts/protect-agent-config/pathhooks.py": "1fe6f210d6d7ce20aee7075fac93b5d39dc24a94f39fa7caf757c279c5ec1e1c",
+        "scripts/protect-agent-config/pathlink.py": "c206c3300fe60c34510005492c439dd9eb402af236682b1f532df39a07323edb",
+        "scripts/protect-agent-config/pathload.py": "7488b1208aa57195a9d5ef3d1f87ba8f09ec1b6ae79c0dd4b958a771889faecd",
+        "scripts/protect-agent-config/pathmatch.py": "c0400ca93e6783b50666a3b49e9d5b0844f8a2a1fd7e51df615bdc2ce7b19d24",
+        "scripts/protect-agent-config/pathopaque.py": "4f482369def2cedf7e6bb3e341f825d946bd51dcbc2e189e544285df9619d30f",
+        "scripts/protect-agent-config/pathplugin.py": "08e9c42b934dc923c15979e8bd6037ba01ce0487950a4111d64fb181c1fa54de",
+        "scripts/protect-agent-config/pathpy.py": "bd5a6c87483fcc30f3d39d8b2943be482602a050df6d7a0fe95a0c1bbe1ef689",
+        "scripts/protect-agent-config/pathreach.py": "a48b125b13ad066002855757ddd08dafaab79d3318fa2413f16df5f96478733a",
+        "scripts/protect-agent-config/pathscript.py": "546a2b116e4dbf0a8b460a3a3a699965e3673ab625ed0eb5dbd5286d4992b87b",
+        "scripts/protect-agent-config/pathset.py": "479c77f1fd12fdb1ebb773cc15adac4abf098e46f401966b751db57fb92c56b3",
+        "scripts/protect-agent-config/pathsubst.py": "54347a43093cb301f7d64f974c2151f218af929bacc286f3375a82304f78edf1",
+        "scripts/protect-agent-config/pathtext.py": "f90d0834ec69c23842d3682fae06e89f4c53dbec86a3b404437f109f7c8d6824",
+        "scripts/protect-agent-config/pathwin.py": "c817b72dc8d4401b286023e433cb1388ccdd6246d0ac79899ac3f419101ce274",
+        "scripts/protect-agent-config/pathwords.py": "7cc266f5b5208f3eca630d03b1d4566b79a3d0b217f507a1952684cdb196283e",
+        "scripts/protect-agent-config/pathwrap.py": "f2b1beb2a9c36ca4b44e4cfa201db9eecdc796b4104bff173ac53e9f53656e8e",
+        "scripts/protect-agent-config/pathwriters.py": "98ba56bbb9b7b928b9af43bd040479902fe0765f964afb53b39b386f511a419c",
+        "scripts/protect-agent-config/protect-agent-config-gate.py": "dd2a6acfc481cbffff1f7797dcddaa58e75102ff070121a57f3e2926539e9411",
+        "scripts/protect-agent-config/protect-agent-config.py": "05bac1aa11815a3e85f045b809127746a97e80e827417003f2be7b6b95587751"
+      },
+      "member": "protect-agent-config",
+      "timeout": 30
+    },
+    {
+      "argv": [
+        "--guard",
+        "scripts/block-no-verify/block-no-verify.py"
+      ],
+      "files": {
+        "scripts/block-no-verify/block-no-verify.py": "7e941d667272b779dafbb57f7dbae5d375ab5c1e13e4b79a405aff90cc9e4ea9",
+        "scripts/block-no-verify/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/block-no-verify/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/block-no-verify/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/block-no-verify/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/block-no-verify/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/block-no-verify/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/block-no-verify/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83",
+        "scripts/block-no-verify/hook_bypass/__init__.py": "5b2202140cb02866b65c8029ac9ea465ac9a58db66b969699fd8b78dd9fcdafe",
+        "scripts/block-no-verify/hook_bypass/flags.py": "daffa3ca4242e9c10e2ab43890fd8651376063d6e2d44f15abfeaa99ee0ca7ed",
+        "scripts/block-no-verify/hook_bypass/gitargs.py": "168bdeea049e97ca786466e6c3970eca6ac3de655894d8206270ebdeac8847dc",
+        "scripts/block-no-verify/hook_bypass/managers.py": "e831d356d438a197e9558889ed877b9b3f109107161d470d959e9573f4b69637"
+      },
+      "member": "block-no-verify",
+      "timeout": 30
+    },
+    {
+      "argv": [
+        "--guard",
+        "scripts/block-destructive-commands/block-destructive-commands.py"
+      ],
+      "files": {
+        "scripts/block-destructive-commands/block-destructive-commands-pre-push.py": "6bad17562b1851cde00ab82f0497a2bb4374b39e8e5d8935ee6d5c18c818ac82",
+        "scripts/block-destructive-commands/block-destructive-commands.py": "371c0a9db0878c6b7d92a16bd844bffe8c53f3f19b908e4e378f7169b1592bc0",
+        "scripts/block-destructive-commands/chock_destructive/__init__.py": "49f3ef5dce2552ba307f5f23ea8a42ed41593830b898d6a89b1967b08b70fd42",
+        "scripts/block-destructive-commands/chock_destructive/api.py": "c6943c9ae3b5a424d7c0eab21af3f222401bed42a2be049849754eee179c368a",
+        "scripts/block-destructive-commands/chock_destructive/files.py": "cd7af1a773f381e6d4c4bef1e938bc7ebbbb844690ddaeb082b7991feda520b6",
+        "scripts/block-destructive-commands/chock_destructive/infra.py": "9798dd9cdea5b1f16986f8c753a435d2d88ddc67581bb880f759f1f88cc64442",
+        "scripts/block-destructive-commands/chock_destructive/table.py": "b557c2429f0e536ff8c11df1694791102d298c1ea2610df1029f8b1ba43314da",
+        "scripts/block-destructive-commands/chock_destructive/vcs.py": "8c648b13751b1386290b1c3cc43aa009b03b00655931feeae32016c818f54bec",
+        "scripts/block-destructive-commands/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/block-destructive-commands/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/block-destructive-commands/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/block-destructive-commands/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/block-destructive-commands/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/block-destructive-commands/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/block-destructive-commands/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83"
+      },
+      "member": "block-destructive-commands",
+      "timeout": 30
+    },
+    {
+      "argv": [
+        "--guard",
+        "scripts/block-curl-pipe-sh/block-curl-pipe-sh.py"
+      ],
+      "files": {
+        "scripts/block-curl-pipe-sh/block-curl-pipe-sh.py": "0ff9c021c6bb6157bf4660f418e2f7c6d8592b13a9a3e4d6fc492fbd15aba49e",
+        "scripts/block-curl-pipe-sh/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/block-curl-pipe-sh/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/block-curl-pipe-sh/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/block-curl-pipe-sh/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/block-curl-pipe-sh/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/block-curl-pipe-sh/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/block-curl-pipe-sh/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83",
+        "scripts/block-curl-pipe-sh/curlpipe_chain.py": "caeec26138e02f086f3f1d358d35e94d4cf651fa44589d4e6783ecfbe8c9dace",
+        "scripts/block-curl-pipe-sh/curlpipe_judge.py": "f3e715710403c833fbfac45dabc48fd56e507b33e4fd2a15e2a0377e34e49a72",
+        "scripts/block-curl-pipe-sh/curlpipe_lex.py": "d0c99659f6ab89261c85da8a3207febcb708e1187ca51ef8742b84ff20394d2c",
+        "scripts/block-curl-pipe-sh/curlpipe_programs.py": "07f3c290c91ff68e0bb868d8a7a06433481cf8266ed331b835f63c755cab002b",
+        "scripts/block-curl-pipe-sh/curlpipe_rules.py": "9c263310f9285f034458232f543004f29fdb5384a13ab55ab752d5f0cc520a25",
+        "scripts/block-curl-pipe-sh/curlpipe_runners.py": "4b8824854fc9c621cca1300dd0199a7613a36ef8c3da8c29be4f5cf585817507",
+        "scripts/block-curl-pipe-sh/curlpipe_verdict.py": "fa89a457d5c8e5922d201d95ffaaf933239aab1a11c6b23c29f53ab6be89ed8b"
+      },
+      "member": "block-curl-pipe-sh",
+      "timeout": 30
+    },
+    {
+      "argv": [
+        "--guard",
+        "scripts/block-unguarded-agent-spawn/block-unguarded-agent-spawn.py"
+      ],
+      "files": {
+        "scripts/block-unguarded-agent-spawn/block-unguarded-agent-spawn.py": "7e5c7379f107fe0a84e6cc597db4876754bf892077210621a8850979f4e937a4",
+        "scripts/block-unguarded-agent-spawn/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/block-unguarded-agent-spawn/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/block-unguarded-agent-spawn/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/block-unguarded-agent-spawn/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/block-unguarded-agent-spawn/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/block-unguarded-agent-spawn/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/block-unguarded-agent-spawn/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83"
+      },
+      "member": "block-unguarded-agent-spawn",
+      "timeout": 30
+    },
+    {
+      "argv": [
+        "--guard",
+        "scripts/protect-ci-workflows/protect-ci-workflows.py"
+      ],
+      "files": {
+        "scripts/protect-ci-workflows/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/protect-ci-workflows/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/protect-ci-workflows/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/protect-ci-workflows/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/protect-ci-workflows/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/protect-ci-workflows/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/protect-ci-workflows/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83",
+        "scripts/protect-ci-workflows/gate.json": "03915d4f993e7c94d393b58e007dd53621f9a65957c65927bfe51d5a4f1036b6",
+        "scripts/protect-ci-workflows/gate.py": "d65ae785079f27cd2083c034b7c68b2248f9df41cd704d63d1a4677a5fdd3977",
+        "scripts/protect-ci-workflows/implementations/chock_shellparse/__init__.py": "6b82117d05d291181f686c89e20b52dfa98db376b3c66e135156b304fa8c1967",
+        "scripts/protect-ci-workflows/implementations/chock_shellparse/args.py": "269500b30cac358c5b98594a87f325200184111d9c9f82a7ab2df62d343d8a74",
+        "scripts/protect-ci-workflows/implementations/chock_shellparse/parse.py": "cd6afc73613f3a40e2b4f19804b965f918eb590078c60bc59d4f59a50b49a830",
+        "scripts/protect-ci-workflows/implementations/chock_shellparse/quoting.py": "ee091d5620c8746ade5052049d92897e2fd859fa2d4c0e6043188b812a23e65c",
+        "scripts/protect-ci-workflows/implementations/chock_shellparse/targets.py": "dd7a94d66bf2daa9bbdbdf863ac440e5b28a43470c2ad0c61bb4f32c70bc86a1",
+        "scripts/protect-ci-workflows/implementations/chock_shellparse/wrappers.py": "545ccbbe00e42a953f8f51d0e8f47284da4c5a9e6393418f25850e3dc618e3c8",
+        "scripts/protect-ci-workflows/implementations/chock_shellparse/writes.py": "0dab41ca9a6f4c22ce8d046905afb9763eac39d6de6fe34b863a6d35b6fcdb83",
+        "scripts/protect-ci-workflows/implementations/protect-ci-workflows-gate.py": "242ea989a1d8608ba4ba97eaf98d76a87e79f5d9c1d49d9ea207dc6d53d70b39",
+        "scripts/protect-ci-workflows/implementations/protect-ci-workflows.py": "0eb90975f0a8dd68de15e33bfe8b46c023361a84d4c34353459239f9f916fcc8",
+        "scripts/protect-ci-workflows/protect-ci-workflows-gate.py": "242ea989a1d8608ba4ba97eaf98d76a87e79f5d9c1d49d9ea207dc6d53d70b39",
+        "scripts/protect-ci-workflows/protect-ci-workflows.py": "0eb90975f0a8dd68de15e33bfe8b46c023361a84d4c34353459239f9f916fcc8"
+      },
+      "member": "protect-ci-workflows",
+      "timeout": 30
+    },
+    {
+      "argv": [
+        "--guard",
+        "scripts/chock-guardrails-protect/chock-guardrails-protect.py"
+      ],
+      "files": {
+        "scripts/chock-guardrails-protect/chock-guardrails-protect-gate.py": "8a6fdfa369a732b4cfbc2246c8c80463112ecb070e2b9254200d6efe9534eb72",
+        "scripts/chock-guardrails-protect/chock-guardrails-protect.py": "4cacd55f797ec48e06a93e4efc8af550976fe32d7f96433f058e6b827e010eb4",
+        "scripts/chock-guardrails-protect/chock_guardrails_protect/__init__.py": "12244688f53f07580f38b29fcaee49205dab369bad3b631ed6f30fdee9079d93",
+        "scripts/chock-guardrails-protect/chock_guardrails_protect/names.py": "aa5e663d010d12898e808a8d2a3881de8cbc093f46dd88186c676118f689f822",
+        "scripts/chock-guardrails-protect/gate.json": "e7b9f9815bd4078b853b57da483f8d4bc3faaefefbd65fe1d6cbba4cfa161325",
+        "scripts/chock-guardrails-protect/gate.py": "d65ae785079f27cd2083c034b7c68b2248f9df41cd704d63d1a4677a5fdd3977",
+        "scripts/chock-guardrails-protect/implementations/chock-guardrails-protect-gate.py": "8a6fdfa369a732b4cfbc2246c8c80463112ecb070e2b9254200d6efe9534eb72",
+        "scripts/chock-guardrails-protect/implementations/chock-guardrails-protect.py": "4cacd55f797ec48e06a93e4efc8af550976fe32d7f96433f058e6b827e010eb4",
+        "scripts/chock-guardrails-protect/implementations/chock_guardrails_protect/__init__.py": "12244688f53f07580f38b29fcaee49205dab369bad3b631ed6f30fdee9079d93",
+        "scripts/chock-guardrails-protect/implementations/chock_guardrails_protect/names.py": "aa5e663d010d12898e808a8d2a3881de8cbc093f46dd88186c676118f689f822"
+      },
+      "timeout": 30
+    }
+  ]
+}
