@@ -384,7 +384,8 @@ class RulesInASettingsFile(unittest.TestCase):
 
     def test_the_command_line_is_short_for_a_linux_and_a_windows_plugin_path(self):
         windows = "C:\\Users\\owner\\.claude\\plugins\\cache\\engineering-loop\\engineering-loop\\1.0.0\\scripts"
-        for here in (SCRIPTS, windows, "/home/owner/.claude/plugins/cache/engineering-loop/engineering-loop/1.0.0/scripts"):
+        long_root = "C:/Users/abcdefghijklmnopqrst/.claude/plugins/cache/engineering-loop/engineering-loop/0.12.4/scripts"
+        for here in (long_root, windows, "/home/owner/.claude/plugins/cache/engineering-loop/engineering-loop/1.0.0/scripts"):
             argv, path = self.argv(here)
             self.assertLess(len(" ".join(argv)), 2000, here)
             self.assertNotIn("Bash(python", " ".join(argv))
@@ -393,7 +394,7 @@ class RulesInASettingsFile(unittest.TestCase):
             self.assertEqual(list(saved), ["permissions"])
             self.assertEqual(list(saved["permissions"]), ["allow"])
             self.assertGreater(len(saved["permissions"]["allow"]), 90)
-            self.assertLess(os.path.getsize(path), 45000, here)  # measured 40,948 bytes at the widest (three roots)
+            self.assertLess(os.path.getsize(path), 45000, here)  # 41,140 bytes measured at the widest fixed root
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):
