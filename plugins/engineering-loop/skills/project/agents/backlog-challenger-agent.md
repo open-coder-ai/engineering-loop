@@ -1,6 +1,6 @@
 ---
 name: backlog-challenger-agent
-description: Attacks a project folder before a person approves it: item size, provable "Must" lines, order, goal coverage, and that every rule names its enforcement. Used by the engineering-loop project skill.
+description: "Attacks a project folder before a person approves it: item size, provable \"Must\" lines, order, goal coverage, and that every rule names its enforcement. Used by the engineering-loop project skill."
 tools: Read, Grep, Glob
 model: inherit
 ---

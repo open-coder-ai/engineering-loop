@@ -5,13 +5,12 @@ import os
 import posixpath
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
 
 import loop_paths
-from loop_md import is_build_output, stop
+from loop_md import console_replace, is_build_output, stop
 
 MARKER = "engineering-loop-verify-checkout"
 RECORD = "verify-checkouts.json"
@@ -109,13 +108,34 @@ def refuse_escaping_links(target, links):
             stop(f"{path} is a symbolic link that leaves the checkout")
 
 
+def default_parent(repo):
+    """Return the folder a checkout goes in by default: the specs repo's .run/verify, which a session may use."""
+    try:
+        specs = loop_paths.locate(repo)["specs"]
+    except loop_paths.NotSet:
+        return tempfile.gettempdir()
+    parent = os.path.join(specs, loop_paths.WORKING.rstrip("/"), "verify")
+    try:
+        os.makedirs(parent, exist_ok=True)
+    except OSError:
+        return tempfile.gettempdir()
+    if git(specs, "check-ignore", "-q", parent).returncode == 1:
+        exclude = git(specs, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.strip()
+        try:
+            with open(exclude, "a", encoding="utf-8") as handle:
+                handle.write("\n" + loop_paths.WORKING + "\n")
+        except OSError:
+            return tempfile.gettempdir()
+    return parent
+
+
 def prepare(repo, commit, into):
     """Clone the repo without sharing files or index, check out the commit detached, and record it."""
     sha = run_git(repo, "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}").strip()
     if not FULL_SHA.match(sha):
         stop(f"{commit} is not a commit")
     top = run_git(repo, "rev-parse", "--show-toplevel").strip()
-    parent = os.path.abspath(into) if into else tempfile.gettempdir()
+    parent = os.path.abspath(into) if into else default_parent(repo)
     if not os.path.isdir(parent):
         stop(f"{parent} is not an existing folder to create the checkout in")
     if inside(parent, top):
@@ -133,7 +153,7 @@ def prepare(repo, commit, into):
         run_git(target, "checkout", "--quiet", "--detach", sha)
         refuse_escaping_links(target, links)
     except SystemExit:
-        shutil.rmtree(target, ignore_errors=True)
+        loop_paths.rmtree(target, ignore_errors=True)
         raise
     with open(marker_path(target), "w", encoding="utf-8") as handle:
         handle.write(f"{sha}\n{token}\n")
@@ -217,7 +237,7 @@ def clean(checkout):
     if any(inside(path, real) for path in guarded):
         stop(f"{checkout} is, or holds, the root, your home, the loop folder or the current folder: left alone")
     try:
-        shutil.rmtree(real)
+        loop_paths.rmtree(real)
     except OSError as error:
         stop(f"{checkout} could not be removed: {error.strerror}")
     del checkouts[real]
@@ -228,12 +248,14 @@ def clean(checkout):
 
 def main(argv=None):
     """Run prepare, status or clean; exit 0 when done, 1 when the checkout changed, 2 when it could not run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prep = commands.add_parser("prepare", help="create a fresh checkout of one commit in a new folder")
     prep.add_argument("--repo", default=".", help="the repository to take the commit from")
     prep.add_argument("--commit", default="HEAD", help="the commit to check out (default HEAD)")
-    prep.add_argument("--into", help="an existing parent folder outside the repo (default: the temp dir)")
+    prep.add_argument("--into", help="an existing parent folder outside the repo "
+                                     "(default: the specs repo's .run/verify, else the temp dir)")
     stat = commands.add_parser("status", help="exit 1 when the checkout's candidate files changed since prepare")
     stat.add_argument("folder", help="the checkout printed by prepare")
     cln = commands.add_parser("clean", help="remove a checkout prepare made, and only that")

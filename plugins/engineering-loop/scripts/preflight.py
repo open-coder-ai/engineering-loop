@@ -14,7 +14,7 @@ import loop_paths
 import merge_policy
 import project_run
 import select_checks
-from loop_md import section, split_command
+from loop_md import console_replace, section, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMANDS = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check",
@@ -78,7 +78,7 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
     except OSError as error:
         return None, error.strerror or "it could not start"
     try:
-        out, _ = process.communicate(timeout=timeout)
+        out, _ = project_run.communicate(process, timeout)
     except subprocess.TimeoutExpired:
         project_run.end_group(process)
         try:
@@ -465,10 +465,11 @@ def probe_agent(ctx, settings):
     agent = ctx["agent"] or (named if named in headless else "claude")
     try:
         allowed = project_run.allowed_commands(text)
-        limits = project_run.read_preflight(text)["session_limits"]
+        found = project_run.read_preflight(text)
+        limits = found["session_limits"]
         top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
-                                        settings=settings)
+                                        settings=settings, permissions=found["permissions"])
     except project_run.Refused as error:
         return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
     lacking = missing_commands(allowed)
@@ -594,6 +595,7 @@ def run_checks(ctx, out=sys.stdout):
 
 def main(argv=None):
     """Run the checks; exit 0 when every one passes or skips, 1 when any fails, 2 when they could not run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("words", nargs="*", help="[check] [project folder]; found from the repo if omitted")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")

@@ -8,7 +8,7 @@ import sys
 
 import loop_paths
 from check_sizing import changed_files, matches, parse_block, sizing_line
-from loop_md import read_text, stop
+from loop_md import console_replace, read_text, stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AREAS_FILE = os.path.join(HERE, "check_areas.json")
@@ -315,6 +315,7 @@ def diff(args):
 
 def main(argv=None):
     """Run plan or diff; exit 0 when done, 1 when the diff touches an undeclared area, 2 when it could not check."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     pln = commands.add_parser("plan", help="the areas a plan's tasks declare")

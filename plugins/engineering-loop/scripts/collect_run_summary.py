@@ -10,7 +10,7 @@ import sys
 import time
 
 import loop_paths
-from loop_md import read_text, section, stop, table_rows, write_atomic
+from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
 
 STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
@@ -38,6 +38,7 @@ REQUIRED = {
     "send-back": ("task", "sent_back", "lines"),
     "recheck": ("task", "sent_back", "withdrawn", "stood"),
     "plan-gap": ("task", "why"),
+    "spec-gap": ("task", "why"),
 }
 PLAN_GAP_LIMIT = 3
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
@@ -195,6 +196,9 @@ def record(args):
                   "mark it failed and its dependents blocked")
             return 1
         print(f"plan-gap: {count} of {PLAN_GAP_LIMIT - 1} allowed for {args.task}")
+    if args.kind == "spec-gap" and sum(1 for event in load_or_empty(args.spec_dir) if event["kind"] == "spec-gap") > 1:
+        print(f"second SPEC GAP in this run: {args.task} fails, with the finding as the reason")
+        return 1
     return 0
 
 
@@ -569,7 +573,7 @@ def red_runs(args):
 
 def fingerprint(args):
     """Record a task's failure fingerprint; exit 1 when the same failure came twice running."""
-    text = read_text(args.file) if args.file else sys.stdin.read()
+    text = read_text(args.file) if args.file else stdin_text()
     if not text.strip():
         stop("fingerprint needs the failing check output, from --file or stdin")
     value = fingerprint_of(text)
@@ -725,7 +729,7 @@ def given_paths(spec_dir):
 def save_findings(args):
     """Save a stdin reply as the findings file the orchestrator named at `begin`; record nothing."""
     target = findings_target(args.spec_dir, args.file)
-    text = sys.stdin.read().rstrip() + "\n"
+    text = stdin_text().rstrip() + "\n"
     if findings_rel(args.spec_dir, target) not in given_paths(args.spec_dir):
         print(f"save-findings: REFUSED, nothing written; {args.file} is not a path the orchestrator gave "
               "(begin --findings-file); write only the exact file you were given")
@@ -1073,6 +1077,7 @@ def progress(args):
 
 def main(argv=None):
     """Run record, write, budget or findings; exit 0 when done, 1 when a limit or count is not met, 2 on bad input."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="append one event to .run/run-log.jsonl")

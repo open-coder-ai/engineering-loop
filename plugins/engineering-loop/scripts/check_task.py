@@ -4,6 +4,8 @@ import os
 import subprocess
 import sys
 
+from loop_md import console_replace
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -32,6 +34,7 @@ def one_line(name, lines):
 
 def main(argv=None):
     """Run the three checks; exit 0 when all pass, 1 when one fails, 2 when one could not check."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("spec_dir", help="the spec folder in the specs repo")
     parser.add_argument("--task", required=True, help="task ID, for example T01")

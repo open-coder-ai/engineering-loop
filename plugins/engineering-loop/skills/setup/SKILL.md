@@ -57,8 +57,8 @@ and record only commands that work.
 ## 4. Guardrails (Chock)
 Chock is the enforcement layer; the loop's own rules are only instructions. Read `guardrails.md`: only a person
 changes what is enforced, and you never push Chock. Do not unset the agent marker to get round a refusal. What you may
-run: `chock status`, `chock check`, `chock doctor`, `chock sync --check`, and `chock sync --committed`, which arms a
-clone from what is already committed.
+run: `chock status`, `chock check`, `chock doctor` and `chock sync --check`. Arming a clone is the person's; an item
+session never does it (`guardrails.md`).
 
 Chock can sit at two levels (repo, agent: `guardrails.md`), and they are offered as two separate choices. Neither is
 required, and the repo is never the default. The agent level writes nothing into the repo and has no commit gate or CI
@@ -66,10 +66,10 @@ gate.
 
 
 1. **Check both levels.** Install nothing in order to check.
-   - Repo: `.chock/` and `chock.lock` exist in the repo.
+   - Repo: `.chock/` is committed (`git ls-files .chock` lists a file). With nothing committed, run no `chock` command.
    - Agent: the tool's own plugin list shows a Chock plugin (Claude Code: `claude plugin list`, a plugin from the
      `chock` marketplace or `chock-guardrails`); where the `chock` command is present, `chock bundle status` too.
-2. **Chock is at the repo level:** arm this clone with `chock sync --committed`; then `chock doctor`, `chock check`,
+2. **Chock is at the repo level:** run `chock doctor`, `chock check`,
    `chock status`. Record the policies and their tiers.
 3. **Chock is at the agent level:** record the plugins the list shows. There is nothing to arm.
 4. **Chock is at either level, or both:** that is the person's setup. Write what you found into

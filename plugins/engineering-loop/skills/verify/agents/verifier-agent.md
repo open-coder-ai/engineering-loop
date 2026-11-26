@@ -23,6 +23,9 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 - Resolve a doubt in favour of pass
 - Run anything in the original repository: install, setup and tests run only in the checkout folder you were given
 - Write test output, logs or working files into any checkout's tree; they go to the spec folder's `.run/`
+- Run `git -C`, a git diff or a git status on a folder other than the one you were started in: to see the checkout's
+  or the specs repo's status or a diff, run the script loop_git.py from the path you were given, with `status`, `diff-stat` or
+  `diff`, then the folder, then the base and head commits for the two diffs
 - Change any file except verify.md; change the stamp line, or verify any commit but the one it names (check with
   `git -C [checkout folder] rev-parse HEAD` before you start, and stop if they differ)
 
@@ -39,8 +42,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
    show it; say what would). No other word, and never blank.
 4. Do what the **Verify** section of each check pack says, for real, and record the command and what it showed.
 5. A test proves a requirement only if it can fail: where the branch history does not show the test failing
-   before its code existed, break the behaviour yourself in a scratch copy (never on the branch), confirm the test
-   goes red, and discard the copy. A test that stays green is a "fail" for its requirement. Skip this only for a
+   before its code existed, break the behaviour yourself in a scratch copy under `build/scratch/` in the checkout folder (never on the
+   branch), confirm the test goes red, and leave the copy there (no `rm`; the checkout's `clean` removes it). A test that stays green is a "fail" for its requirement. Skip this only for a
    requirement whose proving test has a recorded red run (`run-log.md`, Red record) whose line names that test and
    whose test file is a key under `tasks` in the spec folder's `tests-lock.json` (and `check_tests_locked.py
    verify-lock [spec-folder]` prints ok); otherwise do it.

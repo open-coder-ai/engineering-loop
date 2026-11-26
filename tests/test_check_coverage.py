@@ -23,10 +23,10 @@ def fixture_repo():
     return _REPO[0].name
 
 
-def cover(folder, *args):
+def cover(folder, *args, env=None):
     """Run check_coverage.py from the spec folder; a verify-stage run is given a repo, which it now requires."""
     repo = [] if "plan" in args or "--repo" in args else ["--repo", fixture_repo()]
-    return run_script("check_coverage.py", folder, *args, *repo, cwd=folder)
+    return run_script("check_coverage.py", folder, *args, *repo, cwd=folder, env=env)
 
 SPEC = """# Spec 001: Export
 
@@ -340,6 +340,15 @@ class ShowOneTask(unittest.TestCase):
         code, out, _ = self.show("T01", TASK_PLAN.replace("Requirements: R1", "Requirements: none"))
         self.assertEqual(code, 1)
         self.assertIn("lists no requirements", out)
+
+    def test_a_character_the_console_cannot_encode_is_printed_as_a_question_mark_not_a_crash(self):
+        plan = TASK_PLAN.replace("Stream the rows, never buffer them.", "Stream the rows \u2192 never buffer them.")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "plan.md", plan)
+        code, out, err = cover(folder.name, "--task", "T01", env={"PYTHONIOENCODING": "cp1252"})
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("Stream the rows ? never buffer them.", out)
 
     def test_the_task_view_needs_no_spec_md(self):
         code, out, err = self.show("T01")

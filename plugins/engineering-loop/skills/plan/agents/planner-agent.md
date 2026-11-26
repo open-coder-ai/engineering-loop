@@ -1,6 +1,6 @@
 ---
 name: planner-agent
-description: Writes plan.md from a spec: approach, logged decisions, requirement coverage, risks and sized tasks. Decides between options itself. Used by the engineering-loop plan stage.
+description: "Writes plan.md from a spec: approach, logged decisions, requirement coverage, risks and sized tasks. Decides between options itself. Used by the engineering-loop plan stage."
 tools: Read, Grep, Glob, Write, Edit
 model: inherit
 ---
@@ -12,7 +12,7 @@ spec.md, `[spec-folder]/.run/handoff/current-state.md`, the plan template, the s
 **Plan** section of every check pack (one per area a task can touch: api, ui, data, security, infra, dependencies, docs).
 The path of `evidence.md`.
 For an item of a project also `rules.md`, `decisions.md` and the project's check packs: a plan breaks no rule and
-no decision, and a decision with architectural impact cites the ID in `decisions.md` that covers it.
+no decision, and a decision with architectural impact cites what covers it, as `project-mode.md` (Plan) says.
 On a fix round: the findings file, or the result of a check that failed. On a PLAN GAP from build or a failed
 requirement from verify: the question or the finding and the task or requirement concerned.
 

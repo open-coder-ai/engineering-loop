@@ -41,8 +41,14 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   and `decisions.md` too. Put the `Read:` line under the title of `spec.md` the spec skill asks for.
 - **Plan.** Give the explorer the spec's `Read:` line to start from, and the planner and the challenger `rules.md`,
   `decisions.md` and the packs in `project/checks/`. Park
-  before any code when a decision marked "architectural impact: yes" cites no ID in `decisions.md`, when a guardrail
+  before any code when a decision marked "architectural impact: yes" cites nothing that covers it, when a guardrail
   forecast entry only a person can clear remains, or when a new dependency is not under "Allowed dependencies".
+  Never mark a decision "architectural impact: yes" without citing an ID in `decisions.md` or, when its only effect is
+  what an approved backlog item's Must line requires, that item and line (for example `W003 Must`). Never cite a
+  Must line that is not this item's, as `spec.md` states it, and never cite one whose text does not require the
+  decision, or cite one for a decision that goes beyond it: it needs an ID in `decisions.md`, or the item parks.
+- **SPEC GAP.** A finding that a requirement cannot be met as written parks the item: `result.json` `parked`, the
+  finding as the reason. Never re-spec unattended.
 - **Build.** `select_checks.py` also reads `project/checks/`. A guardrail refusal that asks for a person parks that
   task; tasks that do not depend on it are still built, and the item ends as parked.
 - **Verify.** "Commands run" includes the rule tests; a failure there goes to plan through the verify stage like a failed requirement,

@@ -2,7 +2,9 @@
 import argparse
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,6 +57,43 @@ def expected():
     return files
 
 
+def git(root, *args):
+    """Return git's stdout in root, or None when the command fails."""
+    try:
+        result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def numbers(version):
+    """Return a version's dotted numbers as a tuple that compares."""
+    return tuple(int(part) for part in re.findall(r"\d+", version))
+
+
+def version_check(root, base, explicit=False):
+    """Return (status, message): fail when the plugin changed against base but its version did not increase."""
+    missing = "fail" if explicit else "skip"
+    verb = "failed" if explicit else "skipped"
+    point = None
+    if git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}") is not None:
+        point = git(root, "merge-base", base, "HEAD")
+    if point is None:
+        return missing, f"version check {verb}: no base ref {base} or no git here (shallow clone?)"
+    point = point.strip()
+    changed = (git(root, "diff", "--name-only", point, "--", "plugins/engineering-loop") or "").split()
+    old = git(root, "show", f"{point}:plugins/engineering-loop/{SOURCE}")
+    found = json.loads(read(os.path.join(root, "plugins", "engineering-loop", SOURCE)))["version"]
+    if not changed or old is None:
+        return "ok", "version check ok"
+    current = json.loads(old)["version"]
+    if numbers(found) > numbers(current):
+        return "ok", "version check ok"
+    return "fail", (f"{changed[0]} changed against {base} ({len(changed)} file(s) under plugins/engineering-loop) "
+                    f"but the version did not increase: {base} has {current}, found {found}; bump \"version\" in "
+                    f"plugins/engineering-loop/{SOURCE}, then run: python tools/build_packaging.py")
+
+
 def build(name, out):
     """Build the plugin as a folder for a tool that installs from a local folder and reads only its own manifest."""
     vendors = json.loads(read(os.path.join(ROOT, "tools", "vendors.json")))
@@ -95,6 +134,8 @@ def main(argv=None):
                         help="build the plugin as a folder for this agent (antigravity, goose)")
     parser.add_argument("--out", metavar="FOLDER",
                         help="with --build: the folder to build into, outside this repo's plugin")
+    parser.add_argument("--base", default=None,
+                        help="with --check: the ref the version is compared against; must exist (default origin/main)")
     args = parser.parse_args(argv)
     if args.build:
         if not args.out:
@@ -108,6 +149,10 @@ def main(argv=None):
             print(f"out of date: {path}")
         if drift:
             print("run: python tools/build_packaging.py")
+            return 1
+        status, message = version_check(ROOT, args.base or "origin/main", bool(args.base))
+        print(f"packaging: {message}")
+        if status == "fail":
             return 1
         print(f"packaging: ok ({len(files)} generated file(s) current)")
         return 0

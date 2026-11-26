@@ -11,8 +11,8 @@ orchestrator agent. Here you never write or fix code or tests: you start agents,
 The plan decides and build implements it (rules: The plan decides); what the plan lacks is a PLAN GAP. Finding `[spec-folder]` when this stage is used on its own: see "A stage used on its own" under the spec folder in the rules skill.
 
 ## Before the first task: the baseline
-Once, on the loop branch's head before any task, run the whole suite as step 5 does and save its output to
-`[spec-folder]/.run/handoff/baseline.log`; write the names of any failing tests to
+Once, on the loop branch's head before any task, run the whole suite as step 5 does and write its output to
+`[spec-folder]/.run/handoff/baseline.log` with the Write tool (never a shell redirection: `>` is not an allowed command); write the names of any failing tests to
 `[spec-folder]/.run/handoff/baseline.md` (none: say so). A test red there is pre-existing: name it as such and never
 send it to an agent as a regression of a task; a test red later that is not in `baseline.md` is the task's. Say in
 progress.md that the baseline was red; verify still needs the suite green.
@@ -119,7 +119,8 @@ progress.md that the baseline was red; verify still needs the suite green.
    waive one. Re-run the check that failed, then verify-lock (`check_task.py`); after any fix round that changed code, re-run step 5's
    whole-suite run before the commit, which happens only on green; each reviewer re-reviews only
    what changed, from its own earlier findings. A finding that asks for something the plan lacks is a PLAN GAP, not a
-   fix round.
+   fix round. A finding that a requirement cannot be met as written (`findings-format.md`) is neither: it is a SPEC GAP
+   (below); never send it to the implementer.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
    its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", record the task in
@@ -146,6 +147,13 @@ An agent returns "PLAN GAP" or "TEST QUESTION", or your check finds EXCEEDED, UN
 write the one question to `[spec-folder]/.run/handoff/T[nn]/gap.md`. Run the plan stage's fix round on that task (plan,
 step 6), read the amended task again (step 1) and resume; independent tasks carry on. You never edit plan.md. A gap whose answer is already in the plan is a fix round for the task, not a gap. Record
 every PLAN GAP with `collect_run_summary.py record [spec-folder] plan-gap --task T[nn] --why [reason]`; the third on one task exits 1 ("third PLAN GAP: the task fails").
+
+## A SPEC GAP
+A finding that a requirement cannot be met as written (`findings-format.md`): stop that task and write the finding to its
+`gap.md`. In an item run (`project-mode.md`) do not re-spec: end the item `parked`. Otherwise record `collect_run_summary.py record [spec-folder] spec-gap --task T[nn] --why [the finding]`
+(a second one in the run exits 1: the task fails, the finding is the reason), run spec step 6 once for that requirement
+(rewrite it, critic re-run), then the plan stage's fix round on the task and resume. Never rewrite a requirement yourself
+outside spec step 6, and never build against it as written.
 
 ## After the last task
 - Collect every `non-blocking:` line of the run's findings files into

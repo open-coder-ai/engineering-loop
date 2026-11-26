@@ -11,6 +11,7 @@ from helpers import SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
+import project_run  # noqa: E402
 import project_verify  # noqa: E402
 
 CASE = "project-three-items"
@@ -157,6 +158,12 @@ class ProjectDryRun(Sandbox):
         self.assertEqual(self.git(self.production, "branch", "--format=%(refname:short)"), "main")
         self.assertEqual(self.git(self.production, "remote"), "origin")
 
+    def test_the_case_decides_that_version_is_an_option_not_a_file_name(self):
+        with open(os.path.join(self.inner, "decisions.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        self.assertIn("`--version` is an option, not a file name", text)
+        self.assertIn("does not count a file named `--version`", text)
+
     def test_the_case_has_three_items_and_one_depends_on_another(self):
         with open(os.path.join(self.inner, "backlog.md"), encoding="utf-8") as handle:
             backlog = handle.read()
@@ -237,6 +244,7 @@ class ProjectDryRun(Sandbox):
         self.assertEqual(code, 0, report)
         self.assertNotIn("FAIL", report)
         self.assertIn("dry run: PASS", report)
+        self.assertNotIn("no task of", report)
         for name in ITEMS:
             for line in (f"{name} ends merged in status.json", f"{name}'s commit is on the project branch",
                          f"{name}'s item branch holds the same commit", f"the project lock holds {name}'s tests"):
@@ -247,6 +255,18 @@ class ProjectDryRun(Sandbox):
         status = load(os.path.join(self.inner, "status.json"))
         self.assertEqual(self.origin_ref("project/tally"), status["items"]["W003"]["commit"])
         self.assertEqual(self.git(self.production, "rev-list", "--count", "main"), "1")
+
+    def test_the_case_sets_auto_and_the_run_records_it_in_status_and_the_record(self):
+        with open(os.path.join(self.inner, "preflight.md"), encoding="utf-8") as handle:
+            self.assertEqual(project_run.read_preflight(handle.read())["permissions"], "auto")
+        self.delivered()
+        status = load(os.path.join(self.inner, "status.json"))
+        self.assertEqual(status["totals"]["modes"], {"auto": 3})
+        self.assertEqual([status["items"][name]["session_modes"] for name in ITEMS], [["auto"]] * 3)
+        with open(os.path.join(self.inner, "status.md"), encoding="utf-8") as handle:
+            self.assertIn("permissions auto 3", handle.read())
+        with open(os.path.join(self.folder, project_verify.RECORD), encoding="utf-8") as handle:
+            self.assertIn("- Permissions: auto (3 sessions)", handle.read())
 
     def test_an_item_that_was_not_delivered_fails_the_report_and_names_it(self):
         self.delivered({"W003": "fail"})
@@ -294,6 +314,8 @@ class ProjectDryRun(Sandbox):
             json.dump(lock, handle)
         out = self.fails("the project lock holds W002's tests")
         self.assertIn("PASS  the project lock holds W001's tests", out)
+        self.assertIn("no task of W002 in tests-lock.json", out)
+        self.assertEqual(out.count("no task of"), 1)
 
     def test_a_project_folder_edited_after_the_approval_fails_the_report(self):
         self.delivered()

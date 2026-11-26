@@ -23,6 +23,21 @@ def stop(message):
     sys.exit(2)
 
 
+def console_replace():
+    """Make stdout and stderr print a character the console cannot encode as `?`, not crash on it."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
+def stdin_text():
+    """Return stdin decoded as UTF-8, a BOM dropped and a bad byte made U+FFFD, whatever the console's code page."""
+    raw = getattr(sys.stdin, "buffer", None)
+    return raw.read().decode("utf-8-sig", errors="replace") if raw else sys.stdin.read()
+
+
 def split_command(text, windows=None):
     """Split a command line into words; on Windows a backslash stays in the word, and outer quotes are dropped."""
     if not (WINDOWS if windows is None else windows):

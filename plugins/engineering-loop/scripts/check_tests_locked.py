@@ -12,7 +12,7 @@ import time
 import unicodedata
 
 import loop_paths
-from loop_md import git, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
+from loop_md import console_replace, git, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
 
 LOCK = "tests-lock.json"
 ITEM = "item.json"
@@ -980,6 +980,7 @@ def project_sync(args):
 
 def main(argv=None):
     """Run one of the commands; exit 0 when unchanged, 1 when changed, 2 when it could not check."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     rec = commands.add_parser("record", help="full path: record the handed-over test files before the code is written")

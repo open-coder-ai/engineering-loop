@@ -3,23 +3,26 @@ import argparse
 import contextlib
 import datetime
 import decimal
+import glob
 import hashlib
 import json
 import math
 import os
 import re
 import shlex
+import selectors
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 import check_backlog
 import check_tests_locked
 import loop_paths
 import project_verify
-from loop_md import shell_command, split_command
+from loop_md import console_replace, shell_command, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 HEADLESS = os.path.join(HERE, "headless.json")
@@ -33,6 +36,14 @@ GRACE = 5
 COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py takes it as its --timeout default
 MARGIN_SECONDS = 600
 HEARTBEAT = 30
+# Longer than the 13 minutes of silence between two requests that run 2 measured, and than COMMAND_SECONDS (900 s):
+# a silent command or a sub-agent waiting on the model writes no rows, so a shorter default would stop working sessions.
+STALL_MINUTES = 20
+MAX_COST = 10 ** 6
+MAX_TOKENS = 10 ** 9  # a row claiming more than this in one count is not believed
+MINUTE = 60
+PERMISSIONS = ("strict", "auto")
+STALL = re.compile(r"^\[?\s*(\d+|none)\s*\]?\s*(?:minutes?)?$", re.IGNORECASE)
 MAX_OUTPUT = 16 * 1024 * 1024
 SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
 PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
@@ -183,6 +194,8 @@ def read_preflight(text):
         raise Refused("preflight.md has no 'Per session: [n or none] turns \u00b7 [n or none] usd' line, a "
                       "positive whole number of turns and a positive amount, or none")
     after = re.search(r"\d+", field(text, "Stop after") or "")
+    stall = stall_minutes(field(text, "Stall after"))
+    permissions = permission_mode(field(text, "Permissions"))
     suite, later = [], []
     for name in SUITE:
         value = field(text, name) or ""
@@ -191,7 +204,33 @@ def read_preflight(text):
                 command.strip() for command in re.findall(r"`([^`]+)`", value)])
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
-            "stop_after": int(after.group()) if after else 3, "suite": suite, "later": later}
+            "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
+            "suite": suite, "later": later}
+
+
+def stall_minutes(value):
+    """Return the minutes of silence that stop a session: the default when the line is absent, None for none.
+
+    Raise Refused when the line is there but is not a positive whole number of minutes, or none.
+    """
+    if value is None:
+        return STALL_MINUTES
+    found = STALL.match(value)
+    if not found or (found.group(1).lower() != "none" and int(found.group(1)) <= 0):
+        raise Refused("preflight.md has no 'Stall after: [n] minutes' line with a positive whole number of minutes, "
+                      "or none (leave the line out for 20)")
+    return None if found.group(1).lower() == "none" else int(found.group(1))
+
+
+def permission_mode(value):
+    """Return the permission mode a session runs in: strict when the line is absent; Refused for any other value."""
+    if value is None:
+        return "strict"
+    word = value.strip("[]` ").lower()
+    if word not in PERMISSIONS:
+        raise Refused(f"preflight.md has 'Permissions: {value}', which is not one of: {', '.join(PERMISSIONS)} "
+                      "(leave the line out for strict)")
+    return word
 
 
 def allowed_commands(preflight):
@@ -257,26 +296,49 @@ def driver_rules(agent):
                     for token, value in values:
                         rule = rule.replace(token, value or "")
                     rules.append(rule)
-    return list(dict.fromkeys(rules + list(entry.get("git_rules", []))))
+    for where in roots:
+        for name in entry.get("scripts", []):
+            for sub in entry.get("script_subs", {}).get(name) or [None]:
+                for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
+                    for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
+                        rule = rule.replace(token, value)
+                    rules.append(rule)
+    return list(dict.fromkeys(rules + list(entry.get("git_rules", [])) + list(entry.get("chock_rules", []))))
 
 
-def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None):
+def twinned(rules, entry):
+    """Return the project's command rules with each python one also written with its flag (python -B)."""
+    before, after = entry.get("twin", [None, None])
+    head, flagged = f"Bash({before}", f"Bash({after}"
+    extra = [flagged + rule[len(head):] for rule in rules if before and rule.startswith(head)
+             and not rule.startswith(flagged)]
+    return list(dict.fromkeys(rules + extra))
+
+
+def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None,
+                 permissions="strict"):
     """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags.
 
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short.
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
-    rules = tool_rules(commands) + driver_rules(agent)
+    rules = twinned(tool_rules(commands), entry) + driver_rules(agent)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
         with open(settings, "w", encoding="utf-8") as handle:
             json.dump({"permissions": {"allow": rules}}, handle, indent=2)
         template, rules = template + [word.replace("__SETTINGS__", settings) for word in entry["settings"]], []
     allowed = entry["join"].join(list(entry.get("tools", [])) + rules)
-    argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
+    modes = entry.get("permission_modes") or {}
+    if permissions not in modes and not override and any("__MODE__" in word for word in template):
+        raise Refused(f"the agent {agent!r} has no permission mode {permissions!r}")
+    argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed)
+            .replace("__MODE__", modes.get(permissions, "")) for word in template]
     if add_dir and not override:
         argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
+    if session_id and not override:
+        argv += [word.replace("__SESSION__", session_id) for word in entry.get("session_id", [])]
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
         if value is not None and override:
@@ -331,12 +393,210 @@ def tokens_of(output):
     return found[0] if found else None
 
 
+def projects_root():
+    """Return the folder Claude Code keeps its transcripts in (its config folder's projects)."""
+    return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude"),
+                        "projects")
+
+
+def first_session(path):
+    """Return the sessionId of the first row of a transcript that has one, or None."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            for _, line in zip(range(20), handle):
+                with contextlib.suppress(ValueError):
+                    row = json.loads(line)
+                    if isinstance(row, dict) and isinstance(row.get("sessionId"), str):
+                        return row["sessionId"]
+    except OSError:
+        pass
+    return None
+
+
+def transcripts_of(session_id, since=None):
+    """Return the transcript files of a session: by its id in the path, then any other by the sessionId in its rows.
+
+    Claude Code keeps <projects>/<cwd with separators as '-'>/<sessionId>.jsonl and, for each sub-agent,
+    <projects>/<same>/<sessionId>/subagents/agent-<id>.jsonl. The cwd encoding differs between systems, so a
+    file whose path does not name the session is still taken when its rows do; `since` (a time) skips older ones.
+    """
+    root = glob.escape(projects_root())
+    found = set(glob.glob(os.path.join(root, "*", glob.escape(session_id) + ".jsonl")))
+    found.update(glob.glob(os.path.join(root, "*", glob.escape(session_id), "**", "*.jsonl"), recursive=True))
+    if since is not None:
+        for pattern in (("*", "*.jsonl"), ("*", "*", "subagents", "*.jsonl")):
+            for path in glob.glob(os.path.join(root, *pattern)):
+                with contextlib.suppress(OSError):
+                    if path not in found and os.path.getmtime(path) >= since and first_session(path) == session_id:
+                        found.add(path)
+    return sorted(found)
+
+
+def transcript_usage(paths, session_id):
+    """Return what the transcripts record for a session, or None when they hold no assistant message.
+
+    One API message appears in several rows (one per content block) with the same id and usage, so it is counted
+    once. {"tokens": input + output + cache creation + cache read, "cache_read", "cost": the last cost-state
+    totalCostUSD, which covers the sub-agents, or None when no transcript records one, "messages"}.
+    """
+    messages, cost = {}, None
+    for path in paths:
+        try:
+            handle = open(path, encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        with handle:
+            for line in handle:
+                try:
+                    row = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(row, dict) or row.get("sessionId", session_id) != session_id:
+                    continue
+                message = row.get("message")
+                if row.get("type") == "assistant" and isinstance(message, dict) and isinstance(
+                        message.get("usage"), dict):
+                    key = str(message.get("id") or row.get("requestId") or row.get("uuid") or len(messages))
+                    messages[key] = message["usage"]
+                elif row.get("type") == "cost-state":
+                    value = row.get("totalCostUSD")
+                    if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= MAX_COST:
+                        cost = value
+    if not messages:
+        return None
+    keys = ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    counted = [[usage[key] if type(usage.get(key)) is int and 0 <= usage[key] <= MAX_TOKENS else 0 for key in keys]
+               for usage in messages.values()]
+    return {"tokens": sum(sum(row) for row in counted), "cache_read": sum(row[3] for row in counted), "cost": cost,
+            "messages": len(messages)}
+
+
+def recover_usage(session_id, since=None):
+    """Return the usage a session's transcripts record (see transcript_usage), or None when none can be read."""
+    return transcript_usage(transcripts_of(session_id, since), session_id) if session_id else None
+
+
+def watched_files(ctx, entry, session_id):
+    """Return the files whose growth shows a session is working: its transcripts and the item's run logs."""
+    found = set(transcripts_of(session_id))
+    if entry is not None and ctx.get("folder") and entry.get("floor") is not None:
+        for number, name in loop_paths.numbered(ctx["folder"]):
+            if number > entry["floor"]:
+                found.add(os.path.join(ctx["folder"], name, ".run", "run-log.jsonl"))
+    return found
+
+
+def growth_mark(paths):
+    """Return a value that changes whenever one of the files appears, grows or is written."""
+    mark = []
+    for path in sorted(paths):
+        with contextlib.suppress(OSError):
+            info = os.stat(path)
+            mark.append((path, info.st_size, info.st_mtime_ns))
+    return tuple(mark)
+
+
+def exited_unreaped(process, timeout):
+    """Wait up to timeout for the leader to exit, unreaped: True if it has, False if running, None if reaped."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT) is not None:
+                return True
+        except ChildProcessError:
+            return None
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.02)
+
+
+def can_wait_unreaped():
+    """Say whether this platform can wait for a child without reaping it (os.waitid; not on macOS)."""
+    return hasattr(os, "waitid")
+
+
+def wait_leader(process, timeout):
+    """Wait for the leader to exit without reaping it, so its zombie keeps the pgid for the sweep; raise on timeout.
+
+    Without os.waitid (macOS) this is Popen.wait, which reaps; end_group then takes its no-waitid branch, the old
+    sweep, which signals the group even though the leader is reaped.
+    """
+    if not can_wait_unreaped():
+        return process.wait(timeout=timeout)
+    if exited_unreaped(process, timeout) is False:
+        raise subprocess.TimeoutExpired(process.args, timeout)
+    return None
+
+
+def drain(pipe, sink):
+    """Read what a non-blocking pipe holds now into sink; return False at end of file."""
+    while True:
+        try:
+            data = os.read(pipe.fileno(), 65536)
+        except BlockingIOError:
+            return True
+        if not data:
+            return False
+        sink.append(data)
+
+
+def communicate(process, timeout):
+    """Return (stdout, stderr) once the leader exits, leaving it unreaped; raise TimeoutExpired at the limit.
+
+    Pipes are drained while waiting, and after the leader exits until each is empty, but not waited on to end of
+    file: a grandchild holding one open must not stall the caller, which sweeps the group next. On a timeout the
+    pipes stay open for the caller's Popen.communicate; on any other exception they are closed.
+    Without os.waitid this is Popen.communicate.
+    """
+    pipes = [pipe for pipe in (process.stdout, process.stderr) if pipe is not None]
+    if not can_wait_unreaped():
+        return process.communicate(timeout=timeout)
+    if not pipes:
+        wait_leader(process, timeout)
+        return None, None
+    chunks = {pipe: [] for pipe in pipes}
+    deadline = time.monotonic() + timeout
+    try:
+        with selectors.DefaultSelector() as selector:
+            for pipe in pipes:
+                os.set_blocking(pipe.fileno(), False)
+                selector.register(pipe, selectors.EVENT_READ)
+            while True:
+                exited = exited_unreaped(process, 0)
+                for key, _ in selector.select(0 if exited else 0.05):
+                    if not drain(key.fileobj, chunks[key.fileobj]):
+                        selector.unregister(key.fileobj)
+                if exited is not False:
+                    for pipe in pipes:
+                        drain(pipe, chunks[pipe])
+                    break
+                if time.monotonic() >= deadline:
+                    raise subprocess.TimeoutExpired(process.args, timeout)
+    except subprocess.TimeoutExpired:
+        raise
+    except BaseException:
+        for pipe in pipes:
+            pipe.close()
+        raise
+    texts = []
+    for pipe in (process.stdout, process.stderr):
+        raw = b"".join(chunks.get(pipe, []))
+        texts.append(None if pipe is None else raw.decode(pipe.encoding, pipe.errors or "strict")
+                     if hasattr(pipe, "encoding") else raw)
+    return tuple(texts)
+
+
 def end_group(process, grace=True):
-    """End a session and its process group: TERM, a grace period, then KILL; never wait without a limit."""
+    """End a session and its process group: TERM, a grace period, then KILL; never wait without a limit.
+
+    A group is signalled only while its leader is unreaped: a zombie leader keeps the pgid reserved, a reaped one
+    frees it for an unrelated process. A normal exit is waited for with wait_leader or communicate, then swept here
+    with grace=False, which reaps last. Without os.waitid (macOS) the old order stays, reuse window included.
+    """
     if os.name == "nt":
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=30)
-    else:
+    elif not can_wait_unreaped():
         if grace:
             with contextlib.suppress(OSError):
                 os.killpg(process.pid, signal.SIGTERM)
@@ -344,8 +604,21 @@ def end_group(process, grace=True):
                 process.wait(timeout=GRACE)
         with contextlib.suppress(OSError):
             os.killpg(process.pid, signal.SIGKILL)
+    elif process.returncode is not None or exited_unreaped(process, 0) is None:
+        return  # reaped elsewhere: its pgid may already be someone else's, so signalling nothing is the safe choice
+    else:
+        for sig in (signal.SIGTERM, signal.SIGKILL)[0 if grace else 1:]:
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, sig)
+            if sig == signal.SIGKILL or exited_unreaped(process, GRACE) is None:
+                break
+        exited_unreaped(process, GRACE)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=GRACE)
+    if not grace:  # a normal exit: communicate() did not close the pipes
+        for pipe in (process.stdout, process.stderr):
+            if pipe is not None:
+                pipe.close()
 
 
 def output_of(path):
@@ -372,7 +645,7 @@ def run_command(argv, folder, env=None, base="", timeout=600):
     except OSError:
         return 2
     try:
-        process.communicate(timeout=timeout)
+        communicate(process, timeout)
     except subprocess.TimeoutExpired:
         end_group(process)
         with contextlib.suppress(subprocess.TimeoutExpired):
@@ -487,16 +760,21 @@ def drop_lock(ctx):
 def render(status):
     """Return status.md: one line of totals and a table of the items."""
     totals = status["totals"]
-    usd = f" · usd {totals['usd']:.4f}" if totals.get("sessions_costed") else ""
+    least = "at least " if totals.get("tokens_lower_bound") else ""
+    usd = ""
+    if totals.get("sessions_costed") or totals.get("sessions_recovered"):
+        usd = f" · usd {'at least ' if totals.get('usd_lower_bound') else ''}{totals.get('usd', 0.0):.4f}"
+    modes = "".join(f" · permissions {name} {number}" for name, number in totals.get("modes", {}).items())
     lines = [f"# Project status: {status['project']}", "",
              f"Branch: {status['branch']} · started {totals['started_at']} · sessions {totals['sessions']} · tokens "
-             f"{totals['tokens'] if totals['tokens'] is not None else 'unmeasured'} (cache reads "
-             f"{totals.get('cache_read_tokens', 0)}){usd} · agent runs "
+             f"{least + str(totals['tokens']) if totals['tokens'] is not None else 'unmeasured'} (cache reads "
+             f"{totals.get('cache_read_tokens', 0)}){usd}{modes} · agent runs "
              f"{totals['agent_runs']} (self-reported, never a limit)"]
     if status.get("session"):
         held = status["session"]
-        lines += ["", f"Session running: process {held.get('pid')} since {held.get('started_at')}, last heartbeat "
-                      f"{held.get('heartbeat_at') or 'none yet'}"]
+        lines += ["", f"Session running ({held.get('permissions', 'strict')}): process {held.get('pid')} since "
+                      f"{held.get('started_at')}, last heartbeat {held.get('heartbeat_at') or 'none yet'}, "
+                      f"last progress {held.get('progress_at') or 'none yet'}"]
     if status["stopped"]:
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("probe_note"):
@@ -513,7 +791,11 @@ def render(status):
 
 def save(ctx, status):
     """Write status.json and status.md in the project folder."""
-    status["totals"]["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
+    totals = status["totals"]
+    totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
+    totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
+        totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
+    totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
     write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
     write_atomic(ctx["status_md"], render(status))
 
@@ -694,7 +976,7 @@ def run_suite(ctx, tree, commands=None):
         except OSError:
             return command
         try:
-            process.communicate(timeout=ctx["cfg"]["hours"] * 3600)
+            communicate(process, ctx["cfg"]["hours"] * 3600)
         except subprocess.TimeoutExpired:
             end_group(process)
             with contextlib.suppress(subprocess.TimeoutExpired):
@@ -781,10 +1063,13 @@ def run_session(ctx, status, prompt, entry=None):
     budget_stop(ctx, status)
     totals = status["totals"]
     stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
+    session_id = str(uuid.uuid4())
+    mode = ctx["cfg"].get("permissions", "strict")
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"],
-                        ctx["specs"], stem + ".settings.json")
+                        ctx["specs"], stem + ".settings.json", session_id, permissions=mode)
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals["sessions"] += 1
+    totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
@@ -792,16 +1077,23 @@ def run_session(ctx, status, prompt, entry=None):
                                        **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
-    begun = time.monotonic()
+    begun = last_progress = time.monotonic()
+    started = time.time() - 5
     before = (entry or {}).get("elapsed") or 0.0
     finished = True
+    stall = ctx["cfg"].get("stall_minutes", STALL_MINUTES)
     try:
-        status["session"] = {"pid": process.pid, "started_at": now()}
+        status["session"] = {"pid": process.pid, "started_at": now(), "session_id": session_id,
+                             "permissions": mode, "progress_at": now()}
+        if entry is not None:
+            entry.setdefault("session_ids", []).append(session_id)
+            entry.setdefault("session_modes", []).append(mode)
+        mark = growth_mark(watched_files(ctx, entry, session_id)) if stall else ()
         save(ctx, status)
         deadline = begun + max(0.0, min(ctx["cfg"]["hours"] * 3600 - before, project_seconds_left(ctx, status)))
         while True:
             try:
-                process.wait(timeout=max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
+                wait_leader(process, max(0.0, min(HEARTBEAT, deadline - time.monotonic())))
                 end_group(process, grace=False)
                 break
             except subprocess.TimeoutExpired:
@@ -809,6 +1101,17 @@ def run_session(ctx, status, prompt, entry=None):
                     end_group(process)
                     finished = False
                     break
+                if stall:
+                    seen = growth_mark(watched_files(ctx, entry, session_id))
+                    if seen != mark:
+                        mark, last_progress = seen, time.monotonic()
+                        status["session"]["progress_at"] = now()
+                    elif time.monotonic() - last_progress >= stall * MINUTE:
+                        end_group(process)
+                        finished = False
+                        if entry is not None:
+                            entry["stalled"] = stall
+                        break
                 status["session"]["heartbeat_at"] = now()
                 if entry is not None:
                     entry["elapsed"] = before + time.monotonic() - begun
@@ -819,23 +1122,40 @@ def run_session(ctx, status, prompt, entry=None):
         if entry is not None:
             entry["elapsed"] = before + time.monotonic() - begun
         with contextlib.suppress(Exception):
+            count_session(totals, stem + ".out", session_id, started)
+        with contextlib.suppress(Exception):
             save(ctx, status)
         raise
     status["session"] = None
     if entry is not None:
         entry["elapsed"] = before + time.monotonic() - begun
-    add_usage(totals, output_of(stem + ".out"))
+    count_session(totals, stem + ".out", session_id, started)
     return finished
 
 
-def add_usage(totals, output):
-    """Add the tokens and cost a session's output reports to the totals; a session that reports none is unmeasured."""
+def count_session(totals, output_path, session_id, started):
+    """Count a session in the totals: from its output, or, when that holds no usage, from its transcripts."""
+    output = output_of(output_path)
+    add_usage(totals, output, None if usage_of(output) is not None else recover_usage(session_id, started))
+
+
+def add_usage(totals, output, recovered=None):
+    """Add the tokens and cost a session's output reports to the totals; a session that reports none is unmeasured.
+
+    `recovered` is what its transcripts record, used only when the output reports no usage. Its cost is the
+    cost-state of the main transcript; with none, the session stays uncosted and the usd total a lower bound.
+    """
     measured = usage_of(output)
+    if measured is None and recovered:
+        measured = (recovered["tokens"], recovered["cache_read"])
+        totals["sessions_recovered"] = totals.get("sessions_recovered", 0) + 1
     if measured is not None:
         totals["sessions_measured"] += 1
         totals["tokens"] = (totals["tokens"] or 0) + measured[0]
         totals["cache_read_tokens"] = totals.get("cache_read_tokens", 0) + measured[1]
     cost = cost_of(output)
+    if cost is None and recovered and usage_of(output) is None:
+        cost = recovered["cost"]
     if cost is not None:
         totals["sessions_costed"] = totals.get("sessions_costed", 0) + 1
         totals["usd"] = totals.get("usd", 0.0) + cost
@@ -990,7 +1310,8 @@ def end_item(ctx, status, item, entry, spec):
     status["streak"] = 0 if entry["state"] == "merged" else status["streak"] + 1
     settle(status, ctx["backlog"])
     save(ctx, status)
-    publish(ctx, f"project status: {item} {entry['state']}")
+    result = os.path.join(spec, "result.json") if spec else None
+    publish(ctx, f"project status: {item} {entry['state']}", (result,) if result and os.path.isfile(result) else ())
     print(f"{item}: {entry['state']}" + (f" ({entry['reason']})" if entry["reason"] else ""))
 
 
@@ -1037,6 +1358,11 @@ def drive_item(ctx, status, item, prompt):
         print(f"{item}: starting a session (attempt {entry['attempts']})")
         run_session(ctx, status, prompt, entry)
         spec = spec_for(ctx, item, entry["floor"])
+        stalled = entry.pop("stalled", None)
+        if stalled:
+            entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes; raise `Stall after:` in "
+                         "preflight.md if this project's commands or replies run longer")
+            break
         save(ctx, status)
     else:
         result = result_of(spec, item)
@@ -1067,8 +1393,25 @@ def next_repair(status):
     return f"R{sum(1 for name in status['items'] if name.startswith('R')) + 1:03d}"
 
 
+def leave_on_project_branch(ctx, status, tip):
+    """Check the project branch out in the production clone, so a record is committed where the gate allows it."""
+    repo, branch = ctx["production"], status["branch"]
+    if run_git(repo, "rev-parse", "--abbrev-ref", "HEAD")[1] == branch and run_git(repo, "rev-parse", "HEAD")[1] == tip:
+        return
+    local = run_git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+    if local[0] == 0 and not is_ancestor(repo, local[1], tip):
+        print(f"warning: the local {branch} is not behind the project branch head; the clone is left where it is",
+              file=sys.stderr)
+        return
+    code, output = run_git(repo, "checkout", "--quiet", "-B", branch, tip)
+    if code != 0:
+        print(f"warning: the production clone could not be left on {branch}: {output}", file=sys.stderr)
+
+
 def finish(ctx, status, checked=False):
-    """Prepare the final record on the project branch head and print the pull request command; open nothing.
+    """Leave the clone on the project branch, prepare the final record and print the next steps; open nothing.
+
+    The driver commits the draft record to the specs repo (publish below); the judge commits the judged one.
 
     Return 0 when the project is complete and the record stands, 1 otherwise (the reason is in the status).
     """
@@ -1078,6 +1421,7 @@ def finish(ctx, status, checked=False):
         if item["state"] == "merged" and not (FULL.match(str(item.get("commit"))) and is_ancestor(
                 ctx["production"], item["commit"], tip)):
             raise Refused(f"status.json says {name} is merged, but git does not have its commit on {status['branch']}")
+    leave_on_project_branch(ctx, status, tip)
     tested = ctx.get("suite_tip") in (None, tip)  # a green run of the loop on an earlier tip is run again
     failing = None if checked and tested else suite_state(ctx, status, tip)
     record = os.path.join(ctx["folder"], project_verify.RECORD)
@@ -1095,6 +1439,8 @@ def finish(ctx, status, checked=False):
         status["stopped"] = {"reason": "the project is incomplete: items are failed, parked or blocked",
                              "needs": "a person to read the status and the record before opening the pull request"}
     save(ctx, status)
+    if status["incomplete"] and (failing or not commands):
+        print(f"finish: incomplete: {item_states(status)}")
     publish(ctx, "project status: final record", (record,) if failing is None and commands else ())
     if failing is None and commands:
         say_next(ctx, status, record)
@@ -1110,16 +1456,33 @@ def record_stands(ctx, status):
         return False
 
 
+def item_states(status):
+    """Return one line naming each item and its state, with the reason where there is one."""
+    return "; ".join(f"{name} {item['state']}" + (f" ({item['reason']})" if item.get("reason") else "")
+                     for name, item in status["items"].items())
+
+
 def say_next(ctx, status, record):
     """Print what a person does next: have the record filled in and checked, then open the pull request."""
     branch, default = status["branch"], ctx["cfg"]["default"]
+    command = (f"gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
+               f"--body-file {shlex.quote(record)}")
+    check = "  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", ctx["folder"],
+                                  "--repo", ctx["production"]])
+    if status["incomplete"]:
+        print(f"finish: incomplete: {item_states(status)}")
+        print(f"finish: the tests pass on the head of {branch}, but not every item merged. The record is {record}")
+        print("finish: it opens nothing and merges nothing. A person reads the status and the record, then checks it:")
+        print(check)
+        print("finish: only after a person has read the record, and chooses to open a pull request for an "
+              "incomplete project:")
+        print("  " + command)
+        return
     print(f"finish: the project branch {branch} is green; the record is {record}")
     print("finish: it opens nothing and merges nothing. When the record is filled in, check it:")
-    print("  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", ctx["folder"],
-                               "--repo", ctx["production"]]))
+    print(check)
     print("finish: then a person opens the pull request (the gate refuses it without a current record):")
-    print(f"  gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
-          f"--body-file {shlex.quote(record)}")
+    print("  " + command)
 
 
 def loop(ctx, status, backlog, preflight=False):
@@ -1308,6 +1671,7 @@ def final(args):
 
 def main(argv=None):
     """Run a command; exit 0 when the project is complete, 1 when a stop condition stopped it, 2 when it cannot run."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (

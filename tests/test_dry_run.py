@@ -13,6 +13,7 @@ from helpers import SCRIPTS, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
+import loop_paths  # noqa: E402
 
 SPEC = """# Spec 001: Top words
 
@@ -347,7 +348,7 @@ class DryRun(Sandbox):
             return real(target, *args, **kwargs)
 
         with mock.patch.object(os, "unlink", unlink):
-            dry_run.rmtree(os.path.join(self.sandbox, "objects"))
+            loop_paths.rmtree(os.path.join(self.sandbox, "objects"))
         self.assertTrue(refused)
         self.assertFalse(os.path.exists(os.path.join(self.sandbox, "objects")))
 

@@ -487,5 +487,76 @@ class ApproverText(unittest.TestCase):
                                         r"--approved-by \[?test", relative(path))
 
 
+class SpecScope(unittest.TestCase):
+    """The spec adds no requirement nobody asked for, and a requirement that cannot be met blocks and returns to the spec."""
+
+    def flat(self, *parts):
+        """Return a skill file's text with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, *parts)).split())
+
+    def test_the_spec_stage_refuses_a_requirement_the_request_does_not_ask_for(self):
+        text = self.flat("spec", "SKILL.md")
+        self.assertIn("Never write a requirement that the backlog item or the person's request does not ask for", text)
+        self.assertIn("`## Questions for the plan`, as a question, never as an R row", text)
+
+    def test_the_critic_points_to_the_spec_rule_without_copying_it(self):
+        text = self.flat("spec", "agents", "spec-critic-agent.md")
+        self.assertIn("does not ask for (spec step 2 says where it goes instead)", text)
+        self.assertNotIn("Questions for the plan", text)
+
+    def test_an_unmeetable_requirement_is_blocking_and_goes_back_to_the_spec(self):
+        shared = self.flat("rules", "findings-format.md")
+        self.assertIn("cannot be met as written, on this platform or at all, is `blocking:`. Never mark it `non-blocking:`", shared)
+        self.assertIn("it goes back to the spec, not to a fix round", shared)
+        build = self.flat("build", "SKILL.md")
+        self.assertIn("cannot be met as written (`findings-format.md`) is neither: it is a SPEC GAP (below)", build)
+        self.assertIn("never send it to the implementer", build)
+
+
+class SpecGap(unittest.TestCase):
+    """A requirement that cannot be met has a route: record, re-spec once, bound, and park in an item run."""
+
+    def flat(self, *parts):
+        """Return a skill file's text with its whitespace collapsed."""
+        return " ".join(read(os.path.join(SKILLS, *parts)).split())
+
+    def test_build_routes_it_through_a_spec_gap_with_a_record_and_one_respec(self):
+        text = self.flat("build", "SKILL.md")
+        self.assertIn("## A SPEC GAP", text)
+        self.assertIn("record [spec-folder] spec-gap --task T[nn] --why", text)
+        self.assertIn("run spec step 6 once for that requirement", text)
+        self.assertIn("do not re-spec: end the item `parked`", text)
+
+    def test_the_bound_and_the_log_kind_and_the_item_rule_are_stated_once_where_they_live(self):
+        self.assertIn("At most one SPEC GAP (build) per run", self.flat("rules", "SKILL.md"))
+        self.assertIn("`spec-gap` for a SPEC GAP", self.flat("rules", "run-log.md"))
+        text = self.flat("rules", "project-mode.md")
+        self.assertIn("Never re-spec unattended", text)
+        self.assertIn("`result.json` `parked`, the finding as the reason", text)
+
+    def test_an_architectural_decision_may_cite_the_backlog_item_that_forces_it_and_nothing_else(self):
+        rule = self.flat("rules", "project-mode.md")
+        self.assertIn('Never mark a decision "architectural impact: yes" without citing an ID in `decisions.md` or, '
+                      "when its only effect is what an approved backlog item's Must line requires, that item and "
+                      "line (for example `W003 Must`)", rule)
+        self.assertIn("Never cite a Must line that is not this item's, as `spec.md` states it, and never cite one "
+                      "whose text does not require the decision, or cite one for a decision that goes beyond it: it needs an ID "
+                      "in `decisions.md`, or the item parks", rule)
+        for parts in (("plan", "agents", "planner-agent.md"), ("plan", "agents", "plan-challenger-agent.md")):
+            text = self.flat(*parts)
+            self.assertIn("`project-mode.md` (Plan)", text)
+            self.assertNotIn("Never mark a decision", text)
+        self.assertIn("citing nothing that covers it", self.flat("plan", "agents", "plan-challenger-agent.md"))
+        self.assertIn("Compare the text of a cited Must line with the decision: a citation of another item's line, "
+                      "or of a line that does not require the decision, is blocking",
+                      self.flat("plan", "agents", "plan-challenger-agent.md"))
+
+    def test_cannot_be_met_needs_evidence_and_the_spec_keeps_implied_precision(self):
+        self.assertIn("a test that shows it, or a platform or language limit it cites from documentation",
+                      self.flat("rules", "findings-format.md"))
+        self.assertIn("is not an addition: state it", self.flat("spec", "SKILL.md"))
+        self.assertIn("## Questions for the plan", self.flat("rules", "templates", "spec.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

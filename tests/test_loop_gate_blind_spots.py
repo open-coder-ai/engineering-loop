@@ -79,14 +79,20 @@ class BuiltAtRunTime(Blind):
 
     def test_a_program_or_subcommand_built_at_run_time_is_refused_as_unreadable(self):
         commands = (
-            "$G commit -m x", "${GIT} push origin HEAD", "git $SUB", 'git -C "$NOWHERE" $SUB', 'git "$@"',
+            "$G commit -m x", "${GIT} push origin HEAD", "git $SUB", 'git "$@"',
             '"$(which git)" commit -m x', "`echo git` commit -m x", "$(which git) commit -m x", "$GH pr merge",
-            "gh $SUB", 'gh pr "$ACTION"', "xargs $GIT commit", 'git -C "$NOT_SET_DIR" commit -m x',
+            "gh $SUB", 'gh pr "$ACTION"', "xargs $GIT commit",
             "printf 'git commit -m x' | sh", "echo 'git commit -m x' | bash", "sh <<EOF\ngit commit -m x\nEOF",
             "bash <<'EOF'\ngit status\nEOF",
         )
         for command in commands:
             self.refused_in_known_silent_elsewhere(command)
+
+    def test_a_git_c_command_with_a_variable_after_the_c_folder_is_refused_in_any_folder(self):
+        for command in ('git -C "$NOWHERE" $SUB', "git -C x $x-c core.fsmonitor=x status", 'git -C "$NOT_SET_DIR" commit -m x',
+                        'git -C "$DIR" status'):
+            for cwd, env in ((None, None), (self.tools, None), (self.plain, self.unknown())):
+                self.assertIn("built at run time", self.hook(command, cwd=cwd, env=env) or "", (command, cwd))
 
     def test_launchers_and_wrappers_are_read_through(self):
         self.dirty()
@@ -106,12 +112,12 @@ class BuiltAtRunTime(Blind):
         elsewhere = self.tools
         self.assertIn("spec first", self.hook('git -C "$DIR" commit -m x', cwd=elsewhere))
         self.assertIsNone(self.hook('git -C "$DIR" status', cwd=elsewhere))
-        self.assertIsNone(self.hook('git -C "$UNSET" status'))
+        self.assertIn("built at run time", self.hook('git -C "$UNSET" status'))
 
     EVERYDAY = (
         "python -m pytest", "python3 -m unittest discover -s tests -q", "make test", "npm test", "pytest -q tests",
         "ruff check .", "git status", "git status --short", "git diff --stat", "git log --oneline -5", "git add -A",
-        "git fetch origin", "git commit -m \"$MSG\"", 'git -C "$DIR" status', "git -C . log -1", "echo $HOME",
+        "git fetch origin", "git commit -m \"$MSG\"", "git -C . log -1", "echo $HOME",
         "cat <<EOF > notes.txt\nhello\nEOF", "ls -la", 'grep -rn "git commit" docs', "$PYTHON -m pytest",
         '"$VENV/bin/python" -m pytest', "xargs rm < list.txt", "find . -name '*.pyc' -exec rm {} \\;",
         "find . -name x -exec grep foo {} +", "parallel echo ::: a b", "sh <<EOF\necho hi\nEOF", "bash -c 'echo hi'",
@@ -273,7 +279,8 @@ class Bypass(Blind):
                         f"sudo -E env GIT_CONFIG_COUNT=1 {key} git push",
                         f"K=core.hooksPath; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=$K GIT_CONFIG_VALUE_0=/dev/null "
                         "git commit -m x", f"bash -c 'GIT_CONFIG_COUNT=1 {key} git commit -m x'"):
-            self.refused_in_known_silent_elsewhere(command, says="skips git hooks")
+            self.assertIn("skips git hooks", self.hook(command) or "", command)
+            self.assertIn("VAR=value assignment", self.hook(command, cwd=self.plain, env=self.unknown()) or "", command)
         for command in ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git commit -m x",
                         "GIT_CONFIG_PARAMETERS=\"'user.name=x'\" git commit -m x", "GIT_CONFIG_COUNT=0 git commit -m x",
                         "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git status",

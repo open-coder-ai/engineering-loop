@@ -11,7 +11,7 @@ import sys
 from html.parser import HTMLParser
 
 import loop_paths
-from loop_md import read_text, section, stop, table_rows, write_atomic
+from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
@@ -879,6 +879,7 @@ def verify(path):
 
 def main(argv=None):
     """Run a command; exit 0 when it passes, 1 when it fails or refuses, 2 when it cannot check."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("check", help="refuse a project folder with any fault").add_argument(
