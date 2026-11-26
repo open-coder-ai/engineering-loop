@@ -1130,12 +1130,18 @@ def option_pairs(options):
     return pairs
 
 
+def drive_path(value):
+    """Return a Git Bash drive path /c/x as C:/x on Windows; any other value, and any value elsewhere, unchanged."""
+    found = re.match(r"/([A-Za-z])(?:/(.*))?$", value, re.DOTALL) if os.name == "nt" else None
+    return f"{found.group(1).upper()}:/{found.group(2) or ''}" if found else value
+
+
 def git_folder(cwd, tokens):
     """Return (the folder a git command acts on, whether it was readable): each -C, then --work-tree or --git-dir."""
     folder, work_tree, git_dir, resolved = cwd, None, None, True
     for token, value in option_pairs(tokens):
         if token in ("-C", "--work-tree", "--git-dir") and value:
-            value = os.path.expanduser(value)
+            value = drive_path(os.path.expanduser(value))
             if EXPANSION.search(value):
                 resolved = False
             elif token == "-C":
@@ -1247,7 +1253,7 @@ def with_git_env(tokens, env, variables):
 
 def moved_to(cwd, target):
     """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set."""
-    path = os.path.expanduser(os.path.expandvars(target))
+    path = drive_path(os.path.expanduser(os.path.expandvars(target)))
     return cwd if "$" in path else os.path.join(cwd, path)
 
 
@@ -1855,7 +1861,7 @@ def outside_paths(args, where):
     top = work_tree_top(where)
     found = []
     for token in path_arguments(args):
-        plain = os.path.expanduser(token)
+        plain = drive_path(os.path.expanduser(token))
         reaches = os.path.isabs(plain) or token.startswith("~") or ".." in re.split(r"[\\/]", token)
         real = os.path.realpath(os.path.join(where, plain))
         if reaches and not (top and (real == top or real.startswith(top + os.sep))):
@@ -1932,7 +1938,7 @@ def outside_repo(paths, where):
     top = work_tree_top(where)
     found = []
     for token in paths:
-        real = os.path.realpath(os.path.join(where, os.path.expanduser(token)))
+        real = os.path.realpath(os.path.join(where, drive_path(os.path.expanduser(token))))
         if token != "-" and not (top and (real == top or real.startswith(top + os.sep))):
             found.append(token)
     return found

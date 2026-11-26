@@ -679,5 +679,46 @@ class GitHooksJudgeContent(base.Blind):
         self.assertEqual(self.run_git("push", "-q", "origin", "v1"), (0, ""))
 
 
+class DrivePaths(base.Blind):
+    """Q1: Git Bash writes a Windows drive as /c/x; the gate reads it as C:/x on Windows only."""
+
+    def test_a_drive_path_is_read_as_a_drive_on_windows_only(self):
+        for text, want in (("/c/Users/u/Work", "C:/Users/u/Work"), ("/D/x", "D:/x"), ("/c", "C:/"), ("/c/", "C:/")):
+            with mock.patch.object(os, "name", "nt"):
+                self.assertEqual(loop_gate.drive_path(text), want, text)
+            self.assertEqual(loop_gate.drive_path(text), text, text)
+        for text in ("C:/Users/u", "C:\\Users\\u", "/cc/x", "/usr/c", "/etc", "c/x", "", "-"):
+            with mock.patch.object(os, "name", "nt"):
+                self.assertEqual(loop_gate.drive_path(text), text, text)
+
+    def test_the_gate_resolves_a_dash_c_drive_path_through_drive_path_and_judges_commit_names_as_commits(self):
+        """The run 5 command: a -C folder in /c/ form, two shas, no path, stays silent; a path outside is refused."""
+        real = self.repo
+        mapped = {"/c/Work/production": real, "C:/Work/production": real, "C:\\Work\\production": real}
+        for form in mapped:
+            command = f"git -C {form} diff --stat 895f12a af267dc"
+            with mock.patch.object(loop_gate, "drive_path", side_effect=lambda value: mapped.get(value, value)):
+                self.assertIsNone(self.hook_in_process(command), command)
+                outside = self.hook_in_process(f"git -C {form} diff -- /etc/passwd")
+            self.assertIn("reads a file git does not track", outside or "", command)
+
+    def hook_in_process(self, command):
+        """Return the git attack refusals for a git command string, with the gate's own parser and no subprocess."""
+        tokens = loop_gate.split_words(command, windows=True)[1:]
+        index, word = loop_gate.subcommand(tokens, loop_gate.GIT_VALUE_FLAGS)
+        where = loop_gate.git_folder(self.plain, tokens[:index])[0]
+        found = loop_gate.git_attacks(word, tokens[:index], tokens[index + 1:], where)
+        return "; ".join(found) or None
+
+    def test_a_drive_path_the_gate_does_not_map_is_no_work_tree_and_is_refused(self):
+        """Before the fix a /c/ folder was no folder at all, so two commit names were read as two paths."""
+        tokens = loop_gate.split_words("git -C /c/Work/none diff --stat 895f12a af267dc")[1:]
+        with mock.patch.object(os, "name", "nt"):
+            folder = loop_gate.git_folder(self.plain, tokens[:2])[0]
+        self.assertTrue(folder.endswith("C:/Work/none"), folder)
+        self.assertEqual(loop_gate.path_arguments(["--stat", "895f12a", "af267dc"]), ["895f12a", "af267dc"])
+        self.assertEqual(loop_gate.outside_paths(["895f12a", "af267dc"], self.repo), [])
+
+
 if __name__ == "__main__":
     unittest.main()
