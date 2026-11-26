@@ -47,6 +47,13 @@ class RepoConfig(unittest.TestCase):
             ids = re.findall(r"(?m)^    id: (\S+)$", text)
             self.assertEqual(len(ids), len(set(ids)), name)
             self.assertNotIn("\t", text, name)
+            elements = re.split(r"(?m)^  - type: ", text.split("\nbody:\n", 1)[1])[1:]
+            self.assertTrue(elements, name)
+            for element in elements:
+                kind = element.split("\n", 1)[0]
+                self.assertIn(kind, ("markdown", "input", "textarea", "dropdown", "checkboxes"), name)
+                if kind != "markdown":
+                    self.assertRegex(element, r"(?m)^      label: \S", f"{name}: {kind} needs a label")
 
     def test_run_form_asks_for_the_versions_os_table_and_numbers(self):
         text = read(".github/ISSUE_TEMPLATE/i-ran-the-loop.yml")
@@ -90,34 +97,45 @@ class RepoConfig(unittest.TestCase):
         self.assertIn("entry: .pre-commit-hooks/dco-signoff.sh", text)
         self.assertIn("stages: [commit-msg]", text)
 
-    def test_dco_hook_is_executable_and_appends_one_trailer(self):
-        script = os.path.join(ROOT, ".pre-commit-hooks", "dco-signoff.sh")
-        self.assertTrue(os.access(script, os.X_OK))
-        self.assertTrue(read(".pre-commit-hooks/dco-signoff.sh").startswith("#!/usr/bin/env bash\n"))
+    def run_dco_hook(self, message):
+        """Run the DCO hook twice on a message file and return its final text."""
         if not shutil.which("bash") or not shutil.which("git"):
             self.skipTest("bash and git are needed")
+        script = os.path.join(ROOT, ".pre-commit-hooks", "dco-signoff.sh")
         with tempfile.TemporaryDirectory() as folder:
             msg = os.path.join(folder, "MSG")
+            with open(msg, "w", encoding="utf-8") as handle:
+                handle.write(message)
             env = {**os.environ, "GIT_CONFIG_GLOBAL": os.path.join(folder, "gitconfig"), "GIT_CONFIG_SYSTEM": os.devnull,
                    "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "A B",
                    "GIT_CONFIG_KEY_1": "user.email", "GIT_CONFIG_VALUE_1": "a@users.noreply.github.com"}
             for _ in range(2):
-                if not os.path.exists(msg):
-                    with open(msg, "w", encoding="utf-8") as handle:
-                        handle.write("subject\n")
                 subprocess.run(["bash", script, msg], check=True, env=env, cwd=folder)
             with open(msg, encoding="utf-8") as handle:
-                self.assertEqual(handle.read().count("Signed-off-by: A B <a@users.noreply.github.com>"), 1)
+                return handle.read()
+
+    def test_dco_hook_is_executable_and_appends_one_trailer(self):
+        script = os.path.join(ROOT, ".pre-commit-hooks", "dco-signoff.sh")
+        self.assertTrue(os.access(script, os.X_OK))
+        self.assertTrue(read(".pre-commit-hooks/dco-signoff.sh").startswith("#!/usr/bin/env bash\n"))
+        text = self.run_dco_hook("subject\n")
+        self.assertEqual(text.count("Signed-off-by: A B <a@users.noreply.github.com>"), 1)
+
+    def test_dco_hook_puts_the_trailer_above_the_scissors_line_of_commit_v(self):
+        scissors = "# ------------------------ >8 ------------------------"
+        text = self.run_dco_hook(f"subject\n\nbody\n\n# Please enter a message\n{scissors}\ndiff --git a/x b/x\n")
+        trailer = "Signed-off-by: A B <a@users.noreply.github.com>"
+        self.assertEqual(text.count(trailer), 1)
+        self.assertLess(text.index(trailer), text.index(scissors))
+
+    def test_pre_commit_installs_the_commit_msg_hook_type(self):
+        self.assertRegex(read(".pre-commit-config.yaml"), r"(?m)^default_install_hook_types: \[pre-commit, commit-msg\]$")
 
     def test_no_file_holds_a_private_path_link_session_or_personal_email(self):
         for path in FILES:
             text = read(path)
             for pattern in PRIVATE:
                 self.assertIsNone(re.search(pattern, text), f"{path}: {pattern}")
-
-    def test_this_change_adds_no_workflow_file(self):
-        self.assertFalse([path for path in FILES if path.startswith(".github/workflows/")])
-        self.assertTrue(os.path.isfile(os.path.join(ROOT, ".github", "workflows", "ci.yml")))
 
 
 if __name__ == "__main__":

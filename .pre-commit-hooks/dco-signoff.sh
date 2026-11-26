@@ -24,4 +24,5 @@ if grep -q "^Signed-off-by: .\+<.\+@.\+>" "$msg_file"; then
   exit 0
 fi
 
-printf '\n%s\n' "$trailer" >> "$msg_file"
+# interpret-trailers places the trailer above the comment block, so `git commit -v` keeps it.
+git interpret-trailers --in-place --if-exists addIfDifferent --trailer "$trailer" "$msg_file"
