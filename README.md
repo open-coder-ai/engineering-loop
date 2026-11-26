@@ -54,3 +54,9 @@ The checks each agent applies are chosen by what a change touches (api, ui, data
 docs), not by a role given to the agent; see "Check packs" in the plugin README.
 
 See `plugins/engineering-loop/README.md` for how the loop works.
+
+## Project
+
+[Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) ·
+[Support](SUPPORT.md) · [Governance](GOVERNANCE.md) · [Changelog](CHANGELOG.md) · [Citation](CITATION.cff) ·
+[Conventions](CONVENTIONS.md) · [Agent instructions](AGENTS.md). Licensed under Apache-2.0 ([LICENSE](LICENSE)).
