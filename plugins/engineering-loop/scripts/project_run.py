@@ -832,7 +832,7 @@ def check_state(ctx, keep=True):
     names = changed_state(ctx)
     if names:
         raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
-                         f"then delete {ctx['state']} to accept the files as they are, and resume")
+                         "then run project_run.py accept --repo <repo> to accept the files as they are, and resume")
 
 
 def record_state(ctx, files):
@@ -1715,6 +1715,21 @@ def show(args):
     return 0
 
 
+def accept(args):
+    """Record the hashes of status.json and status.md as they are now: a person's way to accept a hand edit."""
+    ctx = context(args)
+    if not os.path.exists(ctx["status"]):
+        raise Refused(f"no status file at {ctx['status']}; nothing to accept")
+    names = changed_state(ctx)
+    files = {name: [sha256(path)] for name, path in (("status.json", ctx["status"]), ("status.md", ctx["status_md"]))
+             if os.path.exists(path)}
+    record_state(ctx, files)
+    print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
+          else "nothing changed since the driver wrote the status files; recorded them as they are")
+    print("next: project_run.py resume --repo <repo>")
+    return 0
+
+
 def stop(args):
     """Leave a stop request for a running driver."""
     ctx = context(args)
@@ -1759,6 +1774,7 @@ def main(argv=None):
         ("start", start, "create the project branch and run every item"),
         ("resume", resume, "carry on from status.json"),
         ("status", show, "print the status"),
+        ("accept", accept, "accept status.json and status.md as they are after a hand edit"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):

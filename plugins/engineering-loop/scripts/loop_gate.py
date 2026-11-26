@@ -2784,6 +2784,10 @@ class Judge:
                 if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, _ in
                        self.specs_runs(nearest_folder(folder, token))):
                     found.append(f"specs repo: {os.path.basename(path)} of a project is not changed during a run.")
+            elif name.endswith(".state.json"):
+                path = os.path.realpath(os.path.join(folder, token))
+                if os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), "project-run")):
+                    found.append(STATE_REFUSAL.format(name=name, how=how).replace("specs repo: ", "driver record: ", 1))
             elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
                 path = os.path.realpath(os.path.join(folder, token))
                 if any(state_file(path, os.path.realpath(project))
@@ -2796,7 +2800,8 @@ class Judge:
         if not PYTHON_WRITE.search(code):
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
-                    if re.split(r"[/\\]", text)[-1] in (*STATE_FILES, "item.json", "run-log.jsonl")]
+                    if re.split(r"[/\\]", text)[-1] in (*STATE_FILES, "item.json", "run-log.jsonl")
+                    or text.endswith(".state.json")]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 
     @staticmethod

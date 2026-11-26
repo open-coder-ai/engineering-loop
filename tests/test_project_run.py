@@ -1,7 +1,6 @@
 """Tests for project_run.py: the settings it reads, the command it builds, and whole projects run against stand-ins."""
 import datetime
 import fnmatch
-import glob
 import hashlib
 import json
 import os
@@ -1052,8 +1051,11 @@ class Projects(unittest.TestCase):
             code, out, err = self.driver(command)
             self.assertEqual(code, 1, (command, out, err))
             self.assertIn("status.json changed outside the driver", out)
-            self.assertIn("delete ", out)
-            os.remove(glob_one(os.path.join(self.tmp, "home"), "*.state.json"))  # the person accepts the file as it is
+            self.assertIn("project_run.py accept --repo", out)
+            code, out, err = self.driver("accept")  # the person accepts the file as it is
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("status.json changed since the driver wrote it", out)
+            self.assertIn("project_run.py resume", out)
             self.assertNotIn("changed outside the driver", "".join(self.driver("status")[1:]))
             self.assertEqual(self.driver("resume")[0], 0)
 
@@ -1125,9 +1127,8 @@ class Projects(unittest.TestCase):
         write(self.project, "approval.json", json.dumps({"approved_by": "test", "files": files}))
 
     def accept_edit(self):
-        """Delete the driver's hash record, as a person does to accept a status file they edited by hand."""
-        for path in glob.glob(os.path.join(self.tmp, "home", "**", "*.state.json"), recursive=True):
-            os.remove(path)
+        """Run accept, as a person does for a status file they edited by hand."""
+        self.assertEqual(self.driver("accept")[0], 0)
 
     def record_path(self):
         """Return where the final record lives: beside the project folder, so the approval never sees it."""

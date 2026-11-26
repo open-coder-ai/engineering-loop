@@ -177,6 +177,39 @@ class StateGate(RepoCase):
         code, out, _ = run_script("loop_gate.py", "hook", env=self.env, stdin="not json")
         self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def record(self):
+        """Return the path the driver keeps its hash record at, in the loop home's project-run folder."""
+        return os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run", "demo-abc.state.json")
+
+    def test_C2_every_shell_write_to_the_drivers_hash_record_is_refused_from_anywhere(self):
+        target = self.record()
+        for command in (f"echo x > {target}", f"echo x >> {target}", f"tee {target}", f"sed -i s/a/b/ {target}",
+                        f"cp /dev/null {target}", f"mv x {target}", f"rm {target}", f"truncate -s 0 {target}",
+                        f"dd of={target}", f"install x {target}", f"rsync x {target}",
+                        f"python3 -c \"open('{target}', 'w').write('x')\""):
+            for cwd in (self.repo, self.spec, tempfile.gettempdir()):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertTrue(self.state_refused(command, cwd), self.refusals(command, cwd))
+        for command in (f"cat {target}", f"cp {target} x", f"echo x > {os.path.join(os.path.dirname(target), 'x.lock')}",
+                        f"echo x > {os.path.join(self.repo, 'demo-abc.state.json')}"):
+            self.assertFalse(self.state_refused(command), command)
+
+    def test_C2_a_write_or_edit_tool_call_on_the_drivers_hash_record_is_refused(self):
+        for tool in ("Write", "Edit", "MultiEdit"):
+            answer = self.file_tool(tool, self.record())
+            self.assertIn(MARKER, (answer or {}).get("permissionDecisionReason", ""), tool)
+        self.assertIsNone(self.file_tool("Write", os.path.join(self.repo, "demo-abc.state.json")))
+
+    def test_C2_the_driver_saves_with_the_hash_record_in_place_and_is_not_refused(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": root}):
+            ctx = {"status": os.path.join(root, "status.json"), "status_md": os.path.join(root, "status.md"),
+                   "state": os.path.join(root, "project-run", "demo-abc.state.json"), "sessions_dir": root}
+            status = {"items": {}, "totals": {"sessions": 0}, "stopped": None, "project": "demo"}
+            with mock.patch.object(project_run, "render", return_value="md\n"):
+                project_run.save(ctx, status)
+                project_run.save(ctx, status)
+            self.assertTrue(os.path.exists(ctx["state"]))
+
     def test_C2_the_loops_own_scripts_write_the_run_log_through_a_shell_command_no_gate_refuses(self):
         script = os.path.join(SCRIPTS, "collect_run_summary.py")
         command = f"python3 {script} {self.spec}"
