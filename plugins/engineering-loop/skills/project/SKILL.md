@@ -34,6 +34,14 @@ fields are the templates'. Ask in batches, one recommendation with every questio
 goes into `decisions.md` with its reason. Existing documents are the person's input, not the folder: convert, do not
 copy.
 
+A Spec Kit feature folder, an OpenSpec change folder or a BMAD PRD can start intake. Run
+`python "${CLAUDE_SKILL_DIR}/../../scripts/import_spec.py" [source] --out [project]/project` (BMAD: `--architecture
+[file]` when the architecture file is not beside the PRD). It only drafts the six files: every gap is an open question
+at the end of `brief.md`, and what it cannot know is marked `[to fill in]` in `preflight.md`, `rules.md` and
+`human-checks.md`. It never writes `approval.json` and refuses a folder that holds one or any of the six files. The
+draft is the person's input: go through the steps below with them, answer each open question, delete it, and fill in
+what is marked, so that `check` and the challenger judge the finished folder.
+
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result
    (preflight "Feasibility tests done at intake"). An item whose result could change the design is not an item.
