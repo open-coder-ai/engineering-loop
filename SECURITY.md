@@ -24,7 +24,7 @@ with your credentials. A vulnerability here can reach every project the loop is 
   path written outside the folder the script is meant to use, or an instruction in untrusted content that an
   agent obeys).
 
-Expect an acknowledgment within 7 days and an initial assessment within 14 days. A confirmed vulnerability is
+The maintainer aims to acknowledge a report within 7 days. A confirmed vulnerability is
 fixed in a new plugin version and credited to the reporter unless they prefer otherwise.
 
 ## What the gate does not cover

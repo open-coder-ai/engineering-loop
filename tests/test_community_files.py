@@ -17,7 +17,7 @@ PRIVATE = (
     re.compile(r"/(?:home|root|Users|tmp)/[\w.-]+"),
     re.compile(r"[A-Za-z]:\\Users\\"),
     re.compile(r"[\w.+-]+@(?!example\.com)[\w-]+\.[\w.-]+"),
-    re.compile(r"open-coder-ai/(?!engineering-loop\b|chock\b)[\w.-]+"),
+    re.compile(r"open-coder-ai/(?!(?:engineering-loop|chock)(?![\w-]))[\w.-]+"),
 )
 LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)\s]*)?\)")
 
@@ -48,6 +48,13 @@ class CommunityFiles(unittest.TestCase):
             for pattern in PRIVATE:
                 with self.subTest(name=name, pattern=pattern.pattern):
                     self.assertIsNone(pattern.search(text), pattern.search(text))
+
+    def test_the_readme_lines_this_change_added_hold_no_private_data(self):
+        text = read("README.md")
+        added = text[text.index("## Project"):]
+        for pattern in PRIVATE:
+            with self.subTest(pattern=pattern.pattern):
+                self.assertIsNone(pattern.search(added))
 
     def test_every_relative_link_resolves(self):
         for name in LINKED:
