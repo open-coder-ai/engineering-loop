@@ -11,6 +11,7 @@ from helpers import SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
+import project_run  # noqa: E402
 import project_verify  # noqa: E402
 
 CASE = "project-three-items"
@@ -254,6 +255,18 @@ class ProjectDryRun(Sandbox):
         status = load(os.path.join(self.inner, "status.json"))
         self.assertEqual(self.origin_ref("project/tally"), status["items"]["W003"]["commit"])
         self.assertEqual(self.git(self.production, "rev-list", "--count", "main"), "1")
+
+    def test_the_case_sets_auto_and_the_run_records_it_in_status_and_the_record(self):
+        with open(os.path.join(self.inner, "preflight.md"), encoding="utf-8") as handle:
+            self.assertEqual(project_run.read_preflight(handle.read())["permissions"], "auto")
+        self.delivered()
+        status = load(os.path.join(self.inner, "status.json"))
+        self.assertEqual(status["totals"]["modes"], {"auto": 3})
+        self.assertEqual([status["items"][name]["session_modes"] for name in ITEMS], [["auto"]] * 3)
+        with open(os.path.join(self.inner, "status.md"), encoding="utf-8") as handle:
+            self.assertIn("permissions auto 3", handle.read())
+        with open(os.path.join(self.folder, project_verify.RECORD), encoding="utf-8") as handle:
+            self.assertIn("- Permissions: auto (3 sessions)", handle.read())
 
     def test_an_item_that_was_not_delivered_fails_the_report_and_names_it(self):
         self.delivered({"W003": "fail"})

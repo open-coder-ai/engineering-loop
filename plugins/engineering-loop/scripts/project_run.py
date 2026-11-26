@@ -42,6 +42,7 @@ STALL_MINUTES = 20
 MAX_COST = 10 ** 6
 MAX_TOKENS = 10 ** 9  # a row claiming more than this in one count is not believed
 MINUTE = 60
+PERMISSIONS = ("strict", "auto")
 STALL = re.compile(r"^\[?\s*(\d+|none)\s*\]?\s*(?:minutes?)?$", re.IGNORECASE)
 MAX_OUTPUT = 16 * 1024 * 1024
 SUITE = ("Install", "Unit tests", "Integration tests", "End-to-end tests", "Lint / format / type check", "Rule tests")
@@ -194,6 +195,7 @@ def read_preflight(text):
                       "positive whole number of turns and a positive amount, or none")
     after = re.search(r"\d+", field(text, "Stop after") or "")
     stall = stall_minutes(field(text, "Stall after"))
+    permissions = permission_mode(field(text, "Permissions"))
     suite, later = [], []
     for name in SUITE:
         value = field(text, name) or ""
@@ -202,7 +204,8 @@ def read_preflight(text):
                 command.strip() for command in re.findall(r"`([^`]+)`", value)])
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
-            "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "suite": suite, "later": later}
+            "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
+            "suite": suite, "later": later}
 
 
 def stall_minutes(value):
@@ -217,6 +220,17 @@ def stall_minutes(value):
         raise Refused("preflight.md has no 'Stall after: [n] minutes' line with a positive whole number of minutes, "
                       "or none (leave the line out for 20)")
     return None if found.group(1).lower() == "none" else int(found.group(1))
+
+
+def permission_mode(value):
+    """Return the permission mode a session runs in: strict when the line is absent; Refused for any other value."""
+    if value is None:
+        return "strict"
+    word = value.strip("[]` ").lower()
+    if word not in PERMISSIONS:
+        raise Refused(f"preflight.md has 'Permissions: {value}', which is not one of: {', '.join(PERMISSIONS)} "
+                      "(leave the line out for strict)")
+    return word
 
 
 def allowed_commands(preflight):
@@ -301,7 +315,8 @@ def twinned(rules, entry):
     return list(dict.fromkeys(rules + extra))
 
 
-def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None):
+def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None,
+                 permissions="strict"):
     """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags.
 
     With a settings path the Bash rules go into that file, written fresh, and the command line stays short.
@@ -315,7 +330,11 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
             json.dump({"permissions": {"allow": rules}}, handle, indent=2)
         template, rules = template + [word.replace("__SETTINGS__", settings) for word in entry["settings"]], []
     allowed = entry["join"].join(list(entry.get("tools", [])) + rules)
-    argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed) for word in template]
+    modes = entry.get("permission_modes") or {}
+    if permissions not in modes and not override and any("__MODE__" in word for word in template):
+        raise Refused(f"the agent {agent!r} has no permission mode {permissions!r}")
+    argv = [word.replace("__PROMPT__", prompt).replace("__ALLOWED__", allowed)
+            .replace("__MODE__", modes.get(permissions, "")) for word in template]
     if add_dir and not override:
         argv += [word.replace("__DIR__", add_dir) for word in entry.get("add_dir", [])]
     if session_id and not override:
@@ -745,16 +764,17 @@ def render(status):
     usd = ""
     if totals.get("sessions_costed") or totals.get("sessions_recovered"):
         usd = f" · usd {'at least ' if totals.get('usd_lower_bound') else ''}{totals.get('usd', 0.0):.4f}"
+    modes = "".join(f" · permissions {name} {number}" for name, number in totals.get("modes", {}).items())
     lines = [f"# Project status: {status['project']}", "",
              f"Branch: {status['branch']} · started {totals['started_at']} · sessions {totals['sessions']} · tokens "
              f"{least + str(totals['tokens']) if totals['tokens'] is not None else 'unmeasured'} (cache reads "
-             f"{totals.get('cache_read_tokens', 0)}){usd} · agent runs "
+             f"{totals.get('cache_read_tokens', 0)}){usd}{modes} · agent runs "
              f"{totals['agent_runs']} (self-reported, never a limit)"]
     if status.get("session"):
         held = status["session"]
-        lines += ["", f"Session running: process {held.get('pid')} since {held.get('started_at')}, last heartbeat "
-                      f"{held.get('heartbeat_at') or 'none yet'}, last progress "
-                      f"{held.get('progress_at') or 'none yet'}"]
+        lines += ["", f"Session running ({held.get('permissions', 'strict')}): process {held.get('pid')} since "
+                      f"{held.get('started_at')}, last heartbeat {held.get('heartbeat_at') or 'none yet'}, "
+                      f"last progress {held.get('progress_at') or 'none yet'}"]
     if status["stopped"]:
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("probe_note"):
@@ -1044,10 +1064,12 @@ def run_session(ctx, status, prompt, entry=None):
     totals = status["totals"]
     stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
     session_id = str(uuid.uuid4())
+    mode = ctx["cfg"].get("permissions", "strict")
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"],
-                        ctx["specs"], stem + ".settings.json", session_id)
+                        ctx["specs"], stem + ".settings.json", session_id, permissions=mode)
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals["sessions"] += 1
+    totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
@@ -1062,9 +1084,10 @@ def run_session(ctx, status, prompt, entry=None):
     stall = ctx["cfg"].get("stall_minutes", STALL_MINUTES)
     try:
         status["session"] = {"pid": process.pid, "started_at": now(), "session_id": session_id,
-                             "progress_at": now()}
+                             "permissions": mode, "progress_at": now()}
         if entry is not None:
             entry.setdefault("session_ids", []).append(session_id)
+            entry.setdefault("session_modes", []).append(mode)
         mark = growth_mark(watched_files(ctx, entry, session_id)) if stall else ()
         save(ctx, status)
         deadline = begun + max(0.0, min(ctx["cfg"]["hours"] * 3600 - before, project_seconds_left(ctx, status)))

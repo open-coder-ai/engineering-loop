@@ -26,4 +26,8 @@
 - Stall after: [20] minutes
   Optional: a positive whole number, or none. The driver ends a session whose transcripts and run log have not
   grown for this long, and the item fails as stalled. Leave the line out for 20.
+- Permissions: [strict]
+  Optional: `strict` or `auto`. Strict starts each item session with `--permission-mode dontAsk`: only the allowed
+  commands run and every other command is denied. Auto starts it with `--permission-mode auto`, with the same
+  allow rules and the same gate. Any other value is refused. Leave the line out for strict.
 - Feasibility tests done at intake: [what, result, date]

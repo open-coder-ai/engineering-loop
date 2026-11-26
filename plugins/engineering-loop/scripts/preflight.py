@@ -465,10 +465,11 @@ def probe_agent(ctx, settings):
     agent = ctx["agent"] or (named if named in headless else "claude")
     try:
         allowed = project_run.allowed_commands(text)
-        limits = project_run.read_preflight(text)["session_limits"]
+        found = project_run.read_preflight(text)
+        limits = found["session_limits"]
         top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
-                                        settings=settings)
+                                        settings=settings, permissions=found["permissions"])
     except project_run.Refused as error:
         return "FAIL", f"{error}; a person must correct it, or name the command with --agent-command"
     lacking = missing_commands(allowed)
