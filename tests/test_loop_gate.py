@@ -1600,10 +1600,11 @@ class LoopGate(RepoCase):
         for command in ("git push origin feature", "git push -u origin feature",
                         "git -c user.name=x push origin feature",
                         "git -c color.ui=never -c core.editor=vi status", "git -C . push origin feature",
-                        "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git push origin feature",
                         "env GIT_TERMINAL_PROMPT=0 git push origin feature", "git -c push.default=current push",
                         "git -c http.sslVerify=true fetch origin", "git -c advice.detachedHead=false status"):
             self.assertIsNone(self.hook(command), command)
+        self.assertIn("VAR=value assignment", self.hook(
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=x git push origin feature")["permissionDecisionReason"])
 
     def test_R3_P1_a_loop_branch_refuses_a_global_config_write_and_an_include_and_main_does_not(self):
         for command in ("git config --global user.name x", "git config --system core.editor vi",

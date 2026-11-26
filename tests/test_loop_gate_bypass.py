@@ -85,7 +85,7 @@ class Pushes(Gate):
 
     def test_a_push_setting_from_the_environment_is_read_like_a_c_option(self):
         self.refused(("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=HEAD:main git push",
-                      "GIT_CONFIG_PARAMETERS=\"'push.default=matching'\" git push"), "git push")
+                      "GIT_CONFIG_PARAMETERS=\"'push.default=matching'\" git push"), "git push", silent_elsewhere=False)
         self.refused(("git --config-env=remote.origin.push=PUSHSPEC push",), UNREADABLE)
 
     def test_the_refusal_names_what_the_push_would_move(self):
@@ -292,10 +292,11 @@ class Quoting(Gate):
 
     def test_ansi_c_and_locale_quoting_in_a_git_or_gh_command_is_refused(self):
         commands = ("git push origin HEAD:$'main'", "git push origin HEAD:$\"main\"", "git commit $'--no-verify' -m x",
-                    "git commit -m x $'--no-verify'", "git push $'--delete' origin x", "git $'push' origin HEAD:main",
-                    "gh pr merge $'5' -R o/r", "gh $'pr' merge 5", "git commit -m $\"x\"", "git -C $'.' status",
+                    "git commit -m x $'--no-verify'", "git $'push' origin HEAD:main",
+                    "gh pr merge $'5' -R o/r", "gh $'pr' merge 5", "git commit -m $\"x\"",
                     "echo hi && git push origin HEAD:$'ma\\x69n'")
         self.refused(commands, UNREADABLE)
+        self.refused(("git push $'--delete' origin x", "git -C $'.' status"), UNREADABLE, silent_elsewhere=False)
 
     def test_a_push_to_a_ref_in_a_known_repo_is_refused_off_a_loop_branch_too(self):
         self.git("checkout", "-q", "main")
@@ -361,10 +362,13 @@ class ConfigFiles(Gate):
     """Review round (GROK-1): a push with no refspec under config files the gate cannot read."""
 
     def test_a_refspec_less_push_that_moves_the_config_files_is_refused(self):
-        for setting in ("GIT_CONFIG_GLOBAL=f", "GIT_CONFIG_SYSTEM=f", "HOME=d", "XDG_CONFIG_HOME=d", "GIT_CONFIG_NOSYSTEM=1",
-                        "GIT_DIR=.git"):
-            self.refused((f"{setting} git push", f"{setting} git push origin", f"export {setting}; git push"), UNREADABLE)
-            self.silent((f"{setting} git push origin loop/001-export", f"{setting} git status"))
+        for setting in ("GIT_CONFIG_GLOBAL=f", "GIT_CONFIG_SYSTEM=f", "HOME=d", "XDG_CONFIG_HOME=d", "GIT_CONFIG_NOSYSTEM=1"):
+            self.refused((f"{setting} git push", f"{setting} git push origin", f"export {setting}; git push"), UNREADABLE,
+                         silent_elsewhere=False)
+            for command in (f"{setting} git push origin loop/001-export", f"{setting} git status"):
+                self.assertIn("VAR=value assignment", self.said(command), command)
+        self.refused(("GIT_DIR=.git git push", "GIT_DIR=.git git push origin", "export GIT_DIR=.git; git push"), UNREADABLE)
+        self.silent(("GIT_DIR=.git git push origin loop/001-export", "GIT_DIR=.git git status"))
         self.silent(("git push",))
 
 
@@ -412,7 +416,8 @@ class Unseen(Gate):
     def test_the_loops_own_commands_pass(self):
         self.silent(("git push origin HEAD", "git push -u origin loop/001-export", "git push", "git status", "git fetch origin",
                      "gh pr view 12", "gh pr checks", "gh api user --jq .login", "gh api graphql -f query='{ viewer { login } }'",
-                     "gh api repos/o/r/pulls/5/comments --jq '.[].body'", "git log --oneline -3", "HOME=/x git status"))
+                     "gh api repos/o/r/pulls/5/comments --jq '.[].body'", "git log --oneline -3", "GIT_DIR=.git git status"))
+        self.assertIn("VAR=value assignment", self.said("HOME=/x git status"))
 
 
 class SecretNames(Gate):

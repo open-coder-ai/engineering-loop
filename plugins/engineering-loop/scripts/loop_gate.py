@@ -32,6 +32,7 @@ LOOP_PREFIX = re.compile(r"^(?:refs/heads/)?loop/\d+-")
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
 BUILT = "<built-script>"
+ENV_SET = "<git-env>"
 UNPARSED = "<unparsed>"
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
@@ -117,6 +118,14 @@ EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a c
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
                          "diff.external) under a rule that allows git -C: no agent passes them together.")
 OUTPUT_WORDS = ("diff", "log", "show")
+NETWORK_WORDS = ("fetch", "pull", "push", "ls-remote")
+PACK_REFUSAL = "git network commands with --upload-pack, --receive-pack or --exec runs the program it names."
+REMOTE_REFUSAL = ("git fetch, pull, push or ls-remote of a URL or a path: name a remote the repo has (origin), "
+                  "never an address.")
+FILE_REFUSAL = "git commit -F, --file or --template of a file outside the repo reads a file git does not track."
+ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, HOME, GIT_CONFIG_* and the like "
+               "can run a program); only GIT_DIR, GIT_WORK_TREE and GIT_TERMINAL_PROMPT are let through.")
+PLAIN_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_TERMINAL_PROMPT")
 BUILT_REFUSAL = "git -C with a $, a backtick or a {a,b} outside the -C folder: the command is built at run time."
 OUTSIDE_REFUSAL = ("git diff, log or show of a path outside the repo reads a file git does not track "
                    "(an absolute, ~ or .. path, or two paths in a folder that is no repo).")
@@ -128,6 +137,9 @@ WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", (
 COMMIT_LONG_VALUES = ("--message", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message",
                       "--fixup", "--squash", "--cleanup", "--trailer")
 PUSH_VALUES = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+REMOTE_VALUES = PUSH_VALUES + ("--upload-pack", "--sort", "--depth", "--deepen", "--shallow-since", "--shallow-exclude",
+                               "-j", "--jobs", "-s", "--strategy", "-X", "--strategy-option", "--refmap",
+                               "--server-option")
 EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
 SPECS_FILES = ("engineering-loop.md", ".production-key")
 HOOK_SECONDS = 60
@@ -1307,6 +1319,9 @@ def programs(command, cwd, variables=None):
             cwd = cwd if target == "-" or built else moved_to(cwd, target)
         elif tokens:
             if program_name(tokens[0]) == "git":
+                if any(name not in PLAIN_ENV for name in env) or any(
+                        name.startswith("GIT_") and name not in PLAIN_ENV for name in variables):
+                    found.append(([ENV_SET], cwd, text))
                 tokens = with_git_env(tokens, env, variables)
             elif program_name(tokens[0]) == "gh" and gh_repo(tokens) is None:
                 named = env.get("GH_REPO") or variables.get("GH_REPO") or os.environ.get("GH_REPO")
@@ -1836,10 +1851,78 @@ def two_paths_outside_a_repo(word, args, where):
 
 
 def built_at_run_time(options, args, word):
-    """Say whether a git command under a -C rule has a $ or backtick anywhere but in a -C value, or a {a,b}."""
-    values = [token for index, token in enumerate(options) if not index or options[index - 1] != "-C"]
-    values += [word or ""] + args
-    return any(SUBSTITUTION.search(token) or BRACES.search(token) for token in values)
+    """Say whether a git -C command has a $ or backtick anywhere (a -C value included), a brace in a -C value, or a
+    {a,b} in any other word."""
+    folders = [value for flag, value in option_pairs(options) if flag == "-C"]
+    values = [*options, word or "", *args]
+    return (any(SUBSTITUTION.search(token) or BRACES.search(token) for token in values)
+            or any(char in value for value in folders for char in "{}"))
+
+
+def remote_arguments(args):
+    """Return the repository a git fetch, pull, push or ls-remote names: a --repo value, else its first operand."""
+    repo, first, index = [], [], 0
+    while index < len(args) and args[index] != "--":
+        token = args[index]
+        if token.startswith("--repo="):
+            repo.append(token.partition("=")[2])
+        elif token == "--repo" and index + 1 < len(args):
+            repo.append(args[index + 1])
+        if token in REMOTE_VALUES:
+            index += 1
+        elif not token.startswith("-") and not first:
+            first.append(token)
+        index += 1
+    return [name for name in repo or first if name != "."]
+
+
+def remote_names(where):
+    """Return the remotes the repo a git command acts on has, always with origin."""
+    listed = (git(where, "remote", check=False) or "").split() if os.path.isdir(where) else []
+    return {*listed, "origin"}
+
+
+def file_options(args):
+    """Return the files a git commit reads its message from: the values of -F, --file, -t and --template."""
+    found, index = [], 0
+    while index < len(args) and args[index] != "--":
+        token, value = args[index], None
+        flags = long_flags([token])
+        if flags and any(abbreviates(flags[0], name, least) for name, least in (("--file", 5), ("--template", 4))):
+            value = token.partition("=")[2] if "=" in token else (args[index + 1] if index + 1 < len(args) else "")
+        elif token.startswith("-") and not token.startswith("--"):
+            for at, letter in enumerate(token[1:], 1):
+                if letter in "Ft":
+                    value = token[at + 1:] or (args[index + 1] if index + 1 < len(args) else "")
+                    break
+                if letter in "mCcu":
+                    break
+        if value is not None:
+            found.append(value)
+        index += 1
+    return found
+
+
+def outside_repo(paths, where):
+    """Return the paths that do not resolve inside the work tree a command acts on (a lone - is stdin, not a path)."""
+    top = work_tree_top(where)
+    found = []
+    for token in paths:
+        real = os.path.realpath(os.path.join(where, os.path.expanduser(token)))
+        if token != "-" and not (top and (real == top or real.startswith(top + os.sep))):
+            found.append(token)
+    return found
+
+
+def network_attacks(word, args, where):
+    """Return the refusals for a git fetch, pull, push or ls-remote that runs a program or goes to an address."""
+    found = []
+    packs = (("--upload-pack", 5), ("--receive-pack", 6), ("--exec", 3))
+    if any(abbreviates(flag, name, least) for flag in long_flags(args) for name, least in packs):
+        found.append(PACK_REFUSAL)
+    if any(name not in remote_names(where) for name in remote_arguments(args)):
+        found.append(REMOTE_REFUSAL)
+    return found
 
 
 def git_attacks(word, options, args, where):
@@ -1851,6 +1934,10 @@ def git_attacks(word, options, args, where):
         found.append(OUTSIDE_REFUSAL)
     if injects_config(options):
         found.append(CONFIG_OPTION_REFUSAL)
+    if word in NETWORK_WORDS:
+        found += network_attacks(word, args, where)
+    if word == "commit" and outside_repo(file_options(args), where):
+        found.append(FILE_REFUSAL)
     if word in OUTPUT_WORDS:
         flags = long_flags(args)
         if any(abbreviates(flag, "--output", 6) for flag in flags):
@@ -2210,6 +2297,8 @@ class Judge:
                     folder) else []
             elif tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
+            elif tokens[0] == ENV_SET:
+                found.append(ENV_REFUSAL)
             else:
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command)
         return found
