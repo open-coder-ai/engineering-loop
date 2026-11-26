@@ -41,14 +41,15 @@ read them before relying on any row about enforcement.
 
 ## Planned
 
-Nothing below is built. These are proposals; none has been approved yet, so none is a commitment. A project that does
-not use one of them would behave as it does today.
+Nothing below is built. A row marked "approved" has been approved and is waiting to be built; a row marked "proposed"
+has not been approved and is no commitment. A project that does not use one of them would behave as it does today.
 
 | Proposal | Standard and version | Status |
 | --- | --- | --- |
-| Findings lines in the Conventional Comments form; a CWE id on security findings where one applies | Conventional Comments (no version published); CWE | proposed, not approved, not built |
-| Spec wording in EARS patterns, with MUST, SHOULD and MAY as BCP 14 defines them, and acceptance examples as Given, When, Then | EARS; BCP 14 (RFC 2119 with RFC 8174); Gherkin | proposed, not approved, not built |
-| `decisions.md` entries in the MADR sections | MADR 4.0.0 | proposed, not approved, not built |
+| Guardrail packs embedded in the plugin (Chock policies, chosen per project; packs are data). The first packs cover secrets and agent config, dependencies, CI workflows, Java security and accessibility regressions | Chock policies | approved, not built |
+| Findings lines in the Conventional Comments form; a CWE id on security findings where one applies. Built as part of the findings-severity change | Conventional Comments (no version published); CWE | approved, not built |
+| Spec wording in EARS patterns, with MUST, SHOULD and MAY as BCP 14 defines them, and acceptance examples as Given, When, Then | EARS; BCP 14 (RFC 2119 with RFC 8174); Gherkin | approved, not built |
+| `decisions.md` entries in the MADR sections | MADR 4.0.0 | approved, not built |
 | Export of findings as SARIF, so code-scanning viewers can show them | SARIF 2.1.0 | proposed, not approved, not built |
 | The verify record also written as an unsigned attestation naming the commit and the checks | in-toto Statement v1 | proposed, not approved, not built |
 | Commits in Conventional Commits form; a changelog in Keep a Changelog form | Conventional Commits 1.0.0; Keep a Changelog 1.1.0 | proposed, not approved, not built |
