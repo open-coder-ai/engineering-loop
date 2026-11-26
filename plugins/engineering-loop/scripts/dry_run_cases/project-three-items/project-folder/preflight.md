@@ -9,3 +9,4 @@
 - Budget: per item 80 agent runs · project 12 sessions · none tokens · none hours
 - Time limit per item: 1 hours
 - Stop after: 3 items failed or parked in a row
+- Permissions: auto

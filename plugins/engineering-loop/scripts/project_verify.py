@@ -155,6 +155,13 @@ def humans_of(inner):
             for cells in table_rows(text.splitlines()) if re.fullmatch(check_backlog.ID_FORMS["H"], cells[0])]
 
 
+def permissions_line(status):
+    """Return the header line naming the permission mode each session ran in, or none yet."""
+    modes = status.get("totals", {}).get("modes") or {}
+    shown = ", ".join(f"{name} ({number} sessions)" for name, number in modes.items())
+    return "- Permissions: " + (shown or "none yet")
+
+
 def item_rows(status):
     """Return the 'Every item' rows the status says: ID, state, commit verified, reason."""
     return [[name, item["state"], item.get("commit") or "", item.get("reason") or ""]
@@ -169,7 +176,8 @@ def build(path, repo, commands):
     """
     folder, inner = folders(path)
     status = read_status(folder)
-    lines = [f"# Project verify: {status.get('project') or 'project'}", "", stamp_lines(path, repo), "",
+    lines = [f"# Project verify: {status.get('project') or 'project'}", "",
+             stamp_lines(path, repo), permissions_line(status), "",
              "## Commands run (real output)",
              *table(("Command", "Result", "Notes"), [(c, "pass", n) for c, n in commands]),
              "", "## Every goal", *table(("ID", "Goal", "Items", "Result", "Reason"),
