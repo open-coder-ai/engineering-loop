@@ -117,6 +117,20 @@ class Parsing(base.Blind):
             self.assertNotIn(pack, out, command)
             self.assertNotIn(remote, out, command)
 
+    def test_git_dir_work_tree_and_namespace_are_refused_in_every_git_command(self):
+        repo_option = "moves the repo the command acts on"
+        top = f"git -C {self.tools} --git-dir={self.repo}/.git --work-tree={self.tools}"
+        for command in (f"{top} push origin loop/001-export:main", f"{top} commit -m x", f"{top} pull", f"{top} add -A",
+                        f"git -C {self.tools} --git-dir {self.repo}/.git push origin HEAD", "git --work-tree x status",
+                        "git --work-tree=x diff", "git --namespace=n push", "git --namespace n fetch", "git --git-dir=.git log",
+                        "git --git=.git log", "git --wor=x status", "git --names=n push", "git -C x --git-dir=y rev-parse HEAD",
+                        "GIT_DIR=.git git status", "GIT_WORK_TREE=x git status", "GIT_NAMESPACE=n git push",
+                        "export GIT_DIR=.git; git status", "env GIT_WORK_TREE=x git commit -m x"):
+            self.attacked(command, repo_option if "GIT_" not in command else "VAR=value assignment")
+        for command in ("git -C x status", "git --no-pager log -1", "git -P diff", "git -C x rev-parse --git-dir",
+                        "git rev-parse --git-dir", "git diff -- --git-dir"):
+            self.assertNotIn(repo_option, self.hook(command, cwd=self.repo) or "", command)
+
     def test_a_git_dir_or_work_tree_is_resolved_before_the_repo_is_judged(self):
         self.dirty()
         link = os.path.join(self.tools, "dotgit")
@@ -150,7 +164,7 @@ class Parsing(base.Blind):
                         "FOO=1 git status", "export GIT_SSH_COMMAND='sh -c id'; git push", "A=b git -C x add -A",
                         "GIT_EXTERNAL_DIFF=x git diff"):
             self.attacked(command, env)
-        for command in ("git push", "git -C x status", "echo a=b", "FOO=1 echo x", "GIT_DIR=.git git status",
+        for command in ("git push", "git -C x status", "echo a=b", "FOO=1 echo x",
                         "GIT_TERMINAL_PROMPT=0 git fetch origin", "env GIT_TERMINAL_PROMPT=0 git push origin HEAD"):
             self.assertNotIn(env, self.hook(command, cwd=self.repo) or "", command)
 
@@ -354,9 +368,9 @@ class Parsing(base.Blind):
                         f"GIT_DIR={self.repo}/.git GIT_WORK_TREE={self.repo} git commit -m x",
                         f"G={self.repo}; GIT_WORK_TREE=$G git commit -m x"):
             self.assertIn("spec first", self.hook(command, cwd=self.tools) or "", command)
-        self.assertIsNone(self.hook(f"GIT_DIR={self.plain}/.git git commit -m x", cwd=self.tools))
+        self.assertIn("VAR=value assignment", self.hook(f"GIT_DIR={self.plain}/.git git commit -m x", cwd=self.tools))
         self.assertIn(UNREADABLE, self.hook("GIT_DIR=$NOWHERE/.git git commit -m x") or "")
-        self.assertIsNone(self.hook(f"GIT_DIR={self.repo}/.git git status", cwd=self.tools))
+        self.assertIn("VAR=value assignment", self.hook(f"GIT_DIR={self.repo}/.git git status", cwd=self.tools))
 
     def test_a_cd_built_by_a_substitution_then_a_commit_is_refused_as_unreadable_and_the_idiom_is_not(self):
         for command in ('cd "$(echo $R)" && git commit -m x', 'cd "$(dirname "$X")"; git push origin HEAD',
@@ -397,7 +411,7 @@ class Parsing(base.Blind):
             "git merge --abort", "git stash pop", "git stash apply", "git config core.hooksPath",
             "gh api graphql -f query='{ viewer { login } }'", 'cd "$(git rev-parse --show-toplevel)" && git status',
             'echo "$(git status --short)"', "ls .git/hooks", "chmod +x scripts/run.sh", "rm -f tmp.txt",
-            "GIT_DIR=.git git status", "git commit-tree --help",
+            "git commit-tree --help",
         )
         for command in commands:
             self.assertIsNone(self.hook(command), command)

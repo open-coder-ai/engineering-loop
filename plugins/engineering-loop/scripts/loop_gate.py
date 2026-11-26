@@ -123,9 +123,11 @@ PACK_REFUSAL = "git network commands with --upload-pack, --receive-pack or --exe
 REMOTE_REFUSAL = ("git fetch, pull, push or ls-remote of a URL or a path: name a remote the repo has (origin), "
                   "never an address.")
 FILE_REFUSAL = "git commit -F, --file or --template of a file outside the repo reads a file git does not track."
-ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, HOME, GIT_CONFIG_* and the like "
-               "can run a program); only GIT_DIR, GIT_WORK_TREE and GIT_TERMINAL_PROMPT are let through.")
-PLAIN_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_TERMINAL_PROMPT")
+ENV_REFUSAL = ("a git command with a VAR=value assignment before it (GIT_SSH_COMMAND, GIT_DIR, HOME, GIT_CONFIG_* and "
+               "the like can run a program or move the repo); only GIT_TERMINAL_PROMPT is let through.")
+PLAIN_ENV = ("GIT_TERMINAL_PROMPT",)
+REPO_OPTION_REFUSAL = ("git --git-dir, --work-tree or --namespace (or GIT_DIR, GIT_WORK_TREE, GIT_NAMESPACE) "
+                       "moves the repo the command acts on: use git -C.")
 BUILT_REFUSAL = "git -C with a $, a backtick or a {a,b} outside the -C folder: the command is built at run time."
 OUTSIDE_REFUSAL = ("git diff, log or show of a path outside the repo reads a file git does not track "
                    "(an absolute, ~ or .. path, or two paths in a folder that is no repo).")
@@ -1814,6 +1816,13 @@ def injects_config(options):
         token.startswith("-c") or token.startswith(("--config-env", "--exec-path")) for token in options)
 
 
+def moves_repo(options):
+    """Say whether git's own options carry --git-dir, --work-tree or --namespace, or an abbreviation of one."""
+    names = ("--git-dir", "--work-tree", "--namespace")
+    return any(token.startswith("--") and len(token.split("=")[0]) >= 4 and any(
+        name.startswith(token.split("=")[0]) for name in names) for token in options)
+
+
 def work_tree_top(where):
     """Return the real top of the git work tree a folder is in, or "" when it is in none."""
     top = (git(where, "rev-parse", "--show-toplevel", check=False) or "").strip() if os.path.isdir(where) else ""
@@ -1940,6 +1949,8 @@ def git_attacks(word, options, args, where):
         found.append(OUTSIDE_REFUSAL)
     if injects_config(options):
         found.append(CONFIG_OPTION_REFUSAL)
+    if moves_repo(options):
+        found.append(REPO_OPTION_REFUSAL)
     if word in NETWORK_WORDS:
         found += network_attacks(word, args, where)
     if word == "commit" and outside_repo(file_options(args), where):

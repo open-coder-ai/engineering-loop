@@ -367,8 +367,8 @@ class ConfigFiles(Gate):
                          silent_elsewhere=False)
             for command in (f"{setting} git push origin loop/001-export", f"{setting} git status"):
                 self.assertIn("VAR=value assignment", self.said(command), command)
-        self.refused(("GIT_DIR=.git git push", "GIT_DIR=.git git push origin", "export GIT_DIR=.git; git push"), UNREADABLE)
-        self.silent(("GIT_DIR=.git git push origin loop/001-export", "GIT_DIR=.git git status"))
+        for command in ("GIT_DIR=.git git push", "GIT_DIR=.git git push origin loop/001-export", "export GIT_DIR=.git; git push"):
+            self.assertIn("VAR=value assignment", self.said(command), command)
         self.silent(("git push",))
 
 
@@ -416,7 +416,7 @@ class Unseen(Gate):
     def test_the_loops_own_commands_pass(self):
         self.silent(("git push origin HEAD", "git push -u origin loop/001-export", "git push", "git status", "git fetch origin",
                      "gh pr view 12", "gh pr checks", "gh api user --jq .login", "gh api graphql -f query='{ viewer { login } }'",
-                     "gh api repos/o/r/pulls/5/comments --jq '.[].body'", "git log --oneline -3", "GIT_DIR=.git git status"))
+                     "gh api repos/o/r/pulls/5/comments --jq '.[].body'", "git log --oneline -3"))
         self.assertIn("VAR=value assignment", self.said("HOME=/x git status"))
 
 
