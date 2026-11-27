@@ -1,6 +1,6 @@
 {
   "_": "Every word of the README figure (engineering-loop.png). engineering-loop.mjs draws it; tests/test_figure.py checks that the agents and scripts named here and in project-loop.json are, together, exactly the ones the plugin ships.",
-  "title": "From an idea to a verified pull request: one outer loop, and an inner loop in every stage.",
+  "title": "Inside one item: one run of the loop, with an outer loop and an inner loop in every stage. Started on its own with /engineering-loop:run, it ends in a verified pull request.",
   "frame": "The loop: one branch and one reserved spec folder per piece of work",
   "repo_frame": "Where it lands",
   "outer": {"tag": "outer loop", "skill": "/engineering-loop:run"},
@@ -107,5 +107,5 @@
   "rules": ["tests locked once committed", "no loop files in the production repo", "no code without a spec", "the commit merged is the one verified", "no secret-named files"],
   "optional": {"label": "+ Chock, optional", "line": "general safety"},
   "footer": "No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests itself.",
-  "project_note": "In project mode a driver runs this loop once for each item of an approved backlog, with no pull request: each item is delivered to a project branch by fast-forward. See the project figure, project-loop.png."
+  "project_note": "In project mode a driver runs this loop once for each item of an approved backlog, with no pull request: each item is delivered to a project branch by fast-forward. The whole flow, from idea to one pull request, is the project figure, project-loop.png."
 }

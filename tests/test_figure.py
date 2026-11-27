@@ -78,10 +78,10 @@ class Figure(unittest.TestCase):
 
     def test_both_readmes_show_the_image(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "engineering-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "README.md"), "docs/assets/engineering-loop.png"),
-                             (os.path.join(PLUGIN, "README.md"), "../../docs/assets/engineering-loop.png")):
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/engineering-loop.png"),):
             with open(readme, encoding="utf-8") as handle:
-                self.assertIn(f'src="{link}"', handle.read())
+                text = handle.read()
+            self.assertTrue(f'src="{link}"' in text or f"]({link})" in text, link)
             self.assertTrue(os.path.exists(os.path.join(os.path.dirname(readme), link)))
 
 
@@ -104,6 +104,8 @@ class ProjectFigure(unittest.TestCase):
             self.assertIn(arrow["to"], self.ids)
         self.assertIn(self.figure["band"]["from"], self.ids)
         self.assertIn(self.figure["band"]["to"], self.ids)
+        self.assertIn(self.figure["intake_band"]["from"], self.ids)
+        self.assertIn(self.figure["intake_band"]["to"], self.ids)
 
     def test_it_names_only_agent_files_and_scripts_that_exist(self):
         for card in self.cards:
@@ -129,11 +131,11 @@ class ProjectFigure(unittest.TestCase):
 
     def test_both_readmes_show_the_project_image_with_an_alt_text(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "project-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "README.md"), "docs/assets/project-loop.png"),
-                             (os.path.join(PLUGIN, "README.md"), "../../docs/assets/project-loop.png")):
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/project-loop.png"),):
             with open(readme, encoding="utf-8") as handle:
                 text = handle.read()
-            found = re.search(r'<img src="%s" alt="([^"]+)"' % re.escape(link), text)
+            found = (re.search(r'<img src="%s" alt="([^"]+)"' % re.escape(link), text)
+                     or re.search(r'!\[([^\]]+)\]\(%s\)' % re.escape(link), text))
             self.assertTrue(found, link)
             self.assertGreater(len(found.group(1)), 200)
             self.assertTrue(os.path.exists(os.path.join(os.path.dirname(readme), link)))
@@ -141,3 +143,84 @@ class ProjectFigure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverviewFigure(unittest.TestCase):
+    """docs/assets/overview.json: the one picture of the root README."""
+
+    def setUp(self):
+        """Read the overview's text."""
+        self.figure = load(ASSETS, "overview.json")
+        self.ids = {box["id"] for box in self.figure["boxes"]}
+
+    def test_arrows_join_boxes_that_exist_on_a_side_that_exists(self):
+        for arrow in self.figure["arrows"]:
+            self.assertIn(arrow["from"], self.ids)
+            self.assertIn(arrow["to"], self.ids)
+            self.assertIn(arrow["fs"], "lrtb")
+            self.assertIn(arrow["ts"], "lrtb")
+            if arrow.get("route") in ("hvh", "vhv"):
+                self.assertIn("mid", arrow)
+
+    def test_it_names_no_script_file_and_no_agent_file(self):
+        for box in self.figure["boxes"]:
+            for chip in box.get("chips", []):
+                self.assertNotIn(".py", chip["label"])
+                self.assertIn(chip["kind"], ("gate", "script", "loop"))
+
+    def test_each_stage_it_draws_is_a_stage_skill_and_each_loop_names_a_limit(self):
+        names = {box["name"].split(",")[0].lower() for box in self.figure["boxes"]}
+        for stage in ("spec", "plan", "build", "verify"):
+            self.assertIn(stage, names)
+            self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", stage, "SKILL.md")), stage)
+        loops = [chip["label"] for box in self.figure["boxes"] for chip in box.get("chips", []) if chip["kind"] == "loop"]
+        self.assertEqual(len(loops), 5)
+        for label in loops:
+            self.assertRegex(label, r"at most")
+
+    def test_the_root_readme_shows_the_overview_then_the_guardrails(self):
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', text),
+                         ["docs/assets/overview.png", "docs/assets/guardrails.png"])
+
+
+class GuardrailsFigure(unittest.TestCase):
+    """docs/assets/guardrails.json: the figure of what the loop's guardrails protect."""
+
+    def setUp(self):
+        """Read the figure's text."""
+        self.figure = load(ASSETS, "guardrails.json")
+        self.ids = {box["id"] for box in self.figure["boxes"]}
+
+    def test_arrows_join_boxes_that_exist(self):
+        for arrow in self.figure["arrows"]:
+            self.assertIn(arrow["from"], self.ids)
+            self.assertIn(arrow["to"], self.ids)
+
+    def test_every_script_it_names_exists_and_every_chip_has_a_kind(self):
+        text = json.dumps(self.figure)
+        for name in re.findall(r"[a-z_]+\.py", text):
+            self.assertTrue(os.path.exists(os.path.join(PLUGIN, "scripts", name)), name)
+        for box in self.figure["boxes"]:
+            for chip in box.get("chips", []):
+                self.assertIn(chip["kind"], ("gate", "script", "client"))
+
+    def test_the_hook_matcher_it_describes_is_the_one_in_the_hooks_file(self):
+        hooks = load(PLUGIN, "hooks", "claude-hooks.json")["hooks"]["PreToolUse"][0]["matcher"]
+        hook_line = next(box["line"] for box in self.figure["boxes"] if box["id"] == "hook")
+        for tool in hooks.split("|"):
+            self.assertIn(tool, hook_line)
+
+    def test_the_plugin_readme_shows_the_overview_and_the_guardrails(self):
+        with open(os.path.join(PLUGIN, "README.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', text),
+                         ["../../docs/assets/overview.png", "../../docs/assets/guardrails.png"])
+
+    def test_the_image_exists_and_three_places_show_it(self):
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "guardrails.png")))
+        for parts in (("README.md",), ("SECURITY.md",), ("docs", "architecture.md")):
+            with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
+                self.assertIn("guardrails.png", handle.read(), parts)
