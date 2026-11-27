@@ -40,6 +40,10 @@ Each pack has five sections, and each agent applies its own:
   constraints, the Code and Review sections of the security pack, and of the dependencies pack when a dependency changed. A blocking security finding
   is fixed like any other blocking finding, inside the fix rounds. You never waive one, downgrade it or decide it
   is acceptable; if it cannot be fixed within the task, the task is failed or goes to the user.
+- **What the `ai` selection leaves out.** It picks a model client's import or call, a provider's API URL path, and
+  prompt or evaluation files; it does not pick `.messages.create(` or `.completions.create(` alone (an SMS client
+  uses the same name), `.converse(` alone, or a dependency manifest line (the dependencies pack covers a new SDK).
+  A task that needs the pack anyway names `ai` on its `Checks:` line, which selects it.
 - The selection sees paths, lines added and lines removed, and the settings file's "Sensitive paths": any change to
   a file listed there, a deletion included, selects the security pack and the security reviewer agent. It prints why
   it picked each area. A pack that plainly applies and was not picked is a PLAN GAP: the planner adds it to the task's Checks.

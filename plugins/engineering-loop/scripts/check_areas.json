@@ -40,13 +40,20 @@
     "signals": []
   },
   "ai": {
-    "paths": ["prompts/*", "*.prompt", "*.prompt.md", "evals/*", "evaluations/*"],
-    "signals": ["^\\s*(import|from)\\s+(openai|anthropic|cohere|litellm|ollama|mistralai|vertexai|langchain\\w*|llama_index|google\\.generativeai|google\\.genai)\\b",
+    "paths": ["prompts/*.md", "prompts/*.txt", "prompts/*.j2", "prompts/*.jinja", "prompts/*.jinja2", "prompts/*.yaml",
+             "prompts/*.yml", "prompts/*.json", "prompts/*.jsonl", "evals/*.md", "evals/*.txt", "evals/*.j2",
+             "evals/*.jinja", "evals/*.jinja2", "evals/*.yaml", "evals/*.yml", "evals/*.json", "evals/*.jsonl",
+             "evaluations/*.md", "evaluations/*.txt", "evaluations/*.j2", "evaluations/*.jinja",
+             "evaluations/*.jinja2", "evaluations/*.yaml", "evaluations/*.yml", "evaluations/*.json",
+             "evaluations/*.jsonl", "*.prompt", "*.prompt.md", "prompt*.j2", "prompt*.jinja", "prompt*.jinja2"],
+    "signals": ["^\\s*(import|from)\\s+(openai|anthropic|cohere|litellm|ollama|mistralai|vertexai|groq|transformers|langchain\\w*|llama_index|google\\.generativeai|google\\.genai)\\b",
                 "^\\s*from\\s+google\\s+import\\s+genai\\b",
-                "(from|require\\(|import\\()\\s*[\"'](openai|@anthropic-ai/|@google/generative-ai|@google/genai|@mistralai/|cohere-ai|@langchain/|@ai-sdk/|ollama)",
-                "\\.chat\\.completions\\.create\\(", "\\.responses\\.create\\(",
-                "\\.generate_content\\(", "\\.generateContent\\(", "\\bChatCompletion\\.create\\(",
-                "api\\.openai\\.com", "api\\.anthropic\\.com", "generativelanguage\\.googleapis\\.com"]
+                "(\\bfrom|\\brequire\\(|\\bimport\\(|^\\s*import)\\s*[\"'](openai|@anthropic-ai/[a-z-]*sdk|@google/generative-ai|@google/genai|@mistralai/mistralai|cohere-ai|groq-sdk|@langchain/[\\w-]+|@ai-sdk/[\\w-]+|ollama|ai)(/[^\"']*)?[\"']",
+                "\"github\\.com/(anthropics/anthropic-sdk-go|openai/openai-go)\\b",
+                "^\\s*import\\s+com\\.(anthropic|openai)\\.", "\\.chat\\.completions\\.create\\(",
+                "\\bChatCompletion\\.create\\(", "\\binvoke_model\\(", "bedrock-runtime", "api\\.openai\\.com/v1",
+                "api\\.anthropic\\.com/v1", "generativelanguage\\.googleapis\\.com/v1", "/v1/chat/completions",
+                "/v1/messages\\b", ":11434/api/"]
   },
   "docs": {
     "paths": ["README*", "CHANGELOG*", "*.md", "*.rst", "docs/*"],

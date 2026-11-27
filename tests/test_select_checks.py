@@ -173,10 +173,10 @@ class SelectChecks(RepoCase):
         self.assertIn("- ai: src/reports/ask.py adds: return client.chat.completions.create(text)", out)
 
     def test_diff_picks_ai_from_a_removed_call_and_from_a_prompt_or_evaluation_path(self):
-        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.responses.create(text)\n")
+        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.chat.completions.create(text)\n")
         self.base = self.commit("a call")
         write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return text\n")
-        self.assertIn("- ai: src/reports/ask.py removes: return client.responses.create(text)", self.diff()[1])
+        self.assertIn("- ai: src/reports/ask.py removes: return client.chat.completions.create(text)", self.diff()[1])
         for name in ("prompts/system.txt", "app/prompts/system.txt", "summary.prompt", "evals/cases.json",
                      "evaluations/cases.json"):
             self.commit("clean")
@@ -194,7 +194,7 @@ class SelectChecks(RepoCase):
         self.assertNotIn("- ai:", out)
 
     def test_an_ai_pack_the_plan_did_not_declare_is_reported_and_one_it_declared_is_not(self):
-        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.responses.create(text)\n")
+        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.chat.completions.create(text)\n")
         code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
         self.assertEqual((code, "UNDECLARED by the plan for T02: ai" in out), (1, True), out)
         declared = PLAN.replace("### T02: plain refactor", "### T02: plain refactor\n- Checks: ai")

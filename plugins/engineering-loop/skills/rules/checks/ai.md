@@ -25,20 +25,22 @@ Confabulation, 2.4 Data Privacy, 2.12 Value Chain and Component Integration, A.1
 - The evaluation set is a file of cases, expected results and a pass line, run by its own command outside the unit suite.
 
 ## Code
-- Prompts live in files, not in string literals. The model name and version come from configuration, pinned to one
-  version (NIST 2.12).
-- Validate the answer before use; never pass it raw to a command, a query, a path or markup (LLM05).
+- Prompts live in files, not in string literals. The model name comes from configuration and names one version, or
+  the provider's documented stable alias with the choice recorded (NIST 2.12).
+- Parse the answer against a schema or type and reject it on failure; never pass it raw to a command, a query, a
+  path or markup (LLM05).
 - A tool the model can call is limited to what the task needs, acts with the signed-in user's permission, and asks a
   person before an action that cannot be undone (LLM06).
-- A timeout on every call, bounded retries, and a cap on output length and on loop turns (LLM10).
+- A timeout on every call, retries limited to a stated maximum with a growing wait, and a cap on output length and
+  on loop turns (LLM10).
 - No secret and no personal data in a prompt or a log; log the model name, token counts and outcome, not the text
   (LLM02; NIST 2.4).
 
 ## Review
 - Flag: a prompt changed with no evaluation case changed or cited; an evaluation's pass line lowered, which is
   weakening a test; a test asserting an exact model sentence.
-- Flag: a model name written in code or an unpinned alias; untrusted text joined into the instruction itself; a call
-  with no timeout, retry limit or token cap; a retry loop that resends the same failing call.
+- Flag: a model name written in code, or a floating alias such as `latest` with no recorded choice; untrusted text
+  joined into the instruction itself; a call with no timeout or token cap; retries with no stated maximum or wait.
 - Flag: output used as a command, query, path, URL or markup without validation, or trusted as correct when it was
   only parsed (NIST 2.2); a tool that can write, send or delete with no confirmation; a secret or personal data in a
   prompt or a log.

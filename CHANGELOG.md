@@ -18,7 +18,7 @@ under the version heading when the version is cut.
 ### Added
 - An eighth check pack, `ai`, for a product that calls a model: prompts, evaluations, output that varies, cost and
   latency, untrusted text reaching a model that can act, and logging, with OWASP Top 10 for LLM Applications 2025 and
-  NIST AI 600-1 as its sources. It is picked by a prompt or evaluation path or a model client's import or call.
+  NIST AI 600-1 as its sources. It is picked by a prompt or evaluation file or a model client's import, call or API URL path.
 - `check_backlog.py design [project] --item W012`, a read-only subcommand that prints the item's screens' sections, the Components rows they use, the Visual language and the mock paths, and item mode's "Design" step that hands that text to spec, plan, review and verify; a folder with no `design.md` changes no step.
 - The gate refuses an agent's writes to the loop's own state: a shell write or a Write or Edit call to a project's
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and
