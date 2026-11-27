@@ -16,6 +16,7 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
+- `check_backlog.py design [project] --item W012`, a read-only subcommand that prints the item's screens' sections, the Components rows they use, the Visual language and the mock paths, and item mode's "Design" step that hands that text to spec, plan, review and verify; a folder with no `design.md` changes no step.
 - `guard_scan.py` and the first guardrail pack: a scan of a git range that reports only what the change adds, with seven checks (secrets, secret file names, unpinned actions, install scripts, a lockfile changed without its manifest, hidden characters, unconditional test skips) and a pack index; every pack is report-only (G1, G2).
 
 ## 0.12.6 - 2026-11-26 (untagged)

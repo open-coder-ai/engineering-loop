@@ -1,0 +1,70 @@
+"""Print what a backlog item is handed from design.md: its screens, their Components rows, the Visual language."""
+import os
+import re
+
+from loop_md import read_text, section, stop, table_rows
+
+DESIGN = "design.md"
+
+
+def screen_blocks(lines):
+    """Return {screen ID: the section's lines, heading first} for each '## S..' section of design.md."""
+    blocks, current = {}, None
+    for line in lines:
+        if re.match(r"^##\s", line):
+            head = re.match(r"^##\s+(S[-_.]?\d[\w.-]*?):?(?:\s|$)", line, re.IGNORECASE)
+            current = blocks.setdefault(head.group(1), []) if head else None
+        if current is not None:
+            current.append(line)
+    return blocks
+
+
+def component_lines(lines, screens):
+    """Return the Components table's header lines and the rows whose 'Where used' cell names one of the screens."""
+    rows = [line.strip() for line in lines if line.strip().startswith("|")]
+    named = re.compile(r"\b(?:" + "|".join(re.escape(each) for each in screens) + r")\b")
+    used = [row for row, cells in zip(rows[2:], table_rows(lines)) if len(cells) > 1 and named.search(cells[1])]
+    return rows[:2] + used if used else []
+
+
+def item_screens(backlog, folder, item):
+    """Return the screen IDs the item names in backlog.md, or stop when the item is not in the backlog."""
+    items = backlog.parse_items(read_text(os.path.join(folder, "backlog.md")))
+    found = [fields for token, _, fields, _ in items if token.upper() == item.upper()]
+    if not found:
+        stop(f"backlog.md has no item {item}")
+    value = found[0].get("Screens", "").split("<!--")[0].strip().strip("`").strip()
+    return [] if backlog.is_empty(value) else backlog.words(value)
+
+
+def show(backlog, path, item):
+    """Print the item's design text and return 0; 1 when it names a screen design.md lacks; stop (2) with no design."""
+    folder = backlog.folder_of(path)
+    target = os.path.join(folder, DESIGN)
+    if not os.path.isfile(target):
+        stop(f"{folder} has no {DESIGN}: an item run in it takes nothing from a design")
+    screens = item_screens(backlog, folder, item)
+    text = re.sub(r"<!--.*?-->", "", read_text(target), flags=re.DOTALL)
+    blocks = screen_blocks(text.splitlines())
+    missing = [each for each in screens if each not in blocks]
+    if missing:
+        print(f"design: {item} names {', '.join(missing)}, which {DESIGN} has no section for")
+        return 1
+    if not screens:
+        print(f"design: {item} names no screens ('Screens: none'): nothing from {DESIGN} is handed over")
+        return 0
+    print(f"design: {item} is handed {', '.join(screens)} from {DESIGN}\n")
+    print("## Visual language")
+    print("\n".join(section(text, "Visual language")).strip() + "\n")
+    print("## Components used")
+    print("\n".join(component_lines(section(text, "Components"), screens)) or "none names these screens")
+    print()
+    for screen in screens:
+        print("\n".join(blocks[screen]).strip() + "\n")
+    print("## Mocks")
+    parts = {token: parts for token, parts in backlog.screen_sections(text.splitlines())}
+    for screen in screens:
+        mock = next((line.strip().lstrip("-* ").strip("` ") for line in parts[screen].get("mock", [])
+                     if line.strip()), "none")
+        print(f"- {screen}: {mock}")
+    return 0
