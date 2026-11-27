@@ -268,6 +268,31 @@ class ProjectDryRun(Sandbox):
         with open(os.path.join(self.folder, project_verify.RECORD), encoding="utf-8") as handle:
             self.assertIn("- Permissions: auto (3 sessions)", handle.read())
 
+    def test_the_run_scans_each_item_at_merge_in_report_mode_and_the_report_shows_the_line(self):
+        self.delivered()
+        status = load(os.path.join(self.inner, "status.json"))
+        for name in ITEMS:
+            record = status["items"][name]["guard_scan"]
+            self.assertEqual((record["mode"], record["outcome"], record["counts"]["error"]), ("report", "pass", 0))
+        code, report = self.report()
+        self.assertEqual(code, 0, report)
+        self.assertIn("PASS  W001's guard scan ran at merge, in report mode: guard scan: report, pass; packs ",
+                      report)
+        with open(os.path.join(self.folder, project_verify.RECORD), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("## Guard scan", text)
+        self.assertIn("- W003: guard scan: report, pass;", text)
+
+    def test_an_item_with_no_guard_scan_record_fails_the_report_and_names_it(self):
+        self.delivered()
+        path = os.path.join(self.inner, "status.json")
+        status = load(path)
+        del status["items"]["W002"]["guard_scan"]
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(status, handle)
+        out = self.fails("W002's guard scan ran at merge, in report mode: status.json has no guard_scan record")
+        self.assertIn("PASS  W001's guard scan ran at merge", out)
+
     def test_an_item_that_was_not_delivered_fails_the_report_and_names_it(self):
         self.delivered({"W003": "fail"})
         out = self.fails("W003 ends merged in status.json: status.json says failed")

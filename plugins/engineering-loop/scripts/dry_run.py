@@ -13,6 +13,7 @@ import check_backlog
 import check_tests_locked
 import loop_gate
 import loop_paths
+import project_guard
 import scrub_content
 from collect_run_summary import STAGES
 from loop_md import command_value, console_replace, shell_command, table_rows
@@ -417,6 +418,10 @@ def project_facts(add, sandbox, case, paths, status, tip):
         held = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/loop/{spec}")
         add(f"{name}'s item branch holds the same commit", bool(commit) and held == commit,
             f"loop/{spec} is at {(held or 'missing')[:12]}")
+        record = entry.get("guard_scan") or {}
+        add(f"{name}'s guard scan ran at merge, in report mode", record.get("mode") == "report"
+            and record.get("outcome") in ("pass", "fail", "skipped"),
+            project_guard.lines(record)[0] if record.get("outcome") else "status.json has no guard_scan record")
         if on:
             merged[name] = commit
             branches.append(f"refs/heads/loop/{spec}")

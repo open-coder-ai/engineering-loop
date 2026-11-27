@@ -65,20 +65,22 @@ class Unscanned(GitCase):
 
     def test_the_size_is_read_before_the_blob_and_a_file_over_the_cap_is_never_read(self):
         from guard_checks import gitchange
-        calls = []
-        real = gitchange.run_git
+        made = []
+        real = gitchange.Blobs
 
-        def spy(repo, *args, **kwargs):
-            """Record the git arguments, then run them."""
-            calls.append(args)
-            return real(repo, *args, **kwargs)
+        def spy(*args):
+            """Keep each reader so the objects it was asked to read can be looked at."""
+            made.append(real(*args))
+            return made[-1]
 
         base = self.git("rev-parse", "HEAD")
-        head = self.commit({"big.txt": BIG})
-        with unittest.mock.patch.object(gitchange, "run_git", spy):
-            gitchange.changed_files(self.repo, base, head)
-        self.assertTrue(any(call[:2] == ("cat-file", "-s") for call in calls))
-        self.assertFalse(any(call[:2] == ("cat-file", "blob") for call in calls), calls)
+        head = self.commit({"big.txt": BIG, "small.txt": "x = 1\n"})
+        with unittest.mock.patch.object(gitchange, "Blobs", spy):
+            change, counts = gitchange.changed_files(self.repo, base, head)
+        self.assertEqual(counts["too-large"], 1)
+        big, small = (self.git("rev-parse", f"{head}:{name}") for name in ("big.txt", "small.txt"))
+        self.assertEqual(made[0].read, [small], "the over-cap blob was asked about (its size) and never read")
+        self.assertNotIn(big, made[0].read)
 
     def test_a_huge_old_text_does_not_drop_the_new_text(self):
         self.commit({"app.py": BIG})

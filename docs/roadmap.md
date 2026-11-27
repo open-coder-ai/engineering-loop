@@ -9,11 +9,11 @@ Open pull requests:
 
 - #81: import Spec Kit, OpenSpec and BMAD specs as project intake. It will ship marked experimental. Until it
   merges, the loop cannot import those specs.
+- #92: the project driver runs the guard scan at merge, on every commit of an item, with `Guard scan: report |
+  enforce | off` and `Guard scan required: yes | no` in the preflight.
 
 ## Next
 
-- Have the driver run the guardrail scan at merge, and refuse the merge on a blocking finding. Today the scan is
-  report-only and run by a person.
 - Grade findings as blocker, major or minor, in Conventional Comments form, behind a setting that is off by default.
 - Write specs in EARS wording, with MUST, SHOULD and MAY and Given, When, Then examples, behind a setting that is off
   by default.
