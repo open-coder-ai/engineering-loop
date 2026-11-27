@@ -203,7 +203,7 @@ def read_preflight(text):
     stall = stall_minutes(field(text, "Stall after"))
     permissions = permission_mode(field(text, "Permissions"))
     try:
-        guardrails, guardrails_required = project_guard.read_settings(text)
+        guard_scan, guard_scan_required = project_guard.read_settings(text)
     except ValueError as error:
         raise Refused(str(error))
     suite, later = [], []
@@ -215,7 +215,7 @@ def read_preflight(text):
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
             "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
-            "guardrails": guardrails, "guardrails_required": guardrails_required, "suite": suite, "later": later}
+            "guard_scan": guard_scan, "guard_scan_required": guard_scan_required, "suite": suite, "later": later}
 
 
 def stall_minutes(value):

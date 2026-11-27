@@ -30,12 +30,12 @@
   Optional: `strict` or `auto`. Strict starts each item session with `--permission-mode dontAsk`: only the allowed
   commands run and every other command is denied. Auto starts it with `--permission-mode auto`, with the same
   allow rules and the same gate. Any other value is refused. Leave the line out for strict.
-- Guardrails: [report]
-  Optional: `report`, `enforce` or `off`; the scan line, apart from the older `Guardrails: repo | agent | none` line
-  above. The driver scans each item's commit range before it merges it. Report records the findings and refuses
-  nothing. Enforce parks the item on a blocking finding. Off runs no scan and the records say so. Any other value
-  is refused. Leave the line out for report.
-- Guardrails required: [no]
-  Optional: `yes` or `no`. Yes parks an item when the scan could not run (a timeout, a missing script, an error);
-  no merges the item and the records say `guardrails: not run`. Not allowed with `Guardrails: off`.
+- Guard scan: [report]
+  Optional: `report`, `enforce` or `off`. The driver scans every commit of an item before it merges the item. Report
+  records the findings and refuses nothing. Enforce parks the item on a blocking finding. Off runs no scan and the
+  records say so. Any other value is refused. Leave the line out for report. Not the same line as `Guardrails:`.
+- Guard scan required: [no]
+  Optional: `yes` or `no`. Yes parks an item whose scan could not run (a timeout, a missing script, an error, more
+  commits than the driver scans one by one); no merges the item and the records say `guard scan: not run`. Not
+  allowed with `Guard scan: off`.
 - Feasibility tests done at intake: [what, result, date]

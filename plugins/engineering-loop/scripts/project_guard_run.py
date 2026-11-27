@@ -1,0 +1,151 @@
+"""Run the plugin's own guard scan over each commit of an item's range, and union what it finds."""
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+
+from guard_checks import report
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PLUGIN = os.path.dirname(HERE)
+SCAN = os.path.join(HERE, "guard_scan.py")
+INDEX = os.path.join(PLUGIN, "guardrails", "packs.json")
+MANIFEST = os.path.join(PLUGIN, ".claude-plugin", "plugin.json")
+SCAN_SECONDS = 300  # the whole pass over an item: every commit and the range
+MAX_COMMITS = 200  # an item with more commits is not scanned one by one: the result is "not run"
+NET_ONLY = ("supply-chain/lockfile-without-manifest",)  # judged on the whole change: one commit alone may be half of it
+MARKER_RULE = "secrets/fixture-marker-used"
+LIST_LIMIT = 50
+TEXT_LIMIT = 300
+RANK = {"skipped": 0, "pass": 1, "fail": 2, "error": 3}
+
+
+def clean(text, limit=TEXT_LIMIT):
+    """Return text with control characters escaped and its length cut, so a finding cannot reshape a record."""
+    text = report.esc(text)
+    return text if len(text) <= limit else text[:limit] + "..."
+
+
+def environment():
+    """Return the environment of the scan: the driver's own, without git variables that redirect it or Python's."""
+    return {name: value for name, value in os.environ.items() if not name.startswith(("GIT_", "PYTHON"))}
+
+
+def not_run(why):
+    """Return the record of a scan that did not run, with the reason."""
+    return {"outcome": "not_run", "reason": why}
+
+
+def commits_of(tree, base, head):
+    """Return the commits of base..head, oldest first, or the reason they could not be listed."""
+    try:
+        done = subprocess.run(["git", "-C", tree, "rev-list", "--reverse", f"{base}..{head}"], capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=60, env=environment(),
+                              check=False)
+    except (OSError, subprocess.SubprocessError) as error:
+        return f"the item's commits cannot be listed: {error}"
+    if done.returncode != 0:
+        return f"the item's commits cannot be listed: {clean(done.stderr.strip())}"
+    return done.stdout.split()
+
+
+def call(prefix, tree, base, head, deadline):
+    """Run the scan on base..head; return (its JSON, None), or (None, why it did not run)."""
+    left = deadline - time.monotonic()
+    late = f"the scan did not finish in {SCAN_SECONDS} seconds"
+    if left <= 0:
+        return None, late
+    try:
+        done = subprocess.run([*prefix, "--repo", tree, "--base", base, "--head", head], cwd=HERE,
+                              stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=left, env=environment(), check=False)
+    except subprocess.TimeoutExpired:
+        return None, late
+    except OSError as error:
+        return None, f"the scan could not start: {error.strerror or error}"
+    try:
+        found = json.loads(done.stdout)
+        if done.returncode in (0, 1) and found["guardrails"] == "ran":
+            return found, None
+        why = clean(found.get("error") or "")
+    except (ValueError, KeyError, TypeError, AttributeError):
+        why = ""
+    return None, f"the scan exited {done.returncode}" + (f": {why}" if why else " with output the driver cannot read")
+
+
+def union(calls):
+    """Return one scan result from [(commit or None, JSON)]: results once each, the commit that first added them."""
+    seen, results, unscanned, ran = set(), [], [], {}
+    for commit, found in calls:
+        for pack in found["packs"]:
+            ran[pack["id"]] = max(ran.get(pack["id"], "skipped"), pack["outcome"], key=RANK.__getitem__)
+        for item in found["results"]:
+            spot = item["locations"][0]["physicalLocation"]
+            key = (item["ruleId"], item["level"], spot["artifactLocation"]["uri"], spot["region"]["startLine"],
+                   item["message"]["text"])
+            if key not in seen and not (commit and item["ruleId"] in NET_ONLY):
+                seen.add(key)
+                results.append({**item, "commit": commit})
+        unscanned += [str(name) for name in found["unscanned"] if str(name) not in unscanned]
+    packs = [{"id": name, "outcome": "fail" if any(item["pack"] == name and item["level"] == "error"
+                                                   for item in results) else "pass" if word != "skipped" else word}
+             for name, word in ran.items()]
+    return {"packs": packs, "results": results, "unscanned": unscanned}
+
+
+def fields(found, index, digest, count):
+    """Return the record fields from a union: packs, counts, error findings, markers, files not scanned."""
+    results, outcomes = found["results"], [pack["outcome"] for pack in found["packs"]]
+    outcome = "fail" if "fail" in outcomes else "skipped" if all(word == "skipped" for word in outcomes) else "pass"
+    where = [(item, item["locations"][0]["physicalLocation"]) for item in results]
+    try:
+        with open(MANIFEST, encoding="utf-8") as handle:
+            version = json.load(handle)["version"]
+    except (OSError, ValueError, KeyError):
+        version = "unknown"
+    place = [{"file": spot["artifactLocation"]["uri"], "line": spot["region"]["startLine"], "commit": item["commit"]}
+            for item, spot in where]
+    return {"outcome": outcome, "reason": None, "plugin_version": version, "index_sha256": digest, "commits": count,
+            "packs": found["packs"], "counts": {level: sum(item["level"] == level for item in results)
+                                                for level in ("error", "warning", "note")},
+            "findings": [{**at, "rule_id": item["ruleId"], "message": item["message"]["text"]}
+                         for (item, _), at in zip(where, place) if item["level"] == "error"][:LIST_LIMIT],
+            "fixture_markers": [at for (item, _), at in zip(where, place)
+                                if item["ruleId"] == MARKER_RULE][:LIST_LIMIT],
+            "not_scanned": found["unscanned"][:LIST_LIMIT],
+            "unscanned_blocks": any(pack.get("unscanned", "fail") == "fail" for pack in index)}
+
+
+def scan(tree, base, head):
+    """Scan every commit of base..head, and the range as a whole, with the plugin's own scan and pack index."""
+    try:
+        with open(INDEX, "rb") as handle:
+            raw = handle.read()
+        index = json.loads(raw)["packs"]
+        names = [pack["id"] for pack in index]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        return not_run(f"the plugin's pack index cannot be read: {error}")
+    if not os.path.isfile(SCAN):
+        return not_run("guard_scan.py is missing from the plugin")
+    commits = commits_of(tree, base, head)
+    if isinstance(commits, str):
+        return not_run(commits)
+    if len(commits) > MAX_COMMITS:
+        return not_run(f"the item has {len(commits)} commits, more than the {MAX_COMMITS} the driver scans")
+    digest = hashlib.sha256(raw).hexdigest()
+    prefix = [sys.executable, "-E", "-s", SCAN, "scan", "--packs", ",".join(names), "--format", "json",
+              "--no-header", "--expect-index-sha256", digest]
+    deadline = time.monotonic() + SCAN_SECONDS
+    jobs = [(f"{c}^", c, c[:12]) for c in commits] + ([] if len(commits) == 1 else [(base, head, None)])
+    calls = []
+    for first, last, label in jobs:
+        found, why = call(prefix, tree, first, last, deadline)
+        if why:
+            return not_run(why if label is None or not why.startswith("the scan exited") else f"{label}: {why}")
+        calls.append((label, found))
+    try:
+        return fields(union(calls), index, digest, len(commits))
+    except (KeyError, TypeError, IndexError, ValueError):
+        return not_run("the scan printed results the driver cannot read")

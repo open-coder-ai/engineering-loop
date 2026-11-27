@@ -58,7 +58,8 @@ class Figure(unittest.TestCase):
         drawn |= {check["script"] for card in figures()[1] for check in card.get("checks", [])}
         shipped = {name for name in os.listdir(os.path.join(PLUGIN, "scripts"))
                    if name.endswith(".py") and name not in (
-                       "loop_md.py", "loop_paths.py", "dry_run.py", "backlog_design.py", "project_guard.py")}
+                       "loop_md.py", "loop_paths.py", "dry_run.py", "backlog_design.py", "project_guard.py",
+                       "project_guard_run.py")}
         self.assertEqual(drawn, shipped)
 
     def test_only_the_gate_script_is_drawn_as_a_gate(self):

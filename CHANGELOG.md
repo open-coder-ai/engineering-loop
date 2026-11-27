@@ -16,15 +16,15 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
-- The project driver runs the guardrail scan at merge (G3): after an item's session and its checks, and before it
-  fast-forwards the project branch, the driver scans the item's range from the plugin's own directory with the
-  plugin's own pack index pinned by its sha256, in a scrubbed environment and a 120 second limit. The preflight lines
-  `Guardrails: report | enforce | off` (default report) and `Guardrails required: yes | no` (default no) choose what
-  that does: report records and refuses nothing, enforce parks the item on a blocking finding, required parks an
-  item whose scan could not run. status.json, status.md, the item's run summary and the project record carry the
-  mode, packs, plugin version, index hash, counts, findings, fixture markers used and files not scanned, or
-  `guardrails: not run` and why. `project_guard.py` is new; the older `Guardrails: repo | agent | none` line is still
-  read as before.
+- The project driver runs the guard scan at merge (G3): after an item's session and its checks, and before it
+  fast-forwards the project branch, the driver scans each commit of the item (and the range as a whole) from the
+  plugin's own directory with the plugin's own pack index pinned by its sha256, in a scrubbed environment, within
+  300 seconds in all and for at most 200 commits. The preflight lines `Guard scan: report | enforce | off` (default
+  report) and `Guard scan required: yes | no` (default no) choose what that does: report records and refuses nothing,
+  enforce parks the item on a blocking finding, required parks an item whose scan could not run. status.json
+  (`guard_scan`), status.md, the item's run summary and the project record carry the mode, packs, commits scanned,
+  plugin version, index hash, counts, findings with the commit that added them, fixture markers used and files not
+  scanned, or `guard scan: not run` and why. `project_guard.py` and `project_guard_run.py` are new.
 - `check_backlog.py design [project] --item W012`, a read-only subcommand that prints the item's screens' sections, the Components rows they use, the Visual language and the mock paths, and item mode's "Design" step that hands that text to spec, plan, review and verify; a folder with no `design.md` changes no step.
 - The gate refuses an agent's writes to the loop's own state: a shell write or a Write or Edit call to a project's
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and
