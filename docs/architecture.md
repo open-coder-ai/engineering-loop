@@ -3,11 +3,17 @@
 The loop is instructions, agent files and small Python scripts. There is no server and nothing to run in the
 background except the project driver, which a person starts. For terms, see [Concepts](concepts.md).
 
-The whole flow, from an idea to one pull request that a person merges:
+![From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve; the folder is hashed and an edit needs a new approval. Preflight runs, then you start the driver, which stops on a reached budget, several failures in a row or your stop. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build, at most twice). An item can end parked or failed and wait for a person. A guard scan and merge check follow, then fast-forward onto the project branch, and the driver takes the next item. With no item left a final record is written and one pull request is opened; only a person merges it. Nothing reaches the default branch except that pull request.](assets/overview.png)
 
-![The whole flow, from idea to one pull request: intake with you in three steps (the idea and the stack with where it runs; a design with mocks when there are screens; rules, human checks, backlog and preflight), approval, then one run of the loop for each item, each handed only its own screens, delivered by fast-forward, with a guard scan at merge, and one pull request that a person merges](assets/project-loop.png)
+## The whole flow in detail
 
-Inside one item, one run of the loop. `/engineering-loop:run` can also be started on its own, without a project, and then ends in a verified pull request:
+The project figure: intake with you, an approved backlog, one run of the loop for each item, and one pull request that a person merges.
+
+![The whole flow, from idea to one pull request: intake with you in three steps (the idea; a design with mocks when there are screens; the stack and where it runs with the rules, backlog and preflight), approval, then one run of the loop for each item, each handed only its own screens, delivered by fast-forward, with a guard scan at merge, and one pull request that a person merges](assets/project-loop.png)
+
+## Inside one item
+
+One run of the loop. `/engineering-loop:run` can also be started on its own, without a project, and then ends in a verified pull request.
 
 ![Inside one item: one run of the loop](assets/engineering-loop.png)
 

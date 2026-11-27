@@ -78,10 +78,11 @@ class Figure(unittest.TestCase):
 
     def test_both_readmes_show_the_image(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "engineering-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "README.md"), "docs/assets/engineering-loop.png"),
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/engineering-loop.png"),
                              (os.path.join(PLUGIN, "README.md"), "../../docs/assets/engineering-loop.png")):
             with open(readme, encoding="utf-8") as handle:
-                self.assertIn(f'src="{link}"', handle.read())
+                text = handle.read()
+            self.assertTrue(f'src="{link}"' in text or f"]({link})" in text, link)
             self.assertTrue(os.path.exists(os.path.join(os.path.dirname(readme), link)))
 
 
@@ -131,11 +132,12 @@ class ProjectFigure(unittest.TestCase):
 
     def test_both_readmes_show_the_project_image_with_an_alt_text(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "project-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "README.md"), "docs/assets/project-loop.png"),
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/project-loop.png"),
                              (os.path.join(PLUGIN, "README.md"), "../../docs/assets/project-loop.png")):
             with open(readme, encoding="utf-8") as handle:
                 text = handle.read()
-            found = re.search(r'<img src="%s" alt="([^"]+)"' % re.escape(link), text)
+            found = (re.search(r'<img src="%s" alt="([^"]+)"' % re.escape(link), text)
+                     or re.search(r'!\[([^\]]+)\]\(%s\)' % re.escape(link), text))
             self.assertTrue(found, link)
             self.assertGreater(len(found.group(1)), 200)
             self.assertTrue(os.path.exists(os.path.join(os.path.dirname(readme), link)))
@@ -143,3 +145,39 @@ class ProjectFigure(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OverviewFigure(unittest.TestCase):
+    """docs/assets/overview.json: the one picture of the root README."""
+
+    def setUp(self):
+        """Read the overview's text."""
+        self.figure = load(ASSETS, "overview.json")
+        self.ids = {card["id"] for card in self.figure["cards"]}
+
+    def test_arrows_and_bands_join_cards_that_exist(self):
+        for arrow in self.figure["arrows"]:
+            self.assertIn(arrow["from"], self.ids)
+            self.assertIn(arrow["to"], self.ids)
+        for band in ("band", "intake_band"):
+            self.assertIn(self.figure[band]["from"], self.ids)
+            self.assertIn(self.figure[band]["to"], self.ids)
+
+    def test_it_names_no_script_and_no_agent_file(self):
+        for card in self.figure["cards"]:
+            self.assertFalse(card.get("checks") or card.get("agents"), card["id"])
+
+    def test_each_stage_it_draws_is_a_stage_skill_and_each_loop_names_a_limit(self):
+        names = {card["name"].split(",")[0].lower() for card in self.figure["cards"]}
+        for stage in ("spec", "plan", "build", "verify"):
+            self.assertIn(stage, names)
+            self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", stage, "SKILL.md")), stage)
+        for card in self.figure["cards"]:
+            if card.get("cycle"):
+                self.assertRegex(card["cycle"], r"at most|twice")
+
+    def test_the_root_readme_shows_only_the_overview(self):
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', text), ["docs/assets/overview.png"])

@@ -38,6 +38,7 @@ h1{margin:0 0 56px;font-size:20px;line-height:1.35;font-weight:600}
 .cycle{display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:12px;line-height:15px;font-weight:600;color:${P.ink}}
 .cycle i{flex:none;font-style:normal;font-size:14px;line-height:15px}
 .swatch.loop{border-style:dashed;border-color:${P.grey};background:rgba(43,42,53,.035)}
+.glyph{flex:none;width:14px;text-align:center;font-size:15px;line-height:14px;color:${P.ink}}
 .stroke{flex:none;width:14px;height:0;border-top:3px solid ${P.accent}}
 .card{position:relative;z-index:1;border:1.5px solid ${P.line};border-radius:12px;padding:10px 10px 8px}
 .card .name{font-size:14px;font-weight:700;line-height:18px}
@@ -145,6 +146,10 @@ const singleRun = () => {
 
 // The project figure: a vertical flow of cards in two columns, a band round the per-item cards, and the arrows the
 // JSON lists, each drawn between the cards the browser has laid out.
+const KEYMARK = {
+  stroke: '<span class="stroke"></span>', loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
+  you: `<span class="swatch" style="background:${P.fill.you}"></span>`, auto: `<span class="swatch" style="background:${P.fill.build}"></span>`,
+};
 const projectFlow = () => {
   const block = (c) => `<div class="card" id="${c.id}" style="grid-row:${c.row}${c.rows ? `/${c.row + c.rows}` : ''};grid-column:${c.col === 1 ? 2 : 4};background:${P.fill[c.fill]}">`
     + `<div class="name">${esc(c.name)}</div><div class="line">${esc(c.line)}</div>`
@@ -172,7 +177,7 @@ const projectFlow = () => {
 })()`;
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
-<style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:46px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:${F.gap || 46}px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">
 <h1>${esc(F.title)}</h1>
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
@@ -182,21 +187,21 @@ const projectFlow = () => {
 ${band}${F.cards.map(block).join('')}
 </div>
 <div style="margin-top:44px">
-<div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
+${F.legend ? F.legend.map((k) => `<div class="key">${KEYMARK[k.kind]}${esc(k.text)}</div>`).join('') : `<div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
 <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
 <div class="key"><span class="stroke"></span>${esc(F.key.flow)}</div>
 <div class="key"><span class="swatch loop"></span>${esc(F.key.item)}</div>
 ${F.key.intake ? `<div class="key"><span class="swatch loop"></span>${esc(F.key.intake)}</div>` : ''}
 <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
-<div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>
+<div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>`}
 </div>
 <div class="footer">${esc(F.footer)}</div>
 </div></body></html>`;
   return { HTML, DRAW };
 };
 
-const { HTML, DRAW } = F.layout === 'project' ? projectFlow() : singleRun();
+const { HTML, DRAW } = F.layout === 'project' || F.layout === 'overview' ? projectFlow() : singleRun();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
 const page = await (await browser.newContext({ deviceScaleFactor: 2 })).newPage();
