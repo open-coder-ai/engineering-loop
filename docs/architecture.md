@@ -5,7 +5,7 @@ background except the project driver, which a person starts. For terms, see [Con
 
 The whole flow, from an idea to one pull request that a person merges:
 
-![The whole flow, from idea to one pull request: intake with you (brief, decisions and where it runs, rules, backlog, preflight, human checks, and a design with mocks when there are screens), approval, then one run of the loop for each item, each handed only its own screens, delivered by fast-forward, with a guard scan at merge, and one pull request that a person merges](assets/project-loop.png)
+![The whole flow, from idea to one pull request: intake with you in three steps (the idea and the stack with where it runs; a design with mocks when there are screens; rules, human checks, backlog and preflight), approval, then one run of the loop for each item, each handed only its own screens, delivered by fast-forward, with a guard scan at merge, and one pull request that a person merges](assets/project-loop.png)
 
 Inside one item, one run of the loop. `/engineering-loop:run` can also be started on its own, without a project, and then ends in a verified pull request:
 

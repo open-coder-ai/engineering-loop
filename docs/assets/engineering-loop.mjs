@@ -153,7 +153,8 @@ const projectFlow = () => {
     + (c.checks || []).map((k) => `<div class="badge ${k.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(k.label)}</div>`).join('')
     + (c.where ? `<div class="where">${esc(c.where)}</div>` : '') + '</div>';
   const at = (id) => F.cards.find((c) => c.id === id);
-  const band = `<div class="band" style="grid-row:${at(F.band.from).row}/${at(F.band.to).row + 1};grid-column:1/3"><span class="tag">${esc(F.band.tag)}<span class="mono">${esc(F.band.skill)}</span></span></div>`;
+  const bandOf = (b) => `<div class="band" style="grid-row:${at(b.from).row}/${at(b.to).row + 1};grid-column:1/3"><span class="tag">${esc(b.tag)}<span class="mono">${esc(b.skill)}</span></span></div>`;
+  const band = [F.intake_band, F.band].filter(Boolean).map(bandOf).join('');
   const DRAW = `(() => {
   const F = ${JSON.stringify({ arrows: F.arrows })};
   const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
@@ -185,6 +186,7 @@ ${band}${F.cards.map(block).join('')}
 <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
 <div class="key"><span class="stroke"></span>${esc(F.key.flow)}</div>
 <div class="key"><span class="swatch loop"></span>${esc(F.key.item)}</div>
+${F.key.intake ? `<div class="key"><span class="swatch loop"></span>${esc(F.key.intake)}</div>` : ''}
 <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>

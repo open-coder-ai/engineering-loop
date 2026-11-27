@@ -104,6 +104,8 @@ class ProjectFigure(unittest.TestCase):
             self.assertIn(arrow["to"], self.ids)
         self.assertIn(self.figure["band"]["from"], self.ids)
         self.assertIn(self.figure["band"]["to"], self.ids)
+        self.assertIn(self.figure["intake_band"]["from"], self.ids)
+        self.assertIn(self.figure["intake_band"]["to"], self.ids)
 
     def test_it_names_only_agent_files_and_scripts_that_exist(self):
         for card in self.cards:
