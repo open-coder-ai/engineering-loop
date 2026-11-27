@@ -85,3 +85,17 @@ class FileToolGate(StateGateBase):
         self.git("checkout", "-q", "main")
         for tool, key in KEYS.items():
             self.assertIsNone(self.file_tool(tool, os.path.join(self.inner, "status.json"), key=key), tool)
+
+    def test_C2_every_path_key_a_tool_carries_is_judged(self):
+        state, ordinary = os.path.join(self.inner, "status.json"), os.path.join(self.repo, "src", "a.py")
+        for tool in KEYS:
+            for first, second in (("file_path", "notebook_path"), ("notebook_path", "file_path")):
+                for bad, good in ((state, ordinary), (ordinary, state)):
+                    code, answer, _ = self.raw(tool, {first: bad, second: good, "new_source": "x", "edits": []})
+                    self.assertEqual(code, 0)
+                    self.assertIn(MARKER, answer["permissionDecisionReason"], (tool, first, bad))
+                self.assertEqual(self.raw(tool, {first: ordinary, second: ordinary})[:2], (0, None), (tool, first))
+                for other in (5, None, ["a"], "a\0b"):
+                    code, answer, _ = self.raw(tool, {first: ordinary, second: other})
+                    self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny", (tool, other))
+                    self.assertIn("could not read", answer["permissionDecisionReason"])

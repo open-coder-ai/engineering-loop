@@ -18,11 +18,12 @@ under the version heading when the version is cut.
 ### Changed
 - The hook matcher now sends MultiEdit and NotebookEdit calls to the gate as well as Bash, PowerShell, Write and Edit
   (a change to the owner-only `hooks/claude-hooks.json`), so a MultiEdit or NotebookEdit to the loop's own state files is
-  refused like a Write or Edit; the gate reads a NotebookEdit's `notebook_path` and the other file tools' `file_path`.
-  Plugin 0.12.21 aligns the pages that said these two tools were not seen (SECURITY.md, STANDARDS, concepts, architecture,
-  decisions, `gate-layers.md`, the `file_judged` docstring) and adds end-to-end tests for both tools. Still not seen: 8.3
-  short names, creating an alias of a state file, and any tool the matcher does not name; the driver's hash record of
-  `status.json` and `status.md` is the second layer.
+  refused like a Write or Edit. The gate judges every path key a file tool call carries (`file_path` and
+  `notebook_path`): it refuses when any of them is a state file, and denies the call as unreadable when one is not text.
+  Plugin 0.12.21 aligns the pages that said these two tools were not seen (SECURITY.md, STANDARDS, concepts,
+  architecture, decisions, `gate-layers.md`) and adds end-to-end tests for both tools. Still not seen: 8.3 short names,
+  creating an alias of a state file, and any tool the matcher does not name; the driver's hash record of `status.json`
+  and `status.md` is the second layer.
 
 ### Added
 - Follow-ups to the driver-run guard scan: a preflight line that names the guard scan but is not written exactly as
@@ -61,7 +62,7 @@ under the version heading when the version is cut.
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and
   `.run/run-log.jsonl`, and the driver's hash record; the driver stops when `status.json` or `status.md` changes outside
   it, and `project_run.py accept` records a hand edit (#82). The hook matcher now covers Write and Edit as well as Bash
-  and PowerShell; MultiEdit and NotebookEdit are not matched. A state file is matched by case, with trailing dots
+  and PowerShell (MultiEdit and NotebookEdit followed in 0.12.21, below). A state file is matched by case, with trailing dots
   and spaces dropped, and through a symbolic link or an existing hard link.
 - `guard_scan.py` and the first guardrail pack: a scan of a git range that reports only what the change adds, with seven checks (secrets, secret file names, unpinned actions, install scripts, a lockfile changed without its manifest, hidden characters, unconditional test skips) and a pack index; every pack is report-only (G1, G2).
 
