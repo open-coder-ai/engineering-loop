@@ -45,6 +45,7 @@ Then, in any project:
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
 | `docs/chock-integration.md` | how the loop and Chock fit together |
+| `docs/STANDARDS.md` | the standards and design patterns the loop uses today, plans to use, and does not use |
 
 Nothing of the loop is written into the repo being built. Specs, plans, verify records, run summaries and settings
 go to a separate specs repo that you point the loop at; the production repo gets code and tests through a pull
@@ -54,3 +55,9 @@ The checks each agent applies are chosen by what a change touches (api, ui, data
 docs), not by a role given to the agent; see "Check packs" in the plugin README.
 
 See `plugins/engineering-loop/README.md` for how the loop works.
+
+## Project
+
+[Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md) ·
+[Support](SUPPORT.md) · [Governance](GOVERNANCE.md) · [Changelog](CHANGELOG.md) · [Citation](CITATION.cff) ·
+[Conventions](CONVENTIONS.md) · [Agent instructions](AGENTS.md). Licensed under Apache-2.0 ([LICENSE](LICENSE)).

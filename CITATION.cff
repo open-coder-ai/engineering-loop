@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it as below.
+title: Open Coder Engineering Loop
+abstract: >-
+  Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.
+type: software
+authors:
+  - name: Open Coder AI
+license: Apache-2.0
+repository-code: https://github.com/open-coder-ai/engineering-loop
+url: https://github.com/open-coder-ai/engineering-loop
+keywords:
+  - agentic
+  - autonomous
+  - sdlc
+  - tdd
+  - verification

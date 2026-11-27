@@ -1,0 +1,64 @@
+# Security Policy
+
+## Supported versions
+
+The plugin is before 1.0 and has no tagged release yet: it is installed from this repository's default branch.
+Only the latest version on `main` gets security fixes, and a fix ships as a new plugin version (the `version` in
+`plugins/engineering-loop/.claude-plugin/plugin.json`).
+
+| Version | Supported |
+|---|---|
+| 0.12.x (latest on `main`) | yes |
+| older | no |
+
+## Reporting a vulnerability
+
+The loop's skills tell an agent what to do, and its scripts and its hook run on your machine, in your repository,
+with your credentials. A vulnerability here can reach every project the loop is pointed at.
+
+- **Preferred:** open a private security advisory:
+  <https://github.com/open-coder-ai/engineering-loop/security/advisories/new>
+- Do **not** open a public issue for an exploitable finding.
+- Include: the affected file (a script, a skill, the hook, a manifest), reproduction steps, and the impact (for
+  example a push or merge to the default branch that the gate should have refused, a secret written to a log, a
+  path written outside the folder the script is meant to use, or an instruction in untrusted content that an
+  agent obeys).
+
+The maintainer aims to acknowledge a report within 7 days. A confirmed vulnerability is
+fixed in a new plugin version and credited to the reporter unless they prefer otherwise.
+
+## What the gate does not cover
+
+The gate (`loop_gate.py`) is a guard against mistakes, not a security boundary. Its limits are properties of the
+design and are written down in
+[`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md),
+which is the list to read before you decide a refusal that did not happen is a vulnerability. In short:
+
+- **It reads a command's text before the command runs.** A program or subcommand built at run time, a script it
+  cannot open, and `eval` or `sh -c` built only from substitutions are not read. In a known production repo on a
+  loop branch it refuses what it cannot read; elsewhere it does not.
+- **It reads Bash commands only.** A call from the PowerShell tool is refused unread on a loop branch or in a
+  dry-run sandbox, and ignored elsewhere. Other interpreters and binaries that call git are not seen.
+- **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
+  merge policy asks you to set GitHub's own required checks. A person's own session has none of the headless
+  denials, and the gate does not stop a person.
+- **Git hooks can be bypassed** (`--no-verify`, deleting a hook, setting another hooks path), and a person
+  decides whether to install them.
+- **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
+  commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.
+
+A bypass that is listed there is a known limit, not a vulnerability. A way round the gate that is not listed, and
+that lets an agent push to or merge into the default branch, change what the loop enforces, or read or write a
+secret, is one: report it privately.
+
+## Trust model: installing the plugin runs code from this repository
+
+`/plugin marketplace add open-coder-ai/engineering-loop` follows this repository's default branch, and the
+plugin's hook and scripts run on your machine. There is no signing key and no signed release, so a compromised
+account with push access could serve you changed code, and nothing here would tell you. Read the diff before you
+update, as you would for any dependency that ships executable content. CI pins each action by commit and the
+Claude Code version it validates with by lockfile; that makes this repository's own checks reproducible, not the
+plugin's distribution trustworthy by itself. Signing and tagged releases are not done yet.
+
+The loop never installs [Chock](https://github.com/open-coder-ai/chock) or changes what Chock enforces; only a
+person does that (see [`docs/chock-integration.md`](docs/chock-integration.md)).
