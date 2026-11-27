@@ -16,7 +16,7 @@ if (!/^[\w-]+$/.test(NAME)) throw new Error(`not a figure name: ${NAME}`);
 const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
 const P = {
   paper: '#FBF7EE', ink: '#2B2A35', soft: '#5C5A6B', line: '#6B6877', accent: '#C2410C', grey: '#8D8A99', chip: '#fff',
-  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8' },
+  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8', person: '#E3D2F6' },
 };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -209,8 +209,9 @@ const boardFlow = () => {
     ? `<div class="badge loop"><span class="glyph">↻</span>${esc(k.label)}</div>`
     : k.kind === 'client' ? `<div class="badge client"><span class="dot"></span>${esc(k.label)}</div>`
     : `<div class="badge ${k.kind}"><span class="diamond"></span>${esc(k.label)}</div>`;
-  const box = (b) => `<div class="card box" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
-    + `<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
+  const tags = (b) => (b.actor || []).map((a) => `<span class="actor ${a.toLowerCase().replace(/\W+/g, '')}">${esc(a)}</span>`).join('');
+  const box = (b) => `<div class="card box${(b.actor || []).join() === 'YOU' ? ' solo' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
+    + `${b.actor ? `<div class="actors">${tags(b)}</div>` : ''}<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
     + (b.where ? `<div class="where">${esc(b.where)}</div>` : '') + '</div>';
   const frame = (f) => `<div class="frame" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px"><b>${esc(f.label)}</b></div>`;
   const zone = (z) => `<div class="zone" style="left:${z.x}px;top:${z.y}px">${esc(z.label)}${z.command ? ` <span class="mono">${esc(z.command)}</span>` : ''}</div>`;
@@ -237,6 +238,9 @@ const boardFlow = () => {
 .box{position:absolute;padding:9px 9px 8px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13px;line-height:16px}
 .box .badge{white-space:normal;font-size:12.5px;line-height:14px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
 .box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:11px}
+.box.solo{border:3px solid ${P.ink}}.actors{position:absolute;right:7px;top:-10px;display:flex;gap:3px;z-index:3}
+.actor{padding:1px 6px;border-radius:999px;font-size:10.5px;line-height:13px;font-weight:700;letter-spacing:.04em;white-space:nowrap;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink}}
+.actor.you{background:${P.ink};color:#fff}.actor.agent{border-color:#2F5F9E;color:#2F5F9E}.actor.script{border-color:${P.grey};color:${P.soft}}.actor.claudecode{border-style:dashed;border-color:${P.grey};color:${P.soft}}
 .frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
 .zone{position:absolute;font-size:12.5px;font-weight:700;letter-spacing:.08em;color:${P.soft};text-transform:uppercase;z-index:1}
 .zone .mono{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500}.tiny{font-size:12.5px;white-space:pre;text-align:center;line-height:14px;padding:0 2px}
@@ -250,7 +254,7 @@ const boardFlow = () => {
 ${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).join('')}${F.labels.map(label).join('')}
 </div>
 <div class="below">
-<div class="keys">${F.legend.map((k) => `<div class="key">${KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>
+<div class="keys">${F.legend.map((k) => `<div class="key">${k.tag ? tags({ actor: [k.tag] }) : KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>
 <div class="eyebrow">${esc(F.pills_title)}</div>
 <div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}${F.own ? `<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span>` : ''}</div>
 <div class="footer">${esc(F.footer)}</div>
