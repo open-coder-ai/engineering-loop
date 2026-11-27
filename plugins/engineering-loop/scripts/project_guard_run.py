@@ -97,7 +97,7 @@ def union(calls):
         for item in found["results"]:
             spot = item["locations"][0]["physicalLocation"]
             key = (item["ruleId"], item["level"], spot["artifactLocation"]["uri"], spot["region"]["startLine"],
-                   item["message"]["text"])
+                   item["message"]["text"], item["partialFingerprints"]["primaryLocationLineHash"])
             if key not in seen and not (commit and item["ruleId"] in NET_ONLY):
                 seen.add(key)
                 results.append({**item, "commit": commit})
@@ -159,7 +159,7 @@ def scan(tree, base, head):
     except OSError as error:
         return not_run(f"the scan's data files cannot be read: {error}")
     prefix = [sys.executable, "-E", "-s", SCAN, "scan", "--packs", ",".join(names), "--format", "json",
-              "--no-header", "--expect-index-sha256", digest]
+              "--no-header", "--expect-index-sha256", digest, "--fingerprint-salt", os.urandom(16).hex()]
     deadline = time.monotonic() + SCAN_SECONDS
     jobs = [(f"{c}^", c, c[:12]) for c in commits] + ([] if len(commits) == 1 else [(base, head, None)])
     calls = []

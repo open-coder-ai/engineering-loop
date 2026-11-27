@@ -283,6 +283,21 @@ class ProjectDryRun(Sandbox):
         self.assertIn("## Guard scan", text)
         self.assertIn("- W003: guard scan: report, pass;", text)
 
+    def test_resume_rewrites_a_run_summary_block_the_driver_did_not_get_to_write(self):
+        self.delivered()
+        status = load(os.path.join(self.inner, "status.json"))
+        path = os.path.join(self.folder, status["items"]["W002"]["spec"], "run-summary.md")
+        with open(path, encoding="utf-8") as handle:
+            block = handle.read()
+        os.remove(path)
+        self.assertTrue(project_verify.project_guard.summary_problems(self.folder, status))
+        code, out = self.driver(command="resume")
+        self.assertEqual(code, 0, out)
+        self.assertIn("rewrote the guard scan block of 1 run summary", out)
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), block)
+        self.assertEqual(project_verify.project_guard.summary_problems(self.folder, status), [])
+
     def test_an_item_with_no_guard_scan_record_fails_the_report_and_names_it(self):
         self.delivered()
         path = os.path.join(self.inner, "status.json")

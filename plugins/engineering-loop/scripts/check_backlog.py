@@ -688,7 +688,7 @@ def check_folder(folder, settings):
         findings += [f"{name}: section '## {title}' is missing" for title in titles if title.lower() not in have]
     findings += [f"preflight.md: the line '{label}:' is missing" for label in PREFLIGHT_LABELS
                  if preflight_value(text["preflight.md"], label) is None]
-    findings += branch_findings(text["preflight.md"])
+    findings += branch_findings(text["preflight.md"]) + guard_scan_findings(text["preflight.md"])
     findings += command_findings(text["preflight.md"]) + budget_findings(text["preflight.md"])
     merges = preflight_value(text["preflight.md"], "Item merges")
     if merges is not None and merges not in ITEM_MERGES:
@@ -770,6 +770,21 @@ def agent_signal():
 
 
 UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
+
+
+GUARD_LABEL = re.compile(r"^[ \t]*[-*+>#]*[ \t]*guard[\s_-]*scan(?:[\s_-]*required)?"
+                         r"(?=\s*[:=]|\s+(?:report|enforce|off|yes|no)\b)", re.IGNORECASE)
+GUARD_EXACT = re.compile(r"^[ \t]*-[ \t]*Guard scan(?: required)?:")
+
+
+def guard_scan_findings(preflight):
+    """Return a finding for each line that names the guard scan but is not '- Guard scan: ...' or '- ... required: ...'.
+
+    The driver reads only the exact forms, so a near miss would silently leave the scan on its default.
+    """
+    return [f"preflight.md: '{line.strip()[:80]}' looks like a Guard scan line but is not written as "
+            "'- Guard scan: report | enforce | off' or '- Guard scan required: yes | no'"
+            for line in preflight.splitlines() if GUARD_LABEL.match(line) and not GUARD_EXACT.match(line)]
 
 
 def settings_lines(preflight):

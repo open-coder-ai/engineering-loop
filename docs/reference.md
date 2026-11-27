@@ -106,7 +106,10 @@ Two optional lines of the approved `preflight.md`, separate from the older `Guar
 | `Guard scan required:` | `no` (default), `yes` | In `report`, `yes` parks an item whose scan did not run; `no` merges it and the records say `guard scan: not run`. In `enforce` the item is parked either way. `yes` with `Guard scan: off` is a preflight error |
 
 The driver scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
-beyond either the result is `not run`. status.json keeps the result under each item as `guard_scan`
+beyond either the result is `not run`. A line that names the guard scan in any other form than `- Guard scan: ...` or
+`- Guard scan required: ...` (no dash, other case or spacing) is refused by `check_backlog.py check` before approval and by
+the driver, never read as the default. On `resume` the driver rewrites an item's missing run-summary block from
+status.json. status.json keeps the result under each item as `guard_scan`
 (`mode`, `required`, `range`, `outcome`, `packs`, `commits`, `plugin_version`, `index_sha256`, `data_sha256`, `counts`,
 `findings`, `fixture_markers`, `not_scanned`). Limits: the scan's data files are hashed before and after a run, which
 shows a change during the run and not a plugin copy that was already altered; the pattern checks are best-effort, so

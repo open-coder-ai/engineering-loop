@@ -1,4 +1,5 @@
 """Print the scan: the loop's findings text (control characters escaped) and the SARIF-worded JSON."""
+import hashlib
 import json
 import sys
 import unicodedata
@@ -37,11 +38,17 @@ def row(pack, item):
     return esc(f"{label_of(pack, item)}: [{item.check}] {where}: {would}{item.message}")
 
 
-def result(pack, item):
-    """Return a finding as a SARIF result: ruleId, level, message.text, physicalLocation (uri, startLine from 1)."""
+def fingerprint(item, salt):
+    """Return 16 hex of sha256(salt, the finding's line): equal lines match within a run; the line is not shown."""
+    return hashlib.sha256(f"{salt}\0{item.key or item.message}".encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
+def result(pack, item, salt):
+    """Return a SARIF result: ruleId, level, message.text, physicalLocation (uri, startLine from 1), a fingerprint."""
     out = {"pack": pack["id"], "ruleId": item.check, "level": level_of(item), "message": {"text": item.message},
            "locations": [{"physicalLocation": {"artifactLocation": {"uri": item.file},
-                                               "region": {"startLine": max(item.line, 1)}}}]}
+                                               "region": {"startLine": max(item.line, 1)}}}],
+           "partialFingerprints": {"primaryLocationLineHash": fingerprint(item, salt)}}
     cwe = data("checks.json").get(item.check, {}).get("cwe")
     return {**out, "cwe": cwe} if cwe else out
 
@@ -63,7 +70,7 @@ def print_text(results, files, index, header, skipped, not_scanned):
               f"{dict(skipped)}"), file=sys.stderr)
 
 
-def print_json(results, files, index, skipped, code, not_scanned):
+def print_json(results, files, index, skipped, code, not_scanned, salt):
     """Print the scan as JSON: packs with outcomes, SARIF-worded results, counts, the index path and its sha256."""
     items = [(pack, item) for pack, found, _, _ in results for item in found]
     print(json.dumps({
@@ -72,5 +79,5 @@ def print_json(results, files, index, skipped, code, not_scanned):
                   for pack, _, outcome, why in results],
         "files": files, "skipped": dict(skipped), "not_scanned": not_scanned,
         "unscanned": [item.file for _, item in items if item.check == "scan/file-not-scanned"],
-        "results": [result(pack, item) for pack, item in items],
+        "results": [result(pack, item, salt) for pack, item in items],
         "blockers": sum(level_of(item) == "error" for _, item in items), "exit": code}, indent=2))

@@ -2,6 +2,7 @@
 import os
 import re
 
+import check_backlog
 from project_guard_run import clean, scan
 from project_guard_text import HEADING, INTRO, code, expected, finding_text, lines, section_lines  # noqa: F401
 
@@ -17,6 +18,9 @@ def values(text, label):
 
 def read_settings(text):
     """Return (mode, required) from the `Guard scan:` and `Guard scan required:` lines; raise ValueError if wrong."""
+    near = check_backlog.guard_scan_findings(text)
+    if near:
+        raise ValueError(near[0])
     modes, needed = values(text, "Guard scan"), values(text, "Guard scan required")
     mode = modes[0].strip("[]` ").lower() if modes else "report"
     answer = needed[0].strip("[]` ").lower() if needed else "no"
@@ -108,9 +112,12 @@ def summary_path(spec, entry):
     return path if path and entry.get("guard_scan") and os.path.isfile(path) else None
 
 
+SPEAKS = re.compile(r"guard\s*scan\s*:", re.IGNORECASE)
+
+
 def forged(lines_):
     """Return the lines that speak for the guard scan: any line with the words `guard scan:` in it."""
-    return [line.strip() for line in lines_ if "guard scan:" in line.lower()]
+    return [line.strip() for line in lines_ if SPEAKS.search(line)]
 
 
 def record_problems(text, status):
@@ -138,6 +145,17 @@ def summary_problems(folder, status):
             found.append(f"{name}: its run-summary.md must hold the driver's one Guard scan block, as status.json "
                          "makes it, and no other line speaking for the guard scan")
     return found
+
+
+def restore_summaries(folder, status):
+    """Rewrite from status.json each scanned item's run-summary block that is missing or differs; return the paths."""
+    fixed = []
+    for name, item in status["items"].items():
+        spec = os.path.join(folder, item["spec"]) if item.get("spec") else ""
+        if item.get("guard_scan") and os.path.isdir(spec) and summary_problems(folder, {"items": {name: item}}):
+            write_summary(spec, item["guard_scan"])
+            fixed.append(os.path.join(spec, "run-summary.md"))
+    return fixed
 
 
 def at_merge(cfg, item, entry, tree, tip, commit, spec):

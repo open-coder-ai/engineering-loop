@@ -1715,6 +1715,10 @@ def resume(args):
         status["totals"].setdefault("cache_read_tokens", 0)
         status["totals"].setdefault("sessions_costed", 0)
         status["totals"].setdefault("usd", 0.0)
+        restored = project_guard.restore_summaries(ctx["folder"], status)
+        if restored:
+            print(f"resume: rewrote the guard scan block of {len(restored)} run summary(ies) from status.json")
+            publish(ctx, "project status: guard scan run summaries restored", restored)
         return loop(ctx, status, backlog, preflight=True)
     finally:
         drop_lock(ctx)

@@ -127,7 +127,7 @@ class Git(GitCase):
         head = self.commit({"a.py": f'aws = "{AWS}"\n', "web/deploy.yml": "x: 1\n"})
         found = json.loads(self.scan(base, head, "--format", "json")[1])
         result = found["results"][0]
-        self.assertEqual(set(result) - {"cwe"}, {"pack", "ruleId", "level", "message", "locations"})
+        self.assertEqual(set(result) - {"cwe"}, {"pack", "ruleId", "level", "message", "locations", "partialFingerprints"})
         self.assertEqual((result["ruleId"], result["level"], result["cwe"]), ("secrets/credential-pattern", "error", "CWE-798"))
         self.assertEqual((result["locations"][0]["physicalLocation"], list(result["message"])),
                          ({"artifactLocation": {"uri": "a.py"}, "region": {"startLine": 1}}, ["text"]))

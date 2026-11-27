@@ -16,6 +16,12 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
+- Follow-ups to the driver-run guard scan: a preflight line that names the guard scan but is not written exactly as
+  `- Guard scan: ...` or `- Guard scan required: ...` (no dash, other case or spacing) is refused by
+  `check_backlog.py check`, so before approval, and by the driver, instead of reading as `report`; a forged line in a
+  run summary or the record is matched in any case and spacing; findings in different commits on one line are told
+  apart by a per-run salted `partialFingerprints` hash that never holds the secret (`guard_scan.py scan
+  --fingerprint-salt`); and `resume` rewrites a missing guard scan block of a run summary from status.json.
 - The project driver runs the guard scan at merge (G3): after an item's session and its checks, and before it
   fast-forwards the project branch, the driver scans each commit of the item (and the range as a whole) from the
   plugin's own directory with the plugin's own pack index pinned by its sha256, in a scrubbed environment, within
