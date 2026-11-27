@@ -27,28 +27,9 @@ def run_git(repo, *args, check=True):
     return done
 
 
-UNITS = {"utf-16-le": (b"\xff\xfe", 2), "utf-16-be": (b"\xfe\xff", 2), "utf-32-le": (b"\xff\xfe\x00\x00", 4),
-         "utf-32-be": (b"\x00\x00\xfe\xff", 4), "utf-8-nul-dropped": (b"", 1)}
-
-
-def plausible(raw):
-    """Return the other readings worth trying: UTF-16 and UTF-32 on a BOM or on NUL bytes, NUL-dropped UTF-8."""
-    if raw is None:
-        return set()
-    if b"\0" in raw[:SNIFF]:
-        return set(UNITS)
-    return {name for name, (bom, _) in UNITS.items() if bom and raw.startswith(bom)}
-
-
-def decode(raw, name):
-    """Return a blob read as one named encoding, its BOM dropped, bad bytes replaced; None when raw is None."""
-    if raw is None:
-        return None
-    bom, size = UNITS[name]
-    if name == "utf-8-nul-dropped":
-        return raw.decode("utf-8", errors="replace").replace("\0", "")
-    raw = raw[len(bom):] if bom and raw.startswith(bom) else raw
-    return raw[:len(raw) - len(raw) % size].decode(name, errors="replace")
+def stripped(raw):
+    """Return the bytes with every NUL removed, read as latin-1: UTF-16 and UTF-32 of ASCII become ASCII."""
+    return None if raw is None else raw.replace(b"\0", b"").decode("latin-1")
 
 
 def read_raw(repo, sha, limit):
@@ -107,13 +88,13 @@ def changed_files(repo, base, head):
         if why_old:
             counts["old-" + why_old] += 1  # the new text is scanned; what was already there cannot be subtracted
         by_suffix = os.path.splitext(path.lower())[1] in assets
-        names = [] if by_suffix else sorted(plausible(old) | plausible(new))
         text = [None if raw is None else raw.decode("utf-8", errors="replace") for raw in (old, new)]
-        exact = all(raw is None or _strict(raw) for raw in (old, new))
-        for reason, applies in (("decoded-leniently", not exact or names), ("binary-asset", by_suffix)):
+        nul = any(raw is not None and b"\0" in raw for raw in (old, new))
+        odd = nul or not all(raw is None or _strict(raw) for raw in (old, new))
+        for reason, applies in (("decoded-leniently", odd), ("binary-asset", by_suffix)):
             counts[reason] += 1 if applies else 0
         binary = by_suffix or any(raw and b"\0" in raw[:SNIFF] and raw[:2] not in BOMS for raw in (old, new))
-        extra = tuple((decode(old, name), decode(new, name)) for name in names)
+        extra = ((stripped(old), stripped(new)),) if nul else ()
         change.append(ChangedFile(path, text[0], text[1], kind, renamed, None, binary, extra))
     return change, +counts
 

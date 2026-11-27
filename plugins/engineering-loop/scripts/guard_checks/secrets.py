@@ -1,6 +1,7 @@
 """Checks for secrets: a secret-shaped value on an added line, a fixture marker used, and a secret-named file."""
 import fnmatch
 import os
+import re
 
 import loop_gate
 from loop_md import stop
@@ -39,20 +40,22 @@ def marked_lines(file):
 
 def secret_pattern(change):
     """Report a secret-shaped value on a line, unless a fixture marker in a test file covers the line."""
-    pattern, limit = compiled("secret_patterns.json"), data("secret_patterns.json")["max_line"]
-    found = []
+    pattern, rules = compiled("secret_patterns.json"), data("secret_patterns.json")
+    limit, quick, found = rules["max_line"], re.compile(rules["prefilter"]), []
     for file in change:
         if file.new is None:
             continue
         covered, _ = marked_lines(file)
+        memo = {}
         for number, line in lines_of(file.new):
-            if number in covered:
+            if number in covered or not quick.search(line):
                 continue
-            for start in range(0, max(len(line), 1), limit - 256):
-                if pattern.search(line[start:start + limit]):
-                    found.append(finding("secrets/credential-pattern", file, number,
-                                         "a secret-shaped value is added", line))
-                    break
+            if line not in memo:
+                memo[line] = any(pattern.search(line[start:start + limit])
+                                 for start in range(0, len(line), limit - 256))
+            if memo[line]:
+                found.append(finding("secrets/credential-pattern", file, number,
+                                     "a secret-shaped value is added", line))
     return found
 
 

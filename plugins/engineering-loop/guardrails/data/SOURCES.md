@@ -47,10 +47,17 @@ record. The marker applies to no other check.
   under the cap whatever its suffix, so an AWS key inside `logo.png` is reported. Files with an image, font, archive or
   similar suffix, or with NUL bytes and no BOM, are binary: only the text-shape checks (hidden characters) skip them,
   because reading a PNG as text makes false hits.
-- Decoding: the UTF-8 reading (bad bytes replaced) always runs; the secret check also runs on UTF-16 and UTF-32
-  readings (a BOM, or NUL bytes) and on NUL-dropped UTF-8, and a finding in any reading counts, so a BOM cannot switch
-  off the UTF-8 reading. The other checks read UTF-8 only: a wrong decoding makes noise (a BOM misread yields the
-  noncharacter U+FFFE), so a hidden character in a UTF-16 file is not seen.
+- Decoding: the secret check reads every blob under the cap twice, with no sniff window and no guessing: as UTF-8
+  with bad bytes replaced, and, when the blob holds a NUL byte anywhere, with every NUL removed and read as latin-1,
+  which turns UTF-16 and UTF-32 of ASCII (either byte order, with or without a BOM, or NULs interleaved by hand) into
+  the ASCII text. A finding in either reading counts, once per line; a line number from the second reading counts the
+  newline bytes left after the NULs are removed. The secret check therefore finds ASCII patterns in UTF-8, UTF-16 and
+  UTF-32 text; anything else (base64, compression, encryption, split strings, other encodings such as EBCDIC or
+  UTF-7) is out of reach for a pattern scan. The other checks read the UTF-8 reading only: a wrong decoding makes noise
+  (a BOM misread yields the noncharacter U+FFFE), so a hidden character in a UTF-16 file is not seen.
+- Speed: a line with no run of four characters that are neither white space nor NUL is not given to the secret
+  pattern (`prefilter` in `secret_patterns.json`; a test holds one sample per alternative to it), and the hidden-character
+  pattern is not run on an ASCII-only line (it needs a non-ASCII character).
 - Line numbers count CR-only endings as newlines, which git does not.
 
 ## Names and words, and the conventions they follow
