@@ -148,7 +148,7 @@ const singleRun = () => {
 // JSON lists, each drawn between the cards the browser has laid out.
 const KEYMARK = {
   gate: '<span class="diamond gate"></span>', script: '<span class="diamond"></span>',
-  stroke: '<span class="stroke"></span>', grey: `<span class="stroke" style="border-top-color:${P.line}"></span>`, loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
+  stroke: '<span class="stroke"></span>', grey: `<span class="stroke" style="border-top:3px dashed ${P.line};width:18px"></span>`, loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
   you: `<span class="swatch" style="background:${P.fill.you}"></span>`, auto: `<span class="swatch" style="background:${P.fill.build}"></span>`,
 };
 const projectFlow = () => {
@@ -227,7 +227,7 @@ const boardFlow = () => {
       : a.route === 'hv' ? 'M' + p + ' H' + q[0] + ' V' + q[1] : a.route === 'vh' ? 'M' + p + ' V' + q[1] + ' H' + q[0] : 'M' + p + ' L' + q;
     const e = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     e.setAttribute('d', d); e.setAttribute('fill', 'none'); e.setAttribute('stroke', a.strong ? '${P.accent}' : '${P.line}');
-    e.setAttribute('stroke-width', a.strong ? '2.4' : '1.8'); e.setAttribute('marker-end', a.strong ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(e);
+    e.setAttribute('stroke-width', a.strong ? '2.4' : '1.8'); if (a.dash) e.setAttribute('stroke-dasharray', '5 4'); e.setAttribute('marker-end', a.strong ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(e);
   });
 })()`;
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">

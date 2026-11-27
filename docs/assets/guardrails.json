@@ -1,22 +1,22 @@
 {
 "_": "Every word of the README guardrails figure (guardrails.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs guardrails); each control is taken from the code and the docs on main.",
 "layout": "board",
-"height": 994,
+"height": 890,
 "title": "Where the loop's guardrails connect, and what each one protects.",
 "frames": [
 {
 "label": "The loop's controls: in the session, in the driver, and with you",
 "x": 8,
 "y": 30,
-"w": 724,
-"h": 944
+"w": 718,
+"h": 840
 },
 {
 "label": "Protects",
-"x": 742,
+"x": 748,
 "y": 30,
-"w": 132,
-"h": 944,
+"w": 126,
+"h": 840,
 "repo": true
 }
 ],
@@ -29,11 +29,11 @@
 {
 "label": "People",
 "x": 28,
-"y": 470
+"y": 566
 },
 {
 "label": "The driver",
-"x": 556,
+"x": 520,
 "y": 46
 }
 ],
@@ -42,16 +42,16 @@
 "id": "agent",
 "x": 28,
 "y": 76,
-"w": 92,
+"w": 84,
 "fill": "build",
 "name": "Agent",
 "line": "in one item session, its own fresh session"
 },
 {
 "id": "hook",
-"x": 156,
+"x": 146,
 "y": 76,
-"w": 128,
+"w": 116,
 "fill": "orchestrator",
 "name": "Pre-tool hook",
 "line": "sees Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls, and every path they carry",
@@ -64,7 +64,7 @@
 },
 {
 "id": "gate",
-"x": 326,
+"x": 296,
 "y": 76,
 "w": 212,
 "fill": "verify",
@@ -103,9 +103,9 @@
 },
 {
 "id": "runs",
-"x": 392,
-"y": 340,
-"w": 146,
+"x": 352,
+"y": 392,
+"w": 156,
 "fill": "production",
 "name": "The call runs",
 "line": "the command or the edit goes ahead"
@@ -113,8 +113,8 @@
 {
 "id": "limits",
 "x": 28,
-"y": 340,
-"w": 340,
+"y": 392,
+"w": 300,
 "fill": "ship",
 "name": "Item session limits, set by the driver",
 "line": "permission mode strict unless the preflight says otherwise; a time limit, and a turn and cost limit if set",
@@ -127,9 +127,9 @@
 },
 {
 "id": "driver",
-"x": 556,
+"x": 520,
 "y": 60,
-"w": 156,
+"w": 180,
 "fill": "orchestrator",
 "name": "Project driver",
 "line": "starts a fresh session for each item and judges it from git",
@@ -143,44 +143,44 @@
 {
 "id": "approve",
 "x": 28,
-"y": 494,
-"w": 118,
+"y": 590,
+"w": 230,
 "fill": "you",
 "name": "You approve",
-"line": "in your own terminal, once"
+"line": "in your own terminal, once; the approval records a hash of every file"
 },
 {
 "id": "accept",
-"x": 156,
-"y": 494,
-"w": 118,
+"x": 278,
+"y": 590,
+"w": 230,
 "fill": "you",
 "name": "You run accept",
-"line": "after a status change outside the driver"
+"line": "after a status change outside the driver; project_run.py accept"
 },
 {
 "id": "fixture",
-"x": 284,
-"y": 494,
-"w": 118,
+"x": 28,
+"y": 696,
+"w": 230,
 "fill": "you",
 "name": "Fixture markers",
-"line": "listed for the person who merges"
+"line": "fixture-marker uses are listed for the person who merges"
 },
 {
 "id": "merge",
-"x": 412,
-"y": 494,
-"w": 126,
+"x": 278,
+"y": 696,
+"w": 230,
 "fill": "you",
 "name": "You merge",
-"line": "only a person opens and merges the final pull request"
+"line": "only a person opens and merges the final pull request; the gate refuses an agent's attempts"
 },
 {
 "id": "c1",
-"x": 556,
-"y": 216,
-"w": 156,
+"x": 520,
+"y": 192,
+"w": 180,
 "fill": "plan",
 "name": "Approval hash",
 "line": "every file hashed; an edit needs a new approval",
@@ -193,9 +193,9 @@
 },
 {
 "id": "c2",
-"x": 556,
-"y": 343,
-"w": 156,
+"x": 520,
+"y": 296,
+"w": 180,
 "fill": "plan",
 "name": "Tests lock",
 "line": "test files unchanged since the tests commit",
@@ -208,9 +208,9 @@
 },
 {
 "id": "c3",
-"x": 556,
-"y": 460,
-"w": 156,
+"x": 520,
+"y": 413,
+"w": 180,
 "fill": "plan",
 "name": "Status hash record",
 "line": "status files hashed at each driver write",
@@ -223,9 +223,9 @@
 },
 {
 "id": "c4",
-"x": 556,
-"y": 577,
-"w": 156,
+"x": 520,
+"y": 530,
+"w": 180,
 "fill": "plan",
 "name": "Merge check",
 "line": "fresh checkout, verify.md, approved tests",
@@ -238,9 +238,9 @@
 },
 {
 "id": "c5",
-"x": 556,
-"y": 696,
-"w": 156,
+"x": 520,
+"y": 634,
+"w": 180,
 "fill": "plan",
 "name": "Guard scan",
 "line": "every commit; secrets, supply chain, hidden text, test skips",
@@ -257,9 +257,9 @@
 },
 {
 "id": "c6",
-"x": 556,
-"y": 852,
-"w": 156,
+"x": 520,
+"y": 777,
+"w": 180,
 "fill": "plan",
 "name": "Final gate",
 "line": "no final pull request without a current record",
@@ -272,73 +272,73 @@
 },
 {
 "id": "p1",
-"x": 754,
-"y": 216,
-"w": 108,
+"x": 758,
+"y": 192,
+"w": 104,
 "fill": "specs",
 "name": "Approved plan",
-"line": "brief, rules, backlog, preflight, design"
+"line": "the brief, rules, backlog"
 },
 {
 "id": "p2",
-"x": 754,
-"y": 343,
-"w": 108,
+"x": 758,
+"y": 296,
+"w": 104,
 "fill": "production",
 "name": "The tests",
 "line": "locked once committed"
 },
 {
 "id": "p3",
-"x": 754,
-"y": 460,
-"w": 108,
+"x": 758,
+"y": 413,
+"w": 104,
 "fill": "specs",
 "name": "Loop records",
 "line": "status, approval, lock files"
 },
 {
 "id": "p4",
-"x": 754,
-"y": 577,
-"w": 108,
+"x": 758,
+"y": 530,
+"w": 104,
 "fill": "production",
 "name": "Project branch",
-"line": "only verified items, by fast-forward"
+"line": "verified items only"
 },
 {
 "id": "p5",
-"x": 754,
-"y": 696,
-"w": 108,
+"x": 758,
+"y": 634,
+"w": 104,
 "fill": "production",
 "name": "Secrets, supply chain",
-"line": "no secret or unpinned action in a commit"
+"line": "no secret in a commit"
 },
 {
 "id": "p6",
-"x": 754,
-"y": 852,
-"w": 108,
+"x": 758,
+"y": 777,
+"w": 104,
 "fill": "production",
 "name": "Default branch",
-"line": "one pull request, merged by a person"
+"line": "one pull request, a person merges"
 }
 ],
 "labels": [
 {
-"x": 120,
+"x": 114,
 "y": 98,
 "text": "tool\ncall"
 },
 {
-"x": 287,
+"x": 265,
 "y": 98,
 "text": "reads"
 },
 {
-"x": 484,
-"y": 318,
+"x": 462,
+"y": 368,
 "text": "allowed"
 },
 {
@@ -369,19 +369,19 @@
 {
 "from": "gate",
 "fs": "b",
-"fo": 150,
+"fo": 160,
 "to": "runs",
 "ts": "t",
-"to_off": 84,
+"to_off": 104,
 "strong": true
 },
 {
 "from": "gate",
 "fs": "b",
-"fo": 30,
+"fo": 24,
 "to": "agent",
 "ts": "b",
-"to_off": 46,
+"to_off": 42,
 "route": "vhv",
 "mid": 326
 },
@@ -442,52 +442,57 @@
 {
 "from": "gate",
 "fs": "r",
-"fo": 127,
+"fo": 110,
 "to": "p2",
 "ts": "l",
 "to_off": 55,
 "route": "hvh",
-"mid": 737
+"mid": 710,
+"dash": true
 },
 {
 "from": "gate",
 "fs": "r",
-"fo": 127,
+"fo": 110,
 "to": "p3",
+"ts": "l",
+"to_off": 70,
+"route": "hvh",
+"mid": 710,
+"dash": true
+},
+{
+"from": "gate",
+"fs": "r",
+"fo": 110,
+"to": "p4",
 "ts": "l",
 "to_off": 65,
 "route": "hvh",
-"mid": 737
+"mid": 710,
+"dash": true
 },
 {
 "from": "gate",
 "fs": "r",
-"fo": 127,
-"to": "p4",
-"ts": "l",
-"to_off": 80,
-"route": "hvh",
-"mid": 737
-},
-{
-"from": "gate",
-"fs": "r",
-"fo": 127,
+"fo": 110,
 "to": "p5",
 "ts": "l",
-"to_off": 95,
+"to_off": 65,
 "route": "hvh",
-"mid": 737
+"mid": 710,
+"dash": true
 },
 {
 "from": "gate",
 "fs": "r",
-"fo": 127,
+"fo": 110,
 "to": "p6",
 "ts": "l",
-"to_off": 95,
+"to_off": 75,
 "route": "hvh",
-"mid": 737
+"mid": 710,
+"dash": true
 }
 ],
 "legend": [
