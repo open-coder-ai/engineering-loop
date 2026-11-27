@@ -26,6 +26,9 @@ under the version heading when the version is cut.
   and `status.md` is the second layer.
 
 ### Added
+- The intake skill `/engineering-loop:idea-to-pr` (design before stack), a "Two ways to start" table, a mapping page
+  from Spec Kit, OpenSpec and BMAD commands (`docs/mapping.md`), and a null path key in a file-tool call read like an
+  absent one by the gate's hook. Plugin 0.12.22.
 - Follow-ups to the driver-run guard scan: a preflight line that names the guard scan but is not written exactly as
   `- Guard scan: ...` or `- Guard scan required: ...` (no dash, other case or spacing) is refused by
   `check_backlog.py check`, so before approval, and by the driver, instead of reading as `report`; a forged line in a

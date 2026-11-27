@@ -1,6 +1,6 @@
 {
   "name": "engineering-loop",
-  "version": "0.12.21",
+  "version": "0.12.22",
   "description": "Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.",
   "author": {
     "name": "Jothi Mani Rajendran"
@@ -17,7 +17,7 @@
     "./skills/plan/agents/explorer-agent.md",
     "./skills/plan/agents/plan-challenger-agent.md",
     "./skills/plan/agents/planner-agent.md",
-    "./skills/project/agents/backlog-challenger-agent.md",
+    "./skills/idea-to-pr/agents/backlog-challenger-agent.md",
     "./skills/spec/agents/spec-critic-agent.md",
     "./skills/verify/agents/verifier-agent.md"
   ]
