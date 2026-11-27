@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, write
+from helpers import SCRIPTS, SYMLINKS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -104,6 +104,52 @@ class Sweep(RepoCase):
         theirs = self.checkout(other.repo)
         self.assertEqual(self.sweep(), [])
         self.assertTrue(os.path.isdir(theirs))
+
+    def test_a_citation_in_upper_case_wrapped_across_lines_or_by_its_id_alone_keeps_the_checkout(self):
+        spellings = (lambda name, path: path.upper(), lambda name, path: name[:20] + "\n  " + name[20:],
+                     lambda name, path: name[:-4] + "-\n" + name[-4:], lambda name, path: name[-8:],
+                     lambda name, path: path.replace("/", "\\"))
+        for number, spell in enumerate(spellings):
+            kept = self.checkout()
+            write(self.folder, "001-a/verify.md", f"Evidence: {spell(os.path.basename(kept), kept)} (kept)\n")
+            self.assertEqual(self.sweep(), [], number)
+            self.assertTrue(os.path.isdir(kept), number)
+            os.remove(os.path.join(self.folder, "001-a", "verify.md"))
+            self.assertEqual(self.sweep(), [])
+            self.assertFalse(os.path.exists(kept), number)
+
+    def test_a_crash_while_removing_is_a_reported_checkout_not_a_crash(self):
+        stuck = self.checkout()
+        with mock.patch.object(verify_checkout, "clean", side_effect=ValueError("path is on mount 'C:'")):
+            left = self.sweep()
+        self.assertEqual([(path, "ValueError" in why) for path, why in left], [(stuck, True)])
+        self.assertTrue(os.path.isdir(stuck))
+
+    @SYMLINKS
+    def test_the_read_only_handler_touches_only_paths_inside_the_tree(self):
+        outside = os.path.join(self.parent, "outside.txt")
+        write(self.parent, "outside.txt", "keep")
+        os.chmod(outside, stat.S_IRUSR)
+        tree = os.path.join(self.parent, "tree")
+        write(tree, "sub/a.txt", "a")
+        os.symlink(outside, os.path.join(tree, "link"))
+        real, refused, touched = os.unlink, [], []
+
+        def unlink(path, *args, **kwargs):
+            """Refuse a.txt once, as Windows refuses a read-only file, until the handler has run."""
+            if str(path).endswith("a.txt") and not refused:
+                refused.append(path)
+                raise PermissionError(13, "Access is denied", str(path))
+            real(path, *args, **kwargs)
+
+        writable = loop_paths._writable
+        with mock.patch("os.unlink", unlink), mock.patch.object(
+                loop_paths, "_writable", lambda path: touched.append(path) or writable(path)):
+            loop_paths.rmtree(tree)
+        self.assertEqual((len(refused), os.path.exists(tree)), (1, False))
+        self.assertTrue(touched)
+        self.assertTrue(all(os.path.realpath(path).startswith(os.path.realpath(tree)) for path in touched), touched)
+        self.assertEqual((os.path.exists(outside), stat.S_IMODE(os.stat(outside).st_mode)), (True, stat.S_IRUSR))
 
     def test_no_verify_folder_is_nothing_to_sweep(self):
         self.assertEqual(verify_sweep.sweep(tempfile.gettempdir(), self.folder, self.repo), [])

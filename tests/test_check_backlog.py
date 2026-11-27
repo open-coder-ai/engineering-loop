@@ -671,7 +671,7 @@ class DesignChecks(Folder):
 
     def test_an_edited_mock_fails_verify_approval(self):
         folder = self.design()
-        code, out, err = run_script("check_backlog.py", "approve", folder, "--by", "Jothi", env=PERSON)
+        code, out, err = run_script("check_backlog.py", "approve", folder, "--by", "Dev", env=PERSON)
         self.assertEqual(code, 0, out + err)
         with open(os.path.join(folder, "approval.json"), encoding="utf-8") as handle:
             self.assertIn("design/S1-keys.html", json.load(handle)["files"])
@@ -685,7 +685,7 @@ class DesignChecks(Folder):
 class Approval(Folder):
     """approve writes approval.json; verify-approval refuses what changed after."""
 
-    def approve(self, folder, env=PERSON, who="Jothi"):
+    def approve(self, folder, env=PERSON, who="Dev"):
         """Run approve --by and return (exit code, output)."""
         code, out, err = run_script("check_backlog.py", "approve", folder, "--by", who, env=env)
         return code, out + err
@@ -700,7 +700,7 @@ class Approval(Folder):
         self.assertEqual(self.approve(folder)[0], 0)
         with open(os.path.join(folder, "approval.json"), encoding="utf-8") as handle:
             record = json.load(handle)
-        self.assertEqual((record["approved_by"], record["phase"]), ("Jothi", "single"))
+        self.assertEqual((record["approved_by"], record["phase"]), ("Dev", "single"))
         self.assertRegex(record["approved_at"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[+-]\d\d:\d\d$")
         self.assertEqual(sorted(record["files"]), sorted(VALID))
         self.assertTrue(all(len(value) == 64 for value in record["files"].values()))

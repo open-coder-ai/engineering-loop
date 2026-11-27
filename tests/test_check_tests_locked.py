@@ -256,7 +256,7 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.addCleanup(sys.path.remove, SCRIPTS)
         import check_tests_locked
         for agent in ("reviewer-agent", "Security Reviewer Agent", "engineering-loop:verifier-agent",
-                      "person:Jothi M", " Reviewer_Agent ", "SECURITY_REVIEWER-AGENT"):
+                      "person:Dev M", " Reviewer_Agent ", "SECURITY_REVIEWER-AGENT"):
             self.assertTrue(check_tests_locked.approver(agent), agent)
         for agent in ("builder", "implementer agent", "ORCHESTRATOR", "test_author", "person:orchestrator", "x"):
             self.assertFalse(check_tests_locked.approver(agent), agent)

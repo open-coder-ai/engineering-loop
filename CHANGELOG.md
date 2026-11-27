@@ -54,6 +54,8 @@ under the version heading when the version is cut.
   forms; a test refuses a shipped instruction that names one.
 - `import_spec.py --help` prints the experimental notice once, and a source file that is not valid UTF-8 is a one-line
   `error:` naming the file, exit 2, not a traceback.
+- The sweep keeps a checkout whose id appears in the evidence in any case, wrapped across lines or by id alone, and reports
+  a checkout that crashes its removal; the README's Windows claim is backed by a list in `docs/dry-runs.md`.
 - The plugin README no longer says the loop ran once or that the hook has not been seen on Windows, points to
   `docs/dry-runs.md`, and drops a reference to a private planning record.
 

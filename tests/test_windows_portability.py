@@ -16,7 +16,7 @@ import dry_run  # noqa: E402
 import loop_md  # noqa: E402
 
 PYTHON = r"C:\Python314\python.exe"
-SCRIPT_DIR = r"C:\Users\jothi\.claude\plugins\cache\engineering-loop\engineering-loop\0.12.0\scripts"
+SCRIPT_DIR = r"C:\Users\dev\.claude\plugins\cache\engineering-loop\engineering-loop\0.12.0\scripts"
 DRY_RUN = SCRIPT_DIR + r"\dry_run.py"
 MESSAGE = "Add the tally \u00b7 the \u201cwords\u201d count\n"
 

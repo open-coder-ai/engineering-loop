@@ -3,6 +3,7 @@ import contextlib
 import glob
 import io
 import os
+import re
 
 import loop_paths
 import verify_checkout
@@ -11,13 +12,21 @@ EVIDENCE = [os.path.join(*parts) for parts in (("*", "verify.md"), ("*", ".run",
 
 
 def cited(folder):
-    """Return the text of every verify.md and progress.md under a project folder, where a kept checkout is named."""
+    """Return the text of every verify.md and progress.md under a project folder, lower case, with no space or hyphen.
+
+    A name matched against it survives upper case, soft line wraps and either path separator.
+    """
     text = []
     for pattern in EVIDENCE:
         for path in glob.glob(os.path.join(folder, pattern)):
             with contextlib.suppress(OSError), open(path, encoding="utf-8", errors="replace") as handle:
                 text.append(handle.read())
-    return "\n".join(text).replace("\\", "/")
+    return re.sub(r"[\s\-\u00ad\u200b]+", "", "".join(text).lower())
+
+
+def is_cited(name, kept):
+    """Say whether the checkout's name, or its unique id part alone, appears in the cited text: in doubt, keep."""
+    return name[len(verify_checkout.PREFIX):].lower() in kept
 
 
 def remove(path):
@@ -28,8 +37,8 @@ def remove(path):
             verify_checkout.clean(path)
     except SystemExit:
         return err.getvalue().strip() or "it was left alone"
-    except OSError as error:
-        return error.strerror or str(error)
+    except Exception as error:  # a checkout that cannot be judged or removed is reported, never a crash
+        return getattr(error, "strerror", None) or f"{type(error).__name__}: {error}"
     return None
 
 
@@ -47,7 +56,7 @@ def sweep(specs, folder, repo):
     for name in names:
         path = os.path.join(parent, name)
         entry = recorded.get(os.path.realpath(path))
-        if not verify_checkout.CHECKOUT_NAME.match(name) or not os.path.isdir(path) or name in kept:
+        if not verify_checkout.CHECKOUT_NAME.match(name) or not os.path.isdir(path) or is_cited(name, kept):
             continue
         if isinstance(entry, dict) and entry.get("repo") not in (None, os.path.realpath(repo)):
             continue  # another project's checkout, which its own run reports

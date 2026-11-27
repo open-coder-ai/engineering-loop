@@ -280,8 +280,8 @@ and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do 
 removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs;
 the Windows CI job is the only run on Windows.** The hook file's shell command needs a POSIX shell. Claude Code on
 Windows with PowerShell 5.1 ran the hook in the six live project dry runs listed in
-[docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md), and the gate was
-seen refusing commands there.
+[docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md), and the hook ran and
+the gate refused commands in those runs; what it was seen doing is listed under "What the gate was seen doing" on that page.
 
 Everything else, general safety such as secrets, destructive commands and force-pushes, is Chock's, and optional.
 

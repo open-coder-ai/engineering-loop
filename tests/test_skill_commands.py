@@ -170,15 +170,20 @@ class ScriptInvocations(unittest.TestCase):
         self.assertEqual(problems("select_checks.py", tokens("diff --base [c] --plan [x]/plan.md --task T[nn]")), [])
 
     def test_no_shipped_text_tells_a_session_to_run_a_denied_git_c_form(self):
-        denied = re.compile(r"git -C \S+ (status|diff|ls-tree)")
+        denied = re.compile(r"git\s+-C\s+\S+(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?\s+(?:status|diff|ls-tree)\b")
+        explained = (("SKILL.md", "denies `git -C [folder] status` and `git -C [folder] diff`"),)
         found = []
         for folder, _, names in os.walk(PLUGIN):
             for name in names:
                 path = os.path.join(folder, name)
-                if name.endswith(".md") and "templates" not in path:
-                    with open(path, encoding="utf-8") as handle:
-                        found += [f"{name}: {line.strip()}" for line in handle if denied.search(line)
-                                  and "denies" not in line]
+                if not name.endswith(".md") or "templates" in path:
+                    continue
+                with open(path, encoding="utf-8") as handle:
+                    text = handle.read()
+                for hit in denied.finditer(text):
+                    line = text[text.rfind("\n", 0, hit.start()) + 1:].split("\n", 1)[0]
+                    if not any(name == file and part in line for file, part in explained):
+                        found.append(f"{name}: {line.strip()}")
         self.assertEqual(found, [])
 
     def test_the_dry_run_skill_gives_the_judge_the_loop_git_forms(self):
