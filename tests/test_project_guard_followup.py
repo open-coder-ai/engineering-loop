@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from guard_fixtures import AWS, GitCase
+from guard_fixtures import ALL, AWS, GitCase
 from helpers import SCRIPTS, run_script
 from test_project_run import preflight
 
@@ -115,7 +115,7 @@ class Fingerprints(GitCase):
         for salt in ("aa" * 8, "aa" * 8, "bb" * 8, None):
             extra = ["--fingerprint-salt", salt] if salt else []
             code, out, err = run_script("guard_scan.py", "scan", "--repo", self.repo, "--base", base, "--head", head,
-                                        "--packs", "loop-basics", "--format", "json", *extra)
+                                        "--packs", ALL, "--format", "json", *extra)
             self.assertEqual(code, 0, err)
             self.assertNotIn(AWS, out + err)
             self.assertNotIn(AWS[4:], out + err)
@@ -126,7 +126,7 @@ class Fingerprints(GitCase):
 
     def test_a_bad_salt_is_refused(self):
         code, out, _ = run_script("guard_scan.py", "scan", "--repo", self.repo, "--base", "HEAD", "--head", "HEAD",
-                                  "--packs", "loop-basics", "--fingerprint-salt", "xyz")
+                                  "--packs", ALL, "--fingerprint-salt", "xyz")
         self.assertEqual((code, out.strip()), (2, "guardrails: not run"))
 
 
