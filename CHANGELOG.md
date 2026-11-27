@@ -20,7 +20,8 @@ under the version heading when the version is cut.
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and
   `.run/run-log.jsonl`, and the driver's hash record; the driver stops when `status.json` or `status.md` changes outside
   it, and `project_run.py accept` records a hand edit (#82). The hook matcher now covers Write and Edit as well as Bash
-  and PowerShell; MultiEdit and NotebookEdit are not matched.
+  and PowerShell; MultiEdit and NotebookEdit are not matched. A state file is matched by case, with trailing dots
+  and spaces dropped, and through a symbolic link or an existing hard link.
 
 ## 0.12.6 - 2026-11-26 (untagged)
 

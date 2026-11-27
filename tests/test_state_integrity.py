@@ -178,6 +178,82 @@ class StateGate(RepoCase):
                 with self.subTest(shape=name, command=command):
                     self.assertFalse(self.state_refused(command), self.refusals(command))
 
+    def test_C2_a_symbolic_link_to_a_state_file_is_refused_by_write_and_edit_and_by_a_shell_write(self):
+        target = os.path.join(self.inner, "status.json")
+        link = os.path.join(self.repo, "lnk.json")
+        try:
+            os.symlink(target, link)
+        except (OSError, NotImplementedError, AttributeError) as error:
+            self.skipTest(f"no symbolic links here: {error}")
+        for tool in ("Write", "Edit"):
+            self.assertIn(MARKER, self.file_tool(tool, link)["permissionDecisionReason"], tool)
+        self.assertTrue(self.state_refused(f"echo x > {link}"), self.refusals(f"echo x > {link}"))
+        dangling = os.path.join(self.repo, "dangling.json")
+        os.symlink(os.path.join(self.inner, "approval.json"), dangling)
+        self.assertIn(MARKER, self.file_tool("Write", dangling)["permissionDecisionReason"])
+        beside = os.path.join(self.repo, "ok-link.json")
+        os.symlink(os.path.join(self.spec, "spec.md"), beside)
+        self.assertIsNone(self.file_tool("Write", beside))
+
+    def test_C2_a_hard_link_to_a_state_file_is_refused_where_the_file_exists(self):
+        target = os.path.join(self.inner, "status.json")
+        link = os.path.join(self.repo, "hard.json")
+        try:
+            os.link(target, link)
+        except (OSError, NotImplementedError, AttributeError) as error:
+            self.skipTest(f"no hard links on this filesystem: {error}")
+        for tool in ("Write", "Edit"):
+            self.assertIn(MARKER, self.file_tool(tool, link)["permissionDecisionReason"], tool)
+        self.assertTrue(self.state_refused(f"echo x > {link}"), self.refusals(f"echo x > {link}"))
+        other = os.path.join(self.repo, "hard-spec.md")
+        os.link(os.path.join(self.spec, "spec.md"), other)
+        self.assertIsNone(self.file_tool("Write", other))
+        record = self.record()
+        os.makedirs(os.path.dirname(record), exist_ok=True)
+        write(os.path.dirname(record), os.path.basename(record), "{}\n")
+        again = os.path.join(self.repo, "hard-record.json")
+        os.link(record, again)
+        self.assertIn(MARKER, self.file_tool("Write", again)["permissionDecisionReason"])
+
+    def test_C2_name_variants_of_a_state_file_are_refused(self):
+        for target in self.targets() + [self.record()]:
+            folder, name = os.path.split(target)
+            base, dot, ext = name.partition(".")
+            for variant in (name.upper(), name.title(), name + ".", name + " ", name + "..", name + "/",
+                            base.upper() + dot + ext.swapcase()):
+                for tool in ("Write", "Edit"):
+                    answer = self.file_tool(tool, os.path.join(folder, variant))
+                    self.assertIn(MARKER, (answer or {}).get("permissionDecisionReason", ""), (tool, variant))
+                command = f"echo x > {os.path.join(folder, variant.replace(' ', ''))}"
+                self.assertTrue(self.state_refused(command), command)
+        long_form = "\\\\?\\" + os.path.join(self.inner, "status.json")
+        self.assertIn(MARKER, self.file_tool("Write", long_form)["permissionDecisionReason"])
+
+    def test_C2_a_path_with_a_nul_byte_is_refused_as_unreadable(self):
+        answer = self.file_tool("Write", os.path.join(self.spec, "spec.md\0status.json"))
+        self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertIn("could not read the hook input", answer["permissionDecisionReason"])
+
+    def test_C2_ordinary_paths_stay_silent_through_the_hook(self):
+        write(self.repo, "project/status.json", "{}\n")
+        write(self.repo, "src/item.json", "{}\n")
+        outside = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(outside, ignore_errors=True))
+        for path in (os.path.join(self.repo, "src", "deep", "new", "dir", "mod.py"), os.path.join(self.repo, "tests", "t.py"),
+                     os.path.join(self.repo, "docs", "a.md"), "src/app.py", "../elsewhere/status.json",
+                     os.path.join(self.spec, "..", "..", "x", "status.json"), "~/notes/item.json",
+                     "C:\\work\\a.txt", "/c/work/a.txt", "C:\\..\\status.json", os.path.join(outside, "status.json"),
+                     os.path.join(self.repo, "project", "status.json"), os.path.join(self.repo, "src", "item.json"),
+                     os.path.join(self.repo, "status.md"), os.path.join(self.repo, "run-log.jsonl"),
+                     os.path.join(self.repo, "x.state.json"), os.path.join(outside, "demo-abc.state.json"),
+                     os.path.join(self.spec, "spec.md."), os.path.join(self.spec, "SPEC.MD")):
+            for tool in ("Write", "Edit"):
+                self.assertIsNone(self.file_tool(tool, path), (tool, path))
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": outside,
+                   "tool_input": {"file_path": os.path.join(outside, "status.json"), "content": "x"}}
+        code, out, _ = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
+        self.assertEqual((code, out.strip()), (0, ""))
+
     def test_C2_a_file_tool_call_without_a_path_is_silent_and_one_with_a_path_that_is_not_text_is_refused(self):
         self.assertIsNone(self.file_tool("Write", ""))
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": self.repo,

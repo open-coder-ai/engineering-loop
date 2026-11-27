@@ -2312,16 +2312,27 @@ def outside_run(path, specs, project, run):
     return []
 
 
-def state_file(path, project):
+def state_file(path, project, name=None):
     """Say whether a path is one of the loop's own state files of a project: the status and approval files of its
-    project/ folder, or the item.json and .run/run-log.jsonl of one of its spec folders."""
-    name, folder = os.path.basename(path), os.path.dirname(path)
+    project/ folder, or the item.json and .run/run-log.jsonl of one of its spec folders (names compare casefolded)."""
+    name = (name or os.path.basename(path)).casefold()
+    folder = os.path.dirname(path)
     if name in STATE_FILES:
-        return folder == os.path.join(project, "project")
+        return folder.casefold() == os.path.join(project, "project").casefold()
     if name == "item.json":
-        return os.path.dirname(folder) == project and os.path.basename(folder) != "project"
+        return os.path.dirname(folder) == project and os.path.basename(folder).casefold() != "project"
     spec = os.path.dirname(folder)
-    return name == "run-log.jsonl" and os.path.basename(folder) == ".run" and os.path.dirname(spec) == project
+    return name == "run-log.jsonl" and os.path.basename(folder).casefold() == ".run" and os.path.dirname(spec) == project
+
+
+def plain_name(token):
+    """Return a path argument without a Windows long-path prefix and without trailing separators, dots and spaces."""
+    if "\0" in token:
+        raise ValueError("a path with a NUL byte")
+    text = token[4:] if token.startswith("\\\\?\\") else token
+    head, tail = os.path.split(text.rstrip("/\\") or text)
+    stripped = tail.rstrip(" .")
+    return os.path.join(head, stripped) if stripped and tail not in (".", "..") else text
 
 
 class Judge:
@@ -2774,34 +2785,76 @@ class Judge:
                                  "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
         return found
 
+    def protected_ids(self, where):
+        """Return the (device, inode) of each existing state file of the runs at where, to catch a hard link."""
+        found = set()
+        runs = list(self.specs_runs(where))
+        try:
+            root = loop_paths.production_root(self.start or where)
+            if root and known(root):
+                runs += self.specs_runs(loop_paths.resolve(root)["specs"])
+        except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError):
+            pass
+        for specs, project, _ in runs:
+            names = [os.path.join(project, "project", name) for name in STATE_FILES]
+            names += [os.path.join(specs, os.path.basename(project), name) for name in SPECS_FILES]
+            try:
+                for entry in os.listdir(project):
+                    names += [os.path.join(project, entry, "item.json"), os.path.join(project, entry, ".run", "run-log.jsonl")]
+            except OSError:
+                pass
+            for name in names:
+                try:
+                    stat = os.stat(name)
+                except OSError:
+                    continue
+                found.add((stat.st_dev, stat.st_ino))
+        try:
+            for entry in os.scandir(os.path.join(loop_paths.home(), "project-run")):
+                if entry.name.casefold().endswith(".state.json"):
+                    found.add((entry.stat().st_dev, entry.stat().st_ino))
+        except OSError:
+            pass
+        return found
+
     def specs_files(self, paths, folder, how="a shell write"):
-        """Return the refusal for a write to a run's engineering-loop.md or .production-key, or to its state files."""
+        """Return the refusal for a write to a run's engineering-loop.md or .production-key, or to its state files.
+
+        A path counts under its own name and under the name of the file it resolves to (a symbolic link), by case,
+        and with trailing dots and spaces dropped; an existing file that is a hard link to a state file counts too.
+        """
         found = []
         for token in paths:
-            name = os.path.basename(token)
-            if name in SPECS_FILES:
-                path = os.path.realpath(os.path.join(folder, token))
-                if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, _ in
-                       self.specs_runs(nearest_folder(folder, token))):
-                    found.append(f"specs repo: {os.path.basename(path)} of a project is not changed during a run.")
-            elif name.endswith(".state.json"):
-                path = os.path.realpath(os.path.join(folder, token))
-                if os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), "project-run")):
-                    found.append(STATE_REFUSAL.format(name=name, how=how).replace("specs repo: ", "driver record: ", 1))
-            elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
-                path = os.path.realpath(os.path.join(folder, token))
-                if any(state_file(path, os.path.realpath(project))
-                       for _, project, _ in self.specs_runs(nearest_folder(folder, token))):
-                    found.append(STATE_REFUSAL.format(name=name, how=how))
-        return found
+            token = plain_name(token)
+            path = os.path.realpath(os.path.join(folder, token))
+            where = nearest_folder(folder, token)
+            for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
+                if name in SPECS_FILES:
+                    if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, _ in self.specs_runs(where)):
+                        found.append(f"specs repo: {name} of a project is not changed during a run.")
+                elif name.endswith(".state.json"):
+                    if os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), "project-run")):
+                        found.append(STATE_REFUSAL.format(name=name, how=how).replace("specs repo: ", "driver record: ", 1))
+                elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
+                    if any(state_file(path, os.path.realpath(project), name) for _, project, _ in self.specs_runs(where)):
+                        found.append(STATE_REFUSAL.format(name=name, how=how))
+            if not found:
+                try:
+                    stat = os.stat(path)
+                    linked = stat.st_nlink > 1 and (stat.st_dev, stat.st_ino) in self.protected_ids(where)
+                except OSError:
+                    linked = False
+                if linked:
+                    found.append(STATE_REFUSAL.format(name=os.path.basename(token), how=how))
+        return list(dict.fromkeys(found))
 
     def python_state(self, code, folder):
         """Return the refusal for python -c code that writes a state file by a path with a folder (best effort)."""
         if not PYTHON_WRITE.search(code):
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
-                    if re.split(r"[/\\]", text)[-1] in (*STATE_FILES, "item.json", "run-log.jsonl")
-                    or text.endswith(".state.json")]
+                    if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold() in (*STATE_FILES, "item.json", "run-log.jsonl")
+                    or text.rstrip(" .").casefold().endswith(".state.json")]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 
     @staticmethod
@@ -3228,7 +3281,8 @@ def hook():
         command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
         target = payload["tool_input"].get("file_path") or payload["tool_input"].get("notebook_path") \
             if tool in FILE_TOOLS else None
-        if not isinstance(command, str) or not isinstance(repo, str) or not isinstance(target or "", str):
+        if not isinstance(command, str) or not isinstance(repo, str) or not isinstance(target or "", str) \
+                or "\0" in (target or ""):
             raise TypeError("the command or folder is not text")
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         deny(UNREADABLE_INPUT)
