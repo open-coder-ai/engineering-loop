@@ -1,11 +1,21 @@
 # Open Coder Engineering Loop
 
-**Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.**
+**From idea to one governed pull request.**
 
-The engineering loop is a development lifecycle for coding agents. It takes an idea or a GitHub issue to a
-verified pull request on its own: **spec → plan → build → verify → ship**, run by an orchestrator agent with
-independent sub-agents. It stops at an open pull request to the default branch, and only a person merges
-it; see "Merge policy" in the plugin README.
+Approve the plan once. Agents build on one branch under enforced guardrails. You review one pull request.
+
+That is the engineering loop's project mode. You describe an idea, or bring your own documents, and the loop writes a
+project folder: a brief, rules, decisions and a backlog. You read it and approve it once, in your own terminal; the
+approval records a hash of every file, so an edit afterwards needs a new approval. A driver then starts one fresh
+agent session per backlog item and delivers each verified item to a project branch. It stops at one pull request to
+your default branch, and only a person merges it.
+
+"Governed" means the loop's own gate refuses a commit, pull request or merge that breaks one of five rules (tests
+locked, no loop files in your repo, no code without a spec, verified before merge, no secret-named files), and the
+driver checks each item against git, the verify record, the approval and the locked tests before it accepts it. The
+gate is a guard against mistakes, not a boundary, and today it is wired for Claude Code only; the limits are in the
+docs. For a single feature there is a smaller form: `/engineering-loop:run` takes an idea or an issue through
+**spec → plan → build → verify → ship** to a verified pull request that a person merges.
 
 <p><img src="docs/assets/engineering-loop.png" alt="How the engineering loop works: one outer loop, and an inner loop in every stage. You give the orchestrator agent, your main session, an idea or an issue number. It is the same session for the whole run. In the outer loop, drawn as a coloured line, the run skill takes it through five stages in order: spec, plan, build, verify and ship. Each stage is an inner loop, drawn as a dashed band and run by that stage's own skill: the orchestrator agent starts the stage's agents, checks what they return itself and sends fixes back, at most two rounds in spec and plan and three per task in build. Each stage starts its own agents in fresh sessions: the spec critic agent; the explorer, planner and plan challenger agents; the test author, implementer and reviewer agents for a full task or the builder and reviewer agents for a small one, plus the security reviewer agent when the security or dependencies area is touched; the verifier agent; and the implementer agent for CI fixes. The orchestrator agent checks every result itself. It commits spec.md, plan.md and verify.md to a separate specs repo, and code and tests, one commit per task, to the production repo, where it then opens the pull request. The run stops there and a person merges. A failed verify goes back to plan, then build, at most twice. Hollow diamonds mark check scripts; filled diamonds mark the plugin's own gate, before each commit, before the pull request and before the merge. In project mode a driver runs this loop once for each item of a backlog, with no pull request, and delivers each item by fast-forward; the project figure shows that." width="100%"></p>
 
@@ -55,6 +65,13 @@ The checks each agent applies are chosen by what a change touches (api, ui, data
 docs), not by a role given to the agent; see "Check packs" in the plugin README.
 
 See `plugins/engineering-loop/README.md` for how the loop works.
+
+## Documentation
+
+[Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) ·
+[Architecture](docs/architecture.md) · [Reference](docs/reference.md) · [Comparison](docs/comparison.md) ·
+[Compatibility](docs/compatibility.md) · [Roadmap](docs/roadmap.md) · [Decisions](docs/decisions.md) ·
+[Index](docs/README.md)
 
 ## Project
 

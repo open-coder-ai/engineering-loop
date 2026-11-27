@@ -1,0 +1,68 @@
+# Architecture
+
+The loop is instructions, agent files and small Python scripts. There is no server and nothing to run in the
+background except the project driver, which a person starts. For terms, see [Concepts](concepts.md).
+
+![How the engineering loop works](assets/engineering-loop.png)
+
+![How a project run works](assets/project-loop.png)
+
+## The parts
+
+| Part | Where | What it is |
+| --- | --- | --- |
+| Skills | `plugins/engineering-loop/skills/<name>/SKILL.md` | One per stage (setup, run, spec, plan, build, verify, ship, retro), plus project, dry-run and rules. The `rules` skill holds the core rules and section files read on demand |
+| Agents | `skills/<stage>/agents/*.md` | Eleven agent files. `plugin.json` lists them so Claude Code registers them as sub-agents; elsewhere the orchestrator starts a fresh session with the agent's file |
+| Scripts | `plugins/engineering-loop/scripts/*.py` | Python, standard library only. They do the exact checks and the repeated sequences; the orchestrator still reads their output and checks for itself |
+| Hook | `plugins/engineering-loop/hooks/claude-hooks.json` | Runs `loop_gate.py hook` before Bash, PowerShell, Write and Edit tool calls in Claude Code. Write and Edit are refused only on the loop's own state files |
+| Check packs | `skills/rules/checks/` | One file of checks per area, chosen by `select_checks.py` from `scripts/check_areas.json` |
+| Packaging | `tools/build_packaging.py`, `tools/vendors.json` | Generates the other agents' manifests from the Claude Code one and checks they are current |
+| Guardrails | `guardrails/` | `setup_guardrails.py` and the recommended Chock set; optional, run by a person |
+| Guardrail scan | `scripts/guard_scan.py`, `scripts/guard_checks/`, `guardrails/packs.json`, `guardrails/data/` | Scans a git range with the packs in the index and reports what the change adds. One pack, `loop-basics`, report-only. Run by a person; the driver does not call it yet |
+
+## One run
+
+1. `loop_paths.py reserve` takes the next spec number, creates the spec folder in the specs repo with a `claim`
+   file, commits and pushes it. The number is never chosen by hand.
+2. The orchestrator cuts `loop/<nnn>-<slug>` in the production repo.
+3. Each stage starts its agents in fresh sessions, saves what they return, runs the scripts, and commits by file:
+   records to the specs repo, code and tests to the production repo, one commit per task.
+4. Working files go in `.run/` in the spec folder: a run log, progress and handed-over findings. They are never
+   committed, and they stay on that machine, so a run cannot be resumed on another.
+5. `verify_checkout.py prepare` makes a fresh checkout of the exact commit. The verifier runs there, and
+   `verify_record.py stamp` binds the record to the commit, the spec hash and the tests-lock hash.
+6. The gate is asked before each commit, pull request and merge. Ship opens the pull request and stops.
+
+## One project
+
+Intake writes the project folder; a person approves it; the driver does the rest.
+
+- The driver reads its commands, budget, time limit and project branch only from `preflight.md`, whose hash is
+  checked against `approval.json` before every item. The settings file is not read for them.
+- Each item is one headless session. The driver accepts one result: a single spec folder created during that
+  session whose committed `item.json` names the item, plus `result.json`.
+- For a `merged` result the driver itself checks the pushed branch tip, the committed verify record, the approval and
+  the locked tests, runs the approved test commands on a fresh checkout of the tip, and asks the gate for a merge
+  check against the project branch. Only then it fast-forwards, with a plain push.
+- Each session runs in its own process group with a time limit and a stall watchdog; at the limit the driver sends
+  TERM, waits five seconds, then KILL.
+- `finish` writes `project-verify.md` from git and the suite on the branch tip, and prints the pull request command.
+
+## What holds, and what does not
+
+| Boundary | Holds because | Does not hold against |
+| --- | --- | --- |
+| A person approves the project | `approve` hashes every reviewed file; `verify-approval` refuses a differing folder | An agent with write access to the specs repo can rewrite the approval and `preflight.md` together. The final pull request, merged by a person, is the control |
+| The gate | It fails closed on a `loop/` branch, in a dry run and in a repo the loop knows; elsewhere it stays silent | A commit made outside the agent; a command built so the gate cannot read it (listed in `gate-layers.md`); MultiEdit and NotebookEdit calls and 8.3 short names of state files, which it does not see |
+| The loop's state files | The gate refuses an agent's shell, Write or Edit to them; the driver stops if `status.json` or `status.md` changed outside it | A change the gate does not see is caught only by the driver's hash record, for those two files |
+| Item delivery | The driver checks git, the record, the approval and the lock itself, not the agent's word | The commands, goal and rule rows of `project-verify.md` are written by the final session |
+| Independence | Maker and checker are never the same session; agents pass files, not conversation | Sub-agents share the session's credentials and network; separate ones are not verified in any agent |
+| GitHub | Its own branch protection and CI. The repo carries workflows for CI, CodeQL, OpenSSF Scorecard, a security scan, a sign-off check, stale issues and a manual-only release; none of the newer ones has run on GitHub yet | No check on GitHub reads the verify record; one was built and parked |
+
+## Packaging
+
+The Claude Code manifest is written by hand and is the source. `build_packaging.py` writes the manifests for Cursor,
+Codex, Devin, Factory Droid and Kimi Code from it, and `--check` (run in CI) fails when one is stale or when a
+plugin change did not raise the version. Copilot, OpenHands and Grok read the Claude Code package as it is.
+Antigravity and Goose need a folder built on your machine (`--build`). Which of these were ever installed is in
+[Compatibility](compatibility.md).
