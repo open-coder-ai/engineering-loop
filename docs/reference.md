@@ -1,0 +1,112 @@
+# Reference
+
+The commands a person runs. `<plugin>` is the installed plugin's folder; the skills print the exact path for the
+ones they hand to you. Every script exits 0 when its check passes, 1 when it fails and 2 when it could not check.
+`--help` on any script and subcommand is the source for its flags.
+
+## Slash commands
+
+| Command | Does |
+| --- | --- |
+| `/engineering-loop:setup [--new <name> --template <owner/template>]` | Once per repo: where specs go, the settings file, guardrails found or offered once |
+| `/engineering-loop:run <idea \| #issue> [flags]` | The whole loop to an open pull request |
+| `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a spec number |
+| `/engineering-loop:project [idea \| path \| finish]` | Project intake, or the final record |
+| `/engineering-loop:dry-run [--keep] [--case <name>]` | The loop in a sandbox |
+| `/engineering-loop:retro [n]` | Findings per agent across the last n runs (default 10) |
+
+Flags of `run`: `--specs <folder>`, `--no-questions`, `--pr-only`, `--item W<nnn> --base <project branch>` (used by
+the driver), `--model-explore`, `--model-write`, `--model-review`, `--model-agents <model>`.
+
+## Scripts you run yourself
+
+The skills also call some of these (`loop_paths.py`, `loop_gate.py check`, `check_backlog.py check`); the driver and
+the approval are yours.
+
+### `project_run.py`: the project driver
+
+Run from the production repo, in your own terminal.
+
+| Command | Does |
+| --- | --- |
+| `start` | Cut the project branch and run every item |
+| `resume` | Carry on from `status.json` |
+| `status` | Print the status: items, spend, last progress |
+| `stop` | Ask the running driver to stop after the current item. A convenience, not a control; end the process to be sure |
+| `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
+
+Common flags: `--repo`, `--specs`, `--agent` (default `claude`), `--agent-command` (use your own headless command;
+`__PROMPT__` and `__ALLOWED__` stand for the prompt and the allowed tools), `--gh`. `--preflight`, `--gate-check`
+and `--backlog-check` replace the real checks and exist for tests and the sandbox only.
+
+### `check_backlog.py`: the project folder
+
+| Command | Does |
+| --- | --- |
+| `check <project>` | Refuse a folder with any fault, naming each |
+| `approve --by <name> <project>` | Check, then write `approval.json`. Run by a person, never an agent |
+| `verify-approval <project>` | Refuse a folder edited after approval |
+
+### `preflight.py`
+
+`python <plugin>/scripts/preflight.py check <project>`. Thirteen readiness checks, one `PASS`, `FAIL` or `SKIP` line
+each; it fixes nothing. Flags: `--repo`, `--specs`, `--gh`, `--agent`, `--agent-command`, `--timeout`. Check 11
+starts one real headless session unless no agent tool is on `PATH`.
+
+### `project_verify.py`
+
+| Command | Does |
+| --- | --- |
+| `stamp <folder>` | Print the header lines the final record must carry |
+| `check <folder>` | Refuse a record that is malformed, stale, or unequal to `status.json` |
+
+### `dry_run.py`
+
+| Command | Does |
+| --- | --- |
+| `start [--dir <folder>] [--case <name>]` | Build the sandbox. Cases: `word-count` (default), `csv-totals`, `injected-request`, `login-attempts`, `project-three-items` |
+| `report [dir]` | Check the end state; prints `dry run: PASS` or `FAIL` |
+| `clean [dir]` | Remove the sandbox |
+
+### `loop_gate.py`
+
+| Command | Does |
+| --- | --- |
+| `git-hooks install [--repo <clone>]` | Install the optional git hooks (pre-commit, commit-msg, pre-merge-commit, pre-push) in a production clone |
+| `git-hooks status` | Installed, not installed, or a foreign hook present |
+| `check commit \| pr \| merge \| push [--base <branch>]` | Run the gate's rules now. The skills call this for you |
+
+A hook that is not the loop's is never replaced, and `core.hooksPath` is never changed.
+
+### `loop_paths.py`
+
+| Command | Does |
+| --- | --- |
+| `show` | Print the specs repo, project folder, settings file and next spec number |
+| `set --specs <folder> [--name <name>] [--default] [--init]` | Save which specs repo a production repo uses |
+| `identity` | Check git has an author and committer in both clones |
+| `reserve --slug <slug>` | Take the next spec number: create, commit and push its folder |
+
+### Others
+
+| Script | Does |
+| --- | --- |
+| `merge_policy.py [--repo <r>] [--pr-only]` | Print `merge policy: auto` or `pr-only (<reason>)` |
+| `verify_record.py ci --specs <checkout> --production <clone> --head <sha> (--spec-folder <f> \| --branch loop/<nnn>-<slug> --production-key <key>)` | Judge a verify record from two plain checkouts, for a CI job you write yourself. Nothing runs it for you |
+| `guardrails/setup_guardrails.py [--strict] [--dry-run]` | Arm the recommended Chock set at the repo level; run once, by a person |
+| `tools/build_packaging.py [--check] [--base <ref>] [--build antigravity \| goose --out <folder>]` | Regenerate or check the other agents' manifests; build a folder for Antigravity or Goose |
+
+## Settings
+
+The project's settings file is `engineering-loop.md` in its folder in the specs repo. Lines a person sets include
+`Merge policy` (`pr-only` by default), `Sensitive paths`, `Budget per run` (default 80 agent runs, no token limit)
+and `Models` (`inherit` for each of three groups). The driver's budget, time limit, stall limit, stop rule and
+permission mode (`strict` or `auto`) come from the approved `preflight.md` instead. Every setting is described in
+the plugin README under "Settings" and "Project driver".
+
+## Tests
+
+```
+python3 -m unittest discover -s tests
+python3 tools/build_packaging.py --check --base origin/main
+```
