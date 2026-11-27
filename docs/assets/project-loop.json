@@ -8,7 +8,7 @@
     {"id": "intake", "col": 1, "row": 2, "fill": "spec", "name": "Project intake",
      "line": "Your own session writes the project folder with you: brief, rules, decisions, backlog, preflight and the human checks. Feasibility tests are run now, and each choice is logged with its reason.",
      "cycle": "check, start the challenger, fix what blocks: at most 2 rounds",
-     "checks": [{"label": "backlog check", "script": "check_backlog.py"}]},
+     "checks": [{"label": "spec importer", "script": "import_spec.py"}, {"label": "backlog check", "script": "check_backlog.py"}]},
     {"id": "challenger", "col": 2, "row": 2, "fill": "spec", "name": "Attacks the folder, writes nothing",
      "line": "Item size, a test for every Must line, order, goal coverage, a named enforcement for every rule.",
      "agents": [{"label": "backlog challenger agent", "file": "skills/project/agents/backlog-challenger-agent.md"}]},

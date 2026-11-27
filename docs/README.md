@@ -1,0 +1,35 @@
+# Engineering loop documentation
+
+The engineering loop takes an idea to one governed pull request: you approve a plan once, agents build on one
+branch under enforced guardrails, and you review one pull request. These pages describe what the code on `main`
+does. A claim carries its evidence, and a number appears only where a run measured it.
+
+New here? Read [Getting started](getting-started.md), then [Concepts](concepts.md).
+
+| Page | Read it to |
+| --- | --- |
+| [Getting started](getting-started.md) | Try a dry run, then run one feature or a whole project |
+| [Installation](installation.md) | What you need, how to install, and how to check it worked |
+| [Concepts](concepts.md) | The vocabulary: stages, agents, the gate, the specs repo, project mode |
+| [Architecture](architecture.md) | How the pieces fit: skills, agents, scripts, the gate and the driver |
+| [Reference](reference.md) | The scripts a person runs, with their commands |
+| [Comparison](comparison.md) | Where the loop sits among other spec-driven and agent-loop projects |
+| [Compatibility](compatibility.md) | Which agents and systems work, and the evidence for each |
+| [Live project dry runs](dry-runs.md) | The six live runs of the built-in project case, as recorded |
+| [Roadmap](roadmap.md) | What is in review, approved and proposed |
+| [Decisions](decisions.md) | The public decisions behind the design |
+| [Standards](STANDARDS.md) | Which standards and patterns the loop uses, plans to use and does not use |
+| [Chock integration](chock-integration.md) | How the loop and the Chock guardrail tool fit together |
+
+The plugin's own README, [`plugins/engineering-loop/README.md`](../plugins/engineering-loop/README.md), is the
+long form of how each script, rule and setting works.
+
+Project files: [Contributing](../CONTRIBUTING.md), [Security](../SECURITY.md), [Support](../SUPPORT.md),
+[Governance](../GOVERNANCE.md), [Changelog](../CHANGELOG.md).
+
+## Reading rules for these pages
+
+- "Tested" means an automated check exercises it. "Witnessed" means it was seen in a live run. They are not the
+  same, and [Compatibility](compatibility.md) says which holds for each agent and system.
+- "Not documented in its README" is used for other projects, never "does not do".
+- Dates are when a page or a figure was read or measured.
