@@ -17,6 +17,12 @@ One run of the loop. `/engineering-loop:run` can also be started on its own, wit
 
 ![Inside one item: one run of the loop](assets/engineering-loop.png)
 
+## Where the guardrails connect
+
+The loop's guardrails are scripts and hashes, not instructions to the model: the gate refuses a wrong call before it runs, and the driver checks every item from outside its session. The gate judges Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls and every path key a file-tool call carries; what it does not see is listed in [SECURITY.md](../SECURITY.md).
+
+![Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that fails closed on a loop branch, then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, force pushes and pushes to the default branch, and a pull request or merge without a current record; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, and itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report by default, parks the item in enforce mode) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](assets/guardrails.png)
+
 ## The parts
 
 | Part | Where | What it is |
