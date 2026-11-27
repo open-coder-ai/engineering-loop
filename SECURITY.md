@@ -41,6 +41,8 @@ which is the list to read before you decide a refusal that did not happen is a v
   loop branch it refuses what it cannot read; elsewhere it does not.
 - **It reads shell commands as text, and file-tool calls by path.** The hook matches Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls; a file-tool call is refused only on the loop's own state files, and its content is not read. A tool the hook matcher (an owner-only file) does not name is not seen. The gate matches a protected name by case, with trailing dots and spaces dropped, and through a symbolic link or an existing hard link, but not through an 8.3 short name (`STATUS~1.JSO`), and creating an alias of a state file is not seen. What it does not see, the driver's hash record catches: `status.json` or `status.md` changed outside the driver stops the project, whatever wrote it. A call from the PowerShell tool is refused unread on a loop branch or in a
   dry-run sandbox, and ignored elsewhere. Other interpreters and binaries that call git are not seen.
+- **A push started by a program the gate does not read is not seen** (another language, a config file written
+  earlier, a planted helper). Branch protection on the default branch is the backstop.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
   merge policy asks you to set GitHub's own required checks. A person's own session has none of the headless
   denials, and the gate does not stop a person.
