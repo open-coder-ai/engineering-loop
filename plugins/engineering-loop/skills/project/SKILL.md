@@ -90,4 +90,8 @@ copy.
     `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` as the command the person runs, in their own
     terminal, from the production repo. You do not run it.
 
+A person can scan a commit range with the guardrail packs at any time, in their own terminal:
+`python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo [production repo] --base [sha] --head [sha]
+--packs [packs]`; `packs` lists the index. Every pack ships report-only, and no item session runs it.
+
 Any edit to the folder after approval needs a new approval (`project-mode.md`).

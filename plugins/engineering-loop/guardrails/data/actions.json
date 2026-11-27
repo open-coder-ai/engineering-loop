@@ -1,0 +1,7 @@
+{
+  "_": "Files where a uses: line can reach a third-party action; a ref must be a full lowercase commit SHA, a docker image a sha256 digest.",
+  "paths": [".github/workflows/*", ".github/actions/*", "action.y*ml", "*/action.y*ml"],
+  "uses_line": "^\\s*(?:-\\s*)?[\"']?uses[\"']?\\s*:\\s*[\"']?([^\\s\"'#]+)",
+  "sha": "^[0-9a-f]{40}$",
+  "digest": "^sha256:[0-9a-f]{64}$"
+}

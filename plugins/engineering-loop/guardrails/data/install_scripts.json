@@ -1,0 +1,5 @@
+{
+  "_": "package.json script names that run on the installing machine when the package is installed.",
+  "manifest_names": ["package.json"],
+  "script_names": ["preinstall", "install", "postinstall"]
+}

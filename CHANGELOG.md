@@ -15,6 +15,9 @@ under the version heading when the version is cut.
 
 ## Unreleased
 
+### Added
+- `guard_scan.py` and the first guardrail pack: a scan of a git range that reports only what the change adds, with seven checks (secrets, secret file names, unpinned actions, install scripts, a lockfile changed without its manifest, hidden characters, unconditional test skips) and a pack index; every pack is report-only (G1, G2).
+
 ## 0.12.6 - 2026-11-26 (untagged)
 
 ### Changed

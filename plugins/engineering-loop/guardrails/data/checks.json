@@ -1,0 +1,5 @@
+{
+  "_": "Facts about a check id, keyed by the id the registry in guard_scan.py uses. cwe is carried only where the check is the named weakness's detection.",
+  "secrets/credential-pattern": {"cwe": "CWE-798"},
+  "supply-chain/unpinned-action": {"cwe": "CWE-829"}
+}

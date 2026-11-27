@@ -1,0 +1,6 @@
+{
+  "_": "The test-fixture marker. A line holding line_marker, or a file holding file_marker in its first file_marker_lines lines, is not reported by the secret-pattern check.",
+  "line_marker": "guard-scan: fixture",
+  "file_marker": "guard-scan: fixture-file",
+  "file_marker_lines": 5
+}
