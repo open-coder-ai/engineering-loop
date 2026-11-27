@@ -13,7 +13,7 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
-    "loop_md.py", "backlog_design.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py",
+    "loop_md.py", "backlog_design.py", "backlog_runs_on.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py",
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

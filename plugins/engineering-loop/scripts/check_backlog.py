@@ -11,6 +11,7 @@ import sys
 from html.parser import HTMLParser
 
 import backlog_design
+import backlog_runs_on
 import loop_paths
 from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
 
@@ -722,6 +723,7 @@ def check_folder(folder, settings):
     findings += [f"brief.md: goal {goal} is named by no item" for goal in goal_rows_in_order(goal_rows, goals)
                  if goal not in named]
     findings += design_findings(folder, goals, items)
+    findings += backlog_runs_on.findings(text["decisions.md"], human)
     tests = preflight_value(text["preflight.md"], "Unit tests")
     first = items[0] if items else None
     if tests is not None and is_empty(tests):
