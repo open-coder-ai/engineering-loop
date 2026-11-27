@@ -25,6 +25,7 @@ under the version heading when the version is cut.
   mode, packs, plugin version, index hash, counts, findings, fixture markers used and files not scanned, or
   `guardrails: not run` and why. `project_guard.py` is new; the older `Guardrails: repo | agent | none` line is still
   read as before.
+- `check_backlog.py design [project] --item W012`, a read-only subcommand that prints the item's screens' sections, the Components rows they use, the Visual language and the mock paths, and item mode's "Design" step that hands that text to spec, plan, review and verify; a folder with no `design.md` changes no step.
 - The gate refuses an agent's writes to the loop's own state: a shell write or a Write or Edit call to a project's
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and
   `.run/run-log.jsonl`, and the driver's hash record; the driver stops when `status.json` or `status.md` changes outside
