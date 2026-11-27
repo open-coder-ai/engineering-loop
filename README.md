@@ -45,6 +45,7 @@ Then, in any project:
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
 | `docs/chock-integration.md` | how the loop and Chock fit together |
+| `docs/STANDARDS.md` | the standards and design patterns the loop uses today, plans to use, and does not use |
 
 Nothing of the loop is written into the repo being built. Specs, plans, verify records, run summaries and settings
 go to a separate specs repo that you point the loop at; the production repo gets code and tests through a pull
