@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -121,23 +122,48 @@ class StateGate(RepoCase):
         self.assertIn(MARKER, answer["permissionDecisionReason"])
 
     def file_tool(self, tool, path, key="file_path"):
-        """Send a pre-tool hook event for a Write or Edit tool call and return the parsed answer, or None when silent."""
-        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": self.repo,
-                   "tool_input": {key: path, "content": "x"}}
+        """Send a pre-tool hook event shaped as Claude Code sends it and return the parsed answer, or None when silent."""
+        body = {"old_string": "a", "new_string": "b", "replace_all": False} if tool == "Edit" else {"content": "x\n"}
+        payload = {"session_id": "s", "transcript_path": "t.jsonl", "cwd": self.repo, "permission_mode": "default",
+                   "hook_event_name": "PreToolUse", "tool_name": tool, "tool_use_id": "toolu_1",
+                   "tool_input": {key: path, **body}}
         code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
         self.assertEqual(code, 0, err)
         return json.loads(out) if out.strip() else None
 
-    def test_C2_the_gate_refuses_a_write_or_edit_tool_call_on_a_state_file_once_the_matcher_sends_it(self):
+    def test_C2_the_real_hooks_file_matches_write_and_edit_but_not_multiedit_or_notebookedit(self):
+        path = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
+        with open(path, encoding="utf-8") as handle:
+            matcher = json.load(handle)["hooks"]["PreToolUse"][0]["matcher"]
+        self.assertEqual(matcher, "Bash|PowerShell|Write|Edit")
+        matched = {tool for tool in ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
+                   if re.fullmatch(matcher, tool)}
+        self.assertEqual(matched, {"Bash", "PowerShell", "Write", "Edit"})
+
+    def test_C2_a_write_and_an_edit_are_refused_on_each_state_file(self):
         for target in self.targets():
-            for tool in ("Write", "Edit", "MultiEdit"):
+            for tool in ("Write", "Edit"):
                 answer = self.file_tool(tool, target)
-                self.assertIn(MARKER, (answer or {}).get("permissionDecisionReason", ""), (tool, target))
+                self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny", (tool, target))
+                self.assertIn(MARKER, answer["permissionDecisionReason"], (tool, target))
                 self.assertIn(f"the {tool} tool", answer["permissionDecisionReason"])
-        for name in ("spec.md", "plan.md", "verify.md", "tests-lock.json", "notes.json"):
-            self.assertIsNone(self.file_tool("Write", os.path.join(self.spec, name)), name)
-        self.assertIsNone(self.file_tool("Edit", os.path.join(self.repo, "project", "status.json")))
-        self.assertIsNone(self.file_tool("Write", ""))
+                self.assertIn(os.path.basename(target), answer["permissionDecisionReason"])
+
+    def test_C2_a_write_and_an_edit_are_refused_on_the_specs_repos_settings_and_key(self):
+        for name in ("engineering-loop.md", ".production-key"):
+            for tool in ("Write", "Edit"):
+                answer = self.file_tool(tool, os.path.join(self.folder, name))
+                self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny", (tool, name))
+
+    def test_C2_a_write_and_an_edit_are_silent_on_an_item_sessions_ordinary_files(self):
+        spec_files = [os.path.join(self.spec, name) for name in ("spec.md", "plan.md", "verify.md", "run-summary.md",
+                                                                "notes.json", "tests-lock.json")]
+        other = [os.path.join(self.repo, "src", "app.py"), os.path.join(self.repo, "README.md"),
+                 os.path.join(self.folder, "README.md"), os.path.join(self.inner, "notes.md"),
+                 os.path.join(self.spec, ".run", "progress.md"), os.path.join(self.specs, "other", "spec.md")]
+        for path in spec_files + other:
+            for tool in ("Write", "Edit"):
+                self.assertIsNone(self.file_tool(tool, path), (tool, path))
 
     def test_C2_a_notebook_edit_names_its_path_as_notebook_path(self):
         target = os.path.join(self.inner, "status.json")
@@ -152,17 +178,12 @@ class StateGate(RepoCase):
                 with self.subTest(shape=name, command=command):
                     self.assertFalse(self.state_refused(command), self.refusals(command))
 
-    def test_C2_an_item_session_writing_its_own_work_is_never_refused_by_the_file_tool_handling(self):
-        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "notes.md"):
-            for tool in ("Write", "Edit", "MultiEdit"):
-                self.assertIsNone(self.file_tool(tool, os.path.join(self.spec, name)), (tool, name))
-        for path in (os.path.join(self.repo, "src", "app.py"), os.path.join(self.repo, "project", "status.json"),
-                     os.path.join(self.repo, "README.md"), os.path.join(self.repo, "001-export", "item.json")):
-            self.assertIsNone(self.file_tool("Write", path), path)
-        for path in (os.path.join(self.folder, "engineering-loop-notes.md"), os.path.join(self.folder, "README.md"),
-                     os.path.join(self.inner, "notes.md"), os.path.join(self.spec, ".run", "other.log")):
-            self.assertIsNone(self.file_tool("Edit", path), path)
-        self.assertIsNone(self.file_tool("Write", os.path.join(self.spec, "..", "..", "elsewhere", "status.json")))
+    def test_C2_a_file_tool_call_without_a_path_is_silent_and_one_with_a_path_that_is_not_text_is_refused(self):
+        self.assertIsNone(self.file_tool("Write", ""))
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Write", "cwd": self.repo,
+                   "tool_input": {"file_path": 5, "content": "x"}}
+        _, out, _ = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "deny")
 
     def test_C2_unreadable_bash_and_powershell_input_still_fails_closed(self):
         for tool in ("Bash", "PowerShell"):
@@ -195,7 +216,7 @@ class StateGate(RepoCase):
             self.assertFalse(self.state_refused(command), command)
 
     def test_C2_a_write_or_edit_tool_call_on_the_drivers_hash_record_is_refused(self):
-        for tool in ("Write", "Edit", "MultiEdit"):
+        for tool in ("Write", "Edit"):
             answer = self.file_tool(tool, self.record())
             self.assertIn(MARKER, (answer or {}).get("permissionDecisionReason", ""), tool)
         self.assertIsNone(self.file_tool("Write", os.path.join(self.repo, "demo-abc.state.json")))
