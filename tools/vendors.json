@@ -145,7 +145,8 @@
     ],
     "copies": [
       "skills",
-      "scripts"
+      "scripts",
+      "guardrails"
     ],
     "basis": "agentseam vendors/antigravity.json and Chock's plugin store for Antigravity (antigravity.google/docs/cli/plugins, read 2026-10-12): a root plugin.json allowing only name and description, skills at skills/<name>/SKILL.md, installed from a local folder with agy plugin install; it does not load Claude plugins; not installed"
   },
@@ -178,7 +179,8 @@
     "manifest": null,
     "copies": [
       "skills",
-      "scripts"
+      "scripts",
+      "guardrails"
     ],
     "basis": "Chock's plugin store and install record for goose (goose-docs.ai, read 2026-10-12): no manifest needed, skills at skills/<name>/SKILL.md, a folder under ~/.agents/plugins/ is discovered as a user plugin; goose plugin install takes a git URL only; not installed"
   }

@@ -1,0 +1,10 @@
+{
+  "_": "Facts about a check id, keyed by the id the registry in guard_scan.py uses. cwe is carried only where the check is that weakness's detection. all_readings: the check also runs on every other plausible decoding of a file (UTF-16 or UTF-32 on a BOM or NUL bytes, NUL-dropped UTF-8); the text-shape checks do not, because a wrong decoding makes noise (a BOM misread produces the noncharacter U+FFFE).",
+  "secrets/credential-pattern": {
+    "cwe": "CWE-798",
+    "all_readings": true
+  },
+  "supply-chain/unpinned-action": {
+    "cwe": "CWE-829"
+  }
+}
