@@ -32,9 +32,9 @@ secret-named files. It runs in three layers:
 
 1. As a hook in Claude Code. It reads the text of a Bash command before it runs, so it is a guard against
    mistakes, not a boundary. A PowerShell tool call on a `loop/` branch is refused unread, because the gate reads
-   POSIX shell only. The hook also matches Write and Edit calls and judges them by path: it refuses an agent's write
-   to the loop's own state files (see below) and passes any other file unread. MultiEdit, NotebookEdit and other
-   tools are not matched, so they are not seen.
+   POSIX shell only. The hook also matches Write, Edit, MultiEdit and NotebookEdit calls and judges them by
+   path: it refuses an agent's write to the loop's own state files (see below) and passes any other file unread.
+   A tool the matcher does not name is not seen.
 2. As optional git hooks a person installs (`loop_gate.py git-hooks install`), which judge what is really committed,
    merged and pushed.
 3. As direct `check` calls the skills tell the orchestrator to run. Nothing forces an agent to run them.

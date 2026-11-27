@@ -14,7 +14,7 @@ background except the project driver, which a person starts. For terms, see [Con
 | Skills | `plugins/engineering-loop/skills/<name>/SKILL.md` | One per stage (setup, run, spec, plan, build, verify, ship, retro), plus project, dry-run and rules. The `rules` skill holds the core rules and section files read on demand |
 | Agents | `skills/<stage>/agents/*.md` | Eleven agent files. `plugin.json` lists them so Claude Code registers them as sub-agents; elsewhere the orchestrator starts a fresh session with the agent's file |
 | Scripts | `plugins/engineering-loop/scripts/*.py` | Python, standard library only. They do the exact checks and the repeated sequences; the orchestrator still reads their output and checks for itself |
-| Hook | `plugins/engineering-loop/hooks/claude-hooks.json` | Runs `loop_gate.py hook` before Bash, PowerShell, Write and Edit tool calls in Claude Code. Write and Edit are refused only on the loop's own state files |
+| Hook | `plugins/engineering-loop/hooks/claude-hooks.json` | Runs `loop_gate.py hook` before Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit tool calls in Claude Code. The file tools are refused only on the loop's own state files |
 | Check packs | `skills/rules/checks/` | One file of checks per area, chosen by `select_checks.py` from `scripts/check_areas.json` |
 | Packaging | `tools/build_packaging.py`, `tools/vendors.json` | Generates the other agents' manifests from the Claude Code one and checks they are current |
 | Guardrails | `guardrails/` | `setup_guardrails.py` and the recommended Chock set; optional, run by a person |
@@ -53,8 +53,8 @@ Intake writes the project folder; a person approves it; the driver does the rest
 | Boundary | Holds because | Does not hold against |
 | --- | --- | --- |
 | A person approves the project | `approve` hashes every reviewed file; `verify-approval` refuses a differing folder | An agent with write access to the specs repo can rewrite the approval and `preflight.md` together. The final pull request, merged by a person, is the control |
-| The gate | It fails closed on a `loop/` branch, in a dry run and in a repo the loop knows; elsewhere it stays silent | A commit made outside the agent; a command built so the gate cannot read it (listed in `gate-layers.md`); MultiEdit and NotebookEdit calls and 8.3 short names of state files, which it does not see |
-| The loop's state files | The gate refuses an agent's shell, Write or Edit to them; the driver stops if `status.json` or `status.md` changed outside it | A change the gate does not see is caught only by the driver's hash record, for those two files |
+| The gate | It fails closed on a `loop/` branch, in a dry run and in a repo the loop knows; elsewhere it stays silent | A commit made outside the agent; a command built so the gate cannot read it (listed in `gate-layers.md`); 8.3 short names of state files, an alias made of one, and any tool the hook matcher does not name, which it does not see |
+| The loop's state files | The gate refuses an agent's shell or file-tool write to them; the driver stops if `status.json` or `status.md` changed outside it | A change the gate does not see is caught only by the driver's hash record, for those two files |
 | Item delivery | The driver checks git, the record, the approval and the lock itself, not the agent's word | The commands, goal and rule rows of `project-verify.md` are written by the final session |
 | Independence | Maker and checker are never the same session; agents pass files, not conversation | Sub-agents share the session's credentials and network; separate ones are not verified in any agent |
 | GitHub | Its own branch protection and CI. The repo carries workflows for CI, CodeQL, OpenSSF Scorecard, a security scan, a sign-off check, stale issues and a manual-only release; none of the newer ones has run on GitHub yet | No check on GitHub reads the verify record; one was built and parked |

@@ -18,7 +18,7 @@ import project_run  # noqa: E402
 MARKER = "is the loop's own state"
 
 
-class StateGate(RepoCase):
+class StateGateBase(RepoCase):
     """A repository on a loop branch whose specs repo holds a project folder, a spec folder and the state files."""
 
     def setUp(self):
@@ -60,6 +60,22 @@ class StateGate(RepoCase):
         names = ("status.json", "status.md", "approval.json", "tests-lock.json")
         return [os.path.join(self.inner, name) for name in names] + [
             os.path.join(self.spec, "item.json"), os.path.join(self.spec, ".run", "run-log.jsonl")]
+
+    def file_tool(self, tool, path, key="file_path"):
+        """Send a pre-tool hook event shaped as Claude Code sends it and return the parsed answer, or None when silent."""
+        edit = {"old_string": "a", "new_string": "b", "replace_all": False}
+        body = {"Edit": edit, "MultiEdit": {"edits": [edit, edit]},
+                "NotebookEdit": {"new_source": "x", "cell_id": "c1", "edit_mode": "replace"}}.get(tool, {"content": "x\n"})
+        payload = {"session_id": "s", "transcript_path": "t.jsonl", "cwd": self.repo, "permission_mode": "default",
+                   "hook_event_name": "PreToolUse", "tool_name": tool, "tool_use_id": "toolu_1",
+                   "tool_input": {key: path, **body}}
+        code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+        return json.loads(out) if out.strip() else None
+
+
+class StateGate(StateGateBase):
+    """The shell, Write and Edit tests on the repository StateGateBase builds."""
 
     def test_C2_each_shell_write_to_each_state_file_is_refused(self):
         for target in self.targets():
@@ -121,24 +137,14 @@ class StateGate(RepoCase):
         self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn(MARKER, answer["permissionDecisionReason"])
 
-    def file_tool(self, tool, path, key="file_path"):
-        """Send a pre-tool hook event shaped as Claude Code sends it and return the parsed answer, or None when silent."""
-        body = {"old_string": "a", "new_string": "b", "replace_all": False} if tool == "Edit" else {"content": "x\n"}
-        payload = {"session_id": "s", "transcript_path": "t.jsonl", "cwd": self.repo, "permission_mode": "default",
-                   "hook_event_name": "PreToolUse", "tool_name": tool, "tool_use_id": "toolu_1",
-                   "tool_input": {key: path, **body}}
-        code, out, err = run_script("loop_gate.py", "hook", env=self.env, stdin=json.dumps(payload))
-        self.assertEqual(code, 0, err)
-        return json.loads(out) if out.strip() else None
-
-    def test_C2_the_real_hooks_file_matches_write_and_edit_but_not_multiedit_or_notebookedit(self):
+    def test_C2_the_real_hooks_file_matches_every_file_tool_the_gate_judges(self):
         path = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
         with open(path, encoding="utf-8") as handle:
             matcher = json.load(handle)["hooks"]["PreToolUse"][0]["matcher"]
-        self.assertEqual(matcher, "Bash|PowerShell|Write|Edit")
-        matched = {tool for tool in ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
-                   if re.fullmatch(matcher, tool)}
-        self.assertEqual(matched, {"Bash", "PowerShell", "Write", "Edit"})
+        self.assertEqual(matcher, "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit")
+        tools = ("Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit")
+        self.assertEqual({tool for tool in tools if re.fullmatch(matcher, tool)}, set(tools))
+        self.assertEqual(set(loop_gate.FILE_TOOLS), {"Write", "Edit", "MultiEdit", "NotebookEdit"})
 
     def test_C2_a_write_and_an_edit_are_refused_on_each_state_file(self):
         for target in self.targets():
