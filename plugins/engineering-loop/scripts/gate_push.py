@@ -9,7 +9,15 @@ REFUSAL = ("git push {what}: an agent never forces a push or deletes a remote br
 UNREADABLE = ("git push with a word the gate cannot read (a variable, a substitution, a glob, a brace list, a "
               "backslash or an odd quote): write the push out literally.")
 LITERAL = re.compile(r"[A-Za-z0-9_./:@=+,%-]+")
-PUSHES = ("push", "send-pack", "git-push", "git-send-pack")
+PUSHES = ("push", "send-pack", "http-push", "git-push", "git-send-pack", "git-http-push")
+UNREADABLE_OPTIONS = ("git with an option the gate cannot read before its subcommand (a variable, a substitution, a "
+                      "glob, a quote or a space): write the options out literally.")
+STDIN = ("git push run by xargs or parallel takes its words from stdin, where the gate cannot read them: write the "
+         "push out literally.")
+PROGRAM_KEYS = re.compile(
+    r"^(?:diff\.external|core\.(?:sshcommand|pager|editor|hookspath)|sequence\.editor|.+\.helper)$", re.IGNORECASE)
+PROGRAM_REFUSAL = ("git -c {key}, a setting that runs a program, with push in its value: the gate does not read "
+                   "what it runs.")
 
 
 def abbreviation(flag, names):
@@ -61,7 +69,7 @@ def forms(args, configured=()):
     flags, words = split_push(args)
     found = []
     for flag in flags:
-        if flag in ("-f", "-d"):
+        if flag in ("-f", "-d", "-D"):
             found.append("--force" if flag == "-f" else "--delete")
         elif flag.startswith("--") and abbreviation(flag, FORCING):
             found.append(abbreviation(flag, FORCING))
@@ -102,7 +110,7 @@ def raw_words(text):
                 if end < 0:
                     return None
                 inner = text[index + 1:end]
-                plain = plain and (char == "'" or literal(inner, False))
+                plain = plain and (char == "'" or literal(inner.replace(" ", "_"), False))
                 value, index = value + inner, end + 1
             else:
                 plain = plain and literal(char, index == start)
@@ -123,3 +131,29 @@ def unreadable(args, text):
     if start is None:
         return not all(literal(token, False) for token in args)
     return not all(plain for _, plain in raw[start + 1:])
+
+
+def options_unreadable(options, word):
+    """Say whether git's own options before its subcommand, or the subcommand, are not plain literal text.
+
+    The value of -C is a folder and may be any path; every other word must be plain, quotes already removed.
+    """
+    skip = False
+    for token in [*options, word or ""]:
+        if skip:
+            skip = False
+        elif token == "-C":
+            skip = True
+        elif not token.startswith("-C") and not literal(token, False):
+            return True
+    return False
+
+
+def program_settings(settings):
+    """Return the refusals for -c settings (key=value) that run a program and name a push in their value."""
+    found = []
+    for setting in settings:
+        key, _, value = setting.partition("=")
+        if PROGRAM_KEYS.match(key) and re.search(r"push|send-pack", value):
+            found.append(PROGRAM_REFUSAL.format(key=key))
+    return found

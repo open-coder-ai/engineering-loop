@@ -29,8 +29,8 @@ Version 0.1.0.
   added; it refuses dangerous git forms and fails closed on input it cannot read.
 - The gate refuses a `git push` that forces or deletes, from any branch of a known production repo: `-f`, `--force`,
   `--force-with-lease`, `--force-if-includes`, `--mirror`, `--prune`, `--delete`, a `+` refspec, a `:branch` refspec,
-  and a configured `+` refspec or mirror. Every word of a push must be plain literal text, on every branch
-  (`scripts/gate_push.py`). It joins a backslash-newline continuation the way
+  and a configured `+` refspec or mirror. Every word of a git command that pushes, and git's options before its
+  subcommand, must be plain literal text, on every branch (`scripts/gate_push.py`). It joins a backslash-newline continuation the way
   the shell does before it judges any command (`scripts/gate_lines.py`).
 - State protection: a write, edit or shell redirection onto the loop's own state files (`status.json`, `status.md`,
   `approval.json`, `tests-lock.json`, `item.json`, the run log, the settings file) is refused, and the driver keeps a

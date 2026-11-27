@@ -47,14 +47,17 @@ which is the list to read before you decide a refusal that did not happen is a v
 - **Git hooks can be bypassed** (`--no-verify`, deleting a hook, setting another hooks path), and a person
   decides whether to install them.
 - **It refuses a push that forces or deletes, and any push it cannot read word for word.** In a known production
-  repo, on every branch, each word of a `git push` must be plain literal text (letters, digits and `- _ . / : @ = + ,
-  %`; the text in single quotes is literal), so `git push origin "$BRANCH"` is refused by design. The words are then
-  checked for `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec and a `:branch` refspec. A command
-  with a backslash-newline is read joined and with the line broken, and refused if either reading is. Not seen: a
-  push run by another program (`python -c`, a script of another interpreter), a shell function body (refused
-  unread on a loop branch only), a server-side force or delete (`gh api`, a repository setting), a config file edited
-  before the push runs, and a push run through a wrapper the gate does not read (`busybox sh -c`, `strace`,
-  `ssh-agent`); see `gate-layers.md`.
+  repo, on every branch, every word of a git command that pushes, including git's own options before the subcommand,
+  must be plain literal text (letters, digits and `- _ . / : @ = + , %`; text in single quotes is literal in the
+  push's own words), so `git push origin "$BRANCH"` is refused by design. The words are then checked for `-f`,
+  `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec and a `:branch` refspec; a push run by `xargs` or
+  `parallel` is refused, and a command that git, `watch` or `parallel` runs is judged as a command. A command with a
+  backslash-newline is read joined and with the line broken, and refused if either reading is. Not seen: a push run
+  by another program (`python -c`, a script of another interpreter), a shell function body (refused unread on a loop
+  branch only), a server-side force or delete (`gh api`, a repository setting), a config file edited before the
+  push runs, and a push run through a wrapper the gate does not read (`busybox sh -c`, `strace`, `ssh-agent`); see
+  `gate-layers.md`. The gate reads command text and cannot see every way a program can push: branch protection on
+  the default branch is the backstop, and preflight check 4 reports what GitHub enforces there.
 - **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
   commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.
 
