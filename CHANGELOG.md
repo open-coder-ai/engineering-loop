@@ -22,6 +22,7 @@ Version 0.1.0.
   person approves once (entered through `/engineering-loop:idea-to-pr`), then `project_run.py` starts one fresh
   session per backlog item, checks and delivers each merged item to a project branch by fast-forward, and never opens or merges a pull request. A budget, a time limit,
   stop and resume are enforced by the driver.
+- Figures in `docs/assets`, drawn from their JSON files by `engineering-loop.mjs`: an overview of the whole flow from an idea to one pull request, the guardrails (where each control connects and what it protects), the project flow in detail, and one run of the loop.
 - The gate, `loop_gate.py`, a hook on Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls. On a `loop/` branch
   it refuses a commit, pull request or merge when tests no longer match their lock, loop files enter the production
   repo, there is no spec and plan, the verify record is missing, stale or has a failing row, or a secret-named file is

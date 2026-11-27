@@ -3,9 +3,25 @@
 The loop is instructions, agent files and small Python scripts. There is no server and nothing to run in the
 background except the project driver, which a person starts. For terms, see [Concepts](concepts.md).
 
-![How the engineering loop works](assets/engineering-loop.png)
+![From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve; the folder is hashed and an edit needs a new approval. Preflight runs, then you start the driver, which stops on a reached budget, several failures in a row or your stop. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build, at most twice). An item can end parked or failed and wait for a person. A guard scan and merge check follow, then fast-forward onto the project branch, and the driver takes the next item. With no item left a final record is written and one pull request is opened; only a person merges it. Nothing reaches the default branch except that pull request. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, and the stop, parked, pull request and merge boxes carry the human badge.](assets/overview.png)
 
-![How a project run works](assets/project-loop.png)
+## The whole flow in detail
+
+The project figure: intake with you, an approved backlog, one run of the loop for each item, and one pull request that a person merges.
+
+![The whole flow, from idea to one pull request: intake with you in three steps (the idea; a design with mocks when there are screens; the stack and where it runs with the rules, backlog and preflight), approval, then one run of the loop for each item, each handed only its own screens, delivered by fast-forward, with a guard scan at merge, and one pull request that a person merges](assets/project-loop.png)
+
+## Inside one item
+
+One run of the loop. `/engineering-loop:run` can also be started on its own, without a project, and then ends in a verified pull request.
+
+![Inside one item: one run of the loop](assets/engineering-loop.png)
+
+## Where the guardrails connect
+
+The loop's guardrails are scripts and hashes, not instructions to the model: the gate refuses a wrong call before it runs, and the driver checks every item from outside its session. The gate judges Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls and every path key a file-tool call carries; what it does not see is listed in [SECURITY.md](../SECURITY.md).
+
+![Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that fails closed on a loop branch and refuses a PowerShell call unread there, then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in strict mode a call off the allow list is denied, in auto mode a classifier decides and the gate still applies. The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](assets/guardrails.png)
 
 ## The parts
 

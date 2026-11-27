@@ -16,7 +16,7 @@ if (!/^[\w-]+$/.test(NAME)) throw new Error(`not a figure name: ${NAME}`);
 const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
 const P = {
   paper: '#FBF7EE', ink: '#2B2A35', soft: '#5C5A6B', line: '#6B6877', accent: '#C2410C', grey: '#8D8A99', chip: '#fff',
-  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8' },
+  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8', human: '#F3ECE8', shared: '#EEEEEB', agent: '#C4D9F4', script: '#D7EBDC' },
 };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -38,6 +38,7 @@ h1{margin:0 0 56px;font-size:20px;line-height:1.35;font-weight:600}
 .cycle{display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:12px;line-height:15px;font-weight:600;color:${P.ink}}
 .cycle i{flex:none;font-style:normal;font-size:14px;line-height:15px}
 .swatch.loop{border-style:dashed;border-color:${P.grey};background:rgba(43,42,53,.035)}
+.glyph{flex:none;width:14px;text-align:center;font-size:15px;line-height:14px;color:${P.ink}}
 .stroke{flex:none;width:14px;height:0;border-top:3px solid ${P.accent}}
 .card{position:relative;z-index:1;border:1.5px solid ${P.line};border-radius:12px;padding:10px 10px 8px}
 .card .name{font-size:14px;font-weight:700;line-height:18px}
@@ -145,6 +146,11 @@ const singleRun = () => {
 
 // The project figure: a vertical flow of cards in two columns, a band round the per-item cards, and the arrows the
 // JSON lists, each drawn between the cards the browser has laid out.
+const KEYMARK = {
+  client: '<span class="dot"></span>', gate: '<span class="diamond gate"></span>', script: '<span class="diamond"></span>',
+  stroke: '<span class="stroke"></span>', grey: `<span class="stroke" style="border-top:3px dashed ${P.line};width:18px"></span>`, loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
+  you: `<span class="swatch" style="background:${P.fill.you}"></span>`,
+};
 const projectFlow = () => {
   const block = (c) => `<div class="card" id="${c.id}" style="grid-row:${c.row}${c.rows ? `/${c.row + c.rows}` : ''};grid-column:${c.col === 1 ? 2 : 4};background:${P.fill[c.fill]}">`
     + `<div class="name">${esc(c.name)}</div><div class="line">${esc(c.line)}</div>`
@@ -153,7 +159,8 @@ const projectFlow = () => {
     + (c.checks || []).map((k) => `<div class="badge ${k.gate ? 'gate' : 'script'}"><span class="diamond"></span>${esc(k.label)}</div>`).join('')
     + (c.where ? `<div class="where">${esc(c.where)}</div>` : '') + '</div>';
   const at = (id) => F.cards.find((c) => c.id === id);
-  const band = `<div class="band" style="grid-row:${at(F.band.from).row}/${at(F.band.to).row + 1};grid-column:1/3"><span class="tag">${esc(F.band.tag)}<span class="mono">${esc(F.band.skill)}</span></span></div>`;
+  const bandOf = (b) => `<div class="band" style="grid-row:${at(b.from).row}/${at(b.to).row + 1};grid-column:1/3"><span class="tag">${esc(b.tag)}<span class="mono">${esc(b.skill)}</span></span></div>`;
+  const band = [F.intake_band, F.band].filter(Boolean).map(bandOf).join('');
   const DRAW = `(() => {
   const F = ${JSON.stringify({ arrows: F.arrows })};
   const grid = document.querySelector('.grid'), svg = grid.querySelector('svg'), g0 = grid.getBoundingClientRect();
@@ -185,6 +192,7 @@ ${band}${F.cards.map(block).join('')}
 <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
 <div class="key"><span class="stroke"></span>${esc(F.key.flow)}</div>
 <div class="key"><span class="swatch loop"></span>${esc(F.key.item)}</div>
+${F.key.intake ? `<div class="key"><span class="swatch loop"></span>${esc(F.key.intake)}</div>` : ''}
 <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>
@@ -194,7 +202,78 @@ ${band}${F.cards.map(block).join('')}
   return { HTML, DRAW };
 };
 
-const { HTML, DRAW } = F.layout === 'project' ? projectFlow() : singleRun();
+// The overview: boxes placed by x, y and width on one canvas, labelled frames, and arrows between box sides with an
+// elbow route, drawn after the browser has measured the boxes. Every word comes from the JSON.
+const boardFlow = () => {
+  const chip = (k) => k.kind === 'loop'
+    ? `<div class="badge loop"><span class="glyph">↻</span>${esc(k.label)}</div>`
+    : k.kind === 'client' ? `<div class="badge client"><span class="dot"></span>${esc(k.label)}</div>`
+    : `<div class="badge ${k.kind}"><span class="diamond"></span>${esc(k.label)}</div>`;
+  // Actor badges: simple vector icons drawn here, one per actor; a word pill where no icon says it.
+  const ICONS = {
+    HUMAN: '<circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" fill="currentColor"/>',
+    AGENT: '<path d="M12 7V3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="2.8" r="1.8" fill="currentColor"/><rect x="3.5" y="7" width="17" height="14" rx="4" fill="currentColor"/><rect x="1" y="11.5" width="2.5" height="5" rx="1.2" fill="currentColor"/><rect x="20.5" y="11.5" width="2.5" height="5" rx="1.2" fill="currentColor"/><circle cx="8.8" cy="13.4" r="2.1" style="fill:var(--bg)"/><circle cx="15.2" cy="13.4" r="2.1" style="fill:var(--bg)"/><rect x="8.5" y="17.2" width="7" height="1.8" rx=".9" style="fill:var(--bg)"/>',
+    SCRIPT: '<rect x="1.5" y="3.5" width="21" height="17" rx="3.5" fill="currentColor"/><path d="M6.5 9l4 3.2-4 3.2" fill="none" style="stroke:var(--bg)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.8 16h5" style="stroke:var(--bg)" stroke-width="2.2" stroke-linecap="round"/>',
+  };
+  const tag = (a) => ICONS[a]
+    ? `<span class="ico ${a.toLowerCase()}" title="${esc(a)}"><svg viewBox="0 0 24 24" width="20" height="20">${ICONS[a]}</svg></span>`
+    : `<span class="actor ${a.toLowerCase().replace(/\W+/g, '')}">${esc(a)}</span>`;
+  const tags = (b) => (b.actor || []).map(tag).join('');
+  const box = (b) => `<div class="card box${(b.actor || []).join() === 'AGENT' ? ' agentbox' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
+    + `${b.actor ? `<div class="actors">${tags(b)}</div>` : ''}<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
+    + (b.where ? `<div class="where">${esc(b.where)}</div>` : '') + '</div>';
+  const frame = (f) => `<div class="frame" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px"><b>${esc(f.label)}</b></div>`;
+  const zone = (z) => `<div class="zone" style="left:${z.x}px;top:${z.y}px">${esc(z.label)}${z.command ? ` <span class="mono">${esc(z.command)}</span>` : ''}</div>`;
+  const label = (l) => `<div class="label tiny" style="left:${l.x}px;top:${l.y}px">${esc(l.text)}</div>`;
+  const DRAW = `(() => {
+  const arrows = ${JSON.stringify(F.arrows)};
+  const board = document.querySelector('.board'), svg = board.querySelector('svg'), b0 = board.getBoundingClientRect();
+  svg.setAttribute('width', b0.width); svg.setAttribute('height', b0.height);
+  const at = (id, side, off) => { const r = document.getElementById(id).getBoundingClientRect(), x = r.left - b0.left, y = r.top - b0.top;
+    return side === 'l' ? [x, y + (off ?? r.height / 2)] : side === 'r' ? [x + r.width, y + (off ?? r.height / 2)]
+      : side === 't' ? [x + (off ?? r.width / 2), y] : [x + (off ?? r.width / 2), y + r.height]; };
+  arrows.forEach((a) => {
+    const p = at(a.from, a.fs, a.fo), q = at(a.to, a.ts, a.to_off), m = a.mid;
+    const d = a.route === 'hvh' ? 'M' + p + ' H' + m + ' V' + q[1] + ' H' + q[0] : a.route === 'vhv' ? 'M' + p + ' V' + m + ' H' + q[0] + ' V' + q[1]
+      : a.route === 'hv' ? 'M' + p + ' H' + q[0] + ' V' + q[1] : a.route === 'vh' ? 'M' + p + ' V' + q[1] + ' H' + q[0] : 'M' + p + ' L' + q;
+    const e = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    e.setAttribute('d', d); e.setAttribute('fill', 'none'); e.setAttribute('stroke', a.strong ? '${P.accent}' : '${P.line}');
+    e.setAttribute('stroke-width', a.strong ? '2.4' : '1.8'); if (a.dash) e.setAttribute('stroke-dasharray', '5 4'); e.setAttribute('marker-end', a.strong ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(e);
+  });
+})()`;
+  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+<style>${CSS}.figure{width:880px;padding:20px 0 24px}h1{margin:0 28px 14px}.board{position:relative;width:880px;height:${F.height}px}
+.box{position:absolute;padding:9px 9px 8px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13px;line-height:16px}
+.box .badge{white-space:normal;font-size:12.5px;line-height:14px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
+.box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:11px}
+.box.agentbox{border:2px solid #2F6FC0}.actors{position:absolute;right:7px;top:-24px;display:flex;gap:4px;z-index:3}
+.ico{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--c);--bg:var(--c);color:#fff;flex:none}
+.ico svg{position:static;overflow:hidden}.ico.human{--c:#7C716B;--bg:#fff;background:#fff;color:#7C716B;border:2px solid #7C716B}.ico.agent{--c:#1E6FD9;width:37px;height:37px}.ico.agent svg{width:25px;height:25px}.ico.script{--c:#2E8B6E}
+.actor{padding:1px 4px;border-radius:999px;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.03em;white-space:nowrap;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink}}
+.actor.claudecode{border-style:dashed;border-color:${P.grey};color:${P.soft}}
+.frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
+.zone{position:absolute;font-size:12.5px;font-weight:700;letter-spacing:.08em;color:${P.soft};text-transform:uppercase;z-index:1}
+.zone .mono{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500}.tiny{font-size:12.5px;white-space:pre;text-align:center;line-height:14px;padding:0 2px}
+.below{padding:0 28px}.below .keys{display:flex;flex-wrap:wrap;gap:0 26px;margin-top:6px}.below .key{margin-top:8px}.below .eyebrow{margin-top:22px}</style></head><body><div class="figure">
+<h1>${esc(F.title)}</h1>
+<div class="board">
+<svg xmlns="http://www.w3.org/2000/svg"><defs>
+<marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
+<marker id="outer-end" markerWidth="8" markerHeight="8" refX="6.4" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="${P.accent}" stroke-width="1.4"/></marker>
+</defs></svg>
+${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).join('')}${F.labels.map(label).join('')}
+</div>
+<div class="below">
+<div class="keys">${F.legend.map((k) => `<div class="key">${k.tag ? tags({ actor: [k.tag] }) : KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>
+<div class="eyebrow">${esc(F.pills_title)}</div>
+<div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}${F.own ? `<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span>` : ''}</div>
+<div class="footer">${esc(F.footer)}</div>
+</div></div></body></html>`;
+  return { HTML, DRAW };
+};
+
+const { HTML, DRAW } = F.layout === 'board' ? boardFlow() : F.layout === 'project' ? projectFlow() : singleRun();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
 const page = await (await browser.newContext({ deviceScaleFactor: 2 })).newPage();
