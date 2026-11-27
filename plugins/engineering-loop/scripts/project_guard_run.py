@@ -20,6 +20,7 @@ MARKER_RULE = "secrets/fixture-marker-used"
 SUBMODULE_RULE = "scan/submodule-not-scanned"  # content the scan did not read, like a file over the size cap
 LIST_LIMIT = 50
 TEXT_LIMIT = 300
+SALT_ENV = "GUARD_SCAN_FINGERPRINT_SALT"
 RANK = {"skipped": 0, "pass": 1, "fail": 2, "error": 3}
 
 
@@ -64,7 +65,7 @@ def commits_of(tree, base, head):
     return done.stdout.split()
 
 
-def call(prefix, tree, base, head, deadline):
+def call(prefix, tree, base, head, deadline, salt):
     """Run the scan on base..head; return (its JSON, None), or (None, why it did not run)."""
     left = deadline - time.monotonic()
     late = f"the scan did not finish in {SCAN_SECONDS} seconds"
@@ -73,7 +74,7 @@ def call(prefix, tree, base, head, deadline):
     try:
         done = subprocess.run([*prefix, "--repo", tree, "--base", base, "--head", head], cwd=HERE,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=left, env=environment(), check=False)
+                              errors="replace", timeout=left, env={**environment(), SALT_ENV: salt}, check=False)
     except subprocess.TimeoutExpired:
         return None, late
     except OSError as error:
@@ -97,7 +98,7 @@ def union(calls):
         for item in found["results"]:
             spot = item["locations"][0]["physicalLocation"]
             key = (item["ruleId"], item["level"], spot["artifactLocation"]["uri"], spot["region"]["startLine"],
-                   item["message"]["text"])
+                   item["message"]["text"], item["partialFingerprints"]["primaryLocationLineHash"])
             if key not in seen and not (commit and item["ruleId"] in NET_ONLY):
                 seen.add(key)
                 results.append({**item, "commit": commit})
@@ -160,11 +161,12 @@ def scan(tree, base, head):
         return not_run(f"the scan's data files cannot be read: {error}")
     prefix = [sys.executable, "-E", "-s", SCAN, "scan", "--packs", ",".join(names), "--format", "json",
               "--no-header", "--expect-index-sha256", digest]
+    salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
     deadline = time.monotonic() + SCAN_SECONDS
     jobs = [(f"{c}^", c, c[:12]) for c in commits] + ([] if len(commits) == 1 else [(base, head, None)])
     calls = []
     for first, last, label in jobs:
-        found, why = call(prefix, tree, first, last, deadline)
+        found, why = call(prefix, tree, first, last, deadline, salt)
         if why:
             return not_run(why if label is None or not why.startswith("the scan exited") else f"{label}: {why}")
         calls.append((label, found))

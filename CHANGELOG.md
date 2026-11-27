@@ -16,6 +16,14 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
+- Follow-ups to the driver-run guard scan: a preflight line that names the guard scan but is not written exactly as
+  `- Guard scan: ...` or `- Guard scan required: ...` (no dash, other case or spacing) is refused by
+  `check_backlog.py check`, so before approval, and by the driver, instead of reading as `report`; a forged line in a
+  run summary or the record is matched in any case and spacing; findings in different commits on one line are told
+  apart by a per-run salted `partialFingerprints` hash that never holds the secret (the salt is read from
+  `GUARD_SCAN_FINGERPRINT_SALT`, never from the command line); and `resume` rewrites a missing guard scan block of a run
+  summary from status.json, committing it only when the block is the only change and naming a file it cannot fix. Only
+  a line that is a guard scan label and one value is a near miss; any line with more words is prose.
 - Intake guides the stack and records where the project runs: `decisions.md` gains an optional `## Runs on` section (one row per environment, or one `none: [reason]` line) and a Stack comment that lists the parts to settle; `check_backlog.py check` refuses a row with a cell that is empty, wholly a `[bracketed placeholder]`, or exactly `TBD`, `TODO`, `?` or `-`, a deployer that is none of `person (H..)`, `CI on merge ([workflow name])` and `none ([reason])`, an `H..` not in `human-checks.md`, and a section with both a table and a `none:` line, with neither, or with a `none:` line and no reason (new `backlog_runs_on.py`); the backlog challenger agent gains a blocking check on the stack and the section. A folder without the section checks as before, and the loop deploys nothing.
 - An eighth check pack, `ai`, for a product that calls a model: prompts, evaluations, output that varies, cost and
   latency, untrusted text reaching a model that can act, and logging, with OWASP Top 10 for LLM Applications 2025 and

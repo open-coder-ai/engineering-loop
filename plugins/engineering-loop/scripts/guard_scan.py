@@ -4,6 +4,7 @@ import collections
 import hashlib
 import json
 import os
+import re
 import sys
 import traceback
 
@@ -17,6 +18,7 @@ from loop_md import console_replace, stop
 
 INDEX = os.path.join(GUARDRAILS, "packs.json")
 MODES = ("report", "enforce")
+SALT_ENV = "GUARD_SCAN_FINGERPRINT_SALT"  # the JSON's partialFingerprints salt: random when unset, never printed
 REGISTRY = {
     "secrets/credential-pattern": secret_pattern,
     "secrets/fixture-marker-used": fixture_marker_used,
@@ -136,8 +138,11 @@ def command_scan(args):
     errors = [(pack["id"], why) for pack, _, outcome, why in results if outcome == "error"]
     code = 2 if errors else 1 if enforced else 0
     not_scanned = sum(1 for file in change if file.skipped)
+    salt = os.environ.get(SALT_ENV) or os.urandom(16).hex()
+    if not re.fullmatch(r"[0-9a-f]{8,128}", salt):
+        stop(f"{SALT_ENV} is 8 to 128 lowercase hex characters")
     if args.format == "json":
-        report.print_json(results, len(change), info, skipped, code, not_scanned)
+        report.print_json(results, len(change), info, skipped, code, not_scanned, salt)
     elif code == 2:
         print(report.NOT_RUN)
     else:

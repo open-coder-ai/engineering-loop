@@ -1,7 +1,7 @@
 {
   "name": "engineering-loop",
   "description": "Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.",
-  "version": "0.12.19",
+  "version": "0.12.20",
   "author": {
     "name": "Jothi Mani Rajendran"
   },
