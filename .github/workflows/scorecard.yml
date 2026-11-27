@@ -1,0 +1,42 @@
+name: Scorecard
+
+# OpenSSF Scorecard: supply-chain posture score and public badge. publish_results needs a public repository,
+# so the job is gated on the public repository name and does nothing in a private copy or a fork.
+
+on:
+  schedule:
+    - cron: "37 4 * * 1" # weekly, Monday 04:37 UTC
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: scorecard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    if: github.repository == 'open-coder-ai/engineering-loop' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read # scorecard reads workflow settings
+      security-events: write # upload SARIF to code scanning
+      id-token: write # publish results (OIDC)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: ossf/scorecard-action@fa7117db83c52d787ae5a89f350999701505d78e # v2.5.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      - uses: github/codeql-action/upload-sarif@9b3254085494b55a0f7c4c2b3d2d52cc712ce370 # v4.39.1
+        with:
+          sarif_file: results.sarif

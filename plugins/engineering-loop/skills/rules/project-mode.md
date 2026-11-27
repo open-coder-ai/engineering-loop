@@ -39,6 +39,18 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   applies, by ID and wording; the Source line names the item. An ambiguity that changes what gets built and that the
   folder does not settle parks the item; a smaller one is assumed and listed. Give the critic the item, `rules.md`
   and `decisions.md` too. Put the `Read:` line under the title of `spec.md` the spec skill asks for.
+- **Design (only when `project/design.md` exists and the item's `Screens:` names screens).** Without a design, or with
+  `Screens: none`, no step of an item run changes. Otherwise, before the spec, run
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/project --item [item ID]` (read-only; exit 0 when it
+  prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no `design.md`, an
+  unreadable file or an item not in the backlog) and keep what it prints: the item's screens' sections, the Components rows they use,
+  the Visual language and the mock paths. The spec lists each screen under Constraints by its `S` ID and turns each
+  State and each Control into a requirement or cites it; give the planner and the challenger the printed text; a task
+  that builds a screen cites its `S` ID and its mock path in its approach, so build reads them through the plan and
+  decides nothing; the reviewer's `ui` Review and the verifier's `ui` Verify compare with the screen's section, and
+  verify records each listed state as shown, not shown or cannot tell (not shown fails the requirement it belongs
+  to; cannot tell follows the rule under Verify). A design that contradicts a Must line parks the item. The run
+  never edits `design.md` or a mock.
 - **Plan.** Give the explorer the spec's `Read:` line to start from, and the planner and the challenger `rules.md`,
   `decisions.md` and the packs in `project/checks/`. Park
   before any code when a decision marked "architectural impact: yes" cites nothing that covers it, when a guardrail
