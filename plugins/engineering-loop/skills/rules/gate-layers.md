@@ -56,8 +56,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   literally". So `git push origin "$BRANCH"` and `HEAD@{1}` are refused on every branch, by design. Git's own options
   before the subcommand get the same check only where they can make git push or run a program: when the subcommand is
   a push, an alias or not a built-in, or a `-c` key is `alias.*`, `remote.*`, `url.*`, `push.*`, `branch.*.remote`, one
-  of the program-running keys below or `--config-env`; `git -c user.name="A B" commit` and `git -c core.pager='less -R'
-  log` pass. Only the value of `-C`, a folder, may be any path. The force and delete checks above then read only
+  of the program-running keys below or `--config-env`; a `-c` of `user.name="A B"` before a commit, or of
+  `core.pager='less -R'` before a log, passes. Only the value of `-C`, a folder, may be any path. The force and delete checks above then read only
   literal words.
 - A `-c` value that starts with `!` (a shell command) is judged as a command, like `sh -c`; `-c` of `diff.external`,
   `core.sshCommand`, `core.pager`, `core.editor`, `core.hooksPath`, `sequence.editor` or a `*.helper` key with `push`
