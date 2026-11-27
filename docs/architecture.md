@@ -78,7 +78,7 @@ Intake writes the project folder; a person approves it; the driver does the rest
 ## Packaging
 
 The Claude Code manifest is written by hand and is the source. `build_packaging.py` writes the manifests for Cursor,
-Codex, Devin, Factory Droid and Kimi Code from it, and `--check` (run in CI) fails when one is stale or when a
-plugin change did not raise the version. Copilot, OpenHands and Grok read the Claude Code package as it is.
+Codex, Devin, Factory Droid and Kimi Code from it, and `--check` (run in CI) fails when one is stale or when the
+version is not the frozen one (once the release phase is open: when a plugin change did not raise it). Copilot, OpenHands and Grok read the Claude Code package as it is.
 Antigravity and Goose need a folder built on your machine (`--build`). Which of these were ever installed is in
 [Compatibility](compatibility.md).

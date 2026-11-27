@@ -3,13 +3,13 @@
 ## Supported versions
 
 The plugin is before 1.0 and has no tagged release yet: it is installed from this repository's default branch.
-Only the latest version on `main` gets security fixes, and a fix ships as a new plugin version (the `version` in
-`plugins/engineering-loop/.claude-plugin/plugin.json`).
+Only the latest commit on `main` gets security fixes. The plugin's `version` is in
+`plugins/engineering-loop/.claude-plugin/plugin.json`.
 
 | Version | Supported |
 |---|---|
-| 0.12.x (latest on `main`) | yes |
-| older | no |
+| latest on `main` | yes |
+| anything else | no |
 
 ## Reporting a vulnerability
 

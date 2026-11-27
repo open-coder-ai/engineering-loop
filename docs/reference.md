@@ -11,7 +11,7 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:setup [--new <name> --template <owner/template>]` | Once per repo: where specs go, the settings file, guardrails found or offered once |
 | `/engineering-loop:run <idea \| #issue> [flags]` | The whole loop to an open pull request |
 | `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a spec number |
-| `/engineering-loop:project [idea \| path \| finish]` | Project intake, or the final record |
+| `/engineering-loop:idea-to-pr [idea \| path \| finish]` | Project intake, or the final record |
 | `/engineering-loop:dry-run [--keep] [--case <name>]` | The loop in a sandbox |
 | `/engineering-loop:retro [n]` | Findings per agent across the last n runs (default 10) |
 

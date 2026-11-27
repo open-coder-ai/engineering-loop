@@ -72,10 +72,16 @@ docs), not by a role given to the agent; see "Check packs" in the plugin README.
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
+## Two ways to start
+
+`/engineering-loop:run` takes one idea or issue to a verified pull request with no intake. `/engineering-loop:idea-to-pr`
+adds interactive intake, a hashed approval and the guard scan at merge; the table is in
+[Getting started](docs/getting-started.md#two-ways-to-start).
+
 ## Documentation
 
 [Getting started](docs/getting-started.md) · [Installation](docs/installation.md) · [Concepts](docs/concepts.md) ·
-[Architecture](docs/architecture.md) · [Reference](docs/reference.md) · [Comparison](docs/comparison.md) ·
+[Architecture](docs/architecture.md) · [Reference](docs/reference.md) · [Comparison](docs/comparison.md) · [Coming from another framework](docs/mapping.md) ·
 [Compatibility](docs/compatibility.md) · [Roadmap](docs/roadmap.md) · [Decisions](docs/decisions.md) ·
 [Index](docs/README.md)
 

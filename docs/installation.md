@@ -19,7 +19,7 @@ Chock is optional. See [Chock integration](chock-integration.md).
 /plugin install engineering-loop@engineering-loop
 ```
 
-The commands then appear as `/engineering-loop:setup`, `:run`, `:project`, `:dry-run` and the stage names.
+The commands then appear as `/engineering-loop:setup`, `:run`, `:idea-to-pr`, `:dry-run` and the stage names.
 
 ## Another agent
 
@@ -44,9 +44,22 @@ python tools/build_packaging.py --build goose --out <folder>
 
 ## Update
 
-A plugin change always raises the plugin's version, so an installed copy picks it up. In the first live dry run an
-old copy stayed in Claude Code's plugin cache until it was uninstalled, the cache folder deleted and the plugin
-installed again. If a run behaves like old code, check the version folder of the installed copy first.
+While the version is frozen, an installed copy does not pick up new commits by itself. Claude Code's plugin cache
+is keyed by version (`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`), and the plugin's version stays
+`0.1.0` until the maintainer starts release preparation (`tools/release_phase.json`). To pick up changes, in a
+terminal (these subcommands are in `claude plugin --help` and `claude plugin marketplace --help` of the Claude Code
+that CI pins):
+
+```
+claude plugin marketplace update engineering-loop
+claude plugin uninstall engineering-loop@engineering-loop
+claude plugin install engineering-loop@engineering-loop
+```
+
+The first command refreshes the marketplace's copy of this repository, the second removes the installed plugin, the
+third installs the refreshed one. If a run still behaves like old code, delete the `0.1.0` folder in the cache path
+above and install again. That the cache is keyed by version is what this repository's checks and notes assume; it was
+not verified on a real install for this page.
 
 ## Where the loop keeps its files
 

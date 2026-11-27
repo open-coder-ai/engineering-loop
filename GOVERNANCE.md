@@ -11,8 +11,8 @@ and merges: the common single-maintainer model. In practice, decisions follow th
 rather than taste:
 
 - Only a person merges into the default branch. No agent approves, reviews or merges a pull request.
-- A change under `plugins/engineering-loop/` raises the plugin's version, so an installed copy picks it up
-  (checked by `tools/build_packaging.py --check`).
+- Before release the plugin's version is frozen (`tools/release_phase.json`); once the maintainer opens the phase,
+  a change under `plugins/engineering-loop/` raises it. Both are checked by `tools/build_packaging.py --check`.
 - What the README and the gate's known limits claim is what was tested. A claim does not outrun its evidence.
 - Every change lands as a pull request, the maintainer's own included.
 
@@ -24,8 +24,8 @@ better than the rule it challenges.
 - **Maintainer**: reviews and merges pull requests, triages issues, decides when a version is tagged or released,
   and holds the security-report inbox.
 - **Contributors**: anyone via pull request. Requirements are in [CONTRIBUTING.md](CONTRIBUTING.md) (DCO sign-off,
-  a test that fails before a fix, a version bump for a plugin change). Sustained, high-quality contributors may
-  be offered triage or commit rights; that decision is the maintainer's and will be recorded here when it first
+  a test that fails before a fix, and the plugin version left at its frozen value while the release phase is
+  frozen). Sustained, high-quality contributors may be offered triage or commit rights; that decision is the maintainer's and will be recorded here when it first
   happens.
 - **Security reporters**: see [SECURITY.md](SECURITY.md): private advisories, which the maintainer aims to acknowledge within 7 days,
   credited unless they prefer otherwise.
