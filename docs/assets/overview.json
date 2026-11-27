@@ -9,7 +9,7 @@
  ],
  "zones": [
   {"label": "Intake, with you", "command": "/engineering-loop:idea-to-pr", "x": 28, "y": 46},
-  {"label": "Run", "x": 28, "y": 396},
+  {"label": "Run", "x": 56, "y": 388},
   {"label": "Each item, unattended", "command": "/engineering-loop:run --item", "x": 28, "y": 670}
  ],
  "boxes": [
@@ -60,7 +60,7 @@
   {"from": "req", "fs": "r", "to": "design", "ts": "l", "strong": true},
   {"from": "design", "fs": "r", "to": "stack", "ts": "l", "strong": true},
   {"from": "stack", "fs": "r", "to": "rules", "ts": "l", "strong": true},
-  {"from": "rules", "fs": "b", "fo": 92, "to": "folder", "ts": "t", "to_off": 10, "route": "vhv", "mid": 374, "strong": true},
+  {"from": "rules", "fs": "b", "fo": 92, "to": "folder", "ts": "t", "to_off": 4, "route": "vhv", "mid": 374, "strong": true},
   {"from": "folder", "fs": "r", "to": "preflight", "ts": "l", "strong": true},
   {"from": "preflight", "fs": "r", "to": "driver", "ts": "l", "to_off": 82, "strong": true},
   {"from": "driver", "fs": "r", "fo": 44, "to": "stops", "ts": "l", "to_off": 44},
