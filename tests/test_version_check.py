@@ -138,8 +138,69 @@ class FrozenPhase(Repo):
                 self.assertIn(f"found {found}", message)
                 self.assertIn(PHASE, message)
 
-    def test_the_frozen_version_passes_with_no_base_ref(self):
-        self.assertEqual(packaging.version_check(self.root, "origin/nowhere", explicit=True)[0], "ok")
+    def test_an_unresolved_base_is_skipped_by_default_and_fails_when_explicit(self):
+        self.assertEqual(packaging.version_check(self.root, "origin/nowhere")[0], "ok")
+        self.assertEqual(packaging.version_check(self.root, "origin/nowhere", explicit=True)[0], "fail")
+
+    def test_a_head_frozen_at_another_version_than_a_frozen_base_fails_naming_both(self):
+        self.write(PHASE, phase_text("frozen", "2.0.0"))
+        self.write("plugins/engineering-loop/.claude-plugin/plugin.json", '{"version": "2.0.0"}\n')
+        self.commit("refreeze")
+        status, message = packaging.version_check(self.root, "origin/main")
+        self.assertEqual(status, "fail")
+        self.assertIn("1.0.0", message)
+        self.assertIn("2.0.0", message)
+        self.assertIn(PHASE, message)
+
+    def test_opening_the_phase_with_a_rise_passes(self):
+        self.write(PHASE, phase_text("open"))
+        self.write("plugins/engineering-loop/.claude-plugin/plugin.json", '{"version": "1.1.0"}\n')
+        self.commit("release preparation")
+        self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "ok")
+
+    def test_a_base_without_a_phase_file_passes(self):
+        self.git("checkout", "-q", "main")
+        self.git("rm", "-q", PHASE)
+        self.commit("main has no phase file")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "-q", "work")
+        self.git("merge", "-q", "-s", "ours", "--no-edit", "main")
+        self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "ok")
+
+
+class BadPhaseFile(Repo):
+    """A phase file that is missing or unusable fails in one line that names it."""
+
+    def assert_one_line_failure(self):
+        """The check fails with a single line that names the phase file."""
+        status, message = packaging.version_check(self.root, "origin/main")
+        self.assertEqual(status, "fail")
+        self.assertIn(PHASE, message)
+        self.assertNotIn("\n", message)
+
+    def test_a_missing_file(self):
+        os.remove(os.path.join(self.root, PHASE))
+        self.assert_one_line_failure()
+
+    def test_an_empty_file(self):
+        self.write(PHASE, "")
+        self.assert_one_line_failure()
+
+    def test_malformed_json(self):
+        self.write(PHASE, "{not json")
+        self.assert_one_line_failure()
+
+    def test_not_an_object(self):
+        self.write(PHASE, "[1, 2]\n")
+        self.assert_one_line_failure()
+
+    def test_a_missing_frozen_version(self):
+        self.write(PHASE, '{"release_phase": "frozen"}\n')
+        self.assert_one_line_failure()
+
+    def test_a_missing_release_phase(self):
+        self.write(PHASE, '{"frozen_version": "1.0.0"}\n')
+        self.assert_one_line_failure()
 
 
 class TheRepoPhase(unittest.TestCase):

@@ -72,10 +72,36 @@ def numbers(version):
     return tuple(int(part) for part in re.findall(r"\d+", version))
 
 
-def phase(root):
-    """Return (release_phase, frozen_version) read from the phase file."""
-    data = json.loads(read(os.path.join(root, PHASE_FILE)))
+def parse_phase(text):
+    """Return (release_phase, frozen_version) from phase file text, or raise ValueError saying what is wrong."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        raise ValueError("is empty or not valid JSON") from None
+    if not isinstance(data, dict):
+        raise ValueError("is not a JSON object")
+    for key in ("release_phase", "frozen_version"):
+        if not isinstance(data.get(key), str) or not data[key]:
+            raise ValueError(f'has no "{key}" string')
     return data["release_phase"], data["frozen_version"]
+
+
+def phase(root):
+    """Return (release_phase, frozen_version) read from the phase file; ValueError names the file."""
+    try:
+        return parse_phase(read(os.path.join(root, PHASE_FILE)))
+    except OSError:
+        raise ValueError(f"{PHASE_FILE} is missing or unreadable") from None
+    except ValueError as error:
+        raise ValueError(f"{PHASE_FILE} {error}") from None
+
+
+def merge_base(root, base):
+    """Return the merge-base commit of base and HEAD, or None when base or git is not there."""
+    if git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}") is None:
+        return None
+    point = git(root, "merge-base", base, "HEAD")
+    return point.strip() if point else None
 
 
 def version_check(root, base, explicit=False):
@@ -83,21 +109,32 @@ def version_check(root, base, explicit=False):
     missing = "fail" if explicit else "skip"
     verb = "failed" if explicit else "skipped"
     found = json.loads(read(os.path.join(root, "plugins", "engineering-loop", SOURCE)))["version"]
-    release_phase, frozen = phase(root)
+    try:
+        release_phase, frozen = phase(root)
+    except ValueError as error:
+        return "fail", str(error)
+    point = merge_base(root, base)
     if release_phase == "frozen":
-        if found == frozen:
+        if found != frozen:
+            return "fail", (f"the version is frozen at {frozen} until release preparation, found {found}; set "
+                            f"\"version\" in plugins/engineering-loop/{SOURCE} back to {frozen}, or to unfreeze set "
+                            f"\"release_phase\" to \"open\" in {PHASE_FILE}, then run: python tools/build_packaging.py")
+        if point is None:
+            if explicit:
+                return "fail", f"version check failed: no base ref {base} or no git here (shallow clone?)"
             return "ok", f"version check ok (frozen at {frozen})"
-        return "fail", (f"the version is frozen at {frozen} until release preparation, found {found}; set \"version\" "
-                        f"in plugins/engineering-loop/{SOURCE} back to {frozen}, or to unfreeze set "
-                        f"\"release_phase\" to \"open\" in {PHASE_FILE}, then run: python tools/build_packaging.py")
+        try:
+            was_phase, was = parse_phase(git(root, "show", f"{point}:{PHASE_FILE}") or "")
+        except ValueError:
+            was_phase, was = None, None
+        if was_phase == "frozen" and was != frozen:
+            return "fail", (f"{PHASE_FILE} freezes the version at {frozen} but {base} freezes it at {was}; a frozen "
+                            f"version changes only by opening the phase and raising the version")
+        return "ok", f"version check ok (frozen at {frozen})"
     if release_phase != "open":
         return "fail", f"{PHASE_FILE}: release_phase must be \"frozen\" or \"open\", found {release_phase!r}"
-    point = None
-    if git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}") is not None:
-        point = git(root, "merge-base", base, "HEAD")
     if point is None:
         return missing, f"version check {verb}: no base ref {base} or no git here (shallow clone?)"
-    point = point.strip()
     changed = (git(root, "diff", "--name-only", point, "--", "plugins/engineering-loop") or "").split()
     old = git(root, "show", f"{point}:plugins/engineering-loop/{SOURCE}")
     if not changed or old is None:
