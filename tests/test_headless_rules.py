@@ -155,7 +155,8 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
     def test_a_person_only_script_and_other_commands_stay_refused(self):
         rules = session_rules()
         base = f"{ROOT}/skills/run/../../scripts"
-        for command in (f'python "{base}/project_run.py" start', f'python "{base}/dry_run.py" start',
+        for command in (f'python "{base}/project_run.py" start',
+                        f'python "{base}/project_run.py" accept --repo x', f'python "{base}/dry_run.py" start',
                         f'python "{base}/preflight.py" check x', f'python "{ROOT}/../elsewhere/scripts/loop_paths.py" show',
                         f'python "{base}/loop_paths.py"; rm -rf x', f'python "{base}/other.py" x', "python -c pass",
                         "python3 -c pass", "git -C x reset --hard", "git -C x branch -D y", "git -c core.fsmonitor=x add .",
