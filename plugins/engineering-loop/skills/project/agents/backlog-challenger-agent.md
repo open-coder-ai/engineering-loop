@@ -36,6 +36,10 @@ The project folder (`brief.md`, `rules.md`, `decisions.md`, `backlog.md`, `prefl
    unanswered (an answer is what it shows, or "does not apply" with a reason); a line of `design.md` that
    contradicts a decision in `decisions.md` or a rule in `rules.md`; a screen whose "who uses it" is not a user of
    the brief.
+9. **Stack and where it runs.** Blocking: a project with something that runs (a service, an app, a job) and no
+   `## Runs on` section in `decisions.md`; a Stack part an item needs, from the list in the template's comment, that
+   has no row; a `## Runs on` environment whose rollback is "none" or blank with no reason; a row deployed by a person
+   with no human check tied to an item (`check` confirms only that the `H..` exists).
 
 ## Return
 Your whole reply is the findings, in the findings format of `findings-format.md`; the orchestrator agent saves it,

@@ -11,6 +11,7 @@ import sys
 from html.parser import HTMLParser
 
 import backlog_design
+import backlog_runs_on
 import loop_paths
 from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
 
@@ -24,7 +25,7 @@ TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "webs
               "notebookedit", "todowrite")
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
-AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "docs")
+AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs")
 PACK_SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 SECTIONS = {
     "brief.md": ("Goal", "Users", "Goals", "Not doing", "Milestones"),
@@ -722,6 +723,7 @@ def check_folder(folder, settings):
     findings += [f"brief.md: goal {goal} is named by no item" for goal in goal_rows_in_order(goal_rows, goals)
                  if goal not in named]
     findings += design_findings(folder, goals, items)
+    findings += backlog_runs_on.findings(text["decisions.md"], human)
     tests = preflight_value(text["preflight.md"], "Unit tests")
     first = items[0] if items else None
     if tests is not None and is_empty(tests):

@@ -24,6 +24,10 @@ under the version heading when the version is cut.
   `GUARD_SCAN_FINGERPRINT_SALT`, never from the command line); and `resume` rewrites a missing guard scan block of a run
   summary from status.json, committing it only when the block is the only change and naming a file it cannot fix. Only
   a line that is a guard scan label and one value is a near miss; any line with more words is prose.
+- Intake guides the stack and records where the project runs: `decisions.md` gains an optional `## Runs on` section (one row per environment, or one `none: [reason]` line) and a Stack comment that lists the parts to settle; `check_backlog.py check` refuses a row with a cell that is empty, wholly a `[bracketed placeholder]`, or exactly `TBD`, `TODO`, `?` or `-`, a deployer that is none of `person (H..)`, `CI on merge ([workflow name])` and `none ([reason])`, an `H..` not in `human-checks.md`, and a section with both a table and a `none:` line, with neither, or with a `none:` line and no reason (new `backlog_runs_on.py`); the backlog challenger agent gains a blocking check on the stack and the section. A folder without the section checks as before, and the loop deploys nothing.
+- An eighth check pack, `ai`, for a product that calls a model: prompts, evaluations, output that varies, cost and
+  latency, untrusted text reaching a model that can act, and logging, with OWASP Top 10 for LLM Applications 2025 and
+  NIST AI 600-1 as its sources. It is picked by a prompt or evaluation file or a model client's import, call or API URL path.
 - The project driver runs the guard scan at merge (G3): after an item's session and its checks, and before it
   fast-forwards the project branch, the driver scans each commit of the item (and the range as a whole) from the
   plugin's own directory with the plugin's own pack index pinned by its sha256, in a scrubbed environment, within
@@ -51,6 +55,21 @@ under the version heading when the version is cut.
   and PowerShell; MultiEdit and NotebookEdit are not matched. A state file is matched by case, with trailing dots
   and spaces dropped, and through a symbolic link or an existing hard link.
 - `guard_scan.py` and the first guardrail pack: a scan of a git range that reports only what the change adds, with seven checks (secrets, secret file names, unpinned actions, install scripts, a lockfile changed without its manifest, hidden characters, unconditional test skips) and a pack index; every pack is report-only (G1, G2).
+
+### Fixed
+- Verify checkouts are no longer left behind: removing one retries a locked file briefly after clearing a read-only
+  one, and `project_run.py finish` removes every checkout of the project that no `verify.md` or `progress.md` cites as
+  evidence, naming by path (in its output and in `status.json`) any it cannot remove. New `verify_sweep.py`.
+- The run summary's stage row lists an agent once: one that ran is never also listed as skipped.
+- The reviewer agent names, for each new or changed test, one plausible wrong implementation that would still pass it.
+- The dry-run skill gives the judging session `loop_git.py status` and `diff-stat` in place of the denied `git -C`
+  forms; a test refuses a shipped instruction that names one.
+- `import_spec.py --help` prints the experimental notice once, and a source file that is not valid UTF-8 is a one-line
+  `error:` naming the file, exit 2, not a traceback.
+- The sweep keeps a checkout whose id appears in the evidence in any case, wrapped across lines or by id alone, and reports
+  a checkout that crashes its removal; the README's Windows claim is backed by a list in `docs/dry-runs.md`.
+- The plugin README no longer says the loop ran once or that the hook has not been seen on Windows, points to
+  `docs/dry-runs.md`, and drops a reference to a private planning record.
 
 ## 0.12.6 - 2026-11-26 (untagged)
 

@@ -24,6 +24,7 @@ import check_tests_locked
 import loop_paths
 import project_guard
 import project_verify
+import verify_sweep
 from loop_md import console_replace, shell_command, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -1528,6 +1529,7 @@ def finish(ctx, status, checked=False):
     elif status["incomplete"]:
         status["stopped"] = {"reason": "the project is incomplete: items are failed, parked or blocked",
                              "needs": "a person to read the status and the record before opening the pull request"}
+    status["verify_checkouts_left"] = verify_sweep.run(ctx)
     save(ctx, status)
     if status["incomplete"] and (failing or not commands):
         print(f"finish: incomplete: {item_states(status)}")

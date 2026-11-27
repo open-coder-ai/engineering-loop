@@ -47,8 +47,10 @@ what is marked, so that `check` and the challenger judge the finished folder.
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result
    (preflight "Feasibility tests done at intake"). An item whose result could change the design is not an item.
-3. **Decisions.** Every choice the rules call architectural, plus stack, where it runs, the security model and the
-   allowed dependencies, each with a reason: `decisions.md`.
+3. **Decisions.** Every choice the rules call architectural, plus the security model and the allowed dependencies,
+   each with a reason: `decisions.md`. Walk the Stack parts in the order of the template's comment, then fill
+   `## Runs on` or its `none:` line. What it needs becomes human checks (6), `infra` items (7) and key names (8).
+   It records where the project runs; the loop deploys nothing.
 4. **UX design (only when a person operates a screen).** Ask once whether the project has screens; "no" skips the
    step and writes nothing (no `design.md`, no `Screens:` line in the backlog). Otherwise guide the person through
    `project-design.md`, in batches, one recommendation with every question, in this order: who does what (from the

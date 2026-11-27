@@ -21,8 +21,8 @@ def load(*parts):
 
 
 LIBRARIES = (
-    "loop_md.py", "loop_paths.py", "dry_run.py", "backlog_design.py",
-    "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py",
+    "loop_md.py", "loop_paths.py", "dry_run.py", "backlog_design.py", "backlog_runs_on.py",
+    "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py",
 )
 

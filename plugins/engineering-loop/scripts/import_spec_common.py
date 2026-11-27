@@ -50,12 +50,15 @@ def slug(name):
 
 
 def source_text(path):
-    """Return a source file's text; stop on a symbolic link, a file over 2 MB, or one that cannot be read."""
+    """Return a source file's text; stop on a symbolic link, a file over 2 MB, or one not readable as UTF-8."""
     if os.path.islink(path):
         stop(f"{os.path.basename(path)} is a symbolic link; import the real file")
     if os.path.getsize(path) > MAX_BYTES:
         stop(f"{os.path.basename(path)} is over {MAX_BYTES} bytes; it is not a spec this importer reads")
-    return read_text(path)
+    try:
+        return read_text(path)
+    except UnicodeDecodeError:
+        stop(f"{os.path.basename(path)} is not valid UTF-8; save it as UTF-8 and import again")
 
 
 def sections(text, level):
