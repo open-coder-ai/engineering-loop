@@ -5,8 +5,10 @@ import hashlib
 import json
 import math
 import os
+import posixpath
 import re
 import sys
+from html.parser import HTMLParser
 
 import loop_paths
 from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
@@ -30,11 +32,24 @@ SECTIONS = {
 }
 PREFLIGHT_LABELS = ("Production repo", "Project branch", "Unit tests", "CI", "Budget", "Time limit per item")
 FIELDS = ("Milestone", "After", "Kind", "Goal", "Must", "Not doing", "Goals", "Rules", "Decisions", "Areas",
-          "Human checks", "Size")
-REQUIRED = FIELDS[1:]
+          "Human checks", "Size", "Screens")
+REQUIRED = FIELDS[1:-1]
+DESIGN = "design.md"
+DESIGN_DIR = "design"
+DESIGN_SECTIONS = ("Screens", "Flows", "Visual language", "Components")
+SCREEN_PARTS = ("Purpose", "Layout", "Controls", "States", "Wording", "Mock")
+MOCK_BARRED = ("script", "iframe", "object", "embed", "base", "link", "frame", "frameset", "applet", "portal",
+               "fencedframe")
+MOCK_ADDRESS = ("href", "src", "action", "formaction", "data", "poster", "srcset", "ping", "background", "cite",
+                "xlink:href", "longdesc", "manifest", "codebase", "usemap", "lowsrc", "dynsrc", "profile", "icon",
+                "archive", "classid", "code", "srcdoc")
+MOCK_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.html")
+MOCK_COMMENT = re.compile(r"<!--(?:[^<>!-]|-(?!-))*-->")
+MOCK_IMAGE_TAGS = ("img", "source", "input", "image")
+MOCK_IMAGE_ATTRS = ("src", "srcset", "href", "xlink:href")
 KINDS = ("skeleton", "feature")
 ENFORCEMENTS = ("test", "guardrail", "sensitive path", "check pack", "gate")
-ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d+"}
+ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d+", "S": r"S\d+"}
 DEFAULT_LIMIT = 6
 AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")
 NOT_AN_AGENT = ("", "0", "false", "no", "off")
@@ -377,6 +392,289 @@ def check_items(items, ctx):
     return findings, names
 
 
+def template_placeholders():
+    """Return the [bracketed] placeholders of the design template, none when the template cannot be read."""
+    path = os.path.join(HERE, "..", "skills", "rules", "templates", "project-design.md")
+    try:
+        with open(path, encoding="utf-8") as handle:
+            text = re.sub(r"<!--.*?-->", "", handle.read(), flags=re.DOTALL)
+    except OSError:
+        return []
+    return sorted(set(re.findall(r"\[[^\[\]\n]+\]", text)))
+
+
+def placeholders_left(text):
+    """Return the template placeholders that are the whole content of a table cell or of a line of the text.
+
+    A line is read after its heading marks, list marker and 'Label:' prefix, so 'Hello, [name]' is wording, not a
+    placeholder left."""
+    template, left = set(template_placeholders()), set()
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("|"):
+            candidates = [cell.strip() for cell in stripped.strip("|").split("|")]
+        else:
+            stripped = re.sub(r"^(?:#+|[-*+]|\d+[.)])\s+", "", stripped)
+            candidates = [stripped, re.sub(r"^[^\[\]:]{1,60}:\s+", "", stripped)]
+        left.update(each for each in candidates if each in template)
+    return left
+
+
+def screen_sections(lines):
+    """Return [(token, {part name in lower case: its lines})] for each '## S..' section of design.md, in order."""
+    found, part = [], None
+    for line in lines:
+        if re.match(r"^##\s", line):
+            head = re.match(r"^##\s+(S[-_.]?\d[\w.-]*?):?(?:\s|$)", line, re.IGNORECASE)
+            found.append((head.group(1), {}) if head else None)
+            part = None
+        elif found and found[-1] is not None:
+            sub = re.match(r"^###\s+(.*\S)", line)
+            if sub:
+                part = sub.group(1).strip().lower()
+                found[-1][1].setdefault(part, [])
+            elif part:
+                found[-1][1][part].append(line)
+    return [each for each in found if each]
+
+
+def has_content(lines):
+    """Say whether the lines hold text or at least one table body row."""
+    return any(line.strip() and not line.strip().startswith("|") for line in lines) or bool(table_rows(lines))
+
+
+def css_problems(text):
+    """Return what in style text is refused: @import, image-set, expression, a url( that is not #id or an image."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    text = re.sub(r"\\([0-9a-fA-F]{1,6})\s?", lambda each: chr(min(int(each.group(1), 16), 0x10FFFF)), text)
+    flat = re.sub(r"\\(.)", r"\1", text, flags=re.DOTALL).lower()
+    found = ["imports a stylesheet"] if "@import" in flat else []
+    allowed = re.compile(r"url\(\s*[\"']?\s*(?:#|data:image/)")
+    if any(not allowed.match(flat[each.start():]) for each in re.finditer(r"url\(", flat)):
+        found.append("holds a style address that is not #id or an inline image")
+    if re.search(r"image-set\(|image\(|cross-fade\(|expression\(|(?<![\w-])src\(", flat):
+        found.append("holds a style function that loads an address")
+    return found
+
+
+class MockScan(HTMLParser):
+    """Read a mock with the standard library's HTML parser and note what it must not hold."""
+
+    def __init__(self, siblings):
+        super().__init__(convert_charrefs=False)
+        self.siblings, self.problems, self.style, self.in_style, self.starts = siblings, [], [], False, 0
+        self.foreign = 0
+
+    def note(self, why):
+        """Record a problem once."""
+        if why not in self.problems:
+            self.problems.append(why)
+
+    def address_ok(self, tag, name, value):
+        """Say whether an address attribute holds only a #fragment, another mock, or (for an image) an inline image."""
+        if re.fullmatch(r"#\S*", value) or value.split("#", 1)[0] in self.siblings:
+            return True
+        return tag in MOCK_IMAGE_TAGS and name in MOCK_IMAGE_ATTRS and re.fullmatch(
+            r"data:image/[a-z0-9.+-]+[;,][^\s\"'<>]*", value, re.IGNORECASE) is not None
+
+    def handle_starttag(self, tag, attrs):
+        attrs = [(name.lower(), value or "") for name, value in attrs]
+        names = dict(attrs)
+        self.starts += tag != "style"
+        if tag in MOCK_BARRED:
+            self.note(f"holds the element <{tag}>")
+        if tag == "meta" and "http-equiv" in names:
+            self.note("holds <meta http-equiv>")
+        target = names.get("attributename", "").strip().lower()
+        if tag in ("set", "animate") and re.match(r"(?:xlink:)?href$|on", target):
+            self.note(f"holds <{tag}> that changes an address or a handler")
+        for name, value in attrs:
+            if name.startswith("on"):
+                self.note(f"holds the event-handler attribute {name}")
+            if name in MOCK_ADDRESS and not self.address_ok(tag, name, value):
+                self.note(f"holds the address {value[:40]!r} in {name}, which is not a #fragment, a mock in "
+                          f"{DESIGN_DIR}/ or an inline image")
+            if name == "style" or "url(" in value.lower():
+                for why in css_problems(value):
+                    self.note(why)
+        if tag in ("svg", "math"):
+            self.foreign += 1
+        if tag == "style" and self.foreign:
+            self.note("holds <style> inside <svg> or <math>, which browsers read as markup")
+        self.in_style = self.in_style or tag == "style"
+
+    def handle_endtag(self, tag):
+        self.in_style = self.in_style and tag != "style"
+        if tag in ("svg", "math") and self.foreign:
+            self.foreign -= 1
+
+    def handle_data(self, data):
+        if self.in_style:
+            self.style.append(data)
+            if "<" in data:
+                self.note("holds a < inside <style>, which a browser may read as markup")
+        elif re.search(r"<[A-Za-z/!?]", data):
+            self.note("holds markup the parser could not read")
+
+    def handle_decl(self, decl):
+        if not decl.lower().startswith("doctype"):
+            self.note("holds a declaration other than the doctype")
+
+    def handle_pi(self, data):
+        self.note("holds a processing instruction")
+
+    def unknown_decl(self, data):
+        self.note("holds a declaration the parser could not read")
+
+
+def mock_problems(text, siblings):
+    """Return what a mock holds that is refused: a script or frame, an event handler, or an address outside the folder.
+
+    Allowed, never listed refused: an address attribute holds only a #fragment, the file name of a mock in design/, or
+    an inline image. A plain-text check with the standard library's parser, not a browser sandbox."""
+    scan = MockScan(siblings)
+    if any(not MOCK_COMMENT.match(text, each.start()) for each in re.finditer(r"<!--", text)):
+        scan.note("holds a comment that browsers and the parser may read differently")
+    try:
+        scan.feed(text)
+        scan.close()
+    except Exception:  # the parser cannot make sense of it: refuse, never pass
+        return ["cannot be read as HTML"]
+    bare = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    bare = re.sub(r"<style\b.*?</style\s*>", "", bare, flags=re.DOTALL | re.IGNORECASE)
+    if len(re.findall(r"<[A-Za-z]", bare)) != scan.starts or "<!--" in bare:
+        scan.note("holds markup the parser could not read")
+    if re.search(r"<\s*script", text, re.IGNORECASE):
+        scan.note("holds the element <script>")
+    for why in css_problems("\n".join(scan.style)):
+        scan.note(why)
+    return scan.problems
+
+
+def through_link(folder, path):
+    """Say whether any part of a relative path under the folder is a symbolic link."""
+    parts = path.split("/")
+    return any(os.path.islink(os.path.join(folder, *parts[:count])) for count in range(1, len(parts) + 1))
+
+
+def mock_findings(folder, screen, mock):
+    """Return the findings for one screen's Mock path: it is an .html file under design/ with nothing refused."""
+    path = posixpath.normpath(mock.replace("\\", "/"))
+    full = os.path.join(folder, *path.split("/"))
+    parts = path.split("/")
+    if not path.startswith(DESIGN_DIR + "/") or ".." in parts or not MOCK_NAME.fullmatch(parts[-1]):
+        return [f"{DESIGN}: {screen} Mock '{mock}' is not an .html file under {DESIGN_DIR}/"]
+    if through_link(folder, path) or not os.path.isfile(full):
+        return [f"{DESIGN}: {screen} Mock '{mock}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
+    inner = os.path.join(folder, DESIGN_DIR)
+    siblings = {name for name in os.listdir(inner)
+                if MOCK_NAME.fullmatch(name) and os.path.isfile(os.path.join(inner, name))}
+    with open(full, "rb") as handle:
+        text = handle.read().decode("utf-8", errors="replace")
+    return [f"{path}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
+
+
+def flow_findings(text, goals, known):
+    """Return the findings for the flows: each has a known goal and numbered steps naming only known screens."""
+    flows, current = [], None
+    for line in section(text, "Flows"):
+        head = re.match(r"^###\s+(.*\S)", line)
+        if head:
+            current = (head.group(1).split(":")[0].split()[0], [], [])
+            flows.append(current)
+        elif current:
+            goal = re.match(r"^\s*(?:[-*]\s*)?Goal:\s*(.*)$", line)
+            step = re.match(r"^\s*\d+[.)]\s+(.*)$", line)
+            if goal:
+                current[1].append(goal.group(1))
+            elif step:
+                current[2].append(step.group(1))
+    found = []
+    for name, goal_lines, steps in flows:
+        named = re.findall(r"\bG\d+\b", " ".join(goal_lines))
+        found += [f"{DESIGN}: flow {name} names no goal ('- Goal: G1')"] if not named else []
+        found += [f"{DESIGN}: flow {name} names goal {goal}, which does not exist"
+                  for goal in dict.fromkeys(named) if goal not in goals]
+        refs = re.findall(r"\bS\d+\b", " ".join(steps))
+        found += [f"{DESIGN}: flow {name} has no numbered step naming a screen"] if not refs else []
+        found += [f"{DESIGN}: flow {name} names screen {ref}, which does not exist"
+                  for ref in dict.fromkeys(refs) if ref not in known]
+    return found
+
+
+def item_screen_findings(items, known):
+    """Return the findings for each item's Screens field, and for any screen that no item names."""
+    found, named = [], set()
+    for token, _, fields, _ in items:
+        value = fields.get("Screens", "").split("<!--")[0].strip().strip("`").strip()
+        areas = [] if is_empty(fields.get("Areas", "none")) else [area.lower() for area in words(fields["Areas"])]
+        if not value and "ui" in areas:
+            found.append(f"backlog.md: {token} has Areas ui but no 'Screens' field (S1, S2 or none)")
+        elif value.startswith("["):
+            found.append(f"backlog.md: {token} 'Screens' is still the template's placeholder")
+        elif value.lower() != "none":
+            refs = words(value)
+            named.update(refs)
+            found += [f"backlog.md: {token} names screen {ref}, which does not exist"
+                      for ref in refs if ref not in known]
+    return found + [f"{DESIGN}: screen {screen} is named by no item" for screen in sorted(known) if screen not in named]
+
+
+def design_findings(folder, goals, items):
+    """Return the findings for design.md and design/, or for a design/ or a Screens value with no design.md."""
+    path = os.path.join(folder, DESIGN)
+    if not os.path.isfile(path):
+        found = [f"{DESIGN_DIR}/ is there but {DESIGN} is not: write {DESIGN} or remove the folder"] \
+            if os.path.lexists(os.path.join(folder, DESIGN_DIR)) else []
+        for token, _, fields, _ in items:
+            value = fields.get("Screens", "").split("<!--")[0].strip().strip("`").strip()
+            if value and value.lower() != "none":
+                found.append(f"backlog.md: {token} names Screens '{value}' but the folder has no {DESIGN}; "
+                             "write none or remove the line")
+        return found
+    text = re.sub(r"<!--.*?-->", "", read_text(path), flags=re.DOTALL)
+    lines = text.splitlines()
+    have = {line[3:].strip().lower() for line in lines if line.startswith("## ")}
+    found = [f"{DESIGN}: section '## {title}' is missing" for title in DESIGN_SECTIONS if title.lower() not in have]
+    found += [f"{DESIGN}: the template's placeholder {each} is still there"
+              for each in sorted(placeholders_left(text))]
+    rows = [cells for cells in table_rows(section(text, "Screens")) if re.match(r"^S", cells[0], re.IGNORECASE)]
+    problems, known = id_findings(DESIGN, "S", rows)
+    found += problems
+    sections = screen_sections(lines)
+    tokens = [token for token, _ in sections]
+    found += [f"{DESIGN}: '## {token}' is not an S ID; an ID is S and digits (S1 style, no other characters)"
+              for token in tokens if not re.fullmatch(ID_FORMS["S"], token)]
+    found += [f"{DESIGN}: '## {token}' is used more than once" for token in dict.fromkeys(tokens)
+              if tokens.count(token) > 1]
+    found += [f"{DESIGN}: {screen} has a row in '## Screens' but no '## {screen}' section"
+              for screen in sorted(known) if screen not in tokens]
+    found += [f"{DESIGN}: '## {token}' has no row in '## Screens'"
+              for token in dict.fromkeys(tokens) if re.fullmatch(ID_FORMS["S"], token) and token not in known]
+    named = set()
+    for token, parts in sections:
+        if token not in known:
+            continue
+        found += [f"{DESIGN}: {token} has no {name}" for name in SCREEN_PARTS
+                  if not has_content(parts.get(name.lower(), []))]
+        mock = next((line.strip().lstrip("-* ").strip("` ") for line in parts.get("mock", []) if line.strip()), "")
+        if mock and mock.lower() != "none":
+            found += mock_findings(folder, token, mock)
+            named.add(posixpath.normpath(mock.replace("\\", "/")))
+    inner = os.path.join(folder, DESIGN_DIR)
+    if os.path.islink(inner):
+        found.append(f"{DESIGN_DIR}: symbolic links are not allowed in the project folder")
+    for root, dirs, names in [] if os.path.islink(inner) else os.walk(inner):
+        for name in dirs + names:
+            full = os.path.join(root, name)
+            rel = os.path.relpath(full, folder).replace(os.sep, "/")
+            if os.path.islink(full):
+                found.append(f"{rel}: symbolic links are not allowed in the project folder")
+            elif os.path.isfile(full) and rel not in named:
+                found.append(f"{rel}: named by the Mock of no screen")
+    return found + flow_findings(text, goals, known) + item_screen_findings(items, known)
+
+
 def check_folder(folder, settings):
     """Return (item count, findings) for a project folder."""
     missing = [name for name in FILES if not os.path.isfile(os.path.join(folder, name))]
@@ -422,6 +720,7 @@ def check_folder(folder, settings):
     named = {ref for _, _, fields, _ in items for ref in words(fields.get("Goals", ""))}
     findings += [f"brief.md: goal {goal} is named by no item" for goal in goal_rows_in_order(goal_rows, goals)
                  if goal not in named]
+    findings += design_findings(folder, goals, items)
     tests = preflight_value(text["preflight.md"], "Unit tests")
     first = items[0] if items else None
     if tests is not None and is_empty(tests):

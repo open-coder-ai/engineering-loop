@@ -1,7 +1,9 @@
 # Backlog: [project]
 <!-- Items in the order they should run. An ID is W and three digits. One item is one run.
      In an empty repo the first item is a skeleton: Kind skeleton, After none. A repair item is made by the
-     driver, never written here. Areas: api, ui, data, security, infra, dependencies, docs, a pack in checks/, or none. -->
+     driver, never written here. Areas: api, ui, data, security, infra, dependencies, docs, a pack in checks/, or none.
+     Screens: the screen IDs of design.md the item builds (S1, S2), or none. Only when the folder has a design.md,
+     where an item with Areas ui must have the line; with no design.md, delete the line. -->
 
 ## M1: [milestone name]
 
@@ -14,5 +16,6 @@
 - Not doing: [what this item leaves to another item, with its ID]
 - Goals: G1 · Rules: P1 · Decisions: D1
 - Areas: [api, ui, data, security, infra, dependencies, docs, or none]
+- Screens: [S1, S2, or none]
 - Human checks: [H... or none]
 - Size: about [n] tasks
