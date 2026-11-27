@@ -1,7 +1,7 @@
 {
 "_": "Every word of the README guardrails figure (guardrails.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs guardrails); each control is taken from the code and the docs on main.",
 "layout": "board",
-"height": 890,
+"height": 950,
 "title": "Where the loop's guardrails connect, and what each one protects.",
 "frames": [
 {
@@ -9,14 +9,14 @@
 "x": 8,
 "y": 30,
 "w": 718,
-"h": 840
+"h": 900
 },
 {
 "label": "Protects",
 "x": 748,
 "y": 30,
 "w": 126,
-"h": 840,
+"h": 900,
 "repo": true
 }
 ],
@@ -194,7 +194,7 @@
 {
 "id": "c2",
 "x": 520,
-"y": 296,
+"y": 334,
 "w": 180,
 "fill": "plan",
 "name": "Tests lock",
@@ -209,7 +209,7 @@
 {
 "id": "c3",
 "x": 520,
-"y": 413,
+"y": 451,
 "w": 180,
 "fill": "plan",
 "name": "Status hash record",
@@ -224,7 +224,7 @@
 {
 "id": "c4",
 "x": 520,
-"y": 530,
+"y": 568,
 "w": 180,
 "fill": "plan",
 "name": "Merge check",
@@ -239,7 +239,7 @@
 {
 "id": "c5",
 "x": 520,
-"y": 634,
+"y": 672,
 "w": 180,
 "fill": "plan",
 "name": "Guard scan",
@@ -258,7 +258,7 @@
 {
 "id": "c6",
 "x": 520,
-"y": 777,
+"y": 815,
 "w": 180,
 "fill": "plan",
 "name": "Final gate",
@@ -277,12 +277,12 @@
 "w": 104,
 "fill": "specs",
 "name": "Approved plan",
-"line": "the brief, rules, backlog"
+"line": "the brief, rules, backlog, preflight and the design when present"
 },
 {
 "id": "p2",
 "x": 758,
-"y": 296,
+"y": 334,
 "w": 104,
 "fill": "production",
 "name": "The tests",
@@ -291,7 +291,7 @@
 {
 "id": "p3",
 "x": 758,
-"y": 413,
+"y": 451,
 "w": 104,
 "fill": "specs",
 "name": "Loop records",
@@ -300,7 +300,7 @@
 {
 "id": "p4",
 "x": 758,
-"y": 530,
+"y": 568,
 "w": 104,
 "fill": "production",
 "name": "Project branch",
@@ -309,7 +309,7 @@
 {
 "id": "p5",
 "x": 758,
-"y": 634,
+"y": 672,
 "w": 104,
 "fill": "production",
 "name": "Secrets, supply chain",
@@ -318,7 +318,7 @@
 {
 "id": "p6",
 "x": 758,
-"y": 777,
+"y": 815,
 "w": 104,
 "fill": "production",
 "name": "Default branch",
