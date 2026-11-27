@@ -16,7 +16,7 @@ if (!/^[\w-]+$/.test(NAME)) throw new Error(`not a figure name: ${NAME}`);
 const F = JSON.parse(readFileSync(path.join(HERE, `${NAME}.json`), 'utf8'));
 const P = {
   paper: '#FBF7EE', ink: '#2B2A35', soft: '#5C5A6B', line: '#6B6877', accent: '#C2410C', grey: '#8D8A99', chip: '#fff',
-  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8', person: '#E9E1F7' },
+  fill: { you: '#EFE9F9', orchestrator: '#E8E1F6', spec: '#EFE9F9', plan: '#DDEFE0', build: '#DCEAF9', verify: '#F6E2EC', ship: '#ECE6D8', production: '#DDF0EE', specs: '#FBEBC8', human: '#F3ECE8', shared: '#EEEEEB', agent: '#C4D9F4', script: '#D7EBDC' },
 };
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
@@ -219,7 +219,7 @@ const boardFlow = () => {
     ? `<span class="ico ${a.toLowerCase()}" title="${esc(a)}"><svg viewBox="0 0 24 24" width="20" height="20">${ICONS[a]}</svg></span>`
     : `<span class="actor ${a.toLowerCase().replace(/\W+/g, '')}">${esc(a)}</span>`;
   const tags = (b) => (b.actor || []).map(tag).join('');
-  const box = (b) => `<div class="card box" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
+  const box = (b) => `<div class="card box${(b.actor || []).join() === 'AGENT' ? ' agentbox' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
     + `${b.actor ? `<div class="actors">${tags(b)}</div>` : ''}<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
     + (b.where ? `<div class="where">${esc(b.where)}</div>` : '') + '</div>';
   const frame = (f) => `<div class="frame" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px"><b>${esc(f.label)}</b></div>`;
@@ -247,9 +247,9 @@ const boardFlow = () => {
 .box{position:absolute;padding:9px 9px 8px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13px;line-height:16px}
 .box .badge{white-space:normal;font-size:12.5px;line-height:14px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
 .box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:11px}
-.actors{position:absolute;right:7px;top:-19px;display:flex;gap:4px;z-index:3}
+.box.agentbox{border:2px solid #2F6FC0}.actors{position:absolute;right:7px;top:-24px;display:flex;gap:4px;z-index:3}
 .ico{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--c);--bg:var(--c);color:#fff;flex:none}
-.ico svg{position:static;overflow:hidden}.ico.human{--c:#7B5EC7}.ico.agent{--c:#2F6FC0}.ico.script{--c:#2E8B6E}
+.ico svg{position:static;overflow:hidden}.ico.human{--c:#7C716B;--bg:#fff;background:#fff;color:#7C716B;border:2px solid #7C716B}.ico.agent{--c:#1E6FD9;width:37px;height:37px}.ico.agent svg{width:25px;height:25px}.ico.script{--c:#2E8B6E}
 .actor{padding:1px 4px;border-radius:999px;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.03em;white-space:nowrap;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink}}
 .actor.claudecode{border-style:dashed;border-color:${P.grey};color:${P.soft}}
 .frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
