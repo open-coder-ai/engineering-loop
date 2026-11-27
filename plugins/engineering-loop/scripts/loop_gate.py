@@ -1028,7 +1028,8 @@ def unwrapped(tokens, env=None):
                     tokens, ran = words(value), True
                     break
                 options.append(flag)
-                tokens = tokens[2:] if flag in WRAPPER_VALUES.get(wrapper, ()) else tokens[1:]
+                valued = flag in WRAPPER_VALUES.get(wrapper, ()) or wrapper == "exec" and re.fullmatch(r"-[cl]*a", flag)
+                tokens = tokens[2:] if valued else tokens[1:]
             if wrapper == "flock" and not ran and tokens and not tokens[0].startswith("-"):
                 tokens = tokens[1:]
                 if tokens[:1] in (["-c"], ["--command"]) and len(tokens) > 1:
@@ -2527,7 +2528,7 @@ class Judge:
                          "same command: the gate cannot tell which branch is sent. Push in its own command and name "
                          "the branch).")
         if word == "push" and resolved:
-            found += self.push_rules(args, target, options)
+            found += self.push_rules(args, target, options, text)
         if word in ("add", "commit", "rm", "mv") and resolved:
             found += self.specs_rules(word, args, target)
         if word == "add" and resolved and refusable(target):
@@ -2677,7 +2678,7 @@ class Judge:
             return [DryRun("gh api write: a dry run changes nothing on a git host.")]
         return []
 
-    def push_rules(self, args, where, options=()):
+    def push_rules(self, args, where, options=(), text=""):
         """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default."""
         if not known(where):
             return []
@@ -2706,9 +2707,9 @@ class Judge:
                          "merges into it.")
         configured = [] if push_operands(args) else bare_specs(args, options, where, current)
         found += gate_push.refusal(args, configured)
-        if gate_push.built(args):
-            found += self.unreadable(where, "a push names an option or refspec that a variable or a command "
-                                     "substitution builds")
+        if gate_push.expanded(args, text) and (BRANCH.match(current or "") or project_branch(where, current)):
+            found.append(f"{UNREADABLE} (a push word holds a variable or a command substitution, where a flag or a "
+                         "refspec can hide).")
         for source, destination in pushed_refs(args, current, configured):
             if source and LOOP_PREFIX.match(destination) and source != destination:
                 found.append(f"git push sends {source} onto {destination}: a loop branch is pushed only from its own "
@@ -3197,8 +3198,16 @@ class Judge:
 
 
 def judge(command, cwd):
-    """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read."""
-    return Judge().run(command, cwd)
+    """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read.
+
+    A command with a backslash-newline is read twice, joined and with the line broken after a comment, and refused if
+    either reading is: the joiner does not know every place the shell ends a comment.
+    """
+    found = Judge().run(command, cwd)
+    broken = gate_lines.joined(command, broken=True)
+    if "\\\n" in command and broken != gate_lines.joined(command):
+        found += Judge().run(broken, cwd)
+    return found
 
 
 def dry_run_sandbox(folder):

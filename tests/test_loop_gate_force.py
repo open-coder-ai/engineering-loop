@@ -129,15 +129,6 @@ class Force(base.Blind):
         self.git("config", "remote.origin.mirror", "true")
         self.assertIn("remote.<name>.mirror", self.reason("git push"))
 
-    def test_an_option_built_at_run_time_is_unreadable_on_a_loop_branch_and_a_plain_word_is_not(self):
-        for command in ("git push origin -$X", "git push origin HEAD --for$(echo ce)", "git push origin +$B:x",
-                        "git push origin :$B"):
-            self.assertIn("a push names an option or refspec", self.reason(command), command)
-            self.git("checkout", "-q", "main")
-            self.assertNotIn("a push names an option or refspec", self.reason(command), command)
-            self.git("checkout", "-q", LOOP)
-        self.assertIsNone(self.hook("git push origin $BRANCH"))
-
     def test_a_force_in_what_the_gate_cannot_read_follows_its_stance_for_a_loop_branch(self):
         for command in ('eval "$CMD"', "sh <<'END'\ngit push -f\nEND", "printf 'git push -f' | sh", "bash -c \"$X\""):
             self.assertIn(base.UNREADABLE, self.reason(command), command)
@@ -157,6 +148,9 @@ class Force(base.Blind):
     def test_the_forms_are_read_from_the_arguments_alone(self):
         self.assertEqual(gate_push.forms(["-fu", "origin", "HEAD"]), ["--force"])
         self.assertEqual(gate_push.forms(["origin", "HEAD:x", "+a:b"]), ["the forcing refspec +a:b"])
+        self.assertEqual(gate_push.forms(["origin", "$X-f"]), ["--force"])
+        self.assertEqual(gate_push.forms(["origin", "${A:-${B:--f}}"]), ["--force"])
+        self.assertEqual(gate_push.forms(["origin", "${F/#/-f}", "$B"]), [])
         self.assertEqual(gate_push.forms(["-o", "-f", "origin", "HEAD"]), [])
         self.assertEqual(gate_push.forms(["origin"], [":x", "+y"]), [
             "the deleting refspec :x (remote.<name>.push)", "the forcing refspec +y (remote.<name>.push)"])
@@ -169,23 +163,6 @@ class Force(base.Blind):
             self.assertIn("mirror", self.reason("git -c remote.origin.mirror push"), place)
             self.assertIn("mirror", self.reason("git -c remote.origin.mirror=yes push"), place)
             self.assertNotIn("mirror", self.reason("git -c remote.origin.mirror=false push"), place)
-
-    def test_a_variable_in_the_value_of_an_option_forces_nothing_and_passes(self):
-        for command in ("git push --push-option=$X origin HEAD", "git push --signed=$S origin HEAD",
-                        "git push --recurse-submodules=$M origin HEAD", "git push -o$X origin HEAD",
-                        "git push -o $X origin HEAD", "git push --push-option $X origin HEAD",
-                        "git push -uo$X origin HEAD"):
-            self.assertIsNone(self.hook(command), command)
-        for command in ("git push -$X origin HEAD", "git push --$X=y origin HEAD", "git push origin -$X"):
-            self.assertIn("a push names an option or refspec", self.reason(command), command)
-
-    def test_a_default_value_that_is_a_force_is_refused(self):
-        for command in ("git push ${F:--f} origin HEAD", "git push origin HEAD ${F-+HEAD:x}", "git push ${F:=--force}",
-                        "git push origin ${S:-+HEAD:x}", "git push origin ${S:+:feature}", "git push ${F:--delete} x"):
-            self.assertIn(FORCE, self.reason(command), command)
-        for command in ("git push origin ${B:-HEAD}", "git push ${R:-origin} HEAD",
-                        "git push -u origin ${B:-loop/001-export}"):
-            self.assertNotIn(FORCE, self.reason(command), command)
 
     def test_a_wrapper_before_git_is_read(self):
         for command in ("builtin command git push -f", "exec -a x git push -f", "exec git push --force",

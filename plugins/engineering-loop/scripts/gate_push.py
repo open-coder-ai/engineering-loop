@@ -6,8 +6,11 @@ FORCING = {"--force": 5, "--force-with-lease": 5, "--force-if-includes": 5, "--m
 VALUES = {"--push-option": 7, "--repo": 5, "--receive-pack": 6, "--exec": 4}
 REFUSAL = ("git push {what}: an agent never forces a push or deletes a remote branch, so what a remote holds is "
            "never rewritten. Make a new commit instead; an item branch is never rewritten.")
-BUILT = re.compile(r"^[-+:].*[$`]")
-DEFAULT = re.compile(r"\$\{\w+:?[-=+?]([^}]*)\}")
+EXPANSION = re.compile(r"[$`]")
+SAFE_QUOTED = re.compile(r"^(?:--[A-Za-z][\w-]*=|-o)")
+VALUE_NEXT = re.compile(r"^(?:--push-option|-[A-Za-z0-9]*o)$")
+DEFAULT = re.compile(r"\$\{[\w@*#?!$-]*(?:\[[^\]]*\])?:?[-=+?]([^{}$`]*)\}")
+PLAIN = re.compile(r"\$\{[^{}$`]*\}|\$\([^()$`]*\)|`[^`$]*`|\$\w+|\$[@*#?!$0-9-]")
 
 
 def abbreviation(flag, names):
@@ -51,12 +54,23 @@ def spec_forms(specs):
     return found
 
 
+def bare(word):
+    """Return the word with every expansion taken out; a ${NAME:-default} keeps its default text, nested ones too."""
+    previous = None
+    while previous != word:
+        previous = word
+        word = DEFAULT.sub(r"\1", word)
+        if word == previous:
+            word = PLAIN.sub("", word)
+    return word
+
+
 def forms(args, configured=()):
     """Return what a git push does that rewrites or deletes remote history: its flags, refspecs and configured ones.
 
     configured is what remote.<name>.push, remote.<name>.mirror or push.default sends when the push names no refspec.
     """
-    args = [*args, *(literal for token in args for literal in DEFAULT.findall(token))]
+    args = [part.strip("}") for token in args for part in bare(token).split() or [""]]
     flags, words = split_push(args)
     found = []
     for flag in flags:
@@ -77,14 +91,15 @@ def refusal(args, configured=()):
     return [REFUSAL.format(what="with " + ", ".join(found))] if found else []
 
 
-def built(args):
-    """Say whether a push has an option or refspec (-, + or : first) whose name holds a variable or a substitution.
+def expanded(args, text=""):
+    """Say whether a push word holds a variable or a substitution that can hide a flag or a refspec.
 
-    A variable in the value of an option (--signed=$S, -o$X) cannot add a flag, so only the part before it counts.
+    The value of an option is let through when its whole word is in double quotes in the command's text, as
+    "--push-option=$X" or -o "$X": a quoted expansion stays one word and the option name is written out.
     """
+    value = False
     for token in args:
-        name = token.split("=", 1)[0] if token.startswith("--") else re.split(r"o", token, 1)[0] if (
-            token.startswith("-") and not token.startswith("--")) else token
-        if BUILT.search(name):
+        wanted, value = value, bool(VALUE_NEXT.match(token))
+        if EXPANSION.search(token) and not (f'"{token}"' in text and (wanted or SAFE_QUOTED.match(token))):
             return True
     return False

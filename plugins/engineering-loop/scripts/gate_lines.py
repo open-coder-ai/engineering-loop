@@ -1,8 +1,14 @@
-"""Join a shell command's backslash-newline continuations the way the shell does, before any rule reads it."""
+"""Join a shell command's backslash-newline continuations as the shell does, outside comments and quotes."""
+import re
+
+COMMENT = re.compile(r"(?:^|[ \t;&|()])#")
 
 
-def joined(command):
-    """Return the command with each backslash-newline removed, except in single quotes, $'...' and comments."""
+def joined(command, broken=False):
+    """Return the command with each backslash-newline removed, except in single quotes, $'...' and comments.
+
+    With broken, a backslash-newline on a line that holds a # starting a word stays a newline: a comment may end there.
+    """
     out, quote, index, size = [], None, 0, len(command)
     while index < size:
         char = command[index]
@@ -18,6 +24,8 @@ def joined(command):
         elif char == "\\":
             if pair != "\\\n":
                 out.append(pair)
+            elif broken and COMMENT.search(command[command.rfind("\n", 0, index) + 1:index]):
+                out.append("\n")
             index += 2
             continue
         elif quote == '"':
