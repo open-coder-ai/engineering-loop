@@ -11,6 +11,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SOURCE = ".claude-plugin/plugin.json"
 SOURCE_MARKETPLACE = ".claude-plugin/marketplace.json"
+PHASE_FILE = "tools/release_phase.json"
 SHARED = ("name", "version", "description", "author", "repository", "license")
 
 
@@ -71,10 +72,26 @@ def numbers(version):
     return tuple(int(part) for part in re.findall(r"\d+", version))
 
 
+def phase(root):
+    """Return (release_phase, frozen_version) read from the phase file."""
+    data = json.loads(read(os.path.join(root, PHASE_FILE)))
+    return data["release_phase"], data["frozen_version"]
+
+
 def version_check(root, base, explicit=False):
-    """Return (status, message): fail when the plugin changed against base but its version did not increase."""
+    """Return (status, message): frozen phase pins the version; open phase fails when it did not increase."""
     missing = "fail" if explicit else "skip"
     verb = "failed" if explicit else "skipped"
+    found = json.loads(read(os.path.join(root, "plugins", "engineering-loop", SOURCE)))["version"]
+    release_phase, frozen = phase(root)
+    if release_phase == "frozen":
+        if found == frozen:
+            return "ok", f"version check ok (frozen at {frozen})"
+        return "fail", (f"the version is frozen at {frozen} until release preparation, found {found}; set \"version\" "
+                        f"in plugins/engineering-loop/{SOURCE} back to {frozen}, or to unfreeze set "
+                        f"\"release_phase\" to \"open\" in {PHASE_FILE}, then run: python tools/build_packaging.py")
+    if release_phase != "open":
+        return "fail", f"{PHASE_FILE}: release_phase must be \"frozen\" or \"open\", found {release_phase!r}"
     point = None
     if git(root, "rev-parse", "--verify", "--quiet", base + "^{commit}") is not None:
         point = git(root, "merge-base", base, "HEAD")
@@ -83,7 +100,6 @@ def version_check(root, base, explicit=False):
     point = point.strip()
     changed = (git(root, "diff", "--name-only", point, "--", "plugins/engineering-loop") or "").split()
     old = git(root, "show", f"{point}:plugins/engineering-loop/{SOURCE}")
-    found = json.loads(read(os.path.join(root, "plugins", "engineering-loop", SOURCE)))["version"]
     if not changed or old is None:
         return "ok", "version check ok"
     current = json.loads(old)["version"]

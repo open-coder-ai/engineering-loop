@@ -1,4 +1,5 @@
 """Tests that the community files exist, the README links them, and none holds private data or a dead link."""
+import json
 import os
 import re
 import unittest
@@ -79,11 +80,13 @@ class CommunityFiles(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertIn(command, text)
 
-    def test_the_changelog_keeps_an_unreleased_section_and_dates_every_version(self):
+    def test_the_changelog_keeps_an_unreleased_section_that_names_the_manifest_version(self):
         text = read("CHANGELOG.md")
         self.assertRegex(text, r"(?m)^## Unreleased$")
-        versions = re.findall(r"(?m)^## (\d+\.\d+\.\d+)(.*)$", text)
-        self.assertTrue(versions)
-        for number, rest in versions:
+        with open(os.path.join(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json"),
+                  encoding="utf-8") as handle:
+            version = json.load(handle)["version"]
+        self.assertIn(f"\nVersion {version}.\n", text.split("## Unreleased", 1)[1])
+        for number, rest in re.findall(r"(?m)^## (\d+\.\d+\.\d+)(.*)$", text):
             with self.subTest(version=number):
                 self.assertRegex(rest, r"^ - \d{4}-\d{2}-\d{2}")

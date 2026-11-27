@@ -83,7 +83,7 @@ guessed. An item that depends on a failed item is blocked.
 
 ## What has been run
 
-The sixth live project dry run (2026-11-26; Claude Code 2.1.332, plugin 0.12.6, Windows PowerShell 5.1) merged all
+The sixth live project dry run (2026-11-26; Claude Code 2.1.332, a development build of the plugin, Windows PowerShell 5.1) merged all
 three items of the built-in case on the first attempt, with no command denied to an item session; the driver
 reported 1 h 22 min 5 s wall clock. That is one small case in a sandbox, not an average and not a real repository.
 The history of all six is in [Live project dry runs](dry-runs.md).
