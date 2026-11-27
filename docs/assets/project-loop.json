@@ -20,7 +20,7 @@
      "checks": [{"label": "preflight check", "script": "preflight.py"}]},
     {"id": "driver", "col": 1, "row": 5, "fill": "orchestrator", "name": "Project driver",
      "line": "You start it in your own terminal (start, resume, status, stop, finish). It cuts the project branch from the default branch, then starts one fresh session for each item and judges it from git and result.json, never from the session's word.",
-     "checks": [{"label": "project driver", "script": "project_run.py"}]},
+     "checks": [{"label": "project driver", "script": "project_run.py"}, {"label": "guardrail scan (you run it)", "script": "guard_scan.py"}]},
     {"id": "stops", "col": 2, "row": 5, "fill": "ship", "name": "Stops and waits for you",
      "line": "Among others: the project budget is reached. Several items in a row are failed or parked. The branch is still red after one repair run. You ran stop. Each session also has a time limit, and a turn and cost limit if the preflight sets them."},
     {"id": "item", "col": 1, "row": 6, "fill": "build", "name": "One item, one run of the loop",

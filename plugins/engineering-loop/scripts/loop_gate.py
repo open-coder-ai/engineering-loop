@@ -147,6 +147,14 @@ REMOTE_VALUES = PUSH_VALUES + ("--upload-pack", "--sort", "--depth", "--deepen",
                                "--server-option")
 EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
 SPECS_FILES = ("engineering-loop.md", ".production-key")
+STATE_FILES = ("status.json", "status.md", "approval.json", "tests-lock.json")
+STATE_REFUSAL = ("specs repo: {name} is the loop's own state: the driver and the loop's scripts write it, an agent "
+                 "never does ({how}).")
+PYTHON_WRITE = re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][^'"]*['"]"""
+                          r"""|\bwrite_(?:text|bytes)\s*\("""
+                          r"""|\.write\s*\(|\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|"""
+                          r"""copyfile|copy|move)\s*\(""")
+PYTHON_STRING = re.compile(r"""['"]([^'"\n]*[/\\][^'"\n]*)['"]""")
 HOOK_SECONDS = 60
 HOOK_BUDGET = HOOK_SECONDS - 20
 RUN_PROCESS = subprocess.run
@@ -2304,6 +2312,30 @@ def outside_run(path, specs, project, run):
     return []
 
 
+def state_file(path, project, name=None):
+    """Say whether a path is one of the loop's own state files of a project: the status and approval files of its
+    project/ folder, or the item.json and .run/run-log.jsonl of one of its spec folders (names compare casefolded)."""
+    name = (name or os.path.basename(path)).casefold()
+    folder = os.path.dirname(path)
+    if name in STATE_FILES:
+        return folder.casefold() == os.path.join(project, "project").casefold()
+    if name == "item.json":
+        return os.path.dirname(folder) == project and os.path.basename(folder).casefold() != "project"
+    spec = os.path.dirname(folder)
+    return (name == "run-log.jsonl" and os.path.basename(folder).casefold() == ".run"
+            and os.path.dirname(spec) == project)
+
+
+def plain_name(token):
+    """Return a path argument without a Windows long-path prefix and without trailing separators, dots and spaces."""
+    if "\0" in token:
+        raise ValueError("a path with a NUL byte")
+    text = token[4:] if token.startswith("\\\\?\\") else token
+    head, tail = os.path.split(text.rstrip("/\\") or text)
+    stripped = tail.rstrip(" .")
+    return os.path.join(head, stripped) if stripped and tail not in (".", "..") else text
+
+
 class Judge:
     """Judge one shell command text: every commit, pull request and merge in it, and every part it cannot read."""
 
@@ -2408,6 +2440,11 @@ class Judge:
             return self.gh(tokens[1:], folder, text, depth, hops)
         if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
             return self.hook_files(program, tokens[1:], folder)
+        if re.fullmatch(r"python[\d.]*|py", program):
+            code = next((tokens[index + 1] for index, token in enumerate(tokens[1:-1], 1)
+                         if re.fullmatch(r"-[A-Za-z]*c", token)), None)
+            if code is not None:
+                return self.python_state(code, folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
         if BRACES.search(tokens[0]) and GITWORD.search(tokens[0]):
@@ -2551,13 +2588,15 @@ class Judge:
 
         Removing, moving or chmod -x, a copy, link, install, tee, truncate, dd of=, rsync or an in-place sed or perl
         onto it, a directory copy into the git folder that brings its own hooks folder, or a redirection into it. A
-        run's engineering-loop.md and .production-key in the specs repo are not written either.
+        run's engineering-loop.md and .production-key in the specs repo are not written either, nor the project's
+        status.json, status.md, approval.json and tests-lock.json, a spec folder's item.json and .run/run-log.jsonl.
         """
         if program == "chmod" and not removes_exec(args):
             return []
         paths = [os.path.expanduser(token) for token in written_paths(program, args)]
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
-        found = self.specs_files(paths, folder) if program != "chmod" else []
+        found = self.specs_files(paths, folder, "a redirect" if program == "redirect" else program) \
+            if program != "chmod" else []
         in_git = ".git" in os.path.realpath(folder).split(os.sep)
         near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
         repos = {folder, *near}
@@ -2747,16 +2786,81 @@ class Judge:
                                  "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
         return found
 
-    def specs_files(self, paths, folder):
-        """Return the refusal for a write to a project's engineering-loop.md or .production-key in a run's specs."""
+    def protected_ids(self, where):
+        """Return the (device, inode) of each existing state file of the runs at where, to catch a hard link."""
+        found = set()
+        runs = list(self.specs_runs(where))
+        try:
+            root = loop_paths.production_root(self.start or where)
+            if root and known(root):
+                runs += self.specs_runs(loop_paths.resolve(root)["specs"])
+        except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError):
+            pass
+        for specs, project, _ in runs:
+            names = [os.path.join(project, "project", name) for name in STATE_FILES]
+            names += [os.path.join(specs, os.path.basename(project), name) for name in SPECS_FILES]
+            try:
+                for entry in os.listdir(project):
+                    names += [os.path.join(project, entry, "item.json"),
+                              os.path.join(project, entry, ".run", "run-log.jsonl")]
+            except OSError:
+                pass
+            for name in names:
+                try:
+                    stat = os.stat(name)
+                except OSError:
+                    continue
+                found.add((stat.st_dev, stat.st_ino))
+        try:
+            for entry in os.scandir(os.path.join(loop_paths.home(), "project-run")):
+                if entry.name.casefold().endswith(".state.json"):
+                    found.add((entry.stat().st_dev, entry.stat().st_ino))
+        except OSError:
+            pass
+        return found
+
+    def specs_files(self, paths, folder, how="a shell write"):
+        """Return the refusal for a write to a run's engineering-loop.md or .production-key, or to its state files.
+
+        A path counts under its own name and under the name of the file it resolves to (a symbolic link), by case,
+        and with trailing dots and spaces dropped; an existing file that is a hard link to a state file counts too.
+        """
         found = []
         for token in paths:
-            if os.path.basename(token) in SPECS_FILES:
-                path = os.path.realpath(os.path.join(folder, token))
-                if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, _ in
-                       self.specs_runs(nearest_folder(folder, token))):
-                    found.append(f"specs repo: {os.path.basename(path)} of a project is not changed during a run.")
-        return found
+            token = plain_name(token)
+            path = os.path.realpath(os.path.join(folder, token))
+            where = nearest_folder(folder, token)
+            for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
+                if name in SPECS_FILES:
+                    if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, _ in self.specs_runs(where)):
+                        found.append(f"specs repo: {name} of a project is not changed during a run.")
+                elif name.endswith(".state.json"):
+                    if os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), "project-run")):
+                        refusal = STATE_REFUSAL.format(name=name, how=how)
+                        found.append(refusal.replace("specs repo: ", "driver record: ", 1))
+                elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
+                    if any(state_file(path, os.path.realpath(project), name)
+                           for _, project, _ in self.specs_runs(where)):
+                        found.append(STATE_REFUSAL.format(name=name, how=how))
+            if not found:
+                try:
+                    stat = os.stat(path)
+                    linked = stat.st_nlink > 1 and (stat.st_dev, stat.st_ino) in self.protected_ids(where)
+                except OSError:
+                    linked = False
+                if linked:
+                    found.append(STATE_REFUSAL.format(name=os.path.basename(token), how=how))
+        return list(dict.fromkeys(found))
+
+    def python_state(self, code, folder):
+        """Return the refusal for python -c code that writes a state file by a path with a folder (best effort)."""
+        if not PYTHON_WRITE.search(code):
+            return []
+        literals = [text for text in PYTHON_STRING.findall(code)
+                    if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
+                    in (*STATE_FILES, "item.json", "run-log.jsonl")
+                    or text.rstrip(" .").casefold().endswith(".state.json")]
+        return self.specs_files(literals, folder, "python -c opens it for writing")
 
     @staticmethod
     def lookup(folder, reference, repo):
@@ -3147,6 +3251,22 @@ def judged(command, repo):
     return head + "\n".join(f"- {item}" for item in [*dry, *rest]) if findings else ""
 
 
+FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
+
+
+def file_judged(tool, path, repo):
+    """Return the hook's refusal for a Write or Edit tool call on one of the loop's own state files, else nothing.
+
+    The plugin's hook matcher sends Write and Edit calls here; MultiEdit and NotebookEdit are not matched.
+    """
+    if not path:
+        return ""
+    judge_ = Judge()
+    judge_.start = repo
+    found = judge_.specs_files([os.path.expanduser(path)], repo, f"the {tool} tool")
+    return "Engineering loop: refused.\n" + "\n".join(f"- {item}" for item in found) if found else ""
+
+
 POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bash commands, not PowerShell, so it "
                       "cannot judge this one. Run it with the Bash tool.")
 
@@ -3164,7 +3284,10 @@ def hook():
         tool = payload.get("tool_name")
         repo = payload.get("cwd") or "."
         command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
-        if not isinstance(command, str) or not isinstance(repo, str):
+        target = payload["tool_input"].get("file_path") or payload["tool_input"].get("notebook_path") \
+            if tool in FILE_TOOLS else None
+        if not isinstance(command, str) or not isinstance(repo, str) or not isinstance(target or "", str) \
+                or "\0" in (target or ""):
             raise TypeError("the command or folder is not text")
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         deny(UNREADABLE_INPUT)
@@ -3178,7 +3301,7 @@ def hook():
                     deny(POWERSHELL_REFUSAL)
                 return 0
             try:
-                reason = judged(command, repo)
+                reason = file_judged(tool, target, repo) if tool in FILE_TOOLS else judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
                 if not (guarded or watching_command(command, repo)):
                     return 0

@@ -1,0 +1,66 @@
+name: I ran the loop and…
+description: You ran the engineering loop and want to tell us what happened, good or bad. No bug needed.
+title: "[ran]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for running the loop. The run summary the loop writes has the numbers; paste them, short is fine.
+        For a vulnerability, do not open a public issue: use the private security advisory link in the issue chooser.
+        Do not paste secrets, tokens or private file paths: check the summary before you post it.
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: The `version` in the plugin manifest you installed.
+    validations:
+      required: true
+  - type: input
+    id: claude-code-version
+    attributes:
+      label: Claude Code version
+      description: Output of `claude --version`, or the agent and its version.
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      description: e.g. macOS 15.1, Ubuntu 24.04, Windows 11.
+    validations:
+      required: true
+  - type: textarea
+    id: ran
+    attributes:
+      label: What you ran
+      description: The commands or skills, verbatim.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: table
+    attributes:
+      label: The stage table
+      description: The stage table from the run summary (spec, plan, build, verify, ship).
+    validations:
+      required: true
+  - type: textarea
+    id: numbers
+    attributes:
+      label: Run summary numbers
+      description: Result, questions asked, decisions made, fix rounds, spend, CI runs and failures fixed. Write "unmeasured" for a number you do not have.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Anything the summary does not say. Paste output verbatim.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true

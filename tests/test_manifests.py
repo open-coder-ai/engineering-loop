@@ -88,7 +88,7 @@ class Manifests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             out = os.path.join(folder, "engineering-loop")
             self.assertEqual(self.build("--build", "goose", "--out", out)[0], 0)
-            self.assertEqual(sorted(os.listdir(out)), ["scripts", "skills"])
+            self.assertEqual(sorted(os.listdir(out)), ["guardrails", "scripts", "skills"])
             self.assertEqual(self.build("--build", "goose", "--out", out)[0], 0)
 
     def test_no_root_plugin_json_is_committed_for_copilot_to_pick_up(self):

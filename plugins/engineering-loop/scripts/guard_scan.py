@@ -1,0 +1,209 @@
+"""Scan a git range with the guardrail packs the index lists and print only what the change adds."""
+import argparse
+import collections
+import hashlib
+import json
+import os
+import sys
+import traceback
+
+from guard_checks import report
+from guard_checks.base import DATA, GUARDRAILS, ChangedFile, Finding, compiled, data  # noqa: F401
+from guard_checks.gitchange import changed_files
+from guard_checks.secrets import fixture_marker_used, secret_file_name, secret_pattern
+from guard_checks.supply_chain import install_script, lockfile_without_manifest, unpinned_action
+from guard_checks.text_checks import invisible_char, unconditional_test_skip
+from loop_md import console_replace, stop
+
+INDEX = os.path.join(GUARDRAILS, "packs.json")
+MODES = ("report", "enforce")
+REGISTRY = {
+    "secrets/credential-pattern": secret_pattern,
+    "secrets/fixture-marker-used": fixture_marker_used,
+    "secrets/secret-file-name": secret_file_name,
+    "supply-chain/unpinned-action": unpinned_action,
+    "supply-chain/install-script": install_script,
+    "supply-chain/lockfile-without-manifest": lockfile_without_manifest,
+    "text/invisible-character": invisible_char,
+    "tests/unconditional-skip": unconditional_test_skip,
+}
+
+
+def baseline(change):
+    """Return the change as it stood before: each file at its old path with its old text, nothing changed."""
+    return [ChangedFile(file.old_path or file.path, file.old, None if file.kind == "added" else file.old, "unchanged")
+            for file in change]
+
+
+def added_findings(check, change, before):
+    """Return what check finds in change and did not find in before (a renamed file is compared under its new path)."""
+    current = check(change)
+    if not current:
+        return []
+    moved = {file.old_path: file.path for file in change if file.old_path}
+    seen = collections.Counter((moved.get(item.file, item.file), item.key or item.message) for item in check(before))
+    new = []
+    for item in sorted(current, key=lambda found: (found.file, found.line)):
+        identity = (item.file, item.key or item.message)
+        if seen[identity] > 0:
+            seen[identity] -= 1
+        else:
+            new.append(item)
+    return new
+
+
+def load_index(path):
+    """Return the packs of an index file by id, or stop when it is not a valid index."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            packs = json.load(handle)["packs"]
+        by_id = {}
+        for pack in packs:
+            if not (isinstance(pack["id"], str) and pack["id"] and pack["id"] not in by_id):
+                raise ValueError(f"pack id {pack['id']!r} is empty or repeated")
+            if not all(isinstance(pack[key], str) and pack[key] for key in ("title", "purpose")):
+                raise ValueError(f"pack {pack['id']}: title and purpose are required")
+            if not (isinstance(pack["propose_when"], list) and all(isinstance(w, str) for w in pack["propose_when"])):
+                raise ValueError(f"pack {pack['id']}: propose_when is a list of words")
+            if pack["mode"] not in MODES or pack.get("unscanned", "fail") not in ("fail", "warn"):
+                raise ValueError(f"pack {pack['id']}: mode is report or enforce, unscanned is fail or warn")
+            unknown = [check for check in pack["checks"] if check not in REGISTRY]
+            if unknown or not pack["checks"]:
+                raise ValueError(f"pack {pack['id']}: unknown or no checks {unknown}; known: {sorted(REGISTRY)}")
+            by_id[pack["id"]] = pack
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        stop(f"{path} is not a valid pack index: {error}")
+    return by_id
+
+
+def index_info(path):
+    """Return the index file's path and sha256, so a swapped index shows in the output."""
+    with open(path, "rb") as handle:
+        return {"path": path.replace(os.sep, "/"), "sha256": hashlib.sha256(handle.read()).hexdigest()}
+
+
+def views(change):
+    """Return the change once per reading of its files: the UTF-8 one, then each other plausible decoding."""
+    count = max((len(file.extra) for file in change), default=0)
+    return [[file._replace(old=file.extra[i][0], new=file.extra[i][1], extra=()) if i < len(file.extra)
+             else file._replace(extra=()) for file in change] for i in range(count + 1)]
+
+
+def scan(change, pack):
+    """Return what a pack's checks add under every reading of the files (any one counts), then the files not scanned."""
+    found = {}
+    for check in pack["checks"]:
+        for view in views(change) if data("checks.json").get(check, {}).get("all_readings") else [change]:
+            for item in added_findings(REGISTRY[check], view, baseline(view)):
+                found.setdefault((item.check, item.file, item.line), item)
+    refuse = pack["mode"] == "enforce" and pack.get("unscanned", "fail") == "fail"
+    skipped = [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
+                       "blocker" if refuse else "warning", file.skipped)
+               for file in change if file.skipped in ("too-large", "unreadable")]
+    skipped += [Finding("scan/submodule-not-scanned", file.path, 0, "a submodule is not scanned", "minor", "submodule")
+                for file in change if file.skipped == "submodule"]
+    return list(found.values()) + skipped
+
+
+def run_pack(change, pack):
+    """Return (findings, outcome, error text): pass, fail (a blocker), skipped (no files) or error (a check crashed)."""
+    if not change:
+        return [], "skipped", None
+    try:
+        found = scan(change, pack)
+    except Exception as error:  # a crashing check must end as an error outcome, not a pass
+        return [], "error", f"{type(error).__name__}: {error}"
+    return found, "fail" if any(item.severity == "blocker" for item in found) else "pass", None
+
+
+def command_scan(args):
+    """Scan base..head with the named packs and print the findings; return the exit code."""
+    path = args.index or INDEX
+    info = index_info(path)
+    if args.expect_index_sha256 and args.expect_index_sha256.lower() != info["sha256"]:
+        stop(f"the index {info['path']} has sha256 {info['sha256']}, not the expected {args.expect_index_sha256}")
+    if args.index:
+        print(report.esc(f"index: {info['path']} sha256:{info['sha256']}"), file=sys.stderr)
+    index = load_index(path)
+    wanted = [name for name in args.packs.split(",") if name]
+    unknown = [name for name in wanted if name not in index]
+    if not wanted or unknown:
+        stop(f"unknown or no packs {unknown or ''}; the index holds: {', '.join(sorted(index))}")
+    change, skipped = changed_files(args.repo, args.base, args.head)
+    results = [(index[name], *run_pack(change, index[name])) for name in dict.fromkeys(wanted)]
+    enforced = any(item.severity == "blocker" for pack, items, _, _ in results if pack["mode"] == "enforce"
+                   for item in items)
+    errors = [(pack["id"], why) for pack, _, outcome, why in results if outcome == "error"]
+    code = 2 if errors else 1 if enforced else 0
+    not_scanned = sum(1 for file in change if file.skipped)
+    if args.format == "json":
+        report.print_json(results, len(change), info, skipped, code, not_scanned)
+    elif code == 2:
+        print(report.NOT_RUN)
+    else:
+        report.print_text(results, len(change), info, not args.no_header, skipped, not_scanned)
+    for name, why in errors:
+        print(report.esc(f"error: pack {name} could not run: {why}"), file=sys.stderr)
+    return code
+
+
+def command_packs(args):
+    """Print the pack index: id, mode, title, purpose, checks and the words that propose it."""
+    index = load_index(args.index or INDEX)
+    if args.format == "json":
+        print(json.dumps(list(index.values()), indent=2))
+        return 0
+    for pack in index.values():
+        print(f"{pack['id']} [{pack['mode']}] {pack['title']}")
+        print(f"  purpose: {pack['purpose']}")
+        print(f"  checks: {', '.join(pack['checks'])}")
+        print(f"  propose when: {', '.join(pack['propose_when'])}")
+    return 0
+
+
+def build_parser():
+    """Return the argument parser: scan and packs."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    scanning = commands.add_parser("scan", help="scan base..head; exit 1: an enforce blocker, 2: not run")
+    scanning.add_argument("--repo", required=True)
+    scanning.add_argument("--base", required=True)
+    scanning.add_argument("--head", required=True)
+    scanning.add_argument("--packs", required=True, help="comma-separated pack ids from the index")
+    scanning.add_argument("--format", choices=("findings", "json"), default="findings")
+    scanning.add_argument("--no-header", action="store_true",
+                          help="leave out the index line: the output is then only findings rows")
+    listing = commands.add_parser("packs", help="list the pack index")
+    listing.add_argument("--format", choices=("text", "json"), default="text")
+    for each in (scanning, listing):
+        each.add_argument("--index", help="a pack index file (default: the plugin's own)")
+    scanning.add_argument("--expect-index-sha256", metavar="HEX", help="exit 2 unless the index has this sha256")
+    return parser
+
+
+def not_run(fmt, why):
+    """Print on stdout that the guardrails did not run (the stderr message came first), as JSON when asked for."""
+    print(json.dumps({"guardrails": "not run", "exit": 2, "error": why}) if fmt == "json" else report.NOT_RUN)
+
+
+def main(argv=None):
+    """Run the command and exit 0 (pass or report mode), 1 (an enforce-mode blocker) or 2 (could not run, any error)."""
+    console_replace()
+    fmt = "json" if "--format" in (argv or sys.argv) and "json" in (argv or sys.argv) else None
+    try:
+        args = build_parser().parse_args(argv)
+        code = command_scan(args) if args.command == "scan" else command_packs(args)
+    except SystemExit as stopped:
+        if stopped.code in (0, None):
+            raise
+        not_run(fmt, "stopped")
+        sys.exit(2)
+    except Exception:  # anything unforeseen is "could not run", never a refusal (exit 1)
+        print("error: " + report.esc(traceback.format_exc().strip().splitlines()[-1]), file=sys.stderr)
+        not_run(fmt, "unexpected error")
+        sys.exit(2)
+    sys.exit(code)
+
+
+if __name__ == "__main__":
+    main()

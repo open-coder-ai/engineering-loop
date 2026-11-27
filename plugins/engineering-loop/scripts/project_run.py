@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import selectors
+import shutil
 import signal
 import subprocess
 import sys
@@ -71,6 +72,10 @@ class Stopped(Exception):
         """Keep the reason and what the person must do."""
         super().__init__(reason)
         self.reason, self.needs = reason, needs
+
+
+class StateChanged(Stopped):
+    """status.json or status.md differs from what the driver last wrote."""
 
 
 def now():
@@ -681,6 +686,7 @@ def context(args):
         "preflight": split_command(args.preflight) if args.preflight else PREFLIGHT,
         "gate_check": split_command(args.gate_check) if args.gate_check else GATE_CHECK,
         "lock": os.path.join(run_dir, f"{paths['project']}-{tag}.lock"),
+        "state": os.path.join(run_dir, f"{paths['project']}-{tag}.state.json"),
         "sessions_dir": os.path.join(run_dir, f"{paths['project']}-{tag}-sessions"),
         "stop_file": os.path.join(run_dir, f"{paths['project']}-{tag}.stop"),
         "status": os.path.join(folder, "status.json"), "status_md": os.path.join(folder, "status.md"),
@@ -789,15 +795,82 @@ def render(status):
     return "\n".join(lines) + "\n"
 
 
-def save(ctx, status):
-    """Write status.json and status.md in the project folder."""
+def changed_state(ctx):
+    """Return the names of status.json and status.md that the driver did not write; none before its first save."""
+    if not ctx.get("state"):
+        return []
+    kept = (read_json(ctx["state"]) or {}).get("files") or {}
+    found = []
+    for name, path in (("status.json", ctx["status"]), ("status.md", ctx["status_md"])):
+        accepted = kept.get(name)
+        if isinstance(accepted, list) and accepted and sha256(path) not in accepted:
+            found.append(name)
+    return found
+
+
+def state_stop(ctx, names, kept):
+    """Return the stop for changed status files, naming the item session that ran last; kept says where the copy is."""
+    last = ctx.get("last_session") or (read_json(ctx["state"]) or {}).get("last_session") or {}
+    who = (f"item {last.get('item')} session {last.get('session_id')}" if last.get("session_id")
+           else "no item session has run yet")
+    reason = f"{' and '.join(names)} changed outside the driver"
+    return StateChanged(reason, f"a person to read what changed ({who} ran last); {kept}")
+
+
+def keep_changed(ctx, names):
+    """Copy the changed files next to the session files, outside the specs repo; return where, as a sentence."""
+    os.makedirs(ctx["sessions_dir"], exist_ok=True)
+    for name in names:
+        source = ctx["status"] if name == "status.json" else ctx["status_md"]
+        with contextlib.suppress(OSError):
+            shutil.copyfile(source, os.path.join(ctx["sessions_dir"], f"changed-{name}"))
+    return f"the changed copy is in {ctx['sessions_dir']}"
+
+
+def check_state(ctx, keep=True):
+    """Raise StateChanged when status.json or status.md was changed by anything but the driver."""
+    names = changed_state(ctx)
+    if names:
+        raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
+                         "then run project_run.py accept --repo <repo> to accept the files as they are, and resume")
+
+
+def record_state(ctx, files):
+    """Save, outside the specs repo, the hashes accepted for each status file, and the session that ran last."""
+    if not ctx.get("state"):
+        return
+    state = read_json(ctx["state"]) or {}
+    state["files"] = files
+    if ctx.get("last_session"):
+        state["last_session"] = ctx["last_session"]
+    os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+    write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+
+
+def save(ctx, status, force=False):
+    """Write status.json and status.md in the project folder, and record their hashes outside the specs repo.
+
+    A file changed since the driver's last write raises StateChanged first. With force (a stop or an error is being
+    recorded) the driver's own status is written over it anyway, the changed copy is kept, and the stop says so.
+    """
+    names = changed_state(ctx)
+    if names and not force:
+        raise state_stop(ctx, names, keep_changed(ctx, names))
+    if names:
+        stop = state_stop(ctx, names, keep_changed(ctx, names))
+        status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
     totals = status["totals"]
     totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
     totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
         totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
     totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
-    write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
-    write_atomic(ctx["status_md"], render(status))
+    texts = {"status.json": json.dumps(status, indent=2) + "\n", "status.md": render(status)}
+    hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in texts.items()}
+    before = (read_json(ctx["state"]) or {}).get("files") or {} if ctx.get("state") else {}
+    record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts})
+    write_atomic(ctx["status"], texts["status.json"])
+    write_atomic(ctx["status_md"], texts["status.md"])
+    record_state(ctx, {name: [hashes[name]] for name in texts})
 
 
 def publish(ctx, message, extra=()):
@@ -814,8 +887,10 @@ def publish(ctx, message, extra=()):
         print("warning: the status commit was not pushed", file=sys.stderr)
 
 
-def load_status(ctx):
-    """Return the saved status, or raise Refused when there is none or it is unreadable."""
+def load_status(ctx, guard=True):
+    """Return the saved status; raise Refused when there is none, StateChanged when the driver did not write it."""
+    if guard:
+        check_state(ctx, keep=False)
     status = read_json(ctx["status"])
     if status is None:
         raise Refused(f"no status file at {ctx['status']}; use start")
@@ -1064,6 +1139,8 @@ def run_session(ctx, status, prompt, entry=None):
     totals = status["totals"]
     stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
     session_id = str(uuid.uuid4())
+    held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
+    ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
     mode = ctx["cfg"].get("permissions", "strict")
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"],
                         ctx["specs"], stem + ".settings.json", session_id, permissions=mode)
@@ -1130,6 +1207,7 @@ def run_session(ctx, status, prompt, entry=None):
     if entry is not None:
         entry["elapsed"] = before + time.monotonic() - begun
     count_session(totals, stem + ".out", session_id, started)
+    check_state(ctx)  # whatever the session did to the status files is found before the driver reads or rewrites them
     return finished
 
 
@@ -1542,13 +1620,14 @@ def loop(ctx, status, backlog, preflight=False):
             drive_item(ctx, status, ready["id"], prompt)
         except Stopped as stop:
             status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
-            save(ctx, status)
+            save(ctx, status, force=True)
+            stop = Stopped(status["stopped"]["reason"], status["stopped"]["needs"])
             publish(ctx, f"project status: stopped, {stop.reason}")
             print(f"stopped: {stop.reason}; needed: {stop.needs}")
             return 1
         except Refused as error:
             status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the driver"}
-            save(ctx, status)
+            save(ctx, status, force=True)
             raise
 
 
@@ -1569,6 +1648,8 @@ def start(args):
     try:
         if os.path.exists(ctx["status"]):
             raise Refused("a status file exists: use resume, not start")
+        with contextlib.suppress(OSError, KeyError):
+            os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
         try:
             approval = check_project(ctx, None)
             probe = run_preflight(ctx)
@@ -1630,7 +1711,22 @@ def resume(args):
 def show(args):
     """Print the status as status.md would show it."""
     ctx = context(args)
-    print(render(load_status(ctx)), end="")
+    print(render(load_status(ctx, guard=False)), end="")
+    return 0
+
+
+def accept(args):
+    """Record the hashes of status.json and status.md as they are now: a person's way to accept a hand edit."""
+    ctx = context(args)
+    if not os.path.exists(ctx["status"]):
+        raise Refused(f"no status file at {ctx['status']}; nothing to accept")
+    names = changed_state(ctx)
+    files = {name: [sha256(path)] for name, path in (("status.json", ctx["status"]), ("status.md", ctx["status_md"]))
+             if os.path.exists(path)}
+    record_state(ctx, files)
+    print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
+          else "nothing changed since the driver wrote the status files; recorded them as they are")
+    print("next: project_run.py resume --repo <repo>")
     return 0
 
 
@@ -1678,6 +1774,7 @@ def main(argv=None):
         ("start", start, "create the project branch and run every item"),
         ("resume", resume, "carry on from status.json"),
         ("status", show, "print the status"),
+        ("accept", accept, "accept status.json and status.md as they are after a hand edit"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
@@ -1698,6 +1795,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return args.run(args)
+    except Stopped as halt:
+        print(f"stopped: {halt.reason}; needed: {halt.needs}")
+        return 1
     except Refused as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
