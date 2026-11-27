@@ -20,6 +20,12 @@ def load(*parts):
         return json.load(handle)
 
 
+LIBRARIES = (
+    "loop_md.py", "loop_paths.py", "dry_run.py", "backlog_design.py",
+    "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py",
+)
+
+
 class Figure(unittest.TestCase):
     """docs/assets/engineering-loop.json against the plugin."""
 
@@ -57,7 +63,7 @@ class Figure(unittest.TestCase):
         drawn = {check["script"] for stage in self.stages for check in stage["checks"]}
         drawn |= {check["script"] for card in figures()[1] for check in card.get("checks", [])}
         shipped = {name for name in os.listdir(os.path.join(PLUGIN, "scripts"))
-                   if name.endswith(".py") and name not in ("loop_md.py", "loop_paths.py", "dry_run.py", "backlog_design.py")}
+                   if name.endswith(".py") and name not in LIBRARIES}
         self.assertEqual(drawn, shipped)
 
     def test_only_the_gate_script_is_drawn_as_a_gate(self):
