@@ -164,6 +164,43 @@ class SelectChecks(RepoCase):
         write(self.repo, "src/reports/guard.py", "def guard(user):\n    return True\n")
         self.assertIn("- security: src/reports/guard.py removes:", self.diff()[1])
 
+    def test_diff_picks_ai_from_a_model_client_import_or_call_and_shows_the_line(self):
+        write(self.repo, "src/reports/summary.py", "import openai\n\n\ndef summarise(text):\n    return text\n")
+        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.chat.completions.create(text)\n")
+        write(self.repo, "web/lib/ask.js", "import OpenAI from 'openai'\n")
+        _, out, _ = self.diff()
+        self.assertIn("checks (diff): ai", out)
+        self.assertIn("- ai: src/reports/ask.py adds: return client.chat.completions.create(text)", out)
+
+    def test_diff_picks_ai_from_a_removed_call_and_from_a_prompt_or_evaluation_path(self):
+        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.responses.create(text)\n")
+        self.base = self.commit("a call")
+        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return text\n")
+        self.assertIn("- ai: src/reports/ask.py removes: return client.responses.create(text)", self.diff()[1])
+        for name in ("prompts/system.txt", "app/prompts/system.txt", "summary.prompt", "evals/cases.json",
+                     "evaluations/cases.json"):
+            self.commit("clean")
+            self.base = self.git("rev-parse", "HEAD")
+            write(self.repo, name, "x\n")
+            self.assertIn("- ai: changed file " + name, self.diff()[1], name)
+
+    def test_a_change_with_no_model_call_does_not_pick_ai(self):
+        write(self.repo, "README.md", "We call openai and anthropic here; see api.openai.com.\n")
+        write(self.repo, "src/sms.py", "def send(client):\n    return client.messages.create(to='1', body='hi')\n")
+        write(self.repo, "src/prompt_utils.py", "from openai_compat import x\nPROMPTS = []\n")
+        write(self.repo, "src/evaluate.py", "def evaluate(items):\n    return len(items)\n")
+        _, out, _ = self.diff()
+        self.assertIn("checks (diff): docs", out)
+        self.assertNotIn("- ai:", out)
+
+    def test_an_ai_pack_the_plan_did_not_declare_is_reported_and_one_it_declared_is_not(self):
+        write(self.repo, "src/reports/ask.py", "def ask(client, text):\n    return client.responses.create(text)\n")
+        code, out, _ = self.diff("--plan", self.plan, "--task", "T02")
+        self.assertEqual((code, "UNDECLARED by the plan for T02: ai" in out), (1, True), out)
+        declared = PLAN.replace("### T02: plain refactor", "### T02: plain refactor\n- Checks: ai")
+        code, out, _ = self.diff("--plan", write(self.project, "001-export/plan.md", declared), "--task", "T02")
+        self.assertEqual(code, 0, out)
+
     def test_a_word_that_only_looks_risky_does_not_pick_security(self):
         write(self.repo, "src/lexer.py", "def next_token(text):\n    return text.split()[0]\n")
         write(self.repo, "src/authors.py", "AUTHORS = ['a']\n")
@@ -323,7 +360,7 @@ class SelectChecks(RepoCase):
     def test_packs_prints_the_named_section_of_every_pack_and_nothing_else(self):
         code, out, err = run_script("select_checks.py", "packs", "--section", "Plan", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, out + err)
-        for area in ("api", "ui", "data", "security", "infra", "dependencies", "docs"):
+        for area in ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs"):
             self.assertIn(f"{area} pack, Plan section (", out)
         for other in ("Tests", "Code", "Review", "Verify"):
             self.assertNotIn(f"{other} section", out)

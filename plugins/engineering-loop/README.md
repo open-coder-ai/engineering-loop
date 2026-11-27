@@ -139,7 +139,7 @@ reports for each agent run; where it reports none the summary says "unmeasured".
 
 ## Check packs: checks chosen by what the change touches
 A check pack is a file of specific checks for one kind of change. It holds no persona and no biography: nothing in
-it says who the agent is, only what must be stated, tested, written, flagged and shown. There are seven, one per
+it says who the agent is, only what must be stated, tested, written, flagged and shown. There are eight, one per
 area a change can touch, in `skills/rules/checks/`.
 
 | Area | A task gets this pack when it touches |
@@ -150,6 +150,7 @@ area a change can touch, in `skills/rules/checks/`.
 | `security` | sign-in or permissions, secrets, cryptography, or outside input reaching a query, command, path or template |
 | `infra` | how the project is built, tested, configured or deployed: CI workflows, build and container files; or the sizing block says "config or CI: yes" |
 | `dependencies` | a manifest or lockfile: a library, tool or base image added, removed or changed |
+| `ai` | a product that calls a model: prompts, evaluation sets, a model client call, or what a model's output may do |
 | `docs` | a README, documentation, a changelog, or other text a reader is told |
 
 Each pack has the same five sections, and each section is applied by the agents working at that point:
@@ -165,8 +166,9 @@ Each pack has the same five sections, and each section is applied by the agents 
 **How a pack is chosen.** `scripts/select_checks.py` does it, twice, from `scripts/check_areas.json`:
 - from the plan: the task's sizing flags and the files it declares;
 - from the task's real diff: the paths that changed, plus a short list of signals in the lines the diff adds or
-  removes, for `security` (for example `os.system(`, `shell=True`, `password`) and `data` (for example
-  `DROP TABLE`). Removed lines count, so a change that only deletes a permission check still picks `security`.
+  removes, for `security` (for example `os.system(`, `shell=True`, `password`), `data` (for example
+  `DROP TABLE`) and `ai` (a model client's import or call). Removed lines count, so a change that only deletes a
+  permission check still picks `security`.
 - from the project's own packs: `[project]/project/checks/[name].md`, each starting with a header line
   `<!-- area: {"paths": [...], "signals": [...]} -->` (an entry in the shape of `check_areas.json`, with `sizing`
   optional). A malformed pack, or one named like a built-in area, is refused with a line naming it (`--project-checks`

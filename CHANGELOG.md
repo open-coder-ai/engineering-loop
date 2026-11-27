@@ -16,6 +16,9 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
+- An eighth check pack, `ai`, for a product that calls a model: prompts, evaluations, output that varies, cost and
+  latency, untrusted text reaching a model that can act, and logging, with OWASP Top 10 for LLM Applications 2025 and
+  NIST AI 600-1 as its sources. It is picked by a prompt or evaluation path or a model client's import or call.
 - The gate refuses an agent's writes to the loop's own state: a shell write or a Write or Edit call to a project's
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and
   `.run/run-log.jsonl`, and the driver's hash record; the driver stops when `status.json` or `status.md` changes outside

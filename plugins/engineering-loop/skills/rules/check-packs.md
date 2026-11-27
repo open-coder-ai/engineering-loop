@@ -2,9 +2,9 @@
 
 Read this in the plan, build and verify stages.
 
-A check pack is a file of specific checks for one kind of change. There are seven, in `checks/` beside this file,
+A check pack is a file of specific checks for one kind of change. There are eight, in `checks/` beside this file,
 named after the area a change touches: **api**, **ui**, **data**, **security**, **infra**, **dependencies**,
-**docs**. A pack is picked by what the task touches, from its plan and from its real diff; never by a role name,
+**ai**, **docs**. A pack is picked by what the task touches, from its plan and from its real diff; never by a role name,
 and never all of them by default. A task that touches none of the areas gets none.
 
 Each pack has five sections, and each agent applies its own:

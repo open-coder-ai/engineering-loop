@@ -3,11 +3,16 @@ import glob
 import json
 import os
 import re
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
-PACKS = os.path.join(PLUGIN, "skills", "rules", "checks")
+RULES = os.path.join(PLUGIN, "skills", "rules")
+PACKS = os.path.join(RULES, "checks")
+sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
+import check_backlog  # noqa: E402
+
 SECTIONS = ["Plan", "Tests", "Code", "Review", "Verify"]
 PERSONAS = ("you are a senior", "senior backend", "senior frontend", "years of experience", "world-class", "expert in")
 APPLY_PACKS = (
@@ -134,6 +139,24 @@ class CheckPacks(unittest.TestCase):
         for name in ("planner", "implementer", "verifier"):
             self.assertIn("`evidence.md`", read(agent_files()[name]), name)
             self.assertNotIn("`findings-format.md`", read(agent_files()[name]), name)
+
+    def test_the_eight_built_in_areas_are_named_the_same_wherever_they_are_listed(self):
+        names = ["api", "ui", "data", "security", "infra", "dependencies", "ai", "docs"]
+        self.assertEqual(sorted(self.areas), sorted(names))
+        self.assertEqual(sorted(check_backlog.AREAS), sorted(names))
+        listed = ", ".join(names[:-1]) + " and " + names[-1]
+        self.assertIn(f"The eight check packs in `checks/` are {listed}", read(os.path.join(RULES, "SKILL.md")))
+        self.assertIn("There are eight, in `checks/`", read(os.path.join(RULES, "check-packs.md")))
+        self.assertIn("There are eight, one per", read(os.path.join(PLUGIN, "README.md")))
+        self.assertIn("| `ai` |", read(os.path.join(PLUGIN, "README.md")))
+        self.assertIn("Areas: " + ", ".join(names) + ", a pack", read(os.path.join(RULES, "templates", "project-backlog.md")))
+
+    def test_the_ai_pack_names_its_sources_and_no_vendor_or_model(self):
+        text = read(self.packs["ai"])
+        self.assertIn("OWASP Top 10 for LLM Applications 2025", text)
+        self.assertIn("NIST AI 600-1", text)
+        for name in ("openai", "anthropic", "claude", "gpt", "gemini", "llama"):
+            self.assertNotIn(name, text.lower(), name)
 
     def test_sizing_flags_are_ones_the_sizing_check_parses_and_signals_compile(self):
         for name, area in self.areas.items():

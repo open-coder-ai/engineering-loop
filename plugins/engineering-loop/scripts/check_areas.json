@@ -39,6 +39,15 @@
               "build.gradle.kts", "composer.json", "composer.lock"],
     "signals": []
   },
+  "ai": {
+    "paths": ["prompts/*", "*.prompt", "*.prompt.md", "evals/*", "evaluations/*"],
+    "signals": ["^\\s*(import|from)\\s+(openai|anthropic|cohere|litellm|ollama|mistralai|vertexai|langchain\\w*|llama_index|google\\.generativeai|google\\.genai)\\b",
+                "^\\s*from\\s+google\\s+import\\s+genai\\b",
+                "(from|require\\(|import\\()\\s*[\"'](openai|@anthropic-ai/|@google/generative-ai|@google/genai|@mistralai/|cohere-ai|@langchain/|@ai-sdk/|ollama)",
+                "\\.chat\\.completions\\.create\\(", "\\.responses\\.create\\(",
+                "\\.generate_content\\(", "\\.generateContent\\(", "\\bChatCompletion\\.create\\(",
+                "api\\.openai\\.com", "api\\.anthropic\\.com", "generativelanguage\\.googleapis\\.com"]
+  },
   "docs": {
     "paths": ["README*", "CHANGELOG*", "*.md", "*.rst", "docs/*"],
     "signals": []
