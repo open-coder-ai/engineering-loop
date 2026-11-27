@@ -11,7 +11,7 @@ The loop takes an idea or a GitHub issue to a verified pull request that a perso
 **Sections, read only when a stage says so**, are the other files beside this one: `models.md`, `check-packs.md`,
 `merge-policy.md`, `project-mode.md`, `guardrails.md`, `gate-layers.md`, `run-log.md`, `findings-format.md` and
 `evidence.md`. Each stage names the
-ones it reads. The seven check packs in `checks/` are api, ui, data, security, infra, dependencies and docs. This file is
+ones it reads. The eight check packs in `checks/` are api, ui, data, security, infra, dependencies, ai and docs. This file is
 the core every stage follows.
 
 ## Who does what

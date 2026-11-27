@@ -17,6 +17,9 @@ under the version heading when the version is cut.
 
 ### Added
 - Intake guides the stack and records where the project runs: `decisions.md` gains an optional `## Runs on` section (one row per environment, or one `none: [reason]` line) and a Stack comment that lists the parts to settle; `check_backlog.py check` refuses a row with a cell that is empty, wholly a `[bracketed placeholder]`, or exactly `TBD`, `TODO`, `?` or `-`, a deployer that is none of `person (H..)`, `CI on merge ([workflow name])` and `none ([reason])`, an `H..` not in `human-checks.md`, and a section with both a table and a `none:` line, with neither, or with a `none:` line and no reason (new `backlog_runs_on.py`); the backlog challenger agent gains a blocking check on the stack and the section. A folder without the section checks as before, and the loop deploys nothing.
+- An eighth check pack, `ai`, for a product that calls a model: prompts, evaluations, output that varies, cost and
+  latency, untrusted text reaching a model that can act, and logging, with OWASP Top 10 for LLM Applications 2025 and
+  NIST AI 600-1 as its sources. It is picked by a prompt or evaluation file or a model client's import, call or API URL path.
 - The project driver runs the guard scan at merge (G3): after an item's session and its checks, and before it
   fast-forwards the project branch, the driver scans each commit of the item (and the range as a whole) from the
   plugin's own directory with the plugin's own pack index pinned by its sha256, in a scrubbed environment, within
