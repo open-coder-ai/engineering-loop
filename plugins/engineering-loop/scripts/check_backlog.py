@@ -10,6 +10,7 @@ import re
 import sys
 from html.parser import HTMLParser
 
+import backlog_design
 import loop_paths
 from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
 
@@ -898,7 +899,12 @@ def main(argv=None):
     approving.add_argument("--by", required=True, help="the name of the person approving")
     commands.add_parser("verify-approval", help="refuse a folder edited after approval").add_argument(
         "project", help="the project folder in the specs repo (or its project/ folder)")
+    designed = commands.add_parser("design", help="print what an item is handed from design.md (read-only)")
+    designed.add_argument("project", help="the project folder in the specs repo (or its project/ folder)")
+    designed.add_argument("--item", required=True, help="the backlog item, W012 style")
     args = parser.parse_args(argv)
+    if args.command == "design":
+        return backlog_design.show(sys.modules[__name__], args.project, args.item)
     if args.command == "check":
         return run_check(args.project)[0]
     if args.command == "approve":

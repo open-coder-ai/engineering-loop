@@ -16,6 +16,7 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
+- `check_backlog.py design [project] --item W012`, a read-only subcommand that prints the item's screens' sections, the Components rows they use, the Visual language and the mock paths, and item mode's "Design" step that hands that text to spec, plan, review and verify; a folder with no `design.md` changes no step.
 - `import_spec.py` (experimental): starts project intake from a Spec Kit feature folder, an OpenSpec change folder or a
   BMAD PRD and writes the six project files as a draft, with every gap an open question in `brief.md` and what it
   cannot know marked `[to fill in]`. Experimental means the output is a draft a person must review and approve, and the

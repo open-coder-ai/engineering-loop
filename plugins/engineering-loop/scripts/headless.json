@@ -62,7 +62,8 @@
     ],
     "script_subs": {
       "check_backlog": [
-        "check"
+        "check",
+        "design"
       ]
     },
     "item_skills": [
