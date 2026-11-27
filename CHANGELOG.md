@@ -16,15 +16,6 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Changed
-- The `project` skill is renamed `idea-to-pr`: the command is now `/engineering-loop:idea-to-pr`, and
-  `/engineering-loop:project` no longer exists (no alias was kept). The plugin, the repo, project mode, the project
-  folder and every script keep their names. The skill's folder, the backlog challenger agent's path, the figure's text
-  and picture, the docs and the tests that pin the name follow. Plugin 0.12.22.
-- Intake now asks for the design before the stack: the requirements (the brief), then the design when the product has
-  screens, then the stack and where it runs, then rules, human checks, backlog and preflight. The step numbers after
-  the swap are unchanged.
-- A path key that a Write, Edit, MultiEdit or NotebookEdit call carries with the value `null` is treated like an absent
-  key by the gate's hook; any other value that is not text is still denied as unreadable.
 - The hook matcher now sends MultiEdit and NotebookEdit calls to the gate as well as Bash, PowerShell, Write and Edit
   (a change to the owner-only `hooks/claude-hooks.json`), so a MultiEdit or NotebookEdit to the loop's own state files is
   refused like a Write or Edit. The gate judges every path key a file tool call carries (`file_path` and
@@ -35,9 +26,9 @@ under the version heading when the version is cut.
   and `status.md` is the second layer.
 
 ### Added
-- `docs/mapping.md`, "Coming from another framework": the closest equivalent here of Spec Kit, OpenSpec and BMAD
-  commands, read on 2026-11-27. A "Two ways to start" table in the README and Getting started says what a direct run
-  (`/engineering-loop:run`) has and what only the project flow has.
+- The intake skill `/engineering-loop:idea-to-pr` (design before stack), a "Two ways to start" table, a mapping page
+  from Spec Kit, OpenSpec and BMAD commands (`docs/mapping.md`), and a null path key in a file-tool call read like an
+  absent one by the gate's hook. Plugin 0.12.22.
 - Follow-ups to the driver-run guard scan: a preflight line that names the guard scan but is not written exactly as
   `- Guard scan: ...` or `- Guard scan required: ...` (no dash, other case or spacing) is refused by
   `check_backlog.py check`, so before approval, and by the driver, instead of reading as `report`; a forged line in a

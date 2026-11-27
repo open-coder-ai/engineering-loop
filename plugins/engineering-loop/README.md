@@ -58,7 +58,7 @@ follows at that point, which is also why a stage can be run on its own.
 | Verify | `/engineering-loop:verify` | verifier agent | `verify.md` |
 | Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | an open, verified pull request; a person merges it (see "Merge policy") |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
-| Project intake | `/engineering-loop:idea-to-pr` | backlog challenger agent (explorer agent for a repo with code) | a project folder for a person to approve, with a UX design (`design.md` and one static mock per screen) when the project has screens, and the stack and where it runs and how it ships (`## Runs on`) in `decisions.md`; `project finish` prepares the final record |
+| Project intake | `/engineering-loop:idea-to-pr` | backlog challenger agent (explorer agent for a repo with code) | a project folder for a person to approve, with a UX design (`design.md` and one static mock per screen) when the project has screens, and the stack and where it runs and how it ships (`## Runs on`) in `decisions.md`; `/engineering-loop:idea-to-pr finish` runs `project_run.py finish`, which writes the final record |
 | Dry run | `/engineering-loop:dry-run` | the same agents, on a built-in use case | a pass or fail report; nothing pushed to a git host, no pull request |
 
 ## Two repos: nothing of the loop goes into the production repo

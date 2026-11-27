@@ -68,18 +68,9 @@ See `plugins/engineering-loop/README.md` for how the loop works.
 
 ## Two ways to start
 
-| | Direct run: `/engineering-loop:run <idea or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then the driver |
-| --- | --- | --- |
-| Spec with its independent critic agent | Yes | Yes, for each item |
-| The loop's gate (tests locked, spec first, verified before merge) | Yes | Yes, and again on a fresh checkout when the driver accepts an item |
-| Verify against the exact commit | Yes | Yes, for each item |
-| A person merges | Yes, the pull request | Yes, the one final pull request |
-| Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
-| Approval hashed over every reviewed file | No | Yes (`approval.json`) |
-| Guard scan run by the driver at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
-
-The project skill was called `project` before plugin 0.12.22; `/engineering-loop:project` is now
-`/engineering-loop:idea-to-pr`. More in [Getting started](docs/getting-started.md).
+`/engineering-loop:run` takes one idea or issue to a verified pull request with no intake. `/engineering-loop:idea-to-pr`
+adds interactive intake, a hashed approval and the guard scan at merge; the table is in
+[Getting started](docs/getting-started.md#two-ways-to-start).
 
 ## Documentation
 

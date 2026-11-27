@@ -47,6 +47,7 @@ what is marked, so that `check` and the challenger judge the finished folder.
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result
    (preflight "Feasibility tests done at intake"). An item whose result could change the design is not an item.
+   A test that needs the chosen stack or runtime runs after step 4.
 3. **Design (only when a person operates a screen).** Ask once whether the project has screens; "no" skips the
    step and writes nothing (no `design.md`, no `Screens:` line in the backlog). Otherwise guide the person through
    `project-design.md`, in batches, one recommendation with every question, in this order: who does what (from the
