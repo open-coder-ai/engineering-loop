@@ -2,10 +2,10 @@
   "_": "Every word of the README project figure (project-loop.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs project-loop); tests/test_figure.py checks that the agents, scripts and files named here and in engineering-loop.json are, together, exactly the ones the plugin ships.",
   "layout": "project",
   "title": "The whole flow, from idea to one pull request: intake with you, an approved backlog, one run of the loop for each item, each delivered by fast-forward, and one pull request that a person merges.",
-  "intake_band": {"tag": "with you", "skill": "/engineering-loop:project, in your own session", "from": "intake", "to": "rules"},
+  "intake_band": {"tag": "with you", "skill": "/engineering-loop:idea-to-pr, in your own session", "from": "intake", "to": "rules"},
   "band": {"tag": "each item", "skill": "/engineering-loop:run --item", "from": "item", "to": "delivery"},
   "cards": [
-    {"id": "you", "col": 1, "row": 1, "fill": "you", "name": "You", "line": "an idea or your own documents: /engineering-loop:project"},
+    {"id": "you", "col": 1, "row": 1, "fill": "you", "name": "You", "line": "an idea or your own documents: /engineering-loop:idea-to-pr"},
     {"id": "intake", "col": 1, "row": 2, "fill": "spec", "name": "The idea",
      "line": "brief.md: goals, users, what is not being done. Feasibility tests run now.",
      "checks": [{"label": "spec importer", "script": "import_spec.py"}]},

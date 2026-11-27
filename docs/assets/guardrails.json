@@ -1,533 +1,75 @@
 {
-"_": "Every word of the README guardrails figure (guardrails.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs guardrails); each control is taken from the code and the docs on main.",
-"layout": "board",
-"height": 950,
-"title": "Where the loop's guardrails connect, and what each one protects.",
-"frames": [
-{
-"label": "The loop's controls: in the session, in the driver, and with you",
-"x": 8,
-"y": 30,
-"w": 718,
-"h": 900
-},
-{
-"label": "Protects",
-"x": 748,
-"y": 30,
-"w": 126,
-"h": 900,
-"repo": true
-}
-],
-"zones": [
-{
-"label": "Agent session",
-"x": 28,
-"y": 46
-},
-{
-"label": "People",
-"x": 28,
-"y": 566
-},
-{
-"label": "The driver",
-"x": 520,
-"y": 46
-}
-],
-"boxes": [
-{
-"id": "agent",
-"x": 28,
-"y": 76,
-"w": 84,
-"fill": "build",
-"name": "Agent",
-"line": "in one item session, its own fresh session"
-},
-{
-"id": "hook",
-"x": 146,
-"y": 76,
-"w": 116,
-"fill": "orchestrator",
-"name": "Pre-tool hook",
-"line": "sees Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls, and every path they carry",
-"chips": [
-{
-"kind": "gate",
-"label": "fails closed on a loop branch"
-}
-]
-},
-{
-"id": "gate",
-"x": 296,
-"y": 76,
-"w": 212,
-"fill": "verify",
-"name": "The gate, loop_gate.py",
-"line": "reads each call before it runs; it refuses",
-"chips": [
-{
-"kind": "gate",
-"label": "locked tests changed"
-},
-{
-"kind": "gate",
-"label": "code without a spec"
-},
-{
-"kind": "gate",
-"label": "loop files in your repo"
-},
-{
-"kind": "gate",
-"label": "a secret-named file"
-},
-{
-"kind": "gate",
-"label": "loop state files written"
-},
-{
-"kind": "gate",
-"label": "force push, push to default"
-},
-{
-"kind": "gate",
-"label": "PR or merge without a record"
-}
-]
-},
-{
-"id": "runs",
-"x": 352,
-"y": 392,
-"w": 156,
-"fill": "production",
-"name": "The call runs",
-"line": "the command or the edit goes ahead"
-},
-{
-"id": "limits",
-"x": 28,
-"y": 392,
-"w": 300,
-"fill": "ship",
-"name": "Item session limits, set by the driver",
-"line": "permission mode strict unless the preflight says otherwise; a time limit, and a turn and cost limit if set",
-"chips": [
-{
-"kind": "gate",
-"label": "a call off the allow list is denied"
-}
-]
-},
-{
-"id": "driver",
-"x": 520,
-"y": 60,
-"w": 180,
-"fill": "orchestrator",
-"name": "Project driver",
-"line": "starts a fresh session for each item and judges it from git",
-"chips": [
-{
-"kind": "gate",
-"label": "stops: budget, failures, red branch"
-}
-]
-},
-{
-"id": "approve",
-"x": 28,
-"y": 590,
-"w": 230,
-"fill": "you",
-"name": "You approve",
-"line": "in your own terminal, once; the approval records a hash of every file"
-},
-{
-"id": "accept",
-"x": 278,
-"y": 590,
-"w": 230,
-"fill": "you",
-"name": "You run accept",
-"line": "after a status change outside the driver; project_run.py accept"
-},
-{
-"id": "fixture",
-"x": 28,
-"y": 696,
-"w": 230,
-"fill": "you",
-"name": "Fixture markers",
-"line": "fixture-marker uses are listed for the person who merges"
-},
-{
-"id": "merge",
-"x": 278,
-"y": 696,
-"w": 230,
-"fill": "you",
-"name": "You merge",
-"line": "only a person opens and merges the final pull request; the gate refuses an agent's attempts"
-},
-{
-"id": "c1",
-"x": 520,
-"y": 192,
-"w": 180,
-"fill": "plan",
-"name": "Approval hash",
-"line": "every file hashed; an edit needs a new approval",
-"chips": [
-{
-"kind": "gate",
-"label": "changed: no start"
-}
-]
-},
-{
-"id": "c2",
-"x": 520,
-"y": 334,
-"w": 180,
-"fill": "plan",
-"name": "Tests lock",
-"line": "test files unchanged since the tests commit",
-"chips": [
-{
-"kind": "gate",
-"label": "earlier test changed: parked"
-}
-]
-},
-{
-"id": "c3",
-"x": 520,
-"y": 451,
-"w": 180,
-"fill": "plan",
-"name": "Status hash record",
-"line": "status files hashed at each driver write",
-"chips": [
-{
-"kind": "gate",
-"label": "changed outside: run stops"
-}
-]
-},
-{
-"id": "c4",
-"x": 520,
-"y": 568,
-"w": 180,
-"fill": "plan",
-"name": "Merge check",
-"line": "fresh checkout, verify.md, approved tests",
-"chips": [
-{
-"kind": "gate",
-"label": "refused: item fails"
-}
-]
-},
-{
-"id": "c5",
-"x": 520,
-"y": 672,
-"w": 180,
-"fill": "plan",
-"name": "Guard scan",
-"line": "every commit; secrets, supply chain, hidden text, test skips",
-"chips": [
-{
-"kind": "script",
-"label": "report: records only"
-},
-{
-"kind": "gate",
-"label": "enforce: parks the item"
-}
-]
-},
-{
-"id": "c6",
-"x": 520,
-"y": 815,
-"w": 180,
-"fill": "plan",
-"name": "Final gate",
-"line": "no final pull request without a current record",
-"chips": [
-{
-"kind": "gate",
-"label": "refused without it"
-}
-]
-},
-{
-"id": "p1",
-"x": 758,
-"y": 192,
-"w": 104,
-"fill": "specs",
-"name": "Approved plan",
-"line": "the brief, rules, backlog, preflight and the design when present"
-},
-{
-"id": "p2",
-"x": 758,
-"y": 334,
-"w": 104,
-"fill": "production",
-"name": "The tests",
-"line": "locked once committed"
-},
-{
-"id": "p3",
-"x": 758,
-"y": 451,
-"w": 104,
-"fill": "specs",
-"name": "Loop records",
-"line": "status, approval, lock files"
-},
-{
-"id": "p4",
-"x": 758,
-"y": 568,
-"w": 104,
-"fill": "production",
-"name": "Project branch",
-"line": "verified items only"
-},
-{
-"id": "p5",
-"x": 758,
-"y": 672,
-"w": 104,
-"fill": "production",
-"name": "Secrets, supply chain",
-"line": "no secret in a commit"
-},
-{
-"id": "p6",
-"x": 758,
-"y": 815,
-"w": 104,
-"fill": "production",
-"name": "Default branch",
-"line": "one pull request, a person merges"
-}
-],
-"labels": [
-{
-"x": 114,
-"y": 98,
-"text": "tool\ncall"
-},
-{
-"x": 265,
-"y": 98,
-"text": "reads"
-},
-{
-"x": 462,
-"y": 368,
-"text": "allowed"
-},
-{
-"x": 84,
-"y": 306,
-"text": "refused, with the reason"
-}
-],
-"arrows": [
-{
-"from": "agent",
-"fs": "r",
-"fo": 40,
-"to": "hook",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "hook",
-"fs": "r",
-"fo": 40,
-"to": "gate",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "gate",
-"fs": "b",
-"fo": 160,
-"to": "runs",
-"ts": "t",
-"to_off": 104,
-"strong": true
-},
-{
-"from": "gate",
-"fs": "b",
-"fo": 24,
-"to": "agent",
-"ts": "b",
-"to_off": 42,
-"route": "vhv",
-"mid": 326
-},
-{
-"from": "c1",
-"fs": "r",
-"fo": 40,
-"to": "p1",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "c2",
-"fs": "r",
-"fo": 40,
-"to": "p2",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "c3",
-"fs": "r",
-"fo": 40,
-"to": "p3",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "c4",
-"fs": "r",
-"fo": 40,
-"to": "p4",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "c5",
-"fs": "r",
-"fo": 40,
-"to": "p5",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "c6",
-"fs": "r",
-"fo": 40,
-"to": "p6",
-"ts": "l",
-"to_off": 40,
-"strong": true
-},
-{
-"from": "gate",
-"fs": "r",
-"fo": 110,
-"to": "p2",
-"ts": "l",
-"to_off": 55,
-"route": "hvh",
-"mid": 710,
-"dash": true
-},
-{
-"from": "gate",
-"fs": "r",
-"fo": 110,
-"to": "p3",
-"ts": "l",
-"to_off": 70,
-"route": "hvh",
-"mid": 710,
-"dash": true
-},
-{
-"from": "gate",
-"fs": "r",
-"fo": 110,
-"to": "p4",
-"ts": "l",
-"to_off": 65,
-"route": "hvh",
-"mid": 710,
-"dash": true
-},
-{
-"from": "gate",
-"fs": "r",
-"fo": 110,
-"to": "p5",
-"ts": "l",
-"to_off": 65,
-"route": "hvh",
-"mid": 710,
-"dash": true
-},
-{
-"from": "gate",
-"fs": "r",
-"fo": 110,
-"to": "p6",
-"ts": "l",
-"to_off": 75,
-"route": "hvh",
-"mid": 710,
-"dash": true
-}
-],
-"legend": [
-{
-"kind": "gate",
-"text": "refuses or parks: a script, no model"
-},
-{
-"kind": "script",
-"text": "reports only, or a check a person runs"
-},
-{
-"kind": "you",
-"text": "a person decides"
-},
-{
-"kind": "stroke",
-"text": "a driver check and what it protects"
-},
-{
-"kind": "grey",
-"text": "what the gate guards"
-},
-{
-"kind": "loop",
-"text": "+ Chock, optional: general safety outside the loop"
-}
-],
-"pills_title": "What it does not see, for example",
-"pills": [
-"a tool the hook matcher does not name",
-"a command built at run time",
-"an 8.3 short name",
-"a secret split or encoded",
-"what a person with the same access does by hand"
-],
-"footer": "The guardrails are scripts and hashes, not instructions to the model, and a person merges."
+ "_": "Every word of the README guardrails figure (guardrails.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs guardrails); each control is taken from the code and the docs.",
+ "layout": "board",
+ "height": 1101,
+ "title": "Where the loop's guardrails connect, and what each one protects.",
+ "frames": [
+  {"label": "The loop's controls: in the session, in the driver, and with you", "x": 8, "y": 30, "w": 704, "h": 1031},
+  {"label": "Protects", "x": 720, "y": 30, "w": 154, "h": 1031, "repo": true}
+ ],
+ "zones": [
+  {"label": "Agent session", "x": 28, "y": 46},
+  {"label": "People", "x": 28, "y": 735},
+  {"label": "The driver", "x": 522, "y": 46}
+ ],
+ "boxes": [
+  {"id": "agent", "x": 28, "y": 76, "w": 76, "fill": "build", "name": "Agent", "line": "in one item session, its own fresh session"},
+  {"id": "hook", "x": 140, "y": 76, "w": 134, "fill": "orchestrator", "name": "Pre-tool hook", "line": "sees Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls, and every path they carry", "chips": [{"kind": "gate", "label": "PowerShell refused unread on a loop branch"}, {"kind": "gate", "label": "fails closed on a loop branch"}]},
+  {"id": "gate", "x": 310, "y": 76, "w": 204, "fill": "verify", "name": "The gate, loop_gate.py", "line": "reads each call before it runs and refuses", "chips": [{"kind": "gate", "label": "locked tests changed"}, {"kind": "gate", "label": "code without a spec"}, {"kind": "gate", "label": "loop files in your repo"}, {"kind": "gate", "label": "a secret-named file"}, {"kind": "gate", "label": "loop state files written"}, {"kind": "gate", "label": "a push to the default branch"}, {"kind": "gate", "label": "a PR not into the project branch"}, {"kind": "gate", "label": "a PR or merge with no record"}, {"kind": "gate", "label": "git --no-verify"}, {"kind": "gate", "label": "gh pr review --approve"}, {"kind": "gate", "label": "approval hash changed"}]},
+  {"id": "runs", "x": 330, "y": 512, "w": 184, "fill": "production", "name": "The call runs", "line": "the command or the edit goes ahead"},
+  {"id": "limits", "x": 28, "y": 603, "w": 486, "fill": "ship", "name": "Item session limits, set by the driver", "line": "strict mode: a call off the allow list is denied by Claude Code. auto mode: Claude Code's classifier decides, and the gate still applies. A time limit, and a turn and cost limit if set", "chips": [{"kind": "client", "label": "enforced by Claude Code, not by a script of the loop"}]},
+  {"id": "approve", "x": 28, "y": 759, "w": 240, "fill": "you", "name": "You approve", "line": "in your own terminal, once; the approval records a hash of every file"},
+  {"id": "accept", "x": 274, "y": 759, "w": 240, "fill": "you", "name": "You run accept", "line": "after a status change outside the driver; project_run.py accept"},
+  {"id": "fixture", "x": 28, "y": 844, "w": 240, "fill": "you", "name": "Fixture markers", "line": "fixture-marker uses are listed for the person who merges"},
+  {"id": "merge", "x": 274, "y": 844, "w": 240, "fill": "you", "name": "You merge", "line": "only a person opens and merges the final pull request; the gate refuses an agent's attempts"},
+  {"id": "driver", "x": 522, "y": 60, "w": 164, "fill": "orchestrator", "name": "Project driver", "line": "starts a fresh session for each item and judges it from git", "chips": [{"kind": "gate", "label": "stops: budget, failures, red branch"}]},
+  {"id": "c1", "x": 522, "y": 198, "w": 164, "fill": "plan", "name": "Approval hash", "line": "every file hashed; an edit needs a new approval", "chips": [{"kind": "gate", "label": "changed: the run does not start or stops"}]},
+  {"id": "c2", "x": 522, "y": 350, "w": 164, "fill": "plan", "name": "Tests lock", "line": "test files unchanged since the tests commit", "chips": [{"kind": "gate", "label": "earlier test changed: parked"}]},
+  {"id": "c3", "x": 522, "y": 472, "w": 164, "fill": "plan", "name": "Status hash record", "line": "status files hashed at each driver write", "chips": [{"kind": "gate", "label": "changed outside: run stops"}]},
+  {"id": "c4", "x": 522, "y": 594, "w": 164, "fill": "plan", "name": "Merge check", "line": "fresh checkout, verify.md, approved tests", "chips": [{"kind": "gate", "label": "refused: item fails"}]},
+  {"id": "c5", "x": 522, "y": 718, "w": 164, "fill": "plan", "name": "Guard scan", "line": "every commit; secrets, supply chain, hidden text, test skips", "chips": [{"kind": "script", "label": "report: records findings; a scan not run parks only if required"}, {"kind": "gate", "label": "enforce: a blocker or a scan not run parks the item"}]},
+  {"id": "c6", "x": 522, "y": 937, "w": 164, "fill": "plan", "name": "Final gate", "line": "no final pull request without a current record", "chips": [{"kind": "gate", "label": "refused without it"}]},
+  {"id": "p1", "x": 730, "y": 198, "w": 134, "fill": "specs", "name": "Approved plan", "line": "the brief, rules, backlog, preflight and the design when present"},
+  {"id": "p2", "x": 730, "y": 350, "w": 134, "fill": "production", "name": "The tests", "line": "locked once committed"},
+  {"id": "p3", "x": 730, "y": 472, "w": 134, "fill": "specs", "name": "The loop's records", "line": "status, approval, lock files"},
+  {"id": "p4", "x": 730, "y": 594, "w": 134, "fill": "production", "name": "Project branch", "line": "verified items only"},
+  {"id": "p5", "x": 730, "y": 718, "w": 134, "fill": "production", "name": "Secrets, supply chain", "line": "secret-named files are refused; secrets and unpinned actions are reported, or park the item in enforce mode"},
+  {"id": "p6", "x": 730, "y": 937, "w": 134, "fill": "production", "name": "Default branch", "line": "one pull request, merged by a person"}
+ ],
+ "labels": [
+  {"x": 104, "y": 98, "text": "tool\ncall"},
+  {"x": 274, "y": 98, "text": "reads"},
+  {"x": 412, "y": 480, "text": "allowed"},
+  {"x": 84, "y": 452, "text": "refused, with the reason"}
+ ],
+ "arrows": [
+  {"from": "agent", "fs": "r", "fo": 40, "to": "hook", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "hook", "fs": "r", "fo": 40, "to": "gate", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "gate", "fs": "b", "fo": 160, "to": "runs", "ts": "t", "to_off": 140, "strong": true},
+  {"from": "gate", "fs": "b", "fo": 24, "to": "agent", "ts": "b", "to_off": 40, "route": "vhv", "mid": 486},
+  {"from": "c1", "fs": "r", "fo": 40, "to": "p1", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "c2", "fs": "r", "fo": 40, "to": "p2", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "c3", "fs": "r", "fo": 40, "to": "p3", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "c4", "fs": "r", "fo": 40, "to": "p4", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "c5", "fs": "r", "fo": 40, "to": "p5", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "c6", "fs": "r", "fo": 40, "to": "p6", "ts": "l", "to_off": 40, "strong": true},
+  {"from": "gate", "fs": "r", "fo": 116, "to": "p1", "ts": "l", "to_off": 76, "route": "hvh", "mid": 697, "dash": true},
+  {"from": "gate", "fs": "r", "fo": 116, "to": "p2", "ts": "l", "to_off": 53, "route": "hvh", "mid": 697, "dash": true},
+  {"from": "gate", "fs": "r", "fo": 116, "to": "p3", "ts": "l", "to_off": 71, "route": "hvh", "mid": 697, "dash": true},
+  {"from": "gate", "fs": "r", "fo": 116, "to": "p4", "ts": "l", "to_off": 37, "route": "hvh", "mid": 697, "dash": true},
+  {"from": "gate", "fs": "r", "fo": 116, "to": "p5", "ts": "l", "to_off": 76, "route": "hvh", "mid": 697, "dash": true},
+  {"from": "gate", "fs": "r", "fo": 116, "to": "p6", "ts": "l", "to_off": 69, "route": "hvh", "mid": 697, "dash": true}
+ ],
+ "legend": [
+  {"kind": "gate", "text": "refuses or parks: a script, no model"},
+  {"kind": "client", "text": "enforced by Claude Code, set by the driver"},
+  {"kind": "script", "text": "reports only, or a check a person runs"},
+  {"kind": "you", "text": "a person decides"},
+  {"kind": "stroke", "text": "a driver check and what it protects"},
+  {"kind": "grey", "text": "what the gate guards"},
+  {"kind": "loop", "text": "+ Chock, optional: general safety outside the loop"}
+ ],
+ "pills_title": "What it does not see, for example",
+ "pills": ["a tool the hook matcher does not name", "a command built at run time", "an 8.3 short name", "a secret split or encoded", "what a person with the same access does by hand"],
+ "footer": "The guardrails are scripts and hashes, not instructions to the model, and a person merges."
 }

@@ -207,7 +207,7 @@ class GuardrailsFigure(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(PLUGIN, "scripts", name)), name)
         for box in self.figure["boxes"]:
             for chip in box.get("chips", []):
-                self.assertIn(chip["kind"], ("gate", "script"))
+                self.assertIn(chip["kind"], ("gate", "script", "client"))
 
     def test_the_hook_matcher_it_describes_is_the_one_in_the_hooks_file(self):
         hooks = load(PLUGIN, "hooks", "claude-hooks.json")["hooks"]["PreToolUse"][0]["matcher"]

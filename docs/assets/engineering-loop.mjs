@@ -147,9 +147,9 @@ const singleRun = () => {
 // The project figure: a vertical flow of cards in two columns, a band round the per-item cards, and the arrows the
 // JSON lists, each drawn between the cards the browser has laid out.
 const KEYMARK = {
-  gate: '<span class="diamond gate"></span>', script: '<span class="diamond"></span>',
+  client: '<span class="dot"></span>', gate: '<span class="diamond gate"></span>', script: '<span class="diamond"></span>',
   stroke: '<span class="stroke"></span>', grey: `<span class="stroke" style="border-top:3px dashed ${P.line};width:18px"></span>`, loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
-  you: `<span class="swatch" style="background:${P.fill.you}"></span>`, auto: `<span class="swatch" style="background:${P.fill.build}"></span>`,
+  you: `<span class="swatch" style="background:${P.fill.you}"></span>`,
 };
 const projectFlow = () => {
   const block = (c) => `<div class="card" id="${c.id}" style="grid-row:${c.row}${c.rows ? `/${c.row + c.rows}` : ''};grid-column:${c.col === 1 ? 2 : 4};background:${P.fill[c.fill]}">`
@@ -178,7 +178,7 @@ const projectFlow = () => {
 })()`;
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
-<style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:${F.gap || 46}px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">
+<style>${CSS}.grid.flow{grid-template-columns:34px 470px 96px 240px;row-gap:46px}.grid.flow .band{margin:-16px -10px -12px}.grid.flow .band .tag{left:auto;right:14px}</style></head><body><div class="figure">
 <h1>${esc(F.title)}</h1>
 <div class="grid flow">
 <svg xmlns="http://www.w3.org/2000/svg"><defs>
@@ -188,14 +188,14 @@ const projectFlow = () => {
 ${band}${F.cards.map(block).join('')}
 </div>
 <div style="margin-top:44px">
-${F.legend ? F.legend.map((k) => `<div class="key">${KEYMARK[k.kind]}${esc(k.text)}</div>`).join('') : `<div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
+<div class="key"><span class="diamond gate"></span>${esc(F.key.gate)}</div>
 <div class="key"><span class="diamond"></span>${esc(F.key.script)}</div>
 <div class="key"><span class="stroke"></span>${esc(F.key.flow)}</div>
 <div class="key"><span class="swatch loop"></span>${esc(F.key.item)}</div>
 ${F.key.intake ? `<div class="key"><span class="swatch loop"></span>${esc(F.key.intake)}</div>` : ''}
 <div class="key"><span class="dot"></span>${esc(F.key.agent)}</div>
 <div class="key"><span class="swatch" style="background:${P.fill.production}"></span>${esc(F.key.production)}</div>
-<div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>`}
+<div class="key"><span class="swatch" style="background:${P.fill.specs}"></span>${esc(F.key.specs)}</div>
 </div>
 <div class="footer">${esc(F.footer)}</div>
 </div></body></html>`;
@@ -207,6 +207,7 @@ ${F.key.intake ? `<div class="key"><span class="swatch loop"></span>${esc(F.key.
 const boardFlow = () => {
   const chip = (k) => k.kind === 'loop'
     ? `<div class="badge loop"><span class="glyph">↻</span>${esc(k.label)}</div>`
+    : k.kind === 'client' ? `<div class="badge client"><span class="dot"></span>${esc(k.label)}</div>`
     : `<div class="badge ${k.kind}"><span class="diamond"></span>${esc(k.label)}</div>`;
   const box = (b) => `<div class="card box" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
     + `<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
@@ -233,12 +234,12 @@ const boardFlow = () => {
   const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
 <style>${CSS}.figure{width:880px;padding:20px 0 24px}h1{margin:0 28px 14px}.board{position:relative;width:880px;height:${F.height}px}
-.box{position:absolute;padding:9px 9px 8px}.box .name{font-size:13.5px;line-height:17px}.box .line{font-size:12px;line-height:15px}
-.box .badge{white-space:normal;font-size:11.5px;line-height:13px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
-.box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:10.5px}
+.box{position:absolute;padding:9px 9px 8px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13px;line-height:16px}
+.box .badge{white-space:normal;font-size:12.5px;line-height:14px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
+.box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:11px}
 .frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
-.zone{position:absolute;font-size:11.5px;font-weight:700;letter-spacing:.08em;color:${P.soft};text-transform:uppercase;z-index:1}
-.zone .mono{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500}.tiny{font-size:11px;white-space:pre;text-align:center;line-height:13px;padding:0 2px}
+.zone{position:absolute;font-size:12.5px;font-weight:700;letter-spacing:.08em;color:${P.soft};text-transform:uppercase;z-index:1}
+.zone .mono{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500}.tiny{font-size:12.5px;white-space:pre;text-align:center;line-height:14px;padding:0 2px}
 .below{padding:0 28px}.below .keys{display:flex;flex-wrap:wrap;gap:0 26px;margin-top:6px}.below .key{margin-top:8px}.below .eyebrow{margin-top:22px}</style></head><body><div class="figure">
 <h1>${esc(F.title)}</h1>
 <div class="board">
@@ -267,7 +268,6 @@ const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "Je
 const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
 if (!loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
 await page.evaluate(DRAW);
-if (process.env.BOX_HEIGHTS) console.log(JSON.stringify(await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.box')].map((e) => [e.id, Math.round(e.scrollHeight)])))));
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
 await page.locator('.figure').screenshot({ path: out });
 await browser.close();
