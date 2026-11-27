@@ -12,6 +12,7 @@ import check_backlog
 import loop_gate
 import loop_paths
 import merge_policy
+import project_guard
 import project_run
 import select_checks
 from loop_md import console_replace, section, split_command
@@ -385,7 +386,7 @@ def allowed_names(text):
 def check_guardrails(ctx):
     """Check 9: the guardrails are as stated, and each allowed dependency is on the allowlist where one is used."""
     text, root = ctx["pre"], ctx["root"]
-    guards = plain(raw(text, "Guardrails")).lower()
+    guards = plain(project_guard.legacy_value(text)).lower()
     policies = [] if unnamed(raw(text, "Policies")) else [p.strip() for p in plain(raw(text, "Policies")).split(",")]
     problems, verified = [], []
     if guards.startswith("repo"):

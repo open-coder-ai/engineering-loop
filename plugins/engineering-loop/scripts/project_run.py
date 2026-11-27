@@ -22,6 +22,7 @@ import uuid
 import check_backlog
 import check_tests_locked
 import loop_paths
+import project_guard
 import project_verify
 from loop_md import console_replace, shell_command, split_command
 
@@ -201,6 +202,10 @@ def read_preflight(text):
     after = re.search(r"\d+", field(text, "Stop after") or "")
     stall = stall_minutes(field(text, "Stall after"))
     permissions = permission_mode(field(text, "Permissions"))
+    try:
+        guardrails, guardrails_required = project_guard.read_settings(text)
+    except ValueError as error:
+        raise Refused(str(error))
     suite, later = [], []
     for name in SUITE:
         value = field(text, name) or ""
@@ -210,7 +215,7 @@ def read_preflight(text):
     return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
             "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
-            "suite": suite, "later": later}
+            "guardrails": guardrails, "guardrails_required": guardrails_required, "suite": suite, "later": later}
 
 
 def stall_minutes(value):
@@ -792,6 +797,7 @@ def render(status):
     for name, item in status["items"].items():
         cells = [name, item["state"], item["spec"], item["commit"], item["agent_runs"], item["reason"]]
         lines.append("| " + " | ".join("" if cell is None else str(cell).replace("|", "/") for cell in cells) + " |")
+    lines += project_guard.section_lines(status)
     return "\n".join(lines) + "\n"
 
 
@@ -1370,6 +1376,9 @@ def deliver(ctx, status, item, result, spec):
             raise Refused("loop_gate.py check merge could not run")
         if gate != 0:
             return "failed", "loop_gate.py check merge refuses the item tip"
+        refused = project_guard.at_merge(ctx["cfg"], item, status["items"][item], tree, tip, commit, spec)
+        if refused:
+            return "parked", refused
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
         code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
     else:
@@ -1389,7 +1398,8 @@ def end_item(ctx, status, item, entry, spec):
     settle(status, ctx["backlog"])
     save(ctx, status)
     result = os.path.join(spec, "result.json") if spec else None
-    publish(ctx, f"project status: {item} {entry['state']}", (result,) if result and os.path.isfile(result) else ())
+    extra = [path for path in (result, project_guard.summary_path(spec, entry)) if path and os.path.isfile(path)]
+    publish(ctx, f"project status: {item} {entry['state']}", extra)
     print(f"{item}: {entry['state']}" + (f" ({entry['reason']})" if entry["reason"] else ""))
 
 

@@ -8,6 +8,7 @@ import subprocess
 import sys
 
 import check_backlog
+import project_guard
 import verify_record
 from loop_md import console_replace, section, table_rows
 
@@ -188,7 +189,8 @@ def build(path, repo, commands):
              "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
              "", "## Scope",
-             "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
+             "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked",
+             *project_guard.section_lines(status), ""]
     return "\n".join(lines)
 
 
@@ -370,6 +372,7 @@ def findings(path, repo, saved=True, stubs=True):
     found += [f"project approval: {line}." for line in approval]
     found += header_problems(text, status, repo, inner) + item_problems(text, status) + delivery_problems(status, repo)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner)
+    found += project_guard.record_problems(text, status)
     return found + (stub_problems(text) if stubs else [])
 
 

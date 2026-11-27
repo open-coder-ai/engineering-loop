@@ -16,6 +16,15 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
+- The project driver runs the guardrail scan at merge (G3): after an item's session and its checks, and before it
+  fast-forwards the project branch, the driver scans the item's range from the plugin's own directory with the
+  plugin's own pack index pinned by its sha256, in a scrubbed environment and a 120 second limit. The preflight lines
+  `Guardrails: report | enforce | off` (default report) and `Guardrails required: yes | no` (default no) choose what
+  that does: report records and refuses nothing, enforce parks the item on a blocking finding, required parks an
+  item whose scan could not run. status.json, status.md, the item's run summary and the project record carry the
+  mode, packs, plugin version, index hash, counts, findings, fixture markers used and files not scanned, or
+  `guardrails: not run` and why. `project_guard.py` is new; the older `Guardrails: repo | agent | none` line is still
+  read as before.
 - The gate refuses an agent's writes to the loop's own state: a shell write or a Write or Edit call to a project's
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and
   `.run/run-log.jsonl`, and the driver's hash record; the driver stops when `status.json` or `status.md` changes outside
