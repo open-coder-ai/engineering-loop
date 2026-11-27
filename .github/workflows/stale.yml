@@ -1,0 +1,48 @@
+name: Stale
+
+# Says out loud that a thread has gone quiet, so nobody has to guess whether it is being read. A comment
+# resets the clock; anything triaged into a commitment is exempt.
+
+on:
+  schedule:
+    - cron: "29 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stale
+  cancel-in-progress: false
+
+jobs:
+  stale:
+    if: github.repository == 'open-coder-ai/engineering-loop' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write # label and close stale issues
+      pull-requests: write # label and close stale pull requests
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11
+        with:
+          days-before-issue-stale: 60
+          days-before-issue-close: 14
+          days-before-pr-stale: 45
+          days-before-pr-close: 21
+          stale-issue-message: >
+            No activity here for 60 days, so this is marked stale. That says something about the thread, not
+            about whether the issue is valid. Comment to keep it open; reopen it any time if it is closed.
+          stale-pr-message: >
+            No activity here for 45 days, so this is marked stale. If it is waiting on review rather than on
+            you, say so and it stays open.
+          close-issue-message: >
+            Closing after 14 days with no further activity. Reopen or comment any time.
+          close-pr-message: >
+            Closing after 21 days with no further activity. The branch is untouched; reopen it when you want
+            to pick it up.
+          exempt-issue-labels: "good first issue,help wanted,security,pinned,roadmap"
+          exempt-pr-labels: "security,pinned,dependencies"
+          exempt-all-assignees: true
+          remove-stale-when-updated: true
+          operations-per-run: 60
