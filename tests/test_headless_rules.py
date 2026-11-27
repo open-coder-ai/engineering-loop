@@ -19,7 +19,7 @@ TEMPLATE = os.path.join(ROOT, "skills", "rules", "templates", "project-preflight
 SPECS = os.path.join(os.sep, "specs-repo")
 
 # Run by a person, never by an item session: the driver adds no rule for them.
-PERSON_SCRIPTS = {"dry_run.py", "preflight.py", "project_run.py", "project_verify.py"}
+PERSON_SCRIPTS = {"dry_run.py", "guardrails.py", "preflight.py", "project_run.py", "project_verify.py"}
 # git forms the skills only name as refused, as gate documentation, or in setup (a person runs setup).
 NOT_RUN = (
     "git reset", "git restore --source", "git send-pack", "git bisect run", "git difftool -x",
@@ -156,7 +156,7 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
         rules = session_rules()
         base = f"{ROOT}/skills/run/../../scripts"
         for command in (f'python "{base}/project_run.py" start', f'python "{base}/dry_run.py" start',
-                        f'python "{base}/preflight.py" check x', f'python "{ROOT}/../elsewhere/scripts/loop_paths.py" show',
+                        f'python "{base}/preflight.py" check x', f'python "{base}/guardrails.py" fetch', f'python "{ROOT}/../elsewhere/scripts/loop_paths.py" show',
                         f'python "{base}/loop_paths.py"; rm -rf x', f'python "{base}/other.py" x', "python -c pass",
                         "python3 -c pass", "git -C x reset --hard", "git -C x branch -D y", "git -c core.fsmonitor=x add .",
                         "git clean -fd", "gh pr merge", "rm -rf x"):

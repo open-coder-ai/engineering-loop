@@ -17,7 +17,7 @@
      "checks": [{"label": "approval check", "script": "check_backlog.py"}], "where": "specs repo"},
     {"id": "preflight", "col": 1, "row": 4, "fill": "plan", "name": "Preflight",
      "line": "Before the first item: git and gh work, CI is in place, the commands pass, the keys are present, a test session starts with the gate refusing its probe command, and more: the specs repo, guardrails, hooks and budget.",
-     "checks": [{"label": "preflight check", "script": "preflight.py"}]},
+     "checks": [{"label": "preflight check", "script": "preflight.py"}, {"label": "guardrails fetch", "script": "guardrails.py"}]},
     {"id": "driver", "col": 1, "row": 5, "fill": "orchestrator", "name": "Project driver",
      "line": "You start it in your own terminal (start, resume, status, stop, finish). It cuts the project branch from the default branch, then starts one fresh session for each item and judges it from git and result.json, never from the session's word.",
      "checks": [{"label": "project driver", "script": "project_run.py"}]},

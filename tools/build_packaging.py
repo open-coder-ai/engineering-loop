@@ -1,13 +1,14 @@
 """Generate each agent's manifest from the Claude Code plugin, check they are current, or build a folder to install."""
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tempfile
+import tarfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
@@ -15,7 +16,7 @@ SOURCE = ".claude-plugin/plugin.json"
 SOURCE_MARKETPLACE = ".claude-plugin/marketplace.json"
 GUARDRAILS = os.path.join(PLUGIN, "guardrails")
 GUARDRAILS_SOURCE = os.path.join(ROOT, "tools", "guardrails.json")
-BUNDLE_FOLDER = "bundle"
+SOURCE_ENV = "CHOCK_CLAUDE_PLUGINS_DIR"
 PACK_FIELDS = ("id", "title", "purpose", "propose_when", "policies")
 SHARED = ("name", "version", "description", "author", "repository", "license")
 
@@ -132,29 +133,8 @@ def build(name, out):
     return 0
 
 
-def sha256_of(path):
-    """Return the sha256 hex digest of a file's bytes."""
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read()).hexdigest()
-
-
-def tree_hashes(folder):
-    """Return {posix path relative to folder: sha256} for every file under it."""
-    found = {}
-    for here, _, names in os.walk(folder):
-        for name in names:
-            path = os.path.join(here, name)
-            found[os.path.relpath(path, folder).replace(os.sep, "/")] = sha256_of(path)
-    return dict(sorted(found.items()))
-
-
-def pack_ids(definition):
-    """Return the policy ids the packs name, in first-use order and without repeats."""
-    return list(dict.fromkeys(item for pack in definition["packs"] for item in pack["policies"]))
-
-
-def pack_index(definition, bundled):
-    """Return the packs.json content: each pack's fields, with the policy ids that are in the bundle."""
+def pack_index(definition):
+    """Return the packs.json content: each pack's fields, as tools/guardrails.json states them."""
     seen = set()
     packs = []
     for pack in definition["packs"]:
@@ -162,36 +142,90 @@ def pack_index(definition, bundled):
         if missing or pack["id"] in seen:
             raise ValueError(f"pack {pack.get('id')!r}: missing {missing} or a repeated id")
         seen.add(pack["id"])
-        packs.append({field: ([i for i in pack[field] if i in bundled] if field == "policies" else pack[field])
-                      for field in PACK_FIELDS})
+        packs.append({field: pack[field] for field in PACK_FIELDS})
     catalog = definition["catalog"]
     return {"schema": 1, "catalog": {"release": catalog["release"], "ref": catalog["ref"]}, "packs": packs}
 
 
+def pack_ids(definition):
+    """Return the policy ids the packs name, in first-use order and without repeats."""
+    return list(dict.fromkeys(item for pack in definition["packs"] for item in pack["policies"]))
+
+
+def source_git(source, *args):
+    """Return git's stdout (bytes) in the source checkout, or raise ValueError with git's message."""
+    result = subprocess.run(["git", "-C", source, *args], capture_output=True, check=False)
+    if result.returncode != 0:
+        reason = result.stderr.decode(errors="replace").strip()
+        raise ValueError(f"git {args[0]} failed in the source checkout: {reason}")
+    return result.stdout
+
+
+def build_lock(definition, source):
+    """Return the lock for the pinned commit, hashed from `git archive` of a local checkout of the generated repo."""
+    pin = definition["source"]
+    commit = pin["commit"]
+    source_git(source, "cat-file", "-e", commit + "^{commit}")
+    generated = source_git(source, "show", f"{commit}:generated_from.yaml").decode("utf-8")
+    ref = re.search(r"^catalog:.*?^\s+ref:\s*\"?([0-9a-f]{40})", generated, re.MULTILINE | re.DOTALL)
+    if not ref or ref.group(1) != definition["catalog"]["ref"]:
+        found = ref and ref.group(1)
+        raise ValueError(f"{commit} is generated from catalog {found}, not {definition['catalog']['ref']}")
+    market = json.loads(source_git(source, "show", f"{commit}:.claude-plugin/marketplace.json"))["name"]
+    wanted = pack_ids(definition)
+    files = {item: {} for item in wanted}
+    archive = source_git(source, "archive", "--format=tar", commit, "claude")
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        for member in tar:
+            if member.issym() or member.islnk():
+                raise ValueError(f"{member.name} is a link; the lock lists regular files only")
+            parts = member.name.split("/")
+            if member.isreg() and len(parts) > 2 and parts[1] in files:
+                files[parts[1]]["/".join(parts[2:])] = hashlib.sha256(tar.extractfile(member).read()).hexdigest()
+    policies = {}
+    for item in wanted:
+        if not files[item]:
+            raise ValueError(f"policy {item} has no folder claude/{item} at {commit}")
+        manifest = json.loads(source_git(source, "show", f"{commit}:claude/{item}/.claude-plugin/plugin.json"))
+        policies[item] = {"folder": f"claude/{item}", "version": manifest["version"],
+                          "files": dict(sorted(files[item].items()))}
+    return {"schema": 1, "source": {"repository": pin["repository"], "commit": commit, "marketplace": market},
+            "catalog": {"ref": ref.group(1), "release": definition["catalog"]["release"]}, "policies": policies}
+
+
 def guardrails_problems(definition=None, folder=None):
-    """Return what is wrong with the vendored bundle against its record, reading only local files."""
+    """Return what is wrong with lock.json and packs.json against tools/guardrails.json, reading only local files."""
     definition = definition or json.loads(read(GUARDRAILS_SOURCE))
     folder = folder or GUARDRAILS
-    lock_path = os.path.join(folder, "guardrails.lock.json")
+    lock_path = os.path.join(folder, "lock.json")
     if not os.path.exists(lock_path):
         return [f"{os.path.relpath(lock_path, ROOT)} is missing"]
     lock = json.loads(read(lock_path))
     problems = []
-    if lock["catalog"] != definition["catalog"] or lock["engine"] != definition["engine"]:
-        problems.append("the recorded catalog or engine differs from tools/guardrails.json")
-    have = tree_hashes(os.path.join(folder, BUNDLE_FOLDER))
-    for name in sorted(set(have) | set(lock["files"])):
-        if name not in have:
-            problems.append(f"bundle file missing: {name}")
-        elif name not in lock["files"]:
-            problems.append(f"bundle file not recorded: {name}")
-        elif have[name] != lock["files"][name]:
-            problems.append(f"bundle file changed: {name}")
-    wanted = [item for item in pack_ids(definition) if item in lock["policies"]]
-    if sorted(wanted) != sorted(lock["policies"]):
-        problems.append("the bundled policies are not the policies the packs name")
+    pin = definition["source"]
+    if lock.get("source", {}).get("repository") != pin["repository"] or lock["source"].get("commit") != pin["commit"]:
+        problems.append("the lock's source differs from tools/guardrails.json")
+    if not re.fullmatch(r"[0-9a-f]{40}", str(lock.get("source", {}).get("commit", ""))):
+        problems.append("the lock's source commit is not a full 40-character sha")
+    if lock.get("catalog", {}).get("ref") != definition["catalog"]["ref"]:
+        problems.append("the lock's catalog ref differs from tools/guardrails.json")
+    for item in pack_ids(definition):
+        if item not in lock.get("policies", {}):
+            problems.append(f"the lock does not cover the policy {item}")
+    for item, entry in lock.get("policies", {}).items():
+        if item not in pack_ids(definition):
+            problems.append(f"the lock holds {item}, which no pack names")
+        if entry.get("folder") != f"claude/{item}":
+            problems.append(f"{item}: folder is not claude/{item}")
+        names = entry.get("files", {})
+        if not names or ".claude-plugin/plugin.json" not in names or "hooks/hooks.json" not in names:
+            problems.append(f"{item}: the lock lacks its manifest or hooks file")
+        for rel, digest in names.items():
+            unsafe = rel.startswith("/") or ".." in rel.split("/") or "\\" in rel
+            if unsafe or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                problems.append(f"{item}: unsafe path or bad hash for {rel}")
     try:
-        index = as_json(pack_index(definition, lock["policies"]))
+        index = as_json(pack_index(definition))
     except ValueError as error:
         return problems + [str(error)]
     index_path = os.path.join(folder, "packs.json")
@@ -200,63 +234,12 @@ def guardrails_problems(definition=None, folder=None):
     return problems
 
 
-def chock_error(reason):
-    """Return the message for a regeneration that cannot run without the chock CLI."""
-    return (f"cannot rebuild the guardrails bundle: {reason}. Install the pinned engine into a throwaway venv "
-            "(pip install git+https://github.com/open-coder-ai/chock@v<engine in tools/guardrails.json>) and run this "
-            "script with that venv's python.")
-
-
-def build_bundle(definition, folder):
-    """Build the bundle with `chock install --selection` and vendor it under folder; return an error text or None."""
-    try:
-        from importlib import metadata
-        import yaml
-        from chock.scaffold.add import verified_pack
-        from chock.scaffold.pin import fetch_catalog
-        from pathlib import Path
-    except ImportError as error:
-        return chock_error(f"chock is not importable ({error})")
-    if metadata.version("chock") != definition["engine"]:
-        return chock_error(f"chock {metadata.version('chock')} is installed, {definition['engine']} is pinned")
-    catalog = definition["catalog"]
-    with tempfile.TemporaryDirectory(prefix="guardrails-") as work:
-        root, _ = fetch_catalog(catalog["source"], catalog["ref"], Path(work) / "catalog")
-        registry = {str(e["id"]): e for e in yaml.safe_load(read(os.path.join(root, "registry.yaml")))["policies"]}
-        picked, left_out = [], []
-        for item in pack_ids(definition):
-            if item not in registry:
-                left_out.append(item)
-                continue
-            digest = verified_pack(Path(root), item, None)[2]
-            picked.append({"from": "catalog", "id": item, "version": str(registry[item]["version"]), "sha256": digest})
-        chosen = {"schema": 2, "client": "claude-code", "bundle": definition["bundle"], "catalog": catalog,
-                  "policies": picked}
-        selection = os.path.join(work, "selection.json")
-        with open(selection, "w", encoding="utf-8") as handle:
-            handle.write(as_json(chosen))
-        dest = os.path.join(work, "dest")
-        result = subprocess.run([sys.executable, "-m", "chock", "install", "--selection", selection,
-                                 "--client", "claude-code", "--dest", dest], capture_output=True, text=True,
-                                check=False)
-        if result.returncode != 0:
-            return f"chock install failed: {result.stderr.strip()[-400:]}"
-        built = os.path.join(dest, "claude", definition["bundle"]["name"])
-        target = os.path.join(folder, BUNDLE_FOLDER)
-        if os.path.isdir(target):
-            shutil.rmtree(target)
-        os.makedirs(folder, exist_ok=True)
-        shutil.copytree(built, target)
-    lock = {"catalog": catalog, "engine": definition["engine"], "policies": {item["id"]: {
-        "version": item["version"], "sha256": item["sha256"]} for item in picked}, "left_out": left_out,
-        "files": tree_hashes(target)}
-    with open(os.path.join(folder, "guardrails.lock.json"), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(as_json(lock))
-    with open(os.path.join(folder, "packs.json"), "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(as_json(pack_index(definition, [item["id"] for item in picked])))
-    for item in left_out:
-        print(f"packaging: policy {item} is not in the catalog at {catalog['release']}; left out")
-    return None
+def write_guardrails(definition, source, folder=GUARDRAILS):
+    """Write lock.json from a local checkout of the generated repo and packs.json from the definition."""
+    os.makedirs(folder, exist_ok=True)
+    for name, data in (("lock.json", build_lock(definition, source)), ("packs.json", pack_index(definition))):
+        with open(os.path.join(folder, name), "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(as_json(data))
 
 
 def main(argv=None):
@@ -269,6 +252,9 @@ def main(argv=None):
                         help="with --build: the folder to build into, outside this repo's plugin")
     parser.add_argument("--base", default=None,
                         help="with --check: the ref the version is compared against; must exist (default origin/main)")
+    parser.add_argument("--guardrails-source", metavar="FOLDER", default=os.environ.get(SOURCE_ENV),
+                        help=f"a local checkout of the generated Chock plugins repo, to write lock.json from "
+                             f"(default: ${SOURCE_ENV})")
     args = parser.parse_args(argv)
     if args.build:
         if not args.out:
@@ -287,21 +273,27 @@ def main(argv=None):
         for problem in problems:
             print(f"guardrails: {problem}")
         if problems:
-            print("run, with the pinned chock installed: python tools/build_packaging.py")
+            print("run, with a checkout of the generated repo: "
+                  "python tools/build_packaging.py --guardrails-source <folder>")
             return 1
-        print("guardrails: bundle matches its recorded pin and hashes")
+        print("guardrails: lock covers every pack policy and packs.json is current")
         status, message = version_check(ROOT, args.base or "origin/main", bool(args.base))
         print(f"packaging: {message}")
         if status == "fail":
             return 1
         print(f"packaging: ok ({len(files)} generated file(s) current)")
         return 0
-    if guardrails_problems():
-        failure = build_bundle(json.loads(read(GUARDRAILS_SOURCE)), GUARDRAILS)
-        if failure:
-            print(f"error: {failure}", file=sys.stderr)
+    if args.guardrails_source:
+        try:
+            write_guardrails(json.loads(read(GUARDRAILS_SOURCE)), args.guardrails_source)
+        except (ValueError, OSError, KeyError) as error:
+            print(f"error: cannot write the guardrails lock: {error}", file=sys.stderr)
             return 2
-        print("packaging: rebuilt the guardrails bundle")
+        print("packaging: wrote guardrails/lock.json and packs.json")
+    elif guardrails_problems():
+        print(f"error: the guardrails lock is out of date; pass --guardrails-source <folder> or set {SOURCE_ENV}",
+              file=sys.stderr)
+        return 2
     for path in drift:
         os.makedirs(os.path.dirname(os.path.join(ROOT, path)), exist_ok=True)
         with open(os.path.join(ROOT, path), "w", encoding="utf-8", newline="\n") as handle:

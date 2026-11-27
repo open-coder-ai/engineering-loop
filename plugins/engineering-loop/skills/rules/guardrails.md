@@ -38,3 +38,12 @@ person's agent in every repo, hook only), at both, or at neither. Which, if any,
 - **Sub-agents get no extra permissions.** Never start an agent with permissions bypassed or wildcard tool grants.
 - The loop's own files live in the specs repo, so a production repo's Chock never meets them.
 - Count refusals per policy in the run summary: which policy, which agent, fixed in how many rounds.
+
+## The loop's own guardrail packs
+
+The plugin commits a lock and a pack index, not policy code. A person, never an item session, resolves the policies:
+run `python "${CLAUDE_SKILL_DIR}/../../scripts/guardrails.py" status` to see where each pack comes from (it changes
+nothing), and `python "${CLAUDE_SKILL_DIR}/../../scripts/guardrails.py" fetch` to use the verified cache or an
+installed Chock plugin, else download the pinned files and check each against the lock. When a pack stays inactive the
+script says what it would have refused, and the loop's own gate still applies. Nothing in the loop runs those policies
+yet.

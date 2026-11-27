@@ -51,6 +51,8 @@ DENIED_ON_PURPOSE = {
     'python "<scripts>/project_run.py" start': "a person starts the driver; an item session never does",
     'python "<scripts>/project_verify.py" stamp <specs>/proj': "a person stamps the project record; the driver does the rest",
     'python "<scripts>/preflight.py" check <specs>/proj': "a person checks the preflight before the driver starts",
+    'python "<scripts>/guardrails.py" status': "a person looks at where the guardrail packs resolve; an item session never does",
+    'python "<scripts>/guardrails.py" fetch': "a person fetches and verifies the guardrail files; an item session never does",
     "gh pr list --head loop/001-export --state all --json number,state,isCrossRepository":
         "resume by pull request: a project item opens none (project-mode.md, Shipping an item)",
     "gh pr list --head loop/001-export --state all --json number,state,isCrossRepository,headRepositoryOwner,"
