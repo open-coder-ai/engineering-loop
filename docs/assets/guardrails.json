@@ -15,8 +15,8 @@
  "boxes": [
   {"id": "agent", "x": 28, "y": 90, "w": 76, "fill": "agent", "name": "Agent", "line": "in one item session, its own fresh session", "actor": ["AGENT"]},
   {"id": "hook", "x": 140, "y": 90, "w": 134, "fill": "script", "name": "Pre-tool hook", "line": "sees Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls, and every path they carry", "chips": [{"kind": "gate", "label": "PowerShell refused unread on a loop branch"}, {"kind": "gate", "label": "fails closed on a loop branch"}], "actor": ["SCRIPT"]},
-  {"id": "gate", "x": 310, "y": 90, "w": 204, "fill": "script", "name": "The gate, loop_gate.py", "line": "reads each call before it runs and refuses", "chips": [{"kind": "gate", "label": "locked tests changed"}, {"kind": "gate", "label": "code without a spec"}, {"kind": "gate", "label": "loop files in your repo"}, {"kind": "gate", "label": "a secret-named file"}, {"kind": "gate", "label": "loop state files written"}, {"kind": "gate", "label": "a push to the default branch"}, {"kind": "gate", "label": "a PR not into the project branch"}, {"kind": "gate", "label": "a PR or merge with no record"}, {"kind": "gate", "label": "git --no-verify"}, {"kind": "gate", "label": "gh pr review --approve"}, {"kind": "gate", "label": "approval hash changed"}], "actor": ["SCRIPT"]},
-  {"id": "runs", "x": 330, "y": 526, "w": 184, "fill": "production", "name": "The call runs", "line": "the command or the edit goes ahead"},
+  {"id": "gate", "x": 310, "y": 90, "w": 204, "fill": "script", "name": "The gate, loop_gate.py", "line": "reads each call before it runs and refuses", "chips": [{"kind": "gate", "label": "locked tests changed"}, {"kind": "gate", "label": "code without a spec"}, {"kind": "gate", "label": "loop files in your repo"}, {"kind": "gate", "label": "a secret-named file"}, {"kind": "gate", "label": "loop state files written"}, {"kind": "gate", "label": "a push to the default branch"}, {"kind": "gate", "label": "a force push or delete"}, {"kind": "gate", "label": "a PR not into the project branch"}, {"kind": "gate", "label": "a PR or merge with no record"}, {"kind": "gate", "label": "git --no-verify"}, {"kind": "gate", "label": "gh pr review --approve"}, {"kind": "gate", "label": "approval hash changed"}], "actor": ["SCRIPT"]},
+  {"id": "runs", "x": 330, "y": 552, "w": 184, "fill": "production", "name": "The call runs", "line": "the command or the edit goes ahead"},
   {"id": "limits", "x": 28, "y": 643, "w": 486, "fill": "ship", "name": "Item session limits, set by the driver", "line": "strict mode: a call off the allow list is denied by Claude Code. auto mode: Claude Code's classifier decides, and the gate still applies. A time limit, and a turn and cost limit if set", "chips": [{"kind": "client", "label": "enforced by Claude Code, not by a script of the loop"}], "actor": ["CLAUDE CODE"]},
   {"id": "approve", "x": 28, "y": 799, "w": 240, "fill": "human", "name": "You approve", "line": "in your own terminal, once; the approval records a hash of every file", "actor": ["HUMAN"]},
   {"id": "accept", "x": 274, "y": 799, "w": 240, "fill": "human", "name": "You run accept", "line": "after a status change outside the driver; project_run.py accept", "actor": ["HUMAN"]},
@@ -39,14 +39,14 @@
  "labels": [
   {"x": 104, "y": 112, "text": "tool\ncall"},
   {"x": 274, "y": 112, "text": "reads"},
-  {"x": 412, "y": 494, "text": "allowed"},
-  {"x": 84, "y": 466, "text": "refused, with the reason"}
+  {"x": 412, "y": 520, "text": "allowed"},
+  {"x": 84, "y": 492, "text": "refused, with the reason"}
  ],
  "arrows": [
   {"from": "agent", "fs": "r", "fo": 40, "to": "hook", "ts": "l", "to_off": 40, "strong": true},
   {"from": "hook", "fs": "r", "fo": 40, "to": "gate", "ts": "l", "to_off": 40, "strong": true},
   {"from": "gate", "fs": "b", "fo": 160, "to": "runs", "ts": "t", "to_off": 140, "strong": true},
-  {"from": "gate", "fs": "b", "fo": 24, "to": "agent", "ts": "b", "to_off": 40, "route": "vhv", "mid": 500},
+  {"from": "gate", "fs": "b", "fo": 24, "to": "agent", "ts": "b", "to_off": 40, "route": "vhv", "mid": 526},
   {"from": "c1", "fs": "r", "fo": 40, "to": "p1", "ts": "l", "to_off": 40, "strong": true},
   {"from": "c2", "fs": "r", "fo": 40, "to": "p2", "ts": "l", "to_off": 40, "strong": true},
   {"from": "c3", "fs": "r", "fo": 40, "to": "p3", "ts": "l", "to_off": 40, "strong": true},

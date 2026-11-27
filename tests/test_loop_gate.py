@@ -937,9 +937,10 @@ class LoopGate(RepoCase):
         self.git("checkout", "-q", "-b", "feature")
         for command in ("git push origin HEAD:main", "git push origin feature:main", "git push origin main"):
             self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
-        for command in ("git push origin feature", "git push -u origin HEAD", "git push origin HEAD:topic", "git push",
-                        "git push origin :topic", "git push origin --delete topic"):
+        for command in ("git push origin feature", "git push -u origin HEAD", "git push origin HEAD:topic", "git push"):
             self.assertIsNone(self.hook(command), command)
+        for command in ("git push origin :topic", "git push origin --delete topic"):
+            self.assertIn("never forces a push", self.hook(command)["permissionDecisionReason"], command)
 
     def test_default_merge_the_hook_refuses_the_pushes_that_move_the_default_branch_without_naming_it(self):
         self.push()
@@ -949,9 +950,10 @@ class LoopGate(RepoCase):
                         "git push origin :main", "git push origin --delete main", "git push -d origin master",
                         "git push -f origin x:main", "git push origin +HEAD:refs/heads/main"):
             self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)
-        for command in ("git push --tags", "git push origin --tags", "git push origin :topic",
-                        "git push origin --delete topic"):
+        for command in ("git push --tags", "git push origin --tags"):
             self.assertIsNone(self.hook(command), command)
+        for command in ("git push origin :topic", "git push origin --delete topic"):
+            self.assertNotIn("default-merge", self.hook(command)["permissionDecisionReason"], command)
         self.git("branch", "-q", "--set-upstream-to=origin/main")
         for command in ("git push", "git push origin"):
             self.assertIn("default-merge", (self.hook(command) or {}).get("permissionDecisionReason", ""), command)

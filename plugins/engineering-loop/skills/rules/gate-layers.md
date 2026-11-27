@@ -39,6 +39,47 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `git restore --source` and `git checkout <rev> -- <paths>` unless the rev is HEAD or behind it (`git merge-base
   --is-ancestor`); a rev that names no commit is refused. It also refuses `gh alias set|import|delete` and
   `gh config set`, which change what later commands mean. Agents never delete a loop branch: a person does.
+- In a known production repo it refuses a `git push` (and `git send-pack`) that forces or deletes, from any checked-out
+  branch: `-f` (also in a bundle such as `-fu`), `--force`, `--force-with-lease[=...]`, `--force-if-includes`,
+  `--mirror`, `--prune`, `--delete` or `-d`, an abbreviation of these long options, a refspec with a leading `+`, and a
+  refspec with an empty source (`:branch`). With no refspec on the command it reads `remote.<name>.push` and
+  `remote.<name>.mirror` as the push would (a boolean key set with no value reads as true), from the command's `-c`
+  options and from the repo's, user's and system's git config, and refuses a `+` or `:branch` refspec or a mirror
+  there; a git alias that pushes with one of these is read like the push. Tags are not judged apart: `--tags` and
+  `--follow-tags` pass, and `+refs/tags/x` and `:refs/tags/x` are refused like any other refspec.
+- Every word of a git command that pushes (`push`, `send-pack` or `http-push`), including git's own options before the
+  subcommand, in a known production repo, on every branch, must be plain literal text: after the shell's quote
+  removal, letters, digits and `- _ . / : @ = + , %` (and `~` or `^` anywhere but first). Text in single quotes is
+  literal, and so is text in double quotes that holds no `$`, backtick or backslash (`-o 'two words'`,
+  `"feature/a b"`); a word with anything else outside quotes (`$`, a backtick, braces, `*`, `?`, `[`, `]`, `!`, a
+  backslash, a leading `~`, an unclosed quote) is refused as "a word the gate cannot read; write the push out
+  literally". So `git push origin "$BRANCH"` and `HEAD@{1}` are refused on every branch, by design. Git's own options
+  before the subcommand get the same check only where they can make git push or run a program: when the subcommand is
+  a push, an alias or not a built-in, or a `-c` key is `alias.*`, `remote.*`, `url.*`, `push.*`, `branch.*.remote`,
+  `core.pager`, `core.editor`, `core.sshCommand`, `core.hooksPath`, `core.fsmonitor`, `diff.external`,
+  `sequence.editor` or `*.helper`, or `--config-env` is used; a `-c` of `user.name="A B"` before a commit, or of
+  `core.pager='less -R'` before a log, passes. Only the value of `-C`, a folder, may be any path. The force and delete checks above then read only
+  literal words.
+- Any `-c` setting, of any key, whose value (quotes removed, so `pu"sh"` reads `push`) holds `push`, `send-pack` or
+  `http-push` as a word is refused as a git option that runs a push; a value whose first non-space character is `!`
+  (a shell command) is judged as a command, like `sh -c`; `--config-env` is refused, since its value comes from the
+  environment. The quoted command of git's `rebase -x|--exec`, `bisect run`, `submodule foreach`,
+  `filter-branch --*-filter`, `difftool` and `mergetool -x|--extcmd`, and of `watch` and `parallel`, is judged as a
+  command. A push that `xargs` or `parallel` runs, or git with no subcommand written out there, is refused, since
+  its words come from stdin.
+- A backslash-newline is joined as the shell joins it, except in single quotes, `$'...'` and a comment. The gate does
+  not know every place the shell ends a comment (inside `$(...)` in double quotes, for one), so a command with a
+  backslash-newline is read twice, joined and with the line broken after a `#` that starts a word, and refused if
+  either reading is.
+- It does not see: `--exec-path=<folder>` before a push (it needs a planted program), a force configured in a file
+  the command changes before it runs, a `-c remote.<name>.receivepack=`
+  program, a server-side force or delete (`gh api` to `git/refs`, a repository setting), and a push run by a script or
+  program it cannot read. The wrappers it reads are `sudo`, `env`, `command`, `builtin`, `exec` (with `-a`, alone or
+  after `-c` and `-l`), `time`, `nohup`, `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout`, `flock`,
+  `script` and `watch`; one it does not read (`busybox sh -c`, `strace`, `ssh-agent` and the like) hides a push from
+  it. A push inside a heredoc or an `eval` built at run time, a shell function body (`function f { git push -f; }; f`)
+  and a quoting shape the tokenizer cannot read (`"$(echo "it's")"`, `$'a\'b'`) are refused as unreadable on a loop
+  branch only, not read elsewhere.
 - Commits brought onto a loop branch by `cherry-pick`, `merge`, `am` or `rebase` are judged only by the tree check at
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
   person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the gate.

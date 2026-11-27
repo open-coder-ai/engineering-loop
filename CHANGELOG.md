@@ -27,6 +27,11 @@ Version 0.1.0.
   it refuses a commit, pull request or merge when tests no longer match their lock, loop files enter the production
   repo, there is no spec and plan, the verify record is missing, stale or has a failing row, or a secret-named file is
   added; it refuses dangerous git forms and fails closed on input it cannot read.
+- The gate refuses a `git push` that forces or deletes, from any branch of a known production repo: `-f`, `--force`,
+  `--force-with-lease`, `--force-if-includes`, `--mirror`, `--prune`, `--delete`, a `+` refspec, a `:branch` refspec,
+  and a configured `+` refspec or mirror. Every word of a git command that pushes, and git's options before its
+  subcommand, must be plain literal text, on every branch (`scripts/gate_push.py`). It joins a backslash-newline continuation the way
+  the shell does before it judges any command (`scripts/gate_lines.py`).
 - State protection: a write, edit or shell redirection onto the loop's own state files (`status.json`, `status.md`,
   `approval.json`, `tests-lock.json`, `item.json`, the run log, the settings file) is refused, and the driver keeps a
   hash record of `status.json` and `status.md` as a second layer.

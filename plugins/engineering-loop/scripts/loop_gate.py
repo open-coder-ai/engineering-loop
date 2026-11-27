@@ -16,6 +16,8 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
+import gate_lines
+import gate_push
 import loop_paths
 import project_verify
 import verify_record
@@ -34,6 +36,7 @@ GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)
 BUILT = "<built-script>"
 ENV_SET = "<git-env>"
 UNPARSED = "<unparsed>"
+STDIN_PUSH = "<stdin-push>"
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
@@ -47,10 +50,11 @@ GITWORD = re.compile(r"(?<![\w-])(?:git|gh)(?![\w-])", re.IGNORECASE)
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 SHELL_SHEBANG = re.compile(rb"\b(?:ba|z|da|k)?sh\b")
-WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup", "nice", "ionice", "setsid", "stdbuf", "chrt", "taskset",
-            "timeout", "flock", "script", "watch")
+WRAPPERS = ("sudo", "env", "command", "builtin", "time", "exec", "nohup", "nice", "ionice", "setsid", "stdbuf", "chrt",
+            "taskset", "timeout", "flock", "script", "watch")
 WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"),
-                  "env": ("-u", "-C", "--unset", "--chdir"), "nice": ("-n", "--adjustment"), "time": ("-f", "-o"),
+                  "env": ("-u", "-C", "--unset", "--chdir"), "exec": ("-a",), "nice": ("-n", "--adjustment"),
+                  "time": ("-f", "-o"),
                   "ionice": ("-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"),
                   "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "taskset": ("-c", "--cpu-list"),
                   "timeout": ("-s", "-k", "--signal", "--kill-after"),
@@ -75,10 +79,12 @@ GRAPHQL_CHECKS = re.compile(r"\b(?:(?:un)?resolveReviewThread|resolvePullRequest
 GRAPHQL_PATH = re.compile(r"(?:^|/)graphql(?:\?|$)")
 CURRENT = r"git (?:branch --show-current|rev-parse --abbrev-ref HEAD|symbolic-ref --short HEAD)"
 CURRENT_BRANCH = re.compile(rf"\$\(\s*{CURRENT}\s*\)|`\s*{CURRENT}\s*`")
-PUSH_LIKE = ("push", "send-pack")
-REF_WRITERS = ("push", "send-pack", "fetch", "pull", "branch", "checkout", "switch", "symbolic-ref", "update-ref",
-               "worktree", "config", "tag")
+PUSH_LIKE = ("push", "send-pack", "http-push")
+REF_WRITERS = ("push", "send-pack", "http-push", "fetch", "pull", "branch", "checkout", "switch", "symbolic-ref",
+               "update-ref", "worktree", "config", "tag")
 AFTER_SWITCH = ("merge", "commit", "cherry-pick", "pull", "rebase", "am")
+FILTERS = ("env-filter", "tree-filter", "index-filter", "parent-filter", "msg-filter", "commit-filter",
+           "tag-name-filter")
 PUSH_CONFIG = re.compile(r"^(?:remote\..+\.(?:push|mirror)|push\.default)$", re.IGNORECASE)
 PUSH_CONFIG_REFUSAL = ("git config of remote.<name>.push, remote.<name>.mirror or push.default: what a push with no "
                        "refspec sends may only be changed by a person.")
@@ -1025,11 +1031,14 @@ def unwrapped(tokens, env=None):
                     tokens, ran = words(value), True
                     break
                 options.append(flag)
-                tokens = tokens[2:] if flag in WRAPPER_VALUES.get(wrapper, ()) else tokens[1:]
+                valued = flag in WRAPPER_VALUES.get(wrapper, ()) or wrapper == "exec" and re.fullmatch(r"-[cl]*a", flag)
+                tokens = tokens[2:] if valued else tokens[1:]
             if wrapper == "flock" and not ran and tokens and not tokens[0].startswith("-"):
                 tokens = tokens[1:]
                 if tokens[:1] in (["-c"], ["--command"]) and len(tokens) > 1:
                     tokens = words(tokens[1])
+            if wrapper == "watch":
+                tokens = words(" ".join(tokens))
             lists_cpus = any(flag.startswith(("-c", "--cpu-list")) for flag in options)
             if wrapper in ("chrt", "taskset", "timeout") and not (wrapper == "taskset" and lists_cpus):
                 if tokens and (wrapper != "chrt" or tokens[0].isdigit()) and WRAPPER_POSITIONAL.match(tokens[0]):
@@ -1061,6 +1070,8 @@ def carried(tokens):
             index += 2 if rest[index] in values else 1
         stop = next((at for at, token in enumerate(rest) if token in (":::", "::::") and at >= index), len(rest))
         found = [rest[index:stop]] if rest[index:stop] else []
+        if program == "parallel" and len(found) == 1 and len(found[0]) == 1 and " " in found[0][0]:
+            found = [words(found[0][0])]
     elif program == "find":
         index = 0
         while index < len(rest):
@@ -1283,6 +1294,14 @@ def named_branches(kind, args):
     return found
 
 
+def stdin_push(run):
+    """Say whether a command that xargs or parallel runs is a git push, or git with no subcommand written out."""
+    program = program_name(run[0])
+    if program in ("git-push", "git-send-pack", "git-http-push"):
+        return True
+    return program == "git" and subcommand(run[1:], GIT_VALUE_FLAGS)[1] in (None, "push", "send-pack", "http-push")
+
+
 def programs(command, cwd, variables=None):
     """Return (words, folder, text) for each simple command, following cd, pushd, subshells, shell -c and launchers.
 
@@ -1292,6 +1311,7 @@ def programs(command, cwd, variables=None):
     """
     found, stack = [], []
     variables = {} if variables is None else variables
+    command = gate_lines.joined(command)
 
     def add(tokens, folder, text):
         """Record a command, or the commands it runs: a shell -c, an eval, xargs, parallel, find -exec."""
@@ -1303,6 +1323,8 @@ def programs(command, cwd, variables=None):
         elif carried(tokens):
             for run in carried(tokens):
                 run = settled(run, variables)
+                if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_push(run):
+                    found.append(([STDIN_PUSH], folder, text))
                 if run:
                     add(run, folder, text)
         else:
@@ -2168,10 +2190,13 @@ def directory_sources(program, args, folder):
     return [path for path in paths if os.path.isdir(path)]
 
 
-def push_config(where, options, key):
-    """Return the values of a git setting as the command sees it: its own -c options first, then the repo's config."""
+def push_config(where, options, key, boolean=False):
+    """Return the values of a git setting as the command sees it: its own -c options first, then the repo's config.
+
+    With boolean, git reads each value as true or false, so a key set with no value reads as true.
+    """
     given = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]
-    listed = git(where, *given, "config", "--get-all", key, check=False) or ""
+    listed = git(where, *given, "config", *(["--type=bool"] if boolean else []), "--get-all", key, check=False) or ""
     return [line.strip() for line in listed.splitlines() if line.strip()]
 
 
@@ -2194,7 +2219,7 @@ def bare_specs(args, options, where, current):
     if push_operands(args):
         return []
     remote = push_remote(args, options, where, current)
-    if (push_config(where, options, f"remote.{remote}.mirror") or [""])[-1].lower() in ("true", "yes", "on", "1"):
+    if (push_config(where, options, f"remote.{remote}.mirror", boolean=True) or [""])[-1] == "true":
         return ["--mirror"]
     configured = push_config(where, options, f"remote.{remote}.push")
     if configured:
@@ -2351,7 +2376,7 @@ class Judge:
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
-        command = current_branch_pushes(command)
+        command = current_branch_pushes(gate_lines.joined(command))
         self.start = self.start or cwd
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):
@@ -2363,6 +2388,8 @@ class Judge:
                     folder) else []
             elif tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
+            elif tokens[0] == STDIN_PUSH:
+                found += [gate_push.STDIN] if known(folder) else []
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             else:
@@ -2463,7 +2490,13 @@ class Judge:
     def git(self, rest, folder, text, depth, hops, trail):
         """Return the findings for a git command: a dry run's containment, then the loop's rules."""
         index, word = subcommand(rest, GIT_VALUE_FLAGS)
-        return (self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
+        target, resolved = git_folder(folder, rest[:index])
+        risky = any(flag == "--config-env" or flag == "-c" and gate_push.RISKY_KEY.match(setting.partition("=")[0])
+                    for flag, setting in option_pairs(rest[:index]))
+        hidden = [gate_push.UNREADABLE_OPTIONS] if not trail and (risky or word in gate_push.PUSHES
+                                                                    or word not in builtins()) \
+            and known(target if resolved else folder) and gate_push.options_unreadable(text, rest[:index], word) else []
+        return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
 
     def git_rules(self, rest, folder, text, depth, hops, trail):
@@ -2475,7 +2508,7 @@ class Judge:
             return []
         if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
-        word = "push" if word == "send-pack" else word
+        word = "push" if word in ("send-pack", "http-push") else word
         if word == "config":
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) and known(target if resolved else folder):
@@ -2520,7 +2553,7 @@ class Judge:
                          "same command: the gate cannot tell which branch is sent. Push in its own command and name "
                          "the branch).")
         if word == "push" and resolved:
-            found += self.push_rules(args, target, options)
+            found += self.push_rules(args, target, options, text)
         if word in ("add", "commit", "rm", "mv") and resolved:
             found += self.specs_rules(word, args, target)
         if word == "add" and resolved and refusable(target):
@@ -2557,8 +2590,8 @@ class Judge:
         for flag, setting in option_pairs(options):
             key, _, value = setting.partition("=")
             plain = value.lower() in ("", "true", "false", "0", "1")
-            if flag == "-c" and key.lower() == "core.fsmonitor" and not plain:
-                commands.append(value)
+            if flag == "-c" and (key.lower() == "core.fsmonitor" and not plain or value.lstrip().startswith("!")):
+                commands.append(value.lstrip().lstrip("!"))
         if word == "bisect" and args[:1] == ["run"] and len(args) > 1:
             commands.append(" ".join(shlex.quote(token) if not EXPANSION.search(token) else token
                                      for token in args[1:]))
@@ -2567,9 +2600,14 @@ class Judge:
             if kind == "foreach":
                 rest = [token for token in args[at + 1:] if token not in ("--recursive", "-q", "--quiet")]
                 commands.append(" ".join(rest))
-        if word == "difftool":
+        if word in ("difftool", "mergetool"):
             commands += flag_values(args, "x", "extcmd")
-        found = []
+        if word == "rebase":
+            commands += flag_values(args, "x", "exec")
+        if word == "filter-branch":
+            commands += [value for name in FILTERS for value in flag_values(args, "\0", name)]
+        found = gate_push.program_settings(setting for flag, setting in option_pairs(options) if flag == "-c")
+        found += [gate_push.CONFIG_ENV] if any(flag == "--config-env" for flag, _ in option_pairs(options)) else []
         for command in commands:
             if only_expansions(command):
                 found += self.unreadable(where, f"git {word} runs a command built at run time")
@@ -2622,7 +2660,7 @@ class Judge:
         options, args = rest[:index], rest[index + 1:]
         keys = [value.partition("=")[0] for flag, value in option_pairs(options) if flag in ("-c", "--config-env")]
         keys = [key for key in keys if BOUNDARY_KEY.match(key)]
-        word = "push" if word == "send-pack" else word
+        word = "push" if word in ("send-pack", "http-push") else word
         if word not in ("push", "remote", "config") and not keys:
             return []
         target, resolved = git_folder(folder, options)
@@ -2670,7 +2708,7 @@ class Judge:
             return [DryRun("gh api write: a dry run changes nothing on a git host.")]
         return []
 
-    def push_rules(self, args, where, options=()):
+    def push_rules(self, args, where, options=(), text=""):
         """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default."""
         if not known(where):
             return []
@@ -2698,6 +2736,9 @@ class Judge:
             found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
                          "merges into it.")
         configured = [] if push_operands(args) else bare_specs(args, options, where, current)
+        found += gate_push.refusal(args, configured)
+        if gate_push.unreadable(args, text):
+            found.append(gate_push.UNREADABLE)
         for source, destination in pushed_refs(args, current, configured):
             if source and LOOP_PREFIX.match(destination) and source != destination:
                 found.append(f"git push sends {source} onto {destination}: a loop branch is pushed only from its own "
@@ -3186,8 +3227,16 @@ class Judge:
 
 
 def judge(command, cwd):
-    """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read."""
-    return Judge().run(command, cwd)
+    """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read.
+
+    A command with a backslash-newline is read twice, joined and with the line broken after a comment, and refused if
+    either reading is: the joiner does not know every place the shell ends a comment.
+    """
+    found = Judge().run(command, cwd)
+    broken = gate_lines.joined(command, broken=True)
+    if "\\\n" in command and broken != gate_lines.joined(command):
+        found += Judge().run(broken, cwd)
+    return found
 
 
 def dry_run_sandbox(folder):
