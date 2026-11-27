@@ -1,0 +1,43 @@
+name: Commit hygiene
+
+# Every commit a pull request adds carries a Signed-off-by line (the DCO in CONTRIBUTING.md). Merge commits are
+# exempt, and so is a run started by Dependabot itself (the actor, not a commit author email, which anyone can
+# set). Only the commit SHAs reach the script, through env, never message text.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commit-hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dco:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require a Signed-off-by trailer on each commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          if [ "$ACTOR" = "dependabot[bot]" ]; then
+            exit 0
+          fi
+          missing=0
+          while read -r sha; do
+            if ! git log -1 --format=%B "$sha" | git interpret-trailers --parse | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
+              echo "::error::commit $sha has no Signed-off-by trailer; amend it with git commit -s"
+              missing=1
+            fi
+          done < <(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+          exit "$missing"

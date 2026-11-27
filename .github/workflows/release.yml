@@ -1,0 +1,87 @@
+name: Release
+
+# Runs only when the owner starts it by hand. It never reacts to a push or a tag and creates no tag: the owner
+# tags first, then starts this with that tag. It refuses unless the tag is v<version> from plugin.json and its
+# commit is on main, then builds a source archive with a checksum. The archive is attached to the tag's
+# existing release only when asked.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build, v<version> (the owner creates it)"
+        required: true
+        type: string
+      attach:
+        description: "Attach the archive and checksum to the tag's existing release"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Default branch only. A protected environment with required reviewers is the owner's setting to add.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Refuse unless the tag is v<version> (read at the tagged commit) and its commit is on main
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version=$(python3 -c 'import json; print(json.load(open("plugins/engineering-loop/.claude-plugin/plugin.json"))["version"])')
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::tag input is not v$version (plugin.json)"
+            exit 1
+          fi
+          commit=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$commit" origin/main; then
+            echo "::error::the tagged commit is not on main"
+            exit 1
+          fi
+          echo "$commit" > "$RUNNER_TEMP/tag-commit"
+      - name: Build the source archive and its checksum
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir dist
+          git archive --format=zip --prefix="engineering-loop-${TAG#v}/" -o "dist/engineering-loop-${TAG#v}.zip" "$(cat "$RUNNER_TEMP/tag-commit")"
+          (cd dist && sha256sum ./*.zip > checksums.txt && cat checksums.txt)
+      - name: Upload the build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engineering-loop-release
+          path: dist/*
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    if: inputs.attach && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write # upload to an existing release; creates neither a release nor a tag
+    steps:
+      - name: Download the build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: engineering-loop-release
+          path: dist/
+      - name: Upload to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release upload "$TAG" dist/* --clobber
