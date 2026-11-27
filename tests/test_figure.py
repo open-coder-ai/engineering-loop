@@ -78,8 +78,7 @@ class Figure(unittest.TestCase):
 
     def test_both_readmes_show_the_image(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "engineering-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/engineering-loop.png"),
-                             (os.path.join(PLUGIN, "README.md"), "../../docs/assets/engineering-loop.png")):
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/engineering-loop.png"),):
             with open(readme, encoding="utf-8") as handle:
                 text = handle.read()
             self.assertTrue(f'src="{link}"' in text or f"]({link})" in text, link)
@@ -132,8 +131,7 @@ class ProjectFigure(unittest.TestCase):
 
     def test_both_readmes_show_the_project_image_with_an_alt_text(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "project-loop.png")))
-        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/project-loop.png"),
-                             (os.path.join(PLUGIN, "README.md"), "../../docs/assets/project-loop.png")):
+        for readme, link in ((os.path.join(ROOT, "docs", "architecture.md"), "assets/project-loop.png"),):
             with open(readme, encoding="utf-8") as handle:
                 text = handle.read()
             found = (re.search(r'<img src="%s" alt="([^"]+)"' % re.escape(link), text)
@@ -214,6 +212,12 @@ class GuardrailsFigure(unittest.TestCase):
         hook_line = next(box["line"] for box in self.figure["boxes"] if box["id"] == "hook")
         for tool in hooks.split("|"):
             self.assertIn(tool, hook_line)
+
+    def test_the_plugin_readme_shows_the_overview_and_the_guardrails(self):
+        with open(os.path.join(PLUGIN, "README.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertEqual(re.findall(r'<img src="([^"]+)"', text),
+                         ["../../docs/assets/overview.png", "../../docs/assets/guardrails.png"])
 
     def test_the_image_exists_and_three_places_show_it(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "guardrails.png")))
