@@ -17,6 +17,20 @@ under the version heading when the version is cut.
 
 ### Added
 - Intake guides the stack and records where the project runs: `decisions.md` gains an optional `## Runs on` section (one row per environment, or one `none: [reason]` line) and a Stack comment that lists the parts to settle; `check_backlog.py check` refuses a row with a cell that is empty, wholly a `[bracketed placeholder]`, or exactly `TBD`, `TODO`, `?` or `-`, a deployer that is none of `person (H..)`, `CI on merge ([workflow name])` and `none ([reason])`, an `H..` not in `human-checks.md`, and a section with both a table and a `none:` line, with neither, or with a `none:` line and no reason (new `backlog_runs_on.py`); the backlog challenger agent gains a blocking check on the stack and the section. A folder without the section checks as before, and the loop deploys nothing.
+- The project driver runs the guard scan at merge (G3): after an item's session and its checks, and before it
+  fast-forwards the project branch, the driver scans each commit of the item (and the range as a whole) from the
+  plugin's own directory with the plugin's own pack index pinned by its sha256, in a scrubbed environment, within
+  300 seconds in all and for at most 200 commits. The preflight lines `Guard scan: report | enforce | off` (default
+  report) and `Guard scan required: yes | no` (default no) choose what that does: report records and refuses nothing,
+  enforce parks the item on a blocking finding, on a file or submodule the scan did not read, and whenever the scan
+  did not run; required makes report park an item whose scan did not run. status.json (`guard_scan`), status.md, the
+  item's run summary and the project record carry the mode, packs, commits scanned, plugin version, index and data
+  hashes, counts, findings (as code spans) with the commit that added them, fixture markers used and files not
+  scanned, or `guard scan: not run` or `skipped` and why; `project_verify.py check` requires the record and each run
+  summary to equal what status.json makes. `project_guard.py`, `project_guard_run.py` and `project_guard_text.py` are
+  new.
+- `guard_scan.py` reads blobs through one `git cat-file --batch-check` and one `--batch` process instead of two git
+  processes per file (30,000 tiny files: 165 s before, 7 s after), with the same output and the same hardening.
 - `check_backlog.py design [project] --item W012`, a read-only subcommand that prints the item's screens' sections, the Components rows they use, the Visual language and the mock paths, and item mode's "Design" step that hands that text to spec, plan, review and verify; a folder with no `design.md` changes no step.
 - `import_spec.py` (experimental): starts project intake from a Spec Kit feature folder, an OpenSpec change folder or a
   BMAD PRD and writes the six project files as a draft, with every gap an open question in `brief.md` and what it

@@ -78,10 +78,26 @@ character and an unconditional test skip. A line in a test file holding `guard-s
 `guard-scan: fixture-file` in its first five lines) is not reported as a credential, only in a test file by the rules
 in `guardrails/data/fixtures.json`, and every use is itself listed as a finding.
 
-**It reports and does not block.** The pack is in `report` mode, so every row is non-blocking. A person runs the scan
-in their own terminal; no item session runs it, and the driver does not run it at merge yet. Its known limits
-(encoded secrets, a line scan of workflow files, files over a size cap not scanned) are in
-`plugins/engineering-loop/guardrails/data/SOURCES.md`.
+**The driver runs it at merge.** After an item's session and the driver's own checks, and before it fast-forwards the
+project branch, the driver scans each commit of the item, oldest first, and the range as a whole, from the plugin's
+own directory with the plugin's own pack index (pinned by its sha256), in a scrubbed environment. The pass has 300
+seconds and at most 200 commits. No item session runs the scan, and a person can still run it in their own terminal.
+The preflight line `Guard scan: report | enforce | off` (`report` when the line is absent) decides what a result does:
+
+| Mode | A blocker finding | A file or submodule the scan did not read | The scan did not run (timeout, exit 2, crash, bad output, missing script, too many commits) |
+| --- | --- | --- | --- |
+| `report` | Listed as "would block"; the item merges | Listed; the item merges | The item merges and every record says `guard scan: not run` and why. With `Guard scan required: yes` the item is parked |
+| `enforce` | The item is parked, with the finding as the reason | The item is parked | The item is parked, whatever `Guard scan required` says |
+| `off` | No scan; the records say `guard scan: off (preflight)` | | |
+
+One check, `supply-chain/lockfile-without-manifest`, is judged on the whole range, because one commit may hold half of a correct change. Every other check is judged per commit, so a secret added in one commit and removed in the next is
+still found, and each finding names the commit that added it. An empty range is recorded as `guard scan: skipped (no
+commits in range)`. Fixture-marker uses never block; each is listed in the project record under its own heading, and
+the merge of the final pull request is their approval. status.json (`guard_scan` under each item), status.md, each
+item's `run-summary.md` and the project record carry the mode, packs, commits scanned, plugin version, index and data
+hashes, counts and findings, and `project_verify.py check` refuses a record or run summary that differs from what
+status.json makes. Its known limits (encoded secrets, a line scan of workflow files) are in
+`plugins/engineering-loop/guardrails/data/SOURCES.md`; see also the limits in the Reference.
 
 ## Merge policy
 

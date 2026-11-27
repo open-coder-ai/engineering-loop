@@ -96,6 +96,22 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | `packs` | List the pack index |
 | `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only, so it reports and blocks nothing |
 
+### Guard scan at merge (project driver)
+
+Two optional lines of the approved `preflight.md`, separate from the older `Guardrails: repo | agent | none` line:
+
+| Line | Values | Does |
+| --- | --- | --- |
+| `Guard scan:` | `report` (default), `enforce`, `off` | `report` records findings and refuses nothing. `enforce` parks the item on a blocking finding, on a file or submodule the scan did not read, and whenever the scan did not run. `off` runs no scan. Any other value is a preflight error |
+| `Guard scan required:` | `no` (default), `yes` | In `report`, `yes` parks an item whose scan did not run; `no` merges it and the records say `guard scan: not run`. In `enforce` the item is parked either way. `yes` with `Guard scan: off` is a preflight error |
+
+The driver scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
+beyond either the result is `not run`. status.json keeps the result under each item as `guard_scan`
+(`mode`, `required`, `range`, `outcome`, `packs`, `commits`, `plugin_version`, `index_sha256`, `data_sha256`, `counts`,
+`findings`, `fixture_markers`, `not_scanned`). Limits: the scan's data files are hashed before and after a run, which
+shows a change during the run and not a plugin copy that was already altered; the pattern checks are best-effort, so
+an agent can still commit a secret shape they do not match.
+
 ### Others
 
 | Script | Does |
@@ -110,7 +126,7 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 The project's settings file is `engineering-loop.md` in its folder in the specs repo. Lines a person sets include
 `Merge policy` (`pr-only` by default), `Sensitive paths`, `Budget per run` (default 80 agent runs, no token limit)
 and `Models` (`inherit` for each of three groups). The driver's budget, time limit, stall limit, stop rule and
-permission mode (`strict` or `auto`) come from the approved `preflight.md` instead. Every setting is described in
+permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
 the plugin README under "Settings" and "Project driver".
 
 ## Tests
