@@ -55,7 +55,7 @@ Project mode is the loop's main use: one approval, then an unattended run throug
 
 1. **Intake.** `/engineering-loop:project <idea or path to your documents>` talks with you and writes a project
    folder in the specs repo: brief, rules, decisions, backlog, preflight and human checks (plus a UX design when
-   the project has screens). `check_backlog.py check` refuses a folder with any fault, and a backlog challenger
+   the project has screens; an item that builds a screen is handed that screen's part of the design). `check_backlog.py check` refuses a folder with any fault, and a backlog challenger
    agent attacks it in a fresh session, at most two rounds.
 2. **Approve once, yourself.** Read the folder. In your own terminal run `check_backlog.py approve --by <name>`; the
    skill prints the command with the plugin's script path. The approval records the sha256 of every file you

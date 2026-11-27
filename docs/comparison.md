@@ -15,7 +15,7 @@ on 2026-11-26. Projects change; check the source before you rely on a row.
 - A guardrail counts as hard here only when a hook or the host refuses the action. An instruction or an optional
   check does not.
 - The loop was read at plugin 0.12.6 on 2026-11-26 and the five properties below were rechecked against plugin
-  0.12.9 for this page. Nothing in these projects was run.
+  0.12.10 for this page. Nothing in these projects was run.
 
 ## Spec-driven projects
 

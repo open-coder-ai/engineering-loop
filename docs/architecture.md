@@ -57,7 +57,7 @@ Intake writes the project folder; a person approves it; the driver does the rest
 | The loop's state files | The gate refuses an agent's shell, Write or Edit to them; the driver stops if `status.json` or `status.md` changed outside it | A change the gate does not see is caught only by the driver's hash record, for those two files |
 | Item delivery | The driver checks git, the record, the approval and the lock itself, not the agent's word | The commands, goal and rule rows of `project-verify.md` are written by the final session |
 | Independence | Maker and checker are never the same session; agents pass files, not conversation | Sub-agents share the session's credentials and network; separate ones are not verified in any agent |
-| GitHub | Its own branch protection and CI | No check on GitHub reads the verify record; one was built and parked |
+| GitHub | Its own branch protection and CI. The repo carries workflows for CI, CodeQL, OpenSSF Scorecard, a security scan, a sign-off check, stale issues and a manual-only release; none of the newer ones has run on GitHub yet | No check on GitHub reads the verify record; one was built and parked |
 
 ## Packaging
 

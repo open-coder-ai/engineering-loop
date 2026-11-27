@@ -1,6 +1,6 @@
 # Roadmap
 
-Where the loop is heading, as of `main` at plugin 0.12.9. Nothing here has a date, and a later item may change or be
+Where the loop is heading, as of `main` at plugin 0.12.10. Nothing here has a date, and a later item may change or be
 dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version has been tagged or released.
 
 ## In review
@@ -18,7 +18,7 @@ Open pull requests:
 - Write specs in EARS wording, with MUST, SHOULD and MAY and Given, When, Then examples, behind a setting that is off
   by default.
 - Write decisions in the MADR form.
-- Add repository workflows: CodeQL, OpenSSF Scorecard, a security scan and a sign-off check.
+- Run the repository's new workflows on GitHub and fix what that shows; they are written but have not run there yet.
 - Keep files under 250 lines: new files already obey, and the large scripts are split one at a time.
 - Small fixes found in the dry runs: clean up a discarded verifier checkout, correct a judge prompt in the run
   script, and stop a stage row listing an agent as both run and skipped.

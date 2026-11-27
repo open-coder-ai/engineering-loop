@@ -47,6 +47,7 @@ and `--backlog-check` replace the real checks and exist for tests and the sandbo
 | `check <project>` | Refuse a folder with any fault, naming each |
 | `approve --by <name> <project>` | Check, then write `approval.json`. Run by a person, never an agent |
 | `verify-approval <project>` | Refuse a folder edited after approval |
+| `design <project> --item W<nnn>` | Read-only. Print an item's screens from `design.md`: their sections, the components they use, the visual language and the mock paths. Exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 when there is no `design.md`, a file is unreadable or the item is not in the backlog. Item sessions run it before the spec |
 
 ### `preflight.py`
 

@@ -59,7 +59,7 @@ touches that the plan did not declare is a finding. Packs name checks, not job t
 
 | Term | Meaning |
 | --- | --- |
-| Project folder | `[specs repo]/[project]/project/`: brief, rules, decisions, backlog, preflight, human checks, optional design |
+| Project folder | `[specs repo]/[project]/project/`: brief, rules, decisions, backlog, preflight, human checks, optional design. When there is a `design.md` and an item names screens, the item session reads those screens through `check_backlog.py design` before it writes the spec |
 | Approval | `approval.json`: the sha256 of every reviewed file, written by a person with `check_backlog.py approve`. An edit afterwards needs a new approval |
 | Preflight | Thirteen readiness checks (`preflight.py`) and the budget, time limit and commands the driver may use, all read from the approved `preflight.md` |
 | Item | One backlog entry, run as the single-feature loop on its own `loop/` branch, ending `merged`, `failed` or `parked` |
