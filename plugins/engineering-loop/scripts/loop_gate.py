@@ -2590,8 +2590,8 @@ class Judge:
         for flag, setting in option_pairs(options):
             key, _, value = setting.partition("=")
             plain = value.lower() in ("", "true", "false", "0", "1")
-            if flag == "-c" and (key.lower() == "core.fsmonitor" and not plain or value.startswith("!")):
-                commands.append(value.lstrip("!"))
+            if flag == "-c" and (key.lower() == "core.fsmonitor" and not plain or value.lstrip().startswith("!")):
+                commands.append(value.lstrip().lstrip("!"))
         if word == "bisect" and args[:1] == ["run"] and len(args) > 1:
             commands.append(" ".join(shlex.quote(token) if not EXPANSION.search(token) else token
                                      for token in args[1:]))
@@ -2607,6 +2607,7 @@ class Judge:
         if word == "filter-branch":
             commands += [value for name in FILTERS for value in flag_values(args, "\0", name)]
         found = gate_push.program_settings(setting for flag, setting in option_pairs(options) if flag == "-c")
+        found += [gate_push.CONFIG_ENV] if any(flag == "--config-env" for flag, _ in option_pairs(options)) else []
         for command in commands:
             if only_expansions(command):
                 found += self.unreadable(where, f"git {word} runs a command built at run time")

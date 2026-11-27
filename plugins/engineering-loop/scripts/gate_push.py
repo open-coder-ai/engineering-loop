@@ -18,10 +18,10 @@ RISKY_KEY = re.compile(
     r"^(?:alias\..+|remote\..+|url\..+|push\..+|branch\..+\.(?:push)?remote|diff\.external|"
     r"core\.(?:sshcommand|pager|editor|hookspath|fsmonitor)|sequence\.editor|.+\.helper)$", re.IGNORECASE)
 VALUE_OPTIONS = ("-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path")
-PROGRAM_KEYS = re.compile(
-    r"^(?:diff\.external|core\.(?:sshcommand|pager|editor|hookspath)|sequence\.editor|.+\.helper)$", re.IGNORECASE)
-PROGRAM_REFUSAL = ("git -c {key}, a setting that runs a program, with push in its value: the gate does not read "
+PUSH_WORD = re.compile(r"(?<![\w-])(?:push|send-pack|http-push)(?![\w-])")
+PROGRAM_REFUSAL = ("git -c {key} with push in its value is a git option that runs a push, and the gate does not read "
                    "what it runs.")
+CONFIG_ENV = "git --config-env takes its value from the environment, where the gate cannot read it."
 
 
 def abbreviation(flag, names):
@@ -169,10 +169,10 @@ def options_unreadable(text, options, word):
 
 
 def program_settings(settings):
-    """Return the refusals for -c settings (key=value) that run a program and name a push in their value."""
+    """Return the refusals for -c settings (key=value) whose value, with its quotes taken out, names a push."""
     found = []
     for setting in settings:
         key, _, value = setting.partition("=")
-        if PROGRAM_KEYS.match(key) and re.search(r"push|send-pack", value):
+        if PUSH_WORD.search(re.sub(r"['\"\\\\]", "", value)):
             found.append(PROGRAM_REFUSAL.format(key=key))
     return found

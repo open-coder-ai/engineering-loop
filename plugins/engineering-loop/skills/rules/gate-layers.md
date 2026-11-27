@@ -55,13 +55,15 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   backslash, a leading `~`, an unclosed quote) is refused as "a word the gate cannot read; write the push out
   literally". So `git push origin "$BRANCH"` and `HEAD@{1}` are refused on every branch, by design. Git's own options
   before the subcommand get the same check only where they can make git push or run a program: when the subcommand is
-  a push, an alias or not a built-in, or a `-c` key is `alias.*`, `remote.*`, `url.*`, `push.*`, `branch.*.remote`, one
-  of the program-running keys below or `--config-env`; a `-c` of `user.name="A B"` before a commit, or of
+  a push, an alias or not a built-in, or a `-c` key is `alias.*`, `remote.*`, `url.*`, `push.*`, `branch.*.remote`,
+  `core.pager`, `core.editor`, `core.sshCommand`, `core.hooksPath`, `core.fsmonitor`, `diff.external`,
+  `sequence.editor` or `*.helper`, or `--config-env` is used; a `-c` of `user.name="A B"` before a commit, or of
   `core.pager='less -R'` before a log, passes. Only the value of `-C`, a folder, may be any path. The force and delete checks above then read only
   literal words.
-- A `-c` value that starts with `!` (a shell command) is judged as a command, like `sh -c`; `-c` of `diff.external`,
-  `core.sshCommand`, `core.pager`, `core.editor`, `core.hooksPath`, `sequence.editor` or a `*.helper` key with `push`
-  in its value is refused. The quoted command of git's `rebase -x|--exec`, `bisect run`, `submodule foreach`,
+- Any `-c` setting, of any key, whose value (quotes removed, so `pu"sh"` reads `push`) holds `push`, `send-pack` or
+  `http-push` as a word is refused as a git option that runs a push; a value whose first non-space character is `!`
+  (a shell command) is judged as a command, like `sh -c`; `--config-env` is refused, since its value comes from the
+  environment. The quoted command of git's `rebase -x|--exec`, `bisect run`, `submodule foreach`,
   `filter-branch --*-filter`, `difftool` and `mergetool -x|--extcmd`, and of `watch` and `parallel`, is judged as a
   command. A push that `xargs` or `parallel` runs, or git with no subcommand written out there, is refused, since
   its words come from stdin.

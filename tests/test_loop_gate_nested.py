@@ -3,7 +3,8 @@ import test_loop_gate_blind_spots as base
 
 FORCE = "an agent never forces a push"
 CANNOT = "cannot read"
-PROGRAM = "runs a program"
+PROGRAM = "runs a push"
+CONFIG_ENV = "--config-env"
 STDIN = "words from stdin"
 LITERAL = "word the gate cannot read"
 OPTIONS = (
@@ -31,6 +32,16 @@ PROGRAMS = (
     "git -c core.pager='git push origin HEAD' log -1", "git -c core.editor='git push origin HEAD' commit -m x",
     "git -c sequence.editor='git push origin HEAD' rebase -i HEAD~1", "git -c credential.helper=push fetch",
     "git -c core.hooksPath=push commit -m x",
+)
+HIDDEN_IN_VALUES = (
+    "git -c core.askPass='git push -f origin HEAD:main' fetch",
+    "git -c diff.x.command='git push -f origin HEAD:main' diff HEAD~1",
+    "git -c diff.x.textconv='git push -f origin HEAD:main' log -p",
+    "git -c filter.x.clean='git push -f origin HEAD:main' add .",
+    "git -c merge.x.driver='git push -f origin HEAD:main' merge y",
+    "git -c core.pager='git pu\"sh\" -f origin HEAD:main' log",
+    "git -c core.alternateRefsCommand='git push -f origin HEAD:main' push origin HEAD",
+    "git -c core.x='git send-pack -f' log", "git -c core.x='git http-push --force' log",
 )
 STDIN_PUSHES = (
     "echo -f | xargs git push origin HEAD:feature/x", "echo +HEAD:main | xargs git push origin",
@@ -60,7 +71,7 @@ class Nested(base.Blind):
 
     def places(self):
         """Yield each kind of branch the repo can be on: loop, project, feature and default."""
-        for place in ([], ["-b", "project/demo", "main"], ["-b", "feature", "main"], ["main"]):
+        for place in ([], ["-B", "project/demo", "main"], ["-B", "feature", "main"], ["main"]):
             if place:
                 self.git("checkout", "-q", *place)
             yield place
@@ -80,6 +91,12 @@ class Nested(base.Blind):
 
     def test_a_setting_that_runs_a_program_with_push_in_its_value_is_refused(self):
         self.refused(PROGRAMS, (PROGRAM,))
+
+    def test_any_setting_with_push_in_its_value_is_refused_and_a_shell_value_is_judged(self):
+        self.refused(HIDDEN_IN_VALUES, (PROGRAM,))
+        self.refused(("git -c alias.l=' !git push -f origin HEAD:main' l", "git -c alias.l='!git push --delete o x' l"),
+                     (FORCE,))
+        self.refused(("git --config-env=core.pager=P log", "git --config-env core.pager=P log"), (CONFIG_ENV,))
 
     def test_a_push_through_xargs_or_parallel_takes_its_words_from_stdin_and_is_refused(self):
         self.refused(STDIN_PUSHES, (STDIN,))

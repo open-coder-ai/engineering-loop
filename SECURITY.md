@@ -51,7 +51,8 @@ which is the list to read before you decide a refusal that did not happen is a v
   must be plain literal text (letters, digits and `- _ . / : @ = + , %`; quoted text without a `$`, backtick or
   backslash is literal), so `git push origin "$BRANCH"` is refused by design. The words are then checked for `-f`,
   `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec and a `:branch` refspec; a push run by `xargs` or
-  `parallel` is refused, and a command that git, `watch` or `parallel` runs is judged as a command. A command with a
+  `parallel` is refused, a `-c` setting with push in its value, or `--config-env`, is refused, and a command that git, `watch` or `parallel`
+  runs is judged as a command. A command with a
   backslash-newline is read joined and with the line broken, and refused if either reading is. Not seen: a push run
   by another program (`python -c`, a script of another interpreter), a shell function body (refused unread on a loop
   branch only), a server-side force or delete (`gh api`, a repository setting), a config file edited before the
