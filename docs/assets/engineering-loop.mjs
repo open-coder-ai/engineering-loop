@@ -267,6 +267,7 @@ const fonts = ['16px "Instrument Sans"', '600 16px "Instrument Sans"', '14px "Je
 const loaded = await page.evaluate(async (list) => { await Promise.all(list.map((f) => document.fonts.load(f))); return list.map((f) => document.fonts.check(f)); }, fonts);
 if (!loaded.every(Boolean)) throw new Error(`fonts missing (Instrument Sans / JetBrains Mono): ${loaded}`);
 await page.evaluate(DRAW);
+if (process.env.BOX_HEIGHTS) console.log(JSON.stringify(await page.evaluate(() => Object.fromEntries([...document.querySelectorAll('.box')].map((e) => [e.id, Math.round(e.scrollHeight)])))));
 const out = path.join(process.env.OUT_DIR || HERE, `${NAME}.png`);
 await page.locator('.figure').screenshot({ path: out });
 await browser.close();
