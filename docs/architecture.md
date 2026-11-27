@@ -5,7 +5,7 @@ background except the project driver, which a person starts. For terms, see [Con
 
 ![How the engineering loop works](assets/engineering-loop.png)
 
-![How a project run works](assets/project-loop.png)
+![How a project run works: intake with you (brief, decisions and where it runs, rules, backlog, preflight, human checks, and a design with mocks when there are screens), approval, then one run of the loop for each item, each handed only its own screens, delivered by fast-forward, with a guard scan at merge, and one pull request that a person merges](assets/project-loop.png)
 
 ## The parts
 
