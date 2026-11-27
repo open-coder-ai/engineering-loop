@@ -25,6 +25,8 @@ concurrency:
 
 jobs:
   build:
+    # Default branch only. A protected environment with required reviewers is the owner's setting to add.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -32,9 +34,10 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: refs/tags/${{ inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Refuse unless the tag is v<version> and its commit is on main
+      - name: Refuse unless the tag is v<version> (read at the tagged commit) and its commit is on main
         env:
           TAG: ${{ inputs.tag }}
         run: |
@@ -43,10 +46,7 @@ jobs:
             echo "::error::tag input is not v$version (plugin.json)"
             exit 1
           fi
-          if ! commit=$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}"); then
-            echo "::error::tag $TAG does not exist; the owner creates it first"
-            exit 1
-          fi
+          commit=$(git rev-parse HEAD)
           if ! git merge-base --is-ancestor "$commit" origin/main; then
             echo "::error::the tagged commit is not on main"
             exit 1
@@ -68,7 +68,7 @@ jobs:
 
   attach:
     needs: build
-    if: inputs.attach
+    if: inputs.attach && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

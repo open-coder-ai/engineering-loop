@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   stale:
-    if: github.repository == 'open-coder-ai/engineering-loop'
+    if: github.repository == 'open-coder-ai/engineering-loop' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

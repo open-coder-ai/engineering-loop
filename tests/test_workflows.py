@@ -45,6 +45,10 @@ class WorkflowFiles(unittest.TestCase):
         for path in WORKFLOWS:
             self.assertIsNone(TRIGGER.search(strip_comments(read(path))), path)
 
+    def test_no_workflow_runs_on_workflow_run(self):
+        for path in WORKFLOWS:
+            self.assertIsNone(re.search(r"\bworkflow_run\b", strip_comments(read(path))), path)
+
     def test_every_workflow_sets_top_level_permissions(self):
         for path in WORKFLOWS:
             self.assertRegex(strip_comments(read(path)), TOP_PERMISSIONS, path)

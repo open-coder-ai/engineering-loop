@@ -35,7 +35,13 @@ jobs:
 
           [[allowlists]]
           description = "content hashes in the removed guardrails lock and index files"
-          paths = ['''plugins/engineering-loop/guardrails/.*\.json''']
+          paths = [
+            '''plugins/engineering-loop/guardrails/bundle/scripts/chock_index/PreToolUse-3a2134a7.json''',
+            '''plugins/engineering-loop/guardrails/bundle/scripts/chock_index/PreToolUse-4acdeb9e.json''',
+            '''plugins/engineering-loop/guardrails/bundle/scripts/chock_index/Stop-185f9750.json''',
+            '''plugins/engineering-loop/guardrails/guardrails.lock.json''',
+            '''plugins/engineering-loop/guardrails/lock.json''',
+          ]
 
           [[allowlists]]
           description = "fake token the preflight test refuses"
