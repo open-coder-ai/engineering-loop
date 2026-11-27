@@ -19,8 +19,8 @@ Version 0.1.0.
   agent across recent runs; the dry run is a real run of the loop in a local sandbox on one of five built-in use cases,
   ends with a pass or fail report and pushes nothing to a git host.
 - Project mode and its driver: a project folder (brief, rules, decisions, backlog, preflight, human checks) that a
-  person approves once, then `project_run.py` starts one fresh session per backlog item, checks and delivers each
-  merged item to a project branch by fast-forward, and never opens or merges a pull request. A budget, a time limit,
+  person approves once (entered through `/engineering-loop:idea-to-pr`), then `project_run.py` starts one fresh
+  session per backlog item, checks and delivers each merged item to a project branch by fast-forward, and never opens or merges a pull request. A budget, a time limit,
   stop and resume are enforced by the driver.
 - The gate, `loop_gate.py`, a hook on Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls. On a `loop/` branch
   it refuses a commit, pull request or merge when tests no longer match their lock, loop files enter the production
@@ -32,7 +32,8 @@ Version 0.1.0.
 - The guard scan, `guard_scan.py`, a check over the commits of a change that runs in report, enforce or off mode, with
   its first pack, `loop-basics`: credential patterns, secret-named files, unpinned CI actions, install scripts, a lockfile
   edit with no manifest edit, hidden characters and unconditional test skips. The project driver runs it at merge.
-- Guided intake: `/engineering-loop:project` writes the project folder with a person, with a UX design (`design.md` and
+- Guided intake: `/engineering-loop:idea-to-pr` asks for the design before the stack and writes the project folder
+  with a person, with a UX design (`design.md` and
   one static mock per screen) when the project has screens, the stack and a `Runs on` section for where the project
   runs, and a backlog checked by `check_backlog.py` before approval.
 - Eight check packs chosen by what a task touches: `api`, `ui`, `data`, `security`, `dependencies`, `docs`, `infra` and
@@ -45,6 +46,6 @@ Version 0.1.0.
 - An optional Chock policy set (`guardrails/recommended.md` and `setup_guardrails.py`) that a person installs once per repo.
 - Workflows: CI (unit tests on Linux, on Windows when scripts change, packaging check and plugin validation), CodeQL,
   OpenSSF Scorecard, a security scan, a sign-off check on commits, stale issues, and a manual-only release.
-- Documentation: the plugin README and fourteen pages under `docs/` (getting started, installation, concepts,
-  architecture, reference, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
+- Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
+  architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
   the community files (contributing, governance, security, support, code of conduct, citation).

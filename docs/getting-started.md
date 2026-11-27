@@ -6,7 +6,23 @@ Three routes, from safest to most work. Install first: [Installation](installati
 | --- | --- | --- |
 | Dry run | `/engineering-loop:dry-run` | No |
 | One feature | `/engineering-loop:run <idea or #issue>` | A `loop/` branch and a pull request |
-| A whole project | `/engineering-loop:project`, then the driver | A project branch, then one pull request |
+| A whole project | `/engineering-loop:idea-to-pr`, then the driver | A project branch, then one pull request |
+
+## Two ways to start
+
+A direct run stays as it is: it needs no intake. The table says what each way has.
+
+| | Direct run: `/engineering-loop:run <idea or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then the driver |
+| --- | --- | --- |
+| Spec with its independent critic agent | Yes | Yes, for each item |
+| The loop's gate (tests locked, spec first, verified before merge) | Yes | Yes, and again on a fresh checkout when the driver accepts an item |
+| Verify against the exact commit | Yes | Yes, for each item |
+| A person merges | Yes, the pull request | Yes, the one final pull request |
+| Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
+| Approval hashed over every reviewed file | No | Yes (`approval.json`) |
+| Guard scan run by the driver at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
+
+Neither way merges for you.
 
 ## 1. Try a dry run
 
@@ -53,9 +69,11 @@ makes a run ask nothing; its assumptions are listed at the top of the spec.
 
 Project mode is the loop's main use: one approval, then an unattended run through a backlog.
 
-1. **Intake.** `/engineering-loop:project <idea or path to your documents>` talks with you and writes a project
+1. **Intake.** `/engineering-loop:idea-to-pr <idea or path to your documents>` talks with you and writes a project
    folder in the specs repo: brief, rules, decisions, backlog, preflight and human checks (plus a UX design when
-   the project has screens; an item that builds a screen is handed that screen's part of the design). `check_backlog.py check` refuses a folder with any fault, and a backlog challenger
+   the project has screens; an item that builds a screen is handed that screen's part of the design). It asks for the
+   requirements first, the design second (when there are screens) and the stack and where it runs after that.
+   `check_backlog.py check` refuses a folder with any fault, and a backlog challenger
    agent attacks it in a fresh session, at most two rounds.
 2. **Approve once, yourself.** Read the folder. In your own terminal run `check_backlog.py approve --by <name>`; the
    skill prints the command with the plugin's script path. The approval records the sha256 of every file you
