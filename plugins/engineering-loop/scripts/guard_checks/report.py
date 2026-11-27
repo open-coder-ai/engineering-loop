@@ -46,10 +46,11 @@ def result(pack, item):
     return {**out, "cwe": cwe} if cwe else out
 
 
-def print_text(results, files, index, header, skipped):
-    """Print the findings text: the index line, one row per finding, the count line; stderr gets the pack summary."""
+def print_text(results, files, index, header, skipped, not_scanned):
+    """Print the findings text: the header (index, files not scanned), a row per finding, the count line."""
     if header:
         print(esc(f"index: {index['path']} sha256:{index['sha256']}"))
+        print(f"not scanned: {not_scanned}")
     rows = [(label_of(pack, item), row(pack, item)) for pack, items, _, _ in results for item in items]
     for _, text in rows:
         print(text)
@@ -62,14 +63,14 @@ def print_text(results, files, index, header, skipped):
               f"{dict(skipped)}"), file=sys.stderr)
 
 
-def print_json(results, files, index, skipped, code):
+def print_json(results, files, index, skipped, code, not_scanned):
     """Print the scan as JSON: packs with outcomes, SARIF-worded results, counts, the index path and its sha256."""
     items = [(pack, item) for pack, found, _, _ in results for item in found]
     print(json.dumps({
         "guardrails": "not run" if code == 2 else "ran", "index": index,
         "packs": [{"id": pack["id"], "mode": pack["mode"], "outcome": outcome, **({"error": why} if why else {})}
                   for pack, _, outcome, why in results],
-        "files": files, "skipped": dict(skipped),
+        "files": files, "skipped": dict(skipped), "not_scanned": not_scanned,
         "unscanned": [item.file for _, item in items if item.check == "scan/file-not-scanned"],
         "results": [result(pack, item) for pack, item in items],
         "blockers": sum(level_of(item) == "error" for _, item in items), "exit": code}, indent=2))

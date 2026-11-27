@@ -32,6 +32,7 @@ class Unscanned(GitCase):
         self.assertEqual(sorted(item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
                                 for item in report["results"]), sorted(files))
         self.assertEqual(report["skipped"], {"decoded-leniently": 4})
+        self.assertEqual(report["not_scanned"], 0)
         self.assertEqual(report["unscanned"], [])
 
     def test_a_file_over_the_cap_is_a_finding_by_name_a_warning_in_report_mode_and_blocks_in_enforce(self):
@@ -42,6 +43,8 @@ class Unscanned(GitCase):
         self.assertIn("non-blocking: [scan/file-not-scanned] big.txt: the file was not scanned (too-large)", out)
         report = self.found(base, head)
         self.assertEqual((report["unscanned"], report["skipped"], report["blockers"]), (["big.txt"], {"too-large": 1}, 0))
+        self.assertEqual(report["not_scanned"], 1)
+        self.assertIn("not scanned: 1\n", self.scan(base, head)[1])
         self.assertEqual(report["results"][0]["level"], "warning")
         with tempfile.TemporaryDirectory() as folder:
             def index(unscanned):
@@ -94,13 +97,27 @@ class Unscanned(GitCase):
         out = self.scan(base, head, "--no-header")[1]
         self.assertIn("caf\\udce9.pem", out)
 
-    def test_an_image_is_counted_not_read_as_text_and_is_not_a_finding_but_its_name_is_still_judged(self):
+    def test_an_image_holding_a_secret_is_reported_but_its_hidden_looking_bytes_are_not(self):
         base = self.git("rev-parse", "HEAD")
-        head = self.commit({"logo.PNG": b"\x89PNG\0\xe2\x81\xa0" * 50, "id_rsa.png": b"\0", "ok.txt": "fine\n"})
+        head = self.commit({"logo.PNG": b"\x89PNG\0\xe2\x81\xa0" * 50 + SECRET.encode(), "pic.png": b"\x89PNG\0\xe2\x81\xa0" * 50})
         report = self.found(base, head)
-        self.assertEqual((report["results"], report["skipped"], report["unscanned"]), ([], {"binary-asset": 2}, []))
-        self.assertEqual(self.found(base, self.commit({"keys/server.p12": b"\0\1"}))["results"][0]["ruleId"],
+        self.assertEqual([(item["ruleId"], item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"])
+                          for item in report["results"]], [("secrets/credential-pattern", "logo.PNG")])
+        self.assertEqual(report["skipped"]["binary-asset"], 2)
+        self.assertEqual(self.found(head, self.commit({"keys/server.p12": b"\0\1"}))["results"][0]["ruleId"],
                          "secrets/secret-file-name")
+
+    def test_a_bom_cannot_switch_off_the_utf_8_reading_and_utf_32_is_read(self):
+        base = self.git("rev-parse", "HEAD")
+        key = f"K={AWS[:-1]}Q\n"
+        files = {"ff_fe.txt": b"\xff\xfe" + key.encode(), "fe_ff.txt": b"\xfe\xff" + key.encode(),
+                 "utf32le.txt": b"\xff\xfe\x00\x00" + key.encode("utf-32-le"),
+                 "utf32be.txt": b"\x00\x00\xfe\xff" + key.encode("utf-32-be"), "utf32_nobom.txt": key.encode("utf-32-le"),
+                 "utf16be.txt": b"\xfe\xff" + key.encode("utf-16-be"), "utf8_bom.txt": b"\xef\xbb\xbf" + key.encode()}
+        report = self.found(base, self.commit(files))
+        self.assertEqual(sorted(item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"]
+                                for item in report["results"]), sorted(files))
+        self.assertEqual({item["ruleId"] for item in report["results"]}, {"secrets/credential-pattern"})
 
     def test_a_submodule_bump_is_counted_and_is_not_a_finding(self):
         base = self.git("rev-parse", "HEAD")
@@ -108,7 +125,9 @@ class Unscanned(GitCase):
                        capture_output=True, check=True)
         head = self.commit({})
         report = self.found(base, head)
-        self.assertEqual((report["results"], report["skipped"], report["unscanned"]), ([], {"submodule": 1}, []))
+        self.assertEqual([(item["ruleId"], item["level"], item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"])
+                          for item in report["results"]], [("scan/submodule-not-scanned", "note", "sub")])
+        self.assertEqual((report["skipped"], report["unscanned"], report["not_scanned"]), ({"submodule": 1}, [], 1))
 
 
 if __name__ == "__main__":

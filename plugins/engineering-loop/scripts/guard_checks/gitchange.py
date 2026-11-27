@@ -27,33 +27,39 @@ def run_git(repo, *args, check=True):
     return done
 
 
-def lenient(raw):
-    """Decode a blob as text without refusing: UTF-16 on a BOM, else UTF-8 with replacement (NULs dropped if any)."""
-    if raw[:2] in BOMS:
-        return raw.decode("utf-16", errors="replace")
-    text = raw.decode("utf-8", errors="replace")
-    return text.replace("\0", "") if b"\0" in raw[:SNIFF] else text
+UNITS = {"utf-16-le": (b"\xff\xfe", 2), "utf-16-be": (b"\xfe\xff", 2), "utf-32-le": (b"\xff\xfe\x00\x00", 4),
+         "utf-32-be": (b"\x00\x00\xfe\xff", 4), "utf-8-nul-dropped": (b"", 1)}
 
 
-def read_blob(repo, sha, counts, limit):
-    """Return (text, None) for a blob, (None, 'too-large') over the byte limit, (None, 'unreadable') when git cannot."""
+def plausible(raw):
+    """Return the other readings worth trying: UTF-16 and UTF-32 on a BOM or on NUL bytes, NUL-dropped UTF-8."""
+    if raw is None:
+        return set()
+    if b"\0" in raw[:SNIFF]:
+        return set(UNITS)
+    return {name for name, (bom, _) in UNITS.items() if bom and raw.startswith(bom)}
+
+
+def decode(raw, name):
+    """Return a blob read as one named encoding, its BOM dropped, bad bytes replaced; None when raw is None."""
+    if raw is None:
+        return None
+    bom, size = UNITS[name]
+    if name == "utf-8-nul-dropped":
+        return raw.decode("utf-8", errors="replace").replace("\0", "")
+    raw = raw[len(bom):] if bom and raw.startswith(bom) else raw
+    return raw[:len(raw) - len(raw) % size].decode(name, errors="replace")
+
+
+def read_raw(repo, sha, limit):
+    """Return (bytes, None), or (None, 'too-large') over the byte limit (read first), or (None, 'unreadable')."""
     size = run_git(repo, "cat-file", "-s", sha, check=False)
     if size.returncode != 0 or not size.stdout.strip().isdigit():
         return None, "unreadable"
     if int(size.stdout) > limit:
         return None, "too-large"
     blob = run_git(repo, "cat-file", "blob", sha, check=False)
-    if blob.returncode != 0:
-        return None, "unreadable"
-    raw = blob.stdout
-    if raw[:2] in BOMS or b"\0" in raw[:SNIFF]:
-        counts["decoded-leniently"] += 1
-    else:
-        try:
-            return raw.decode("utf-8"), None
-        except UnicodeDecodeError:
-            counts["decoded-leniently"] += 1
-    return lenient(raw), None
+    return (blob.stdout, None) if blob.returncode == 0 else (None, "unreadable")
 
 
 def resolve(repo, revision):
@@ -84,8 +90,7 @@ def changed_files(repo, base, head):
     """Return (the change as ChangedFile rows, a Counter of skipped and leniently decoded files) for base..head."""
     base, head = resolve(repo, base), resolve(repo, head)
     limits = data("limits.json")
-    limit, counts, change = limits["max_bytes"], collections.Counter(), []
-    assets = set(limits["binary_extensions"])
+    counts, change, assets = collections.Counter(), [], set(limits["binary_extensions"])
     for old_mode, new_mode, old_sha, new_sha, status, old_path, path in raw_diff(repo, base, head):
         kind = {"A": "added", "D": "deleted", "R": "renamed", "C": "added"}.get(status, "modified")
         renamed = old_path if kind == "renamed" else None
@@ -93,16 +98,30 @@ def changed_files(repo, base, head):
             counts["submodule"] += 1
             change.append(ChangedFile(path, None, None, kind, renamed, "submodule"))
             continue
-        if os.path.splitext(path.lower())[1] in assets:
-            counts["binary-asset"] += 1
-            change.append(ChangedFile(path, None, None, kind, renamed, "binary-asset"))
-            continue
-        old, why_old = (None, None) if kind == "added" else read_blob(repo, old_sha, counts, limit)
-        new, why_new = (None, None) if kind == "deleted" else read_blob(repo, new_sha, counts, limit)
+        old, why_old = (None, None) if kind == "added" else read_raw(repo, old_sha, limits["max_bytes"])
+        new, why_new = (None, None) if kind == "deleted" else read_raw(repo, new_sha, limits["max_bytes"])
         if why_new:
             counts[why_new] += 1
-            old = None
-        elif why_old:
+            change.append(ChangedFile(path, None, None, kind, renamed, why_new))
+            continue
+        if why_old:
             counts["old-" + why_old] += 1  # the new text is scanned; what was already there cannot be subtracted
-        change.append(ChangedFile(path, old, new, kind, renamed, why_new))
-    return change, counts
+        by_suffix = os.path.splitext(path.lower())[1] in assets
+        names = [] if by_suffix else sorted(plausible(old) | plausible(new))
+        text = [None if raw is None else raw.decode("utf-8", errors="replace") for raw in (old, new)]
+        exact = all(raw is None or _strict(raw) for raw in (old, new))
+        for reason, applies in (("decoded-leniently", not exact or names), ("binary-asset", by_suffix)):
+            counts[reason] += 1 if applies else 0
+        binary = by_suffix or any(raw and b"\0" in raw[:SNIFF] and raw[:2] not in BOMS for raw in (old, new))
+        extra = tuple((decode(old, name), decode(new, name)) for name in names)
+        change.append(ChangedFile(path, text[0], text[1], kind, renamed, None, binary, extra))
+    return change, +counts
+
+
+def _strict(raw):
+    """Say whether bytes are valid UTF-8."""
+    try:
+        raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True

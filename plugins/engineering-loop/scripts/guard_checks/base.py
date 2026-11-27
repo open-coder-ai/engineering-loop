@@ -21,6 +21,8 @@ class ChangedFile(NamedTuple):
     kind: str = "modified"  # added, modified, deleted, renamed, or unchanged (the baseline view)
     old_path: Optional[str] = None
     skipped: Optional[str] = None  # too-large, unreadable or submodule: no text, the name and kind still count
+    binary: bool = False  # binary by suffix or content: text-shape checks skip it, the secret check does not
+    extra: tuple = ()  # other plausible readings of the bytes, as (old, new) pairs; a finding in any counts
 
 
 class Finding(NamedTuple):
@@ -64,25 +66,6 @@ def lines_of(text):
 def finding(check, file, number, message, line, severity="blocker"):
     """Return a finding whose identity is the stripped text of its line."""
     return Finding(check, file.path, number, message, severity, line.strip())
-
-
-def glob_regex(pattern):
-    """Return the regular expression of a path glob: ** crosses folders, * and ? stay inside one, **/ may be empty."""
-    out, index = "", 0
-    while index < len(pattern):
-        if pattern.startswith("**/", index):
-            out, index = out + "(?:.*/)?", index + 3
-        elif pattern.startswith("**", index):
-            out, index = out + ".*", index + 2
-        else:
-            char = pattern[index]
-            out, index = out + ("[^/]*" if char == "*" else "[^/]" if char == "?" else re.escape(char)), index + 1
-    return re.compile(out + r"\Z")
-
-
-def is_test_path(path):
-    """Say whether a path matches a test_path_globs glob of fixtures.json."""
-    return any(glob_regex(item).match(path) for item in data("fixtures.json")["test_path_globs"])
 
 
 def split_lines(text):

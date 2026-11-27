@@ -9,7 +9,7 @@ def invisible_char(change):
     """Report an invisible or bidirectional-control character on an added line."""
     pattern, found = compiled("invisible_chars.json"), []
     for file in change:
-        for number, line in lines_of(file.new) if file.new is not None else []:
+        for number, line in lines_of(file.new) if file.new is not None and not file.binary else []:
             if pattern.search(line):
                 found.append(finding("text/invisible-character", file, number,
                                      "an invisible or bidi-control character is added", line))

@@ -1,14 +1,32 @@
 """Checks for secrets: a secret-shaped value on an added line, a fixture marker used, and a secret-named file."""
+import fnmatch
+import os
+
 import loop_gate
 from loop_md import stop
 
-from guard_checks.base import compiled, data, finding, is_test_path, lines_of
+from guard_checks.base import compiled, data, finding, lines_of
+
+
+def is_test_file(path):
+    """Say whether a path is a test file for the fixture marker (never a secret-named file; see fixtures.json)."""
+    rules, parts = data("fixtures.json"), path.split("/")
+    try:
+        if loop_gate.secret_paths([path]):
+            return False
+    except loop_gate.CannotCheck as error:
+        stop(str(error))
+    top = len(parts) > 1 and parts[0] in rules["top_dirs"]
+    if os.path.splitext(parts[-1].lower())[1] in rules["never_outside_top_dirs"] and not top:
+        return False
+    return top or any(part in rules["nested_dirs"] for part in parts[:-1]) or any(
+        fnmatch.fnmatchcase(parts[-1], glob) for glob in rules["name_globs"])
 
 
 def marked_lines(file):
-    """Return the set of line numbers a fixture marker covers in a test file: the marked line, or every line."""
+    """Return (the line numbers a fixture marker covers, the marker lines) for a test file, else two empty lists."""
     marks = data("fixtures.json")
-    if file.new is None or not is_test_path(file.path):
+    if file.new is None or not is_test_file(file.path):
         return set(), []
     numbered = lines_of(file.new)
     top = marks["file_marker_lines"]
@@ -45,7 +63,7 @@ def fixture_marker_used(change):
         numbered = dict(lines_of(file.new)) if file.new is not None else {}
         found += [finding("secrets/fixture-marker-used", file, number,
                           "this line is marked as a test fixture and is not scanned for secrets", numbered[number],
-                          "minor") for number in marked_lines(file)[1]]
+                          "warning") for number in marked_lines(file)[1]]
     return found
 
 

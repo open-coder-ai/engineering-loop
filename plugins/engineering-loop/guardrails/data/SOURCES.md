@@ -16,11 +16,16 @@ Secret file names are not here: `scripts/secret_files.json` is the one copy, sha
 
 ## The fixture marker (loop's own)
 
-In a test path (the globs in `fixtures.json`: `tests/**`, `**/test_*`, `**/*_test.*`, `**/__tests__/**`,
-`**/fixtures/**` and the like) a line that holds `guard-scan: fixture`, or any line of a file that holds
-`guard-scan: fixture-file` in its first five lines, is not reported by `secrets/credential-pattern`. Every use is
-itself reported as a `note` (`secrets/fixture-marker-used`), so a reviewer sees each claim. Outside test paths the
-marker is ignored. It does not apply to any other check.
+In a test file, a line that holds `guard-scan: fixture`, or any line of a file that holds `guard-scan: fixture-file`
+in its first five lines, is not reported by `secrets/credential-pattern`. A test file (rules in `fixtures.json`) is a
+file under a top-level `tests/` or `test/` folder, under any `__tests__/` folder, or named `test_*.py`, `*_test.py`,
+`*_test.go`, `*.test.{js,ts,jsx,tsx}` or `*.spec.{js,ts,jsx,tsx}`; never a file whose name `secret_files.json` lists
+(`.env`, `*.pem`, ...), and a `.env`, `.yaml`, `.yml`, `.json`, `.toml`, `.ini` or `.properties` file only under a
+top-level `tests/` or `test/` folder. So `src/test_secrets.py` qualifies; `config/prod_test.yaml`,
+`src/fixtures/prod.json` and `src/tests/prod.env` do not. Elsewhere the marker is ignored and the secret is reported.
+Every use is itself a `warning` (`secrets/fixture-marker-used`), still non-blocking, so it is listed for the person
+who merges: that person's merge is the approval of a fixture marker, and G3 will list the marker uses in the project
+record. The marker applies to no other check.
 
 ## Where a source is cited
 
@@ -37,10 +42,15 @@ marker is ignored. It does not apply to any other check.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
   lines in a flow mapping, a comment between `uses:` and its next-line value, and reusable workflows named in other
   keys are not read.
-- A file over `limits.json`'s byte cap is not scanned and is reported as `scan/file-not-scanned`. A submodule is not
-  scanned, and nor is a file with an image, font, archive or other suffix in `limits.json` (`binary_extensions`: read as
-  text it makes false hidden-character hits); only its name is judged. A text file is read as UTF-8 with replacement (UTF-16 on a BOM; NUL bytes dropped), which can miss a secret
-  split by a bad byte.
+- A file over `limits.json`'s byte cap is not scanned and is reported as `scan/file-not-scanned`; a submodule is
+  reported as the note `scan/submodule-not-scanned`. Every other file is read: the secret check runs on every blob
+  under the cap whatever its suffix, so an AWS key inside `logo.png` is reported. Files with an image, font, archive or
+  similar suffix, or with NUL bytes and no BOM, are binary: only the text-shape checks (hidden characters) skip them,
+  because reading a PNG as text makes false hits.
+- Decoding: the UTF-8 reading (bad bytes replaced) always runs; the secret check also runs on UTF-16 and UTF-32
+  readings (a BOM, or NUL bytes) and on NUL-dropped UTF-8, and a finding in any reading counts, so a BOM cannot switch
+  off the UTF-8 reading. The other checks read UTF-8 only: a wrong decoding makes noise (a BOM misread yields the
+  noncharacter U+FFFE), so a hidden character in a UTF-16 file is not seen.
 - Line numbers count CR-only endings as newlines, which git does not.
 
 ## Names and words, and the conventions they follow
@@ -57,5 +67,8 @@ marker is ignored. It does not apply to any other check.
   `skipped` (nothing to scan), `error` (a check could not run; the exit code is 2).
 - Pack modes are `report` and `enforce`. No timestamp is written.
 - `error` is blocking only in an `enforce` pack; in a `report` pack every row is `non-blocking:` and says it would
-  block in enforce mode, so a row never says blocking when nothing is refused. `--no-header` drops the first `index:`
-  line (the index path and sha256) so the output is only rows the findings-format parser accepts.
+  block in enforce mode, so a row never says blocking when nothing is refused. The header is two lines, `index:` (path and
+  sha256) and `not scanned: N` (files no check read); `--no-header` drops both so the output is only rows the
+  findings-format parser accepts. With `--index`, the `index:` line also goes to stderr, and `--expect-index-sha256`
+  makes a different index exit 2 (`guardrails: not run`). The default index is the plugin's own, read relative to the
+  script; nothing in the scanned repository is ever read as an index, limit or marker rule.

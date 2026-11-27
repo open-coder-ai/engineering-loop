@@ -48,12 +48,12 @@ def install_script(change):
                                  "package.json does not parse as JSON, so its install scripts were not read",
                                  "warning", "unparsable"))
             continue
-        for name in rules["script_names"]:
+        for name, level in rules["script_levels"].items():
             if isinstance(scripts, dict) and name in scripts:
                 number = next((n for n, line in enumerate(file.new.split("\n"), 1) if f'"{name}"' in line), 1)
                 found.append(Finding("supply-chain/install-script", file.path, number,
                                      f"a package.json {name} script runs when the package is installed",
-                                     "blocker", f"{name}={scripts[name]}"))
+                                     level, f"{name}={scripts[name]}"))
     return found
 
 

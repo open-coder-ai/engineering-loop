@@ -21,23 +21,28 @@ def levels(check, *files):
 
 
 class Marker(unittest.TestCase):
-    """The marker counts only in a test path, and every use is a note."""
+    """The marker counts only in a real test file, and every use is a warning."""
 
-    def test_the_marker_is_ignored_outside_test_paths_and_honoured_in_them(self):
-        line = f"url = {TEST_URL}  # guard-scan: fixture\n"
-        for path in ("src/app.py", "app.py", "docs/how.md", "testing/app.py"):
-            self.assertEqual(len(hits("secrets/credential-pattern", added(path, line))), 1, path)
-            self.assertEqual(hits("secrets/fixture-marker-used", added(path, line)), [], path)
-        for path in ("tests/a.py", "pkg/tests/a.py", "test/a.py", "src/test_a.py", "src/a_test.go", "src/a.test.js",
-                     "src/a.spec.ts", "web/__tests__/a.js", "app/fixtures/a.json"):
-            self.assertEqual(hits("secrets/credential-pattern", added(path, line)), [], path)
-            self.assertEqual(hits("secrets/fixture-marker-used", added(path, line)), [(path, 1)], path)
+    LINE = f"url = {TEST_URL}  # guard-scan: fixture\n"
 
-    def test_the_file_marker_works_only_in_a_test_path_and_a_use_is_a_note_level_finding(self):
+    def test_it_is_ignored_in_look_alike_paths_and_for_config_and_secret_named_files(self):
+        for path in ("src/app.py", "docs/how.md", "testing/app.py", "config/prod_test.yaml", "src/fixtures/prod.json",
+                     "src/tests/prod.env", "src/tests/prod.yml", "src/__tests__/data.json", "src/fixtures/a.py",
+                     "tests/.env", "tests/keys/server.pem", "test/id_rsa", "src/tests/a.py", "specs/a.py"):
+            self.assertEqual(len(hits("secrets/credential-pattern", added(path, self.LINE))), 1, path)
+            self.assertEqual(hits("secrets/fixture-marker-used", added(path, self.LINE)), [], path)
+
+    def test_it_is_honoured_in_test_modules_and_top_level_test_folders(self):
+        for path in ("tests/a.py", "tests/data/prod.json", "test/a.yaml", "src/test_secrets.py", "pkg/a_test.py",
+                     "pkg/a_test.go", "src/a.test.js", "src/a.spec.tsx", "web/__tests__/a.js"):
+            self.assertEqual(hits("secrets/credential-pattern", added(path, self.LINE)), [], path)
+            self.assertEqual(hits("secrets/fixture-marker-used", added(path, self.LINE)), [(path, 1)], path)
+
+    def test_the_file_marker_works_only_in_a_test_file_and_every_use_is_a_warning(self):
         text = f"# guard-scan: fixture-file\nurl = {TEST_URL}\n"
         self.assertEqual(hits("secrets/credential-pattern", added("src/data.py", text)), [("src/data.py", 2)])
         self.assertEqual(hits("secrets/credential-pattern", added("tests/data.py", text)), [])
-        self.assertEqual(levels("secrets/fixture-marker-used", added("tests/data.py", text)), [(1, "minor")])
+        self.assertEqual(levels("secrets/fixture-marker-used", added("tests/data.py", text)), [(1, "warning")])
         self.assertEqual(levels("secrets/fixture-marker-used", edited("tests/a.py", text, text + "x = 1\n")), [])
 
 
@@ -52,10 +57,12 @@ class Manifests(unittest.TestCase):
         self.assertEqual(levels("supply-chain/install-script", added("package.json", "{")), [(1, "warning")])
         self.assertEqual(levels("supply-chain/install-script", edited("package.json", "{", "{ ")), [])
 
-    def test_the_scripts_npm_runs_on_install_are_all_listed(self):
-        for name in ("preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"):
-            self.assertEqual(len(hits("supply-chain/install-script", added("package.json", json.dumps({"scripts": {name: "x"}})))),
-                             1, name)
+    def test_the_scripts_npm_runs_on_install_are_listed_and_only_the_install_only_ones_block(self):
+        for name, level in (("preinstall", "blocker"), ("install", "blocker"), ("postinstall", "blocker"),
+                            ("prepublish", "warning"), ("preprepare", "warning"), ("prepare", "warning"),
+                            ("postprepare", "warning")):
+            text = json.dumps({"scripts": {name: "husky"}})
+            self.assertEqual(levels("supply-chain/install-script", added("package.json", text)), [(1, level)], name)
         self.assertEqual(hits("supply-chain/install-script", added("package.json", '{"scripts": {"test": "x"}}')), [])
 
 

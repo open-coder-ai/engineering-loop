@@ -39,11 +39,12 @@ class Index(unittest.TestCase):
 
     def test_the_sources_file_cites_npm_and_documents_the_known_limits_and_the_data_names_every_listed_script(self):
         with open(os.path.join(guard_scan.DATA, "SOURCES.md"), encoding="utf-8") as handle:
-            text = handle.read()
+            text = " ".join(handle.read().split())
         for word in ("docs, using-npm/scripts", "prepare", "base64", "skipIf(True)", ".only", "homoglyphs", "cosmetic",
-                     "fixtures.json", "scan/file-not-scanned", "physicalLocation", "--no-header"):
+                     "fixtures.json", "scan/file-not-scanned", "physicalLocation", "--no-header", "person who merges",
+                     "scan/submodule-not-scanned", "project record"):
             self.assertIn(word, text)
-        self.assertIn("prepare", guard_scan.data("install_scripts.json")["script_names"])
+        self.assertEqual(guard_scan.data("install_scripts.json")["script_levels"]["prepare"], "warning")
 
     def test_an_index_with_an_unknown_check_a_repeated_id_or_a_bad_mode_is_refused(self):
         with open(guard_scan.INDEX, encoding="utf-8") as handle:

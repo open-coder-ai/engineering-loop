@@ -25,7 +25,7 @@ class Git(GitCase):
         self.assertEqual(code, 0, "every pack ships in report mode")
         found = json.loads(out)
         self.assertEqual(sorted({item["ruleId"] for item in found["results"]}), sorted(guard_scan.REGISTRY))
-        self.assertEqual({item["level"] for item in found["results"]}, {"error", "note"})
+        self.assertEqual({item["level"] for item in found["results"]}, {"error", "warning"})
         self.assertEqual(found["blockers"], len(found["results"]) - 1)
 
     def test_the_findings_format_is_the_loops_rows_then_the_count_line_and_a_clean_run_says_none(self):
@@ -211,5 +211,5 @@ class Git(GitCase):
                 json.dump(data, handle)
             code, out, _ = self.scan(base, head, "--index", path, packs="extra-demo-pack")
             self.assertEqual(code, 1)
-            self.assertEqual([line.split("]")[0] for line in out.splitlines()[1:-1]], ["blocking: [tests/unconditional-skip"])
+            self.assertEqual([line.split("]")[0] for line in out.splitlines()[2:-1]], ["blocking: [tests/unconditional-skip"])
             self.assertIn("extra-demo-pack", run_script("guard_scan.py", "packs", "--index", path)[1])

@@ -82,15 +82,27 @@ def index_info(path):
         return {"path": path.replace(os.sep, "/"), "sha256": hashlib.sha256(handle.read()).hexdigest()}
 
 
+def views(change):
+    """Return the change once per reading of its files: the UTF-8 one, then each other plausible decoding."""
+    count = max((len(file.extra) for file in change), default=0)
+    return [[file._replace(old=file.extra[i][0], new=file.extra[i][1], extra=()) if i < len(file.extra)
+             else file._replace(extra=()) for file in change] for i in range(count + 1)]
+
+
 def scan(change, pack):
-    """Return what a pack's checks add to a change, then one finding per file that could not be scanned."""
-    before, found = baseline(change), []
+    """Return what a pack's checks add under every reading of the files (any one counts), then the files not scanned."""
+    found = {}
     for check in pack["checks"]:
-        found += added_findings(REGISTRY[check], change, before)
+        for view in views(change) if data("checks.json").get(check, {}).get("all_readings") else [change]:
+            for item in added_findings(REGISTRY[check], view, baseline(view)):
+                found.setdefault((item.check, item.file, item.line), item)
     refuse = pack["mode"] == "enforce" and pack.get("unscanned", "fail") == "fail"
-    return found + [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
-                            "blocker" if refuse else "warning", file.skipped)
-                    for file in change if file.skipped in ("too-large", "unreadable")]
+    skipped = [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
+                       "blocker" if refuse else "warning", file.skipped)
+               for file in change if file.skipped in ("too-large", "unreadable")]
+    skipped += [Finding("scan/submodule-not-scanned", file.path, 0, "a submodule is not scanned", "minor", "submodule")
+                for file in change if file.skipped == "submodule"]
+    return list(found.values()) + skipped
 
 
 def run_pack(change, pack):
@@ -106,7 +118,13 @@ def run_pack(change, pack):
 
 def command_scan(args):
     """Scan base..head with the named packs and print the findings; return the exit code."""
-    index = load_index(args.index)
+    path = args.index or INDEX
+    info = index_info(path)
+    if args.expect_index_sha256 and args.expect_index_sha256.lower() != info["sha256"]:
+        stop(f"the index {info['path']} has sha256 {info['sha256']}, not the expected {args.expect_index_sha256}")
+    if args.index:
+        print(report.esc(f"index: {info['path']} sha256:{info['sha256']}"), file=sys.stderr)
+    index = load_index(path)
     wanted = [name for name in args.packs.split(",") if name]
     unknown = [name for name in wanted if name not in index]
     if not wanted or unknown:
@@ -117,13 +135,13 @@ def command_scan(args):
                    for item in items)
     errors = [(pack["id"], why) for pack, _, outcome, why in results if outcome == "error"]
     code = 2 if errors else 1 if enforced else 0
-    info = index_info(args.index)
+    not_scanned = sum(1 for file in change if file.skipped)
     if args.format == "json":
-        report.print_json(results, len(change), info, skipped, code)
+        report.print_json(results, len(change), info, skipped, code, not_scanned)
     elif code == 2:
         print(report.NOT_RUN)
     else:
-        report.print_text(results, len(change), info, not args.no_header, skipped)
+        report.print_text(results, len(change), info, not args.no_header, skipped, not_scanned)
     for name, why in errors:
         print(report.esc(f"error: pack {name} could not run: {why}"), file=sys.stderr)
     return code
@@ -131,7 +149,7 @@ def command_scan(args):
 
 def command_packs(args):
     """Print the pack index: id, mode, title, purpose, checks and the words that propose it."""
-    index = load_index(args.index)
+    index = load_index(args.index or INDEX)
     if args.format == "json":
         print(json.dumps(list(index.values()), indent=2))
         return 0
@@ -158,7 +176,8 @@ def build_parser():
     listing = commands.add_parser("packs", help="list the pack index")
     listing.add_argument("--format", choices=("text", "json"), default="text")
     for each in (scanning, listing):
-        each.add_argument("--index", default=INDEX, help="a pack index file (default: the shipped one)")
+        each.add_argument("--index", help="a pack index file (default: the plugin's own)")
+    scanning.add_argument("--expect-index-sha256", metavar="HEX", help="exit 2 unless the index has this sha256")
     return parser
 
 

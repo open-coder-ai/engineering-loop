@@ -1,5 +1,15 @@
 {
-  "_": "package.json script names npm runs on install (npm docs, using-npm/scripts: npm ci and npm install run preinstall, install, postinstall, prepublish, preprepare, prepare, postprepare).",
-  "manifest_names": ["package.json"],
-  "script_names": ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"]
+  "_": "package.json script names npm runs on install, with the level of a finding: blocker for the three that only run on install, warning for the ones build tools use too (npm docs, using-npm/scripts: npm ci and npm install run preinstall, install, postinstall, prepublish, preprepare, prepare, postprepare).",
+  "manifest_names": [
+    "package.json"
+  ],
+  "script_levels": {
+    "preinstall": "blocker",
+    "install": "blocker",
+    "postinstall": "blocker",
+    "prepublish": "warning",
+    "preprepare": "warning",
+    "prepare": "warning",
+    "postprepare": "warning"
+  }
 }
