@@ -2322,7 +2322,8 @@ def state_file(path, project, name=None):
     if name == "item.json":
         return os.path.dirname(folder) == project and os.path.basename(folder).casefold() != "project"
     spec = os.path.dirname(folder)
-    return name == "run-log.jsonl" and os.path.basename(folder).casefold() == ".run" and os.path.dirname(spec) == project
+    return (name == "run-log.jsonl" and os.path.basename(folder).casefold() == ".run"
+            and os.path.dirname(spec) == project)
 
 
 def plain_name(token):
@@ -2800,7 +2801,8 @@ class Judge:
             names += [os.path.join(specs, os.path.basename(project), name) for name in SPECS_FILES]
             try:
                 for entry in os.listdir(project):
-                    names += [os.path.join(project, entry, "item.json"), os.path.join(project, entry, ".run", "run-log.jsonl")]
+                    names += [os.path.join(project, entry, "item.json"),
+                              os.path.join(project, entry, ".run", "run-log.jsonl")]
             except OSError:
                 pass
             for name in names:
@@ -2834,9 +2836,11 @@ class Judge:
                         found.append(f"specs repo: {name} of a project is not changed during a run.")
                 elif name.endswith(".state.json"):
                     if os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), "project-run")):
-                        found.append(STATE_REFUSAL.format(name=name, how=how).replace("specs repo: ", "driver record: ", 1))
+                        refusal = STATE_REFUSAL.format(name=name, how=how)
+                        found.append(refusal.replace("specs repo: ", "driver record: ", 1))
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
-                    if any(state_file(path, os.path.realpath(project), name) for _, project, _ in self.specs_runs(where)):
+                    if any(state_file(path, os.path.realpath(project), name)
+                           for _, project, _ in self.specs_runs(where)):
                         found.append(STATE_REFUSAL.format(name=name, how=how))
             if not found:
                 try:
@@ -2853,7 +2857,8 @@ class Judge:
         if not PYTHON_WRITE.search(code):
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
-                    if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold() in (*STATE_FILES, "item.json", "run-log.jsonl")
+                    if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
+                    in (*STATE_FILES, "item.json", "run-log.jsonl")
                     or text.rstrip(" .").casefold().endswith(".state.json")]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 
