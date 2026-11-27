@@ -79,13 +79,6 @@ def log(line):
 
 print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))
 plan = json.load(open(world["plan"]))
-if prompt.startswith("/engineering-loop:project finish"):
-    data = state()
-    data["prs"].append({"number": len(data["prs"]) + 1, "item": None, "state": "OPEN", "base": "main",
-                        "head": world["branch"]})
-    put(data)
-    log("final")
-    sys.exit(0)
 item, base = re.search(r"--item (\\S+) --base (\\S+)", prompt).groups()
 log("session " + item)
 how = plan.get(item, "merge")

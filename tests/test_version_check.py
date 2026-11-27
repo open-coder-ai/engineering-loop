@@ -1,5 +1,6 @@
-"""Tests that a change under the plugin must come with a version bump."""
+"""Tests the version check: must-rise while the phase is open, pinned to one version while it is frozen."""
 import importlib.util
+import json
 import os
 import subprocess
 import tempfile
@@ -10,10 +11,18 @@ spec = importlib.util.spec_from_file_location("build_packaging", os.path.join(RO
 packaging = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packaging)
 MANIFEST = '{"version": "1.0.0"}\n'
+PHASE = "tools/release_phase.json"
 
 
-class VersionCheck(unittest.TestCase):
-    """version_check against a throwaway repo whose main holds a plugin at 1.0.0."""
+def phase_text(phase, frozen="1.0.0"):
+    """Return the text of a phase file."""
+    return '{"release_phase": "%s", "frozen_version": "%s"}\n' % (phase, frozen)
+
+
+class Repo(unittest.TestCase):
+    """A throwaway repo whose main holds a plugin at 1.0.0; subclasses set the phase."""
+
+    phase = "open"
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -23,6 +32,7 @@ class VersionCheck(unittest.TestCase):
         self.write("plugins/engineering-loop/.claude-plugin/plugin.json", MANIFEST)
         self.write("plugins/engineering-loop/scripts/a.py", "a = 1\n")
         self.write("other.txt", "x\n")
+        self.write(PHASE, phase_text(self.phase))
         self.commit("base")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("checkout", "-q", "-b", "work")
@@ -43,6 +53,10 @@ class VersionCheck(unittest.TestCase):
         """Commit everything."""
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
+
+
+class OpenPhase(Repo):
+    """The open phase: a plugin change must raise the version."""
 
     def test_a_plugin_change_without_a_bump_fails_and_names_file_and_field(self):
         self.write("plugins/engineering-loop/scripts/a.py", "a = 2\n")
@@ -97,6 +111,47 @@ class VersionCheck(unittest.TestCase):
         packaging.subprocess.run = broken
         self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "skip")
         self.assertEqual(packaging.version_check(self.root, "origin/main", explicit=True)[0], "fail")
+
+    def test_an_unknown_phase_fails(self):
+        self.write(PHASE, phase_text("later"))
+        self.assertEqual(packaging.version_check(self.root, "origin/main")[0], "fail")
+
+
+class FrozenPhase(Repo):
+    """The same repo with the phase frozen at 1.0.0: only that version passes, a change needs no rise."""
+
+    phase = "frozen"
+
+    def test_a_plugin_change_with_the_version_unchanged_passes(self):
+        self.write("plugins/engineering-loop/scripts/a.py", "a = 2\n")
+        self.commit("change")
+        status, message = packaging.version_check(self.root, "origin/main")
+        self.assertEqual((status, "frozen at 1.0.0" in message), ("ok", True))
+
+    def test_a_different_version_fails_and_names_the_file_to_unfreeze(self):
+        for found in ("1.0.1", "0.9.0"):
+            with self.subTest(found=found):
+                self.write("plugins/engineering-loop/.claude-plugin/plugin.json", '{"version": "%s"}\n' % found)
+                status, message = packaging.version_check(self.root, "origin/main")
+                self.assertEqual(status, "fail")
+                self.assertIn("frozen at 1.0.0 until release preparation", message)
+                self.assertIn(f"found {found}", message)
+                self.assertIn(PHASE, message)
+
+    def test_the_frozen_version_passes_with_no_base_ref(self):
+        self.assertEqual(packaging.version_check(self.root, "origin/nowhere", explicit=True)[0], "ok")
+
+
+class TheRepoPhase(unittest.TestCase):
+    """The phase file this repository ships."""
+
+    def test_the_shipped_phase_file_holds_the_manifest_version_while_frozen(self):
+        phase, frozen = packaging.phase(ROOT)
+        self.assertIn(phase, ("frozen", "open"))
+        if phase == "frozen":
+            manifest = os.path.join(ROOT, "plugins", "engineering-loop", ".claude-plugin", "plugin.json")
+            with open(manifest, encoding="utf-8") as handle:
+                self.assertEqual(json.load(handle)["version"], frozen)
 
 
 if __name__ == "__main__":

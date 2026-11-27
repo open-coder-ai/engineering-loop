@@ -95,7 +95,16 @@ class FileToolGate(StateGateBase):
                     self.assertEqual(code, 0)
                     self.assertIn(MARKER, answer["permissionDecisionReason"], (tool, first, bad))
                 self.assertEqual(self.raw(tool, {first: ordinary, second: ordinary})[:2], (0, None), (tool, first))
-                for other in (5, None, ["a"], "a\0b"):
+                for other in (5, ["a"], "a\0b"):
                     code, answer, _ = self.raw(tool, {first: ordinary, second: other})
                     self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny", (tool, other))
                     self.assertIn("could not read", answer["permissionDecisionReason"])
+
+    def test_C2_an_explicit_null_path_key_is_treated_like_an_absent_one(self):
+        state, ordinary = os.path.join(self.inner, "status.json"), os.path.join(self.repo, "src", "a.py")
+        for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
+            for first, second in (("file_path", "notebook_path"), ("notebook_path", "file_path")):
+                self.assertEqual(self.raw(tool, {first: ordinary, second: None})[:2], (0, None), (tool, first))
+                code, answer, _ = self.raw(tool, {first: state, second: None})
+                self.assertEqual(code, 0)
+                self.assertIn(MARKER, answer["permissionDecisionReason"], (tool, first))

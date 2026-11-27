@@ -37,7 +37,7 @@ by deleting, skipping or loosening the test or the check.
 
 ```
 scripts: {language: python, dependencies: standard_library_only, docstring: one_line_preferred_for_modules_and_functions}
-version: {any_change_under: plugins/engineering-loop/, requires: higher "version" in .claude-plugin/plugin.json, then: python3 tools/build_packaging.py}
+version: {frozen_until_release_preparation: tools/release_phase.json, edit_version: never_while_frozen, when_phase_is_open: any_change_under plugins/engineering-loop/ requires a higher "version" in .claude-plugin/plugin.json, then: python3 tools/build_packaging.py}
 generated: {never_hand_edit: [.cursor-plugin/, .factory-plugin/, plugins/engineering-loop/{.codex-plugin,.cursor-plugin,.devin-plugin,.factory-plugin,kimi.plugin.json}, scripts/headless.json], source: [.claude-plugin/plugin.json, tools/vendors.json]}
 fix: {has_a_test_that_fails_before: true, control_that_fires_on_correct_work: bug, weaken_the_check_to_fix: never}
 claims: {tested_means: an_automated_check_or_a_recorded_run, best_effort_checks: labelled, gate_limits: gate-layers.md, update_in_same_pr: true}

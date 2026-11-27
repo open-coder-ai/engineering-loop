@@ -1,6 +1,6 @@
 # Roadmap
 
-Where the loop is heading, as of `main` at plugin 0.12.10. Nothing here has a date, and a later item may change or be
+Where the loop is heading, as of `main`. Nothing here has a date, and a later item may change or be
 dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version has been tagged or released.
 
 ## In review

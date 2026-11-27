@@ -44,9 +44,11 @@ python tools/build_packaging.py --build goose --out <folder>
 
 ## Update
 
-A plugin change always raises the plugin's version, so an installed copy picks it up. In the first live dry run an
-old copy stayed in Claude Code's plugin cache until it was uninstalled, the cache folder deleted and the plugin
-installed again. If a run behaves like old code, check the version folder of the installed copy first.
+While the version is frozen, an installed copy does not pick up new commits by itself. Claude Code's plugin cache
+is keyed by version (`~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/`), and the plugin's version stays
+`0.1.0` until the maintainer starts release preparation (`tools/release_phase.json`). To pick up changes, uninstall
+the plugin, delete its `0.1.0` cache folder, and install it again. If a run behaves like old code, check the version
+folder of the installed copy first.
 
 ## Where the loop keeps its files
 

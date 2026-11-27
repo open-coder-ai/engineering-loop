@@ -11,8 +11,8 @@ and merges: the common single-maintainer model. In practice, decisions follow th
 rather than taste:
 
 - Only a person merges into the default branch. No agent approves, reviews or merges a pull request.
-- A change under `plugins/engineering-loop/` raises the plugin's version, so an installed copy picks it up
-  (checked by `tools/build_packaging.py --check`).
+- Before release the plugin's version is frozen (`tools/release_phase.json`); once the maintainer opens the phase,
+  a change under `plugins/engineering-loop/` raises it. Both are checked by `tools/build_packaging.py --check`.
 - What the README and the gate's known limits claim is what was tested. A claim does not outrun its evidence.
 - Every change lands as a pull request, the maintainer's own included.
 

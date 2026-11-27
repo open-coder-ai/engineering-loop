@@ -134,7 +134,7 @@ class Detection(unittest.TestCase):
 
 
 class Classification(unittest.TestCase):
-    """The importer is run by a person, in their own terminal: no item session may run it, and the project skill names it."""
+    """The importer is run by a person, in their own terminal: no item session may run it, and the idea-to-pr skill names it."""
 
     def test_the_driver_adds_no_rule_for_it_whatever_path_an_item_session_writes(self):
         rules = session_rules()
@@ -147,8 +147,8 @@ class Classification(unittest.TestCase):
         with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
             self.assertNotIn("import_spec", json.load(handle)["claude"]["scripts"])
 
-    def test_the_project_skill_names_it_as_a_way_to_start_intake_and_leaves_review_to_the_person(self):
-        with open(os.path.join(PLUGIN, "skills", "project", "SKILL.md"), encoding="utf-8") as handle:
+    def test_the_idea_to_pr_skill_names_it_as_a_way_to_start_intake_and_leaves_review_to_the_person(self):
+        with open(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md"), encoding="utf-8") as handle:
             text = " ".join(handle.read().split())
         self.assertIn("scripts/import_spec.py", text)
         for name in ("Spec Kit", "OpenSpec", "BMAD"):
