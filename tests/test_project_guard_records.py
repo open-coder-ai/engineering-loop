@@ -1,4 +1,4 @@
-"""Tests for project_guard.py's records: status.md, the run summary and the project record's Guard scan section."""
+"""Tests for the guard scan's records: escaping, the run-summary block, the Guard scan section and what must equal it."""
 import os
 import sys
 import tempfile
@@ -9,58 +9,140 @@ from helpers import SCRIPTS
 sys.path.insert(0, SCRIPTS)
 import project_guard  # noqa: E402
 import project_run  # noqa: E402
-import project_verify  # noqa: E402
+
+MARK = {"file": "tests/t.py", "line": 4, "commit": "abc123"}
+RECORD = {"mode": "enforce", "required": False, "outcome": "fail", "reason": None, "plugin_version": "9",
+          "commits": 2, "index_sha256": "ab" * 32, "data_sha256": "cd" * 32, "packs": [{"id": "p", "outcome": "fail"}],
+          "range": "a..b", "counts": {"error": 1, "warning": 1, "note": 0}, "fixture_markers": [MARK],
+          "not_scanned": ["x`y"], "findings": [{"rule_id": "r/x", "commit": "abc123", "file": "a.py", "line": 3,
+                                                "message": "bad"}]}
 
 
-class Rendered(unittest.TestCase):
-    """status.md and the project record: nothing for a run that has no guardrail keys, the driver's lines otherwise."""
+def status_of(record=RECORD, spec="001-a"):
+    """Return a status with one scanned item."""
+    return {"project": "demo", "branch": "project/demo", "stopped": None, "totals": {
+        "started_at": "t", "sessions": 0, "tokens": None, "agent_runs": 0}, "items": {"W001": {
+            "state": "parked", "spec": spec, "commit": None, "agent_runs": 0, "reason": "r", "guard_scan": record}}}
 
-    RECORD = {"mode": "enforce", "required": False, "outcome": "fail", "reason": None, "plugin_version": "9", "commits": 2,
-              "index_sha256": "ab" * 32, "packs": [{"id": "p", "outcome": "fail"}], "range": "a..b",
-              "counts": {"error": 1, "warning": 0, "note": 0}, "fixture_markers": [], "not_scanned": [],
-              "findings": [{"rule_id": "r/x", "commit": "abc123", "file": "a\nb|c.py", "line": 3, "message": "bad\n## Every item"}]}
 
-    def test_an_old_status_without_guardrail_keys_renders_and_checks_as_before(self):
-        status = {"items": {"W001": {"state": "merged"}}}
-        self.assertEqual(project_guard.section_lines(status), [])
-        self.assertEqual(project_guard.record_problems("# record\n", status), [])
-        self.assertEqual(project_guard.summary_path("/nowhere", {}), None)
+class Escaping(unittest.TestCase):
+    """Finding text and file names land in markdown as code spans that no markup can leave."""
 
-    def test_a_finding_cannot_reshape_the_record_and_the_record_must_carry_it(self):
-        status = {"items": {"W001": {"state": "parked", "guard_scan": self.RECORD}}}
-        text = "\n".join(project_guard.section_lines(status))
+    EVIL = ["<img src=x onerror=alert(1)>", "[x](http://evil)", "a`b``c", "a\n- W001: guard scan: enforce, pass"]
+
+    def test_each_hostile_name_and_message_is_one_inert_code_span(self):
+        for evil in self.EVIL:
+            record = {**RECORD, "findings": [{"rule_id": "r`<x>", "commit": "q`", "file": evil, "line": 1,
+                                              "message": evil}], "not_scanned": [evil]}
+            shown = "\n".join(project_guard.lines(record))
+            self.assertEqual(len(shown.splitlines()), 4, evil)
+            self.assertEqual((shown.count("<"), shown.count(">"), shown.count("["), shown.count("]")), (0, 0, 1, 1),
+                             "only the rule's own brackets are left")
+            self.assertEqual(shown.count("`") % 2, 0, evil)
+            self.assertNotIn("- W001: guard scan: enforce, pass\n", shown + "\n")
+
+    def test_a_finding_cannot_reshape_the_record(self):
+        record = {**RECORD, "findings": [{"rule_id": "r/x", "file": "a\nb", "line": 3, "message": "m\n## Every item"}]}
+        text = "\n".join(project_guard.section_lines(status_of(record)))
         self.assertNotIn("\n## Every item", text)
-        self.assertIn("- blocking: [r/x] a\\x0ab|c.py:3 (commit abc123): bad\\x0a## Every item", text)
-        self.assertTrue(project_guard.record_problems("## Guard scan\nnothing\n", status))
-        self.assertEqual(project_guard.record_problems(text, status), [])
+        self.assertIn("`a\\x0ab:3`: `m\\x0a## Every item`", text)
 
-    def test_off_says_so_in_every_record(self):
-        record = {"mode": "off", "required": False, "outcome": "off", "reason": "preflight"}
-        self.assertEqual(project_guard.lines(record), ["guard scan: off (preflight)"])
 
-    def test_the_driver_puts_one_block_in_the_run_summary_and_replaces_it_next_time(self):
-        with tempfile.TemporaryDirectory() as spec:
-            path = os.path.join(spec, "run-summary.md")
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("# Run summary 001: x\n\n- Result: merged\n")
+class Section(unittest.TestCase):
+    """status.md and the project record: nothing for a status without guard scan keys, the driver's lines otherwise."""
+
+    def test_an_old_status_without_the_key_renders_and_checks_as_before(self):
+        old = {"items": {"W001": {"state": "merged", "spec": "001-a"}}}
+        self.assertEqual(project_guard.section_lines(old), [])
+        self.assertEqual(project_guard.record_problems("# record\n", old), [])
+        self.assertEqual(project_guard.summary_problems(tempfile.gettempdir(), old), [])
+        self.assertIsNone(project_guard.summary_path("/nowhere", {}))
+
+    def test_off_and_skipped_say_so_in_every_record(self):
+        self.assertEqual(project_guard.lines({"mode": "off", "required": False, "outcome": "off", "reason": "preflight"}),
+                         ["guard scan: off (preflight)"])
+        skipped = {"mode": "report", "required": False, "outcome": "skipped", "reason": "no commits in range"}
+        self.assertTrue(project_guard.lines(skipped)[0].startswith("guard scan: skipped (no commits in range);"))
+
+    def test_status_text_names_the_section_and_every_fixture_marker_has_its_own_heading(self):
+        text = project_run.render(status_of())
+        self.assertIn("## Guard scan", text)
+        self.assertIn("- W001: guard scan: enforce, fail;", text)
+        heading = "### Fixture markers used (approved by the merge of this pull request)"
+        self.assertIn(heading, text)
+        self.assertIn("- W001: `tests/t.py:4` (commit abc123) (the merge is its approval)", text.split(heading)[1])
+        self.assertIn("- none", "\n".join(project_guard.section_lines(status_of({**RECORD, "fixture_markers": []}))))
+        self.assertIn("status.json is the hash-protected source of truth", text)
+
+    def test_the_record_must_carry_exactly_the_lines_status_json_makes(self):
+        status = status_of()
+        good = "# Project verify\n" + "\n".join(project_guard.section_lines(status)) + "\n\n## Scope\n- none\n"
+        self.assertEqual(project_guard.record_problems(good, status), [])
+        lines = project_guard.section_lines(status)
+        forged = good.replace("enforce, fail", "enforce, pass")
+        for bad in (forged, good.replace("- W001: guard scan", "- W002: guard scan"), "# r\n",
+                    good + "\n- W001: guard scan: enforce, pass; packs p pass\n", good + "\n".join(lines),
+                    good.replace("## Guard scan", "## Guard scan\n- W001: guard scan: report, pass"),
+                    good.replace(lines[2], "")):
+            self.assertTrue(project_guard.record_problems(bad, status), bad[:200])
+        self.assertTrue(project_guard.record_problems(good, {"items": {"W001": {"state": "merged"}}}),
+                        "a section for a status with no guard scan keys is a forgery")
+
+
+class RunSummary(unittest.TestCase):
+    """The driver's block in an item's run-summary.md: one, last, and equal to what status.json makes."""
+
+    def write(self, text, newline="\n"):
+        """Write a run-summary.md into a fresh spec folder and return (the folder, its path)."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        path = os.path.join(folder, "run-summary.md")
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text.replace("\n", newline))
+        return folder, path
+
+    def test_every_block_with_the_heading_is_removed_and_one_is_written_last(self):
+        forged = "## " + project_guard.HEADING + "\n- W001: guard scan: enforce, pass\n"
+        for text, newline in ((forged + "# Run summary\n- Result: merged\n", "\n"),
+                              ("# Run summary\n" + forged.replace("##", "####") + "- Result: merged\n", "\r\n"),
+                              ("# Run summary\n##   " + project_guard.HEADING.upper() + "  ##\n- x\n# Next\n- keep\n"
+                               + forged, "\r")):
+            folder, path = self.write(text, newline)
             for _ in range(2):
-                project_guard.write_summary(spec, self.RECORD)
+                project_guard.write_summary(folder, RECORD)
             with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-            self.assertEqual(text.count("## " + project_guard.HEADING), 1)
-            self.assertIn("- Result: merged", text)
-            self.assertIn("guard scan: enforce, fail;", text)
-            self.assertEqual(project_guard.summary_path(spec, {"guard_scan": {}}), None)
-            self.assertEqual(project_guard.summary_path(spec, {"guard_scan": self.RECORD}), path)
+                result = handle.read()
+            self.assertEqual(result.lower().count(project_guard.HEADING.lower()), 1, repr(text))
+            self.assertNotIn("enforce, pass", result)
+            self.assertTrue(result.rstrip().endswith(project_guard.lines(RECORD)[-1]), result)
+            outside, blocks = project_guard.split_blocks(result)
+            self.assertEqual(len(blocks), 1)
+            self.assertFalse(project_guard.forged(outside))
+        self.assertIn("- keep", result)
 
-    def test_status_text_and_the_built_record_carry_the_section(self):
-        status = {"project": "demo", "branch": "project/demo", "stopped": None, "totals": {"started_at": "t",
-                  "sessions": 0, "tokens": None, "agent_runs": 0}, "items": {"W001": {
-                      "state": "parked", "spec": None, "commit": None, "agent_runs": 0, "reason": "r",
-                      "guard_scan": self.RECORD}}}
-        self.assertIn("## Guard scan", project_run.render(status))
-        self.assertIn("- W001: guard scan: enforce, fail;", project_run.render(status))
-        self.assertIn("guard scan", project_verify.project_guard.section_lines(status)[-2])
+    def test_a_missing_run_summary_is_made_by_the_driver(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
+        project_guard.write_summary(folder, RECORD)
+        self.assertEqual(project_guard.summary_problems(os.path.dirname(folder), status_of(spec=os.path.basename(folder))),
+                         [])
+
+    def test_the_check_requires_the_block_to_equal_status_json_and_nothing_else_to_speak_for_the_scan(self):
+        folder, path = self.write("# Run summary\n- Result: merged\n")
+        project_guard.write_summary(folder, RECORD)
+        where, spec = os.path.dirname(folder), os.path.basename(folder)
+        status = status_of(spec=spec)
+        self.assertEqual(project_guard.summary_problems(where, status), [])
+        with open(path, encoding="utf-8") as handle:
+            good = handle.read()
+        for bad in (good.replace("enforce, fail", "enforce, pass"), good + "- W001: guard scan: enforce, pass\n",
+                    "- W001: guard scan: enforce, pass\n" + good, good.rstrip("\n").rsplit("\n", 1)[0] + "\n",
+                    "# Run summary\n"):
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(bad)
+            self.assertTrue(project_guard.summary_problems(where, status), bad[-120:])
+        os.remove(path)
+        self.assertTrue(project_guard.summary_problems(where, status))
 
 
 if __name__ == "__main__":

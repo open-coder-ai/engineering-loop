@@ -21,10 +21,15 @@ under the version heading when the version is cut.
   plugin's own directory with the plugin's own pack index pinned by its sha256, in a scrubbed environment, within
   300 seconds in all and for at most 200 commits. The preflight lines `Guard scan: report | enforce | off` (default
   report) and `Guard scan required: yes | no` (default no) choose what that does: report records and refuses nothing,
-  enforce parks the item on a blocking finding, required parks an item whose scan could not run. status.json
-  (`guard_scan`), status.md, the item's run summary and the project record carry the mode, packs, commits scanned,
-  plugin version, index hash, counts, findings with the commit that added them, fixture markers used and files not
-  scanned, or `guard scan: not run` and why. `project_guard.py` and `project_guard_run.py` are new.
+  enforce parks the item on a blocking finding, on a file or submodule the scan did not read, and whenever the scan
+  did not run; required makes report park an item whose scan did not run. status.json (`guard_scan`), status.md, the
+  item's run summary and the project record carry the mode, packs, commits scanned, plugin version, index and data
+  hashes, counts, findings (as code spans) with the commit that added them, fixture markers used and files not
+  scanned, or `guard scan: not run` or `skipped` and why; `project_verify.py check` requires the record and each run
+  summary to equal what status.json makes. `project_guard.py`, `project_guard_run.py` and `project_guard_text.py` are
+  new.
+- `guard_scan.py` reads blobs through one `git cat-file --batch-check` and one `--batch` process instead of two git
+  processes per file (30,000 tiny files: 165 s before, 7 s after), with the same output and the same hardening.
 - `check_backlog.py design [project] --item W012`, a read-only subcommand that prints the item's screens' sections, the Components rows they use, the Visual language and the mock paths, and item mode's "Design" step that hands that text to spec, plan, review and verify; a folder with no `design.md` changes no step.
 - The gate refuses an agent's writes to the loop's own state: a shell write or a Write or Edit call to a project's
   `status.json`, `status.md`, `approval.json` and `tests-lock.json`, a spec folder's `item.json` and

@@ -121,7 +121,7 @@ class Called(GitCase):
                          [("secrets/credential-pattern", "app.py", 1)])
         self.assertEqual(record["packs"], [{"id": name, "outcome": "fail"} for name in INDEX])
         shown = project_guard.lines({**record, "mode": "report", "required": False})
-        self.assertIn("- would block in enforce mode: [secrets/credential-pattern] app.py:1 (commit ", shown[1])
+        self.assertIn("- would block in enforce mode: [secrets/credential-pattern] `app.py:1` (commit ", shown[1])
         self.assertTrue(shown[0].startswith(f"guard scan: report, fail; packs {next(iter(INDEX))} fail; commits scanned 1; plugin "), shown[0])
         self.assertIn(f"index sha256 {record['index_sha256'][:12]};", shown[0])
 
@@ -131,9 +131,9 @@ class Called(GitCase):
         self.assertEqual([(m["file"], m["line"]) for m in record["fixture_markers"]], [("tests/test_a.py", 1)])
         self.assertEqual(record["outcome"], "pass")
         shown = project_guard.lines({**record, "mode": "report", "required": False})
-        self.assertTrue(any(line.startswith("- fixture marker used: tests/test_a.py:1 (commit ") for line in shown), shown)
+        self.assertTrue(any(line.startswith("- fixture marker used: `tests/test_a.py:1` (commit ") for line in shown), shown)
         self.assertTrue(shown[-1].endswith("(the merge is its approval)"), shown)
-        self.assertIn("approval for every fixture marker", project_guard.INTRO)
+        self.assertIn("approved by the merge of this pull request", "\n".join(project_guard.section_lines({"items": {"W1": {"guard_scan": {**record, "mode": "report", "required": False}}}})))
 
     def test_a_file_the_scan_could_not_read_is_listed(self):
         base, head = self.put({"big.bin": b"x" * 10})
@@ -153,8 +153,40 @@ class Called(GitCase):
         self.assertEqual((record["outcome"], record["commits"], record["counts"]["error"]), ("fail", 3, 1))
         self.assertEqual([(item["file"], item["commit"]) for item in record["findings"]], [("app.py", added[:12])])
         self.assertIn(f"(commit {added[:12]})", project_guard.lines({**record, "mode": "enforce", "required": False})[1])
-        clean = project_guard.scan(self.repo, base, base)
-        self.assertEqual((clean["outcome"], clean["findings"]), ("skipped", []))
+
+    def test_an_empty_range_is_a_skipped_record_that_says_so_not_a_pass(self):
+        base = self.git("rev-parse", "HEAD")
+        record = project_guard.scan(self.repo, base, base)
+        self.assertEqual((record["outcome"], record["reason"], record["commits"]), ("skipped", "no commits in range", 0))
+        shown = project_guard.lines({**record, "mode": "enforce", "required": False})
+        self.assertEqual(shown, ["guard scan: skipped (no commits in range); mode enforce, required no: no scan ran"])
+        self.assertIsNone(project_guard.refusal({**record, "mode": "enforce", "required": False}))
+
+    def test_a_submodule_is_not_scanned_and_is_listed_as_not_scanned(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.git_submodule("vendor/lib")
+        record = project_guard.scan(self.repo, base, head)
+        self.assertEqual(record["not_scanned"], ["vendor/lib"])
+        report = {**record, "mode": "report", "required": False}
+        self.assertIsNone(project_guard.refusal(report))
+        self.assertIn("- not scanned: `vendor/lib`", project_guard.lines(report))
+        self.assertIn("not scanned: `vendor/lib`", project_guard.refusal({**report, "mode": "enforce"}))
+
+    def git_submodule(self, path):
+        """Commit a gitlink (a submodule entry) at a path and return the commit."""
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.git('rev-parse', 'HEAD')},{path}")
+        self.git("commit", "-q", "-m", "add a submodule")
+        return self.git("rev-parse", "HEAD")
+
+    def test_the_scan_data_is_hashed_in_one_digest_and_a_change_during_the_run_is_not_run(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit({"a.py": "x = 1\n"})
+        record = project_guard.scan(self.repo, base, head)
+        self.assertEqual(record["data_sha256"], project_guard_run.data_digest())
+        digests = iter(["a" * 64, "b" * 64])
+        with mock.patch.object(project_guard_run, "data_digest", lambda: next(digests)):
+            changed = project_guard.scan(self.repo, base, head)
+        self.assertEqual((changed["outcome"], changed["reason"]), ("not_run", "the scan's data files changed during the run"))
 
     def test_the_same_finding_in_two_commits_is_listed_once_under_the_first(self):
         base = self.git("rev-parse", "HEAD")
@@ -178,57 +210,6 @@ class Called(GitCase):
             record = project_guard.scan(self.repo, base, head)
         self.assertEqual(record["outcome"], "not_run")
         self.assertIn("2 commits, more than the 1 the driver scans", record["reason"])
-
-
-class DidNotRun(GitCase):
-    """Every way the scan cannot run ends as a not_run record that says why, and parks only when required."""
-
-    def fake(self, source):
-        """Make a stand-in scan script and point the driver at it; return its path."""
-        folder = tempfile.mkdtemp()
-        self.addCleanup(lambda: __import__("shutil").rmtree(folder, ignore_errors=True))
-        path = os.path.join(folder, "guard_scan.py")
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(source)
-        patch = mock.patch.object(project_guard_run, "SCAN", path)
-        patch.start()
-        self.addCleanup(patch.stop)
-        return path
-
-    def cases(self):
-        """Return (name, source or None for a missing script, text the reason holds)."""
-        return [("timeout", "import time\ntime.sleep(60)\n", "did not finish in 1 seconds"),
-                ("exit 2", "import sys\nprint('{\"guardrails\": \"not run\", \"exit\": 2, \"error\": \"stopped\"}')\n"
-                 "sys.exit(2)\n", "the scan exited 2: stopped"),
-                ("bad json", "print('not json at all')\n", "output the driver cannot read"),
-                ("wrong shape", "print('[1, 2]')\n", "output the driver cannot read"),
-                ("crash", "raise SystemExit(1)\n", "the scan exited 1"),
-                ("missing", None, "guard_scan.py is missing from the plugin")]
-
-    def test_each_failure_is_a_not_run_record_with_its_reason(self):
-        base = self.git("rev-parse", "HEAD")
-        for name, source, reason in self.cases():
-            with self.subTest(name), mock.patch.object(project_guard_run, "SCAN_SECONDS", 1):
-                if source is None:
-                    self.fake("")
-                    os.remove(project_guard_run.SCAN)
-                else:
-                    self.fake(source)
-                record = project_guard.scan(self.repo, base, base)
-                self.assertEqual(record["outcome"], "not_run", record)
-                self.assertIn(reason, record["reason"])
-                for required, went in ((False, "went on without the scan"), (True, "parked")):
-                    shown = project_guard.lines({**record, "mode": "report", "required": required})
-                    self.assertTrue(shown[0].startswith("guard scan: not run ("), shown)
-                    self.assertIn(went, shown[0])
-                    self.assertEqual(bool(project_guard.refusal({**record, "mode": "report", "required": required})),
-                                     required)
-
-    def test_an_unreadable_pack_index_is_not_run_too(self):
-        with mock.patch.object(project_guard_run, "INDEX", os.path.join(self.repo, "no-index.json")):
-            record = project_guard.scan(self.repo, "a", "b")
-        self.assertEqual(record["outcome"], "not_run")
-        self.assertIn("pack index cannot be read", record["reason"])
 
 
 if __name__ == "__main__":

@@ -1397,6 +1397,8 @@ def end_item(ctx, status, item, entry, spec):
     status["streak"] = 0 if entry["state"] == "merged" else status["streak"] + 1
     settle(status, ctx["backlog"])
     save(ctx, status)
+    if spec and entry.get("guard_scan"):
+        project_guard.write_summary(spec, entry["guard_scan"])
     result = os.path.join(spec, "result.json") if spec else None
     extra = [path for path in (result, project_guard.summary_path(spec, entry)) if path and os.path.isfile(path)]
     publish(ctx, f"project status: {item} {entry['state']}", extra)

@@ -17,6 +17,7 @@ SCAN_SECONDS = 300  # the whole pass over an item: every commit and the range
 MAX_COMMITS = 200  # an item with more commits is not scanned one by one: the result is "not run"
 NET_ONLY = ("supply-chain/lockfile-without-manifest",)  # judged on the whole change: one commit alone may be half of it
 MARKER_RULE = "secrets/fixture-marker-used"
+SUBMODULE_RULE = "scan/submodule-not-scanned"  # content the scan did not read, like a file over the size cap
 LIST_LIMIT = 50
 TEXT_LIMIT = 300
 RANK = {"skipped": 0, "pass": 1, "fail": 2, "error": 3}
@@ -36,6 +37,18 @@ def environment():
 def not_run(why):
     """Return the record of a scan that did not run, with the reason."""
     return {"outcome": "not_run", "reason": why}
+
+
+def data_digest():
+    """Return one sha256 over packs.json and every file under guardrails/data, so a change during a run shows."""
+    names = [INDEX] + sorted(os.path.join(root, name) for root, _, files in os.walk(os.path.dirname(INDEX) + "/data")
+                             for name in files)
+    parts = []
+    for path in names:
+        with open(path, "rb") as handle:
+            parts.append(os.path.relpath(path, PLUGIN).replace(os.sep, "/") + "\0" + hashlib.sha256(
+                handle.read()).hexdigest())
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
 def commits_of(tree, base, head):
@@ -89,13 +102,16 @@ def union(calls):
                 seen.add(key)
                 results.append({**item, "commit": commit})
         unscanned += [str(name) for name in found["unscanned"] if str(name) not in unscanned]
+        unscanned += [item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] for item in found["results"]
+                      if item["ruleId"] == SUBMODULE_RULE and item["locations"][0]["physicalLocation"][
+                          "artifactLocation"]["uri"] not in unscanned]
     packs = [{"id": name, "outcome": "fail" if any(item["pack"] == name and item["level"] == "error"
                                                    for item in results) else "pass" if word != "skipped" else word}
              for name, word in ran.items()]
     return {"packs": packs, "results": results, "unscanned": unscanned}
 
 
-def fields(found, index, digest, count):
+def fields(found, index, digest, count, data):
     """Return the record fields from a union: packs, counts, error findings, markers, files not scanned."""
     results, outcomes = found["results"], [pack["outcome"] for pack in found["packs"]]
     outcome = "fail" if "fail" in outcomes else "skipped" if all(word == "skipped" for word in outcomes) else "pass"
@@ -107,7 +123,8 @@ def fields(found, index, digest, count):
         version = "unknown"
     place = [{"file": spot["artifactLocation"]["uri"], "line": spot["region"]["startLine"], "commit": item["commit"]}
             for item, spot in where]
-    return {"outcome": outcome, "reason": None, "plugin_version": version, "index_sha256": digest, "commits": count,
+    return {"outcome": outcome, "reason": None, "plugin_version": version, "index_sha256": digest, "data_sha256": data,
+            "commits": count,
             "packs": found["packs"], "counts": {level: sum(item["level"] == level for item in results)
                                                 for level in ("error", "warning", "note")},
             "findings": [{**at, "rule_id": item["ruleId"], "message": item["message"]["text"]}
@@ -132,9 +149,15 @@ def scan(tree, base, head):
     commits = commits_of(tree, base, head)
     if isinstance(commits, str):
         return not_run(commits)
+    if not commits:
+        return {"outcome": "skipped", "reason": "no commits in range", "commits": 0}
     if len(commits) > MAX_COMMITS:
         return not_run(f"the item has {len(commits)} commits, more than the {MAX_COMMITS} the driver scans")
     digest = hashlib.sha256(raw).hexdigest()
+    try:
+        before = data_digest()
+    except OSError as error:
+        return not_run(f"the scan's data files cannot be read: {error}")
     prefix = [sys.executable, "-E", "-s", SCAN, "scan", "--packs", ",".join(names), "--format", "json",
               "--no-header", "--expect-index-sha256", digest]
     deadline = time.monotonic() + SCAN_SECONDS
@@ -146,6 +169,8 @@ def scan(tree, base, head):
             return not_run(why if label is None or not why.startswith("the scan exited") else f"{label}: {why}")
         calls.append((label, found))
     try:
-        return fields(union(calls), index, digest, len(commits))
-    except (KeyError, TypeError, IndexError, ValueError):
+        if data_digest() != before:
+            return not_run("the scan's data files changed during the run")
+        return fields(union(calls), index, digest, len(commits), before)
+    except (KeyError, TypeError, IndexError, ValueError, OSError):
         return not_run("the scan printed results the driver cannot read")

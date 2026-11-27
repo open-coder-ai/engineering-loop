@@ -372,7 +372,7 @@ def findings(path, repo, saved=True, stubs=True):
     found += [f"project approval: {line}." for line in approval]
     found += header_problems(text, status, repo, inner) + item_problems(text, status) + delivery_problems(status, repo)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner)
-    found += project_guard.record_problems(text, status)
+    found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
     return found + (stub_problems(text) if stubs else [])
 
 
