@@ -24,7 +24,7 @@ TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "webs
               "notebookedit", "todowrite")
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
-AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "docs")
+AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs")
 PACK_SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 SECTIONS = {
     "brief.md": ("Goal", "Users", "Goals", "Not doing", "Milestones"),

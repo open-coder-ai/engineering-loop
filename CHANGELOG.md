@@ -16,6 +16,9 @@ under the version heading when the version is cut.
 ## Unreleased
 
 ### Added
+- An eighth check pack, `ai`, for a product that calls a model: prompts, evaluations, output that varies, cost and
+  latency, untrusted text reaching a model that can act, and logging, with OWASP Top 10 for LLM Applications 2025 and
+  NIST AI 600-1 as its sources. It is picked by a prompt or evaluation file or a model client's import, call or API URL path.
 - The project driver runs the guard scan at merge (G3): after an item's session and its checks, and before it
   fast-forwards the project branch, the driver scans each commit of the item (and the range as a whole) from the
   plugin's own directory with the plugin's own pack index pinned by its sha256, in a scrubbed environment, within

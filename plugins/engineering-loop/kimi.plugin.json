@@ -1,6 +1,6 @@
 {
   "name": "engineering-loop",
-  "version": "0.12.15",
+  "version": "0.12.19",
   "description": "Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.",
   "skills": "./skills/"
 }
