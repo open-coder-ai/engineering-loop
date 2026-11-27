@@ -13,17 +13,17 @@
   {"label": "Each item, unattended", "command": "/engineering-loop:run --item", "x": 28, "y": 670}
  ],
  "boxes": [
-  {"id": "you", "x": 28, "y": 76, "w": 90, "fill": "person", "name": "You", "line": "an idea, or your own documents", "h": 165, "actor": ["YOU"]},
-  {"id": "req", "x": 164, "y": 76, "w": 112, "fill": "you", "name": "Requirements", "line": "the brief: goals, users, what is not done", "h": 165, "actor": ["YOU", "AGENT"]},
-  {"id": "design", "x": 322, "y": 76, "w": 100, "fill": "you", "name": "Design", "line": "only when the product has screens: mocks you open", "h": 165, "actor": ["YOU", "AGENT"]},
-  {"id": "stack", "x": 468, "y": 76, "w": 100, "fill": "you", "name": "Stack and where it runs", "line": "each choice with its reason; where it runs and ships", "h": 165, "actor": ["YOU", "AGENT"]},
-  {"id": "rules", "x": 614, "y": 76, "w": 100, "fill": "you", "name": "Rules, backlog, preflight", "line": "and the human checks", "chips": [{"kind": "script", "label": "backlog check"}], "h": 165, "actor": ["YOU", "AGENT"]},
+  {"id": "you", "x": 28, "y": 76, "w": 88, "fill": "person", "name": "You", "line": "an idea, or your own documents", "h": 165, "actor": ["HUMAN"]},
+  {"id": "req", "x": 158, "y": 76, "w": 118, "fill": "you", "name": "Requirements", "line": "the brief: goals, users, what is not done", "h": 165, "actor": ["HUMAN", "AGENT"]},
+  {"id": "design", "x": 320, "y": 76, "w": 102, "fill": "you", "name": "Design", "line": "only when the product has screens: mocks you open", "h": 165, "actor": ["HUMAN", "AGENT"]},
+  {"id": "stack", "x": 464, "y": 76, "w": 102, "fill": "you", "name": "Stack and where it runs", "line": "each choice with its reason; where it runs and ships", "h": 165, "actor": ["HUMAN", "AGENT"]},
+  {"id": "rules", "x": 608, "y": 76, "w": 102, "fill": "you", "name": "Rules, backlog, preflight", "line": "and the human checks", "chips": [{"kind": "script", "label": "backlog check"}], "h": 165, "actor": ["HUMAN", "AGENT"]},
   {"id": "challenger", "x": 300, "y": 275, "w": 290, "fill": "build", "name": "Challenger attacks the folder", "line": "it writes nothing", "chips": [{"kind": "loop", "label": "fix what blocks: at most 2 rounds"}], "actor": ["AGENT"]},
-  {"id": "folder", "x": 28, "y": 420, "w": 124, "fill": "you", "name": "Approved folder", "line": "hashed; an edit needs a new approval", "chips": [{"kind": "script", "label": "approval check"}], "where": "specs repo", "h": 165, "actor": ["YOU", "SCRIPT"]},
+  {"id": "folder", "x": 28, "y": 420, "w": 124, "fill": "you", "name": "Approved folder", "line": "hashed; an edit needs a new approval", "chips": [{"kind": "script", "label": "approval check"}], "where": "specs repo", "h": 165, "actor": ["HUMAN", "SCRIPT"]},
   {"id": "preflight", "x": 196, "y": 420, "w": 116, "fill": "plan", "name": "Preflight", "line": "git, CI, commands, keys, a gate probe", "chips": [{"kind": "script", "label": "preflight check"}], "h": 165, "actor": ["SCRIPT"]},
   {"id": "driver", "x": 356, "y": 420, "w": 196, "fill": "plan", "name": "Project driver", "line": "starts one fresh session for each item and judges it from git, never from the session's word", "chips": [{"kind": "gate", "label": "guard scan on every commit; in enforce mode a blocker parks the item"}, {"kind": "gate", "label": "merge check on a fresh checkout"}], "h": 195, "actor": ["SCRIPT"]},
-  {"id": "stops", "x": 594, "y": 420, "w": 118, "fill": "person", "name": "Stops, waits for you", "line": "budget, failures, or you stop", "actor": ["YOU"]},
-  {"id": "parked", "x": 594, "y": 558, "w": 118, "fill": "person", "name": "Parked or failed", "line": "waits for a person; the others go on", "actor": ["YOU"]},
+  {"id": "stops", "x": 594, "y": 420, "w": 118, "fill": "person", "name": "Stops, waits for you", "line": "budget, failures, or you stop", "actor": ["HUMAN"]},
+  {"id": "parked", "x": 594, "y": 558, "w": 118, "fill": "person", "name": "Parked or failed", "line": "waits for a person; the others go on", "actor": ["HUMAN"]},
   {"id": "spec", "x": 28, "y": 745, "w": 139, "fill": "build", "name": "Spec", "line": "requirements, each with a test", "chips": [{"kind": "loop", "label": "critic: at most 2 rounds"}], "h": 167, "actor": ["AGENT"]},
   {"id": "plan", "x": 209, "y": 745, "w": 139, "fill": "build", "name": "Plan", "line": "the approach, tasks sized", "chips": [{"kind": "loop", "label": "challenger: at most 2 rounds"}, {"kind": "script", "label": "coverage check"}], "h": 167, "actor": ["AGENT"]},
   {"id": "build", "x": 390, "y": 745, "w": 139, "fill": "build", "name": "Build, task by task", "line": "tests first, then code, then review", "chips": [{"kind": "loop", "label": "each task: at most 3 rounds"}, {"kind": "gate", "label": "gate: before each commit"}], "h": 167, "actor": ["AGENT"]},
@@ -31,14 +31,14 @@
   {"id": "specsrepo", "x": 754, "y": 66, "w": 108, "fill": "specs", "name": "Specs repo", "line": "the project folder and every record"},
   {"id": "pbranch", "x": 754, "y": 290, "w": 108, "fill": "production", "name": "Project branch", "line": "each item by fast-forward"},
   {"id": "record", "x": 754, "y": 460, "w": 108, "fill": "plan", "name": "Final record", "line": "checked against git", "actor": ["SCRIPT"]},
-  {"id": "pr", "x": 754, "y": 580, "w": 108, "fill": "person", "name": "One pull request", "line": "no pull request without the record", "chips": [{"kind": "gate", "label": "gate: before the final pull request"}], "actor": ["YOU"]},
-  {"id": "main", "x": 754, "y": 840, "w": 108, "fill": "person", "name": "Default branch", "line": "you merge", "actor": ["YOU"]}
+  {"id": "pr", "x": 754, "y": 580, "w": 108, "fill": "person", "name": "One pull request", "line": "no pull request without the record", "chips": [{"kind": "gate", "label": "gate: before the final pull request"}], "actor": ["HUMAN"]},
+  {"id": "main", "x": 754, "y": 840, "w": 108, "fill": "person", "name": "Default branch", "line": "you merge", "actor": ["HUMAN"]}
  ],
  "labels": [
-  {"x": 129, "y": 140, "text": "asks"},
-  {"x": 279, "y": 140, "text": "answer"},
-  {"x": 428, "y": 140, "text": "mocks"},
-  {"x": 571, "y": 140, "text": "answer"},
+  {"x": 125, "y": 140, "text": "asks"},
+  {"x": 286, "y": 140, "text": "reply"},
+  {"x": 427, "y": 140, "text": "mocks"},
+  {"x": 573, "y": 140, "text": "reply"},
   {"x": 584, "y": 250, "text": "starts"},
   {"x": 604, "y": 339, "text": "returns"},
   {"x": 150, "y": 358, "text": "you approve"},
@@ -53,7 +53,7 @@
   {"x": 357, "y": 810, "text": "then"},
   {"x": 538, "y": 810, "text": "then"},
   {"x": 380, "y": 939, "text": "a fail goes back to plan"},
-  {"x": 715, "y": 78, "text": "writes"}
+  {"x": 713, "y": 78, "text": "writes"}
  ],
  "arrows": [
   {"from": "you", "fs": "r", "to": "req", "ts": "l", "strong": true},
@@ -80,7 +80,7 @@
   {"from": "rules", "fs": "b", "fo": 56, "to": "challenger", "ts": "r", "to_off": 60, "route": "vh"}
  ],
  "legend": [
-  {"tag": "YOU", "text": "a person decides or acts"},
+  {"tag": "HUMAN", "text": "a person decides or acts"},
   {"tag": "AGENT", "text": "a model session does the work"},
   {"tag": "SCRIPT", "text": "a plain script, no model"},
   {"kind": "gate", "text": "the plugin's own gate or the driver refuses here: a script, no model"},
