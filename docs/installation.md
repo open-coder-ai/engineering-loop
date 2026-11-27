@@ -1,0 +1,59 @@
+# Installation
+
+## What you need
+
+| Need | Detail |
+| --- | --- |
+| An agent | Claude Code is the one the loop is built for and has been run in. Ten more are packaged and not yet tried; see [Compatibility](compatibility.md) |
+| `git` | Any recent version |
+| GitHub CLI (`gh`) | Signed in. Setup tests it with a real call to your repo |
+| Python | 3.9 or later, as the plugin README states. The scripts use the standard library only; nothing is installed with `pip`. The live runs used Python 3.14.3 |
+| Your project's own toolchain | Whatever runs its tests |
+
+Chock is optional. See [Chock integration](chock-integration.md).
+
+## Claude Code
+
+```
+/plugin marketplace add open-coder-ai/engineering-loop
+/plugin install engineering-loop@engineering-loop
+```
+
+The commands then appear as `/engineering-loop:setup`, `:run`, `:project`, `:dry-run` and the stage names.
+
+## Another agent
+
+Each of the other ten agents installs from its own command, or from a folder built on your machine. The table is in
+[`plugins/engineering-loop/README.md`](../plugins/engineering-loop/README.md) under "Supported agents". None of them
+has been installed. The project driver starts its sessions with a headless command that is known for Claude Code
+only (`plugins/engineering-loop/scripts/headless.json` holds one entry, `claude`); for another agent you would pass
+your own `--agent-command` to `project_run.py`, and that has not been tried.
+
+Antigravity and Goose need a folder built first:
+
+```
+python tools/build_packaging.py --build goose --out <folder>
+```
+
+## Check that it worked
+
+1. Run `/engineering-loop:dry-run`. It builds a sandbox, runs the whole loop on a small built-in case, and ends
+   with `dry run: PASS` or `FAIL`. It touches none of your repos.
+2. Run `python3 -m unittest discover -s tests` in a clone of this repo to run the unit tests of the scripts. The
+   suite takes minutes.
+
+## Update
+
+A plugin change always raises the plugin's version, so an installed copy picks it up. In the first live dry run an
+old copy stayed in Claude Code's plugin cache until it was uninstalled, the cache folder deleted and the plugin
+installed again. If a run behaves like old code, check the version folder of the installed copy first.
+
+## Where the loop keeps its files
+
+| Where | What |
+| --- | --- |
+| Your production repo | code and tests, on `loop/` branches, through a pull request. Nothing else |
+| A specs repo you choose | specs, plans, verify records, run summaries, the project's settings file, project folders |
+| `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, driver lock and stop files |
+
+If you name no specs repo, the loop uses a local one at `~/.engineering-loop/specs`, which has no remote.

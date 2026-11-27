@@ -1,0 +1,29 @@
+# Decisions
+
+Public decisions behind the design, each with the reason and where it shows. A decision is not a promise to keep it:
+a later entry can supersede an earlier one.
+
+| Date | Decision | Why | Where it shows |
+| --- | --- | --- | --- |
+| 2026-11-22 | A pull request is the default way out of a run; verification is bound to the exact commit and tests are locked | A verified record that outlives a new commit proves nothing about that commit | `verify_record.py`, `check_tests_locked.py`, [Changelog](../CHANGELOG.md) 0.10.0 |
+| 2026-11-22 | A check that GitHub enforces on the verify record was built, then parked | Four independent security reviews each found a new way to leave an undeserved `success`. If revisited it should judge at merge time, not by posting and revoking statuses | Plugin README, "A check GitHub enforces: parked" |
+| 2026-11-22 to 2026-11-25 | Only a person merges into the default branch | The loop's own checks cannot fully stop an agent with file access; a person's merge is the control | `loop_gate.py`, `merge_policy.py`, [Governance](../GOVERNANCE.md) |
+| undated | Nothing of the loop goes into the production repo | The production repo gets code and tests and nothing else; specs and records live in a specs repo | Plugin README, "Two repos" |
+| undated | No agents named after job titles | The review behind it found that naming a profession changed the length of output and not its correctness, in the studies read. Its figures are vendor numbers and mostly abstract-level reads | Plugin README, "Check packs" |
+| undated | The plugin dictates no model; every agent file says `model: inherit` | You choose the model per group of sub-agents, or per run with a flag | [Reference](reference.md), `skills/rules/models.md` |
+| undated | The loop's five own rules ship in the plugin and need no Chock | They mean nothing outside the loop, so no Chock policy could already cover them | [Chock integration](chock-integration.md) |
+| undated | Chock is optional and chosen by a person; the loop never installs it | Chock refuses an agent changing what it enforces, by design | [Chock integration](chock-integration.md) |
+| undated | Scripts use the Python standard library only | Nothing to install beyond Python | `AGENTS.md`, [Standards](STANDARDS.md) |
+| 2026-11-25 | Every change under the plugin raises its version | An installed copy stayed old in a live run because no change had raised the version | `tools/build_packaging.py --check`, [Changelog](../CHANGELOG.md) 0.12.1 |
+| 2026-11-26 | Item sessions may run in Claude Code's auto permission mode as well as strict | Runs 4 and 5 of one case: strict mode denied item sessions 45 commands and auto mode 1, and session turns for the first two items fell from 127 and 124 to 25 and 12. Two runs, not a controlled comparison ([Live project dry runs](dry-runs.md)) | `Permissions:` line of `preflight.md`, [Changelog](../CHANGELOG.md) 0.12.5 |
+| 2026-11-26 | The gate's hook matcher includes Write and Edit | So file edits reach the hook. The gate judges them by path and refuses writes to the loop's own state files (#82, plugin 0.12.9); MultiEdit and NotebookEdit are not matched | `hooks/claude-hooks.json`, [Roadmap](roadmap.md) |
+| 2026-11-27 | Findings grading and EARS spec wording are trials first, off by default | A new format should be compared with the current one in a dry run before it becomes the default | [Roadmap](roadmap.md) |
+| 2026-11-27 | The spec importer ships marked experimental | It is new; the mark tells readers not to rely on it yet | [Roadmap](roadmap.md) |
+| 2026-11-27 | The name stays `engineering-loop`; the tagline is "From idea to one governed pull request" | The maintainer's choice. The name is open to change later | [README](../README.md) |
+| 2026-11-27 | No file over 250 lines, tests included; new files obey now | Small files are easier to review | [Roadmap](roadmap.md) |
+| 2026-11-27 | The internal handoff notes leave the public tree | They were working notes, not documentation | This change |
+
+## What a decision here is not
+
+A claim about what the code does belongs in the plugin README or the other pages, with its evidence. This page
+records why a choice was made.

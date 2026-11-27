@@ -33,17 +33,23 @@ class Safety(GitCase):
     def test_every_git_call_is_hardened_and_runs_without_git_variables(self):
         from guard_checks import gitchange
         seen = []
-        real = gitchange.subprocess.run
+        real, real_popen = gitchange.subprocess.run, gitchange.subprocess.Popen
 
         def spy(argv, **kwargs):
             """Record each git call and its environment, then run it."""
             seen.append((argv, kwargs.get("env")))
             return real(argv, **kwargs)
 
+        def spy_popen(argv, **kwargs):
+            """Record each long-lived cat-file process and its environment, then start it."""
+            seen.append((argv, kwargs.get("env")))
+            return real_popen(argv, **kwargs)
+
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"a.py": "x = 1\n"})
         with unittest.mock.patch.dict(os.environ, {"GIT_DIR": "elsewhere", "GIT_EXTERNAL_DIFF": "x"}), \
-                unittest.mock.patch.object(gitchange.subprocess, "run", spy):
+                unittest.mock.patch.object(gitchange.subprocess, "run", spy), \
+                unittest.mock.patch.object(gitchange.subprocess, "Popen", spy_popen):
             gitchange.changed_files(self.repo, base, head)
         self.assertGreater(len(seen), 4)
         for argv, env in seen:
@@ -54,6 +60,8 @@ class Safety(GitCase):
         diff = next(argv for argv, _ in seen if "diff" in argv)
         self.assertTrue({"--no-ext-diff", "--no-textconv", "--"} <= set(diff))
         self.assertTrue(all("show" not in argv for argv, _ in seen), "blobs are read with cat-file, which applies no filter")
+        self.assertEqual(sorted(argv[-1] for argv, _ in seen if "cat-file" in argv), ["--batch", "--batch-check"],
+                         "one size process and one read process, not one git process per file")
 
     def test_a_replace_ref_cannot_hide_the_evil_commit(self):
         base = self.git("rev-parse", "HEAD")
