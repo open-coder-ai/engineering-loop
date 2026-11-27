@@ -1,0 +1,5 @@
+name: "Engineering Loop CodeQL config"
+
+# Generated agent manifests and the dry-run fixtures are data, not source under review.
+paths-ignore:
+  - "plugins/engineering-loop/scripts/dry_run_cases/**"
