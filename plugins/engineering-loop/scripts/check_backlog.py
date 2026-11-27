@@ -772,15 +772,17 @@ def agent_signal():
 UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
 
 
-GUARD_LABEL = re.compile(r"^[ \t]*[-*+>#]*[ \t]*guard[\s_-]*scan(?:[\s_-]*required)?"
-                         r"(?=\s*[:=]|\s+(?:report|enforce|off|yes|no)\b)", re.IGNORECASE)
+GUARD_LABEL = re.compile(  # the whole line: a list marker, the label, a separator or none, one value word, nothing else
+    r"^[ \t]*[-*+>#]*[ \t]*guard[\s_-]*scan(?:[\s_-]*required)?[ \t]*[:=]?[ \t]*"
+    r"(?:[\[`]*(?:report|enforce|off|yes|no)[\]`]*|\[(?:report \| enforce \| off|yes \| no)\])[ \t]*$", re.IGNORECASE)
 GUARD_EXACT = re.compile(r"^[ \t]*-[ \t]*Guard scan(?: required)?:")
 
 
 def guard_scan_findings(preflight):
-    """Return a finding for each line that names the guard scan but is not '- Guard scan: ...' or '- ... required: ...'.
+    """Return a finding for each line that is only a guard scan label and one value but not in the accepted form.
 
-    The driver reads only the exact forms, so a near miss would silently leave the scan on its default.
+    The driver reads only '- Guard scan: ...' and '- Guard scan required: ...', so a near miss would silently leave the
+    scan on its default. A line with any other words is prose and passes.
     """
     return [f"preflight.md: '{line.strip()[:80]}' looks like a Guard scan line but is not written as "
             "'- Guard scan: report | enforce | off' or '- Guard scan required: yes | no'"

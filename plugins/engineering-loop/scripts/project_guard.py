@@ -1,6 +1,7 @@
 """Layer 3 at merge: the driver runs the guard scan on an item's commits and records what it found."""
 import os
 import re
+import subprocess
 
 import check_backlog
 from project_guard_run import clean, scan
@@ -147,15 +148,48 @@ def summary_problems(folder, status):
     return found
 
 
-def restore_summaries(folder, status):
-    """Rewrite from status.json each scanned item's run-summary block that is missing or differs; return the paths."""
-    fixed = []
+def committed_outside(specs, path):
+    """Return the lines outside the driver's blocks in the file as committed at HEAD, or None when it is not there."""
+    done = subprocess.run(["git", "-C", specs, "show", f"HEAD:{os.path.relpath(path, specs).replace(os.sep, '/')}"],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    return "\n".join(split_blocks(done.stdout)[0]).rstrip("\n") if done.returncode == 0 else None
+
+
+def restore_summaries(folder, specs, status):
+    """Rewrite from status.json each scanned item's run-summary block that is missing or differs.
+
+    Return (the files that may be committed, one line per thing to say). A file may be committed only when the block
+    is now right and the only change from what the specs repo holds is the block; an unreadable file is left alone.
+    """
+    commit, notes = [], []
     for name, item in status["items"].items():
         spec = os.path.join(folder, item["spec"]) if item.get("spec") else ""
-        if item.get("guard_scan") and os.path.isdir(spec) and summary_problems(folder, {"items": {name: item}}):
-            write_summary(spec, item["guard_scan"])
-            fixed.append(os.path.join(spec, "run-summary.md"))
-    return fixed
+        path = os.path.join(spec, "run-summary.md")
+        if not (item.get("guard_scan") and os.path.isdir(spec)):
+            continue
+        if not summary_problems(folder, {"items": {name: item}}):
+            continue
+        existed = os.path.exists(path)
+        if existed and read_text(path) is None:
+            notes.append(f"resume: {path} cannot be read as UTF-8, so nothing was rewritten; a person must fix it")
+            continue
+        before = committed_outside(specs, path)
+        write_summary(spec, item["guard_scan"])
+        outside, _ = split_blocks(read_text(path))
+        speaking = [number for number, line in enumerate(read_text(path).splitlines(), 1)
+                    if SPEAKS.search(line) and line in outside]
+        if speaking:
+            notes.append(f"resume: {path}:{speaking[0]}: a line speaks for the guard scan outside the driver's block; "
+                         "the block was rewritten, the line is left for a person to remove, nothing was committed")
+        elif existed and before is None:
+            notes.append(f"resume: {path} is not in the specs repo and not the driver's; its block was rewritten and "
+                         "the file left uncommitted")
+        elif existed and before != "\n".join(outside).rstrip("\n"):
+            notes.append(f"resume: {path} differs from the committed file outside the driver's block; its block was "
+                         "rewritten and the file left uncommitted")
+        else:
+            commit.append(path)
+    return commit, notes
 
 
 def at_merge(cfg, item, entry, tree, tip, commit, spec):

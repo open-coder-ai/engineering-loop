@@ -18,6 +18,7 @@ from loop_md import console_replace, stop
 
 INDEX = os.path.join(GUARDRAILS, "packs.json")
 MODES = ("report", "enforce")
+SALT_ENV = "GUARD_SCAN_FINGERPRINT_SALT"  # the JSON's partialFingerprints salt: random when unset, never printed
 REGISTRY = {
     "secrets/credential-pattern": secret_pattern,
     "secrets/fixture-marker-used": fixture_marker_used,
@@ -137,9 +138,9 @@ def command_scan(args):
     errors = [(pack["id"], why) for pack, _, outcome, why in results if outcome == "error"]
     code = 2 if errors else 1 if enforced else 0
     not_scanned = sum(1 for file in change if file.skipped)
-    salt = args.fingerprint_salt or os.urandom(16).hex()
+    salt = os.environ.get(SALT_ENV) or os.urandom(16).hex()
     if not re.fullmatch(r"[0-9a-f]{8,128}", salt):
-        stop("--fingerprint-salt is 8 to 128 lowercase hex characters")
+        stop(f"{SALT_ENV} is 8 to 128 lowercase hex characters")
     if args.format == "json":
         report.print_json(results, len(change), info, skipped, code, not_scanned, salt)
     elif code == 2:
@@ -181,8 +182,6 @@ def build_parser():
     listing.add_argument("--format", choices=("text", "json"), default="text")
     for each in (scanning, listing):
         each.add_argument("--index", help="a pack index file (default: the plugin's own)")
-    scanning.add_argument("--fingerprint-salt", metavar="HEX",
-                          help="salt for the JSON's partialFingerprints (default: random, never printed)")
     scanning.add_argument("--expect-index-sha256", metavar="HEX", help="exit 2 unless the index has this sha256")
     return parser
 
