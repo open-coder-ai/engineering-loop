@@ -48,7 +48,7 @@ class EmptyOrPlaceholderCell(RunsOn):
         for number, name in enumerate(names):
             row = "| " + " | ".join("" if at == number else cell for at, cell in enumerate(cells)) + " |\n"
             label = "row 1" if number == 0 else "row 'production'"
-            self.refused(table(row), f"{label}: '{name}' is empty or still a [placeholder]")
+            self.refused(table(row), f"{label}: '{name}' is empty, wholly a [bracketed placeholder], or exactly TBD, TODO, ? or -")
 
     def test_a_placeholder_cell_is_refused(self):
         self.refused(table(PROD.replace("Fly.io", "[hosting]")), "row 'production': 'Hosting' is empty")
@@ -72,7 +72,7 @@ class WhoDeploys(RunsOn):
 
     def test_neither_form_is_refused(self):
         self.refused(table(PROD.replace("person (H1)", "the team")),
-                     "'Who deploys' is 'the team', not 'person (H1)' or 'CI on merge (workflow name)'")
+                     "'Who deploys' is 'the team', not 'person (H1)', 'CI on merge (workflow name)' or 'none (reason)'")
         self.refused(table(PROD.replace("person (H1)", "person")), "'Who deploys' is 'person'")
         self.refused(table(PROD.replace("person (H1)", "CI on merge")), "'Who deploys' is 'CI on merge'")
         self.refused(table(PROD.replace("person (H1)", "CI on merge ([workflow name])")), "'Who deploys' is 'CI on")
@@ -106,8 +106,11 @@ class TableAndNone(RunsOn):
         self.passes(runs_on("None: a library\n"))
 
     def test_a_none_line_with_no_reason_or_a_placeholder_reason_is_refused(self):
-        for line in ("none:\n", "none: [reason]\n", "none: \n"):
+        for line in ("none:\n", "none: \n"):
             self.refused(runs_on(line), "'none:' line gives no reason")
+        for line in ("none: [reason]\n", "none: [a library, never deployed]\n"):
+            self.refused(runs_on(line), "replace the bracketed placeholder with the reason")
+        self.refused(runs_on("none: TBD\n"), "replace the placeholder with the reason")
 
     def test_an_empty_section_or_prose_alone_is_refused(self):
         self.refused(runs_on(""), "has neither an environment row nor a 'none: [reason]' line")
