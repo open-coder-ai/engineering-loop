@@ -44,6 +44,12 @@ jobs:
           ]
 
           [[allowlists]]
+          description = "made-up curl -u fixture in the guard encodings test"
+          condition = "AND"
+          targetRules = ['''curl-auth-user''']
+          paths = ['''tests/test_guard_encodings\.py''']
+
+          [[allowlists]]
           description = "fake token the preflight test refuses"
           regexes = ['''ghp_abc123def456ghi789''']
           TOML
