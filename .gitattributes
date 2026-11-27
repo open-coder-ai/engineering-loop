@@ -1,0 +1,26 @@
+# Line endings are pinned to LF so scripts and generated manifests are byte-identical across
+# platforms. Without a rule, core.autocrlf=true (common on Windows) checks text files out as CRLF,
+# and a shell script or hook file with CRLF fails on Linux with `bad interpreter: ^M`.
+
+# Catch-all, not a list: a file with no extension, or an extension added later, must not check out CRLF.
+* text=auto eol=lf
+
+# Binaries are named so git's heuristic is not trusted for them.
+*.png binary
+*.gif binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
+
+*.py text eol=lf
+*.sh text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.mjs text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+
+# Hook files, including any without an extension.
+plugins/engineering-loop/hooks/** text eol=lf
+.pre-commit-hooks/** text eol=lf

@@ -1,0 +1,67 @@
+name: Bug report
+description: A script, skill, hook or the packaging check misbehaves
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a run you want to tell us about, good or bad, use "I ran the loop".
+        For a vulnerability, do not open a public issue: use the private security advisory link in the issue chooser.
+        Do not paste secrets, tokens or private file paths.
+  - type: input
+    id: surface
+    attributes:
+      label: Affected surface
+      description: The script, skill or hook (e.g. `loop_gate.py`, the `verify` skill).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction
+      description: Command and minimal input.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: Paste the output verbatim. Check it shows nothing you would not post publicly.
+    validations:
+      required: true
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Plugin version
+      description: The `version` in the plugin manifest you installed.
+    validations:
+      required: true
+  - type: input
+    id: claude-code-version
+    attributes:
+      label: Claude Code version
+      description: Output of `claude --version`, or the agent and its version.
+    validations:
+      required: false
+  - type: input
+    id: python-version
+    attributes:
+      label: Python version
+      description: Output of `python3 --version`.
+    validations:
+      required: false
+  - type: input
+    id: os
+    attributes:
+      label: OS
+      description: e.g. macOS 15.1, Ubuntu 24.04, Windows 11.
+    validations:
+      required: false

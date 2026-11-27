@@ -1,0 +1,6 @@
+# Default owner for everything in the repo.
+* @jothimani-rajendran
+
+# Surfaces that run on a person's machine or decide what merges require the same owner explicitly.
+/plugins/engineering-loop/hooks/ @jothimani-rajendran
+/.github/ @jothimani-rajendran
