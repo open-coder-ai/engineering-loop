@@ -2,16 +2,25 @@
 import os
 import re
 
-from loop_md import read_text, section, stop, table_rows
+from loop_md import section, stop, table_rows
 
 DESIGN = "design.md"
 
 
+def read_text(path):
+    """Return the file's text, or stop (exit 2) when it cannot be read or is not UTF-8."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except (OSError, ValueError) as error:
+        stop(f"cannot read {path}: {getattr(error, 'strerror', None) or 'not valid UTF-8 text'}")
+
+
 def screen_blocks(lines):
-    """Return {screen ID: the section's lines, heading first} for each '## S..' section of design.md."""
+    """Return {screen ID: the section's lines, heading first} for each '## S..' section, ended by any '#' or '##'."""
     blocks, current = {}, None
     for line in lines:
-        if re.match(r"^##\s", line):
+        if re.match(r"^#{1,2}\s", line):
             head = re.match(r"^##\s+(S[-_.]?\d[\w.-]*?):?(?:\s|$)", line, re.IGNORECASE)
             current = blocks.setdefault(head.group(1), []) if head else None
         if current is not None:
@@ -34,7 +43,7 @@ def item_screens(backlog, folder, item):
     if not found:
         stop(f"backlog.md has no item {item}")
     value = found[0].get("Screens", "").split("<!--")[0].strip().strip("`").strip()
-    return [] if backlog.is_empty(value) else backlog.words(value)
+    return [] if backlog.is_empty(value) else list(dict.fromkeys(backlog.words(value)))
 
 
 def show(backlog, path, item):

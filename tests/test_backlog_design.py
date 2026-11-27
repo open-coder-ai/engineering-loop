@@ -91,6 +91,34 @@ class DesignHandedOver(Folder):
         self.assertEqual(code, 1)
         self.assertIn("W002 names S9, which design.md has no section for", out)
 
+    def test_a_component_row_of_screen_s10_is_not_handed_to_an_item_of_screen_s1(self):
+        text = edit(TWO_COMPONENTS, "| Help text | S2 | static |\n", "| Help text | S2 | static |\n| Wide | S10 | none |\n")
+        out = self.hand(self.designed(design_md=text), "W002")[1]
+        self.assertIn("| Phrase box | S1 |", out)
+        self.assertNotIn("Wide", out)
+
+    def test_a_screen_named_twice_is_printed_once(self):
+        backlog = edit(UI_BACKLOG, "- Screens: S1\n", "- Screens: S1, S1\n")
+        self.assertEqual(self.hand(self.designed(backlog_md=backlog), "W002")[1].count("## S1: Keys"), 1)
+
+    def test_a_top_level_heading_after_the_last_screen_is_not_printed_with_it(self):
+        text = TWO_COMPONENTS.replace("## S2: Help", "## S3: Other").replace("S2", "S3") + "\n# Appendix\nNot a screen.\n"
+        out = self.hand(self.designed(design_md=text, backlog_md=UI_BACKLOG.replace("S2", "S3")), "W001")[1]
+        self.assertIn("## S3: Other", out)
+        self.assertNotIn("Appendix", out)
+        self.assertNotIn("Not a screen", out)
+
+    def test_a_file_that_is_not_utf_8_is_a_one_line_error_with_exit_2(self):
+        for name in ("design.md", "backlog.md"):
+            folder = self.designed()
+            with open(os.path.join(folder, name), "ab") as handle:
+                handle.write(b"\xff\xfe\x80")
+            code, out, err = self.hand(folder, "W002")
+            self.assertEqual((code, out), (2, ""), name)
+            self.assertEqual(len(err.strip().splitlines()), 1, err)
+            self.assertIn("cannot read", err)
+            self.assertNotIn("Traceback", err)
+
     def test_the_item_is_required(self):
         code, _, err = run_script("check_backlog.py", "design", self.designed(), env=PERSON)
         self.assertEqual(code, 2)
@@ -128,6 +156,8 @@ class ItemModeText(Folder):
 
     def test_every_design_step_is_gated_on_the_design_and_the_item_naming_screens(self):
         modes = read("skills", "rules", "project-mode.md")
+        self.assertIn("1 when the item names a screen the design lacks, 2 with no `design.md`, an unreadable file or an "
+                      "item not in the backlog", modes)
         self.assertIn("Design (only when `project/design.md` exists and the item's `Screens:` names screens).", modes)
         self.assertIn("Without a design, or with `Screens: none`, no step of an item run changes", modes)
 
