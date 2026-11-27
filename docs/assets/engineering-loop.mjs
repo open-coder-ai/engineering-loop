@@ -148,7 +148,7 @@ const singleRun = () => {
 // JSON lists, each drawn between the cards the browser has laid out.
 const KEYMARK = {
   gate: '<span class="diamond gate"></span>', script: '<span class="diamond"></span>',
-  stroke: '<span class="stroke"></span>', loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
+  stroke: '<span class="stroke"></span>', grey: `<span class="stroke" style="border-top-color:${P.line}"></span>`, loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
   you: `<span class="swatch" style="background:${P.fill.you}"></span>`, auto: `<span class="swatch" style="background:${P.fill.build}"></span>`,
 };
 const projectFlow = () => {
@@ -251,7 +251,7 @@ ${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).j
 <div class="below">
 <div class="keys">${F.legend.map((k) => `<div class="key">${KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>
 <div class="eyebrow">${esc(F.pills_title)}</div>
-<div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span></div>
+<div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}${F.own ? `<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span>` : ''}</div>
 <div class="footer">${esc(F.footer)}</div>
 </div></div></body></html>`;
   return { HTML, DRAW };
