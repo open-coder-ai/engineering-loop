@@ -1,7 +1,7 @@
 {
  "_": "Every word of the README overview figure (overview.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs overview); project-loop.json and engineering-loop.json hold the detail.",
  "layout": "board",
- "height": 890,
+ "height": 860,
  "title": "The engineering loop, from an idea to one pull request.",
  "frames": [
   {
@@ -9,14 +9,14 @@
    "x": 8,
    "y": 30,
    "w": 724,
-   "h": 852
+   "h": 822
   },
   {
    "label": "Where it lands",
    "x": 742,
    "y": 30,
    "w": 132,
-   "h": 852,
+   "h": 822,
    "repo": true
   }
  ],
@@ -25,27 +25,27 @@
    "label": "Intake, with you",
    "command": "/engineering-loop:idea-to-pr",
    "x": 28,
-   "y": 56
+   "y": 46
   },
   {
    "label": "Run",
    "x": 28,
-   "y": 386
+   "y": 356
   },
   {
    "label": "Each item, unattended",
    "command": "/engineering-loop:run --item",
    "x": 28,
-   "y": 612
+   "y": 582
   }
  ],
  "boxes": [
   {
    "id": "you",
    "x": 28,
-   "y": 210,
+   "y": 76,
    "w": 80,
-   "h": 150,
+   "h": 140,
    "fill": "you",
    "name": "You",
    "line": "an idea, or your own documents"
@@ -53,9 +53,9 @@
   {
    "id": "req",
    "x": 152,
-   "y": 210,
+   "y": 76,
    "w": 108,
-   "h": 150,
+   "h": 140,
    "fill": "spec",
    "name": "Requirements",
    "line": "the brief: goals, users, what is not done"
@@ -63,9 +63,9 @@
   {
    "id": "design",
    "x": 300,
-   "y": 210,
+   "y": 76,
    "w": 108,
-   "h": 150,
+   "h": 140,
    "fill": "spec",
    "name": "Design",
    "line": "only when the product has screens: mocks you open"
@@ -73,9 +73,9 @@
   {
    "id": "stack",
    "x": 448,
-   "y": 210,
+   "y": 76,
    "w": 108,
-   "h": 150,
+   "h": 140,
    "fill": "spec",
    "name": "Stack and where it runs",
    "line": "each choice with its reason; where it runs and ships"
@@ -83,9 +83,9 @@
   {
    "id": "rules",
    "x": 596,
-   "y": 210,
+   "y": 76,
    "w": 108,
-   "h": 150,
+   "h": 140,
    "fill": "spec",
    "name": "Rules, backlog, preflight",
    "line": "and the human checks",
@@ -98,9 +98,9 @@
   },
   {
    "id": "challenger",
-   "x": 566,
-   "y": 44,
-   "w": 142,
+   "x": 300,
+   "y": 250,
+   "w": 290,
    "fill": "build",
    "name": "Challenger attacks the folder",
    "line": "it writes nothing",
@@ -114,7 +114,7 @@
   {
    "id": "folder",
    "x": 28,
-   "y": 412,
+   "y": 382,
    "w": 112,
    "fill": "specs",
    "name": "Approved folder",
@@ -131,7 +131,7 @@
   {
    "id": "preflight",
    "x": 184,
-   "y": 412,
+   "y": 382,
    "w": 112,
    "fill": "plan",
    "name": "Preflight",
@@ -147,27 +147,27 @@
   {
    "id": "driver",
    "x": 340,
-   "y": 412,
+   "y": 382,
    "w": 212,
    "fill": "orchestrator",
    "name": "Project driver",
    "line": "starts one fresh session for each item and judges it from git, never from the session's word",
    "chips": [
     {
-     "kind": "script",
-     "label": "guard scan on every commit"
+     "kind": "gate",
+     "label": "guard scan on every commit; in enforce mode a blocker parks the item"
     },
     {
      "kind": "gate",
      "label": "merge check on a fresh checkout"
     }
    ],
-   "h": 170
+   "h": 180
   },
   {
    "id": "stops",
    "x": 590,
-   "y": 412,
+   "y": 382,
    "w": 122,
    "fill": "ship",
    "name": "Stops, waits for you",
@@ -177,7 +177,7 @@
   {
    "id": "parked",
    "x": 590,
-   "y": 538,
+   "y": 518,
    "w": 122,
    "fill": "verify",
    "name": "Parked or failed",
@@ -187,7 +187,7 @@
   {
    "id": "spec",
    "x": 28,
-   "y": 672,
+   "y": 642,
    "w": 139,
    "h": 150,
    "fill": "spec",
@@ -203,7 +203,7 @@
   {
    "id": "plan",
    "x": 209,
-   "y": 672,
+   "y": 642,
    "w": 139,
    "h": 150,
    "fill": "plan",
@@ -223,7 +223,7 @@
   {
    "id": "build",
    "x": 390,
-   "y": 672,
+   "y": 642,
    "w": 139,
    "h": 150,
    "fill": "build",
@@ -243,7 +243,7 @@
   {
    "id": "verify",
    "x": 571,
-   "y": 672,
+   "y": 642,
    "w": 139,
    "h": 150,
    "fill": "verify",
@@ -259,7 +259,7 @@
   {
    "id": "specsrepo",
    "x": 754,
-   "y": 200,
+   "y": 66,
    "w": 108,
    "fill": "specs",
    "name": "Specs repo",
@@ -268,7 +268,7 @@
   {
    "id": "pbranch",
    "x": 754,
-   "y": 300,
+   "y": 220,
    "w": 108,
    "fill": "production",
    "name": "Project branch",
@@ -277,7 +277,7 @@
   {
    "id": "record",
    "x": 754,
-   "y": 440,
+   "y": 370,
    "w": 108,
    "fill": "specs",
    "name": "Final record",
@@ -286,7 +286,7 @@
   {
    "id": "pr",
    "x": 754,
-   "y": 560,
+   "y": 510,
    "w": 108,
    "fill": "production",
    "name": "One pull request",
@@ -301,7 +301,7 @@
   {
    "id": "main",
    "x": 754,
-   "y": 770,
+   "y": 700,
    "w": 108,
    "fill": "production",
    "name": "Default branch",
@@ -311,97 +311,97 @@
  "labels": [
   {
    "x": 118,
-   "y": 267,
+   "y": 128,
    "text": "asks"
   },
   {
    "x": 261,
-   "y": 267,
+   "y": 128,
    "text": "answer"
   },
   {
    "x": 410,
-   "y": 267,
+   "y": 128,
    "text": "mocks"
   },
   {
    "x": 557,
-   "y": 267,
+   "y": 128,
    "text": "answer"
   },
   {
-   "x": 586,
-   "y": 186,
+   "x": 566,
+   "y": 228,
    "text": "starts"
   },
   {
-   "x": 682,
-   "y": 186,
+   "x": 600,
+   "y": 314,
    "text": "returns"
   },
   {
-   "x": 300,
-   "y": 390,
+   "x": 150,
+   "y": 348,
    "text": "you approve"
   },
   {
    "x": 150,
-   "y": 469,
+   "y": 439,
    "text": "then"
   },
   {
    "x": 304,
-   "y": 469,
+   "y": 439,
    "text": "start"
   },
   {
    "x": 557,
-   "y": 420,
+   "y": 390,
    "text": "stops\nwhen"
   },
   {
    "x": 628,
-   "y": 524,
+   "y": 476,
    "text": "delivers"
   },
   {
    "x": 559,
-   "y": 540,
+   "y": 526,
    "text": "ends\nas"
   },
   {
    "x": 160,
-   "y": 648,
+   "y": 618,
    "text": "next ready item"
   },
   {
    "x": 534,
-   "y": 648,
+   "y": 618,
    "text": "result"
   },
   {
    "x": 176,
-   "y": 729,
+   "y": 699,
    "text": "then"
   },
   {
    "x": 357,
-   "y": 729,
+   "y": 699,
    "text": "then"
   },
   {
    "x": 538,
-   "y": 729,
+   "y": 699,
    "text": "then"
   },
   {
    "x": 380,
-   "y": 850,
+   "y": 820,
    "text": "a fail goes back to plan"
   },
   {
    "x": 711,
-   "y": 222,
+   "y": 78,
    "text": "writes"
   }
  ],
@@ -436,29 +436,13 @@
   },
   {
    "from": "rules",
-   "fs": "t",
-   "fo": 30,
-   "to": "challenger",
-   "ts": "b",
-   "to_off": 60
-  },
-  {
-   "from": "challenger",
    "fs": "b",
-   "fo": 108,
-   "to": "rules",
-   "ts": "t",
-   "to_off": 78
-  },
-  {
-   "from": "rules",
-   "fs": "b",
-   "fo": 20,
+   "fo": 92,
    "to": "folder",
    "ts": "t",
    "to_off": 40,
    "route": "vhv",
-   "mid": 386,
+   "mid": 364,
    "strong": true
   },
   {
@@ -498,7 +482,7 @@
   {
    "from": "driver",
    "fs": "r",
-   "fo": 166,
+   "fo": 176,
    "to": "parked",
    "ts": "l",
    "to_off": 40
@@ -511,7 +495,7 @@
    "ts": "t",
    "to_off": 70,
    "route": "vhv",
-   "mid": 640,
+   "mid": 610,
    "strong": true
   },
   {
@@ -522,7 +506,7 @@
    "ts": "b",
    "to_off": 180,
    "route": "vhv",
-   "mid": 640,
+   "mid": 610,
    "strong": true
   },
   {
@@ -554,7 +538,7 @@
    "ts": "b",
    "to_off": 70,
    "route": "vhv",
-   "mid": 846,
+   "mid": 816,
    "strong": true
   },
   {
@@ -585,6 +569,24 @@
    "to": "main",
    "ts": "t",
    "strong": true
+  },
+  {
+   "from": "challenger",
+   "fs": "r",
+   "fo": 30,
+   "to": "rules",
+   "ts": "b",
+   "to_off": 14,
+   "route": "hv"
+  },
+  {
+   "from": "rules",
+   "fs": "b",
+   "fo": 56,
+   "to": "challenger",
+   "ts": "r",
+   "to_off": 60,
+   "route": "vh"
   }
  ],
  "legend": [
