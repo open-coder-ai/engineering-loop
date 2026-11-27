@@ -1,6 +1,6 @@
 # Compatibility
 
-Which agents and systems the loop works with, and how we know. Plugin 0.12.7 on `main`.
+Which agents and systems the loop works with, and how we know. Plugin 0.12.9 on `main`.
 
 ## Evidence tiers
 

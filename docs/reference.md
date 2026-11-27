@@ -32,6 +32,7 @@ Run from the production repo, in your own terminal.
 | `start` | Cut the project branch and run every item |
 | `resume` | Carry on from `status.json` |
 | `status` | Print the status: items, spend, last progress |
+| `accept` | Accept `status.json` and `status.md` as they are after a hand edit; without it the driver stops on a change it did not make |
 | `stop` | Ask the running driver to stop after the current item. A convenience, not a control; end the process to be sure |
 | `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
 
@@ -86,6 +87,13 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | `set --specs <folder> [--name <name>] [--default] [--init]` | Save which specs repo a production repo uses |
 | `identity` | Check git has an author and committer in both clones |
 | `reserve --slug <slug>` | Take the next spec number: create, commit and push its folder |
+
+### `guard_scan.py`
+
+| Command | Does |
+| --- | --- |
+| `packs` | List the pack index |
+| `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only, so it reports and blocks nothing |
 
 ### Others
 

@@ -1,20 +1,19 @@
 # Roadmap
 
-Where the loop is heading, as of `main` at plugin 0.12.7. Nothing here has a date, and a later item may change or be
+Where the loop is heading, as of `main` at plugin 0.12.9. Nothing here has a date, and a later item may change or be
 dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version has been tagged or released.
 
 ## In review
 
 Open pull requests:
 
-- #82: refuse an agent's writes to the loop's own state files, the run's status and log.
 - #81: import Spec Kit, OpenSpec and BMAD specs as project intake. It will ship marked experimental. Until it
   merges, the loop cannot import those specs.
-- #87: a guardrail scan and a first pack of guardrails, kept as data in the plugin.
 
 ## Next
 
-- Run the guardrail scan at merge and refuse the merge on a blocking finding.
+- Have the driver run the guardrail scan at merge, and refuse the merge on a blocking finding. Today the scan is
+  report-only and run by a person.
 - Grade findings as blocker, major or minor, in Conventional Comments form, behind a setting that is off by default.
 - Write specs in EARS wording, with MUST, SHOULD and MAY and Given, When, Then examples, behind a setting that is off
   by default.

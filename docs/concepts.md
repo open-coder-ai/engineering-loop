@@ -32,10 +32,19 @@ secret-named files. It runs in three layers:
 
 1. As a hook in Claude Code. It reads the text of a Bash command before it runs, so it is a guard against
    mistakes, not a boundary. A PowerShell tool call on a `loop/` branch is refused unread, because the gate reads
-   POSIX shell only. At plugin 0.12.7 the hook's matcher also lists Write and Edit, but the gate does not judge those calls (#82 is in review).
+   POSIX shell only. The hook also matches Write and Edit calls and judges them by path: it refuses an agent's write
+   to the loop's own state files (see below) and passes any other file unread. MultiEdit, NotebookEdit and other
+   tools are not matched, so they are not seen.
 2. As optional git hooks a person installs (`loop_gate.py git-hooks install`), which judge what is really committed,
    merged and pushed.
 3. As direct `check` calls the skills tell the orchestrator to run. Nothing forces an agent to run them.
+
+The loop's own state files are `status.json`, `status.md`, `approval.json`, `tests-lock.json`, a spec folder's
+`item.json` and `.run/run-log.jsonl`, the driver's hash record, and the specs repo's `engineering-loop.md` and
+`.production-key`. The gate matches a name by case, with trailing dots and spaces dropped, and through a symbolic
+link or an existing hard link, but not through an 8.3 short name such as `STATUS~1.JSO`. What it does not see, the
+driver's hash record catches as a second layer: `status.json` or `status.md` changed outside the driver stops the
+project, whatever wrote it (`project_run.py accept` records a deliberate hand edit).
 
 The gate's known limits are in `plugins/engineering-loop/skills/rules/gate-layers.md`. Read them before relying on a
 rule. A person merging the pull request is the final control.
@@ -58,6 +67,20 @@ touches that the plan did not declare is a finding. Packs name checks, not job t
 | Project branch | `project/<slug>`. Items land here by fast-forward. The default branch is untouched until one pull request |
 | Parked, failed, blocked | Parked: needs a person. Failed: a check refused it. Blocked: it depends on a failed item |
 | Final record | `project-verify.md`, checked by `project_verify.py check` against git and `status.json`. Some rows are self-reported; read it before merging |
+
+## Guardrail scan
+
+`guard_scan.py` scans a git range, base to head, with guardrail packs from an index, and prints only what the change
+adds. There is one pack, `loop-basics`, with eight checks: a credential pattern, a use of the fixture marker, a
+secret-named file, an unpinned CI action, an install script, a lockfile changed without its manifest, an invisible
+character and an unconditional test skip. A line in a test file holding `guard-scan: fixture` (or a file with
+`guard-scan: fixture-file` in its first five lines) is not reported as a credential, only in a test file by the rules
+in `guardrails/data/fixtures.json`, and every use is itself listed as a finding.
+
+**It reports and does not block.** The pack is in `report` mode, so every row is non-blocking. A person runs the scan
+in their own terminal; no item session runs it, and the driver does not run it at merge yet. Its known limits
+(encoded secrets, a line scan of workflow files, files over a size cap not scanned) are in
+`plugins/engineering-loop/guardrails/data/SOURCES.md`.
 
 ## Merge policy
 
