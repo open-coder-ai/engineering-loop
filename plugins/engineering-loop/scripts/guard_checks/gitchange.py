@@ -8,6 +8,7 @@ import loop_git
 from loop_md import stop
 
 from guard_checks.base import ChangedFile, data
+from guard_checks.blobs import Blobs
 
 HARDENED = [*loop_git.SAFE, "-c", f"core.hooksPath={os.devnull}", "--no-replace-objects"]
 SNIFF = 8000
@@ -30,17 +31,6 @@ def run_git(repo, *args, check=True):
 def stripped(raw):
     """Return the bytes with every NUL removed, read as latin-1: UTF-16 and UTF-32 of ASCII become ASCII."""
     return None if raw is None else raw.replace(b"\0", b"").decode("latin-1")
-
-
-def read_raw(repo, sha, limit):
-    """Return (bytes, None), or (None, 'too-large') over the byte limit (read first), or (None, 'unreadable')."""
-    size = run_git(repo, "cat-file", "-s", sha, check=False)
-    if size.returncode != 0 or not size.stdout.strip().isdigit():
-        return None, "unreadable"
-    if int(size.stdout) > limit:
-        return None, "too-large"
-    blob = run_git(repo, "cat-file", "blob", sha, check=False)
-    return (blob.stdout, None) if blob.returncode == 0 else (None, "unreadable")
 
 
 def resolve(repo, revision):
@@ -72,6 +62,16 @@ def changed_files(repo, base, head):
     base, head = resolve(repo, base), resolve(repo, head)
     limits = data("limits.json")
     counts, change, assets = collections.Counter(), [], set(limits["binary_extensions"])
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    blobs = Blobs(HARDENED, repo, env)
+    try:
+        return read_change(repo, base, head, blobs, limits, counts, change, assets)
+    finally:
+        blobs.close()
+
+
+def read_change(repo, base, head, blobs, limits, counts, change, assets):
+    """Return (the change, the counts) for base..head, reading each blob through the one batch process."""
     for old_mode, new_mode, old_sha, new_sha, status, old_path, path in raw_diff(repo, base, head):
         kind = {"A": "added", "D": "deleted", "R": "renamed", "C": "added"}.get(status, "modified")
         renamed = old_path if kind == "renamed" else None
@@ -79,8 +79,8 @@ def changed_files(repo, base, head):
             counts["submodule"] += 1
             change.append(ChangedFile(path, None, None, kind, renamed, "submodule"))
             continue
-        old, why_old = (None, None) if kind == "added" else read_raw(repo, old_sha, limits["max_bytes"])
-        new, why_new = (None, None) if kind == "deleted" else read_raw(repo, new_sha, limits["max_bytes"])
+        old, why_old = (None, None) if kind == "added" else blobs.get(old_sha, limits["max_bytes"])
+        new, why_new = (None, None) if kind == "deleted" else blobs.get(new_sha, limits["max_bytes"])
         if why_new:
             counts[why_new] += 1
             change.append(ChangedFile(path, None, None, kind, renamed, why_new))
