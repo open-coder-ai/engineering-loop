@@ -106,6 +106,20 @@ class Refusals(Case):
         self.assertIn("is a symbolic link", error)
         self.assertFalse(os.path.exists(out))
 
+    def test_a_source_file_that_is_not_utf8_is_one_error_line_naming_the_file_and_exit_2(self):
+        for kind, name in (("speckit", "spec.md"), ("openspec", "proposal.md"), ("bmad", "prd.md")):
+            source = os.path.join(self.tmp, kind)
+            os.makedirs(source)
+            with open(os.path.join(source, name), "wb") as handle:
+                handle.write(b"# Plant care\n\n\xff\xfe caf\xe9\n")
+            code, out, error, _ = self.importing(kind, source=source if kind != "bmad" else os.path.join(source, name))
+            self.assertEqual((code, out.count("EXPERIMENTAL"), error.count("\n"), "Traceback" in error), (2, 1, 1, False), kind)
+            self.assertTrue(error.startswith(f"error: {name} is not valid UTF-8"), error)
+
+    def test_help_says_experimental_once(self):
+        code, out, _ = run_script("import_spec.py", "--help")
+        self.assertEqual((code, out.count("EXPERIMENTAL")), (0, 1))
+
 
 class Detection(unittest.TestCase):
     """The tool is told from the files unless --format says."""

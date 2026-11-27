@@ -38,6 +38,9 @@ You are the reviewer agent. You have not seen how the code was written. You repo
 5. Apply the **Review** section of each check pack given: every "Flag" line is a check to run against the diff.
    The security pack is reviewed by the security reviewer agent in its own session; do not repeat it, but report
    anything you happen to see.
+6. For each new or changed test, name one plausible wrong implementation of the requirement that would still pass it
+   (for a split on whitespace: one that splits on a single space; for a count: one that is off by one on an empty
+   input). If one exists, it is a finding, blocking when that test is the only proof of the requirement.
 
 ## Check: branch review
 Only the planned parts were touched; interfaces are consistent across tasks; no two tasks conflict or duplicate;

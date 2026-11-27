@@ -87,6 +87,14 @@ class CollectRunSummary(unittest.TestCase):
         self.ran("--stage", "spec", "--agent", "spec-critic-agent", "--blocking", "0")
         self.assertEqual(self.row(self.summary(), "spec")[6], "unmeasured")
 
+    def test_an_agent_both_skipped_and_run_in_a_stage_appears_once_as_run(self):
+        self.record("skip", "--stage", "build", "--agent", "security-reviewer-agent", "--why", "no risky files")
+        self.record("skip", "--stage", "build", "--agent", "test-author-agent", "--why", "no tests asked")
+        self.ran("--stage", "build", "--agent", "security-reviewer-agent", "--task", "T01")
+        self.record("skip", "--stage", "build", "--agent", "security-reviewer-agent", "--why", "skipped again")
+        row = self.row(self.summary(), "build")
+        self.assertEqual((row[1], row[2]), ("security-reviewer-agent ×1", "test-author-agent (no tests asked)"))
+
     def test_unfilled_fields_stay_as_placeholders(self):
         self.ran("--stage", "spec", "--agent", "spec-critic-agent")
         text = self.summary()

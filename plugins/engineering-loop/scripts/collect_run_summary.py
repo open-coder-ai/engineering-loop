@@ -255,7 +255,8 @@ def stage_row(stage, events):
     cells = [
         stage,
         tally(run["agent"] for run in runs) or ("none" if any(event["kind"] == "stage" for event in mine) else ""),
-        ", ".join(f"{event['agent']} ({event['why']})" for event in mine if event["kind"] == "skip"),
+        ", ".join(f"{event['agent']} ({event['why']})" for event in mine
+                  if event["kind"] == "skip" and event["agent"] not in findings),  # an agent that ran is not skipped
         ", ".join(f"{agent} {blocking} / {other}" for agent, (blocking, other) in findings.items()),
         str(sum(1 for run in runs if run.get("wrong_report"))) if runs else "",
         str(sum(1 for event in mine if event["kind"] == "fix-round")) if mine else "",

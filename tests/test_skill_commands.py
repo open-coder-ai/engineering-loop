@@ -13,7 +13,7 @@ PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
-    "loop_md.py", "backlog_design.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py",
+    "loop_md.py", "backlog_design.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
@@ -167,6 +167,24 @@ class ScriptInvocations(unittest.TestCase):
         self.assertTrue(problems("check_coverage.py", tokens("[spec-folder] --stage ship")))
         self.assertTrue(problems("check_tests_locked.py", tokens("check --manifest")))
         self.assertEqual(problems("select_checks.py", tokens("diff --base [c] --plan [x]/plan.md --task T[nn]")), [])
+
+    def test_no_shipped_text_tells_a_session_to_run_a_denied_git_c_form(self):
+        denied = re.compile(r"git -C \S+ (status|diff|ls-tree)")
+        found = []
+        for folder, _, names in os.walk(PLUGIN):
+            for name in names:
+                path = os.path.join(folder, name)
+                if name.endswith(".md") and "templates" not in path:
+                    with open(path, encoding="utf-8") as handle:
+                        found += [f"{name}: {line.strip()}" for line in handle if denied.search(line)
+                                  and "denies" not in line]
+        self.assertEqual(found, [])
+
+    def test_the_dry_run_skill_gives_the_judge_the_loop_git_forms(self):
+        with open(os.path.join(SKILLS, "dry-run", "SKILL.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        self.assertIn("loop_git.py\" status [folder]", text)
+        self.assertIn("diff-stat [folder] [base] [head]", text)
 
     def test_every_runnable_script_answers_help(self):
         for script in sorted(set(shipped_scripts()) - HELPERS):
