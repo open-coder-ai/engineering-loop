@@ -3255,9 +3255,9 @@ FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
 def file_judged(tool, path, repo):
-    """Return the hook's refusal for a Write or Edit tool call on one of the loop's own state files, else nothing.
+    """Return the hook's refusal for a file-tool call on one of the loop's own state files, else nothing.
 
-    The plugin's hook matcher sends Write and Edit calls here; MultiEdit and NotebookEdit are not matched.
+    The hook matcher sends Write, Edit, MultiEdit and NotebookEdit calls here; a tool it does not name is not seen.
     """
     if not path:
         return ""
@@ -3284,10 +3284,10 @@ def hook():
         tool = payload.get("tool_name")
         repo = payload.get("cwd") or "."
         command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
-        target = payload["tool_input"].get("file_path") or payload["tool_input"].get("notebook_path") \
-            if tool in FILE_TOOLS else None
-        if not isinstance(command, str) or not isinstance(repo, str) or not isinstance(target or "", str) \
-                or "\0" in (target or ""):
+        targets = [payload["tool_input"][key] for key in ("file_path", "notebook_path")
+                   if tool in FILE_TOOLS and key in payload["tool_input"].keys()]
+        if not isinstance(command, str) or not isinstance(repo, str) \
+                or not all(isinstance(item, str) and "\0" not in item for item in targets):
             raise TypeError("the command or folder is not text")
     except (ValueError, KeyError, TypeError, AttributeError, OSError):
         deny(UNREADABLE_INPUT)
@@ -3301,7 +3301,8 @@ def hook():
                     deny(POWERSHELL_REFUSAL)
                 return 0
             try:
-                reason = file_judged(tool, target, repo) if tool in FILE_TOOLS else judged(command, repo)
+                reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
+                    if tool in FILE_TOOLS else judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
                 if not (guarded or watching_command(command, repo)):
                     return 0
