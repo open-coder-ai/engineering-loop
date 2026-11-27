@@ -7,6 +7,7 @@ VALUES = {"--push-option": 7, "--repo": 5, "--receive-pack": 6, "--exec": 4}
 REFUSAL = ("git push {what}: an agent never forces a push or deletes a remote branch, so what a remote holds is "
            "never rewritten. Make a new commit instead; an item branch is never rewritten.")
 BUILT = re.compile(r"^[-+:].*[$`]")
+DEFAULT = re.compile(r"\$\{\w+:?[-=+?]([^}]*)\}")
 
 
 def abbreviation(flag, names):
@@ -55,6 +56,7 @@ def forms(args, configured=()):
 
     configured is what remote.<name>.push, remote.<name>.mirror or push.default sends when the push names no refspec.
     """
+    args = [*args, *(literal for token in args for literal in DEFAULT.findall(token))]
     flags, words = split_push(args)
     found = []
     for flag in flags:
@@ -76,5 +78,13 @@ def refusal(args, configured=()):
 
 
 def built(args):
-    """Say whether a push has an option or refspec (-, + or : first) that holds a variable or a substitution."""
-    return any(BUILT.search(token) for token in args)
+    """Say whether a push has an option or refspec (-, + or : first) whose name holds a variable or a substitution.
+
+    A variable in the value of an option (--signed=$S, -o$X) cannot add a flag, so only the part before it counts.
+    """
+    for token in args:
+        name = token.split("=", 1)[0] if token.startswith("--") else re.split(r"o", token, 1)[0] if (
+            token.startswith("-") and not token.startswith("--")) else token
+        if BUILT.search(name):
+            return True
+    return False

@@ -16,6 +16,7 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
+import gate_lines
 import gate_push
 import loop_paths
 import project_verify
@@ -48,10 +49,11 @@ GITWORD = re.compile(r"(?<![\w-])(?:git|gh)(?![\w-])", re.IGNORECASE)
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 SHELL_SHEBANG = re.compile(rb"\b(?:ba|z|da|k)?sh\b")
-WRAPPERS = ("sudo", "env", "command", "time", "exec", "nohup", "nice", "ionice", "setsid", "stdbuf", "chrt", "taskset",
-            "timeout", "flock", "script", "watch")
+WRAPPERS = ("sudo", "env", "command", "builtin", "time", "exec", "nohup", "nice", "ionice", "setsid", "stdbuf", "chrt",
+            "taskset", "timeout", "flock", "script", "watch")
 WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"),
-                  "env": ("-u", "-C", "--unset", "--chdir"), "nice": ("-n", "--adjustment"), "time": ("-f", "-o"),
+                  "env": ("-u", "-C", "--unset", "--chdir"), "exec": ("-a",), "nice": ("-n", "--adjustment"),
+                  "time": ("-f", "-o"),
                   "ionice": ("-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"),
                   "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "taskset": ("-c", "--cpu-list"),
                   "timeout": ("-s", "-k", "--signal", "--kill-after"),
@@ -1293,6 +1295,7 @@ def programs(command, cwd, variables=None):
     """
     found, stack = [], []
     variables = {} if variables is None else variables
+    command = gate_lines.joined(command)
 
     def add(tokens, folder, text):
         """Record a command, or the commands it runs: a shell -c, an eval, xargs, parallel, find -exec."""
@@ -2169,10 +2172,13 @@ def directory_sources(program, args, folder):
     return [path for path in paths if os.path.isdir(path)]
 
 
-def push_config(where, options, key):
-    """Return the values of a git setting as the command sees it: its own -c options first, then the repo's config."""
+def push_config(where, options, key, boolean=False):
+    """Return the values of a git setting as the command sees it: its own -c options first, then the repo's config.
+
+    With boolean, git reads each value as true or false, so a key set with no value reads as true.
+    """
     given = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]
-    listed = git(where, *given, "config", "--get-all", key, check=False) or ""
+    listed = git(where, *given, "config", *(["--type=bool"] if boolean else []), "--get-all", key, check=False) or ""
     return [line.strip() for line in listed.splitlines() if line.strip()]
 
 
@@ -2195,7 +2201,7 @@ def bare_specs(args, options, where, current):
     if push_operands(args):
         return []
     remote = push_remote(args, options, where, current)
-    if (push_config(where, options, f"remote.{remote}.mirror") or [""])[-1].lower() in ("true", "yes", "on", "1"):
+    if (push_config(where, options, f"remote.{remote}.mirror", boolean=True) or [""])[-1] == "true":
         return ["--mirror"]
     configured = push_config(where, options, f"remote.{remote}.push")
     if configured:
@@ -2352,7 +2358,7 @@ class Judge:
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
-        command = current_branch_pushes(command)
+        command = current_branch_pushes(gate_lines.joined(command))
         self.start = self.start or cwd
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):

@@ -43,15 +43,20 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   branch: `-f` (also in a bundle such as `-fu`), `--force`, `--force-with-lease[=...]`, `--force-if-includes`,
   `--mirror`, `--prune`, `--delete` or `-d`, an abbreviation of these long options, a refspec with a leading `+`, and a
   refspec with an empty source (`:branch`). With no refspec on the command it reads `remote.<name>.push` and
-  `remote.<name>.mirror` as the push would, from the command's `-c` options and from the repo's, user's and system's
-  git config, and refuses a `+` or `:branch` refspec or a mirror there; a git alias that pushes with one of these
+  `remote.<name>.mirror` as the push would (a boolean key set with no value reads as true), from the command's `-c`
+  options and from the repo's, user's and system's git config, and refuses a `+` or `:branch` refspec or a mirror there; a git alias that pushes with one of these
   is read like the push. An option or refspec that starts with `-`, `+` or `:` and holds a variable or a command
-  substitution is refused as unreadable on a loop branch. Tags are not judged apart: `--tags` and `--follow-tags`
+  substitution in its name is refused as unreadable on a loop branch (a variable in an option's value, as in
+  `--signed=$S` or `-o$X`, is not); a default-value expansion whose literal default is a force (`${F:--f}`,
+  `${S:-+HEAD:x}`) is refused. Tags are not judged apart: `--tags` and `--follow-tags`
   pass, and `+refs/tags/x` and `:refs/tags/x` are refused like any other refspec. It does not see: a force
   configured in a file the command changes before it runs, a whole word that a variable holds (`git push origin $F`,
   where `$F` is not set in the same command), a `-c remote.<name>.receivepack=` program, a server-side force or
   delete (`gh api` to `git/refs`, a repository setting), and a push run by a script or program it cannot read.
-  A push inside a heredoc or an `eval` built at run time follows the unreadable rule above: refused on a loop branch,
+  A backslash-newline is joined before any rule reads the command, as the shell joins it (not inside single quotes or
+  a comment). The wrappers it reads are `sudo`, `env`, `command`, `builtin`, `exec` (with `-a`), `time`, `nohup`,
+  `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout`, `flock`, `script` and `watch`; one it does not
+  read (`busybox sh -c`, `strace`, `ssh-agent` and the like) hides a push from it. A push inside a heredoc or an `eval` built at run time follows the unreadable rule above: refused on a loop branch,
   not read elsewhere.
 - Commits brought onto a loop branch by `cherry-pick`, `merge`, `am` or `rebase` are judged only by the tree check at
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a

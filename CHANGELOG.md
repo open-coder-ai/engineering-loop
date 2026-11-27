@@ -18,7 +18,8 @@ under the version heading when the version is cut.
 ### Changed
 - The gate refuses a `git push` that forces or deletes, from any branch of a known production repo: `-f`, `--force`,
   `--force-with-lease`, `--force-if-includes`, `--mirror`, `--prune`, `--delete`, a `+` refspec, a `:branch` refspec,
-  and a configured `+` refspec or mirror (`scripts/gate_push.py`).
+  and a configured `+` refspec or mirror (`scripts/gate_push.py`). The gate joins a backslash-newline continuation the
+  way the shell does before it judges any command (`scripts/gate_lines.py`).
 - The hook matcher now sends MultiEdit and NotebookEdit calls to the gate as well as Bash, PowerShell, Write and Edit
   (a change to the owner-only `hooks/claude-hooks.json`), so a MultiEdit or NotebookEdit to the loop's own state files is
   refused like a Write or Edit. The gate judges every path key a file tool call carries (`file_path` and

@@ -47,7 +47,8 @@ which is the list to read before you decide a refusal that did not happen is a v
 - **It refuses a push that forces or deletes, in the ways it can read.** In a known production repo a `git push`
   with `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec or a `:branch` refspec is refused from any
   branch. A force it cannot read (held whole in a variable, a script of another interpreter, a server-side change
-  through `gh api` or a repository setting, a config file edited before the push runs) is not seen; see
+  through `gh api` or a repository setting, a config file edited before the push runs, a program run through a
+  wrapper the gate does not read such as `busybox sh -c`, `strace` or `ssh-agent`) is not seen; see
   `gate-layers.md`.
 - **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
   commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.

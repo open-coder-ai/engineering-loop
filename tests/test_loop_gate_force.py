@@ -56,7 +56,8 @@ REFUSED = (
 )
 QUOTED = (
     'git push "--force"', "git push '--force' origin HEAD", 'git push --for""ce', 'git push -"f"', "git push --f\\orce",
-    'git push origin "+HEAD:loop/001-export"', "git push origin '+'\"HEAD\"", 'git push "--force-with-lease" origin HEAD',
+    'git push origin "+HEAD:loop/001-export"', "git push origin '+'\"HEAD\"",
+    'git push "--force-with-lease" origin HEAD',
     "git push --forc origin HEAD", "git push --force-with origin HEAD", "git push --del origin feature",
     "git push --mir", "git push --prun origin", 'git push origin ":feature"', "git push origin ':refs/heads/feature'",
     "git push '-f'", "git push \"-fu\" origin HEAD", "git push origin --for''ce",
@@ -85,7 +86,8 @@ class Force(base.Blind):
     def test_the_pushes_that_force_or_delete_are_refused_and_silent_in_a_repo_the_loop_does_not_know(self):
         for command in REFUSED + QUOTED + WRAPPED:
             self.assertIn(FORCE, self.reason(command), command)
-            self.assertIsNone(self.hook(command.replace("{repo}", self.plain), cwd=self.plain, env=self.unknown()), command)
+            quiet = self.hook(command.replace("{repo}", self.plain), cwd=self.plain, env=self.unknown())
+            self.assertIsNone(quiet, command)
 
     def test_the_same_pushes_are_refused_on_the_project_branch_and_on_the_default_branch(self):
         for place in (["-b", "project/demo", "main"], ["main"]):
@@ -159,6 +161,37 @@ class Force(base.Blind):
         self.assertEqual(gate_push.forms(["origin"], [":x", "+y"]), [
             "the deleting refspec :x (remote.<name>.push)", "the forcing refspec +y (remote.<name>.push)"])
         self.assertEqual(gate_push.forms(["origin"], ["--mirror"]), ["--mirror (remote.<name>.mirror)"])
+
+    def test_a_valueless_boolean_key_reads_as_true(self):
+        for place in ([], ["-b", "project/demo", "main"]):
+            if place:
+                self.git("checkout", "-q", *place)
+            self.assertIn("mirror", self.reason("git -c remote.origin.mirror push"), place)
+            self.assertIn("mirror", self.reason("git -c remote.origin.mirror=yes push"), place)
+            self.assertNotIn("mirror", self.reason("git -c remote.origin.mirror=false push"), place)
+
+    def test_a_variable_in_the_value_of_an_option_forces_nothing_and_passes(self):
+        for command in ("git push --push-option=$X origin HEAD", "git push --signed=$S origin HEAD",
+                        "git push --recurse-submodules=$M origin HEAD", "git push -o$X origin HEAD",
+                        "git push -o $X origin HEAD", "git push --push-option $X origin HEAD",
+                        "git push -uo$X origin HEAD"):
+            self.assertIsNone(self.hook(command), command)
+        for command in ("git push -$X origin HEAD", "git push --$X=y origin HEAD", "git push origin -$X"):
+            self.assertIn("a push names an option or refspec", self.reason(command), command)
+
+    def test_a_default_value_that_is_a_force_is_refused(self):
+        for command in ("git push ${F:--f} origin HEAD", "git push origin HEAD ${F-+HEAD:x}", "git push ${F:=--force}",
+                        "git push origin ${S:-+HEAD:x}", "git push origin ${S:+:feature}", "git push ${F:--delete} x"):
+            self.assertIn(FORCE, self.reason(command), command)
+        for command in ("git push origin ${B:-HEAD}", "git push ${R:-origin} HEAD",
+                        "git push -u origin ${B:-loop/001-export}"):
+            self.assertNotIn(FORCE, self.reason(command), command)
+
+    def test_a_wrapper_before_git_is_read(self):
+        for command in ("builtin command git push -f", "exec -a x git push -f", "exec git push --force",
+                        "command builtin exec git push -d origin x"):
+            self.assertIn(FORCE, self.reason(command), command)
+            self.assertIsNone(self.hook(command, cwd=self.plain, env=self.unknown()), command)
 
 
 if __name__ == "__main__":
