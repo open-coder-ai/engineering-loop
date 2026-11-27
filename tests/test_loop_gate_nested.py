@@ -5,11 +5,12 @@ FORCE = "an agent never forces a push"
 CANNOT = "cannot read"
 PROGRAM = "runs a program"
 STDIN = "words from stdin"
+LITERAL = "word the gate cannot read"
 OPTIONS = (
     "S=$(printf +HEAD:main); git -c remote.origin.push=$S push", "git -c remote.origin.mirror=$(echo true) push",
     "M=$(echo true); git -c remote.origin.mirror=$M push", "git -c remote.origin.push=`echo +HEAD:x` push",
     'A=$(echo push -f); git -c alias.p="$A" p', "X=$(echo push -f); git $X push", 'git -c "$C" push',
-    "git --exec-path=$E push", "git -c user.name=$N push", "git -c user.name='A B' push origin HEAD",
+    "git --exec-path=$E push", "git -c user.name=$N push",
     "git --no-pager -c core.pager=$P push origin HEAD", "git -c remote.origin.push=$(echo +x) push origin",
 )
 RUNS = (
@@ -35,12 +36,20 @@ STDIN_PUSHES = (
     "echo -f | xargs git push origin HEAD:feature/x", "echo +HEAD:main | xargs git push origin",
     "echo x | parallel git push origin", "git ls-files | xargs git send-pack", "git ls-files | xargs git http-push",
     "echo -f | xargs -I{} git push {} origin HEAD", "echo x | xargs env git push origin",
+    "echo push -f | xargs git", "echo push | xargs git", "printf '%s\\n' push | parallel git",
 )
 ALLOWED = (
     "git -C . push origin HEAD", "git --no-pager log -1", "git -c push.default=current push",
     "git -c core.pager=cat log -1",
     "git -c core.sshCommand='ssh' fetch", "git -c user.name=Claude -c user.email=a@b.c status",
     'git -C "$PWD" status', 'git push origin "feature/a b"', "git push origin 'feature/a b'",
+    "git -c user.name=\"A B\" commit -m x", "git -c core.editor=\"code --wait\" commit",
+    "git -c core.pager='less -R' log",
+    "git -c alias.lg='log --oneline' lg", "git -c core.sshCommand='ssh -i k' fetch",
+    'git -c http.extraHeader="Authorization: Bearer x" fetch',
+    "git -c user.name='A B' push origin HEAD",
+    "git -c alias.lg='log --oneline' -c core.pager=cat lg", "git -c color.ui=always diff",
+    "git -c core.quotepath=off log",
     "git ls-files | xargs git add", "git ls-files | xargs git rm -q", "git rebase -x 'make test' HEAD~1",
     "watch 'git status'", "parallel 'git status' ::: a", "find . -name x -exec git status ';'",
 )
@@ -79,5 +88,5 @@ class Nested(base.Blind):
         for place in self.places():
             for command in ALLOWED:
                 said = self.hook(command) or ""
-                for word in (FORCE, PROGRAM, STDIN, "option the gate cannot read", "word the gate cannot read"):
+                for word in (FORCE, PROGRAM, STDIN, "option the gate cannot read", LITERAL):
                     self.assertNotIn(word, said, (place, command))

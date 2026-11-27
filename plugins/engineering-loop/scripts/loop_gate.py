@@ -1295,11 +1295,11 @@ def named_branches(kind, args):
 
 
 def stdin_push(run):
-    """Say whether a command that xargs or parallel runs is a git push, send-pack or http-push."""
+    """Say whether a command that xargs or parallel runs is a git push, or git with no subcommand written out."""
     program = program_name(run[0])
     if program in ("git-push", "git-send-pack", "git-http-push"):
         return True
-    return program == "git" and subcommand(run[1:], GIT_VALUE_FLAGS)[1] in ("push", "send-pack", "http-push")
+    return program == "git" and subcommand(run[1:], GIT_VALUE_FLAGS)[1] in (None, "push", "send-pack", "http-push")
 
 
 def programs(command, cwd, variables=None):
@@ -2491,8 +2491,11 @@ class Judge:
         """Return the findings for a git command: a dry run's containment, then the loop's rules."""
         index, word = subcommand(rest, GIT_VALUE_FLAGS)
         target, resolved = git_folder(folder, rest[:index])
-        hidden = [gate_push.UNREADABLE_OPTIONS] if not trail and known(target if resolved else folder) \
-            and gate_push.options_unreadable(rest[:index], word) else []
+        risky = any(flag == "--config-env" or flag == "-c" and gate_push.RISKY_KEY.match(setting.partition("=")[0])
+                    for flag, setting in option_pairs(rest[:index]))
+        hidden = [gate_push.UNREADABLE_OPTIONS] if not trail and (risky or word in gate_push.PUSHES
+                                                                    or word not in builtins()) \
+            and known(target if resolved else folder) and gate_push.options_unreadable(text, rest[:index], word) else []
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
 

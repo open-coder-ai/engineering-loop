@@ -47,26 +47,30 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   options and from the repo's, user's and system's git config, and refuses a `+` or `:branch` refspec or a mirror
   there; a git alias that pushes with one of these is read like the push. Tags are not judged apart: `--tags` and
   `--follow-tags` pass, and `+refs/tags/x` and `:refs/tags/x` are refused like any other refspec.
-- Every word of a git command that pushes (`push`, `send-pack` or `http-push`), including git's own options
-  before the subcommand, in a known production repo, on every branch, must be plain literal text: after the shell's
-  quote removal, letters, digits and `- _ . / : @ = + , %` (and `~` or `^` anywhere but first). In the push's own
-  words, text in single quotes is literal and a space in double quotes is too (`-o 'two words'`, `"feature/a b"`); a
-  word with anything else outside single quotes (`$`, a backtick, braces, `*`, `?`, `[`, `]`, `!`, a backslash, a
-  leading `~`, an unclosed quote) is refused as "a word the gate cannot read; write the push out literally". So
-  `git push origin "$BRANCH"` and `HEAD@{1}` are refused on every branch, by design. Git's options before the
-  subcommand (`-c` values, `--git-dir=`, `--config-env=`, and the subcommand word) are read after the shell's quote
-  removal with no quote exemption, so `-c user.name='A B'` is refused too; only the value of `-C`, a folder, may be
-  any path. The force and delete checks above then read only literal words.
+- Every word of a git command that pushes (`push`, `send-pack` or `http-push`), including git's own options before the
+  subcommand, in a known production repo, on every branch, must be plain literal text: after the shell's quote
+  removal, letters, digits and `- _ . / : @ = + , %` (and `~` or `^` anywhere but first). Text in single quotes is
+  literal, and so is text in double quotes that holds no `$`, backtick or backslash (`-o 'two words'`,
+  `"feature/a b"`); a word with anything else outside quotes (`$`, a backtick, braces, `*`, `?`, `[`, `]`, `!`, a
+  backslash, a leading `~`, an unclosed quote) is refused as "a word the gate cannot read; write the push out
+  literally". So `git push origin "$BRANCH"` and `HEAD@{1}` are refused on every branch, by design. Git's own options
+  before the subcommand get the same check only where they can make git push or run a program: when the subcommand is
+  a push, an alias or not a built-in, or a `-c` key is `alias.*`, `remote.*`, `url.*`, `push.*`, `branch.*.remote`, one
+  of the program-running keys below or `--config-env`; `git -c user.name="A B" commit` and `git -c core.pager='less -R'
+  log` pass. Only the value of `-C`, a folder, may be any path. The force and delete checks above then read only
+  literal words.
 - A `-c` value that starts with `!` (a shell command) is judged as a command, like `sh -c`; `-c` of `diff.external`,
   `core.sshCommand`, `core.pager`, `core.editor`, `core.hooksPath`, `sequence.editor` or a `*.helper` key with `push`
   in its value is refused. The quoted command of git's `rebase -x|--exec`, `bisect run`, `submodule foreach`,
   `filter-branch --*-filter`, `difftool` and `mergetool -x|--extcmd`, and of `watch` and `parallel`, is judged as a
-  command. A push that `xargs` or `parallel` runs is refused, since its words come from stdin.
+  command. A push that `xargs` or `parallel` runs, or git with no subcommand written out there, is refused, since
+  its words come from stdin.
 - A backslash-newline is joined as the shell joins it, except in single quotes, `$'...'` and a comment. The gate does
   not know every place the shell ends a comment (inside `$(...)` in double quotes, for one), so a command with a
   backslash-newline is read twice, joined and with the line broken after a `#` that starts a word, and refused if
   either reading is.
-- It does not see: a force configured in a file the command changes before it runs, a `-c remote.<name>.receivepack=`
+- It does not see: `--exec-path=<folder>` before a push (it needs a planted program), a force configured in a file
+  the command changes before it runs, a `-c remote.<name>.receivepack=`
   program, a server-side force or delete (`gh api` to `git/refs`, a repository setting), and a push run by a script or
   program it cannot read. The wrappers it reads are `sudo`, `env`, `command`, `builtin`, `exec` (with `-a`, alone or
   after `-c` and `-l`), `time`, `nohup`, `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout`, `flock`,

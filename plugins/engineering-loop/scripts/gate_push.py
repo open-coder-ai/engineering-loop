@@ -12,8 +12,12 @@ LITERAL = re.compile(r"[A-Za-z0-9_./:@=+,%-]+")
 PUSHES = ("push", "send-pack", "http-push", "git-push", "git-send-pack", "git-http-push")
 UNREADABLE_OPTIONS = ("git with an option the gate cannot read before its subcommand (a variable, a substitution, a "
                       "glob, a quote or a space): write the options out literally.")
-STDIN = ("git push run by xargs or parallel takes its words from stdin, where the gate cannot read them: write the "
-         "push out literally.")
+STDIN = ("git run by xargs or parallel as a push, or with no subcommand written out, takes its words from stdin, "
+         "where the gate cannot read them: write the push out literally.")
+RISKY_KEY = re.compile(
+    r"^(?:alias\..+|remote\..+|url\..+|push\..+|branch\..+\.(?:push)?remote|diff\.external|"
+    r"core\.(?:sshcommand|pager|editor|hookspath|fsmonitor)|sequence\.editor|.+\.helper)$", re.IGNORECASE)
+VALUE_OPTIONS = ("-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path")
 PROGRAM_KEYS = re.compile(
     r"^(?:diff\.external|core\.(?:sshcommand|pager|editor|hookspath)|sequence\.editor|.+\.helper)$", re.IGNORECASE)
 PROGRAM_REFUSAL = ("git -c {key}, a setting that runs a program, with push in its value: the gate does not read "
@@ -110,7 +114,7 @@ def raw_words(text):
                 if end < 0:
                     return None
                 inner = text[index + 1:end]
-                plain = plain and (char == "'" or literal(inner.replace(" ", "_"), False))
+                plain = plain and (char == "'" or not re.search(r"[$`\\]", inner))
                 value, index = value + inner, end + 1
             else:
                 plain = plain and literal(char, index == start)
@@ -133,19 +137,34 @@ def unreadable(args, text):
     return not all(plain for _, plain in raw[start + 1:])
 
 
-def options_unreadable(options, word):
+def options_unreadable(text, options, word):
     """Say whether git's own options before its subcommand, or the subcommand, are not plain literal text.
 
-    The value of -C is a folder and may be any path; every other word must be plain, quotes already removed.
+    The words are read from the command's text, quotes and all, as push words are; when the text cannot be lined up
+    with the options, the options themselves must be plain. The value of -C is a folder and may be any path.
     """
-    skip = False
-    for token in [*options, word or ""]:
+    raw = raw_words(text)
+    start = next((at for at, (value, _) in enumerate(raw or []) if value == "git" or value.endswith("/git")), None)
+    if start is None:
+        words = [(token, literal(token, False)) for token in [*options, word or ""]]
+    else:
+        words = raw[start + 1:]
+    skip = pending = False
+    for value, plain in words:
         if skip:
             skip = False
-        elif token == "-C":
+        elif value == "-C":
             skip = True
-        elif not token.startswith("-C") and not literal(token, False):
+        elif value.startswith("-C"):
+            continue
+        elif not plain:
             return True
+        elif pending:
+            pending = False
+        elif value in VALUE_OPTIONS:
+            pending = True
+        elif not value.startswith("-") and start is not None:
+            return False
     return False
 
 
