@@ -153,28 +153,32 @@ class OverviewFigure(unittest.TestCase):
     def setUp(self):
         """Read the overview's text."""
         self.figure = load(ASSETS, "overview.json")
-        self.ids = {card["id"] for card in self.figure["cards"]}
+        self.ids = {box["id"] for box in self.figure["boxes"]}
 
-    def test_arrows_and_bands_join_cards_that_exist(self):
+    def test_arrows_join_boxes_that_exist_on_a_side_that_exists(self):
         for arrow in self.figure["arrows"]:
             self.assertIn(arrow["from"], self.ids)
             self.assertIn(arrow["to"], self.ids)
-        for band in ("band", "intake_band"):
-            self.assertIn(self.figure[band]["from"], self.ids)
-            self.assertIn(self.figure[band]["to"], self.ids)
+            self.assertIn(arrow["fs"], "lrtb")
+            self.assertIn(arrow["ts"], "lrtb")
+            if arrow.get("route") in ("hvh", "vhv"):
+                self.assertIn("mid", arrow)
 
-    def test_it_names_no_script_and_no_agent_file(self):
-        for card in self.figure["cards"]:
-            self.assertFalse(card.get("checks") or card.get("agents"), card["id"])
+    def test_it_names_no_script_file_and_no_agent_file(self):
+        for box in self.figure["boxes"]:
+            for chip in box.get("chips", []):
+                self.assertNotIn(".py", chip["label"])
+                self.assertIn(chip["kind"], ("gate", "script", "loop"))
 
     def test_each_stage_it_draws_is_a_stage_skill_and_each_loop_names_a_limit(self):
-        names = {card["name"].split(",")[0].lower() for card in self.figure["cards"]}
+        names = {box["name"].split(",")[0].lower() for box in self.figure["boxes"]}
         for stage in ("spec", "plan", "build", "verify"):
             self.assertIn(stage, names)
             self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", stage, "SKILL.md")), stage)
-        for card in self.figure["cards"]:
-            if card.get("cycle"):
-                self.assertRegex(card["cycle"], r"at most|twice")
+        loops = [chip["label"] for box in self.figure["boxes"] for chip in box.get("chips", []) if chip["kind"] == "loop"]
+        self.assertEqual(len(loops), 5)
+        for label in loops:
+            self.assertRegex(label, r"at most")
 
     def test_the_root_readme_shows_only_the_overview(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))

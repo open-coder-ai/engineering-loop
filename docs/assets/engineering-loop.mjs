@@ -147,6 +147,7 @@ const singleRun = () => {
 // The project figure: a vertical flow of cards in two columns, a band round the per-item cards, and the arrows the
 // JSON lists, each drawn between the cards the browser has laid out.
 const KEYMARK = {
+  gate: '<span class="diamond gate"></span>', script: '<span class="diamond"></span>',
   stroke: '<span class="stroke"></span>', loop: '<span class="swatch loop"></span>', loopglyph: '<span class="glyph">↻</span>',
   you: `<span class="swatch" style="background:${P.fill.you}"></span>`, auto: `<span class="swatch" style="background:${P.fill.build}"></span>`,
 };
@@ -201,7 +202,62 @@ ${F.key.intake ? `<div class="key"><span class="swatch loop"></span>${esc(F.key.
   return { HTML, DRAW };
 };
 
-const { HTML, DRAW } = F.layout === 'project' || F.layout === 'overview' ? projectFlow() : singleRun();
+// The overview: boxes placed by x, y and width on one canvas, labelled frames, and arrows between box sides with an
+// elbow route, drawn after the browser has measured the boxes. Every word comes from the JSON.
+const boardFlow = () => {
+  const chip = (k) => k.kind === 'loop'
+    ? `<div class="badge loop"><span class="glyph">↻</span>${esc(k.label)}</div>`
+    : `<div class="badge ${k.kind}"><span class="diamond"></span>${esc(k.label)}</div>`;
+  const box = (b) => `<div class="card box" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
+    + `<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
+    + (b.where ? `<div class="where">${esc(b.where)}</div>` : '') + '</div>';
+  const frame = (f) => `<div class="frame" style="left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px"><b>${esc(f.label)}</b></div>`;
+  const zone = (z) => `<div class="zone" style="left:${z.x}px;top:${z.y}px">${esc(z.label)}${z.command ? ` <span class="mono">${esc(z.command)}</span>` : ''}</div>`;
+  const label = (l) => `<div class="label tiny" style="left:${l.x}px;top:${l.y}px">${esc(l.text)}</div>`;
+  const DRAW = `(() => {
+  const arrows = ${JSON.stringify(F.arrows)};
+  const board = document.querySelector('.board'), svg = board.querySelector('svg'), b0 = board.getBoundingClientRect();
+  svg.setAttribute('width', b0.width); svg.setAttribute('height', b0.height);
+  const at = (id, side, off) => { const r = document.getElementById(id).getBoundingClientRect(), x = r.left - b0.left, y = r.top - b0.top;
+    return side === 'l' ? [x, y + (off ?? r.height / 2)] : side === 'r' ? [x + r.width, y + (off ?? r.height / 2)]
+      : side === 't' ? [x + (off ?? r.width / 2), y] : [x + (off ?? r.width / 2), y + r.height]; };
+  arrows.forEach((a) => {
+    const p = at(a.from, a.fs, a.fo), q = at(a.to, a.ts, a.to_off), m = a.mid;
+    const d = a.route === 'hvh' ? 'M' + p + ' H' + m + ' V' + q[1] + ' H' + q[0] : a.route === 'vhv' ? 'M' + p + ' V' + m + ' H' + q[0] + ' V' + q[1]
+      : a.route === 'hv' ? 'M' + p + ' H' + q[0] + ' V' + q[1] : a.route === 'vh' ? 'M' + p + ' V' + q[1] + ' H' + q[0] : 'M' + p + ' L' + q;
+    const e = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    e.setAttribute('d', d); e.setAttribute('fill', 'none'); e.setAttribute('stroke', a.strong ? '${P.accent}' : '${P.line}');
+    e.setAttribute('stroke-width', a.strong ? '2.4' : '1.8'); e.setAttribute('marker-end', a.strong ? 'url(#outer-end)' : 'url(#end)'); svg.appendChild(e);
+  });
+})()`;
+  const HTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+<style>${CSS}.figure{width:880px;padding:20px 0 24px}h1{margin:0 28px 14px}.board{position:relative;width:880px;height:${F.height}px}
+.box{position:absolute;padding:9px 9px 8px}.box .name{font-size:13.5px;line-height:17px}.box .line{font-size:12px;line-height:15px}
+.box .badge{white-space:normal;font-size:11.5px;line-height:13px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
+.box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:10.5px}
+.frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
+.zone{position:absolute;font-size:11.5px;font-weight:700;letter-spacing:.08em;color:${P.soft};text-transform:uppercase;z-index:1}
+.zone .mono{font-size:11px;letter-spacing:0;text-transform:none;font-weight:500}.tiny{font-size:11px;white-space:pre;text-align:center;line-height:13px;padding:0 2px}
+.below{padding:0 28px}.below .keys{display:flex;flex-wrap:wrap;gap:0 26px;margin-top:6px}.below .key{margin-top:8px}.below .eyebrow{margin-top:22px}</style></head><body><div class="figure">
+<h1>${esc(F.title)}</h1>
+<div class="board">
+<svg xmlns="http://www.w3.org/2000/svg"><defs>
+<marker id="end" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="${P.line}" stroke-width="1.7"/></marker>
+<marker id="outer-end" markerWidth="8" markerHeight="8" refX="6.4" refY="4" orient="auto"><path d="M1 1 L7 4 L1 7" fill="none" stroke="${P.accent}" stroke-width="1.4"/></marker>
+</defs></svg>
+${F.frames.map(frame).join('')}${F.zones.map(zone).join('')}${F.boxes.map(box).join('')}${F.labels.map(label).join('')}
+</div>
+<div class="below">
+<div class="keys">${F.legend.map((k) => `<div class="key">${KEYMARK[k.kind]}${esc(k.text)}</div>`).join('')}</div>
+<div class="eyebrow">${esc(F.pills_title)}</div>
+<div class="rules">${F.pills.map((r) => `<span class="rule">${esc(r)}</span>`).join('')}<span class="own">${esc(F.own.label)}<span>${esc(F.own.line)}</span></span></div>
+<div class="footer">${esc(F.footer)}</div>
+</div></div></body></html>`;
+  return { HTML, DRAW };
+};
+
+const { HTML, DRAW } = F.layout === 'board' ? boardFlow() : F.layout === 'project' ? projectFlow() : singleRun();
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--no-sandbox'] });
 const page = await (await browser.newContext({ deviceScaleFactor: 2 })).newPage();

@@ -1,53 +1,621 @@
 {
-  "_": "Every word of the README overview figure (overview.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs overview); the two detailed figures, project-loop.json and engineering-loop.json, hold the detail.",
-  "layout": "overview",
-  "gap": 22,
-  "title": "From an idea to one pull request: the stages in order, and every loop with its limit.",
-  "intake_band": {"tag": "intake, with you", "skill": "/engineering-loop:idea-to-pr", "from": "req", "to": "rules"},
-  "band": {"tag": "each item, unattended", "skill": "/engineering-loop:run --item", "from": "spec", "to": "gate"},
-  "cards": [
-    {"id": "you", "col": 1, "row": 1, "fill": "you", "name": "You", "line": "An idea, or your own documents."},
-    {"id": "req", "col": 1, "row": 2, "fill": "you", "name": "1 Requirements", "line": "The brief: goals, users, what is not being done."},
-    {"id": "design", "col": 1, "row": 3, "fill": "you", "name": "2 Design, when the product has screens", "line": "Screens, flows and mocks you open in a browser."},
-    {"id": "stack", "col": 1, "row": 4, "fill": "you", "name": "3 Stack and where it runs", "line": "Each choice with its reason. The loop deploys nothing."},
-    {"id": "rules", "col": 1, "row": 5, "fill": "you", "name": "4 Rules, backlog, preflight", "line": "And the human checks, then the folder is checked."},
-    {"id": "challenger", "col": 2, "row": 5, "fill": "build", "name": "Challenger attacks the folder", "line": "It writes nothing.", "cycle": "fix what blocks: at most 2 rounds"},
-    {"id": "approve", "col": 1, "row": 6, "fill": "you", "name": "You approve", "line": "The folder is hashed; an edit needs a new approval."},
-    {"id": "preflight", "col": 1, "row": 7, "fill": "build", "name": "Preflight, then you start the driver", "line": "git, CI, commands, keys and the gate are checked."},
-    {"id": "stops", "col": 2, "row": 7, "fill": "ship", "name": "Stops and waits for you", "line": "Budget reached, several failures in a row, or you stop."},
-    {"id": "spec", "col": 1, "row": 8, "fill": "build", "name": "Spec", "line": "Requirements, each with an ID and a test.", "cycle": "critic: at most 2 rounds"},
-    {"id": "plan", "col": 1, "row": 9, "fill": "build", "name": "Plan", "line": "The approach, tasks sized, requirements mapped to tests.", "cycle": "challenger: at most 2 rounds"},
-    {"id": "build", "col": 1, "row": 10, "fill": "build", "name": "Build, task by task", "line": "Tests first, then code, then review.", "cycle": "each task: at most 3 rounds"},
-    {"id": "verify", "col": 1, "row": 11, "fill": "build", "name": "Verify", "line": "Every requirement proven against real output.", "cycle": "a fail goes back to plan, then build: at most twice"},
-    {"id": "parked", "col": 2, "row": 9, "rows": 2, "fill": "ship", "name": "Parked or failed", "line": "Waits for a person. The other items go on."},
-    {"id": "gate", "col": 1, "row": 12, "fill": "build", "name": "Guard scan, merge check, fast-forward", "line": "Then it is on the project branch. No pull request yet."},
-    {"id": "record", "col": 1, "row": 13, "fill": "build", "name": "Final record, then one pull request", "line": "The gate refuses the pull request without a current record."},
-    {"id": "merge", "col": 1, "row": 14, "fill": "you", "name": "You merge", "line": "Only a person opens and merges it."}
-  ],
-  "arrows": [
-    {"from": "you", "to": "req", "dir": "down", "label": "asks", "strong": true},
-    {"from": "req", "to": "design", "dir": "down", "label": "you answer", "strong": true},
-    {"from": "design", "to": "stack", "dir": "down", "label": "you open the mocks", "strong": true},
-    {"from": "stack", "to": "rules", "dir": "down", "label": "you answer", "strong": true},
-    {"from": "rules", "to": "challenger", "dir": "both", "label": "starts", "label2": "returns"},
-    {"from": "rules", "to": "approve", "dir": "down", "label": "you approve", "strong": true},
-    {"from": "approve", "to": "preflight", "dir": "down", "label": "then", "strong": true},
-    {"from": "preflight", "to": "stops", "dir": "right", "label": "stops when"},
-    {"from": "preflight", "to": "spec", "dir": "down", "label": "start", "strong": true},
-    {"from": "spec", "to": "plan", "dir": "down", "label": "then", "strong": true},
-    {"from": "plan", "to": "build", "dir": "down", "label": "then", "strong": true},
-    {"from": "build", "to": "verify", "dir": "down", "label": "then", "strong": true},
-    {"from": "build", "to": "parked", "dir": "right", "label": "may end as"},
-    {"from": "verify", "to": "gate", "dir": "down", "label": "passes", "strong": true},
-    {"from": "gate", "to": "spec", "dir": "back", "label": "next item", "strong": true},
-    {"from": "gate", "to": "record", "dir": "down", "label": "no item left", "strong": true},
-    {"from": "record", "to": "merge", "dir": "down", "label": "a person opens it", "strong": true}
-  ],
-  "legend": [
-    {"kind": "you", "text": "you act"},
-    {"kind": "auto", "text": "runs on its own, checked by script and by independent agents"},
-    {"kind": "loopglyph", "text": "a loop, with its limit"},
-    {"kind": "loop", "text": "a phase: intake with you, or once for each item"}
-  ],
-  "footer": "Nothing reaches the default branch except the one pull request that a person merges."
+ "_": "Every word of the README overview figure (overview.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs overview); project-loop.json and engineering-loop.json hold the detail.",
+ "layout": "board",
+ "height": 890,
+ "title": "The engineering loop, from an idea to one pull request.",
+ "frames": [
+  {
+   "label": "Your session with you, then the driver and one fresh session for each item",
+   "x": 8,
+   "y": 30,
+   "w": 724,
+   "h": 852
+  },
+  {
+   "label": "Where it lands",
+   "x": 742,
+   "y": 30,
+   "w": 132,
+   "h": 852,
+   "repo": true
+  }
+ ],
+ "zones": [
+  {
+   "label": "Intake, with you",
+   "command": "/engineering-loop:idea-to-pr",
+   "x": 28,
+   "y": 56
+  },
+  {
+   "label": "Run",
+   "x": 28,
+   "y": 386
+  },
+  {
+   "label": "Each item, unattended",
+   "command": "/engineering-loop:run --item",
+   "x": 28,
+   "y": 612
+  }
+ ],
+ "boxes": [
+  {
+   "id": "you",
+   "x": 28,
+   "y": 210,
+   "w": 80,
+   "h": 150,
+   "fill": "you",
+   "name": "You",
+   "line": "an idea, or your own documents"
+  },
+  {
+   "id": "req",
+   "x": 152,
+   "y": 210,
+   "w": 108,
+   "h": 150,
+   "fill": "spec",
+   "name": "Requirements",
+   "line": "the brief: goals, users, what is not done"
+  },
+  {
+   "id": "design",
+   "x": 300,
+   "y": 210,
+   "w": 108,
+   "h": 150,
+   "fill": "spec",
+   "name": "Design",
+   "line": "only when the product has screens: mocks you open"
+  },
+  {
+   "id": "stack",
+   "x": 448,
+   "y": 210,
+   "w": 108,
+   "h": 150,
+   "fill": "spec",
+   "name": "Stack and where it runs",
+   "line": "each choice with its reason; where it runs and ships"
+  },
+  {
+   "id": "rules",
+   "x": 596,
+   "y": 210,
+   "w": 108,
+   "h": 150,
+   "fill": "spec",
+   "name": "Rules, backlog, preflight",
+   "line": "and the human checks",
+   "chips": [
+    {
+     "kind": "script",
+     "label": "backlog check"
+    }
+   ]
+  },
+  {
+   "id": "challenger",
+   "x": 566,
+   "y": 44,
+   "w": 142,
+   "fill": "build",
+   "name": "Challenger attacks the folder",
+   "line": "it writes nothing",
+   "chips": [
+    {
+     "kind": "loop",
+     "label": "fix what blocks: at most 2 rounds"
+    }
+   ]
+  },
+  {
+   "id": "folder",
+   "x": 28,
+   "y": 412,
+   "w": 112,
+   "fill": "specs",
+   "name": "Approved folder",
+   "line": "hashed; an edit needs a new approval",
+   "chips": [
+    {
+     "kind": "script",
+     "label": "approval check"
+    }
+   ],
+   "where": "specs repo",
+   "h": 150
+  },
+  {
+   "id": "preflight",
+   "x": 184,
+   "y": 412,
+   "w": 112,
+   "fill": "plan",
+   "name": "Preflight",
+   "line": "git, CI, commands, keys, a gate probe",
+   "chips": [
+    {
+     "kind": "script",
+     "label": "preflight check"
+    }
+   ],
+   "h": 150
+  },
+  {
+   "id": "driver",
+   "x": 340,
+   "y": 412,
+   "w": 212,
+   "fill": "orchestrator",
+   "name": "Project driver",
+   "line": "starts one fresh session for each item and judges it from git, never from the session's word",
+   "chips": [
+    {
+     "kind": "script",
+     "label": "guard scan on every commit"
+    },
+    {
+     "kind": "gate",
+     "label": "merge check on a fresh checkout"
+    }
+   ],
+   "h": 170
+  },
+  {
+   "id": "stops",
+   "x": 590,
+   "y": 412,
+   "w": 122,
+   "fill": "ship",
+   "name": "Stops, waits for you",
+   "line": "budget, failures, or you stop",
+   "h": 90
+  },
+  {
+   "id": "parked",
+   "x": 590,
+   "y": 538,
+   "w": 122,
+   "fill": "verify",
+   "name": "Parked or failed",
+   "line": "waits for a person; the others go on",
+   "h": 80
+  },
+  {
+   "id": "spec",
+   "x": 28,
+   "y": 672,
+   "w": 139,
+   "h": 150,
+   "fill": "spec",
+   "name": "Spec",
+   "line": "requirements, each with a test",
+   "chips": [
+    {
+     "kind": "loop",
+     "label": "critic: at most 2 rounds"
+    }
+   ]
+  },
+  {
+   "id": "plan",
+   "x": 209,
+   "y": 672,
+   "w": 139,
+   "h": 150,
+   "fill": "plan",
+   "name": "Plan",
+   "line": "the approach, tasks sized",
+   "chips": [
+    {
+     "kind": "loop",
+     "label": "challenger: at most 2 rounds"
+    },
+    {
+     "kind": "script",
+     "label": "coverage check"
+    }
+   ]
+  },
+  {
+   "id": "build",
+   "x": 390,
+   "y": 672,
+   "w": 139,
+   "h": 150,
+   "fill": "build",
+   "name": "Build, task by task",
+   "line": "tests first, then code, then review",
+   "chips": [
+    {
+     "kind": "loop",
+     "label": "each task: at most 3 rounds"
+    },
+    {
+     "kind": "gate",
+     "label": "gate: before each commit"
+    }
+   ]
+  },
+  {
+   "id": "verify",
+   "x": 571,
+   "y": 672,
+   "w": 139,
+   "h": 150,
+   "fill": "verify",
+   "name": "Verify",
+   "line": "every requirement proven against real output",
+   "chips": [
+    {
+     "kind": "loop",
+     "label": "a fail goes back to plan, then build: at most twice"
+    }
+   ]
+  },
+  {
+   "id": "specsrepo",
+   "x": 754,
+   "y": 200,
+   "w": 108,
+   "fill": "specs",
+   "name": "Specs repo",
+   "line": "the project folder and every record"
+  },
+  {
+   "id": "pbranch",
+   "x": 754,
+   "y": 300,
+   "w": 108,
+   "fill": "production",
+   "name": "Project branch",
+   "line": "each item by fast-forward"
+  },
+  {
+   "id": "record",
+   "x": 754,
+   "y": 440,
+   "w": 108,
+   "fill": "specs",
+   "name": "Final record",
+   "line": "checked against git"
+  },
+  {
+   "id": "pr",
+   "x": 754,
+   "y": 560,
+   "w": 108,
+   "fill": "production",
+   "name": "One pull request",
+   "line": "no pull request without the record",
+   "chips": [
+    {
+     "kind": "gate",
+     "label": "gate: before the final pull request"
+    }
+   ]
+  },
+  {
+   "id": "main",
+   "x": 754,
+   "y": 770,
+   "w": 108,
+   "fill": "production",
+   "name": "Default branch",
+   "line": "you merge"
+  }
+ ],
+ "labels": [
+  {
+   "x": 118,
+   "y": 267,
+   "text": "asks"
+  },
+  {
+   "x": 261,
+   "y": 267,
+   "text": "answer"
+  },
+  {
+   "x": 410,
+   "y": 267,
+   "text": "mocks"
+  },
+  {
+   "x": 557,
+   "y": 267,
+   "text": "answer"
+  },
+  {
+   "x": 586,
+   "y": 186,
+   "text": "starts"
+  },
+  {
+   "x": 682,
+   "y": 186,
+   "text": "returns"
+  },
+  {
+   "x": 300,
+   "y": 390,
+   "text": "you approve"
+  },
+  {
+   "x": 150,
+   "y": 469,
+   "text": "then"
+  },
+  {
+   "x": 304,
+   "y": 469,
+   "text": "start"
+  },
+  {
+   "x": 557,
+   "y": 420,
+   "text": "stops\nwhen"
+  },
+  {
+   "x": 628,
+   "y": 524,
+   "text": "delivers"
+  },
+  {
+   "x": 559,
+   "y": 540,
+   "text": "ends\nas"
+  },
+  {
+   "x": 160,
+   "y": 648,
+   "text": "next ready item"
+  },
+  {
+   "x": 534,
+   "y": 648,
+   "text": "result"
+  },
+  {
+   "x": 176,
+   "y": 729,
+   "text": "then"
+  },
+  {
+   "x": 357,
+   "y": 729,
+   "text": "then"
+  },
+  {
+   "x": 538,
+   "y": 729,
+   "text": "then"
+  },
+  {
+   "x": 380,
+   "y": 850,
+   "text": "a fail goes back to plan"
+  },
+  {
+   "x": 711,
+   "y": 222,
+   "text": "writes"
+  }
+ ],
+ "arrows": [
+  {
+   "from": "you",
+   "fs": "r",
+   "to": "req",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "req",
+   "fs": "r",
+   "to": "design",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "design",
+   "fs": "r",
+   "to": "stack",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "stack",
+   "fs": "r",
+   "to": "rules",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "rules",
+   "fs": "t",
+   "fo": 30,
+   "to": "challenger",
+   "ts": "b",
+   "to_off": 60
+  },
+  {
+   "from": "challenger",
+   "fs": "b",
+   "fo": 108,
+   "to": "rules",
+   "ts": "t",
+   "to_off": 78
+  },
+  {
+   "from": "rules",
+   "fs": "b",
+   "fo": 20,
+   "to": "folder",
+   "ts": "t",
+   "to_off": 40,
+   "route": "vhv",
+   "mid": 386,
+   "strong": true
+  },
+  {
+   "from": "folder",
+   "fs": "r",
+   "to": "preflight",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "preflight",
+   "fs": "r",
+   "to": "driver",
+   "ts": "l",
+   "to_off": 75,
+   "strong": true
+  },
+  {
+   "from": "driver",
+   "fs": "r",
+   "fo": 45,
+   "to": "stops",
+   "ts": "l",
+   "to_off": 45
+  },
+  {
+   "from": "driver",
+   "fs": "r",
+   "fo": 108,
+   "to": "pbranch",
+   "ts": "l",
+   "to_off": 30,
+   "route": "hvh",
+   "mid": 737,
+   "strong": true
+  },
+  {
+   "from": "driver",
+   "fs": "r",
+   "fo": 166,
+   "to": "parked",
+   "ts": "l",
+   "to_off": 40
+  },
+  {
+   "from": "driver",
+   "fs": "b",
+   "fo": 112,
+   "to": "spec",
+   "ts": "t",
+   "to_off": 70,
+   "route": "vhv",
+   "mid": 640,
+   "strong": true
+  },
+  {
+   "from": "verify",
+   "fs": "t",
+   "fo": 50,
+   "to": "driver",
+   "ts": "b",
+   "to_off": 180,
+   "route": "vhv",
+   "mid": 640,
+   "strong": true
+  },
+  {
+   "from": "spec",
+   "fs": "r",
+   "to": "plan",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "plan",
+   "fs": "r",
+   "to": "build",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "build",
+   "fs": "r",
+   "to": "verify",
+   "ts": "l",
+   "strong": true
+  },
+  {
+   "from": "verify",
+   "fs": "b",
+   "fo": 70,
+   "to": "plan",
+   "ts": "b",
+   "to_off": 70,
+   "route": "vhv",
+   "mid": 846,
+   "strong": true
+  },
+  {
+   "from": "rules",
+   "fs": "r",
+   "fo": 30,
+   "to": "specsrepo",
+   "ts": "l",
+   "to_off": 40
+  },
+  {
+   "from": "pbranch",
+   "fs": "b",
+   "to": "record",
+   "ts": "t",
+   "strong": true
+  },
+  {
+   "from": "record",
+   "fs": "b",
+   "to": "pr",
+   "ts": "t",
+   "strong": true
+  },
+  {
+   "from": "pr",
+   "fs": "b",
+   "to": "main",
+   "ts": "t",
+   "strong": true
+  }
+ ],
+ "legend": [
+  {
+   "kind": "you",
+   "text": "you act in this box"
+  },
+  {
+   "kind": "gate",
+   "text": "the plugin's own gate or the driver refuses here: a script, no model"
+  },
+  {
+   "kind": "script",
+   "text": "a check script"
+  },
+  {
+   "kind": "loopglyph",
+   "text": "a loop, with its limit"
+  }
+ ],
+ "pills_title": "What it refuses, for example",
+ "pills": [
+  "a test changed after it was locked",
+  "code without a spec",
+  "loop files in your repo",
+  "an unverified commit merged",
+  "secret-named files"
+ ],
+ "own": {
+  "label": "+ guard scan packs",
+  "line": "report, enforce or off"
+ },
+ "footer": "Nothing reaches the default branch except the one pull request that a person merges."
 }
