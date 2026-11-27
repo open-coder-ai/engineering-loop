@@ -16,8 +16,9 @@ Three routes, from safest to most work. Install first: [Installation](installati
 
 It is a real run of the real loop on a small built-in use case, in a sandbox on your machine. The only remote is a
 bare repository on disk, so nothing is pushed to a git host and no pull request is opened. At the end
-`dry_run.py report` prints `dry run: PASS` or `FAIL`, and the sandbox is removed (`--keep` keeps it; a failed one
-is always kept). `--case project-three-items` runs a three-item project instead.
+`dry_run.py report` prints `dry run: PASS` or `FAIL`. After a pass the skill runs `dry_run.py clean` to remove the
+sandbox, unless you gave the slash command `--keep`; a failed sandbox is kept. `--case project-three-items` runs a
+three-item project instead.
 
 What it shows: an agent can follow the skills end to end in your tool, and the scripts and the gate work there.
 What it does not show: anything about GitHub (pull requests, CI, branch protection) or about a real project's size.
@@ -80,13 +81,12 @@ Project mode is the loop's main use: one approval, then an unattended run throug
 An item that needs a person (an ambiguous requirement, a guardrail refusal only you can clear) is parked, not
 guessed. An item that depends on a failed item is blocked.
 
-## What a run has cost
+## What has been run
 
-Measured, not typical. The sixth live project dry run (2026-11-26; Claude Code 2.1.332, plugin 0.12.6, Windows
-PowerShell 5.1) merged all three items of the built-in `project-three-items` case on the first attempt in auto
-permission mode, with no command denied to an item session. The driver reported 1 h 22 min 5 s wall clock and USD
-25.1089; the judging session added USD 0.8662. That is one small case in a sandbox, not an average and not a real
-repository. More in [Compatibility](compatibility.md).
+The sixth live project dry run (2026-11-26; Claude Code 2.1.332, plugin 0.12.6, Windows PowerShell 5.1) merged all
+three items of the built-in case on the first attempt, with no command denied to an item session; the driver
+reported 1 h 22 min 5 s wall clock. That is one small case in a sandbox, not an average and not a real repository.
+The history of all six is in [Live project dry runs](dry-runs.md).
 
 ## Next
 

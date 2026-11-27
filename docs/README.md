@@ -15,6 +15,7 @@ New here? Read [Getting started](getting-started.md), then [Concepts](concepts.m
 | [Reference](reference.md) | The scripts a person runs, with their commands |
 | [Comparison](comparison.md) | Where the loop sits among other spec-driven and agent-loop projects |
 | [Compatibility](compatibility.md) | Which agents and systems work, and the evidence for each |
+| [Live project dry runs](dry-runs.md) | The six live runs of the built-in project case, as recorded |
 | [Roadmap](roadmap.md) | What is in review, approved and proposed |
 | [Decisions](decisions.md) | The public decisions behind the design |
 | [Standards](STANDARDS.md) | Which standards and patterns the loop uses, plans to use and does not use |
