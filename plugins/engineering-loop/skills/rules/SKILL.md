@@ -160,7 +160,7 @@ Each task in the plan has a sizing block of facts (files, module, public interfa
   Where the tool reports no token count, do not guess one: the run summary says "unmeasured".
 
 ## Hard stops (the only things automation never does on its own)
-- Push or commit directly to the production repo's default branch; force-push; rewrite published history.
+- Push or commit directly to the production repo's default branch; force-push (the gate refuses it); rewrite published history.
 - Delete data, drop tables, remove branches other than the loop's own feature branch.
 - Read, print, commit or change secrets and credentials.
 - Publish a package or a release, deploy to production, or spend money, unless the repo's config says the loop may.

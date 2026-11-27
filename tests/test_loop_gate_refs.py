@@ -67,7 +67,6 @@ class Refs(base.Blind):
                         "git symbolic-ref HEAD", "git symbolic-ref --short HEAD", "git update-ref refs/heads/other abc",
                         "git push origin loop/001-export", "git push -u origin loop/001-export",
                         "git fetch origin main:main", "git fetch origin loop/001-export",
-                        "git push origin --delete feature", "git push origin :feature", "git push -d origin feature",
                         "git worktree add ../wt other", "git worktree add ../wt loop/001-export",
                         "git worktree add -b feature ../wt main", "git worktree list"):
             self.assertIsNone(self.hook(command), command)

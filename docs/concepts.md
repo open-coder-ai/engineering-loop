@@ -34,7 +34,9 @@ secret-named files. It runs in three layers:
    mistakes, not a boundary. A PowerShell tool call on a `loop/` branch is refused unread, because the gate reads
    POSIX shell only. The hook also matches Write, Edit, MultiEdit and NotebookEdit calls and judges them by
    path: it refuses an agent's write to the loop's own state files (see below) and passes any other file unread.
-   A tool the matcher does not name is not seen.
+   A tool the matcher does not name is not seen. In a production repo the loop knows it also refuses, from any
+   branch, a `git push` that forces or deletes: `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec or
+   a `:branch` refspec.
 2. As optional git hooks a person installs (`loop_gate.py git-hooks install`), which judge what is really committed,
    merged and pushed.
 3. As direct `check` calls the skills tell the orchestrator to run. Nothing forces an agent to run them.
@@ -108,5 +110,5 @@ agent's merge there. In practice every run stops at a pull request.
 ## Guardrails and Chock
 
 The loop's own five rules need nothing installed. Everything more general (secrets, destructive commands,
-force-pushes, CI changes) is [Chock's](https://github.com/open-coder-ai/chock), at the repo level, the agent level,
+CI changes) is [Chock's](https://github.com/open-coder-ai/chock), at the repo level, the agent level,
 both or neither, chosen by a person. See [Chock integration](chock-integration.md).

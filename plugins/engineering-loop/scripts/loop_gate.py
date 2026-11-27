@@ -16,6 +16,7 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
+import gate_push
 import loop_paths
 import project_verify
 import verify_record
@@ -2698,6 +2699,10 @@ class Judge:
             found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
                          "merges into it.")
         configured = [] if push_operands(args) else bare_specs(args, options, where, current)
+        found += gate_push.refusal(args, configured)
+        if gate_push.built(args):
+            found += self.unreadable(where, "a push names an option or refspec that a variable or a command "
+                                     "substitution builds")
         for source, destination in pushed_refs(args, current, configured):
             if source and LOOP_PREFIX.match(destination) and source != destination:
                 found.append(f"git push sends {source} onto {destination}: a loop branch is pushed only from its own "

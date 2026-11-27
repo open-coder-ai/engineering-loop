@@ -39,6 +39,20 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `git restore --source` and `git checkout <rev> -- <paths>` unless the rev is HEAD or behind it (`git merge-base
   --is-ancestor`); a rev that names no commit is refused. It also refuses `gh alias set|import|delete` and
   `gh config set`, which change what later commands mean. Agents never delete a loop branch: a person does.
+- In a known production repo it refuses a `git push` (and `git send-pack`) that forces or deletes, from any checked-out
+  branch: `-f` (also in a bundle such as `-fu`), `--force`, `--force-with-lease[=...]`, `--force-if-includes`,
+  `--mirror`, `--prune`, `--delete` or `-d`, an abbreviation of these long options, a refspec with a leading `+`, and a
+  refspec with an empty source (`:branch`). With no refspec on the command it reads `remote.<name>.push` and
+  `remote.<name>.mirror` as the push would, from the command's `-c` options and from the repo's, user's and system's
+  git config, and refuses a `+` or `:branch` refspec or a mirror there; a git alias that pushes with one of these
+  is read like the push. An option or refspec that starts with `-`, `+` or `:` and holds a variable or a command
+  substitution is refused as unreadable on a loop branch. Tags are not judged apart: `--tags` and `--follow-tags`
+  pass, and `+refs/tags/x` and `:refs/tags/x` are refused like any other refspec. It does not see: a force
+  configured in a file the command changes before it runs, a whole word that a variable holds (`git push origin $F`,
+  where `$F` is not set in the same command), a `-c remote.<name>.receivepack=` program, a server-side force or
+  delete (`gh api` to `git/refs`, a repository setting), and a push run by a script or program it cannot read.
+  A push inside a heredoc or an `eval` built at run time follows the unreadable rule above: refused on a loop branch,
+  not read elsewhere.
 - Commits brought onto a loop branch by `cherry-pick`, `merge`, `am` or `rebase` are judged only by the tree check at
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
   person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the gate.
