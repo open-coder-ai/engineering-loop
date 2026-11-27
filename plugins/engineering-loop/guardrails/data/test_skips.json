@@ -1,0 +1,22 @@
+{
+  "_": "Test-skip markers. A test file is one whose path matches a test_paths regex. A rule with scope 'line' reports any matching line; scope 'statement' reports a call that starts a statement and, in Python, only when no if/elif/else/try/except/finally/for/while/match/case encloses it inside its function.",
+  "test_paths": [
+    "(^|/)tests?/",
+    "(^|/)__tests__/",
+    "(^|/)spec/",
+    "(^|/)test_[^/]*\\.py$",
+    "_test\\.(?:py|go|rs)$",
+    "\\.(?:test|spec)\\.[cm]?[jt]sx?$",
+    "Tests?\\.(?:java|kt|cs)$"
+  ],
+  "rules": [
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*@(?:unittest\\.)?skip\\s*\\(", "what": "unconditional skip decorator"},
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*@pytest\\.mark\\.skip\\b(?!if)", "what": "unconditional skip mark"},
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*pytestmark\\s*=\\s*pytest\\.mark\\.skip\\b(?!if)", "what": "unconditional skip mark"},
+    {"ext": [".py"], "scope": "statement", "regex": "^\\s*(?:self\\.skipTest|pytest\\.skip|raise\\s+(?:unittest\\.)?SkipTest)\\s*\\(", "what": "unconditional skip call"},
+    {"ext": [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"], "scope": "line", "regex": "\\b(?:it|test|describe|context)\\.skip\\b", "what": "skipped test"},
+    {"ext": [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"], "scope": "line", "regex": "(?<![\\w.])(?:xit|xtest|xdescribe|xcontext)\\s*\\(", "what": "skipped test"},
+    {"ext": [".java", ".kt"], "scope": "line", "regex": "^\\s*@(?:Disabled|Ignore)\\b", "what": "disabled test"},
+    {"ext": [".rs"], "scope": "line", "regex": "^\\s*#\\[ignore\\b", "what": "ignored test"}
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "_": "The test-fixture marker. In a test file a line holding line_marker, or any line of a file holding file_marker in its first file_marker_lines lines, is not reported by secrets/credential-pattern; each use is reported as a warning (secrets/fixture-marker-used), so the person who merges sees it. A test file is: under a top-level folder in top_dirs; or under a __tests__ folder; or named like name_globs. Never a file whose name secret_files.json lists, and a file with an extension in never_outside_top_dirs only under a top-level top_dirs folder.",
+  "line_marker": "guard-scan: fixture",
+  "file_marker": "guard-scan: fixture-file",
+  "file_marker_lines": 5,
+  "top_dirs": [
+    "tests",
+    "test"
+  ],
+  "nested_dirs": [
+    "__tests__"
+  ],
+  "name_globs": [
+    "test_*.py",
+    "*_test.py",
+    "*_test.go",
+    "*.test.js",
+    "*.test.ts",
+    "*.test.jsx",
+    "*.test.tsx",
+    "*.spec.js",
+    "*.spec.ts",
+    "*.spec.jsx",
+    "*.spec.tsx"
+  ],
+  "never_outside_top_dirs": [
+    ".env",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".toml",
+    ".ini",
+    ".properties"
+  ]
+}

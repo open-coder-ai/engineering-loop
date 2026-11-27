@@ -1,0 +1,20 @@
+{
+  "_": "Lockfile base name -> the manifest base names that may explain a change to it, looked for in the same folder.",
+  "pairs": {
+    "package-lock.json": ["package.json"],
+    "npm-shrinkwrap.json": ["package.json"],
+    "yarn.lock": ["package.json"],
+    "pnpm-lock.yaml": ["package.json", "pnpm-workspace.yaml"],
+    "bun.lock": ["package.json"],
+    "bun.lockb": ["package.json"],
+    "Cargo.lock": ["Cargo.toml"],
+    "poetry.lock": ["pyproject.toml"],
+    "uv.lock": ["pyproject.toml"],
+    "pdm.lock": ["pyproject.toml"],
+    "Pipfile.lock": ["Pipfile"],
+    "Gemfile.lock": ["Gemfile", "gems.rb"],
+    "composer.lock": ["composer.json"],
+    "go.sum": ["go.mod"],
+    "packages.lock.json": ["packages.config", "Directory.Packages.props"]
+  }
+}

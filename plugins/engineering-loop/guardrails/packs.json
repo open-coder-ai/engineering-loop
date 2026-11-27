@@ -1,0 +1,33 @@
+{
+  "_": "The pack index: guard_scan.py reads it and nothing else names a pack. A pack lists the check ids the registry in guard_scan.py maps to functions. Every pack ships in report mode.",
+  "packs": [
+    {
+      "id": "loop-basics",
+      "title": "Secrets, supply chain, hidden text and test skips",
+      "purpose": "Refuses a change that adds a secret, a secret-named file, an unpinned CI action, an install script, a lockfile edit with no manifest edit, hidden characters or an unconditional test skip.",
+      "propose_when": [
+        "any project",
+        "source code",
+        "secrets",
+        "dependencies",
+        "package.json",
+        "lockfile",
+        "github actions",
+        "ci workflow",
+        "tests"
+      ],
+      "checks": [
+        "secrets/credential-pattern",
+        "secrets/fixture-marker-used",
+        "secrets/secret-file-name",
+        "supply-chain/unpinned-action",
+        "supply-chain/install-script",
+        "supply-chain/lockfile-without-manifest",
+        "text/invisible-character",
+        "tests/unconditional-skip"
+      ],
+      "mode": "report",
+      "unscanned": "fail"
+    }
+  ]
+}
