@@ -3255,9 +3255,9 @@ FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
 def file_judged(tool, path, repo):
-    """Return the hook's refusal for a Write or Edit tool call on one of the loop's own state files, else nothing.
+    """Return the hook's refusal for a file-tool call on one of the loop's own state files, else nothing.
 
-    The plugin's hook matcher sends Write and Edit calls here; MultiEdit and NotebookEdit are not matched.
+    The hook matcher sends Write, Edit, MultiEdit and NotebookEdit calls here; a tool it does not name is not seen.
     """
     if not path:
         return ""

@@ -20,6 +20,7 @@ a later entry can supersede an earlier one.
 | 2026-11-27 | Findings grading and EARS spec wording are trials first, off by default | A new format should be compared with the current one in a dry run before it becomes the default | [Roadmap](roadmap.md) |
 | 2026-11-27 | The spec importer ships marked experimental | It is new; the mark tells readers not to rely on it yet | [Roadmap](roadmap.md) |
 | 2026-11-27 | The name stays `engineering-loop`; the tagline is "From idea to one governed pull request" | The maintainer's choice. The name is open to change later | [README](../README.md) |
+| 2026-11-27 | The gate's hook matcher also includes MultiEdit and NotebookEdit | So every file-editing tool the plugin knows reaches the hook, not only Write and Edit; this supersedes the 2026-11-26 row's note that they were not matched (plugin 0.12.21). A tool the matcher does not name is still not seen; the driver's hash record is the second layer | `hooks/claude-hooks.json`, [Changelog](../CHANGELOG.md) |
 | 2026-11-27 | No file over 250 lines, tests included; new files obey now | Small files are easier to review | [Roadmap](roadmap.md) |
 | 2026-11-27 | The internal handoff notes leave the public tree | They were working notes, not documentation | This change |
 

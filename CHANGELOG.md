@@ -15,6 +15,15 @@ under the version heading when the version is cut.
 
 ## Unreleased
 
+### Changed
+- The hook matcher now sends MultiEdit and NotebookEdit calls to the gate as well as Bash, PowerShell, Write and Edit
+  (a change to the owner-only `hooks/claude-hooks.json`), so a MultiEdit or NotebookEdit to the loop's own state files is
+  refused like a Write or Edit; the gate reads a NotebookEdit's `notebook_path` and the other file tools' `file_path`.
+  Plugin 0.12.21 aligns the pages that said these two tools were not seen (SECURITY.md, STANDARDS, concepts, architecture,
+  decisions, `gate-layers.md`, the `file_judged` docstring) and adds end-to-end tests for both tools. Still not seen: 8.3
+  short names, creating an alias of a state file, and any tool the matcher does not name; the driver's hash record of
+  `status.json` and `status.md` is the second layer.
+
 ### Added
 - Follow-ups to the driver-run guard scan: a preflight line that names the guard scan but is not written exactly as
   `- Guard scan: ...` or `- Guard scan required: ...` (no dash, other case or spacing) is refused by
