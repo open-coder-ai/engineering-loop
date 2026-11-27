@@ -80,9 +80,9 @@
   {"from": "rules", "fs": "b", "fo": 56, "to": "challenger", "ts": "r", "to_off": 60, "route": "vh"}
  ],
  "legend": [
-  {"tag": "HUMAN", "text": "a person decides or acts"},
-  {"tag": "AGENT", "text": "a model session does the work"},
-  {"tag": "SCRIPT", "text": "a plain script, no model"},
+  {"tag": "HUMAN", "text": "Human: a person decides or acts"},
+  {"tag": "AGENT", "text": "Agent: a model session does the work"},
+  {"tag": "SCRIPT", "text": "Script: a plain script, no model"},
   {"kind": "gate", "text": "the plugin's own gate or the driver refuses here: a script, no model"},
   {"kind": "script", "text": "a check script"},
   {"kind": "loopglyph", "text": "a loop, with its limit"}

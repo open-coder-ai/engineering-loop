@@ -61,9 +61,9 @@
   {"from": "gate", "fs": "r", "fo": 116, "to": "p6", "ts": "l", "to_off": 69, "route": "hvh", "mid": 697, "dash": true}
  ],
  "legend": [
-  {"tag": "HUMAN", "text": "a person decides or acts"},
-  {"tag": "AGENT", "text": "a model session"},
-  {"tag": "SCRIPT", "text": "a plain script, no model"},
+  {"tag": "HUMAN", "text": "Human: a person decides or acts"},
+  {"tag": "AGENT", "text": "Agent: a model session"},
+  {"tag": "SCRIPT", "text": "Script: a plain script, no model"},
   {"tag": "CLAUDE CODE", "text": "enforced by Claude Code, set by the driver"},
   {"kind": "gate", "text": "refuses or parks: a script, no model"},
   {"kind": "client", "text": "a limit Claude Code enforces"},

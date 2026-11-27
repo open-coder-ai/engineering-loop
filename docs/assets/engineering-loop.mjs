@@ -209,7 +209,16 @@ const boardFlow = () => {
     ? `<div class="badge loop"><span class="glyph">↻</span>${esc(k.label)}</div>`
     : k.kind === 'client' ? `<div class="badge client"><span class="dot"></span>${esc(k.label)}</div>`
     : `<div class="badge ${k.kind}"><span class="diamond"></span>${esc(k.label)}</div>`;
-  const tags = (b) => (b.actor || []).map((a) => `<span class="actor ${a.toLowerCase().replace(/\W+/g, '')}">${esc(a)}</span>`).join('');
+  // Actor badges: simple vector icons drawn here, one per actor; a word pill where no icon says it.
+  const ICONS = {
+    HUMAN: '<circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" fill="currentColor"/>',
+    AGENT: '<path d="M12 7V3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="2.8" r="1.8" fill="currentColor"/><rect x="3.5" y="7" width="17" height="14" rx="4" fill="currentColor"/><rect x="1" y="11.5" width="2.5" height="5" rx="1.2" fill="currentColor"/><rect x="20.5" y="11.5" width="2.5" height="5" rx="1.2" fill="currentColor"/><circle cx="8.8" cy="13.4" r="2.1" fill="#FBF7EE"/><circle cx="15.2" cy="13.4" r="2.1" fill="#FBF7EE"/><rect x="8.5" y="17.2" width="7" height="1.8" rx=".9" fill="#FBF7EE"/>',
+    SCRIPT: '<rect x="1.5" y="3.5" width="21" height="17" rx="3.5" fill="currentColor"/><path d="M6.5 9l4 3.2-4 3.2" fill="none" stroke="#FBF7EE" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.8 16h5" stroke="#FBF7EE" stroke-width="2.2" stroke-linecap="round"/>',
+  };
+  const tag = (a) => ICONS[a]
+    ? `<span class="ico ${a.toLowerCase()}" title="${esc(a)}"><svg viewBox="0 0 24 24" width="20" height="20">${ICONS[a]}</svg></span>`
+    : `<span class="actor ${a.toLowerCase().replace(/\W+/g, '')}">${esc(a)}</span>`;
+  const tags = (b) => (b.actor || []).map(tag).join('');
   const box = (b) => `<div class="card box${(b.actor || []).join() === 'HUMAN' ? ' solo' : ''}" id="${b.id}" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;${b.h ? `height:${b.h}px;` : ''}background:${P.fill[b.fill]}">`
     + `${b.actor ? `<div class="actors">${tags(b)}</div>` : ''}<div class="name">${esc(b.name)}</div><div class="line">${esc(b.line)}</div>${(b.chips || []).map(chip).join('')}`
     + (b.where ? `<div class="where">${esc(b.where)}</div>` : '') + '</div>';
@@ -238,7 +247,9 @@ const boardFlow = () => {
 .box{position:absolute;padding:9px 9px 8px}.box .name{font-size:14.5px;line-height:18px}.box .line{font-size:13px;line-height:16px}
 .box .badge{white-space:normal;font-size:12.5px;line-height:14px;border-radius:10px;align-items:flex-start;padding:3px 6px;margin-top:5px}
 .box .badge .diamond,.box .badge .glyph{margin-top:2px}.box .where{font-size:11px}
-.box.solo{border:3px solid ${P.ink}}.actors{position:absolute;right:7px;top:-10px;display:flex;gap:3px;z-index:3}
+.box.solo{border:3px solid ${P.ink}}.actors{position:absolute;right:7px;top:-19px;display:flex;gap:4px;z-index:3}
+.ico{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink};flex:none}
+.ico svg{position:static;overflow:hidden}.ico.human{background:${P.ink};color:#fff}.ico.agent{border-color:#2F5F9E;color:#2F5F9E}.ico.script{border-color:${P.grey};color:${P.soft}}
 .actor{padding:1px 4px;border-radius:999px;font-size:10px;line-height:13px;font-weight:700;letter-spacing:.03em;white-space:nowrap;border:1.5px solid ${P.ink};background:${P.paper};color:${P.ink}}
 .actor.human{background:${P.ink};color:#fff}.actor.agent{border-color:#2F5F9E;color:#2F5F9E}.actor.script{border-color:${P.grey};color:${P.soft}}.actor.claudecode{border-style:dashed;border-color:${P.grey};color:${P.soft}}
 .frame{position:absolute;margin:0;align-self:auto;z-index:0}.frame b{font-size:14px}.frame.repo b{left:12px}
