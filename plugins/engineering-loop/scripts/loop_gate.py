@@ -3285,7 +3285,7 @@ def hook():
         repo = payload.get("cwd") or "."
         command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
         targets = [payload["tool_input"][key] for key in ("file_path", "notebook_path")
-                   if tool in FILE_TOOLS and key in payload["tool_input"].keys()]
+                   if tool in FILE_TOOLS and payload["tool_input"].get(key) is not None]
         if not isinstance(command, str) or not isinstance(repo, str) \
                 or not all(isinstance(item, str) and "\0" not in item for item in targets):
             raise TypeError("the command or folder is not text")

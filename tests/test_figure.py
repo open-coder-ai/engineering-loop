@@ -112,8 +112,8 @@ class ProjectFigure(unittest.TestCase):
             for check in card.get("checks", []):
                 self.assertTrue(os.path.exists(os.path.join(PLUGIN, "scripts", check["script"])), check["script"])
 
-    def test_it_names_the_project_skill_and_the_project_scripts(self):
-        self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", "project", "SKILL.md")))
+    def test_it_names_the_idea_to_pr_skill_and_the_project_scripts(self):
+        self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md")))
         scripts = {check["script"] for card in self.cards for check in card.get("checks", [])}
         self.assertLessEqual({"check_backlog.py", "preflight.py", "project_run.py", "project_verify.py", "loop_gate.py"},
                              scripts)
@@ -123,7 +123,7 @@ class ProjectFigure(unittest.TestCase):
         self.assertIn("project-loop.png", single["project_note"])
         drawn = {check["script"] for stage in single["stages"] for check in stage["checks"]}
         self.assertFalse(drawn & {"check_backlog.py", "preflight.py", "project_run.py", "project_verify.py"})
-        self.assertNotIn("skills/project/agents/backlog-challenger-agent.md",
+        self.assertNotIn("skills/idea-to-pr/agents/backlog-challenger-agent.md",
                          {agent["file"] for stage in single["stages"] for group in stage["groups"]
                           for agent in group["agents"]})
 

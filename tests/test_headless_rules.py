@@ -29,7 +29,7 @@ NOT_RUN = (
 # Spans that name a command without running it (a project lists git checkout or git switch itself).
 NAMES = ("git -C", "git switch", "git ls-remote")
 # Skill folders a person's session runs (their commands are not an item session's).
-PERSON_SKILLS = ("project", "dry-run", "setup", "retro")
+PERSON_SKILLS = ("idea-to-pr", "dry-run", "setup", "retro")
 # Built in read-only commands: Claude Code runs them without a rule (permissions page, "Read-only commands").
 READ_ONLY = ("git status", "git diff")
 # gh is allowed only through a project's own prefixes (its preflight.md); the driver adds none.
@@ -127,7 +127,7 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
         commands = [command for _, command in skill_commands()]
         self.assertGreater(sum("/scripts/" in command for command in commands), 40)
         self.assertTrue(any(command.startswith("git -C ") for command in commands))
-        self.assertFalse(any("/skills/setup/" in command or "/skills/project/" in command for command in commands))
+        self.assertFalse(any("/skills/setup/" in command or "/skills/idea-to-pr/" in command for command in commands))
 
     def test_every_script_call_is_allowed_unless_only_a_person_runs_it(self):
         rules, refused = session_rules(), []

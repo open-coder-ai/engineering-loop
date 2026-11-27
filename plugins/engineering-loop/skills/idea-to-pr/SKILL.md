@@ -1,10 +1,10 @@
 ---
-name: project
+name: idea-to-pr
 description: Project intake for the engineering loop. Turn an idea or existing documents into a project folder (brief, rules, decisions, backlog, preflight, human checks) that a person approves, checked by an independent backlog challenger agent; or, with `finish`, prepare the final record of a project run. Use before a project run, never inside one.
 argument-hint: "[idea | path to documents | finish]"
 ---
 
-# Engineering loop: project
+# Engineering loop: idea-to-pr
 
 Input: $ARGUMENTS
 
@@ -47,11 +47,7 @@ what is marked, so that `check` and the challenger judge the finished folder.
 1. **The idea.** Goal, users, goals G1..., what is not being done: `brief.md`.
 2. **Feasibility.** Find what could change the design; run those tests now with the person and record each result
    (preflight "Feasibility tests done at intake"). An item whose result could change the design is not an item.
-3. **Decisions.** Every choice the rules call architectural, plus the security model and the allowed dependencies,
-   each with a reason: `decisions.md`. Walk the Stack parts in the order of the template's comment, then fill
-   `## Runs on` or its `none:` line. What it needs becomes human checks (6), `infra` items (7) and key names (8).
-   It records where the project runs; the loop deploys nothing.
-4. **UX design (only when a person operates a screen).** Ask once whether the project has screens; "no" skips the
+3. **Design (only when a person operates a screen).** Ask once whether the project has screens; "no" skips the
    step and writes nothing (no `design.md`, no `Screens:` line in the backlog). Otherwise guide the person through
    `project-design.md`, in batches, one recommendation with every question, in this order: who does what (from the
    brief's Users) → the screen list → the flows → each screen's layout, controls, states and wording → the visual
@@ -60,7 +56,12 @@ what is marked, so that `check` and the challenger judge the finished folder.
    the mocks in a browser and says what to change → revise until they accept. If they ask to use a design skill of
    their own tool for the drafts, you may; the files and their format stay the template's. Then: each screen gets
    a human check in step 6, each item with Areas `ui` names its `Screens:` in the backlog, and a choice the person
-   settled goes to `decisions.md`. How a screen looks is a human check; the loop checks only structure.
+   settles goes to `decisions.md`, which step 4 continues. How a screen looks is a human check; the loop checks only
+   structure.
+4. **Stack and where it runs.** Every choice the rules call architectural, plus the security model and the allowed
+   dependencies, each with a reason: `decisions.md`. Walk the Stack parts in the order of the template's comment (the UI
+   framework follows the screens designed in step 3), then fill `## Runs on` or its `none:` line. What it needs becomes human checks (6), `infra` items (7) and key names (8).
+   It records where the project runs; the loop deploys nothing.
 5. **Rules.** Standing rules, each naming how it is enforced, sensitive paths, paths the loop must not change, any
    project check packs: `rules.md`, `checks/`.
 6. **Human checks.** Everything only a person can do: `human-checks.md`, each tied to its items; with a design, one
