@@ -20,7 +20,7 @@ class ChangedFile(NamedTuple):
     new: Optional[str]
     kind: str = "modified"  # added, modified, deleted, renamed, or unchanged (the baseline view)
     old_path: Optional[str] = None
-    skipped: Optional[str] = None  # binary or huge: no text, the name and kind still count
+    skipped: Optional[str] = None  # too-large, unreadable or submodule: no text, the name and kind still count
 
 
 class Finding(NamedTuple):
@@ -30,7 +30,7 @@ class Finding(NamedTuple):
     file: str
     line: int
     message: str
-    severity: str  # blocker or minor
+    severity: str  # blocker (SARIF error), warning, or minor (note)
     key: str = ""
 
 
@@ -57,10 +57,34 @@ def compiled(name):
 
 
 def lines_of(text):
-    """Return the lines of a text, numbered from 1 as git does, a CR before the newline dropped."""
-    return [(number, line.rstrip("\r")) for number, line in enumerate(text.split("\n"), 1)]
+    """Return the lines of a text, numbered from 1, CRLF and CR-only endings read as newlines."""
+    return list(enumerate(split_lines(text).split("\n"), 1))
 
 
-def finding(check, file, number, message, line):
-    """Return a blocker finding whose identity is the stripped text of its line."""
-    return Finding(check, file.path, number, message, "blocker", line.strip())
+def finding(check, file, number, message, line, severity="blocker"):
+    """Return a finding whose identity is the stripped text of its line."""
+    return Finding(check, file.path, number, message, severity, line.strip())
+
+
+def glob_regex(pattern):
+    """Return the regular expression of a path glob: ** crosses folders, * and ? stay inside one, **/ may be empty."""
+    out, index = "", 0
+    while index < len(pattern):
+        if pattern.startswith("**/", index):
+            out, index = out + "(?:.*/)?", index + 3
+        elif pattern.startswith("**", index):
+            out, index = out + ".*", index + 2
+        else:
+            char = pattern[index]
+            out, index = out + ("[^/]*" if char == "*" else "[^/]" if char == "?" else re.escape(char)), index + 1
+    return re.compile(out + r"\Z")
+
+
+def is_test_path(path):
+    """Say whether a path matches a test_path_globs glob of fixtures.json."""
+    return any(glob_regex(item).match(path) for item in data("fixtures.json")["test_path_globs"])
+
+
+def split_lines(text):
+    """Return a text with CRLF and lone CR read as newlines, so a CR-only file has lines too."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")

@@ -16,10 +16,32 @@ Secret file names are not here: `scripts/secret_files.json` is the one copy, sha
 
 ## The fixture marker (loop's own)
 
-A line that holds `guard-scan: fixture` (in a comment, any syntax) is not reported by the secret-pattern check, and
-neither is any line of a file that holds `guard-scan: fixture-file` in its first five lines. Use it only for a made-up
-value in a test. The marker is visible in the diff, so a person reading it sees the claim. It does not apply to the
-other checks: hidden characters, unpinned actions and the rest are reported whether marked or not.
+In a test path (the globs in `fixtures.json`: `tests/**`, `**/test_*`, `**/*_test.*`, `**/__tests__/**`,
+`**/fixtures/**` and the like) a line that holds `guard-scan: fixture`, or any line of a file that holds
+`guard-scan: fixture-file` in its first five lines, is not reported by `secrets/credential-pattern`. Every use is
+itself reported as a `note` (`secrets/fixture-marker-used`), so a reviewer sees each claim. Outside test paths the
+marker is ignored. It does not apply to any other check.
+
+## Where a source is cited
+
+- `install_scripts.json`: npm docs, using-npm/scripts (npm ci and npm install run preinstall, install, postinstall,
+  prepublish, preprepare, prepare, postprepare), read 2026-11-27.
+
+## Known limits (what these checks do not catch)
+
+- Secrets: split, concatenated, base64 or otherwise encoded values; a value the pattern does not know.
+- Skips: `skipIf(True)` and `if True: self.skipTest()` count as conditional; `.only` and focused tests are not
+  reported; JS and Java conditionals are not analysed; Go is not covered.
+- Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
+- Hidden text: homoglyphs and mixed-script identifiers.
+- Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
+  lines in a flow mapping, a comment between `uses:` and its next-line value, and reusable workflows named in other
+  keys are not read.
+- A file over `limits.json`'s byte cap is not scanned and is reported as `scan/file-not-scanned`. A submodule is not
+  scanned, and nor is a file with an image, font, archive or other suffix in `limits.json` (`binary_extensions`: read as
+  text it makes false hidden-character hits); only its name is judged. A text file is read as UTF-8 with replacement (UTF-16 on a BOM; NUL bytes dropped), which can miss a secret
+  split by a bad byte.
+- Line numbers count CR-only endings as newlines, which git does not.
 
 ## Names and words, and the conventions they follow
 
@@ -27,9 +49,13 @@ other checks: hidden characters, unpinned actions and the rest are reported whet
   stable once shipped. Pack ids are lowercase kebab-case. `checks.json` carries `cwe` (MITRE CWE ids) only where the
   check detects that weakness: hard-coded credentials (CWE-798) and an action not pinned to a commit (CWE-829).
 - `scan --format json` follows SARIF 2.1.0 words: each result has `ruleId` (the check id), `level`, `message.text` and
-  a location `uri` (repo-relative, forward slashes) and `startLine` (from 1; a finding about a whole file says 1).
-  A blocker is level `error`, a minor finding `warning`, so a later SARIF export wraps these rows.
+  `locations[].physicalLocation.artifactLocation.uri` (repo-relative, forward slashes) and `.region.startLine` (from 1;
+  a finding about a whole file says 1). A blocker is level `error`, a warning `warning`, a minor finding `note`, so a
+  later SARIF export wraps these rows.
 - The findings text keeps the loop's words: level `error` is `blocking:`, `warning` and `note` are `non-blocking:`.
 - Each pack's `outcome` is the JUnit-style quartet: `pass` (ran, no blocker), `fail` (a blocker, whatever the mode),
   `skipped` (nothing to scan), `error` (a check could not run; the exit code is 2).
 - Pack modes are `report` and `enforce`. No timestamp is written.
+- `error` is blocking only in an `enforce` pack; in a `report` pack every row is `non-blocking:` and says it would
+  block in enforce mode, so a row never says blocking when nothing is refused. `--no-header` drops the first `index:`
+  line (the index path and sha256) so the output is only rows the findings-format parser accepts.

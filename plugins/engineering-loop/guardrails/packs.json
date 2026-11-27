@@ -5,9 +5,20 @@
       "id": "loop-basics",
       "title": "Secrets, supply chain, hidden text and test skips",
       "purpose": "Refuses a change that adds a secret, a secret-named file, an unpinned CI action, an install script, a lockfile edit with no manifest edit, hidden characters or an unconditional test skip.",
-      "propose_when": ["any project", "source code", "secrets", "dependencies", "package.json", "lockfile", "github actions", "ci workflow", "tests"],
+      "propose_when": [
+        "any project",
+        "source code",
+        "secrets",
+        "dependencies",
+        "package.json",
+        "lockfile",
+        "github actions",
+        "ci workflow",
+        "tests"
+      ],
       "checks": [
         "secrets/credential-pattern",
+        "secrets/fixture-marker-used",
         "secrets/secret-file-name",
         "supply-chain/unpinned-action",
         "supply-chain/install-script",
@@ -15,7 +26,8 @@
         "text/invisible-character",
         "tests/unconditional-skip"
       ],
-      "mode": "report"
+      "mode": "report",
+      "unscanned": "fail"
     }
   ]
 }

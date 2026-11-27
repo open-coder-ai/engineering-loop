@@ -37,6 +37,14 @@ class Index(unittest.TestCase):
             self.assertIn(word, text)
         self.assertFalse(os.path.exists(os.path.join(guard_scan.DATA, "secret_files.json")))
 
+    def test_the_sources_file_cites_npm_and_documents_the_known_limits_and_the_data_names_every_listed_script(self):
+        with open(os.path.join(guard_scan.DATA, "SOURCES.md"), encoding="utf-8") as handle:
+            text = handle.read()
+        for word in ("docs, using-npm/scripts", "prepare", "base64", "skipIf(True)", ".only", "homoglyphs", "cosmetic",
+                     "fixtures.json", "scan/file-not-scanned", "physicalLocation", "--no-header"):
+            self.assertIn(word, text)
+        self.assertIn("prepare", guard_scan.data("install_scripts.json")["script_names"])
+
     def test_an_index_with_an_unknown_check_a_repeated_id_or_a_bad_mode_is_refused(self):
         with open(guard_scan.INDEX, encoding="utf-8") as handle:
             good = json.load(handle)["packs"][0]
@@ -47,7 +55,7 @@ class Index(unittest.TestCase):
                 with open(path, "w", encoding="utf-8") as handle:
                     json.dump({"packs": packs}, handle)
                 code, out, err = run_script("guard_scan.py", "packs", "--index", path)
-                self.assertEqual((code, out), (2, ""), label)
+                self.assertEqual((code, out), (2, "guardrails: not run\n"), label)
                 self.assertIn("not a valid pack index", err, label)
 
     def test_check_ids_are_namespaced_kebab_case_and_the_cwe_facts_name_only_registered_checks(self):

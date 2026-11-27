@@ -65,11 +65,11 @@ class Checks(unittest.TestCase):
         self.assertEqual(hits("supply-chain/install-script", added("web/package.json", manifest)), [("web/package.json", 5)])
         for name in ("preinstall", "install"):
             self.assertEqual(len(hits("supply-chain/install-script", added("package.json", json.dumps({"scripts": {name: "x"}})))), 1)
-        quiet = json.dumps({"scripts": {"test": "jest", "build": "tsc", "prepare": "husky", "prepublishOnly": "x"}})
+        quiet = json.dumps({"scripts": {"test": "jest", "build": "tsc", "prepublishOnly": "x", "preinstalled": "y"}})
         self.assertEqual(hits("supply-chain/install-script", added("package.json", quiet)), [])
         plugin_old, plugin_new = '{"name": "p", "version": "1.0.0"}\n', '{"name": "p", "version": "1.0.1"}\n'
         self.assertEqual(hits("supply-chain/install-script", edited(".claude-plugin/plugin.json", plugin_old, plugin_new)), [])
-        self.assertEqual(hits("supply-chain/install-script", added("package.json", "not json {")), [])
+        self.assertEqual(hits("supply-chain/install-script", added("package.json", "not json {")), [("package.json", 1)])
 
     def test_a_lockfile_changed_without_its_manifest_is_reported_and_with_it_is_not(self):
         lock = edited("package-lock.json", "{}\n", '{"a": 1}\n')

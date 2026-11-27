@@ -1,6 +1,7 @@
 {
-  "_": "The test-fixture marker. A line holding line_marker, or a file holding file_marker in its first file_marker_lines lines, is not reported by the secret-pattern check.",
+  "_": "The test-fixture marker. In a test path (test_path_globs) a line holding line_marker, or any line of a file holding file_marker in its first file_marker_lines lines, is not reported by secrets/credential-pattern; each use is itself reported as a note. Outside test paths the marker is ignored.",
   "line_marker": "guard-scan: fixture",
   "file_marker": "guard-scan: fixture-file",
-  "file_marker_lines": 5
+  "file_marker_lines": 5,
+  "test_path_globs": ["tests/**", "test/**", "**/tests/**", "**/test/**", "**/test_*", "**/*_test.*", "**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/fixtures/**"]
 }

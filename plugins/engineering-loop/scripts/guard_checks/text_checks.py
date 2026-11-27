@@ -16,23 +16,23 @@ def invisible_char(change):
     return found
 
 
-def enclosed(lines, index, words):
-    """Say whether a Python line sits inside a block opened by one of words, before its function or class begins."""
-    cursor = len(lines[index]) - len(lines[index].lstrip())
-    for before in range(index - 1, -1, -1):
-        text = lines[before]
+def conditional_lines(lines, words):
+    """Return, per line, whether a block opened by one of words encloses it inside its function (one pass, a stack)."""
+    stack, flags = [], []  # (indent, whether code under this line sits in a conditional block)
+    for text in lines:
         stripped = text.lstrip()
-        indent = len(text) - len(stripped)
-        if not stripped or stripped.startswith("#") or indent >= cursor:
+        if not stripped or stripped.startswith("#"):
+            flags.append(False)
             continue
+        indent = len(text) - len(stripped)
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        inherited = stack[-1][1] if stack else False
+        flags.append(inherited)
         first = re.match(r"(?:async\s+)?(\w+)", stripped)
         word = first.group(1) if first else ""
-        if word in ("def", "class", "lambda"):
-            return False
-        if word in words:
-            return True
-        cursor = indent
-    return False
+        stack.append((indent, False if word in ("def", "class", "lambda") else word in words or inherited))
+    return flags
 
 
 def unconditional_test_skip(change):
@@ -45,7 +45,7 @@ def unconditional_test_skip(change):
             continue
         extension = os.path.splitext(file.path)[1]
         numbered = lines_of(file.new)
-        plain = [line for _, line in numbered]
+        inside = None
         for rule in rules["rules"]:
             if extension not in rule["ext"]:
                 continue
@@ -53,7 +53,9 @@ def unconditional_test_skip(change):
             for index, (number, line) in enumerate(numbered):
                 if not pattern.search(line):
                     continue
-                if rule["scope"] == "statement" and enclosed(plain, index, blocks):
-                    continue
+                if rule["scope"] == "statement":
+                    inside = inside or conditional_lines([line for _, line in numbered], blocks)
+                    if inside[index]:
+                        continue
                 found.append(finding("tests/unconditional-skip", file, number, f"{rule['what']} is added", line))
     return found

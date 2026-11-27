@@ -1,84 +1,58 @@
 """Tests that guard_scan.py reads git, prints the loop's findings format and SARIF-worded JSON, and exits as specified."""
 import json
 import os
-import shutil
-import subprocess
 import tempfile
 import unittest
 import unittest.mock
 
-from guard_fixtures import ALL, AWS, BIDI, GITHUB, INDEX, TEST_URL, guard_scan
+from guard_fixtures import AWS, BIDI, INDEX, TEST_URL, GitCase, guard_scan
 from helpers import run_script
 
 import collect_run_summary  # noqa: E402
 
 
-class Git(unittest.TestCase):
+class Git(GitCase):
     """The command line over real commits: what git gives it, what it prints and how it exits."""
-
-    def setUp(self):
-        """Make a repository with one commit that holds an ordinary file."""
-        self.repo = tempfile.mkdtemp()
-        self.addCleanup(lambda: shutil.rmtree(self.repo, ignore_errors=True))
-        self.git("init", "-q")
-        self.git("config", "user.name", "t")
-        self.git("config", "user.email", "t@example.com")
-        self.git("config", "commit.gpgsign", "false")
-        self.commit({"README.txt": "hello\n"}, "first")
-
-    def git(self, *args):
-        """Run git in the repository and return its stdout."""
-        done = subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=True)
-        return done.stdout.strip()
-
-    def commit(self, files, message="c", remove=(), rename=()):
-        """Write files (a str is text, bytes is binary), remove or rename some, commit, and return the new sha."""
-        for old, new in rename:
-            os.makedirs(os.path.dirname(os.path.join(self.repo, *new.split("/"))) or self.repo, exist_ok=True)
-            self.git("mv", old, new)
-        for name in remove:
-            self.git("rm", "-q", name)
-        for name, content in files.items():
-            path = os.path.join(self.repo, *name.split("/"))
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "wb") as handle:
-                handle.write(content if isinstance(content, bytes) else content.encode("utf-8"))
-            self.git("add", "--", name)
-        self.git("commit", "-q", "--allow-empty", "-m", message)
-        return self.git("rev-parse", "HEAD")
-
-    def scan(self, base, head, *extra, packs=ALL):
-        """Run `scan` over base..head and return (code, stdout, stderr)."""
-        return run_script("guard_scan.py", "scan", "--repo", self.repo, "--base", base, "--head", head, "--packs", packs, *extra)
 
     def test_a_commit_that_adds_a_violation_of_each_check_is_reported_by_each(self):
         base = self.git("rev-parse", "HEAD")
         head = self.commit({
             "a.py": f'aws = "{AWS}"\n', ".env": "A=1\n", ".github/workflows/ci.yml": "steps:\n  - uses: actions/checkout@v4\n",
             "package.json": '{"scripts": {"postinstall": "node x.js"}}\n', "web/package-lock.json": "{}\n",
-            "b.py": f"x = '{BIDI}'\n", "tests/test_a.py": "@unittest.skip('x')\ndef test_a(): pass\n"})
+            "b.py": f"x = '{BIDI}'\n", "tests/test_a.py": "@unittest.skip('x')\ndef test_a(): pass\n",
+            "tests/test_m.py": f"URL = {TEST_URL}  # guard-scan: fixture\n"})
         code, out, _ = self.scan(base, head, "--format", "json")
         self.assertEqual(code, 0, "every pack ships in report mode")
         found = json.loads(out)
         self.assertEqual(sorted({item["ruleId"] for item in found["results"]}), sorted(guard_scan.REGISTRY))
-        self.assertEqual({item["level"] for item in found["results"]}, {"error"})
-        self.assertEqual(found["blockers"], len(found["results"]))
+        self.assertEqual({item["level"] for item in found["results"]}, {"error", "note"})
+        self.assertEqual(found["blockers"], len(found["results"]) - 1)
 
     def test_the_findings_format_is_the_loops_rows_then_the_count_line_and_a_clean_run_says_none(self):
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"a.py": f'aws = "{AWS}"\n'})
-        code, out, err = self.scan(base, head)
+        code, out, err = self.scan(base, head, "--no-header")
         self.assertEqual(code, 0)
         counts, message = collect_run_summary.check_findings(out, "scan")
-        self.assertEqual(counts, (1, 0), message)
-        self.assertTrue(out.startswith("blocking: [secrets/credential-pattern] a.py:1: "), out)
-        self.assertEqual(out.splitlines()[-1], "findings: 1 blocking, 0 non-blocking")
+        self.assertEqual(counts, (0, 1), "report mode: nothing is refused, so the row is non-blocking")
+        self.assertTrue(out.startswith("non-blocking: [secrets/credential-pattern] a.py:1: would block in enforce mode"), out)
+        self.assertEqual(out.splitlines()[-1], "findings: 0 blocking, 1 non-blocking")
         self.assertIn("=report/fail", err)
         quiet = self.commit({"README.txt": "hello again\n"})
-        code, out, _ = self.scan(head, quiet)
+        code, out, _ = self.scan(head, quiet, "--no-header")
         self.assertEqual((code, collect_run_summary.check_findings(out, "scan")[0]), (0, (0, 0)))
         self.assertTrue(out.startswith("none: "), out)
+
+    def test_the_first_line_names_the_index_and_its_sha256_in_text_and_json(self):
+        import hashlib
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit({"a.py": "x = 1\n"})
+        with open(guard_scan.INDEX, "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        first = self.scan(base, head)[1].splitlines()[0]
+        self.assertTrue(first.startswith("index: ") and first.endswith("sha256:" + digest), first)
+        self.assertEqual(json.loads(self.scan(base, head, "--format", "json")[1])["index"]["sha256"], digest)
+        self.assertNotIn("index:", self.scan(base, head, "--no-header")[1])
 
     def test_the_experiments_false_positives_stay_silent_through_git(self):
         base = self.git("rev-parse", "HEAD")
@@ -90,7 +64,8 @@ class Git(unittest.TestCase):
             ".github/workflows/ci.yml": "on: push\njobs:\n  a:\n    steps:\n      - run: make test\n",
             ".claude-plugin/plugin.json": '{"name": "p", "version": "0.12.7"}\n'})
         code, out, _ = self.scan(base, head, "--format", "json")
-        self.assertEqual((code, json.loads(out)["results"]), (0, []))
+        self.assertEqual((code, [item["ruleId"] for item in json.loads(out)["results"]]),
+                         (0, ["secrets/fixture-marker-used"]), "the marker is honoured and shown as a note")
         bump = self.commit({".claude-plugin/plugin.json": '{"name": "p", "version": "0.12.8"}\n',
                             ".github/workflows/ci.yml": "on: push\njobs:\n  a:\n    steps:\n      - run: make test lint\n"})
         self.assertEqual(json.loads(self.scan(head, bump, "--format", "json")[1])["results"], [])
@@ -100,29 +75,44 @@ class Git(unittest.TestCase):
         head = self.commit({"other.py": f'k = "{AWS}"\nx = 1\ny = 2\n'})
         self.assertEqual(json.loads(self.scan(base, head, "--format", "json")[1])["results"], [])
 
-    def test_a_deleted_file_a_renamed_file_and_a_binary_file_do_not_break_the_scan(self):
-        base = self.commit({"gone.py": f'k = "{AWS}"\n', "keep.py": f'k = "{AWS}"\n', "blob.bin": b"\0\1AKIA" + b"x" * 30})
-        head = self.commit({"extra.py": f"z = '{GITHUB}'\n", "image.bin": b"\0" + f"{AWS}".encode("ascii")},
-                           remove=("gone.py",), rename=(("keep.py", "moved/keep.py"),))
-        code, out, _ = self.scan(base, head, "--format", "json")
-        found = json.loads(out)
-        self.assertEqual((code, [(item["ruleId"], item["locations"][0]["uri"]) for item in found["results"]]),
-                         (0, [("secrets/credential-pattern", "extra.py")]))
-        self.assertEqual(found["skipped"], {"binary": 1})
-        self.assertEqual(found["files"], 4)
-
-    def test_a_binary_file_with_a_secret_name_is_still_reported_by_name_and_a_huge_file_is_skipped_and_counted(self):
-        base = self.git("rev-parse", "HEAD")
-        head = self.commit({"cert.p12": b"\0\1\2binary", "big.txt": "x" * 1_100_000})
-        found = json.loads(self.scan(base, head, "--format", "json")[1])
-        self.assertEqual([(item["ruleId"], item["locations"][0]["uri"]) for item in found["results"]], [("secrets/secret-file-name", "cert.p12")])
-        self.assertEqual(found["skipped"], {"binary": 1, "huge": 1})
-
     def test_a_rename_with_an_added_violation_is_reported_at_the_new_path(self):
         base = self.commit({"a.py": "x = 1\n" * 20})
         head = self.commit({"b.py": "x = 1\n" * 20 + f'k = "{AWS}"\n'}, rename=(("a.py", "b.py"),), remove=())
         found = json.loads(self.scan(base, head, "--format", "json")[1])
-        self.assertEqual([(item["locations"][0]["uri"], item["locations"][0]["startLine"]) for item in found["results"]], [("b.py", 21)])
+        self.assertEqual([(item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+                          item["locations"][0]["physicalLocation"]["region"]["startLine"]) for item in found["results"]],
+                         [("b.py", 21)])
+
+    def test_a_file_moved_into_a_scanned_place_is_new_there_and_a_move_that_stays_put_is_not(self):
+        flow = "steps:\n  - uses: actions/checkout@v4\n"
+        skip = "@unittest.skip('x')\ndef test_a(): pass\n"
+        base = self.commit({"ci.yml": flow, "old_skip.py": skip, "keep/a.yml": flow})
+        head = self.commit({}, rename=((("ci.yml"), ".github/workflows/ci.yml"), ("old_skip.py", "tests/test_skip.py"),
+                                       ("keep/a.yml", "keep/b.yml")))
+        found = json.loads(self.scan(base, head, "--format", "json")[1])["results"]
+        self.assertEqual(sorted((item["ruleId"], item["locations"][0]["physicalLocation"]["artifactLocation"]["uri"])
+                                for item in found),
+                         [("supply-chain/unpinned-action", ".github/workflows/ci.yml"),
+                          ("tests/unconditional-skip", "tests/test_skip.py")])
+        again = self.commit({}, rename=((".github/workflows/ci.yml", ".github/workflows/build.yml"),))
+        self.assertEqual(json.loads(self.scan(head, again, "--format", "json")[1])["results"], [])
+
+    def test_report_mode_rows_never_say_blocking_and_enforce_mode_rows_do(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit({"a.py": f'aws = "{AWS}"\n'})
+        code, out, _ = self.scan(base, head, "--no-header")
+        self.assertEqual(code, 0)
+        self.assertFalse([line for line in out.splitlines() if line.startswith("blocking:")])
+        with tempfile.TemporaryDirectory() as folder:
+            with open(guard_scan.INDEX, encoding="utf-8") as handle:
+                data = json.load(handle)
+            data["packs"][0]["mode"] = "enforce"
+            path = os.path.join(folder, "packs.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+            code, out, _ = self.scan(base, head, "--index", path, "--no-header")
+        self.assertEqual((code, collect_run_summary.check_findings(out, "scan")[0]), (1, (1, 0)))
+        self.assertNotIn("would block", out)
 
     def test_a_lockfile_edit_alone_is_reported_through_git_and_with_its_manifest_is_not(self):
         base = self.commit({"package.json": "{}\n", "package-lock.json": "{}\n"})
@@ -139,7 +129,8 @@ class Git(unittest.TestCase):
         result = found["results"][0]
         self.assertEqual(set(result) - {"cwe"}, {"pack", "ruleId", "level", "message", "locations"})
         self.assertEqual((result["ruleId"], result["level"], result["cwe"]), ("secrets/credential-pattern", "error", "CWE-798"))
-        self.assertEqual((result["locations"], list(result["message"])), ([{"uri": "a.py", "startLine": 1}], ["text"]))
+        self.assertEqual((result["locations"][0]["physicalLocation"], list(result["message"])),
+                         ({"artifactLocation": {"uri": "a.py"}, "region": {"startLine": 1}}, ["text"]))
         self.assertEqual([(pack["id"], pack["mode"], pack["outcome"]) for pack in found["packs"]],
                          [(name, INDEX[name]["mode"], "fail") for name in INDEX])
         clean = self.commit({"b.py": "x = 1\n"})
@@ -149,7 +140,8 @@ class Git(unittest.TestCase):
         self.assertEqual(([pack["outcome"] for pack in empty["packs"]], empty["files"]), (["skipped"] * len(INDEX), 0))
         whole_file = self.commit({"c.pem": "key\n"})
         named = json.loads(self.scan(clean, whole_file, "--format", "json")[1])["results"][0]
-        self.assertEqual(named["locations"], [{"uri": "c.pem", "startLine": 1}])
+        self.assertEqual(named["locations"][0]["physicalLocation"],
+                         {"artifactLocation": {"uri": "c.pem"}, "region": {"startLine": 1}})
         self.assertNotIn("cwe", named)
 
     def test_a_check_that_crashes_is_an_error_outcome_and_exit_2_never_a_pass(self):
@@ -192,7 +184,7 @@ class Git(unittest.TestCase):
             self.assertEqual(self.scan(bad, good, "--index", index("enforce"))[0], 0)
             self.assertEqual(self.scan(base, bad, "--index", index("enforce"), "--format", "json")[0], 1)
 
-    def test_usage_and_git_errors_exit_2_and_nothing_is_printed_to_stdout(self):
+    def test_usage_and_git_errors_exit_2_and_stdout_says_guardrails_not_run_with_no_count_line(self):
         head = self.git("rev-parse", "HEAD")
         first = next(iter(INDEX))
         for args in (("--repo", self.repo, "--base", head, "--head", head, "--packs", "no-such-pack"),
@@ -202,9 +194,9 @@ class Git(unittest.TestCase):
                      ("--repo", self.repo, "--base", head, "--head", head, "--packs", ""),
                      ("--repo", self.repo, "--base", head, "--head", head)):
             code, out, err = run_script("guard_scan.py", "scan", *args)
-            self.assertEqual((code, out), (2, ""), args)
+            self.assertEqual((code, out), (2, "guardrails: not run\n"), args)
             self.assertTrue(err, args)
-        self.assertEqual(run_script("guard_scan.py")[0], 2)
+        self.assertEqual(run_script("guard_scan.py")[:2], (2, "guardrails: not run\n"))
 
     def test_an_extra_pack_added_to_a_copy_of_the_index_runs_with_no_code_change(self):
         base = self.git("rev-parse", "HEAD")
@@ -219,5 +211,5 @@ class Git(unittest.TestCase):
                 json.dump(data, handle)
             code, out, _ = self.scan(base, head, "--index", path, packs="extra-demo-pack")
             self.assertEqual(code, 1)
-            self.assertEqual([line.split("]")[0] for line in out.splitlines()[:-1]], ["blocking: [tests/unconditional-skip"])
+            self.assertEqual([line.split("]")[0] for line in out.splitlines()[1:-1]], ["blocking: [tests/unconditional-skip"])
             self.assertIn("extra-demo-pack", run_script("guard_scan.py", "packs", "--index", path)[1])

@@ -1,5 +1,5 @@
 {
-  "_": "package.json script names that run on the installing machine when the package is installed.",
+  "_": "package.json script names npm runs on install (npm docs, using-npm/scripts: npm ci and npm install run preinstall, install, postinstall, prepublish, preprepare, prepare, postprepare).",
   "manifest_names": ["package.json"],
-  "script_names": ["preinstall", "install", "postinstall"]
+  "script_names": ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"]
 }
