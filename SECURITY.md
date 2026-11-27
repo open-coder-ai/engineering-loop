@@ -29,7 +29,7 @@ fixed in a new plugin version and credited to the reporter unless they prefer ot
 
 ## What the gate does not cover
 
-![Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that fails closed on a loop branch and refuses a PowerShell call unread there, then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in strict mode a call off the allow list is denied, in auto mode a classifier decides and the gate still applies. The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](docs/assets/guardrails.png)
+![Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that fails closed on a loop branch and refuses a PowerShell call unread there, then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a force push or delete, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in strict mode a call off the allow list is denied, in auto mode a classifier decides and the gate still applies. The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](docs/assets/guardrails.png)
 
 The gate (`loop_gate.py`) is a guard against mistakes, not a security boundary. Its limits are properties of the
 design and are written down in
@@ -46,13 +46,15 @@ which is the list to read before you decide a refusal that did not happen is a v
   denials, and the gate does not stop a person.
 - **Git hooks can be bypassed** (`--no-verify`, deleting a hook, setting another hooks path), and a person
   decides whether to install them.
-- **It refuses a push that forces or deletes, in the ways it can read.** In a known production repo a `git push`
-  with `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec or a `:branch` refspec is refused from any
-  branch. A force it cannot read (a script of another interpreter, a server-side change
-  through `gh api` or a repository setting, a config file edited before the push runs, a program run through a
-  wrapper the gate does not read such as `busybox sh -c`, `strace` or `ssh-agent`, a shell function body, an
-  expansion that builds a flag where the branch is not a loop or `project/` branch) is not seen, and the quoting and
-  function shapes it cannot read are refused on a loop branch only; see `gate-layers.md`.
+- **It refuses a push that forces or deletes, and any push it cannot read word for word.** In a known production
+  repo, on every branch, each word of a `git push` must be plain literal text (letters, digits and `- _ . / : @ = + ,
+  %`; the text in single quotes is literal), so `git push origin "$BRANCH"` is refused by design. The words are then
+  checked for `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec and a `:branch` refspec. A command
+  with a backslash-newline is read joined and with the line broken, and refused if either reading is. Not seen: a
+  push run by another program (`python -c`, a script of another interpreter), a shell function body (refused
+  unread on a loop branch only), a server-side force or delete (`gh api`, a repository setting), a config file edited
+  before the push runs, and a push run through a wrapper the gate does not read (`busybox sh -c`, `strace`,
+  `ssh-agent`); see `gate-layers.md`.
 - **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
   commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.
 

@@ -148,12 +148,15 @@ class Force(base.Blind):
     def test_the_forms_are_read_from_the_arguments_alone(self):
         self.assertEqual(gate_push.forms(["-fu", "origin", "HEAD"]), ["--force"])
         self.assertEqual(gate_push.forms(["origin", "HEAD:x", "+a:b"]), ["the forcing refspec +a:b"])
-        self.assertEqual(gate_push.forms(["origin", "$X-f"]), ["--force"])
-        self.assertEqual(gate_push.forms(["origin", "${A:-${B:--f}}"]), ["--force"])
-        self.assertEqual(gate_push.forms(["origin", "${F/#/-f}", "$B"]), [])
         self.assertEqual(gate_push.forms(["-o", "-f", "origin", "HEAD"]), [])
         self.assertEqual(gate_push.forms(["origin"], [":x", "+y"]), [
             "the deleting refspec :x (remote.<name>.push)", "the forcing refspec +y (remote.<name>.push)"])
+        self.assertEqual(gate_push.raw_words("git push 'a b'\"c\" d"), [("git", True), ("push", True), ("a bc", True),
+                                                                     ("d", True)])
+        self.assertEqual(gate_push.raw_words("git push $X {a,b} ~ x*"), [("git", True), ("push", True), ("$X", False),
+                                                                        ("{a,b}", False), ("~", False), ("x*", False)])
+        self.assertTrue(gate_push.unreadable([], "git push 'unclosed"))
+        self.assertTrue(gate_push.unreadable(["-f$X"], "git p"))
         self.assertEqual(gate_push.forms(["origin"], ["--mirror"]), ["--mirror (remote.<name>.mirror)"])
 
     def test_a_valueless_boolean_key_reads_as_true(self):

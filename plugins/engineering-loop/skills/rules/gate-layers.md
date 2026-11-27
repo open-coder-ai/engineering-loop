@@ -47,12 +47,13 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   options and from the repo's, user's and system's git config, and refuses a `+` or `:branch` refspec or a mirror
   there; a git alias that pushes with one of these is read like the push. Tags are not judged apart: `--tags` and
   `--follow-tags` pass, and `+refs/tags/x` and `:refs/tags/x` are refused like any other refspec.
-- A push word that holds an expansion (`$name`, `${...}`, `$(...)`, a backtick) is refused as unreadable on a loop
-  branch and on a `project/` branch, except the value of an option whose whole word is in double quotes
-  (`-o "$X"`, `"--push-option=$X"`). On any other branch the word is judged with its expansions taken out (a
-  `${NAME:-default}` keeps its default, nested ones too): a force flag, a leading `+` or an empty-source refspec left
-  in it is refused, and a word that is only an expansion, or an expansion that builds the flag (`${F/#/-f}`,
-  `$(echo -f)`), is not seen. A variable the command itself sets is read before this.
+- Every word of a `git push` in a known production repo, on every branch, must be plain literal text: after the
+  shell's quote removal, letters, digits and `- _ . / : @ = + , %` (and `~` or `^` anywhere but first); the text in
+  single quotes is literal, so `-o 'two words'` passes. A word with anything else outside single quotes (`$`, a
+  backtick, braces, `*`, `?`, `[`, `]`, `!`, a backslash, a leading `~`, an unclosed quote) is refused as "a word the
+  gate cannot read; write the push out literally". So `git push origin "$BRANCH"` is refused on every branch, by
+  design. The force and delete checks above then read only literal words, and a variable the command itself sets is
+  filled in before they do.
 - A backslash-newline is joined as the shell joins it, except in single quotes, `$'...'` and a comment. The gate does
   not know every place the shell ends a comment (inside `$(...)` in double quotes, for one), so a command with a
   backslash-newline is read twice, joined and with the line broken after a `#` that starts a word, and refused if

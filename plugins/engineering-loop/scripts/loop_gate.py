@@ -2707,9 +2707,8 @@ class Judge:
                          "merges into it.")
         configured = [] if push_operands(args) else bare_specs(args, options, where, current)
         found += gate_push.refusal(args, configured)
-        if gate_push.expanded(args, text) and (BRANCH.match(current or "") or project_branch(where, current)):
-            found.append(f"{UNREADABLE} (a push word holds a variable or a command substitution, where a flag or a "
-                         "refspec can hide).")
+        if gate_push.unreadable(args, text):
+            found.append(gate_push.UNREADABLE)
         for source, destination in pushed_refs(args, current, configured):
             if source and LOOP_PREFIX.match(destination) and source != destination:
                 found.append(f"git push sends {source} onto {destination}: a loop branch is pushed only from its own "

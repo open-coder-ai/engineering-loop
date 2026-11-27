@@ -6,11 +6,10 @@ FORCING = {"--force": 5, "--force-with-lease": 5, "--force-if-includes": 5, "--m
 VALUES = {"--push-option": 7, "--repo": 5, "--receive-pack": 6, "--exec": 4}
 REFUSAL = ("git push {what}: an agent never forces a push or deletes a remote branch, so what a remote holds is "
            "never rewritten. Make a new commit instead; an item branch is never rewritten.")
-EXPANSION = re.compile(r"[$`]")
-SAFE_QUOTED = re.compile(r"^(?:--[A-Za-z][\w-]*=|-o)")
-VALUE_NEXT = re.compile(r"^(?:--push-option|-[A-Za-z0-9]*o)$")
-DEFAULT = re.compile(r"\$\{[\w@*#?!$-]*(?:\[[^\]]*\])?:?[-=+?]([^{}$`]*)\}")
-PLAIN = re.compile(r"\$\{[^{}$`]*\}|\$\([^()$`]*\)|`[^`$]*`|\$\w+|\$[@*#?!$0-9-]")
+UNREADABLE = ("git push with a word the gate cannot read (a variable, a substitution, a glob, a brace list, a "
+              "backslash or an odd quote): write the push out literally.")
+LITERAL = re.compile(r"[A-Za-z0-9_./:@=+,%-]+")
+PUSHES = ("push", "send-pack", "git-push", "git-send-pack")
 
 
 def abbreviation(flag, names):
@@ -54,23 +53,11 @@ def spec_forms(specs):
     return found
 
 
-def bare(word):
-    """Return the word with every expansion taken out; a ${NAME:-default} keeps its default text, nested ones too."""
-    previous = None
-    while previous != word:
-        previous = word
-        word = DEFAULT.sub(r"\1", word)
-        if word == previous:
-            word = PLAIN.sub("", word)
-    return word
-
-
 def forms(args, configured=()):
     """Return what a git push does that rewrites or deletes remote history: its flags, refspecs and configured ones.
 
     configured is what remote.<name>.push, remote.<name>.mirror or push.default sends when the push names no refspec.
     """
-    args = [part.strip("}") for token in args for part in bare(token).split() or [""]]
     flags, words = split_push(args)
     found = []
     for flag in flags:
@@ -91,15 +78,48 @@ def refusal(args, configured=()):
     return [REFUSAL.format(what="with " + ", ".join(found))] if found else []
 
 
-def expanded(args, text=""):
-    """Say whether a push word holds a variable or a substitution that can hide a flag or a refspec.
+def literal(text, start=True):
+    """Say whether the text is plain: letters, digits and - _ . / : @ = + , %, and ~ or ^ anywhere but first."""
+    return all(LITERAL.fullmatch(char) or char in "~^" and not (start and index == 0)
+               for index, char in enumerate(text))
 
-    The value of an option is let through when its whole word is in double quotes in the command's text, as
-    "--push-option=$X" or -o "$X": a quoted expansion stays one word and the option name is written out.
+
+def raw_words(text):
+    """Return (value, plain) for each word of a command's text, or None when a quote is not closed.
+
+    The value is the word with its quotes removed. It is plain when every character outside single quotes is literal.
     """
-    value = False
-    for token in args:
-        wanted, value = value, bool(VALUE_NEXT.match(token))
-        if EXPANSION.search(token) and not (f'"{token}"' in text and (wanted or SAFE_QUOTED.match(token))):
-            return True
-    return False
+    found, index, size = [], 0, len(text)
+    while index < size:
+        if text[index].isspace():
+            index += 1
+            continue
+        value, plain, start = "", True, index
+        while index < size and not text[index].isspace():
+            char = text[index]
+            if char in "'\"":
+                end = text.find(char, index + 1)
+                if end < 0:
+                    return None
+                inner = text[index + 1:end]
+                plain = plain and (char == "'" or literal(inner, False))
+                value, index = value + inner, end + 1
+            else:
+                plain = plain and literal(char, index == start)
+                value, index = value + char, index + 1
+        found.append((value, plain))
+    return found
+
+
+def unreadable(args, text):
+    """Say whether a push has a word that is not plain literal text: the words after push in the command's text.
+
+    A push that comes from an alias has no such word in the text, so the arguments themselves must be plain.
+    """
+    raw = raw_words(text)
+    if raw is None:
+        return True
+    start = next((at for at, (value, _) in enumerate(raw) if value in PUSHES), None)
+    if start is None:
+        return not all(literal(token, False) for token in args)
+    return not all(plain for _, plain in raw[start + 1:])
