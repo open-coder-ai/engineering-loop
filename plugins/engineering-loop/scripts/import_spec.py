@@ -63,7 +63,7 @@ def run(source, out, kind, architecture):
 def main():
     """Parse the command line and run the import."""
     console_replace()
-    parser = argparse.ArgumentParser(description=f"{__doc__}\n\n{EXPERIMENTAL}")
+    parser = argparse.ArgumentParser(description=EXPERIMENTAL)
     parser.add_argument("source", help="a Spec Kit feature folder, an OpenSpec change folder, or a BMAD PRD")
     parser.add_argument("--out", required=True, help="the empty folder to write the six project files into")
     parser.add_argument("--format", choices=FORMATS, help="the source's tool, when it cannot be told from the files")

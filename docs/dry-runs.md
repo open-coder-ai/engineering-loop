@@ -25,3 +25,14 @@ Notes:
 - Run 4's failed check was the judging script's record format. Run 5 parked one item because its session ran an
   arming command that left uncommitted files; 0.12.6 fixed that.
 - Each failed run's findings were fixed before the next run.
+
+## What the gate was seen doing
+
+The loop's hook ran in these runs, on Windows. These facts come from the maintainer's unpublished run records, like
+the table above.
+
+- Run 4: the gate refused a PowerShell tool call on a loop branch, because the hook then read only Bash commands, not
+  PowerShell. That was the design at the time.
+- Run 5: the gate refused a `git -C` read whose path was written the Git Bash way (`/c/...`) as "a path outside the
+  repo". That refusal was wrong, and it was fixed afterwards so such a path maps to the Windows drive.
+- Runs 5 and 6, with item sessions in auto mode: the gate still refused the dangerous git forms it is there for.

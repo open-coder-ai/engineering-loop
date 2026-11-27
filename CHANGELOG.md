@@ -48,6 +48,21 @@ under the version heading when the version is cut.
   and spaces dropped, and through a symbolic link or an existing hard link.
 - `guard_scan.py` and the first guardrail pack: a scan of a git range that reports only what the change adds, with seven checks (secrets, secret file names, unpinned actions, install scripts, a lockfile changed without its manifest, hidden characters, unconditional test skips) and a pack index; every pack is report-only (G1, G2).
 
+### Fixed
+- Verify checkouts are no longer left behind: removing one retries a locked file briefly after clearing a read-only
+  one, and `project_run.py finish` removes every checkout of the project that no `verify.md` or `progress.md` cites as
+  evidence, naming by path (in its output and in `status.json`) any it cannot remove. New `verify_sweep.py`.
+- The run summary's stage row lists an agent once: one that ran is never also listed as skipped.
+- The reviewer agent names, for each new or changed test, one plausible wrong implementation that would still pass it.
+- The dry-run skill gives the judging session `loop_git.py status` and `diff-stat` in place of the denied `git -C`
+  forms; a test refuses a shipped instruction that names one.
+- `import_spec.py --help` prints the experimental notice once, and a source file that is not valid UTF-8 is a one-line
+  `error:` naming the file, exit 2, not a traceback.
+- The sweep keeps a checkout whose id appears in the evidence in any case, wrapped across lines or by id alone, and reports
+  a checkout that crashes its removal; the README's Windows claim is backed by a list in `docs/dry-runs.md`.
+- The plugin README no longer says the loop ran once or that the hook has not been seen on Windows, points to
+  `docs/dry-runs.md`, and drops a reference to a private planning record.
+
 ## 0.12.6 - 2026-11-26 (untagged)
 
 ### Changed

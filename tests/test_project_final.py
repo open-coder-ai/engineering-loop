@@ -348,7 +348,7 @@ class ProjectLockRule(test_project_deliver.DeliverCase):
     def test_a_correction_an_agent_recorded_is_never_accepted_whoever_it_names(self):
         write(self.repo, "tests/test_export.py", "assert True  # corrected\n")
         self.commit(f"[{self.number}] T01 tests: corrected")
-        for approver in ("reviewer-agent", "person:owner", "person:Jothi"):
+        for approver in ("reviewer-agent", "person:owner", "person:Dev"):
             code, out, err = run_script("check_tests_locked.py", "lock", self.second, "--task", "T01", "--also",
                                         "tests/test_export.py", "--repo", self.repo, "--reason", "the test was wrong",
                                         "--approved-by", approver, env=self.env)

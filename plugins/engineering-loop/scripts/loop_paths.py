@@ -28,6 +28,7 @@ PROJECT_BRANCH = re.compile(r"^project/[a-z0-9]+(-[a-z0-9]+)*$")
 APPROVAL = re.compile(r"^[0-9a-f]{64}$")
 IGNORE = ".gitignore"
 WORKING = ".run/"
+RETRIES, RETRY_WAIT = 4, 0.3
 TOKEN = re.compile(r"^Reservation: (\S+)$", re.MULTILINE)
 ATTEMPTS = 5
 
@@ -64,14 +65,19 @@ def _open_up(path):
 def rmtree(path, ignore_errors=False):
     """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise)."""
     def retry(function, failed, _error):
-        """Make the failed path and its parent folder writable and try the removal once more."""
-        try:
-            _writable(os.path.dirname(failed))
-            _writable(failed)
-            function(failed)
-        except OSError:
-            if not ignore_errors:
-                raise
+        """Make the failed path and its parent folder writable and retry the removal, a locked file for ~1 second."""
+        for attempt in range(RETRIES):
+            try:
+                _writable(os.path.dirname(failed))
+                _writable(failed)
+                return function(failed)
+            except FileNotFoundError:
+                return
+            except OSError:
+                if attempt + 1 < RETRIES:
+                    time.sleep(RETRY_WAIT)
+                elif not ignore_errors:
+                    raise
 
     _open_up(path)
     if sys.version_info >= (3, 12):

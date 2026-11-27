@@ -280,8 +280,10 @@ filled, not that what they say is true.
 The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
 and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up
 removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs;
-the Windows CI job is the only run on Windows.** The hook file's shell command needs a POSIX shell, and Claude Code
-on Windows has not been seen to run it.
+the Windows CI job is the only run on Windows.** The hook file's shell command needs a POSIX shell. Claude Code on
+Windows with PowerShell 5.1 ran the hook in the six live project dry runs listed in
+[docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md), and the hook ran and
+the gate refused commands in those runs; what it was seen doing is listed under "What the gate was seen doing" on that page.
 
 Everything else, general safety such as secrets, destructive commands and force-pushes, is Chock's, and optional.
 
@@ -349,8 +351,7 @@ Needs a live GitHub integration and has never been exercised:
 ## A check GitHub enforces: parked
 A check that GitHub itself enforces on the verification record was built and parked on 2026-11-22, after four
 independent security reviews each found new ways to leave an undeserved `success` (a status stays on its commit, and
-what to revoke had to be read from a history the agent writes). The design and the reviews are recorded in org-plan
-`discovery/2026-11-22-engineering-loop-github-status-check-parked.md`. The posting and its workflow are removed. If it
+what to revoke had to be read from a history the agent writes). The posting and its workflow are removed. If it
 is taken up again, it should judge at merge time (a merge queue or a required workflow), not by posting and revoking
 statuses.
 
@@ -528,12 +529,14 @@ Chock's own record of that agent's plugin format (`agentseam` and Chock's plugin
 - **A folder built on your machine**, because the agent installs only from a local folder in its own layout:
   Antigravity, Goose.
 
-**Only Claude Code has been installed and tried, and there the loop has been run once, as a dry run (no GitHub, no
-pull request). It has not been run on a real repo. The other ten have never been installed.**
+**Only Claude Code has been installed and tried, and there the loop has been run only in sandboxes: dry runs, six of them live
+project runs on Windows (no GitHub, no pull request; the table is in
+[docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md)). It has not been run
+on a real repo. The other ten have never been installed.**
 
 | Agent | Manifest | Sub-agents | Install | Tested |
 | --- | --- | --- | --- | --- |
-| Claude Code | `.claude-plugin/plugin.json`, repo `.claude-plugin/marketplace.json` | named sub-agents, from the files `plugin.json` lists | `/plugin marketplace add open-coder-ai/engineering-loop` then `/plugin install engineering-loop@engineering-loop` | `claude plugin validate` passes; run once as a dry run, not on a real repo |
+| Claude Code | `.claude-plugin/plugin.json`, repo `.claude-plugin/marketplace.json` | named sub-agents, from the files `plugin.json` lists | `/plugin marketplace add open-coder-ai/engineering-loop` then `/plugin install engineering-loop@engineering-loop` | `claude plugin validate` passes; run in sandbox dry runs only, not on a real repo |
 | Cursor | `.cursor-plugin/plugin.json`, repo `.cursor-plugin/marketplace.json` | named sub-agents, from the same files | Customize → From GitHub Repository → `open-coder-ai/engineering-loop` | not tested |
 | Copilot (CLI, VS Code) | none of its own: it reads the Claude Code manifest and marketplace, as it does for Chock's plugins | whatever Copilot registers from the Claude Code manifest; otherwise the fallback | `copilot plugin marketplace add open-coder-ai/engineering-loop` then `copilot plugin install engineering-loop@engineering-loop` | not tested |
 | Codex | `.codex-plugin/plugin.json`; reads the repo's `.claude-plugin/marketplace.json` | fallback: a fresh session with the agent's file | `codex plugin marketplace add open-coder-ai/engineering-loop` then `codex plugin add engineering-loop@engineering-loop` | not tested |
