@@ -17,6 +17,7 @@ import urllib.parse
 import check_backlog
 import check_tests_locked
 import gate_lines
+import gate_options
 import gate_push
 import loop_paths
 import project_verify
@@ -62,7 +63,13 @@ WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U",
                   "script": ("-E", "-I", "-O", "-B", "-T", "-m", "-o", "--echo", "--log-in", "--log-out", "--log-io",
                              "--log-timing", "--logging-format", "--output-limit"),
                   "watch": ("-n", "--interval")}
-WRAPPER_POSITIONAL = re.compile(r"^(?:\d+|0x[0-9a-fA-F,]+|[\d.]+[smhd])$")
+WRAPPER_POSITIONAL = {
+    "timeout": re.compile(r"^\s*\+?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|"
+                          r"\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?)[smhd]?$"),
+    "taskset": re.compile(r"^(?:0[xX])?[0-9a-fA-F,]+$"), "chrt": re.compile(r"^\d+$")}
+WRAPPED = "<wrapper>"
+WRAPPER_REFUSAL = ("a wrapper word the gate cannot read ({word} after {wrapper}): not a duration, mask or priority it "
+                   "knows, so the command after it is not read. Write the wrapper's words out plainly, or none.")
 SUBSTITUTION = re.compile(r"[$`]")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
@@ -108,7 +115,7 @@ KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
-GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env")
+GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--attr-source")
 WINDOWS = os.name == "nt"
 PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
 WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
@@ -147,10 +154,6 @@ WRITE_VALUES = {"cp": ("tS", ("--target-directory", "--suffix")), "ln": ("tS", (
                 "truncate": ("sr", ("--size", "--reference")), "tee": ("", ())}
 COMMIT_LONG_VALUES = ("--message", "--file", "--author", "--date", "--template", "--reuse-message", "--reedit-message",
                       "--fixup", "--squash", "--cleanup", "--trailer")
-PUSH_VALUES = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
-REMOTE_VALUES = PUSH_VALUES + ("--upload-pack", "--sort", "--depth", "--deepen", "--shallow-since", "--shallow-exclude",
-                               "-j", "--jobs", "-s", "--strategy", "-X", "--strategy-option", "--refmap",
-                               "--server-option")
 EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
 SPECS_FILES = ("engineering-loop.md", ".production-key")
 STATE_FILES = ("status.json", "status.md", "approval.json", "tests-lock.json")
@@ -1040,9 +1043,10 @@ def unwrapped(tokens, env=None):
             if wrapper == "watch":
                 tokens = words(" ".join(tokens))
             lists_cpus = any(flag.startswith(("-c", "--cpu-list")) for flag in options)
-            if wrapper in ("chrt", "taskset", "timeout") and not (wrapper == "taskset" and lists_cpus):
-                if tokens and (wrapper != "chrt" or tokens[0].isdigit()) and WRAPPER_POSITIONAL.match(tokens[0]):
-                    tokens = tokens[1:]
+            if wrapper in WRAPPER_POSITIONAL and not (wrapper == "taskset" and lists_cpus) and tokens:
+                if not WRAPPER_POSITIONAL[wrapper].match(tokens[0]):
+                    return [WRAPPED, wrapper, *tokens]
+                tokens = tokens[1:]
         else:
             break
     return tokens
@@ -1913,29 +1917,6 @@ def built_at_run_time(options, args, word):
             or any(char in value for value in folders for char in "{}"))
 
 
-def remote_arguments(args):
-    """Return the repository a git fetch, pull, push or ls-remote names: a --repo value (or its abbreviation), else
-    its first operand, also after --."""
-    repo, first, index, ended = [], [], 0, False
-    while index < len(args):
-        token = args[index]
-        flag, equals, value = token.partition("=")
-        if ended or not token.startswith("-"):
-            first = first or [token]
-        elif token == "--":
-            ended = True
-        elif token.startswith("--") and len(flag) >= 5 and "--repo".startswith(flag):
-            if equals:
-                repo.append(value)
-            elif index + 1 < len(args):
-                repo.append(args[index + 1])
-                index += 1
-        elif token in REMOTE_VALUES:
-            index += 1
-        index += 1
-    return [name for name in repo or first if name != "."]
-
-
 def remote_names(where):
     """Return the remotes the repo a git command acts on has, always with origin."""
     listed = (git(where, "remote", check=False) or "").split() if os.path.isdir(where) else []
@@ -1980,7 +1961,7 @@ def network_attacks(word, args, where):
     packs = (("--upload-pack", 3), ("--receive-pack", 3), ("--exec", 3))
     if any(abbreviates(flag, name, least) for flag in long_flags(args) for name, least in packs):
         found.append(PACK_REFUSAL)
-    if any(name not in remote_names(where) for name in remote_arguments(args)):
+    if any(name not in remote_names(where) for name in gate_options.repositories(word, args)):
         found.append(REMOTE_REFUSAL)
     return found
 
@@ -2202,8 +2183,7 @@ def push_config(where, options, key, boolean=False):
 
 def push_remote(args, options, where, current):
     """Return the remote a git push sends to: the one it names, else the branch's push remote, else origin."""
-    named = next((token.split("=", 1)[1] for token in args if token.startswith("--repo=")), None)
-    named = named or subcommand(args, PUSH_VALUES)[1]
+    named = gate_options.push_repository(args)
     if named:
         return named
     for key in ([f"branch.{current}.pushRemote"] if current else []) + ["remote.pushDefault"] + (
@@ -2248,19 +2228,8 @@ def pushed_refs(args, current, configured=()):
 
 
 def push_operands(args):
-    """Return the refspecs a git push names: its operands after the remote."""
-    given, index = [], 0
-    while index < len(args):
-        token = args[index]
-        index += 1
-        if token == "--":
-            given += args[index:]
-            break
-        if token in PUSH_VALUES:
-            index += 1
-        elif not token.startswith("-"):
-            given.append(token)
-    return given if any(token.startswith("--repo") for token in args) else given[1:]
+    """Return the refspecs a git push names: its operands after the repository (all of them beside a --repo)."""
+    return gate_options.push_refspecs(args)
 
 
 def reaches_default(args, current, where, options=()):
@@ -2392,6 +2361,10 @@ class Judge:
                 found += [gate_push.STDIN] if known(folder) else []
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
+            elif tokens[0] == WRAPPED:
+                word = tokens[2] if len(tokens) > 2 else ""
+                watched = known(folder) or self.session_known() or dry_run_sandbox(folder) is not None
+                found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if watched else []
             else:
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command)
         return found
@@ -2425,6 +2398,12 @@ class Judge:
                     found.append(root)
             self.roots[folder] = found
         return self.roots[folder]
+
+    def session_known(self):
+        """Say whether the session runs for a production repo the loop knows: where it started, or its project."""
+        places = (self.start, os.environ.get("CLAUDE_PROJECT_DIR"))
+        roots = {loop_paths.production_root(place) for place in places if place and os.path.isdir(place)}
+        return any(root and known(root) for root in roots)
 
     def guarded(self, folder):
         """Say whether the loop knows this folder, or any production repo a command here might name."""
@@ -2496,6 +2475,13 @@ class Judge:
         hidden = [gate_push.UNREADABLE_OPTIONS] if not trail and (risky or word in gate_push.PUSHES
                                                                     or word not in builtins()) \
             and known(target if resolved else folder) and gate_push.options_unreadable(text, rest[:index], word) else []
+        where = target if resolved else folder
+        strange = gate_options.global_unknown(rest[:index])
+        if strange and (known(where) or dry_run_sandbox(where) is not None):
+            hidden.append(gate_options.GLOBAL_REFUSAL.format(flags=" ".join(strange)))
+        unread = gate_options.read(word, rest[index + 1:])[2] if word in NETWORK_WORDS else []
+        if unread and (known(where) or dry_run_sandbox(where) is not None):
+            hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
 
@@ -2709,9 +2695,17 @@ class Judge:
         return []
 
     def push_rules(self, args, where, options=(), text=""):
-        """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default."""
+        """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default.
+
+        In a repo the loop does not know, a session that runs for one it knows is still refused a push that forces,
+        mirrors, prunes or deletes, or that it cannot read word for word.
+        """
         if not known(where):
-            return []
+            if not self.session_known():
+                return []
+            current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
+            found = gate_push.refusal(args, [] if push_operands(args) else bare_specs(args, options, where, current))
+            return found + ([gate_push.UNREADABLE] if gate_push.unreadable(args, text) else [])
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
         found = []
         switched = self.switched.get(os.path.realpath(where))
@@ -3258,12 +3252,12 @@ def inside(sandbox, url):
 
 def pushed_to(folder, args, options=()):
     """Return the addresses a git push would send to, as git resolves them under the command's own -c options."""
-    index, name = subcommand(args, ("-o", "--push-option", "--repo", "--receive-pack", "--exec"))
-    repo = next((t.split("=", 1)[1] for t in args if t.startswith("--repo=")), None)
-    name = repo or name or "origin"
     given = [word for flag, value in option_pairs(options) if flag == "-c" for word in ("-c", value)]
-    found = git(folder, *given, "remote", "get-url", "--push", "--all", name, check=False) or ""
-    return [line.strip() for line in found.splitlines() if line.strip()] or [name]
+    addresses = []
+    for name in gate_options.repositories("push", args) or ["origin"]:
+        found = git(folder, *given, "remote", "get-url", "--push", "--all", name, check=False) or ""
+        addresses += [line.strip() for line in found.splitlines() if line.strip()] or [name]
+    return list(dict.fromkeys(addresses))
 
 
 def named_elsewhere(repo, branches):
