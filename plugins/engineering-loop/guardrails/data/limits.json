@@ -1,6 +1,8 @@
 {
-  "_": "A file over max_bytes (checked with git cat-file -s before it is read) is not scanned and becomes a scan/file-not-scanned finding. Smaller files are decoded leniently and scanned, except files with a binary_extensions suffix (images, fonts, archives, documents), which are counted and not read as text; a file name check still sees them.",
+  "_": "A file over max_bytes (checked with git cat-file -s before it is read) is not scanned and becomes a scan/file-not-scanned finding. Smaller files are decoded leniently and scanned, except files with a binary_extensions suffix (images, fonts, archives, documents), which are counted and not read as text; a file name check still sees them. The whole change is held in memory, so a change of more than max_files changed files, or whose read blobs (old and new) add up to more than max_total_bytes, is not scanned at all: the scan stops as not run.",
   "max_bytes": 5000000,
+  "max_total_bytes": 100000000,
+  "max_files": 20000,
   "binary_extensions": [
     ".png",
     ".jpg",

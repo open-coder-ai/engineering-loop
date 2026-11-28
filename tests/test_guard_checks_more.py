@@ -90,6 +90,13 @@ class Uses(unittest.TestCase):
     def test_a_flow_value_closed_by_a_bracket_or_brace_is_cut_there(self):
         self.assertEqual(self.lines(f"steps: [{{uses: a/b@{SHA}}}]\n"), [])
 
+    def test_a_comment_before_the_value_and_an_upper_case_docker_scheme_are_read(self):
+        self.assertEqual(self.lines("steps:\n  - uses: # comment\n      actions/checkout@v4\n"), [3])
+        self.assertEqual(self.lines("steps:\n  - uses: # a\n      # b\n      actions/checkout@v4\n"), [4])
+        self.assertEqual(self.lines(f"steps:\n  - uses: # pinned\n      actions/checkout@{SHA}\n"), [])
+        self.assertEqual(self.lines("steps:\n  - uses: DOCKER://alpine:3.19\n"), [2])
+        self.assertEqual(self.lines(f"steps:\n  - uses: Docker://alpine@sha256:{'ab' * 32}\n"), [])
+
 
 class SkipScan(unittest.TestCase):
     """conditional_lines makes one pass with a stack, so a big file is cheap."""

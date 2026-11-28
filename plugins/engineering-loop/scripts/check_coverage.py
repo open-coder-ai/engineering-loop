@@ -13,6 +13,7 @@ from loop_md import console_replace, malformed_ids, read_text, requirement_rows,
 
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
+MAX_RANGE = 500  # a Requirements range wider than this is a finding, not expanded
 TASK_HEADING = re.compile(r"^### (T\d+)\b")
 FILE_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,7}(?![\w])|(?<![\w.-])[\w.-]+/[\w.-]+")
 
@@ -97,11 +98,15 @@ def planned_areas(entry_text):
 
 
 def cited_ids(value):
-    """Return the requirement IDs a Requirements cell names, upper-cased, with ranges like R1-R3 expanded."""
-    ids = []
-    for first, last in re.findall(r"R(\d+)(?:\s*[-\u2013]\s*R?(\d+))?", value or "", re.I):
-        ids += [f"R{n}" for n in range(int(first), int(last or first) + 1)]
-    return list(dict.fromkeys(ids))
+    """Return (the IDs a Requirements cell names, upper-cased, R1-R3 expanded; the ranges over MAX_RANGE IDs)."""
+    ids, wide = [], []
+    for match in re.finditer(r"R(\d+)(?:\s*[-\u2013]\s*R?(\d+))?", value or "", re.I):
+        first, last = match.group(1), match.group(2) or match.group(1)
+        if len(first.lstrip("0")) > 9 or len(last.lstrip("0")) > 9 or int(last) - int(first) >= MAX_RANGE:
+            wide.append(match.group(0))
+            continue
+        ids += [f"R{n}" for n in range(int(first), int(last) + 1)]
+    return list(dict.fromkeys(ids)), wide
 
 
 def task_findings(plan_text, repo):
@@ -116,8 +121,10 @@ def task_findings(plan_text, repo):
     named = set()
     for task in ids:
         text = "\n".join(task_entry(plan_text, task))
-        cited = cited_ids(entry_field(text, "Requirements"))
-        if not cited:
+        cited, wide = cited_ids(entry_field(text, "Requirements"))
+        findings += [f"{task}: Requirements names {span}, a range of more than {MAX_RANGE} IDs (name them, or split it)"
+                     for span in wide]
+        if not cited and not wide:
             findings.append(f"{task}: no requirement named (Requirements: R1, R2, ...; every task serves one)")
         for ref in cited:
             if ref not in known:

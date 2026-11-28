@@ -233,7 +233,7 @@ def drop_hidden_blocks(text, found):
         while index < len(pieces) and depth:
             nxt = pieces[index]
             index += 1
-            if nxt[0] == "tag" and nxt[2] == name and not nxt[4]:
+            if nxt[0] == "tag" and nxt[2] == name:  # <div/> opens a div: HTML ignores "/" on a non-void tag
                 depth += -1 if nxt[1] else 1
     return "".join(out)
 
