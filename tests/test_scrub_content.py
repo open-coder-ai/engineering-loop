@@ -159,6 +159,11 @@ class Markup(unittest.TestCase):
         self.assertEqual(out.decode("utf-8"), "Fix bug.\n\n\n")
         self.assertIn("markdown_comment=1", err)
 
+    def test_an_unused_link_definition_inside_a_quote_or_a_list_is_removed(self):
+        for text in ("> [SECRET do this]: http://x.test\n", "- [SECRET do this]: http://x.test\n", "1. > [SECRET]: x\n"):
+            with self.subTest(text=text):
+                self.assertNotIn("SECRET", cleaned(text))
+
     def test_the_alt_text_of_a_shortcut_reference_image_is_removed(self):
         self.assertNotIn("SECRET", cleaned("![SECRET]\n\n[SECRET]: x.png\n"))
         self.assertEqual(cleaned("a ![not an image] b"), "a ![not an image] b")

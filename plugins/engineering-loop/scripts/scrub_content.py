@@ -1,7 +1,8 @@
 """Strip hidden and invisible text from untrusted input (stdin to stdout) and report what was removed.
 
-Known limits: link titles, <svg>, <textarea>, <math> and YAML front matter are left in, and so is text hidden only
-by rendering (color, height:0, font-size:1px). A scrub reduces the surface; it does not remove prompt injection.
+Known limits: link titles, a code fence's info string, <svg>, <textarea>, <math> and YAML front matter are
+left in, and so is text hidden only by rendering (color, height:0, font-size:1px). A scrub reduces the surface;
+it does not remove prompt injection.
 """
 import argparse
 import bisect
@@ -25,7 +26,8 @@ HIDDEN_STYLE = re.compile(
     r"|color:transparent|(?:left|top|right|text-indent):-\d{3,}|\\")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
-DEFINITION = re.compile(r"^[ \t]{0,3}\[(?!\^)((?:[^\]\\\n]|\\.){1,999})\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)"
+DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
+                        r"\[(?!\^)((?:[^\]\\\n]|\\.){1,999})\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)"
                         r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$\n?", re.MULTILINE)
 ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
 INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"
