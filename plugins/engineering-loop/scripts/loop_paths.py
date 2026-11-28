@@ -1,5 +1,6 @@
 """Say where a production repo's specs live: the specs repo the person chose, outside the production repo."""
 import argparse
+import contextlib
 import json
 import os
 import hashlib
@@ -11,7 +12,7 @@ import sys
 import time
 import uuid
 
-from loop_md import console_replace, write_atomic
+from loop_md import console_replace, stop, write_atomic
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
@@ -20,6 +21,8 @@ SPEC_FOLDER = re.compile(r"^(\d+)-")
 SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 OWNER = re.compile(r"^\s*-\s*Production repo:\s*(.+?)\s*$", re.MULTILINE)
 LOCK = ".reserve.lock"
+RECORD_LOCK = ".record.lock"
+RECORD_LOCK_TRIES = 1200
 CLAIM = ".production-key"
 RESERVATION = "claim"
 ITEM = "item.json"
@@ -358,6 +361,9 @@ def save(args):
         print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
         return 2
     path = os.path.realpath(os.path.expanduser(args.specs))
+    if path == root or path.startswith(root + os.sep):
+        print("error: the specs repo must be outside the production repo", file=sys.stderr)
+        return 2
     if args.init and not os.path.isdir(os.path.join(path, ".git")):
         os.makedirs(path, exist_ok=True)
         code, _, error = run_git(path, "init", "-q")
@@ -367,9 +373,6 @@ def save(args):
     if production_root(path) is None:
         print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)",
               file=sys.stderr)
-        return 2
-    if path == root or path.startswith(root + os.sep):
-        print("error: the specs repo must be outside the production repo", file=sys.stderr)
         return 2
     saved, key = load(), project_key(root)
     earlier = saved["projects"].get(key) or saved_by_folder(saved, root)
@@ -412,6 +415,43 @@ def locked(folder):
                 pass
             time.sleep(0.05)
     raise Failed(f"another reservation holds {path}; remove it if no run is reserving a number")
+
+
+@contextlib.contextmanager
+def exclusive(folder, what):
+    """Hold a record lock in the folder; wait ~60 s, then stop (never take over); release only our own lock."""
+    os.makedirs(folder, exist_ok=True)
+    path, owner = os.path.join(folder, RECORD_LOCK), uuid.uuid4().hex
+    for _ in range(RECORD_LOCK_TRIES):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            time.sleep(0.05)
+            continue
+        with os.fdopen(handle, "w", encoding="utf-8") as out:
+            out.write(owner)
+        break
+    else:
+        stop(f"{what} is locked by {path}; delete that file only if no engineering-loop run is active")
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            with open(path, encoding="utf-8") as held:
+                mine = held.read() == owner
+            if mine:
+                os.remove(path)
+
+
+def replace_record(path, text):
+    """Replace a record file whole or not at all; a replace refused for a moment (Windows) is retried, then stops."""
+    for attempt in range(20):
+        try:
+            return write_atomic(path, text)
+        except PermissionError as error:
+            if attempt == 19:
+                stop(f"{path} cannot be replaced ({error.strerror}); close whatever holds it and run again")
+            time.sleep(0.1)
 
 
 def taken_numbers(paths):

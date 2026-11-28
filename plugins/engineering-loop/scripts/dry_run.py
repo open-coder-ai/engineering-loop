@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -22,6 +23,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
 MARKER = ".engineering-loop-dry-run"
 LAST = "dry-run.json"
+SANDBOXES = "dry-run-sandboxes.json"
+BUILT = ("origin.git", "production", "specs")
 IDENTITY = ("-c", "user.name=Engineering Loop dry run", "-c", "user.email=dry-run@example.invalid",
             "-c", "commit.gpgsign=false")
 SETTINGS = """# engineering-loop.md: settings for __NAME__
@@ -103,6 +106,54 @@ def remember(sandbox):
         handle.write("\n")
 
 
+def sandbox_record():
+    """Return {real path: token} of the sandboxes start made; {} only when the file is absent, else stop."""
+    path = os.path.join(loop_paths.home(), SANDBOXES)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            found = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise Stop(f"{path} is unreadable ({error.__class__.__name__}); refusing to replace it") from error
+    if not isinstance(found, dict):
+        raise Stop(f"{path} is not a table of sandboxes; refusing to replace it")
+    return found
+
+
+def record_sandbox(sandbox, token):
+    """Add (token) or remove (None) a sandbox in the private record that start keeps outside the sandbox."""
+    with loop_paths.exclusive(loop_paths.home(), "the dry-run sandbox record"):
+        found = sandbox_record()
+        if token is None:
+            found.pop(sandbox, None)
+        else:
+            found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox)}
+        loop_paths.replace_record(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
+
+
+def refuse_unproven(sandbox):
+    """Stop unless start recorded this folder, its token and its parent, it has what start builds, and it is safe."""
+    try:
+        with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
+            token = json.load(handle).get("token")
+    except (OSError, ValueError, AttributeError):
+        token = None
+    entry = sandbox_record().get(sandbox)
+    if not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token:
+        raise Stop(f"{sandbox} is not a sandbox this machine's dry_run.py started (no matching record): left alone")
+    parent = os.path.dirname(sandbox)
+    if entry.get("parent") != parent or not all(os.path.isdir(os.path.join(sandbox, name)) for name in BUILT):
+        raise Stop(f"{sandbox} is not a fresh folder start made in {entry.get('parent')} (it lacks {', '.join(BUILT)}"
+                   " or has moved): left alone")
+    held = [os.path.realpath(path) for path in (os.path.expanduser("~"), loop_paths.home(), os.getcwd())]
+    holds = any(path == sandbox or path.startswith(sandbox + os.sep) for path in held)
+    above_home = parent == held[0] or held[0].startswith(parent + os.sep)
+    if parent == sandbox or above_home or holds or os.path.exists(os.path.join(sandbox, ".git")):
+        raise Stop(f"{sandbox} is a root, a git repository, a direct child of your home, or holds your home, the "
+                   "loop folder or the current folder: left alone")
+
+
 def sandbox_of(folder):
     """Return the sandbox to act on: the folder given, else the last one started; stop when it is not a sandbox."""
     if folder is None:
@@ -115,6 +166,12 @@ def sandbox_of(folder):
     if not os.path.exists(os.path.join(folder, MARKER)):
         raise Stop(f"{folder} is not a dry-run sandbox (it has no {MARKER} file)")
     return folder
+
+
+def marked(sandbox):
+    """Return the marker file's contents."""
+    with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
+        return json.load(handle)
 
 
 def marked_case(sandbox):
@@ -143,9 +200,11 @@ def start(args):
         os.makedirs(sandbox, exist_ok=True)
     else:
         sandbox = os.path.realpath(tempfile.mkdtemp(prefix="engineering-loop-dry-run-"))
+    token = secrets.token_hex(16)
     with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
-        json.dump({"case": case["name"]}, handle)
+        json.dump({"case": case["name"], "token": token}, handle)
         handle.write("\n")
+    record_sandbox(sandbox, token)
     origin, production, specs = (os.path.join(sandbox, name) for name in ("origin.git", "production", "specs"))
     os.makedirs(origin)
     git(origin, "init", "-q", "--bare", "-b", "main")
@@ -208,8 +267,9 @@ def set_up_project(sandbox, case, paths, production):
         handle.write("\n")
     with open(os.path.join(paths["specs"], ".gitignore"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(PROJECT_GITIGNORE)
+    token = marked(sandbox).get("token")
     with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
-        json.dump({"case": case["name"], "base": git(production, "rev-parse", "main")}, handle)
+        json.dump({"case": case["name"], "base": git(production, "rev-parse", "main"), "token": token}, handle)
         handle.write("\n")
 
 
@@ -515,6 +575,7 @@ def report(args):
 def clean(args):
     """Remove the sandbox and the saved link to its specs repo."""
     sandbox = sandbox_of(args.dir)
+    refuse_unproven(sandbox)
     path = os.path.join(loop_paths.home(), "repos.json")
     if os.path.exists(path):
         saved = loop_paths.load()
@@ -527,6 +588,7 @@ def clean(args):
             json.dump(saved, handle, indent=2, sort_keys=True)
             handle.write("\n")
     loop_paths.rmtree(sandbox)
+    record_sandbox(sandbox, None)
     last = os.path.join(loop_paths.home(), LAST)
     if os.path.exists(last):
         with open(last, encoding="utf-8") as handle:
