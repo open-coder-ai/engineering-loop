@@ -163,7 +163,7 @@ def scan(tree, base, head):
               "--no-header", "--expect-index-sha256", digest]
     salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
     deadline = time.monotonic() + SCAN_SECONDS
-    jobs = [(f"{c}^", c, c[:12]) for c in commits] + ([] if len(commits) == 1 else [(base, head, None)])
+    jobs = [(f"{c}^", c, c[:12]) for c in commits] + [(base, head, None)]
     calls = []
     for first, last, label in jobs:
         found, why = call(prefix, tree, first, last, deadline, salt)
