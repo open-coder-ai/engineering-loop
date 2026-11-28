@@ -204,6 +204,15 @@ class MarkdownLiterals(unittest.TestCase):
         self.assertEqual(cleaned("a \\<details> b\n\nVISIBLE\n"), "a \\<details> b\n\nVISIBLE\n")
         self.assertNotIn("SECRET", cleaned("<details>\n\n`<details>`\n\nSECRET\n</details>\n"))
 
+    def test_a_backtick_inside_an_autolink_or_a_tag_opens_no_code_span(self):
+        for text in ("x <https://e.com/`> <details>SECRET</details> <https://e.com/`> y\n",
+                     "x <a`b@c.d> <details>SECRET</details> <e`f@g.h> y\n",
+                     'x <b title="`"> <details>SECRET</details> <i title="`"> y\n'):
+            with self.subTest(text=text):
+                self.assertNotIn("SECRET", cleaned(text))
+        shown = "x <a@b`c.d> <details>SECRET</details> <e@f`g.h> y\n"  # no autolink: a code span GitHub shows
+        self.assertEqual(cleaned(shown), shown)
+
     def test_code_that_appears_only_once_a_comment_or_hidden_character_is_removed_hides_nothing(self):
         for text in ('<!---->```\n<span style="display:none">SECRET\n', '`\u200b``\n<span hidden>SECRET\n',
                      '<!-- -->`<details>`\n\nSECRET\n'):

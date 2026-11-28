@@ -32,6 +32,8 @@ DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote an
 ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
 INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"
                         r"|</[A-Za-z][A-Za-z0-9-]*\s*>")
+AUTOLINK = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]"
+                      r"(?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>")
 CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])(?=[ \t]|$))*[ \t]*")
 HTML_START = re.compile(r"<(?:[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|/[A-Za-z]|[!?])")
 HTML_ENDS = ((re.compile(r"<(?:script|pre|style|textarea)(?=[\s>]|$)", re.I),
@@ -221,6 +223,10 @@ def code_spans(chunk, base, spans, escaped):
             if chunk[index + 1:index + 2] == "<":
                 escaped.append(base + index + 1)
             index += 2
+            continue
+        if char == "<":  # an autolink or a tag that starts first wins: a backtick in it opens no code span
+            found = AUTOLINK.match(chunk, index) or INLINE_TAG.match(chunk, index)
+            index = found.end() if found else index + 1
             continue
         if char != "`":
             index += 1
