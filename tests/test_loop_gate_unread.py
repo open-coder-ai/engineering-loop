@@ -75,6 +75,21 @@ class RemoteOperands(base.Blind):
         self.assertIn("/elsewhere", loop_gate.pushed_to(self.repo, ["--rep=origin", "/elsewhere"]))
 
 
+class AbbreviatedForms(base.Blind):
+    """Audit A1: --al and --branches push every branch; a fetch or pull refspec can write the default branch here."""
+
+    def test_every_branch_and_a_local_write_of_the_default_branch_are_refused(self):
+        for command in ("git push --al origin", "git push --branches origin", "git push --bra origin",
+                        "git pull --no-rebase . HEAD:main", "git fetch . HEAD:main", "git pull origin main:main",
+                        "git fetch origin +main:refs/heads/main"):
+            self.assertIsNotNone(self.hook(command), command)
+
+    def test_a_fetch_into_remote_tracking_or_another_branch_passes(self):
+        for command in ("git fetch origin main", "git fetch origin main:refs/remotes/origin/main",
+                        "git fetch origin feature:feature", "git push --tags origin", "git pull --ff-only origin"):
+            self.assertIsNone(self.hook(command), command)
+
+
 class Wrappers(base.Blind):
     """Grok 2: timeout's durations are read as GNU timeout reads them; a word the gate cannot read is refused."""
 

@@ -2218,7 +2218,7 @@ def pushed_refs(args, current, configured=()):
 
     A push that names none sends what remote.<name>.push says (configured), else the current branch to itself.
     """
-    if {"--delete", "-d", "--all", "--mirror", "--tags"} & set(args):
+    if {"delete", "all", "branches", "mirror", "tags"} & push_flags(args):
         return []
     refspecs = push_operands(args) or list(configured)
     if not refspecs:
@@ -2233,6 +2233,22 @@ def pushed_refs(args, current, configured=()):
     return found
 
 
+def push_flags(args):
+    """Return the long names of the options a git push gives, as git reads bundles and abbreviations (--al is --all)."""
+    return {name for name, _ in gate_options.read("push", args)[0]}
+
+
+def fetched_onto(word, args, where):
+    """Return the refusal for a git fetch or pull whose refspec writes the default branch or a loop branch here."""
+    found = []
+    for spec in gate_options.read(word, args)[1][1:]:
+        destination = re.sub(r"^refs/heads/", "", spec.lstrip("+").partition(":")[2])
+        if destination and (destination in default_names(where) or LOOP_PREFIX.match(destination)):
+            found.append(f"git {word} {spec} writes the branch {destination} here: the default branch and a loop "
+                         "branch move only by commits the gate judges, and a person merges into the default branch.")
+    return found
+
+
 def push_operands(args):
     """Return the refspecs a git push names: its operands after the repository (all of them beside a --repo)."""
     return gate_options.push_refspecs(args)
@@ -2242,7 +2258,8 @@ def reaches_default(args, current, where, options=()):
     """Return the default-branch name a git push would move by --all, --mirror, matching, a delete, a glob, its
     configured refspecs (remote.<name>.push, push.default) or its upstream."""
     names = default_names(where)
-    if {"--all", "--mirror"} & set(args):
+    flags = push_flags(args)
+    if {"all", "branches", "mirror"} & flags:
         return "every branch"
     operands = push_operands(args)
     for spec in operands or bare_specs(args, options, where, current):
@@ -2253,7 +2270,7 @@ def reaches_default(args, current, where, options=()):
             return "every matching branch"
         destination = re.sub(r"^refs/heads/", "", raw.partition(":")[2] or raw)
         hits = [name for name in names if fnmatch.fnmatchcase(name, destination)]
-        if (":" in raw or "*" in raw or {"--delete", "-d"} & set(args)) and hits:
+        if (":" in raw or "*" in raw or "delete" in flags) and hits:
             return hits[0]
     if not operands and current:
         merge = (push_config(where, options, f"branch.{current}.merge") or [""])[-1]
@@ -2539,6 +2556,7 @@ class Judge:
             if foreign:
                 found.append(f"git {word} takes the tree of {foreign} onto a loop branch, which is neither HEAD nor "
                              "behind it: the gate judges only commits made on the branch itself.")
+            found += fetched_onto(word, args, where) if word in ("fetch", "pull") else []
             found += self.git_runs(options, word, args, where, depth, hops)
             found += self.after_switch(word, args, where, folder)
         if (event or word == "push") and refusable(target if resolved else folder):
