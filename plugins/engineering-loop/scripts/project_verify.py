@@ -194,14 +194,22 @@ def build(path, repo, commands):
     return "\n".join(lines)
 
 
-def committed(folder, relative):
-    """Return a file of the specs repo as committed at HEAD, or None."""
+def git_out(folder, *args):
+    """Return git's stdout for a command run in the specs repo, or None when it fails."""
     try:
-        done = subprocess.run(["git", "-C", folder, "show", f"HEAD:./{relative}"], capture_output=True, check=False,
-                              timeout=GIT_TIMEOUT)
+        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, check=False, timeout=GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
-    return done.stdout if done.returncode == 0 else None
+    return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None
+
+
+def is_committed(folder, relative):
+    """Return True when the file on disk has the blob git holds at HEAD, however its line endings are checked out."""
+    kept = git_out(folder, "rev-parse", f"HEAD:./{relative}")
+    path = os.path.join(folder, relative)
+    if kept is None or not os.path.isfile(path):
+        return False
+    return kept == git_out(folder, "hash-object", "--path", relative, "--", relative)
 
 
 def header_problems(text, status, repo, inner):
@@ -309,14 +317,14 @@ def stub_problems(text):
     return found
 
 
-def judged_problems(text, inner):
+def judged_problems(text, inner, status):
     """Return what is wrong with the command, goal and rule tables, and the sections the record must have."""
     found = [f"the section '## {name}' is missing." for name in SECTIONS
              if not any(line.strip().lower() == f"## {name}".lower() for line in text.splitlines())]
     commands, preflight = rows_of(text, "Commands run (real output)"), read(os.path.join(inner, "preflight.md")) or ""
     import project_run
     try:
-        wanted = project_run.read_preflight(preflight)["suite"]
+        wanted = project_run.suite_of({"cfg": project_run.read_preflight(preflight)}, status)
     except project_run.Refused as error:
         raise CannotCheck(str(error)) from error
     ran = {cells[0].strip("` ") for cells in commands if len(cells) > 1 and cells[1].lower() == "pass"}
@@ -361,8 +369,7 @@ def findings(path, repo, saved=True, stubs=True):
     found = []
     if saved:
         for name, relative in (("status.json", "project/status.json"), (RECORD, RECORD)):
-            kept = committed(folder, relative)
-            if kept is None or kept != (read_bytes(os.path.join(folder, relative)) or b""):
+            if not is_committed(folder, relative):
                 found.append(f"{name} is not committed in the specs repo as it is on disk; commit it, then check "
                              "again.")
     try:
@@ -371,18 +378,9 @@ def findings(path, repo, saved=True, stubs=True):
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
     found += header_problems(text, status, repo, inner) + item_problems(text, status) + delivery_problems(status, repo)
-    found += backlog_problems(text, status, inner) + judged_problems(text, inner)
+    found += backlog_problems(text, status, inner) + judged_problems(text, inner, status)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
     return found + (stub_problems(text) if stubs else [])
-
-
-def read_bytes(path):
-    """Return a file's bytes, or None when it is absent."""
-    try:
-        with open(path, "rb") as handle:
-            return handle.read()
-    except OSError:
-        return None
 
 
 def main(argv=None):

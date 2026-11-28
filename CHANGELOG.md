@@ -57,4 +57,6 @@ Version 0.1.0.
   the community files (contributing, governance, security, support, code of conduct, citation).
 
 ### Fixed
+- Final project record: its command table is checked against the status-aware suite, a clean CRLF checkout counts as
+  committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.
 - The project guard scan also scans a one-commit item as the whole range, so a lockfile added without its manifest is refused in one commit as in two.
