@@ -55,3 +55,7 @@ Version 0.1.0.
 - Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
   architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
   the community files (contributing, governance, security, support, code of conduct, citation).
+
+### Fixed
+- Final project record: its command table is checked against the status-aware suite, a clean CRLF checkout counts as
+  committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.
