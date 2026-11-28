@@ -2,11 +2,11 @@
 import argparse
 import contextlib
 import os
-import shutil
 import sys
 import tempfile
 
 import check_backlog
+import loop_paths
 from import_spec_bmad import import_bmad
 from import_spec_common import slug  # noqa: F401  (the project branch name; the tests read it here)
 from import_spec_openspec import import_openspec
@@ -61,7 +61,7 @@ def write_whole(out, files):
                 os.remove(os.path.join(out, name))
         raise
     finally:
-        shutil.rmtree(stage, ignore_errors=True)
+        loop_paths.rmtree(stage, ignore_errors=True)
 
 
 def run(source, out, kind, architecture):
