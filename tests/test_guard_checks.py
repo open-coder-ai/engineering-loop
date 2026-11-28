@@ -106,6 +106,27 @@ class Checks(unittest.TestCase):
         java = "class ATest {\n  @Disabled\n  void a() {}\n  @DisabledOnOs(OS.WINDOWS)\n  void b() {}\n}\n"
         self.assertEqual([line for _, line in hits("tests/unconditional-skip", added("src/ATest.java", java))], [2])
 
+    def test_expected_failures_constant_conditions_and_other_spellings_are_reported(self):
+        python = ("class T:\n    @unittest.expectedFailure\n    def test_a(self): pass\n"
+                  "    @pytest.mark.xfail\n    def test_b(self): pass\n    @pytest.mark.xfail(reason='flaky')\n"
+                  "    def test_c(self): pass\n    @mark.skip('x')\n    def test_d(self): pass\n"
+                  "    @unittest.skipIf(True, 'x')\n    def test_e(self): pass\n    @skipUnless(False, 'x')\n"
+                  "    def test_f(self): pass\n    @pytest.mark.skipif(True, reason='x')\n    def test_g(self): pass\n")
+        self.assertEqual([line for _, line in hits("tests/unconditional-skip", added("tests/test_a.py", python))],
+                         [2, 4, 6, 8, 10, 12, 14])
+        quiet = ("class T:\n    @pytest.mark.xfail(sys.platform == 'win32', reason='x')\n    def test_a(self): pass\n"
+                 "    @unittest.skipIf(IS_WINDOWS, 'x')\n    def test_b(self): pass\n")
+        self.assertEqual(hits("tests/unconditional-skip", added("tests/test_b.py", quiet)), [])
+        csharp = ('class FooTests {\n  [Fact(Skip = "later")]\n  public void A() {}\n  [Test, Ignore("x")]\n'
+                  '  public void B() {}\n  [Ignore]\n  public void C() {}\n  [IgnoreDataMember]\n  public int D;\n'
+                  '  [Fact]\n  public void E() {}\n}\n')
+        self.assertEqual([line for _, line in hits("tests/unconditional-skip", added("src/FooTests.cs", csharp))],
+                         [2, 4, 6])
+        java = "class ATest {\n  @org.junit.jupiter.api.Disabled\n  void a() {}\n  @org.junit.Ignore\n  void b() {}\n}\n"
+        self.assertEqual([line for _, line in hits("tests/unconditional-skip", added("src/ATest.java", java))], [2, 4])
+        script = "it.failing('a', () => {});\nit['skip']('b', () => {});\ntest.failing.each([1])('c', () => {});\n"
+        self.assertEqual([line for _, line in hits("tests/unconditional-skip", added("src/a.test.js", script))], [1, 2, 3])
+
     def test_conditional_skips_are_silent(self):
         python = ("import sys, unittest\n\nclass T(unittest.TestCase):\n    @unittest.skipIf(sys.platform == 'win32', 'posix')\n"
                   "    def test_a(self):\n        pass\n\n    @unittest.skipUnless(have(), 'x')\n    def test_b(self):\n        pass\n\n"

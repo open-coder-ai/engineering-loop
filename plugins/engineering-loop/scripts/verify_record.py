@@ -33,7 +33,7 @@ SKIPPED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+)?(?:skipped|pending|ignored
 RUN_COUNT = (re.compile(r"\btests?\s+run\s*[:=]\s*(\d+)\b"), re.compile(r"\b(\d+)\s+(?:examples?|total)\b"))
 RAN_COUNT = re.compile(r"\bran\s+(\d+)\s+tests?\b")
 SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
-CASE_PASSED = re.compile(r"\S+::\S+\s+passed\b")
+CASE_START = re.compile(r"(?<!\S)(?=(\S+)(\s+)passed\b)")  # at a word start only, so linear
 GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
 CARGO = re.compile(r"\btest result:\s*(\w+)\.\s*(\d+) passed;\s*(\d+) failed;?(?:\s*\d+ ignored;?)?"
                    r"(?:\s*\d+ measured;?)?(?:\s*\d+ filtered out;?)?(?:\s*finished in [\d.]+s)?")
@@ -311,6 +311,17 @@ def numbers(patterns, text):
     return [int(found) for pattern in patterns for found in pattern.findall(text)]
 
 
+def case_passes(text):
+    """Return (how many 'path::name passed' results the text holds, the text without them), in one linear scan."""
+    count, parts, last = 0, [], 0
+    for found in CASE_START.finditer(text):
+        start, word = found.start(), found.group(1)
+        if start >= last and "::" in word[1:-1]:
+            parts.append(text[last:start] + " ")
+            last, count = start + len(word) + len(found.group(2)) + len("passed"), count + 1
+    return count, "".join(parts) + text[last:]
+
+
 def ran_verdict(cell):
     """Return why a 'Ran and passed' cell is not evidence of a pass, or None when it is; a count is needed."""
     text = " ".join(cell.strip().lower().split())
@@ -326,9 +337,9 @@ def ran_verdict(cell):
     exits = [int(code) for code in EXIT.findall(text)]
     if any(code != 0 for code in exits):
         return "it names a nonzero exit status"
-    cases = len(CASE_PASSED.findall(text))
+    cases, without = case_passes(text)
     goes = len(GO_OK.findall(text))
-    text = GO_OK.sub(" ", CASE_PASSED.sub(" ", text))
+    text = GO_OK.sub(" ", without)
     text = " ".join(word for word in text.split()
                     if FAILURE_TOKEN.search(word) or not re.search(r"[/\\]|\w\.\w|::", word))
     if FAILURE_WORD.search(ZERO_FAILURE.sub(" ", text)):

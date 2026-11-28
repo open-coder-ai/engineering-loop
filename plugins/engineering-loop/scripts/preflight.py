@@ -195,7 +195,9 @@ def event_filters(text, event="pull_request"):
             break
         block.append(line)
     mine = re.compile(rf"^\s*(?:-\s*)?{event}\s*:?\s*(\[.*\])?$")
-    own = next((i for i, line in enumerate(block) if mine.match(line)), None)
+    level = next((len(line) - len(line.lstrip()) for line in block if line.strip()), None)
+    own = next((i for i, line in enumerate(block)  # an event key sits at the first level under on:, never deeper
+                if len(line) - len(line.lstrip()) == level and mine.match(line)), None)
     if own is None:
         return None
     indent = len(block[own]) - len(block[own].lstrip())
