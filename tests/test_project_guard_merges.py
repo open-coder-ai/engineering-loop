@@ -1,7 +1,9 @@
-"""Tests that the per-commit guard scan skips merge commits and scans a root commit whole with --commit."""
+"""Tests that a merge is judged on what its resolution adds, and a root commit is scanned whole with --commit."""
 import json
+import os
 import sys
 import unittest
+from unittest import mock
 
 from guard_fixtures import AWS, GitCase, ALL
 from helpers import SCRIPTS, run_script
@@ -26,7 +28,42 @@ class Merges(GitCase):
         self.assertNotEqual(start, tip)
         record = project_guard.scan(self.repo, tip, head)
         self.assertEqual((record["outcome"], record["counts"]["error"]), ("pass", 0), record)
-        self.assertEqual(record["commits"], 1, record)
+        self.assertEqual(record["commits"], 2, record)
+
+    def merge_with(self, upstream, resolution):
+        """Merge a project-branch commit of upstream files into an item branch, amending resolution in; return it."""
+        self.git("checkout", "-q", "-b", "item")
+        self.commit({"feature.py": "x = 1\n"}, "item work")
+        self.git("checkout", "-q", "-")
+        tip = self.commit(upstream, "project branch change")
+        self.git("checkout", "-q", "item")
+        self.git("merge", "-q", "--no-commit", "--no-ff", tip)
+        for name, text in resolution.items():
+            with open(os.path.join(self.repo, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            self.git("add", "--", name)
+        self.git("commit", "-q", "--no-edit")
+        return tip, self.git("rev-parse", "HEAD")
+
+    def test_a_secret_added_by_a_merges_own_resolution_and_removed_later_is_found_on_the_merge(self):
+        tip, merge = self.merge_with({"other.txt": "later\n"}, {"evil.py": f'aws = "{AWS}"\n'})
+        head = self.commit({"evil.py": "aws = None\n"}, "remove it")
+        record = project_guard.scan(self.repo, tip, head)
+        self.assertEqual(record["outcome"], "fail", record)
+        self.assertEqual([(item["file"], item["commit"]) for item in record["findings"]], [("evil.py", merge[:12])])
+
+    def test_a_clean_merge_of_an_unpinned_action_on_the_project_branch_does_not_blame_the_item(self):
+        flow = "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v4\n"
+        tip, merge = self.merge_with({".github/workflows/ci.yml": flow}, {})
+        record = project_guard.scan(self.repo, tip, merge)
+        self.assertEqual(record["findings"], [], record)
+
+    def test_without_gits_own_merge_a_merge_is_scanned_against_its_first_parent_and_labelled(self):
+        tip, merge = self.merge_with({"upstream.py": f'aws = "{AWS}"\n'}, {})
+        with mock.patch.object(project_guard_run, "auto_merge", return_value=None):
+            record = project_guard.scan(self.repo, tip, merge)
+        self.assertEqual([item["commit"] for item in record["findings"]],
+                         [f"{merge[:12]} (a merge: may hold the other side's changes)"])
 
     def test_a_secret_the_item_adds_beside_a_merge_is_still_found_with_its_commit(self):
         self.git("checkout", "-q", "-b", "item")
@@ -49,11 +86,13 @@ class Merges(GitCase):
         self.assertEqual(record["outcome"], "fail", record)
         self.assertEqual([(item["file"], item["commit"]) for item in record["findings"]], [("app.py", root[:12])])
 
-    def test_jobs_skip_merges_and_name_a_root_with_commit(self):
+    def test_jobs_name_a_root_with_commit_and_a_merge_with_gits_own_merge(self):
         jobs = project_guard_run.jobs_of([("a" * 40, []), ("b" * 40, ["a" * 40]), ("c" * 40, ["b" * 40, "d" * 40])],
-                                         "B", "H")
+                                         "B", "H", lambda parents: "M" if parents == ["b" * 40, "d" * 40] else None)
         self.assertEqual(jobs, [(["--commit", "a" * 40], "a" * 12), (["--base", "b" * 40 + "^", "--head", "b" * 40],
-                                                                     "b" * 12), (["--base", "B", "--head", "H"], None)])
+                                                                     "b" * 12), (["--base", "M", "--head", "c" * 40],
+                                                                                 "c" * 12),
+                                (["--base", "B", "--head", "H"], None)])
 
 
 class CommitOption(GitCase):

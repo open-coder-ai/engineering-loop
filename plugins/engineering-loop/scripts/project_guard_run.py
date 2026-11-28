@@ -66,14 +66,43 @@ def commits_of(tree, base, head):
     return [(line.split()[0], line.split()[1:]) for line in done.stdout.splitlines() if line.strip()]
 
 
-def jobs_of(commits, base, head):
-    """Return the scans to run as (arguments, label): each commit that is not a merge, then the range as a whole.
+def auto_merge(tree, parents):
+    """Return a commit holding git's own merge of two parents (conflicts as markers), or None when git cannot."""
+    if len(parents) != 2:
+        return None
 
-    A merge commit is left out, since its diff from the first parent holds what the other side brought in; the whole
-    range covers the net change. A root commit has no parent to diff from, so it is scanned whole with --commit.
+    def git(*args):
+        """Run git in the scan's checkout with a fixed identity and the scan's environment."""
+        return subprocess.run(["git", "-c", "user.name=guard-scan", "-c", "user.email=guard-scan@invalid", "-C", tree,
+                               *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=60, env=environment(), check=False)
+    try:
+        merged = git("merge-tree", "--write-tree", "--no-messages", *parents)
+        if merged.returncode not in (0, 1) or not merged.stdout.split():
+            return None
+        made = git("commit-tree", "--no-gpg-sign", merged.stdout.split()[0], "-p", parents[0], "-m", "guard scan")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (made.stdout.strip() or None) if made.returncode == 0 else None
+
+
+def jobs_of(commits, base, head, merged=lambda parents: None):
+    """Return the scans to run as (arguments, label): each commit, then the range as a whole.
+
+    A merge commit is scanned against git's own merge of its parents (merged), so only what its resolution adds is
+    its own, not what the other side brought in; when git cannot make that merge, against its first parent, labelled
+    as possibly holding the other side. A root commit has no parent to diff from: it is scanned whole with --commit.
     """
-    each = [(["--commit", sha] if not parents else ["--base", f"{sha}^", "--head", sha], sha[:12])
-            for sha, parents in commits if len(parents) < 2]
+    each = []
+    for sha, parents in commits:
+        if not parents:
+            each.append((["--commit", sha], sha[:12]))
+        elif len(parents) == 1:
+            each.append((["--base", f"{sha}^", "--head", sha], sha[:12]))
+        else:
+            auto = merged(parents)
+            each.append((["--base", auto or f"{sha}^", "--head", sha],
+                         sha[:12] if auto else f"{sha[:12]} (a merge: may hold the other side's changes)"))
     return each + [(["--base", base, "--head", head], None)]
 
 
@@ -176,7 +205,7 @@ def scan(tree, base, head):
     salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
     deadline = time.monotonic() + SCAN_SECONDS
     calls = []
-    for span, label in jobs_of(commits, base, head):
+    for span, label in jobs_of(commits, base, head, lambda parents: auto_merge(tree, parents)):
         found, why = call(prefix, tree, span, deadline, salt)
         if why:
             return not_run(why if label is None or not why.startswith("the scan exited") else f"{label}: {why}")
@@ -184,6 +213,6 @@ def scan(tree, base, head):
     try:
         if data_digest() != before:
             return not_run("the scan's data files changed during the run")
-        return fields(union(calls), index, digest, len(calls) - 1, before)
+        return fields(union(calls), index, digest, len(commits), before)
     except (KeyError, TypeError, IndexError, ValueError, OSError):
         return not_run("the scan printed results the driver cannot read")
