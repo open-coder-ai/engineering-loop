@@ -57,8 +57,8 @@ which is the list to read before you decide a refusal that did not happen is a v
   runs is judged as a command. A command with a
   backslash-newline is read joined and with the line broken, and refused if either reading is. Not seen: a push run
   by another program (`python -c`, a script of another interpreter), a shell function body (refused unread on every
-  branch of a known production repo), a server-side force or delete (`gh api`, a repository setting), a config file edited before the
-  push runs, `git --exec-path=<folder> push` (it needs a planted program), and a push run through a wrapper
+  branch of a known production repo), a server-side force or delete (`gh api`, a repository setting), a config file a program edits before
+  the push runs (a file-tool, shell or inline-program write to a known repo's `.git/config` is refused), `git --exec-path=<folder> push` (it needs a planted program), and a push run through a wrapper
   the gate does not read (`busybox sh -c`, `strace`, `ssh-agent`); see
   `gate-layers.md`. The gate reads command text and cannot see every way a program can push: branch protection on
   the default branch is the backstop, and preflight check 4 reports what GitHub enforces there.

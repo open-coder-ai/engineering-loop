@@ -316,6 +316,13 @@ class MergedItemsAreInTheProjectLock(ProjectCase):
         self.git("commit", "-q", "-m", "drop", repo=self.specs)
         self.assertEqual(self.verify(self.second)[0], 0)
 
+    def test_an_earlier_item_whose_committed_lock_does_not_parse_is_a_finding(self):
+        write(self.first, "tests-lock.json", "{ not a lock\n")
+        self.save("broken lock")
+        code, out, _ = self.verify(self.second)
+        self.assertEqual(code, 1, out)
+        self.assertIn("W001 (001-a) has a committed tests lock that cannot be read", out)
+
     def test_a_single_run_is_silent(self):
         spec = os.path.join(self.project, "003-single")
         os.makedirs(spec)

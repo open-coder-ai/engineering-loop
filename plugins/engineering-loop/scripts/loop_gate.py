@@ -20,6 +20,7 @@ import check_tests_locked
 import gate_lines
 import gate_options
 import gate_push
+import gate_trust
 import loop_paths
 import project_verify
 import verify_record
@@ -452,8 +453,7 @@ def secret_refusal(found, when):
 def rule_no_secret_files(repo, base=None, head="HEAD"):
     """Refuse a secret-named file this commit adds or renames to, or, given a base, that a commit in base..head did."""
     if base is not None:
-        log = git(repo, "log", "--format=", "--name-only", "--diff-filter=AR", "-M", "-z", f"{base}..{head}",
-                  check=False)
+        log = git(repo, "log", "--format=", "--name-only", "--diff-filter=AR", "-M", "-z", f"{base}..{head}")
         return secret_refusal(secret_paths(names(log)), f"were added by the commits in {base[:7]}..{head[:7]}")
     tip = "HEAD" if git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False) else \
         (git(repo, "hash-object", "-t", "tree", "/dev/null") or "").strip()
@@ -2008,7 +2008,7 @@ def known(folder):
     every rule that needs it refuses rather than falls silent.
     """
     try:
-        return loop_paths.configured(folder)
+        return loop_paths.configured(folder) or gate_trust.saved_link(folder)
     except (OSError, subprocess.SubprocessError):
         return False
 
@@ -2505,13 +2505,12 @@ class Judge:
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
             return self.gh(tokens[1:], folder, text, depth, hops)
+        inline = gate_trust.one_liner(program, tokens)
+        if inline is not None:
+            found = self.inline_writes(*inline, folder)
+            return found + (self.hook_files(program, tokens[1:], folder) if program in EDITORS else [])
         if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
             return self.hook_files(program, tokens[1:], folder)
-        if re.fullmatch(r"python[\d.]*|py", program):
-            code = next((tokens[index + 1] for index, token in enumerate(tokens[1:-1], 1)
-                         if re.fullmatch(r"-[A-Za-z]*c", token)), None)
-            if code is not None:
-                return self.python_state(code, folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
         if BRACES.search(tokens[0]) and GITWORD.search(tokens[0]):
@@ -2556,6 +2555,11 @@ class Judge:
         if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         word = "push" if word in ("send-pack", "http-push") else word
+        if word in ("config", "remote") and known(target if resolved else folder):
+            found = gate_trust.config_refusal(args, writes_config(args), config_pairs(args)) if word == "config" \
+                else gate_trust.remote_refusal(args)
+            if found:
+                return found
         if word == "config":
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) and known(target if resolved else folder):
@@ -2681,7 +2685,8 @@ class Judge:
             return []
         paths = [os.path.expanduser(token) for token in written_paths(program, args)]
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
-        found = self.specs_files(paths, folder, "a redirect" if program == "redirect" else program) \
+        how = "a redirect" if program == "redirect" else program
+        found = self.specs_files(paths, folder, how) + gate_trust.protected(paths, folder, how, known, hooks_folders) \
             if program != "chmod" else []
         in_git = ".git" in os.path.realpath(folder).split(os.sep)
         near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
@@ -2958,7 +2963,16 @@ class Judge:
                     linked = False
                 if linked:
                     found.append(STATE_REFUSAL.format(name=os.path.basename(token), how=how))
+        state = (*STATE_FILES, *SPECS_FILES, "item.json", "run-log.jsonl")
+        found += gate_trust.unreadable_links(paths, how, state)
         return list(dict.fromkeys(found))
+
+    def inline_writes(self, kind, code, folder):
+        """Return the refusal for an inline program (python -c, node -e, perl -e, ruby -e) writing a guarded file."""
+        literals = gate_trust.written_literals(kind, code)
+        how = f"{kind} inline code writes it"
+        return list(dict.fromkeys(self.specs_files(literals, folder, how)
+                                  + gate_trust.protected(literals, folder, how, known, hooks_folders)))
 
     def python_state(self, code, folder):
         """Return the refusal for python -c code that writes a state file by a path with a folder (best effort)."""
@@ -3381,7 +3395,8 @@ def file_judged(tool, path, repo):
         return ""
     judge_ = Judge()
     judge_.start = repo
-    found = judge_.specs_files([os.path.expanduser(path)], repo, f"the {tool} tool")
+    target, how = os.path.expanduser(path), f"the {tool} tool"
+    found = judge_.specs_files([target], repo, how) + gate_trust.protected([target], repo, how, known, hooks_folders)
     return "Engineering loop: refused.\n" + "\n".join(f"- {item}" for item in found) if found else ""
 
 
@@ -3413,6 +3428,10 @@ def hook():
     reason = ""
     try:
         with within(HOOK_BUDGET):
+            moved = gate_trust.moved_top(repo, known)
+            if moved:
+                deny(moved)
+                return 0
             guarded = watching(repo)
             if tool == "PowerShell":
                 if guarded:
@@ -3438,8 +3457,13 @@ HOOK_SCRIPT = """#!/bin/sh
 __MARK__
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 GATE=__GATE__
+on_loop_branch() {
+  case "$(git symbolic-ref --quiet --short HEAD 2>&1)" in loop/[0-9]*-*) return 0;; esac
+  return 1
+}
 if [ ! -f "$GATE" ]; then
   echo "engineering-loop: $GATE is missing; run loop_gate.py git-hooks install again" >&2
+  if on_loop_branch; then exit 1; fi
   exit 0
 fi
 for PY in python3 python; do
@@ -3451,6 +3475,7 @@ for PY in python3 python; do
   fi
 done
 echo "engineering-loop: no python on PATH; the loop's git hook did not run" >&2
+if on_loop_branch; then exit 1; fi
 exit 0
 """
 HOOK_CHECKS = {"pre-commit": "check commit --before-message --git-hook",
