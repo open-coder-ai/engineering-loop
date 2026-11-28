@@ -104,32 +104,34 @@ def plugin_problem(status, root=None):
             "a guard pack or a skill the driver runs was edited")
 
 
-def last_delivered(status, ancestor):
-    """Return the last commit the driver delivered onto the project branch, or None when nothing says so.
-
-    status["delivered_tip"] is that commit; a status from before it was kept falls back to the merged item whose commit
-    holds every other merged commit.
-    """
-    if status.get("delivered_tip"):
-        return status["delivered_tip"]
-    merged = [str(item.get("commit")) for item in status.get("items", {}).values()
-              if item.get("state") == "merged" and item.get("commit")]
-    return next((one for one in merged if all(ancestor(other, one) for other in merged)), None)
-
-
-def tip_problem(status, tip, ancestor):
-    """Return why the project branch tip is not the one the driver delivered, else None."""
-    expected = last_delivered(status, ancestor)
+def tip_problem(status, tip):
+    """Return why the project branch tip is not the last commit the driver delivered, else None (or nothing kept)."""
+    expected = status.get("delivered_tip")
     if not expected or tip == expected:
         return None
-    return (f"the project branch {status.get('branch')} is at {tip[:12]}, not at {expected[:12]}, the last commit the "
-            "driver delivered: it was moved outside the driver")
+    return (f"project branch moved outside the driver: {status.get('branch')} is at {tip[:12]}, not at "
+            f"{expected[:12]}, the last commit the driver delivered")
 
 
-def tip_needs(status, tip):
-    """Return what a person does about a moved project branch tip."""
-    return (f"a person to read the commits on {status.get('branch')} after the last delivered one; if they belong, "
-            f"set \"delivered_tip\" in status.json to {tip}, run project_run.py accept --repo <repo>, then resume")
+def note_outside(status, tip):
+    """Record a range of the project branch the driver did not deliver, and follow the tip; return the note or None.
+
+    The range stays in status["outside"], so the final record names it until a person has read it and removed it.
+    """
+    problem = tip_problem(status, tip)
+    if not problem:
+        return None
+    status.setdefault("outside", []).append({"from": status["delivered_tip"], "to": tip})
+    status["delivered_tip"] = tip
+    return problem
+
+
+def outside_problems(status):
+    """Return the final record's finding for each project branch range that no item delivered."""
+    return [f"{status.get('branch')} holds commits no item delivered ({one.get('from', '')[:12]}.."
+            f"{one.get('to', '')[:12]}): none of the driver's checks ran on them. A person reads them, then removes "
+            "the range from \"outside\" in status.json and runs project_run.py accept --repo <repo>."
+            for one in status.get("outside") or []]
 
 
 def anchor_of(status):

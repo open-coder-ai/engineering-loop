@@ -192,15 +192,17 @@ def restore_summaries(folder, specs, status):
     return commit, notes
 
 
-def at_merge(cfg, item, entry, tree, tip, commit, spec):
+def at_merge(cfg, item, entry, tree, tip, commit, spec, delivered=False):
     """Scan the item's commits, record it under the item, say so; return why to park, or None.
+
+    An empty range is a scan that did not run, unless delivered: the driver itself already delivered this commit.
 
     The run summary is written later, by end_item, so a resume after a crash finds the specs repo clean for the gate.
     """
     mode, required = cfg.get("guard_scan", "report"), cfg.get("guard_scan_required", False)
     record = {"mode": mode, "required": required, "range": f"{tip[:12]}..{commit[:12]}"}
     found = {"outcome": "off", "reason": "preflight"} if mode == "off" else scan(tree, tip, commit)
-    if found.get("outcome") == "skipped" and found.get("commits") == 0:  # an item that claims a tip adds commits
+    if found.get("outcome") == "skipped" and found.get("commits") == 0 and not delivered:  # an item that claims a tip adds commits
         found = {"outcome": "not_run", "reason": f"the item's range {tip[:12]}..{commit[:12]} holds no commits, so "
                                                  "nothing was scanned"}
     record.update(found)

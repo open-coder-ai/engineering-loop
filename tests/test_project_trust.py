@@ -34,10 +34,11 @@ class ProjectBranchPush(DeliverCase):
         self.assertEqual(outcome[0], "parked", outcome)
         self.assertIn("without the driver", outcome[1])
 
-    def test_a_project_tip_the_driver_did_not_deliver_parks_the_next_item(self):
+    def test_an_item_commit_pushed_past_a_recorded_tip_is_parked_and_the_range_is_kept(self):
         self.status["delivered_tip"] = self.project_tip
         self.git("push", "-q", "origin", f"{self.tip}:refs/heads/{self.status['branch']}")
-        self.assertIn("moved outside the driver", self.deliver()[1])
+        self.assertIn("without the driver", self.deliver()[1])
+        self.assertEqual(self.status["outside"], [{"from": self.project_tip, "to": self.tip}])
 
     def test_the_tip_the_driver_delivered_is_recorded_for_the_next_check(self):
         self.assertIsNone(self.deliver())
@@ -74,9 +75,10 @@ class FinalRecordTip(RepoCase):
         self.commit("extra")
         found = project_verify.delivery_problems(self.status, self.repo)
         self.assertTrue(any("last commit the driver delivered" in line for line in found), found)
-        del self.status["delivered_tip"]  # a status from before the record: the last merged item is the anchor
-        self.assertTrue(any("last commit the driver delivered" in line for line in
-                            project_verify.delivery_problems(self.status, self.repo)))
+        self.status["delivered_tip"] = self.git("rev-parse", "HEAD")  # the driver saw it and kept the range
+        self.status["outside"] = [{"from": self.delivered, "to": self.status["delivered_tip"]}]
+        found = project_verify.delivery_problems(self.status, self.repo)
+        self.assertTrue(any("commits no item delivered" in line for line in found), found)
 
 
 class RecordAndStatus(ProjectHarness):
@@ -117,17 +119,21 @@ class RecordAndStatus(ProjectHarness):
         self.assertEqual(code, 1, out + err)
         self.assertIn("does not match the driver's record", out)
 
-    def test_a_commit_pushed_onto_the_project_branch_stops_resume_and_finish(self):
+    def test_a_commit_pushed_onto_the_project_branch_is_kept_and_the_final_record_names_it(self):
         self.started()
-        self.run_git(self.prod, "checkout", "-q", "project/demo")
+        delivered = self.status()["delivered_tip"]
+        self.run_git(self.prod, "fetch", "-q", "origin")
+        self.run_git(self.prod, "checkout", "-q", "-B", "extra", "origin/project/demo")
         write(self.prod, "extra.txt", "not delivered by the driver\n")
         self.run_git(self.prod, "add", "-A")
         self.run_git(self.prod, "commit", "-q", "-m", "extra")
-        self.run_git(self.prod, "push", "-q", "origin", "project/demo")
-        for command in ("resume", "finish"):
-            code, out, err = self.driver(command)
-            self.assertNotEqual(code, 0, (command, out, err))
-            self.assertIn("moved outside the driver", out + err, command)
+        self.run_git(self.prod, "push", "-q", "origin", "extra:refs/heads/project/demo")
+        extra = self.run_git(self.prod, "rev-parse", "HEAD")
+        code, out, err = self.driver("finish")
+        self.assertIn("moved outside the driver", out + err)
+        self.assertEqual(self.status()["outside"], [{"from": delivered, "to": extra}])
+        found = project_verify.findings(self.folder, self.prod, stubs=False)
+        self.assertTrue(any("commits no item delivered" in line for line in found), found)
 
     def test_a_reused_session_pid_with_another_start_time_does_not_block_resume(self):
         self.started()

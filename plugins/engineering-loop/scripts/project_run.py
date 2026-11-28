@@ -1221,11 +1221,11 @@ def check_plugin(status):
                                "then resume")
 
 
-def check_tip(ctx, status, tip):
-    """Raise Stopped when the project branch is not at the last commit the driver delivered."""
-    problem = project_trust.tip_problem(status, tip, lambda older, newer: is_ancestor(ctx["production"], older, newer))
-    if problem:
-        raise Stopped(problem, project_trust.tip_needs(status, tip))
+def note_tip(status, tip):
+    """Record a project branch range the driver did not deliver (the final record names it) and say so."""
+    note = project_trust.note_outside(status, tip)
+    if note:
+        print(f"warning: {note}; the final record names the range until a person has read it")
 
 
 def budget_stop(ctx, status):
@@ -1591,10 +1591,9 @@ def deliver(ctx, status, item, result, spec):
                   and entry.get("commit") == commit), None)
     if holder:
         return "failed", f"commit {commit[:12]} is already held by {holder}"
-    moved = project_trust.tip_problem(status, tip, lambda older, newer: is_ancestor(repo, older, newer))
-    if moved:
-        return "parked", moved
-    if is_ancestor(repo, commit, tip):
+    own = status.get("delivered_tip") == commit  # the driver delivered this commit itself (a rerun), before any note
+    note_tip(status, tip)
+    if is_ancestor(repo, commit, tip) and not own:
         return "parked", (f"the item's commit {commit[:12]} is already on {branch}: it reached the project branch "
                           "without the driver, so none of the driver's checks ran on it")
     start = status["items"][item].get("base")
@@ -1623,7 +1622,8 @@ def deliver(ctx, status, item, result, spec):
             raise Refused("loop_gate.py check merge could not run")
         if gate != 0:
             return "failed", "loop_gate.py check merge refuses the item tip"
-        refused = project_guard.at_merge(ctx["cfg"], item, status["items"][item], tree, tip, commit, spec)
+        refused = project_guard.at_merge(ctx["cfg"], item, status["items"][item], tree, tip, commit, spec,
+                                         delivered=own)
         if refused:
             return "parked", refused
         commands = suite_of(ctx, status)
@@ -1822,7 +1822,7 @@ def finish(ctx, status, checked=False):
     """
     status["incomplete"] = any(item["state"] != "merged" for item in status["items"].values())
     tip = project_tip(ctx, status)
-    check_tip(ctx, status, tip)
+    note_tip(status, tip)
     for name, item in status["items"].items():
         if item["state"] == "merged" and not (FULL.match(str(item.get("commit"))) and is_ancestor(
                 ctx["production"], item["commit"], tip)):
@@ -1928,7 +1928,7 @@ def loop(ctx, status, backlog, preflight=False):
                 drive_item(ctx, status, repair["item"], repair["prompt"])
                 continue
             tip = project_tip(ctx, status)
-            check_tip(ctx, status, tip)
+            note_tip(status, tip)
             check_plugin(status)
             failing = suite_state(ctx, status, tip)
             if failing is None:
