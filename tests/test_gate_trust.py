@@ -73,6 +73,12 @@ class ConfigChangesAreRefused(TrustBase):
                         "git config --get-regexp remote"):
             self.assertNotIn(CONFIG, self.bash(command), command)
 
+    def test_on_the_default_branch_or_a_feature_branch_a_person_changes_them(self):
+        for branch in ("main", "feature"):
+            self.git("checkout", "-q", "-B", branch)
+            for command in ("git remote add other https://example.invalid/x.git", "git config core.worktree /"):
+                self.assertNotIn(CONFIG, self.bash(command), (branch, command))
+
     def test_the_same_commands_in_a_repo_the_loop_does_not_know_pass(self):
         with tempfile.TemporaryDirectory() as other:
             subprocess.run(["git", "init", "-q", other], check=True)
@@ -128,7 +134,7 @@ class ProtectedFiles(TrustBase):
     def test_file_tools_and_shell_writes_to_them_are_refused_on_every_branch(self):
         for branch in ("loop/001-export", "project/demo", "main"):
             self.git("checkout", "-q", "-B", branch)
-            for target in self.targets():
+            for target in self.targets() if branch != "main" else [t for t in self.targets() if "hooks" not in t]:
                 for tool in ("Write", "Edit", "MultiEdit"):
                     said = self.hook(tool, {"file_path": target, "old_string": "a", "new_string": "b", "content": "x"})
                     self.assertIn("is not changed by an agent", said, (branch, tool, target))

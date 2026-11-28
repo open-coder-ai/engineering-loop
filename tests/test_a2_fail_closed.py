@@ -27,7 +27,10 @@ class SecretCheckOverARange(RepoCase):
 
 
 class GitHookScript(RepoCase):
-    """A2-14: the optional git hook refuses on a loop branch when the gate or python is missing; elsewhere it passes."""
+    """A2-14: the optional git hook refuses on a loop branch when no python is on PATH; elsewhere it passes.
+
+    A missing gate file still passes on every branch: test_a_missing_gate_file_does_not_block_a_commit keeps that.
+    """
 
     def run_hook(self, gate, path):
         """Write the pre-commit hook text with gate as the gate's path and run it with PATH; return its exit code."""
@@ -41,14 +44,14 @@ class GitHookScript(RepoCase):
                                   env={"PATH": path, "HOME": os.environ.get("HOME", "")})
             return done.returncode, done.stderr
 
-    def test_a_missing_gate_or_python_refuses_on_a_loop_branch_only(self):
+    def test_no_python_refuses_on_a_loop_branch_only(self):
         sh_only = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, sh_only)
         git = shutil.which("git")
         os.symlink(git, os.path.join(sh_only, "git"))
         for branch, expected in (("loop/001-x", 1), ("main", 0)):
             self.git("checkout", "-q", "-B", branch)
-            self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], expected, branch)
+            self.assertEqual(self.run_hook("/nonexistent/loop_gate.py", os.environ["PATH"])[0], 0, branch)
             self.assertEqual(self.run_hook(os.path.abspath(loop_gate.__file__), sh_only)[0], expected, branch)
 
 

@@ -153,6 +153,18 @@ def unreadable_links(paths, how, names):
     return []
 
 
+def item_branch(folder):
+    """Say whether a repo is where an item session works: a loop or project branch, or a detached HEAD."""
+    try:
+        done = subprocess.run(["git", "-C", folder, "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True,
+                              text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return True
+    if done.returncode != 0:
+        return os.path.isdir(folder)
+    return bool(re.match(r"^(?:loop/\d+-|project/)", done.stdout.strip()))
+
+
 def config_refusal(args, writes, keys):
     """Return the refusal for a git config command that changes a remote's url, a pushurl, or core.worktree."""
     command = keys[0] if keys and keys[0] in CONFIG_SUBCOMMANDS else None
@@ -210,7 +222,7 @@ def protected(paths, folder, how, known, hooks_of=lambda top: ()):
         top, configs, folders, claude = guarded_files(near)
         if top is None or not known(top):
             continue
-        folders = (*folders, *hooks_of(top))
+        folders = (*folders, *hooks_of(top)) if item_branch(top) else ()
         mine = folded(path)
         hit = mine in {folded(name) for name in (*configs, *claude)} or any(
             mine.startswith(folded(hooks) + os.sep) for hooks in folders)

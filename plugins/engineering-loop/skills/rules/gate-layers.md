@@ -30,10 +30,13 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
 - In a known production repo it knows the repo by its saved link, not by git settings an agent could change: a renamed
   origin, a new url beside the old pushurl, or a new top from `core.worktree` keeps the repo known, and while git's top is
   not the folder the repo's `.git` sits in it refuses every call until a person unsets `core.worktree` (a linked worktree
-  or a submodule is not read as moved). It refuses `git remote add|rename|remove|rm|set-url` and a `git config` write of
-  `remote.*.url`, `remote.*.pushurl`, `core.worktree`, a `remote` or `core` section, or `--edit`. It refuses a file-tool
-  or shell write, and an inline program's write (as above), to the repo's `.git/config`, `config.worktree`, a file in its
-  hooks folders and `.claude/settings.json` or `.claude/settings.local.json`; other files under `.git/` and `.claude/` pass.
+  or a submodule is not read as moved). On a loop or project branch, or a detached HEAD, where item sessions work,
+  it refuses a git remote command that adds, renames, removes or re-points a remote (add, rename, remove, rm,
+  set-url) and a git config write of `remote.*.url`, `remote.*.pushurl`, `core.worktree`, a `remote` or `core`
+  section, or `--edit`; on another branch a person changes them. It refuses a file-tool or shell write, and an inline
+  program's write (as above), to the repo's `.git/config`, `config.worktree` and `.claude/settings.json` or
+  `.claude/settings.local.json` on every branch, and to a file in its hooks folders where item sessions work; other
+  files under `.git/` and `.claude/` pass.
   While the saved links (`repos.json`) cannot be read, a write to a file named like the loop's state is refused by its
   name, since the gate cannot tell whose it is.
 - It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` (or `GH_REPO`, when there is no `-R`) only as

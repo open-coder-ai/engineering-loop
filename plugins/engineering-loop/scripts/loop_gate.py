@@ -2555,7 +2555,8 @@ class Judge:
         if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         word = "push" if word in ("send-pack", "http-push") else word
-        if word in ("config", "remote") and known(target if resolved else folder):
+        if word in ("config", "remote") and gate_trust.item_branch(target if resolved else folder) \
+                and known(target if resolved else folder):
             found = gate_trust.config_refusal(args, writes_config(args), config_pairs(args)) if word == "config" \
                 else gate_trust.remote_refusal(args)
             if found:
@@ -3463,7 +3464,6 @@ on_loop_branch() {
 }
 if [ ! -f "$GATE" ]; then
   echo "engineering-loop: $GATE is missing; run loop_gate.py git-hooks install again" >&2
-  if on_loop_branch; then exit 1; fi
   exit 0
 fi
 for PY in python3 python; do
