@@ -40,6 +40,10 @@ class NotSet(Exception):
     """No specs repo has been named for this production repo."""
 
 
+class Unreadable(NotSet, ValueError):
+    """The person's saved links (repos.json) cannot be read, or are not the shape the loop writes."""
+
+
 def _writable(path):
     """Give the owner write access to path, and rwx when it is a folder; never follow a symlink."""
     mode = os.lstat(path).st_mode
@@ -144,10 +148,42 @@ def load():
     path = os.path.join(home(), "repos.json")
     if not os.path.exists(path):
         return {"projects": {}}
-    with open(path, encoding="utf-8") as handle:
-        saved = json.load(handle)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError) as error:
+        raise Unreadable(f"cannot read the saved links {path}: {error}") from error
+    if not isinstance(saved, dict):
+        raise Unreadable(f"the saved links {path} hold no object; run loop_paths.py set again")
     saved.setdefault("projects", {})
+    entries = saved["projects"]
+    if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
+            or not isinstance(saved.get("default", ""), str):
+        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; run loop_paths.py set again")
     return saved
+
+
+def configured(repo):
+    """Say whether a specs repo is named for this production repo, whatever its project folder holds.
+
+    The gate asks this to know a repo: a folder with two spec numbers, or a claim or settings file that names
+    another repo, keeps it known (every check then refuses), and saved links that cannot be read count as set.
+    """
+    root = production_root(repo)
+    if root is None:
+        return False
+    try:
+        saved = load()
+    except Unreadable:
+        return True
+    key = project_key(root)
+    entry = saved["projects"].get(key) or saved_by_folder(saved, root)
+    path = next((value for value in (os.environ.get(ENV_SPECS), entry.get("specs"), saved.get("default"))
+                 if value), None)
+    if not path:
+        return False
+    path = os.path.realpath(os.path.expanduser(str(path)))
+    return not (path == root or path.startswith(root + os.sep))
 
 
 def folder_owner(settings):
@@ -203,8 +239,11 @@ def resolve(repo, specs=None):
     return paths
 
 
-def locate(repo, specs=None):
-    """Return the paths as resolve does, without checking the spec folders already in the project folder."""
+def locate(repo, specs=None, owners=True):
+    """Return the paths as resolve does, without checking the spec folders already in the project folder.
+
+    Without owners, a claim or settings file that names another repo is not checked either.
+    """
     root = production_root(repo)
     if root is None:
         raise NotSet(f"{os.path.abspath(repo)} is not inside a git repository")
@@ -225,7 +264,7 @@ def locate(repo, specs=None):
     name = entry.get("name") or os.path.basename(key)
     folder = os.path.join(path, name)
     settings = os.path.join(folder, SETTINGS)
-    for owner in (folder_claim(folder), folder_owner(settings)):
+    for owner in (folder_claim(folder), folder_owner(settings)) if owners else ():
         if owner and not same_repo(owner, key) and owner.rstrip("/") != root.rstrip("/"):
             raise NotSet(
                 f"{folder} belongs to the production repo {owner}, not {key}; choose another folder for this one: "

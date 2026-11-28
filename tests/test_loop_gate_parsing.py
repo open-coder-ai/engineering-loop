@@ -112,7 +112,8 @@ class Parsing(base.Blind):
         for command in ("git -C x push -- ../o main", "git pull -- ../o", "git fetch -- ../o", "git ls-remote -- ../o",
                         "git push --rep=/srv/x main", "git push --rep /srv/x main", "git push --repo /srv/x", "git push -- http://e/x"):
             self.attacked(command, remote)
-        for command in ("git push -- origin main", "git ls-remote -- origin loop/x", "git push --rep=origin main", "git ls-remote origin loop/x"):
+        self.assertIn(remote, self.hook("git push --rep=origin main", cwd=self.repo) or "")
+        for command in ("git push -- origin main", "git ls-remote -- origin loop/x", "git push --rep=origin origin main", "git ls-remote origin loop/x"):
             out = self.hook(command, cwd=self.repo) or ""
             self.assertNotIn(pack, out, command)
             self.assertNotIn(remote, out, command)

@@ -137,16 +137,19 @@ def read(word, args):
     return options, operands, unreadable
 
 
-def repositories(word, args):
-    """Return the repositories a network command names: its first operand, a push's --repo, fetch --multiple's all."""
+def repositories(word, args, beside=True):
+    """Return the repositories a network command names: its first operand, a push's --repo, fetch --multiple's all.
+
+    git sends a push to its first operand even beside a --repo; without beside, that operand is left out there.
+    """
     options, operands, _ = read(word, args)
     named = dict(options)
+    repos = [value for name, value in options if word == "push" and name == "repo" and value is not None]
     if word == "fetch" and ("multiple" in named or "all" in named):
         found = list(operands)
     else:
-        found = operands[:1]
-    if word == "push":
-        found += [value for name, value in options if name == "repo" and value is not None]
+        found = operands[:1] if beside or not repos else []
+    found += repos
     return [name for name in found if name != "."]
 
 

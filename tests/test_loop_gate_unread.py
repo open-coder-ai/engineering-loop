@@ -95,17 +95,15 @@ class Wrappers(base.Blind):
 
 
 class UnknownRepos(base.Blind):
-    """Grok 3: a session the loop runs in a known repo is refused a force push into any repo it names."""
+    """Grok 3: an item session (the driver sets the specs variable) is refused a force push into any repo it names."""
 
     def setUp(self):
-        """Link the production repo by a saved setting only, so the plain repo is one the loop does not know."""
+        """Give the plain repo an origin, so a push there is one git could send."""
         super().setUp()
-        self.env = {key: value for key, value in self.env.items() if key != "ENGINEERING_LOOP_SPECS"}
-        code, out, err = run_script("loop_paths.py", "set", "--specs", self.specs, "--repo", self.repo, env=self.env)
-        self.assertEqual(code, 0, out + err)
         subprocess.run(["git", "-C", self.plain, "remote", "add", "origin", "https://example.com/o/p.git"], check=True)
 
-    def test_a_force_or_delete_into_another_repo_is_refused(self):
+    def test_with_the_specs_variable_set_a_force_into_another_repo_is_refused(self):
+        self.assertTrue(self.env["ENGINEERING_LOOP_SPECS"])
         for command in ("git -C {p} push -f origin main", "git -C {p} push --force origin HEAD:main",
                         "git -C {p} push origin :main", "git -C {p} push --mirror", "git -C {p} push --prune origin",
                         "cd {p} && git push -d origin x", "git -C {p} push origin +HEAD:x",
@@ -113,18 +111,16 @@ class UnknownRepos(base.Blind):
             said = self.hook(command.replace("{p}", self.plain)) or ""
             self.assertTrue(FORCE in said or "cannot read" in said, command)
 
-    def test_the_same_pushes_in_a_session_that_started_elsewhere_are_silent(self):
-        for command in ("git push -f origin main", "git push origin :main"):
-            self.assertIsNone(self.hook(command, cwd=self.plain), command)
-            self.assertIsNone(self.hook(command, cwd=self.plain, env={**self.env, "CLAUDE_PROJECT_DIR": self.plain}))
-
     def test_an_ordinary_push_into_another_repo_passes(self):
-        self.assertIsNone(self.hook(f"git -C {self.plain} push origin HEAD"))
+        self.assertIsNone(self.hook(f"git -C {self.plain} push origin HEAD:feature"))
         self.assertIsNone(self.hook(f"git -C {self.plain} push -u origin feature"))
 
-    def test_the_project_folder_of_the_session_counts(self):
-        env = {**self.env, "CLAUDE_PROJECT_DIR": self.repo}
-        self.assertIn(FORCE, self.hook("git push -f origin main", cwd=self.plain, env=env) or "")
+    def test_a_persons_session_linked_by_a_saved_setting_leaves_their_other_repos_alone(self):
+        env = {key: value for key, value in self.env.items() if key != "ENGINEERING_LOOP_SPECS"}
+        code, out, err = run_script("loop_paths.py", "set", "--specs", self.specs, "--repo", self.repo, env=env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn(FORCE, self.hook("git push -f origin main", env=env) or "")
+        self.assertIsNone(self.hook(f"git -C {self.plain} push -f origin main", env=env))
         self.assertTrue(os.path.isdir(self.plain))
 
 
