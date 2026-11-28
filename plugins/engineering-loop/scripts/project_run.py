@@ -1454,6 +1454,11 @@ def reconcile_delivery(ctx, status):
         if is_ancestor(ctx["production"], commit, project_tip(ctx, status)):
             entry.update(state="merged", lock_pending=True, reason="on the project branch; its tests lock update is "
                          "pending: the driver stopped while delivering; resume retries it")
+            name = entry.get("spec")
+            spec = os.path.join(ctx["folder"], name) if name else None
+            if spec and os.path.isdir(spec):
+                end_item(ctx, status, item, entry, spec)
+                continue
             status["streak"] = 0
             settle(status, ctx["backlog"])
         save(ctx, status)

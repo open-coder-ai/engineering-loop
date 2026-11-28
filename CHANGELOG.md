@@ -62,3 +62,4 @@ Version 0.1.0.
   committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.
 - The project guard scan also scans a one-commit item as the whole range, so a lockfile added without its manifest is refused in one commit as in two.
 - Checkouts and sandboxes: `dry_run.py clean` removes only a sandbox `start` recorded (real path, token and parent) and built, the verify-checkout record is locked (never taken over) and replaced atomically, never emptied when unreadable, and ignores paths on other drives; `loop_paths.py set --init` checks containment before creating folders; `setup_guardrails.py` exits 1 when an add or the final check fails.
+- `dry_run.py start --dir` refuses every location `clean` refuses (such as directly under your home), before creating anything, and `resume` finishes an item delivered just before a crash (run summary, agent-runs count, published result.json) like a normal delivery.

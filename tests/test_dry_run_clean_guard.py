@@ -95,6 +95,28 @@ class CleanGuard(Sandbox):
         with open(self.record_file, encoding="utf-8") as handle:
             self.assertEqual(json.load(handle), {})
 
+    def test_start_refuses_a_folder_directly_under_home_and_creates_nothing(self):
+        fake_home = tempfile.TemporaryDirectory()
+        self.addCleanup(fake_home.cleanup)
+        home = os.path.realpath(fake_home.name)
+        env = {**self.env, "HOME": home, "USERPROFILE": home}
+        target = os.path.join(home, "sbh")
+        code, _, err = run_script("dry_run.py", "start", "--dir", target, cwd=tempfile.gettempdir(), env=env)
+        self.assertEqual(code, 2, err)
+        self.assertIn("direct child of your home", err)
+        self.assertFalse(os.path.exists(target))
+        self.assertEqual(os.listdir(home), [])
+
+    def test_start_still_works_in_a_new_folder_and_clean_removes_it(self):
+        holder = tempfile.TemporaryDirectory()
+        self.addCleanup(holder.cleanup)
+        target = os.path.join(os.path.realpath(holder.name), "a", "sb")
+        code, out, err = run_script("dry_run.py", "start", "--dir", target, cwd=tempfile.gettempdir(), env=self.env)
+        self.assertEqual(code, 0, out + err)
+        code, out, err = run_script("dry_run.py", "clean", target, cwd=tempfile.gettempdir(), env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertFalse(os.path.exists(target))
+
 
 if __name__ == "__main__":
     unittest.main()

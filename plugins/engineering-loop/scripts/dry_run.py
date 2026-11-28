@@ -146,6 +146,12 @@ def refuse_unproven(sandbox):
     if entry.get("parent") != parent or not all(os.path.isdir(os.path.join(sandbox, name)) for name in BUILT):
         raise Stop(f"{sandbox} is not a fresh folder start made in {entry.get('parent')} (it lacks {', '.join(BUILT)}"
                    " or has moved): left alone")
+    refuse_location(sandbox)
+
+
+def refuse_location(sandbox):
+    """Stop when the folder is a place clean would refuse: a root, a git repository, or at or above your home."""
+    parent = os.path.dirname(sandbox)
     held = [os.path.realpath(path) for path in (os.path.expanduser("~"), loop_paths.home(), os.getcwd())]
     holds = any(path == sandbox or path.startswith(sandbox + os.sep) for path in held)
     above_home = parent == held[0] or held[0].startswith(parent + os.sep)
@@ -195,6 +201,7 @@ def start(args):
     case = load_case(args.case)
     if args.dir:
         sandbox = os.path.realpath(args.dir)
+        refuse_location(sandbox)
         if os.path.exists(sandbox) and os.listdir(sandbox):
             raise Stop(f"{sandbox} is not empty; name a new folder")
         os.makedirs(sandbox, exist_ok=True)
