@@ -1,6 +1,7 @@
 """Say whether a GitHub login has write access to a repository (exit 0), asking GitHub's REST API; else exit 1."""
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 
@@ -32,7 +33,10 @@ def main(argv=None):
         return refuse(f"{args.repo!r} is not an owner/repo name")
     if not LOGIN.match(args.login):
         return refuse(f"{args.login!r} is not a valid user login (bots are refused)")
-    command = ["gh", "api", f"repos/{args.repo}/collaborators/{args.login}/permission", "--jq", ".permission"]
+    gh = shutil.which("gh")
+    if gh is None:
+        return refuse("could not run gh: it is not on PATH")
+    command = [gh, "api", f"repos/{args.repo}/collaborators/{args.login}/permission", "--jq", ".permission"]
     try:
         done = subprocess.run(command, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", check=False, timeout=TIMEOUT, shell=False)

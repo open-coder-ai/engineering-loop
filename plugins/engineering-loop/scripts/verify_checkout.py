@@ -107,10 +107,16 @@ def refuse_outside_the_commit(target, sha):
 
 
 def refuse_escaping_links(target, links):
-    """Stop when a symbolic link in the checkout is absolute or resolves to somewhere outside it."""
+    """Stop when a symbolic link in the checkout is absolute or resolves to somewhere outside it.
+
+    A link git wrote as a plain file holding its target (core.symlinks false, as on Windows without the privilege)
+    points nowhere, so it is skipped.
+    """
     root = os.path.realpath(target)
     for path in links:
         link = os.path.join(target, path)
+        if not os.path.islink(link):
+            continue
         if os.path.isabs(os.readlink(link)):
             stop(f"{path} is an absolute symbolic link: its target is outside the checkout")
         real = os.path.realpath(link)
@@ -162,7 +168,7 @@ def prepare(repo, commit, into):
         links = refuse_outside_the_commit(target, sha)
         run_git(target, "checkout", "--quiet", "--detach", sha)
         refuse_escaping_links(target, links)
-    except SystemExit:
+    except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
         raise
     with open(marker_path(target), "w", encoding="utf-8") as handle:
@@ -172,7 +178,7 @@ def prepare(repo, commit, into):
             checkouts = read_record()
             checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top)}
             write_record(checkouts)
-    except SystemExit:
+    except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
         raise
     print(f"checkout: {target}")
@@ -254,7 +260,8 @@ def clean_recorded(checkout, real):
         stop(f"{checkout} does not carry the token prepare recorded: left alone")
     if inside(real, entry["repo"]) or inside(entry["repo"], real):
         stop(f"{checkout} is, holds or lies inside the repository it was cloned from: left alone")
-    guarded = [os.sep, os.path.expanduser("~"), loop_paths.home(), os.getcwd()]
+    homes = [os.path.expanduser("~")] + [os.environ[name] for name in ("HOME", "USERPROFILE") if os.environ.get(name)]
+    guarded = [os.sep, *homes, loop_paths.home(), os.getcwd()]
     if any(inside(path, real) for path in guarded):
         stop(f"{checkout} is, or holds, the root, your home, the loop folder or the current folder: left alone")
     try:
