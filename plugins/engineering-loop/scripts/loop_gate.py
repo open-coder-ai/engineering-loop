@@ -2244,11 +2244,19 @@ def push_flags(args):
 
 
 def fetched_onto(word, args, where):
-    """Return the refusal for a git fetch or pull whose refspec writes the default branch or a loop branch here."""
+    """Return the refusal for a git fetch or pull whose refspec writes the default branch, or a loop branch, here.
+
+    Fetching a remote's own default branch onto it (origin main:main) only fast-forwards it and passes; from this
+    repo itself (.), from another branch or with a leading + the default branch moves to what the agent chose.
+    """
     found = []
-    for spec in gate_options.read(word, args)[1][1:]:
-        destination = re.sub(r"^refs/heads/", "", spec.lstrip("+").partition(":")[2])
-        if destination and (destination in default_names(where) or LOOP_PREFIX.match(destination)):
+    operands = gate_options.read(word, args)[1]
+    for spec in operands[1:]:
+        source, _, destination = spec.lstrip("+").partition(":")
+        source, destination = (re.sub(r"^refs/heads/", "", name) for name in (source, destination))
+        moved = destination in default_names(where) and (
+            operands[0] == "." or spec.startswith("+") or source != destination)
+        if destination and (moved or LOOP_PREFIX.match(destination)):
             found.append(f"git {word} {spec} writes the branch {destination} here: the default branch and a loop "
                          "branch move only by commits the gate judges, and a person merges into the default branch.")
     return found

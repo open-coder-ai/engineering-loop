@@ -80,13 +80,15 @@ class AbbreviatedForms(base.Blind):
 
     def test_every_branch_and_a_local_write_of_the_default_branch_are_refused(self):
         for command in ("git push --al origin", "git push --branches origin", "git push --bra origin",
-                        "git pull --no-rebase . HEAD:main", "git fetch . HEAD:main", "git pull origin main:main",
+                        "git pull --no-rebase . HEAD:main", "git fetch . HEAD:main", "git fetch . main:main",
+                        "git pull origin loop/001-export:main", "git fetch origin HEAD:refs/heads/main",
                         "git fetch origin +main:refs/heads/main"):
             self.assertIsNotNone(self.hook(command), command)
 
     def test_a_fetch_into_remote_tracking_or_another_branch_passes(self):
         for command in ("git fetch origin main", "git fetch origin main:refs/remotes/origin/main",
-                        "git fetch origin feature:feature", "git push --tags origin", "git pull --ff-only origin"):
+                        "git fetch origin feature:feature", "git push --tags origin", "git pull --ff-only origin",
+                        "git fetch origin main:main", "git pull origin main:main"):
             self.assertIsNone(self.hook(command), command)
 
 
