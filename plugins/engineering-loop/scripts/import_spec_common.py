@@ -49,10 +49,32 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "imported"
 
 
-def source_text(path):
-    """Return a source file's text; stop on a symbolic link, a file over 2 MB, or one not readable as UTF-8."""
+def linked(path):
+    """Return True for a symbolic link or a Windows junction."""
+    return os.path.islink(path) or getattr(os.path, "isjunction", lambda _: False)(path)
+
+
+def source_files(root, keep):
+    """Return the sorted files under root whose name passes keep; a linked or hidden folder is not entered."""
+    found = []
+    for folder, folders, names in os.walk(root):
+        folders[:] = [name for name in folders if not name.startswith(".") and not linked(os.path.join(folder, name))]
+        found += [os.path.join(folder, name) for name in names if not name.startswith(".") and keep(name)]
+    return sorted(found)
+
+
+def source_text(path, root=None):
+    """Return a source file's text; stop on a link, a file outside root, over 2 MB, or not readable as UTF-8."""
     if os.path.islink(path):
         stop(f"{os.path.basename(path)} is a symbolic link; import the real file")
+    if root is not None:
+        real, top = os.path.realpath(path), os.path.realpath(root)
+        try:
+            inside = os.path.normcase(os.path.commonpath([real, top])) == os.path.normcase(top)
+        except ValueError:  # on Windows, a file on another drive than the source (a junction to D:)
+            inside = False
+        if not inside:
+            stop(f"{os.path.basename(path)} is outside the source folder (a linked folder); import the real files")
     if os.path.getsize(path) > MAX_BYTES:
         stop(f"{os.path.basename(path)} is over {MAX_BYTES} bytes; it is not a spec this importer reads")
     try:

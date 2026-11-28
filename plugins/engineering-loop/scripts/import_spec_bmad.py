@@ -1,10 +1,10 @@
 """Read a BMAD PRD and its architecture file into a Draft."""
-import glob
 import os
 import re
 
 from import_spec_common import (
-    BULLET, TO_FILL, Draft, bullets, clean, find, first_sentence, paragraph, sections, source_text, table_cells)
+    BULLET, TO_FILL, Draft, bullets, clean, find, first_sentence, paragraph, sections, source_files, source_text,
+    table_cells)
 from loop_md import stop
 
 
@@ -20,12 +20,10 @@ def bmad_files(source, architecture):
     """Return (the PRD file, the architecture file or None) for a source file or folder."""
     if os.path.isfile(source):
         return source, architecture
-    found = sorted(path for path in glob.glob(os.path.join(source, "**", "*.md"), recursive=True)
-                   if os.path.basename(path).lower().startswith("prd"))
+    found = source_files(source, lambda name: name.endswith(".md") and name.lower().startswith("prd"))
     if not found:
         stop(f"{os.path.basename(source)} holds no PRD file (a .md file whose name starts with prd)")
-    guess = sorted(path for path in glob.glob(os.path.join(source, "**", "*.md"), recursive=True)
-                   if re.search(r"arch|spine", os.path.basename(path), re.IGNORECASE))
+    guess = source_files(source, lambda name: name.endswith(".md") and re.search(r"arch|spine", name, re.IGNORECASE))
     return found[0], architecture or (guess[0] if guess else None)
 
 
@@ -63,7 +61,8 @@ def bmad_epics(lines):
 def import_bmad(source, architecture):
     """Read a BMAD PRD (and its architecture file, when there is one) into a Draft."""
     prd_path, arch_path = bmad_files(source, architecture)
-    prd = source_text(prd_path)
+    root = source if os.path.isdir(source) else None
+    prd = source_text(prd_path, root)
     title = re.search(r"^#\s+(.+)$", prd, re.MULTILINE)
     name = clean(title.group(1)) if title else ""
     name = re.sub(r"^(?:PRD|Product Requirements Document)\s*[:\u2013\u2014-]\s*", "", name)
@@ -106,7 +105,7 @@ def import_bmad(source, architecture):
     else:
         draft.ask("backlog.md: each item's size is its number of Must lines, not an estimate; set it")
     if arch_path:
-        arch = source_text(arch_path)
+        arch = source_text(arch_path, None if architecture else root)
         headed = {match.group(1) for title_, _ in sections(arch, 3) for match in [DECISION.search(title_)] if match}
         for title_, body in sections(arch, 3):
             found = DECISION.search(title_)
