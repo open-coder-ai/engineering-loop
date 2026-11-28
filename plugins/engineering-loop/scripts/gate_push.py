@@ -1,9 +1,10 @@
 """Name the forms of a git push that rewrite or delete what a remote holds: force, mirror, prune and delete."""
 import re
 
+import gate_options
+
 FORCING = {"--force": 5, "--force-with-lease": 5, "--force-if-includes": 5, "--mirror": 4, "--prune": 5,
            "--delete": 4}
-VALUES = {"--push-option": 7, "--repo": 5, "--receive-pack": 6, "--exec": 4}
 REFUSAL = ("git push {what}: an agent never forces a push or deletes a remote branch, so what a remote holds is "
            "never rewritten. Make a new commit instead; an item branch is never rewritten.")
 UNREADABLE = ("git push with a word the gate cannot read (a variable, a substitution, a glob, a brace list, a "
@@ -17,7 +18,7 @@ STDIN = ("git run by xargs or parallel as a push, or with no subcommand written 
 RISKY_KEY = re.compile(
     r"^(?:alias\..+|remote\..+|url\..+|push\..+|branch\..+\.(?:push)?remote|diff\.external|"
     r"core\.(?:sshcommand|pager|editor|hookspath|fsmonitor)|sequence\.editor|.+\.helper)$", re.IGNORECASE)
-VALUE_OPTIONS = ("-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path")
+VALUE_OPTIONS = ("-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--exec-path", "--attr-source")
 PUSH_WORD = re.compile(r"(?<![\w-])(?:push|send-pack|http-push)(?![\w-])")
 PROGRAM_REFUSAL = ("git -c {key} with push in its value is a git option that runs a push, and the gate does not read "
                    "what it runs.")
@@ -40,7 +41,8 @@ def split_push(args):
             break
         if token.startswith("--"):
             name = token.split("=", 1)[0]
-            index += 1 if abbreviation(name, VALUES) and "=" not in token else 0
+            known = gate_options.resolve(name, gate_options.LONG["push"])
+            index += 1 if gate_options.LONG["push"].get(known) == "=" and "=" not in token else 0
             flags.append(name)
         elif token.startswith("-") and len(token) > 1:
             for position, letter in enumerate(token[1:], 1):

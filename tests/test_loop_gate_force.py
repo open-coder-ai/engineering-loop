@@ -129,11 +129,12 @@ class Force(base.Blind):
         self.git("config", "remote.origin.mirror", "true")
         self.assertIn("remote.<name>.mirror", self.reason("git push"))
 
-    def test_a_force_in_what_the_gate_cannot_read_follows_its_stance_for_a_loop_branch(self):
+    def test_a_force_in_what_the_gate_cannot_read_is_refused_on_any_branch_of_a_known_repo(self):
         for command in ('eval "$CMD"', "sh <<'END'\ngit push -f\nEND", "printf 'git push -f' | sh", "bash -c \"$X\""):
             self.assertIn(base.UNREADABLE, self.reason(command), command)
         self.git("checkout", "-q", "main")
-        self.assertIsNone(self.hook("sh <<'END'\ngit push -f\nEND"))
+        self.assertIn(base.UNREADABLE, self.reason("sh <<'END'\ngit push -f\nEND"))
+        self.assertIsNone(self.hook("sh <<'END'\ngit push -f\nEND", cwd=self.plain, env=self.unknown()))
 
     def test_a_powershell_call_is_refused_unread_where_the_loop_judges(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "PowerShell", "tool_input": {"command": "git push -f"}}

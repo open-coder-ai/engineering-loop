@@ -57,6 +57,7 @@ Version 0.1.0.
   the community files (contributing, governance, security, support, code of conduct, citation).
 
 ### Fixed
+- Gate: in a known production repo, a git command it cannot fully read is refused on every branch and a detached HEAD (an unknown git global option, an unknown or ambiguous push, fetch, pull or ls-remote option, a `timeout`, `taskset` or `chrt` word it cannot read, PowerShell, a heredoc, a failure while judging); bundles, abbreviations and a repository beside `--repo` are read as git reads them; a repo stays known when its project folder or saved links cannot be read; state files, `repos.json` and spec numbers are protected off a loop branch; hard-link ids come from `os.stat`; `gh` is found with `shutil.which`.
 - Project driver: delivery runs the gate and guard scan before the item's tests, a failed lock update after the branch moved is `merged` with the lock pending (resume retries it), the session dollar cap is bounded by the remaining project dollars, a failed fetch is refused, a refused first push is retried by `resume`, and `finish` starts no session.
 - Final project record: its command table is checked against the status-aware suite, a clean CRLF checkout counts as
   committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.

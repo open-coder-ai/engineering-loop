@@ -81,10 +81,12 @@ class FileToolGate(StateGateBase):
                 self.assertEqual(code, 0)
                 self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny", (tool, missing))
 
-    def test_C2_nothing_is_refused_off_a_loop_branch(self):
+    def test_C2_a_state_file_is_refused_off_a_loop_branch_too(self):
         self.git("checkout", "-q", "main")
         for tool, key in KEYS.items():
-            self.assertIsNone(self.file_tool(tool, os.path.join(self.inner, "status.json"), key=key), tool)
+            answer = self.file_tool(tool, os.path.join(self.inner, "status.json"), key=key) or {}
+            self.assertIn(MARKER, answer.get("permissionDecisionReason", ""), tool)
+            self.assertIsNone(self.file_tool(tool, os.path.join(self.repo, "src", "a.py"), key=key), tool)
 
     def test_C2_every_path_key_a_tool_carries_is_judged(self):
         state, ordinary = os.path.join(self.inner, "status.json"), os.path.join(self.repo, "src", "a.py")
