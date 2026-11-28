@@ -202,6 +202,30 @@ class Called(GitCase):
         record = project_guard.scan(self.repo, base, head)
         self.assertEqual(record["counts"]["error"], 0, record)
 
+    def test_a_lockfile_without_a_manifest_is_the_same_blocker_in_one_commit_and_in_two(self):
+        rule = "supply-chain/lockfile-without-manifest"
+        seen = {}
+        for name, steps in (("one", [{"one/package-lock.json": "{}\n", "a.py": "x = 1\n"}]),
+                            ("two", [{"a.py": "x = 1\n"}, {"two/package-lock.json": "{}\n"}])):
+            base = self.git("rev-parse", "HEAD")
+            for files in steps:
+                head = self.commit(files, name)
+            record = project_guard.scan(self.repo, base, head)
+            hit = [(item["rule_id"], item["file"]) for item in record["findings"]]
+            self.assertEqual(hit, [(rule, f"{name}/package-lock.json")], (name, record))
+            self.assertEqual(record["counts"]["error"], 1, (name, record))
+            seen[name] = record
+            self.assertIsNone(project_guard.refusal({**record, "mode": "report", "required": False}))
+            self.assertIn(rule, project_guard.refusal({**record, "mode": "enforce", "required": False}))
+        self.assertEqual(seen["one"]["findings"][0]["commit"], seen["two"]["findings"][0]["commit"])
+
+    def test_a_single_commit_finding_is_listed_once_and_keeps_its_commit(self):
+        base, head = self.put({"app.py": f'aws = "{AWS}"\n'})
+        record = project_guard.scan(self.repo, base, head)
+        self.assertEqual([(item["rule_id"], item["commit"]) for item in record["findings"]],
+                         [("secrets/credential-pattern", head[:12])])
+        self.assertEqual(record["counts"]["error"], 1)
+
     def test_more_commits_than_the_limit_is_not_run_and_the_reason_says_why(self):
         base = self.git("rev-parse", "HEAD")
         head = self.commit({"a.py": "x = 1\n"}, "one")

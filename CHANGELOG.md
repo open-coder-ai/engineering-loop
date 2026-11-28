@@ -55,3 +55,6 @@ Version 0.1.0.
 - Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
   architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
   the community files (contributing, governance, security, support, code of conduct, citation).
+
+### Fixed
+- The project guard scan also scans a one-commit item as the whole range, so a lockfile added without its manifest is refused in one commit as in two.
