@@ -46,7 +46,8 @@ class Corpus(unittest.TestCase):
         return row, refused, reason
 
     def test_the_gate_refuses_exactly_the_commands_git_would_run_as_a_refused_action(self):
-        rows = [row for row in self.rows if os.name != "nt" or "\\" not in row["cmd"]]
+        # On Windows the gate keeps backslashes (paths), so a backslash word or a scratch path reads differently.
+        rows = [row for row in self.rows if os.name != "nt" or ("\\" not in row["cmd"] and "@T@" not in row["cmd"])]
         self.assertGreater(len(rows), 500)
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
             results = list(pool.map(self.verdict, rows))
