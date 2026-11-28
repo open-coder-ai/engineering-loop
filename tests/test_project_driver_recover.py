@@ -96,6 +96,30 @@ class LockPending(DeliverCase):
         self.assertNotIn("lock_pending", revived["items"]["W001"])
         self.assertEqual(self.lock_tasks(), ["W001:T01"])
 
+    def test_resume_finishes_a_reconciled_item_like_a_normal_delivery(self):
+        result = {"item": "W001", "state": "merged", "commit": self.tip, "reason": None}
+        write(self.spec, "result.json", json.dumps(result))
+        write(self.spec, ".run/run-log.jsonl", '{"kind": "agent"}\n{"kind": "agent"}\n{"kind": "tool"}\n')
+        self.status["streak"] = 2
+        self.ctx["status"] = os.path.join(self.folder, "project", "status.json")
+        saved = []
+        with mock.patch.object(project_run, "save", side_effect=lambda c, st, **k: saved.append(copy.deepcopy(st))), \
+                mock.patch.object(project_run, "add_to_project_lock", side_effect=SystemExit("killed")):
+            with self.assertRaises(SystemExit):
+                project_run.deliver(self.ctx, self.status, "W001", result, self.spec)
+        revived = saved[-1]
+        published = []
+        with mock.patch.object(project_run, "publish", side_effect=lambda c, m, extra=(): published.append(extra)), \
+                redirect_stdout(io.StringIO()):
+            project_run.reconcile_delivery(self.ctx, revived)
+        entry = revived["items"]["W001"]
+        self.assertEqual((entry["state"], entry["agent_runs"], entry["spec"]), ("merged", 2, os.path.basename(self.spec)))
+        self.assertTrue(entry["lock_pending"])
+        self.assertEqual(revived["streak"], 0)
+        files = [os.path.join(self.spec, name) for name in ("result.json", "run-summary.md")]
+        self.assertEqual(published, [files])
+        self.assertTrue(all(os.path.isfile(path) for path in files))
+
     def test_a_delivery_cut_off_before_the_push_is_simply_redone(self):
         self.entry["delivering"] = self.tip
         self.status["branch"] = BASE
