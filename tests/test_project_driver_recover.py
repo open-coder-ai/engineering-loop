@@ -1,4 +1,5 @@
 """Tests for the driver's recoverable states: a merged item whose lock update failed, a refused first push, finish."""
+import copy
 import io
 import json
 import os
@@ -9,6 +10,7 @@ from unittest import mock
 
 from helpers import SCRIPTS, run_script, write
 from test_project_deliver import DeliverCase
+from test_project_item import BASE
 from test_project_run import ProjectHarness
 
 sys.path.insert(0, SCRIPTS)
@@ -74,6 +76,42 @@ class LockPending(DeliverCase):
             project_run.retry_locks(self.ctx, self.status)
         self.assertEqual(self.git("rev-parse", "HEAD", repo=self.specs), before)
         self.assertEqual(self.lock_tasks(), ["W001:T01"])
+
+    def test_a_kill_right_after_the_push_leaves_a_state_resume_reconciles(self):
+        saved = []
+        self.ctx["status"] = "set"
+        result = {"item": "W001", "state": "merged", "commit": self.tip, "reason": None}
+        with mock.patch.object(project_run, "save", side_effect=lambda c, st, **k: saved.append(copy.deepcopy(st))), \
+                mock.patch.object(project_run, "add_to_project_lock", side_effect=SystemExit("killed")):
+            with self.assertRaises(SystemExit):
+                project_run.deliver(self.ctx, self.status, "W001", result, self.spec)
+        self.assertEqual(self.project_head(), self.tip)
+        self.assertEqual(self.lock_tasks(), [])
+        revived = saved[-1]
+        self.assertEqual(revived["items"]["W001"]["delivering"], self.tip)
+        with redirect_stdout(io.StringIO()):
+            project_run.reconcile_delivery(self.ctx, revived)
+            project_run.retry_locks(self.ctx, revived)
+        self.assertEqual(revived["items"]["W001"]["state"], "merged")
+        self.assertNotIn("lock_pending", revived["items"]["W001"])
+        self.assertEqual(self.lock_tasks(), ["W001:T01"])
+
+    def test_a_delivery_cut_off_before_the_push_is_simply_redone(self):
+        self.entry["delivering"] = self.tip
+        self.status["branch"] = BASE
+        self.git("update-ref", f"refs/remotes/origin/{BASE}", self.project_tip)
+        with mock.patch.object(project_run, "project_tip", return_value=self.project_tip):
+            project_run.reconcile_delivery(self.ctx, self.status)
+        self.assertEqual(self.entry["state"], "running")
+        self.assertNotIn("delivering", self.entry)
+
+    def test_a_missing_spec_folder_is_refused_with_the_way_forward(self):
+        self.entry.update(lock_pending=True, spec="999-gone")
+        with self.assertRaises(project_run.Refused) as caught:
+            project_run.retry_locks(self.ctx, self.status)
+        text = str(caught.exception)
+        for part in ("999-gone", "restore the folder", "delete `lock_pending` from items.W001", "`accept`", "`resume`"):
+            self.assertIn(part, text)
 
     def test_an_error_before_the_branch_moved_is_still_parked_as_not_delivered(self):
         result = {"item": "W001", "state": "merged", "commit": self.tip, "reason": None}

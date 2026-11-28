@@ -502,7 +502,7 @@ folder apart from `status.json` and `status.md`.
   commands on a fresh checkout of the tip (so the item's own tests never run before a check that could refuse it), set up with
   the production repo's origin and the project branch as `origin/project/[slug]`, and only when every check passes fast-forwards
   `project/[slug]` with a plain push, never forced. A red suite or a refusal fails the item with the reason. If the branch has moved but the project tests lock update then fails, the item is `merged`
-  with `lock_pending` (not parked as undelivered) and `resume` retries the update before anything else. The
+  with `lock_pending` (not parked as undelivered) and `resume` retries the update before anything else (a delivery cut off by a kill is saved before the push, so `resume` checks whether the branch holds the commit). The item's tests run with `origin` pointed at the local clone, not the real remote. The
   preflight runs at `start`, `resume` and `finish`, not per item (at `finish` without its agent probe, so `finish`
   starts no session); each item re-checks only the approval.
 - **Budget.** Enforced only on what the driver sees: `project [n] sessions` in the `Budget:` line, wall-clock hours, and

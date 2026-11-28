@@ -61,6 +61,7 @@ OLD_KEYS = ("pr", "verified_commit")
 PROGRESS = ("spec.md", "plan.md", "verify.md", "tests-lock.json")
 LATER = "after the skeleton item"
 PROBE_OUT = "ENGINEERING_LOOP_PROBE_OUT"
+MIN_USD = 0.01  # a session is never started with less than this left of the project dollars
 NO_PROBE = "ENGINEERING_LOOP_NO_PROBE"  # set to the reason when the preflight must start no session
 
 
@@ -1035,7 +1036,7 @@ def budget_stop(ctx, status):
             raise Stopped("a session did not report its cost and no per-session usd cap is set, so the usd budget "
                           "cannot be checked (an unreported session counts at the per-session cap when there is one)",
                           "a person to set a per-session usd cap, remove the usd cap, or fix the report")
-        if totals.get("usd", 0.0) + max(unreported, 0) * (per_session or 0.0) >= cap:
+        if round(cap - totals.get("usd", 0.0) - max(unreported, 0) * (per_session or 0.0), 6) < MIN_USD:
             raise Stopped(f"the project budget of {cap:g} usd is reached", "a person to raise it")
     if limits["hours"] is not None:
         spent = datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(totals["started_at"])
@@ -1399,19 +1400,25 @@ def deliver(ctx, status, item, result, spec):
         if refused:
             return "parked", refused
         commands = suite_of(ctx, status)
+        run_git(tree, "remote", "set-url", "origin", repo)  # the item's tests never see the real remote
         failing = run_suite(ctx, tree, commands) if commands else None
         if failing:
             return "failed", f"the suite fails on the item tip: {failing}"
+    entry = status["items"][item]
+    entry.update(delivering=commit, spec=name)  # saved before the branch moves: resume reconciles
+    if ctx.get("status"):
+        save(ctx, status)
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
         code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
     else:
         code, output = run_git(repo, "update-ref", f"refs/heads/{branch}", commit, tip)
+    entry.pop("delivering")
     if code != 0:
         return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
     ctx["suite_green"] = (commit, tuple(suite_of(ctx, status)))  # the suite, the gate and the push passed on commit
-    status["items"][item]["lock_pending"] = True  # the branch has moved; merged once its lock is in
+    entry["lock_pending"] = True  # the branch has moved; merged once its lock is in
     add_to_project_lock(ctx, spec, name)
-    status["items"][item].pop("lock_pending")
+    entry.pop("lock_pending")
     return None
 
 
@@ -1438,6 +1445,20 @@ def deliver_item(ctx, status, item, entry, result, spec):
         entry["state"] = "merged"
 
 
+def reconcile_delivery(ctx, status):
+    """Settle an item whose delivery was cut off: merged with its lock pending if the branch holds it, else redo it."""
+    for item, entry in status["items"].items():
+        commit = entry.pop("delivering", None)
+        if not commit:
+            continue
+        if is_ancestor(ctx["production"], commit, project_tip(ctx, status)):
+            entry.update(state="merged", lock_pending=True, reason="on the project branch; its tests lock update is "
+                         "pending: the driver stopped while delivering; resume retries it")
+            status["streak"] = 0
+            settle(status, ctx["backlog"])
+        save(ctx, status)
+
+
 def retry_locks(ctx, status):
     """Add the tests lock entries of each item that reached the project branch but could not be added; idempotent."""
     pending = [(item, entry) for item, entry in status["items"].items() if entry.get("lock_pending")]
@@ -1445,7 +1466,13 @@ def retry_locks(ctx, status):
         if not entry.get("spec"):
             raise Refused(f"the item {item} is on the project branch with its tests lock update pending, but no spec "
                           "folder is recorded for it")
-        add_to_project_lock(ctx, os.path.join(ctx["folder"], entry["spec"]), entry["spec"])
+        spec = os.path.join(ctx["folder"], entry["spec"])
+        if not os.path.isdir(spec):
+            raise Refused(f"the item {item} is on the project branch but its spec folder {entry['spec']} is "
+                          "missing, so its tests lock update cannot be retried: restore the folder from the specs "
+                          f"repo, or, if the item locked no tests, delete `lock_pending` from items.{item} in "
+                          "status.json, run `accept`, then `resume`")
+        add_to_project_lock(ctx, spec, entry["spec"])
         entry.pop("lock_pending")
         entry["reason"] = None
         print(f"{item}: the project tests lock update that was pending is done")
@@ -1643,6 +1670,7 @@ def loop(ctx, status, backlog, preflight=False):
                     os.remove(ctx["stop_file"])
                 raise Stopped("a stop request was left", "a person to resume")
             check_project(ctx, status["approval"])
+            reconcile_delivery(ctx, status)
             retry_locks(ctx, status)
             try:
                 budget_stop(ctx, status)  # before the preflight: its probe is a paid session

@@ -42,6 +42,19 @@ class SuiteAfterChecks(guard_deliver.Base):
         self.assertEqual(outcome, ("failed", "loop_gate.py check merge refuses the item tip"))
         self.assertFalse(os.path.exists(self.ran))
 
+    def test_the_items_tests_do_not_see_the_production_remote(self):
+        seen = os.path.join(os.path.dirname(self.ran), "origin")
+        script = write(os.path.dirname(self.ran), "origin.py", "import subprocess\nopen(%r, 'w').write(subprocess.run("
+                       "['git', 'remote', 'get-url', 'origin'], capture_output=True, text=True).stdout)\n" % seen)
+        self.ctx["cfg"]["suite"] = [f"{sys.executable} {script}"]
+        remote = self.git("remote", "get-url", "origin")
+        self.assertIsNone(self.run_as("report")[0])
+        with open(seen, encoding="utf-8") as handle:
+            recorded = handle.read().strip()
+        self.assertNotEqual(recorded, remote)
+        self.assertEqual(recorded, self.repo)
+        self.assertEqual(self.project_head(), self.tip)
+
     def test_when_nothing_refuses_the_suite_still_runs_once_before_the_branch_moves(self):
         outcome, _ = self.run_as("report")
         self.assertIsNone(outcome)
@@ -71,6 +84,15 @@ class SessionDollars(RepoCase):
     def test_an_unreported_session_counts_at_the_session_cap_in_the_remainder(self):
         self.assertEqual(project_run.session_usd(*self.ctx(10.0, 2.0, spent=1.0, sessions=3, costed=2)), 2.0)
         self.assertEqual(project_run.session_usd(*self.ctx(10.0, 2.0, spent=7.0, sessions=3, costed=2)), 1.0)
+
+    def test_less_than_a_cent_left_stops_the_driver_before_a_session(self):
+        ctx, status = self.ctx(10.0, 5.0, spent=9.9999999)
+        ctx["cfg"]["limits"] = {"sessions": None, "tokens": None, "hours": None}
+        status["totals"]["sessions_measured"] = 3
+        with self.assertRaises(project_run.Stopped):
+            project_run.budget_stop(ctx, status)
+        status["totals"]["usd"] = 9.98
+        project_run.budget_stop(ctx, status)
 
     def test_the_session_starts_with_that_flag_value(self):
         ctx = {"cfg": {"usd_cap": 10.0, "session_limits": {"turns": None, "usd": 5.0}, "limits": {
