@@ -20,7 +20,8 @@ def run_git(repo, *args, check=True):
     """Return a hardened git command's finished process (stdout as bytes) with no GIT_* variable, or stop on failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     try:
-        done = subprocess.run([*HARDENED, "-C", repo, *args], capture_output=True, check=False, env=env)
+        done = subprocess.run([*HARDENED, "-C", repo, *args], stdin=subprocess.DEVNULL, capture_output=True,
+                              check=False, env=env)
     except OSError as error:
         stop(f"git cannot run: {error}")
     if check and done.returncode != 0:
@@ -38,6 +39,11 @@ def resolve(repo, revision):
     if revision.startswith("-"):
         stop(f"{revision!r} is not a revision")
     return run_git(repo, "rev-parse", "--verify", f"{revision}^{{commit}}").stdout.decode("ascii", "replace").strip()
+
+
+def empty_tree(repo):
+    """Return the id of the empty tree in the repository's hash (git hashes empty standard input as a tree)."""
+    return run_git(repo, "hash-object", "-t", "tree", "--stdin").stdout.decode("ascii", "replace").strip()
 
 
 def raw_diff(repo, base, head):
@@ -58,8 +64,12 @@ def raw_diff(repo, base, head):
 
 
 def changed_files(repo, base, head):
-    """Return (the change as ChangedFile rows, a Counter of skipped and leniently decoded files) for base..head."""
-    base, head = resolve(repo, base), resolve(repo, head)
+    """Return (the change as ChangedFile rows, a Counter of skipped and leniently decoded files) for base..head.
+
+    A base of None is the empty tree: every file of head is added.
+    """
+    head = resolve(repo, head)
+    base = empty_tree(repo) if base is None else resolve(repo, base)
     limits = data("limits.json")
     counts, change, assets = collections.Counter(), [], set(limits["binary_extensions"])
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}

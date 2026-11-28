@@ -53,26 +53,67 @@ def data_digest():
 
 
 def commits_of(tree, base, head):
-    """Return the commits of base..head, oldest first, or the reason they could not be listed."""
+    """Return the commits of base..head, oldest first, each as (sha, its parents), or why they could not be listed."""
     try:
-        done = subprocess.run(["git", "-C", tree, "rev-list", "--reverse", f"{base}..{head}"], capture_output=True,
+        done = subprocess.run(["git", "-C", tree, "rev-list", "--reverse", "--parents", f"{base}..{head}"],
+                              capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=60, env=environment(),
                               check=False)
     except (OSError, subprocess.SubprocessError) as error:
         return f"the item's commits cannot be listed: {error}"
     if done.returncode != 0:
         return f"the item's commits cannot be listed: {clean(done.stderr.strip())}"
-    return done.stdout.split()
+    return [(line.split()[0], line.split()[1:]) for line in done.stdout.splitlines() if line.strip()]
 
 
-def call(prefix, tree, base, head, deadline, salt):
-    """Run the scan on base..head; return (its JSON, None), or (None, why it did not run)."""
+def auto_merge(tree, parents):
+    """Return a commit holding git's own merge of two parents (conflicts as markers), or None when git cannot."""
+    if len(parents) != 2:
+        return None
+
+    def git(*args):
+        """Run git in the scan's checkout with a fixed identity and the scan's environment."""
+        return subprocess.run(["git", "-c", "user.name=guard-scan", "-c", "user.email=guard-scan@invalid", "-C", tree,
+                               *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=60, env=environment(), check=False)
+    try:
+        merged = git("merge-tree", "--write-tree", "--no-messages", *parents)
+        if merged.returncode not in (0, 1) or not merged.stdout.split():
+            return None
+        made = git("commit-tree", "--no-gpg-sign", merged.stdout.split()[0], "-p", parents[0], "-m", "guard scan")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return (made.stdout.strip() or None) if made.returncode == 0 else None
+
+
+def jobs_of(commits, base, head, merged=lambda parents: None):
+    """Return the scans to run as (arguments, label): each commit, then the range as a whole.
+
+    A merge commit is scanned against git's own merge of its parents (merged), so only what its resolution adds is
+    its own, not what the other side brought in; when git cannot make that merge, against its first parent, labelled
+    as possibly holding the other side. A root commit has no parent to diff from: it is scanned whole with --commit.
+    """
+    each = []
+    for sha, parents in commits:
+        if not parents:
+            each.append((["--commit", sha], sha[:12]))
+        elif len(parents) == 1:
+            each.append((["--base", f"{sha}^", "--head", sha], sha[:12]))
+        else:
+            auto = merged(parents)
+            each.append((["--base", auto or f"{sha}^", "--head", sha],
+                         sha[:12] if auto else f"{sha[:12]} (a merge: may hold the other side's changes)"))
+    return each + [(["--base", base, "--head", head], None)]
+
+
+def call(prefix, tree, span, deadline, salt):
+    """Run the scan on the span (--base and --head, or --commit); return (its JSON, None), or (None, why not)."""
     left = deadline - time.monotonic()
     late = f"the scan did not finish in {SCAN_SECONDS} seconds"
     if left <= 0:
         return None, late
     try:
-        done = subprocess.run([*prefix, "--repo", tree, "--base", base, "--head", head], cwd=HERE,
+        done = subprocess.run([*prefix, "--repo", tree, *span], cwd=HERE,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=left, env={**environment(), SALT_ENV: salt}, check=False)
     except subprocess.TimeoutExpired:
@@ -163,10 +204,9 @@ def scan(tree, base, head):
               "--no-header", "--expect-index-sha256", digest]
     salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
     deadline = time.monotonic() + SCAN_SECONDS
-    jobs = [(f"{c}^", c, c[:12]) for c in commits] + [(base, head, None)]
     calls = []
-    for first, last, label in jobs:
-        found, why = call(prefix, tree, first, last, deadline, salt)
+    for span, label in jobs_of(commits, base, head, lambda parents: auto_merge(tree, parents)):
+        found, why = call(prefix, tree, span, deadline, salt)
         if why:
             return not_run(why if label is None or not why.startswith("the scan exited") else f"{label}: {why}")
         calls.append((label, found))

@@ -131,7 +131,10 @@ def command_scan(args):
     unknown = [name for name in wanted if name not in index]
     if not wanted or unknown:
         stop(f"unknown or no packs {unknown or ''}; the index holds: {', '.join(sorted(index))}")
-    change, skipped = changed_files(args.repo, args.base, args.head)
+    spans = (args.base, args.head, args.commit)
+    if [part is None for part in spans] not in ([False, False, True], [True, True, False]):
+        stop("scan takes --base and --head, or --commit alone")
+    change, skipped = changed_files(args.repo, *((None, args.commit) if args.commit else (args.base, args.head)))
     results = [(index[name], *run_pack(change, index[name])) for name in dict.fromkeys(wanted)]
     enforced = any(item.severity == "blocker" for pack, items, _, _ in results if pack["mode"] == "enforce"
                    for item in items)
@@ -172,8 +175,9 @@ def build_parser():
     commands = parser.add_subparsers(dest="command", required=True)
     scanning = commands.add_parser("scan", help="scan base..head; exit 1: an enforce blocker, 2: not run")
     scanning.add_argument("--repo", required=True)
-    scanning.add_argument("--base", required=True)
-    scanning.add_argument("--head", required=True)
+    scanning.add_argument("--base")
+    scanning.add_argument("--head")
+    scanning.add_argument("--commit", help="scan one commit's whole tree, as added files (for a root commit)")
     scanning.add_argument("--packs", required=True, help="comma-separated pack ids from the index")
     scanning.add_argument("--format", choices=("findings", "json"), default="findings")
     scanning.add_argument("--no-header", action="store_true",
