@@ -57,6 +57,7 @@ Version 0.1.0.
   the community files (contributing, governance, security, support, code of conduct, citation).
 
 ### Fixed
+- Project driver: delivery runs the gate and guard scan before the item's tests, a failed lock update after the branch moved is `merged` with the lock pending (resume retries it), the session dollar cap is bounded by the remaining project dollars, a failed fetch is refused, a refused first push is retried by `resume`, and `finish` starts no session.
 - Final project record: its command table is checked against the status-aware suite, a clean CRLF checkout counts as
   committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.
 - The project guard scan also scans a one-commit item as the whole range, so a lockfile added without its manifest is refused in one commit as in two.

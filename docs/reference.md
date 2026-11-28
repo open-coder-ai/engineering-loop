@@ -29,8 +29,8 @@ Run from the production repo, in your own terminal.
 
 | Command | Does |
 | --- | --- |
-| `start` | Cut the project branch and run every item |
-| `resume` | Carry on from `status.json` |
+| `start` | Cut the project branch and run every item. If the first push of the branch is refused, the status is already saved: fix the cause and `resume` retries the push |
+| `resume` | Carry on from `status.json`; it first retries a pending branch push and any pending project tests lock update |
 | `status` | Print the status: items, spend, last progress |
 | `accept` | Accept `status.json` and `status.md` as they are after a hand edit; without it the driver stops on a change it did not make |
 | `stop` | Ask the running driver to stop after the current item. A convenience, not a control; end the process to be sure |

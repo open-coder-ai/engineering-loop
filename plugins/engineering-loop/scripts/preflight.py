@@ -483,6 +483,8 @@ def missing_commands(allowed):
 
 def check_agent(ctx):
     """Check 11: the agent tool starts a non-interactive session, and the gate's hook decision appears in its output."""
+    if os.environ.get(project_run.NO_PROBE):  # the driver's finish starts no session; it says why
+        return "SKIP", os.environ[project_run.NO_PROBE]
     with tempfile.TemporaryDirectory() as where:
         return probe_agent(ctx, os.path.join(where, "settings.json"))
 

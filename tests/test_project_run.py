@@ -874,7 +874,7 @@ class DriverFixes(unittest.TestCase):
         self.assertIn("starts no session", " ".join(done.stdout.split()))
 
 
-class Projects(unittest.TestCase):
+class ProjectHarness(unittest.TestCase):
     """A production repo with a bare origin, a specs repo, a stand-in agent and a stand-in gh."""
 
     def setUp(self):
@@ -992,6 +992,10 @@ class Projects(unittest.TestCase):
     def states(self):
         """Return {item: state} from status.json."""
         return {name: item["state"] for name, item in self.status()["items"].items()}
+
+
+class Projects(ProjectHarness):
+    """Whole projects run by the driver against the stand-ins."""
 
     def test_one_item_fails_one_depending_on_it_is_blocked_and_the_others_merge(self):
         self.set_plan({"W002": "fail"})
@@ -1245,10 +1249,9 @@ class Projects(unittest.TestCase):
         os.remove(os.path.join(self.folder, "project-verify.md"))
         code, out, err = self.driver("finish", "--preflight", f"{sys.executable} {counter} {calls}")
         self.assertEqual(code, 0, out + err)
-        self.assertFalse(os.path.exists(calls))
+        self.assertTrue(os.path.exists(calls), "finish runs the preflight, which starts no session there")
         self.assertEqual(self.status()["totals"]["sessions"], 5)
-        self.assertIn("probe not run: budget reached", out)
-        self.assertIn("probe not run: budget reached", self.status()["probe_note"])
+        self.assertNotIn("probe_note", self.status())
         self.assertTrue(os.path.exists(os.path.join(self.folder, "project-verify.md")))
 
     def test_one_session_left_and_a_missing_result_give_exactly_one_launch(self):
