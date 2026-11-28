@@ -1,5 +1,6 @@
 """Say where a production repo's specs live: the specs repo the person chose, outside the production repo."""
 import argparse
+import contextlib
 import json
 import os
 import hashlib
@@ -11,7 +12,7 @@ import sys
 import time
 import uuid
 
-from loop_md import console_replace, write_atomic
+from loop_md import console_replace, stop, write_atomic
 
 ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
@@ -358,6 +359,9 @@ def save(args):
         print(f"error: {os.path.abspath(args.repo)} is not inside a git repository", file=sys.stderr)
         return 2
     path = os.path.realpath(os.path.expanduser(args.specs))
+    if path == root or path.startswith(root + os.sep):
+        print("error: the specs repo must be outside the production repo", file=sys.stderr)
+        return 2
     if args.init and not os.path.isdir(os.path.join(path, ".git")):
         os.makedirs(path, exist_ok=True)
         code, _, error = run_git(path, "init", "-q")
@@ -367,9 +371,6 @@ def save(args):
     if production_root(path) is None:
         print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)",
               file=sys.stderr)
-        return 2
-    if path == root or path.startswith(root + os.sep):
-        print("error: the specs repo must be outside the production repo", file=sys.stderr)
         return 2
     saved, key = load(), project_key(root)
     earlier = saved["projects"].get(key) or saved_by_folder(saved, root)
@@ -412,6 +413,21 @@ def locked(folder):
                 pass
             time.sleep(0.05)
     raise Failed(f"another reservation holds {path}; remove it if no run is reserving a number")
+
+
+@contextlib.contextmanager
+def exclusive(folder):
+    """Hold the folder's lock file for a read-modify-write of a record in it; stop with one line when it is stuck."""
+    os.makedirs(folder, exist_ok=True)
+    try:
+        path = locked(folder)
+    except Failed as error:
+        stop(str(error))
+    try:
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(path)
 
 
 def taken_numbers(paths):

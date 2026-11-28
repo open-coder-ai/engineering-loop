@@ -55,3 +55,6 @@ Version 0.1.0.
 - Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
   architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
   the community files (contributing, governance, security, support, code of conduct, citation).
+
+### Fixed
+- Checkouts and sandboxes: `dry_run.py clean` removes only a sandbox `start` recorded (real path and token), the verify-checkout record is locked and replaced atomically, never emptied when unreadable, and ignores paths on other drives; `loop_paths.py set --init` checks containment before creating folders; `setup_guardrails.py` exits 1 when an add or the final check fails.

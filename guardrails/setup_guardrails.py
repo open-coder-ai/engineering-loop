@@ -96,10 +96,14 @@ def main() -> int:
         run(["chock", "init", ".", "--agents", "claude", "cursor", "copilot"])
     failed = [p for p in todo if run(["chock", "add", p, "--skip-compile"], check=False) != 0]
     run(["chock", "sync", "--repo", ".", "--ci"])
-    run(["chock", "check"], check=False)
+    checked = run(["chock", "check"], check=False)
     run(["chock", "status"], check=False)
     if failed:
         print("Could not add: " + ", ".join(failed), file=sys.stderr)
+    if checked != 0:
+        print("chock check failed: fix what it reports before committing.", file=sys.stderr)
+    if failed or checked != 0:
+        return 1
     print("\nReview the changes, then commit them on a branch and merge:")
     print("  git checkout -b add-chock-guardrails && git add -A && git commit -m \"Add Chock guardrails\" "
           "&& git push -u origin HEAD")

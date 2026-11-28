@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 import loop_paths
-from loop_md import console_replace, is_build_output, stop
+from loop_md import console_replace, is_build_output, stop, write_atomic
 
 MARKER = "engineering-loop-verify-checkout"
 RECORD = "verify-checkouts.json"
@@ -44,22 +44,26 @@ def record_path():
 
 
 def read_record():
-    """Return {real path: {token, repo}} of the checkouts prepare made; empty when the file is absent or unusable."""
+    """Return {real path: {token, repo}} of the checkouts prepare made; {} only when the file is absent."""
+    path = record_path()
     try:
-        with open(record_path(), encoding="utf-8") as handle:
+        with open(path, encoding="utf-8") as handle:
             found = json.load(handle)["checkouts"]
-    except (OSError, ValueError, KeyError, TypeError):
+    except FileNotFoundError:
         return {}
-    return found if isinstance(found, dict) else {}
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        stop(f"the checkout record {path} is unreadable ({error.__class__.__name__}); refusing to replace it")
+    if not isinstance(found, dict):
+        stop(f"the checkout record {path} is not a table of checkouts; refusing to replace it")
+    return found
 
 
 def write_record(checkouts):
-    """Save the record, or stop with one line when it cannot be written."""
+    """Save the record whole or not at all, or stop with one line when it cannot be written."""
     path = record_path()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            json.dump({"checkouts": checkouts}, handle, indent=1)
+        write_atomic(path, json.dumps({"checkouts": checkouts}, indent=1))
     except OSError as error:
         stop(f"the checkout record {path} cannot be written: {error.strerror}")
 
@@ -82,8 +86,14 @@ def recorded_commit(checkout):
 
 
 def inside(folder, parent):
-    """Say whether a folder is the parent or below it."""
-    return os.path.commonpath([os.path.realpath(folder), os.path.realpath(parent)]) == os.path.realpath(parent)
+    """Say whether a folder is the parent or below it; folders on different drives never are."""
+    folder, parent = os.path.realpath(folder), os.path.realpath(parent)
+    if os.path.splitdrive(folder)[0].lower() != os.path.splitdrive(parent)[0].lower():
+        return False
+    try:
+        return os.path.normcase(os.path.commonpath([folder, parent])) == os.path.normcase(parent)
+    except ValueError:
+        return False
 
 
 def refuse_outside_the_commit(target, sha):
@@ -104,7 +114,7 @@ def refuse_escaping_links(target, links):
         if os.path.isabs(os.readlink(link)):
             stop(f"{path} is an absolute symbolic link: its target is outside the checkout")
         real = os.path.realpath(link)
-        if os.path.commonpath([real, root]) != root:
+        if not inside(real, root):
             stop(f"{path} is a symbolic link that leaves the checkout")
 
 
@@ -157,9 +167,14 @@ def prepare(repo, commit, into):
         raise
     with open(marker_path(target), "w", encoding="utf-8") as handle:
         handle.write(f"{sha}\n{token}\n")
-    checkouts = read_record()
-    checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top)}
-    write_record(checkouts)
+    try:
+        with loop_paths.exclusive(loop_paths.home()):
+            checkouts = read_record()
+            checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top)}
+            write_record(checkouts)
+    except SystemExit:
+        loop_paths.rmtree(target, ignore_errors=True)
+        raise
     print(f"checkout: {target}")
     print(f"commit: {sha}")
     return 0
@@ -222,6 +237,12 @@ def clean(checkout):
     if os.path.islink(checkout.rstrip(os.sep) or os.sep):
         stop(f"{checkout} is a symbolic link: left alone")
     real = os.path.realpath(checkout)
+    with loop_paths.exclusive(loop_paths.home()):
+        return clean_recorded(checkout, real)
+
+
+def clean_recorded(checkout, real):
+    """Do clean's checks and removal with the record locked."""
     checkouts = read_record()
     entry = checkouts.get(real)
     if not isinstance(entry, dict) or not isinstance(entry.get("token"), str) or not isinstance(entry.get("repo"), str):
