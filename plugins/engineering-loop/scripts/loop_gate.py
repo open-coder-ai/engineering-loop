@@ -1021,7 +1021,12 @@ def unwrapped(tokens, env=None):
             tokens = tokens[1:]
         elif name in WRAPPERS:
             wrapper, tokens, options, ran = name, tokens[1:], [], False
-            while tokens and tokens[0].startswith("-"):
+            if wrapper == "timeout":
+                taken = gate_options.wrapper_options(tokens)
+                if taken is None or taken > len(tokens):
+                    return [WRAPPED, wrapper, *tokens]
+                tokens = tokens[taken:]
+            while tokens and tokens[0].startswith("-") and wrapper != "timeout":
                 flag = tokens[0]
                 if wrapper == "env" and flag.startswith(("-S", "--split-string")):
                     value, tokens = (tokens[1] if len(tokens) > 1 else "", tokens[2:]) if flag in (

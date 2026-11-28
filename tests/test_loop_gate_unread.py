@@ -99,13 +99,15 @@ class Wrappers(base.Blind):
             self.assertIsNone(self.hook(f"timeout {duration} git push origin HEAD"), duration)
 
     def test_a_word_the_gate_cannot_read_after_a_wrapper_is_refused_in_a_known_repo(self):
-        for command in ("timeout 5x git push -f", "timeout -vs KILL 5 git push -f", "timeout nan git push -f",
+        for command in ("timeout 5x git push -f", "timeout --frob 5 git push -f", "timeout nan git push -f",
                         "taskset xyz git push -f", "chrt -r high git push -f"):
             self.refused_in_known_silent_elsewhere(command, says=WRAPPER)
 
     def test_a_cpu_mask_and_a_priority_are_read(self):
         for command in ("taskset ff git push -f", "taskset 0x3 git push -f", "chrt 5 git push -f",
-                        "timeout -k 5 -s KILL 1.5 git push -f", "timeout --preserve-status 2 git push -f"):
+                        "timeout -k 5 -s KILL 1.5 git push -f", "timeout --preserve-status 2 git push -f",
+                        "timeout -vs KILL 5 git push -f", "timeout --kill 1 5 git push -f", "timeout -vk 1 5 git push -f",
+                        "timeout --pres 2 git push -f", "timeout -- 2 git push -f"):
             self.assertIn(FORCE, self.hook(command) or "", command)
 
 

@@ -164,3 +164,37 @@ def push_repository(args):
     options, operands, _ = read("push", args)
     repos = [value for name, value in options if name == "repo" and value]
     return operands[0] if operands else repos[-1] if repos else None
+
+
+TIMEOUT = ("fkpsv", "ks", {"foreground": "", "kill-after": "=", "preserve-status": "", "signal": "=",
+                            "verbose": "", "help": "", "version": ""})
+
+
+def wrapper_options(tokens, spec=TIMEOUT):
+    """Return how many words a wrapper's options take as GNU getopt reads them (bundles, abbreviations, values).
+
+    spec is (short letters, those of them that take a value, {long name: "" or "="}); None when an option is not one
+    the wrapper has, or abbreviates more than one.
+    """
+    letters, valued, longs = spec
+    index = 0
+    while index < len(tokens) and tokens[index].startswith("-") and tokens[index] != "-":
+        token = tokens[index]
+        index += 1
+        if token == "--":
+            break
+        if token.startswith("--"):
+            flag, equals, _ = token.partition("=")
+            found = [name for name in longs if name.startswith(flag[2:])]
+            name = flag[2:] if flag[2:] in longs else found[0] if len(found) == 1 else None
+            if name is None:
+                return None
+            index += 1 if longs[name] == "=" and not equals else 0
+            continue
+        for position, letter in enumerate(token[1:], 1):
+            if letter not in letters:
+                return None
+            if letter in valued:
+                index += 0 if token[position + 1:] else 1
+                break
+    return index
