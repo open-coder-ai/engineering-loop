@@ -47,7 +47,10 @@ SYMLINKS = unittest.skipUnless(can_symlink(), "this process cannot create symbol
 
 
 def stand_in(folder, name, text):
-    """Write an executable stand-in command in folder; on Windows also a name.cmd launcher; return its path."""
+    """Write an executable stand-in command in folder; on Windows also a name.cmd launcher; return its path.
+
+    On Windows the path returned is the launcher, because CreateProcess only adds .exe to a bare name.
+    """
     path = os.path.join(folder, name)
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
         handle.write(text.replace("{python}", sys.executable))
@@ -55,6 +58,7 @@ def stand_in(folder, name, text):
     if os.name == "nt":
         with open(path + ".cmd", "w", encoding="utf-8", newline="\r\n") as handle:
             handle.write(f'@"{sys.executable}" "%~dp0{name}" %*\n')
+        return path + ".cmd"
     return path
 
 

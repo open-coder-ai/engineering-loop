@@ -67,11 +67,11 @@ class ShellCommand(unittest.TestCase):
                 mock.patch.object(dry_run, "HERE", SCRIPT_DIR):
             text = dry_run.driver_notice(case, {"folder": r"C:\sandbox\specs"}, r"C:\sandbox\prod")
         line = next(row.strip() for row in text.splitlines() if row.strip().startswith("& "))
-        self.assertTrue(line.startswith(f"& {PYTHON} {SCRIPT_DIR}/project_run.py start --repo C:\\sandbox\\prod "))
+        self.assertTrue(line.startswith(f"& {PYTHON} {os.path.join(SCRIPT_DIR, 'project_run.py')} start --repo C:\\sandbox\\prod "))
         value = line.split("--preflight ", 1)[1]
         self.assertTrue(value.startswith("'") and value.endswith("'"))
         self.assertEqual(loop_md.split_command(value[1:-1], windows=True),
-                         [PYTHON, SCRIPT_DIR + "/dry_run.py", "preflight", "__FOLDER__"])
+                         [PYTHON, os.path.join(SCRIPT_DIR, "dry_run.py"), "preflight", "__FOLDER__"])
 
     def test_an_install_path_with_a_space_survives_the_preflight_value(self):
         """The --preflight value splits back into the same words on Windows and on POSIX."""

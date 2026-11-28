@@ -288,8 +288,8 @@ class SelectChecks(RepoCase):
             self.assertIn(os.path.join(folder, name), out + err)
 
     def test_a_pack_named_like_a_built_in_in_another_letter_case_is_refused(self):
-        for name in ("Security.md", "SECURITY.md", "Data.md"):
-            folder = self.pack(name, '<!-- area: {"paths": ["a"], "signals": []} -->', folder="case-" + name)
+        for number, name in enumerate(("Security.md", "SECURITY.md", "Data.md")):  # folder names unique in any case
+            folder = self.pack(name, '<!-- area: {"paths": ["a"], "signals": []} -->', folder=f"case-{number}")
             code, out, err = self.diff("--project-checks", folder)
             self.assertEqual(code, 2, (name, out, err))
             self.assertIn(os.path.join(folder, name), out + err)
