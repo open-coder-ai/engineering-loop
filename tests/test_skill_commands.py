@@ -14,7 +14,7 @@ SCRIPTS = os.path.join(PLUGIN, "scripts")
 SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     "loop_md.py", "gate_lines.py", "gate_push.py", "backlog_design.py", "backlog_runs_on.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
-    "project_guard.py", "project_guard_run.py", "project_guard_text.py",
+    "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py",
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

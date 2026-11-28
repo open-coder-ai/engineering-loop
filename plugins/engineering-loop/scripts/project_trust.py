@@ -47,7 +47,7 @@ def ps_start(pid):
     """Return a process's start time from ps (macOS and other POSIX systems), or None."""
     try:
         done = subprocess.run(["ps", "-o", "lstart=", "-p", str(int(pid))], capture_output=True, text=True,
-                              timeout=10, check=False)
+                              encoding="utf-8", errors="replace", timeout=10, check=False)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
     if done.returncode != 0:
