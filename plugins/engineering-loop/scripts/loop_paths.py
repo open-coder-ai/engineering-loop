@@ -44,6 +44,10 @@ class Unreadable(NotSet, ValueError):
     """The person's saved links (repos.json) cannot be read, or are not the shape the loop writes."""
 
 
+REPAIR = ("a person repairs it: loop_paths.py set --specs <folder of the specs repo> moves the file aside and writes "
+          "it afresh")
+
+
 def _writable(path):
     """Give the owner write access to path, and rwx when it is a folder; never follow a symlink."""
     mode = os.lstat(path).st_mode
@@ -152,14 +156,14 @@ def load():
         with open(path, encoding="utf-8") as handle:
             saved = json.load(handle)
     except (OSError, ValueError) as error:
-        raise Unreadable(f"cannot read the saved links {path}: {error}") from error
+        raise Unreadable(f"cannot read the saved links {path} ({error}); {REPAIR}") from error
     if not isinstance(saved, dict):
-        raise Unreadable(f"the saved links {path} hold no object; run loop_paths.py set again")
+        raise Unreadable(f"the saved links {path} hold no object; {REPAIR}")
     saved.setdefault("projects", {})
     entries = saved["projects"]
     if not isinstance(entries, dict) or not all(isinstance(entry, dict) for entry in entries.values()) \
             or not isinstance(saved.get("default", ""), str):
-        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; run loop_paths.py set again")
+        raise Unreadable(f"the saved links {path} are not the shape loop_paths.py writes; {REPAIR}")
     return saved
 
 
@@ -413,7 +417,15 @@ def save(args):
         print(f"error: {path} is not a git repository (clone it first, or pass --init for a local one)",
               file=sys.stderr)
         return 2
-    saved, key = load(), project_key(root)
+    try:
+        saved = load()
+    except Unreadable:
+        links = os.path.join(home(), "repos.json")
+        kept = f"{links}.broken-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
+        os.replace(links, kept)
+        print(f"the saved links could not be read; moved them to {kept} and starting afresh", file=sys.stderr)
+        saved = {"projects": {}}
+    key = project_key(root)
     earlier = saved["projects"].get(key) or saved_by_folder(saved, root)
     name = args.name or earlier.get("name") or os.path.basename(key)
     saved["projects"] = {k: v for k, v in saved["projects"].items() if k == key or v.get("root") != root}

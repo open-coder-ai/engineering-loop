@@ -2356,6 +2356,22 @@ def state_file(path, project, name=None):
             and os.path.dirname(spec) == project)
 
 
+def specs_projects(path):
+    """Return the project folder a path is in when it lies inside a specs repo the person's settings name."""
+    try:
+        saved = loop_paths.load()
+        named = [entry.get("specs") for entry in saved["projects"].values()] + [saved.get("default")]
+    except loop_paths.NotSet:
+        named = []
+    found = []
+    for top in {os.path.realpath(os.path.expanduser(str(value)))
+                for value in (os.environ.get(loop_paths.ENV_SPECS), *named) if value}:
+        relative = os.path.relpath(path, top)
+        if not relative.startswith("..") and os.sep in relative:
+            found.append(os.path.join(top, relative.split(os.sep)[0]))
+    return found
+
+
 def number_in_use(path, projects):
     """Return the refusal for a write that makes a second spec folder with a number another folder of a project has."""
     for project in projects:
@@ -2428,7 +2444,8 @@ class Judge:
         if not [spot for spot in ansi_quotes(text) if not allowed_ansi(text, spot)]:
             return []
         word = subcommand(tokens[1:], GIT_VALUE_FLAGS)[1] if program == "git" else program[4:]
-        watched = self.guarded(folder) if program == "gh" else known(folder)
+        watched = self.guarded(folder) if program == "gh" else refusable(folder) or (
+            known(folder) and word in REF_WRITERS)
         if watched or dry_run_sandbox(folder) is not None:
             return [f"{UNREADABLE} (ANSI-C $'...' and locale $\"...\" quoting is not read)."]
         return []
@@ -2918,7 +2935,7 @@ class Judge:
             path = os.path.realpath(os.path.join(folder, token))
             where = nearest_folder(folder, token)
             runs = self.specs_runs(where, any_branch=True)
-            found += number_in_use(path, [project for _, project, _ in runs])
+            found += number_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
             for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
                 if name in SPECS_FILES:
                     if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, run in runs if run):
