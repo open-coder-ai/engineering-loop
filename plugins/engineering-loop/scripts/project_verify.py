@@ -9,6 +9,7 @@ import sys
 
 import check_backlog
 import project_guard
+import project_trust
 import verify_record
 from loop_md import console_replace, section, table_rows
 
@@ -282,6 +283,10 @@ def delivery_problems(status, repo):
                        for a, b in ((kept[one], kept[other]), (kept[other], kept[one]))):
                 found.append(f"item table: the commits of {one} and {other} are not in one line on {status['branch']}; "
                              "the driver fast-forwards the branch, so each delivered tip contains the one before.")
+    last = project_trust.last_delivered(status, lambda a, b: run_git(repo, "merge-base", "--is-ancestor", a, b)[0] == 0)
+    if last and tip_ != last:
+        found.append(f"{status['branch']} is at {tip_[:12]}, but the last commit the driver delivered is {last[:12]}: "
+                     "a commit no item delivered is on the branch. " + project_trust.tip_needs(status, tip_) + ".")
     return found
 
 

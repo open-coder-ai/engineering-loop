@@ -46,8 +46,11 @@ The loop's own state files are `status.json`, `status.md`, `approval.json`, `tes
 `.production-key`. The gate matches a name by case, with trailing dots and spaces dropped, and through a symbolic
 link or an existing hard link, but not through an 8.3 short name such as `STATUS~1.JSO`. What it does not see, the
 driver's hash record catches as a second layer: `status.json`, `status.md` or the project `tests-lock.json` changed
-outside the driver stops the project, whatever wrote it (`project_run.py accept` records a
-deliberate hand edit).
+outside the driver stops the project (`project_run.py accept` records a deliberate hand edit). Within one run the
+driver compares the files with the hashes it holds in memory, so a record rewritten or deleted under it stops the project
+too; at `resume` a missing record, a lower total or another approval in `status.json` stops it. The record lives in
+the loop home, which your own programs (an item's tests included) can write: one that rewrites the files, the record
+and its anchors together between two driver runs is not caught.
 
 The gate's known limits are in `plugins/engineering-loop/skills/rules/gate-layers.md`. Read them before relying on a
 rule. A person merging the pull request is the final control.

@@ -57,6 +57,10 @@ Version 0.1.0.
   the community files (contributing, governance, security, support, code of conduct, citation).
 
 ### Fixed
+- Project driver trust: it records the last commit it delivered and parks or stops when the project branch is anywhere
+  else, an item range with no commits is a guard scan that did not run, a deleted or rewritten hash record or a status
+  with a lower total or another approval stops it, the plugin's files are pinned at start, a `setsid` child is ended
+  with its session on Linux, and a lock or session pid is checked by its start time on Linux, Windows and macOS.
 - Project driver: delivery runs the gate and guard scan before the item's tests, a failed lock update after the branch moved is `merged` with the lock pending (resume retries it), the session dollar cap is bounded by the remaining project dollars, a failed fetch is refused, a refused first push is retried by `resume`, and `finish` starts no session.
 - Final project record: its command table is checked against the status-aware suite, a clean CRLF checkout counts as
   committed, and a CI workflow whose `pull_request` types never include opened, synchronize or reopened fails check 5.

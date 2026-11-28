@@ -199,7 +199,11 @@ def at_merge(cfg, item, entry, tree, tip, commit, spec):
     """
     mode, required = cfg.get("guard_scan", "report"), cfg.get("guard_scan_required", False)
     record = {"mode": mode, "required": required, "range": f"{tip[:12]}..{commit[:12]}"}
-    record.update({"outcome": "off", "reason": "preflight"} if mode == "off" else scan(tree, tip, commit))
+    found = {"outcome": "off", "reason": "preflight"} if mode == "off" else scan(tree, tip, commit)
+    if found.get("outcome") == "skipped" and found.get("commits") == 0:  # an item that claims a tip adds commits
+        found = {"outcome": "not_run", "reason": f"the item's range {tip[:12]}..{commit[:12]} holds no commits, so "
+                                                 "nothing was scanned"}
+    record.update(found)
     entry["guard_scan"] = record
     for line in lines(record):
         print(f"{'warning: ' if record['outcome'] in ('not_run', 'skipped') else ''}{item}: {line}")

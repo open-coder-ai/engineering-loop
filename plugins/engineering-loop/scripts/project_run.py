@@ -25,6 +25,7 @@ import check_backlog
 import check_tests_locked
 import loop_paths
 import project_guard
+import project_trust
 import project_verify
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command
@@ -738,6 +739,7 @@ def end_group(process, grace=True):
         with contextlib.suppress(OSError):
             os.killpg(process.pid, signal.SIGKILL)
     elif process.returncode is not None or exited_unreaped(process, 0) is None:
+        project_trust.sweep_orphans()  # what it left under the driver is still the driver's own to end
         return  # reaped elsewhere: its pgid may already be someone else's, so signalling nothing is the safe choice
     else:
         for sig in (signal.SIGTERM, signal.SIGKILL)[0 if grace else 1:]:
@@ -752,6 +754,7 @@ def end_group(process, grace=True):
         for pipe in (process.stdout, process.stderr):
             if pipe is not None:
                 pipe.close()
+    project_trust.sweep_orphans()  # a child that left the group (setsid) is ended too, where the driver adopts them
 
 
 def output_of(path):
@@ -823,20 +826,13 @@ def context(args):
 
 
 def start_time(pid):
-    """Return a process's start time as text (from /proc on Linux), or None when it cannot be read here."""
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
-            return handle.read().rsplit(")", 1)[1].split()[19]
-    except (OSError, IndexError):
-        return None
+    """Return a process's start time as text (Linux, Windows, macOS), or None when it cannot be read here."""
+    return project_trust.start_time(pid)
 
 
 def holder_alive(held):
     """Say whether the process a lock names is still the one that took it: alive, and the same start time if known."""
-    if not alive(held.get("pid")):
-        return False
-    seen, recorded = start_time(held["pid"]), held.get("start")
-    return not (seen and recorded and seen != recorded)
+    return project_trust.same_process(held.get("pid"), held.get("start"), alive)
 
 
 def take_lock(ctx):
@@ -863,7 +859,8 @@ def take_lock(ctx):
             judged = read(ctx["lock"])
             held = read_json(ctx["lock"]) or {}
             if holder_alive(held):
-                raise Refused(f"another driver (process {held['pid']}) holds the lock for this project")
+                raise Refused(f"another driver (process {held['pid']}) holds the lock for this project; if no driver "
+                              f"is running (the process id was reused), delete {ctx['lock']} and run the command again")
             aside = f"{mine}.stale"
             try:
                 os.rename(ctx["lock"], aside)
@@ -933,12 +930,25 @@ def tracked(ctx):
     return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]), (LOCK_NAME, lock_path(ctx))]
 
 
+RECORD = "the driver's hash record"
+
+
 def changed_state(ctx):
-    """Return the names of the recorded files the driver did not write; a file is judged once a hash is recorded."""
+    """Return the names of the recorded files the driver did not write; a file is judged once a hash is recorded.
+
+    Within a run the hashes the driver wrote are held in memory (ctx["written"]), so a record rewritten or deleted
+    under it is itself a change. A status.json with no hash in the record (deleted at rest) is one too.
+    """
     if not ctx.get("state"):
         return []
-    kept = (read_json(ctx["state"]) or {}).get("files") or {}
+    on_disk = (read_json(ctx["state"]) or {}).get("files")
+    on_disk = on_disk if isinstance(on_disk, dict) else None
+    written = ctx.get("written")
+    kept = written if written is not None else on_disk or {}
     found = []
+    if (written is not None and on_disk != written) or (
+            written is None and os.path.exists(ctx["status"]) and not isinstance(kept.get("status.json"), list)):
+        found.append(RECORD)
     for name, path in tracked(ctx):
         accepted = kept.get(name)
         if isinstance(accepted, list) and accepted and sha256(path) not in accepted:
@@ -957,17 +967,20 @@ def state_stop(ctx, names, kept):
                             f"a person to check {LOCK_NAME}, then run project_run.py accept --repo <repo> and "
                             f"resume; {kept}")
     reason = f"{' and '.join(names)} changed outside the driver"
+    if RECORD in names:
+        reason = f"{RECORD} is missing or was changed outside the driver" + "".join(
+            f"; {name} changed outside the driver" for name in names if name != RECORD)
     return StateChanged(reason, f"a person to read what changed ({who} ran last); {kept}")
 
 
 def keep_changed(ctx, names):
     """Copy the changed files next to the session files, outside the specs repo; return where, as a sentence."""
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
-    paths = dict(tracked(ctx))
+    paths = {**dict(tracked(ctx)), RECORD: ctx["state"]}
     for name in names:
         source = paths[name]
         with contextlib.suppress(OSError):
-            shutil.copyfile(source, os.path.join(ctx["sessions_dir"], f"changed-{name}"))
+            shutil.copyfile(source, os.path.join(ctx["sessions_dir"], f"changed-{os.path.basename(source)}"))
     return f"the changed copy is in {ctx['sessions_dir']}"
 
 
@@ -1006,16 +1019,22 @@ def mark_lock_update(ctx, name):
     write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
 
-def record_state(ctx, files, replace=False):
-    """Save, outside the specs repo, the hashes accepted for the named files and the last session.
+def record_state(ctx, files, replace=False, anchor=None):
+    """Save, outside the specs repo, the hashes accepted for the named files, the last session and the anchor.
 
-    Files not named keep their record, unless replace: then only the named files are recorded.
+    Files not named keep their record, unless replace: then only the named files are recorded. What this process
+    wrote is also kept in memory, so the next check does not depend on the file.
     """
     if not ctx.get("state"):
         return
     state = read_json(ctx["state"]) or {}
-    kept = {} if replace or not isinstance(state.get("files"), dict) else state["files"]
-    state["files"] = {**kept, **files}
+    before = ctx.get("written")
+    if before is None:
+        before = state.get("files") if isinstance(state.get("files"), dict) else {}
+    state["files"] = {**({} if replace else before), **files}
+    ctx["written"] = dict(state["files"])
+    if anchor is not None:
+        state["anchor"] = ctx["anchor"] = anchor
     if ctx.get("last_session"):
         state["last_session"] = ctx["last_session"]
     os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
@@ -1045,7 +1064,7 @@ def save(ctx, status, force=False):
     record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts})
     write_atomic(ctx["status"], texts["status.json"])
     write_atomic(ctx["status_md"], texts["status.md"])
-    record_state(ctx, {name: [hashes[name]] for name in texts})
+    record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=project_trust.anchor_of(status))
 
 
 def publish(ctx, message, extra=()):
@@ -1069,6 +1088,15 @@ def load_status(ctx, guard=True):
     status = read_json(ctx["status"])
     if status is None:
         raise Refused(f"no status file at {ctx['status']}; use start")
+    if guard and ctx.get("state"):
+        record = read_json(ctx["state"]) or {}
+        problem = project_trust.anchor_problem(status, ctx.get("anchor") or record.get("anchor"))
+        if problem:
+            raise StateChanged(f"status.json does not match the driver's record: {problem}",
+                               "a person to read status.json; then run project_run.py accept --repo <repo> to accept "
+                               "it as it is, and resume")
+        if isinstance(record.get("files"), dict) and ctx.get("written") is None:
+            ctx["written"], ctx["anchor"] = dict(record["files"]), record.get("anchor")
     return status
 
 
@@ -1182,6 +1210,22 @@ def load_preflight(ctx):
         raise Stopped("preflight.md does not match approval.json", "a person to check the project folder")
     text = raw.decode("utf-8", errors="replace")
     ctx["cfg"], ctx["commands"] = read_preflight(text), allowed_commands(text)
+
+
+def check_plugin(status):
+    """Raise Stopped when the plugin's files are not the ones the project pinned at start (pinned now if none)."""
+    problem = project_trust.plugin_problem(status, project_trust.PLUGIN)
+    if problem:
+        raise Stopped(problem, "a person to check the plugin folder; after updating the plugin on purpose, "
+                               "remove \"plugin_sha256\" from status.json, run project_run.py accept --repo <repo>, "
+                               "then resume")
+
+
+def check_tip(ctx, status, tip):
+    """Raise Stopped when the project branch is not at the last commit the driver delivered."""
+    problem = project_trust.tip_problem(status, tip, lambda older, newer: is_ancestor(ctx["production"], older, newer))
+    if problem:
+        raise Stopped(problem, project_trust.tip_needs(status, tip))
 
 
 def budget_stop(ctx, status):
@@ -1359,7 +1403,8 @@ def run_session(ctx, status, prompt, entry=None):
     finished = True
     stall = ctx["cfg"].get("stall_minutes", STALL_MINUTES)
     try:
-        status["session"] = {"pid": process.pid, "started_at": now(), "session_id": session_id,
+        status["session"] = {"pid": process.pid, "start": start_time(process.pid), "started_at": now(),
+                             "session_id": session_id,
                              "permissions": mode, "progress_at": now()}
         if entry is not None:
             entry.setdefault("session_ids", []).append(session_id)
@@ -1546,6 +1591,12 @@ def deliver(ctx, status, item, result, spec):
                   and entry.get("commit") == commit), None)
     if holder:
         return "failed", f"commit {commit[:12]} is already held by {holder}"
+    moved = project_trust.tip_problem(status, tip, lambda older, newer: is_ancestor(repo, older, newer))
+    if moved:
+        return "parked", moved
+    if is_ancestor(repo, commit, tip):
+        return "parked", (f"the item's commit {commit[:12]} is already on {branch}: it reached the project branch "
+                          "without the driver, so none of the driver's checks ran on it")
     start = status["items"][item].get("base")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
         return "parked", "project branch moved"
@@ -1566,6 +1617,7 @@ def deliver(ctx, status, item, result, spec):
             if code != 0:
                 raise Refused(f"cannot check out the item tip: {output}")
         prepare_gate(ctx, tree, branch, tip)  # the gate and guard need no test output: they run first
+        check_plugin(status)  # the gate, the guard scan and the lock check below are the plugin's pinned files
         gate = run_command(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, branch)
         if gate == 2:
             raise Refused("loop_gate.py check merge could not run")
@@ -1590,6 +1642,7 @@ def deliver(ctx, status, item, result, spec):
     entry.pop("delivering")
     if code != 0:
         return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
+    status["delivered_tip"] = commit  # the next delivery and the final record compare the branch with this
     ctx["suite_green"] = (commit, tuple(suite_of(ctx, status)))  # the suite, the gate and the push passed on commit
     entry["lock_pending"] = True  # the branch has moved; merged once its lock is in
     add_to_project_lock(ctx, spec, name)
@@ -1627,6 +1680,7 @@ def reconcile_delivery(ctx, status):
         if not commit:
             continue
         if is_ancestor(ctx["production"], commit, project_tip(ctx, status)):
+            status["delivered_tip"] = commit  # a tip past it was moved by someone else: the loop's check says so
             entry.update(state="merged", lock_pending=True, reason="on the project branch; its tests lock update is "
                          "pending: the driver stopped while delivering; resume retries it")
             name = entry.get("spec")
@@ -1768,6 +1822,7 @@ def finish(ctx, status, checked=False):
     """
     status["incomplete"] = any(item["state"] != "merged" for item in status["items"].values())
     tip = project_tip(ctx, status)
+    check_tip(ctx, status, tip)
     for name, item in status["items"].items():
         if item["state"] == "merged" and not (FULL.match(str(item.get("commit"))) and is_ancestor(
                 ctx["production"], item["commit"], tip)):
@@ -1872,7 +1927,10 @@ def loop(ctx, status, backlog, preflight=False):
             if repair and status["items"][repair["item"]]["state"] == "running":
                 drive_item(ctx, status, repair["item"], repair["prompt"])
                 continue
-            failing = suite_state(ctx, status)
+            tip = project_tip(ctx, status)
+            check_tip(ctx, status, tip)
+            check_plugin(status)
+            failing = suite_state(ctx, status, tip)
             if failing is None:
                 status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
             elif repair:
@@ -1944,6 +2002,7 @@ def start(args):
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
+        pinned = project_trust.plugin_digest()  # before the preflight's probe session: the plugin as installed
         if os.path.exists(ctx["status"]):
             raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
                           "that was created but not yet pushed)")
@@ -1970,7 +2029,8 @@ def start(args):
                   "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
                              "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
                              "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
-                  "incomplete": False, "final_pr": None, "publish_base": start_base}
+                  "incomplete": False, "final_pr": None, "publish_base": start_base,
+                  "delivered_tip": start_base, "plugin_sha256": pinned}
         count_probe(status, probe)
         save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
         publish_branch(ctx, status)
@@ -1988,8 +2048,10 @@ def resume(args):
         status = load_status(ctx)
         record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
         session = status.get("session") or {}
-        if alive(session.get("pid")):
-            raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running")
+        if project_trust.same_process(session.get("pid"), session.get("start"), alive):
+            raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
+                          "process is not a session of this project (the id was reused), set \"session\" in "
+                          "status.json to null, run project_run.py accept --repo <repo>, then resume")
         status["session"] = None
         unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
         if unknown:
@@ -2028,7 +2090,9 @@ def accept(args):
         raise Refused(f"no status file at {ctx['status']}; nothing to accept")
     names = changed_state(ctx)
     files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
-    record_state(ctx, files, replace=True)  # an absent lock is recorded as absent
+    status = read_json(ctx["status"])
+    record_state(ctx, files, replace=True,  # an absent lock is recorded as absent
+                 anchor=project_trust.anchor_of(status) if status else None)
     mark_lock_update(ctx, None)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
@@ -2096,6 +2160,7 @@ def main(argv=None):
                                               "test and sandbox only; skips the real check")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
+    adopted = args.command in ("start", "resume", "finish") and project_trust.adopt_orphans()
     try:
         return args.run(args)
     except Stopped as halt:
@@ -2104,6 +2169,9 @@ def main(argv=None):
     except Refused as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    finally:
+        if adopted:
+            project_trust.release_orphans()
 
 
 if __name__ == "__main__":
