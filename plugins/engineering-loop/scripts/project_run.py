@@ -61,6 +61,7 @@ OLD_KEYS = ("pr", "verified_commit")
 PROGRESS = ("spec.md", "plan.md", "verify.md", "tests-lock.json")
 LATER = "after the skeleton item"
 PROBE_OUT = "ENGINEERING_LOOP_PROBE_OUT"
+NO_PROBE = "ENGINEERING_LOOP_NO_PROBE"  # set to the reason when the preflight must start no session
 
 
 class Refused(Exception):
@@ -968,13 +969,18 @@ def check_run(ctx, argv, label, timeout, env=None):
         raise Stopped(f"{label} no longer passes", "a person to fix what it reports, then resume")
 
 
-def run_preflight(ctx):
-    """Run the preflight; return the output of the probe session it started, or None when it started none."""
+def run_preflight(ctx, reason=None):
+    """Run the preflight; return the output of the probe session it started, or None when it started none.
+
+    With a reason the preflight skips its agent probe (check 11) and says why, so it starts no session.
+    """
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     probe = os.path.join(ctx["sessions_dir"], "preflight-probe.out")
     with contextlib.suppress(OSError):
         os.remove(probe)
-    check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), {**os.environ, PROBE_OUT: probe})
+    env = {k: v for k, v in os.environ.items() if k != NO_PROBE}
+    env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {})})
+    check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env)
     return output_of(probe) if os.path.exists(probe) else None
 
 
@@ -1037,6 +1043,17 @@ def budget_stop(ctx, status):
             raise Stopped(f"the project budget of {limits['hours']:g} hours is reached", "a person to raise it")
 
 
+def session_usd(ctx, status):
+    """Return the dollar cap for the next session: the per-session cap, or what is left of the project cap if less."""
+    per_session, cap = ctx["cfg"]["session_limits"]["usd"], ctx["cfg"].get("usd_cap")
+    if cap is None:
+        return per_session
+    totals = status["totals"]
+    unreported = max(totals["sessions"] - totals.get("sessions_costed", 0), 0)
+    left = max(round(cap - totals.get("usd", 0.0) - unreported * (per_session or 0.0), 6), 0.000001)
+    return left if per_session is None else min(per_session, left)
+
+
 def suite_of(ctx, status):
     """Return the test commands that apply now: those marked 'after the skeleton item' wait for a merged item."""
     cfg = ctx["cfg"]
@@ -1076,7 +1093,9 @@ def run_suite(ctx, tree, commands=None):
 def project_tip(ctx, status):
     """Fetch, then return the commit the project branch is at (origin's when it has one)."""
     repo, branch = ctx["production"], status["branch"]
-    run_git(repo, "fetch", "--quiet", "origin")
+    code, output = run_git(repo, "fetch", "--quiet", "origin")
+    if code != 0 and run_git(repo, "remote", "get-url", "origin")[0] == 0:
+        raise Refused(f"cannot fetch origin, so the project branch tip may be stale: {output}")
     remote = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")
     code, tip = remote if remote[0] == 0 else run_git(repo, "rev-parse", "--verify", "--quiet", branch)
     if code != 0:
@@ -1149,7 +1168,10 @@ def run_session(ctx, status, prompt, entry=None):
     held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
     ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
     mode = ctx["cfg"].get("permissions", "strict")
-    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], ctx["cfg"]["session_limits"],
+    limits = ctx["cfg"]["session_limits"]
+    if not ctx["agent_command"]:  # an override cannot carry a limit; the preflight refuses a limit with one
+        limits = {**limits, "usd": session_usd(ctx, status)}
+    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
                         ctx["specs"], stem + ".settings.json", session_id, permissions=mode)
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals["sessions"] += 1
@@ -1367,11 +1389,7 @@ def deliver(ctx, status, item, result, spec):
             code, output = run_git(tree, *command)
             if code != 0:
                 raise Refused(f"cannot check out the item tip: {output}")
-        commands = suite_of(ctx, status)
-        failing = run_suite(ctx, tree, commands) if commands else None
-        if failing:
-            return "failed", f"the suite fails on the item tip: {failing}"
-        prepare_gate(ctx, tree, branch, tip)
+        prepare_gate(ctx, tree, branch, tip)  # the gate and guard need no test output: they run first
         gate = run_command(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, branch)
         if gate == 2:
             raise Refused("loop_gate.py check merge could not run")
@@ -1380,6 +1398,10 @@ def deliver(ctx, status, item, result, spec):
         refused = project_guard.at_merge(ctx["cfg"], item, status["items"][item], tree, tip, commit, spec)
         if refused:
             return "parked", refused
+        commands = suite_of(ctx, status)
+        failing = run_suite(ctx, tree, commands) if commands else None
+        if failing:
+            return "failed", f"the suite fails on the item tip: {failing}"
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
         code, output = run_git(repo, "push", "origin", f"{commit}:refs/heads/{branch}")
     else:
@@ -1387,8 +1409,49 @@ def deliver(ctx, status, item, result, spec):
     if code != 0:
         return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
     ctx["suite_green"] = (commit, tuple(suite_of(ctx, status)))  # the suite, the gate and the push passed on commit
+    status["items"][item]["lock_pending"] = True  # the branch has moved; merged once its lock is in
     add_to_project_lock(ctx, spec, name)
+    status["items"][item].pop("lock_pending")
     return None
+
+
+def deliver_item(ctx, status, item, entry, result, spec):
+    """Deliver a merged result and set the item's state; an error ends the item first, then goes on to stop the driver.
+
+    An error before the branch moved parks the item as not delivered. One after it (the tests lock update or its
+    specs commit failed) leaves the item merged with `lock_pending`, which resume retries.
+    """
+    try:
+        outcome = deliver(ctx, status, item, result, spec)
+    except Exception as error:
+        if entry.get("lock_pending"):
+            entry.update(state="merged", reason=f"on the project branch; its tests lock update is pending: {error}; "
+                         "resume retries it")
+        else:
+            entry.update(state="parked", reason=f"result.json says merged but it was not delivered: {error}")
+        end_item(ctx, status, item, entry, spec)
+        raise
+    if outcome:
+        entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \
+            if outcome[0] == "failed" else outcome[1]
+    else:
+        entry["state"] = "merged"
+
+
+def retry_locks(ctx, status):
+    """Add the tests lock entries of each item that reached the project branch but could not be added; idempotent."""
+    pending = [(item, entry) for item, entry in status["items"].items() if entry.get("lock_pending")]
+    for item, entry in pending:
+        if not entry.get("spec"):
+            raise Refused(f"the item {item} is on the project branch with its tests lock update pending, but no spec "
+                          "folder is recorded for it")
+        add_to_project_lock(ctx, os.path.join(ctx["folder"], entry["spec"]), entry["spec"])
+        entry.pop("lock_pending")
+        entry["reason"] = None
+        print(f"{item}: the project tests lock update that was pending is done")
+    if pending:
+        save(ctx, status)
+        publish(ctx, "project status: tests lock updates done")
 
 
 def end_item(ctx, status, item, entry, spec):
@@ -1465,17 +1528,7 @@ def drive_item(ctx, status, item, prompt):
             entry["state"] = result["state"]
         else:
             check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
-            try:
-                outcome = deliver(ctx, status, item, result, spec)
-            except Exception as error:
-                entry.update(state="parked", reason=f"result.json says merged but it was not delivered: {error}")
-                end_item(ctx, status, item, entry, spec)
-                raise
-            if outcome:
-                entry["state"], entry["reason"] = outcome[0], f"result.json says merged but {outcome[1]}" \
-                    if outcome[0] == "failed" else outcome[1]
-            else:
-                entry["state"] = "merged"
+            deliver_item(ctx, status, item, entry, result, spec)
     end_item(ctx, status, item, entry, spec)
 
 
@@ -1590,6 +1643,7 @@ def loop(ctx, status, backlog, preflight=False):
                     os.remove(ctx["stop_file"])
                 raise Stopped("a stop request was left", "a person to resume")
             check_project(ctx, status["approval"])
+            retry_locks(ctx, status)
             try:
                 budget_stop(ctx, status)  # before the preflight: its probe is a paid session
             except Stopped:
@@ -1655,13 +1709,36 @@ def prepare(args):
     return ctx, backlog
 
 
+def publish_branch(ctx, status):
+    """Create the project branch at its recorded start commit and push it; idempotent, so resume retries it."""
+    base = status.get("publish_base")
+    if not base:
+        return
+    repo, branch = ctx["production"], status["branch"]
+    local = run_git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+    if local[0] != 0:
+        code, output = run_git(repo, "branch", branch, base)
+        if code != 0:
+            raise Refused(f"git branch failed: {output}; resume retries it")
+    elif local[1] != base:
+        raise Refused(f"the local branch {branch} is at {local[1][:12]}, not at the start commit {base[:12]} this "
+                      "project recorded; a person must check it (the driver never deletes a branch)")
+    if run_git(repo, "remote", "get-url", "origin")[0] == 0:
+        code, output = run_git(repo, "push", "origin", f"{branch}:refs/heads/{branch}")
+        if code != 0:
+            raise Refused(f"git push of {branch} failed: {output}; fix what refused it, then run resume to retry")
+    status.pop("publish_base")
+    save(ctx, status)
+
+
 def start(args):
     """Create the project branch and a first status, then run the loop."""
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
         if os.path.exists(ctx["status"]):
-            raise Refused("a status file exists: use resume, not start")
+            raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
+                          "that was created but not yet pushed)")
         with contextlib.suppress(OSError, KeyError):
             os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
         try:
@@ -1676,20 +1753,18 @@ def start(args):
             raise Refused(f"the branch {branch} already exists")
         base = f"origin/{default}" if run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{default}")[0] == 0 \
             else default
-        for command in (("branch", branch, base), ("push", "origin", f"{branch}:refs/heads/{branch}")):
-            if command[0] == "push" and run_git(repo, "remote", "get-url", "origin")[0] != 0:
-                continue
-            code, output = run_git(repo, *command)
-            if code != 0:
-                raise Refused(f"git {command[0]} failed: {output}")
+        code, start_base = run_git(repo, "rev-parse", "--verify", "--quiet", base)
+        if code != 0:
+            raise Refused(f"cannot find the default branch {default}")
         status = {"project": ctx["project"], "branch": branch, "approval": approval,
                   "items": {item["id"]: new_item() for item in backlog},
                   "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
                              "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
                              "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
-                  "incomplete": False, "final_pr": None}
+                  "incomplete": False, "final_pr": None, "publish_base": start_base}
         count_probe(status, probe)
-        save(ctx, status)
+        save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
+        publish_branch(ctx, status)
         publish(ctx, "project status: started")
         return loop(ctx, status, backlog)
     finally:
@@ -1717,6 +1792,7 @@ def resume(args):
         status["totals"].setdefault("cache_read_tokens", 0)
         status["totals"].setdefault("sessions_costed", 0)
         status["totals"].setdefault("usd", 0.0)
+        publish_branch(ctx, status)
         restored, notes = project_guard.restore_summaries(ctx["folder"], ctx["specs"], status)
         for note in notes:
             print(note)
@@ -1771,15 +1847,12 @@ def final(args):
         status["stopped"] = None
         try:
             check_project(ctx, status["approval"])
-            try:
-                budget_stop(ctx, status)  # the probe is a paid session: none starts once the budget is reached
-            except Stopped:
-                print("final: probe not run: budget reached")
-                status["probe_note"] = "probe not run: budget reached"
-            else:
-                count_probe(status, run_preflight(ctx))
+            run_preflight(ctx, "finish starts no session")
         except Stopped as halt:
             raise Refused(f"{halt.reason}; {halt.needs}")
+        pending = [item for item, entry in status["items"].items() if entry.get("lock_pending")]
+        if pending:
+            raise Refused(f"the tests lock update of {', '.join(pending)} is pending: run resume before finish")
         return finish(ctx, status)
     finally:
         drop_lock(ctx)
