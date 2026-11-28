@@ -17,8 +17,10 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
+import gate_folders
 import gate_lines
 import gate_options
+import gate_readings
 import gate_push
 import loop_paths
 import project_verify
@@ -27,11 +29,7 @@ from loop_md import console_replace, stdin_text
 
 BRANCH = re.compile(r"^loop/([0-9]+)-", re.ASCII)
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
-LOOP_FILE = re.compile(
-    r"^(\.engineering-loop\.md$"
-    r"|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/)"
-    r"|\.run/(progress\.md$|run-log\.jsonl$|handoff/))"
-)
+LOOP_FILE = gate_folders.LOOP_FILE
 LOOP_PREFIX = re.compile(r"^(?:refs/heads/)?loop/\d+-")
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
@@ -464,7 +462,7 @@ def rule_no_secret_files(repo, base=None, head="HEAD"):
 
 def rule_no_loop_files(changed):
     """Loop files never enter the production repo: specs, plans, settings and working files live in the specs repo."""
-    found = sorted(name for name in changed if LOOP_FILE.match(name))
+    found = sorted(name for name in changed if gate_folders.loop_file(name))
     if found:
         return [
             f"loop files: {', '.join(found)} must not be in the production repo. "
@@ -833,7 +831,7 @@ def split_words(text, windows=None):
 
     On Windows (or with windows set) a backslash that is part of a path stays in the word.
     """
-    windows = WINDOWS if windows is None else windows
+    windows = gate_readings.keeps_backslashes(WINDOWS) if windows is None else windows
     return shlex.split(keep_backslashes(text) if windows else text)
 
 
@@ -2169,6 +2167,26 @@ def written_paths(program, args):
     return given[-1:]
 
 
+def folder_writes(program, args, folder):
+    """Return the paths a copy, move, link, install or rsync into a folder reaches, and what a folder removal takes."""
+    if program == "rm":
+        recursive = bool(short_flags(args) & set("rR")) or "--recursive" in args
+        return gate_folders.removed(program, operands(args), folder, recursive)
+    if program not in ("cp", "mv", "ln", "install", "rsync"):
+        return []
+    given = operands(args, *WRITE_VALUES[program]) if program in WRITE_VALUES else operands(args, "tS")
+    target = next((args[index + 1] for index, token in enumerate(args[:-1]) if token in ("-t", "--target-directory")),
+                  None) or next((token.split("=", 1)[1] for token in args if token.startswith("--target-directory=")),
+                                None) or next((token[2:] for token in args if token.startswith("-t") and len(token) > 2
+                                               and not token.startswith("--")), None)
+    if program == "mv" and target in given:
+        given.remove(target)
+    if not target and len(given) < 2:
+        return []
+    sources, destination = (given, target) if target else (given[:-1], given[-1])
+    return gate_folders.reached(program, sources, destination, folder, bool(target))
+
+
 def directory_sources(program, args, folder):
     """Return the folders a recursive cp or rsync copies from, so a copy into the git folder can be judged."""
     recursive = short_flags(args) & set("rRa") or {"--recursive", "--archive"} & set(args)
@@ -2681,8 +2699,9 @@ class Judge:
             return []
         paths = [os.path.expanduser(token) for token in written_paths(program, args)]
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
-        found = self.specs_files(paths, folder, "a redirect" if program == "redirect" else program) \
-            if program != "chmod" else []
+        reached = [token for token in folder_writes(program, args, folder) if not EXPANSION.search(token)]
+        found = self.specs_files(list(dict.fromkeys(paths + reached)), folder,
+                                 "a redirect" if program == "redirect" else program) if program != "chmod" else []
         in_git = ".git" in os.path.realpath(folder).split(os.sep)
         near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
         repos = {folder, *near}
@@ -3299,12 +3318,16 @@ def judge(command, cwd):
     """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read.
 
     A command with a backslash-newline is read twice, joined and with the line broken after a comment, and refused if
-    either reading is: the joiner does not know every place the shell ends a comment.
+    either reading is: the joiner does not know every place the shell ends a comment. On Windows every reading is
+    made again as Git Bash runs the command (a backslash escapes, ~ is $HOME), and a refusal in either stands.
     """
     found = Judge().run(command, cwd)
     broken = gate_lines.joined(command, broken=True)
     if "\\\n" in command and broken != gate_lines.joined(command):
         found += Judge().run(broken, cwd)
+    if WINDOWS and not gate_readings.READING["git_bash"]:  # Git Bash drops a backslash the first reading keeps
+        with gate_readings.as_git_bash():
+            found += judge(command, cwd)
     return found
 
 
@@ -3443,7 +3466,7 @@ if [ ! -f "$GATE" ]; then
   exit 0
 fi
 for PY in python3 python; do
-  if command -v "$PY" >/dev/null 2>&1; then
+  if command -v "$PY" >/dev/null 2>&1 && "$PY" -c "" >/dev/null 2>&1; then
     OUT=$("$PY" "$GATE" __ARGS__ 2>&1)
     CODE=$?
     [ "$CODE" -eq 0 ] || printf '%s\\n' "$OUT" >&2
