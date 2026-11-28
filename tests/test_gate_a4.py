@@ -53,6 +53,55 @@ class FolderWrites(StateGateBase):
                 self.assertEqual(self.refusals(command), [], command)
 
 
+class EveryWordCounts(StateGateBase):
+    """Each word of cp, mv, ln, install, rsync and rm counts: option values, combined flags, globs, rsync's options."""
+
+    def outside(self):
+        """Return a folder outside both repos with files named like state files, an empty folder and a y/ folder."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        for name in ("approval.json", "status.json", "y/item.json", "x/status.json", "empty/.keep", "y/a.txt"):
+            write(folder, name, "{}\n")
+        return folder
+
+    def test_target_options_in_any_spelling_are_read(self):
+        w, inner, spec = self.outside(), self.inner, self.spec
+        for command in (f"cp -vt {inner} {w}/approval.json", f"mv -ft {spec} {w}/y/item.json",
+                        f"ln -sft {inner} {w}/status.json", f"install -Dt {inner} {w}/status.json",
+                        f"cp -rt {inner} {w}/x", f"cp --target={inner} {w}/status.json",
+                        f"cp --targ {inner} {w}/status.json", f"cp -rT {w}/x {inner}"):
+            with self.subTest(command=command):
+                self.assertTrue(self.state_refused(command), command)
+
+    def test_rsync_options_and_globs_are_read(self):
+        w, inner, spec = self.outside(), self.inner, self.spec
+        for command in (f"rsync -t {w}/status.json {inner}/", f"rsync -tr {w}/x/ {inner}/", f"rsync -at {w}/x/ {inner}/",
+                        f"rsync -a --delete {w}/empty/ {inner}/", f"rsync -a --remove-source-files {inner}/ {w}/out/",
+                        f"cp -a {w}/y/* {spec}/", f"cp {w}/sta* {inner}/", f"rm -rf {self.folder}/proj*",
+                        f"rm -f {inner}/*"):
+            with self.subTest(command=command):
+                self.assertTrue(self.state_refused(command), command)
+
+    def test_a_large_git_folder_does_not_hide_the_run(self):
+        objects = os.path.join(self.specs, ".git", "objects", "zz")
+        os.makedirs(objects, exist_ok=True)
+        for index in range(5001):
+            open(os.path.join(objects, f"f{index}"), "w").close()
+        for command in (f"rm -rf {self.specs}", f"mv {self.specs} {tempfile.gettempdir()}/moved-specs"):
+            with self.subTest(command=command):
+                self.assertTrue(self.state_refused(command), command)
+
+    def test_seven_ordinary_folder_forms_stay_silent(self):
+        for name in ("build/a.o", "node_modules/x/index.js", "src/main.py"):
+            write(self.repo, name, "x\n")
+        out = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, out, True)
+        for command in ("rm -rf build/", "rm -rf node_modules", "cp -r src build/src2", "mv build out-build",
+                        "rsync -a src/ build/", "cp -rt build src", f"cp -a . {out}/x"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusals(command), [], command)
+
+
 class LoopFileNames(unittest.TestCase):
     """The loop's own files are refused in the production repo under their current names, in any letter case."""
 

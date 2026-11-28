@@ -2167,26 +2167,6 @@ def written_paths(program, args):
     return given[-1:]
 
 
-def folder_writes(program, args, folder):
-    """Return the paths a copy, move, link, install or rsync into a folder reaches, and what a folder removal takes."""
-    if program == "rm":
-        recursive = bool(short_flags(args) & set("rR")) or "--recursive" in args
-        return gate_folders.removed(program, operands(args), folder, recursive)
-    if program not in ("cp", "mv", "ln", "install", "rsync"):
-        return []
-    given = operands(args, *WRITE_VALUES[program]) if program in WRITE_VALUES else operands(args, "tS")
-    target = next((args[index + 1] for index, token in enumerate(args[:-1]) if token in ("-t", "--target-directory")),
-                  None) or next((token.split("=", 1)[1] for token in args if token.startswith("--target-directory=")),
-                                None) or next((token[2:] for token in args if token.startswith("-t") and len(token) > 2
-                                               and not token.startswith("--")), None)
-    if program == "mv" and target in given:
-        given.remove(target)
-    if not target and len(given) < 2:
-        return []
-    sources, destination = (given, target) if target else (given[:-1], given[-1])
-    return gate_folders.reached(program, sources, destination, folder, bool(target))
-
-
 def directory_sources(program, args, folder):
     """Return the folders a recursive cp or rsync copies from, so a copy into the git folder can be judged."""
     recursive = short_flags(args) & set("rRa") or {"--recursive", "--archive"} & set(args)
@@ -2699,9 +2679,10 @@ class Judge:
             return []
         paths = [os.path.expanduser(token) for token in written_paths(program, args)]
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
-        reached = [token for token in folder_writes(program, args, folder) if not EXPANSION.search(token)]
-        found = self.specs_files(list(dict.fromkeys(paths + reached)), folder,
-                                 "a redirect" if program == "redirect" else program) if program != "chmod" else []
+        found = self.specs_files(paths, folder, "a redirect" if program == "redirect" else program) \
+            if program != "chmod" else []
+        if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
+            found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
         in_git = ".git" in os.path.realpath(folder).split(os.sep)
         near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
         repos = {folder, *near}
@@ -2978,6 +2959,41 @@ class Judge:
                 if linked:
                     found.append(STATE_REFUSAL.format(name=os.path.basename(token), how=how))
         return list(dict.fromkeys(found))
+
+    def words_reach(self, program, args, folder):
+        """Return the refusal for a cp, mv, ln, install, rsync or rm whose words reach a run's own files.
+
+        No option grammar: every word, option value and glob match (gate_folders.words_of, named) that is a folder
+        above a run's file, or the file itself, counts as writing it; so does a glob whose literal start can reach one,
+        and any file name among the words put in any folder among them. A copy (cp, ln, install, rsync without a
+        --remove or --del option) only reads a file its plain operands name before the last one. A run's files are
+        looked up where the loop keeps them, never by walking a folder.
+        """
+        words = [word for word in gate_folders.words_of(args) if not EXPANSION.search(word)]
+        files, seen = [], set()
+        for word in words:
+            where = nearest_folder(folder, os.path.expanduser(word))
+            if where not in seen:
+                seen.add(where)
+                files += [path for _, project, run in self.specs_runs(where, any_branch=True)
+                          for path in gate_folders.run_files(project, run)]
+        files = list(dict.fromkeys(files))
+        plain = [word for word in args if word[:1] != "-"]
+        copies = program in ("cp", "ln", "install") or program == "rsync" and not any(
+            word.startswith(("--remove", "--del")) for word in args)
+        hits = []
+        for word in words:
+            read_only = copies and word in plain[:-1]
+            for path in gate_folders.named(word, folder):
+                real = os.path.normcase(os.path.realpath(path))
+                hits += [file for file in gate_folders.reaches(path, files) if not (read_only and file == real)]
+            hits += gate_folders.starts(gate_folders.glob_start(word, folder) or "\0", files) if not read_only else []
+        found = self.specs_files(list(dict.fromkeys(hits)), folder, program) if hits else []
+        folders = [path for word in words for path in gate_folders.named(word, folder) if os.path.isdir(path)]
+        names = {os.path.basename(word.rstrip("/\\")) for word in words}
+        landed = [os.path.join(place, name) for place in folders for name in names
+                  if name.rstrip(" .").casefold() in (*STATE_FILES, *SPECS_FILES, "item.json", "run-log.jsonl")]
+        return list(dict.fromkeys(found + (self.specs_files(landed, folder, program) if landed else [])))
 
     def python_state(self, code, folder):
         """Return the refusal for python -c code that writes a state file by a path with a folder (best effort)."""
