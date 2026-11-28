@@ -1456,9 +1456,12 @@ def reconcile_delivery(ctx, status):
                          "pending: the driver stopped while delivering; resume retries it")
             name = entry.get("spec")
             spec = os.path.join(ctx["folder"], name) if name else None
-            end_item(ctx, status, item, entry, spec if spec and os.path.isdir(spec) else None)
-        else:
-            save(ctx, status)
+            if spec and os.path.isdir(spec):
+                end_item(ctx, status, item, entry, spec)
+                continue
+            status["streak"] = 0
+            settle(status, ctx["backlog"])
+        save(ctx, status)
 
 
 def retry_locks(ctx, status):

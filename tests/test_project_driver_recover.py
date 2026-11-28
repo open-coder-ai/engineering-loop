@@ -3,6 +3,7 @@ import copy
 import io
 import json
 import os
+import shutil
 import stat
 import sys
 from contextlib import redirect_stdout
@@ -119,6 +120,23 @@ class LockPending(DeliverCase):
         files = [os.path.join(self.spec, name) for name in ("result.json", "run-summary.md")]
         self.assertEqual(published, [files])
         self.assertTrue(all(os.path.isfile(path) for path in files))
+
+    def test_a_reconciled_item_whose_spec_folder_is_gone_keeps_its_name_for_the_refusal(self):
+        result = {"item": "W001", "state": "merged", "commit": self.tip, "reason": None}
+        saved = []
+        self.ctx["status"] = "set"
+        with mock.patch.object(project_run, "save", side_effect=lambda c, st, **k: saved.append(copy.deepcopy(st))), \
+                mock.patch.object(project_run, "add_to_project_lock", side_effect=SystemExit("killed")):
+            with self.assertRaises(SystemExit):
+                project_run.deliver(self.ctx, self.status, "W001", result, self.spec)
+        shutil.rmtree(self.spec)
+        revived = saved[-1]
+        with redirect_stdout(io.StringIO()):
+            project_run.reconcile_delivery(self.ctx, revived)
+            with self.assertRaises(project_run.Refused) as caught:
+                project_run.retry_locks(self.ctx, revived)
+        for part in (os.path.basename(self.spec), "restore the folder", "delete `lock_pending`", "`resume`"):
+            self.assertIn(part, str(caught.exception))
 
     def test_a_delivery_cut_off_before_the_push_is_simply_redone(self):
         self.entry["delivering"] = self.tip
