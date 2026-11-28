@@ -17,9 +17,11 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
+import gate_address
 import gate_lines
 import gate_options
 import gate_push
+import gate_wrappers
 import loop_paths
 import project_verify
 import verify_record
@@ -52,25 +54,11 @@ GITWORD = re.compile(r"(?<![\w-])(?:git|gh)(?![\w-])", re.IGNORECASE)
 ASSIGN = re.compile(r"^([A-Za-z_]\w*)=(.*)$", re.DOTALL)
 VARIABLE = re.compile(r"\$(?:(\w+)|\{(\w+)\})")
 SHELL_SHEBANG = re.compile(rb"\b(?:ba|z|da|k)?sh\b")
-WRAPPERS = ("sudo", "env", "command", "builtin", "time", "exec", "nohup", "nice", "ionice", "setsid", "stdbuf", "chrt",
-            "taskset", "timeout", "flock", "script", "watch")
-WRAPPER_VALUES = {"sudo": ("-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "-U", "--user", "--group"),
-                  "env": ("-u", "-C", "--unset", "--chdir"), "exec": ("-a",), "nice": ("-n", "--adjustment"),
-                  "time": ("-f", "-o"),
-                  "ionice": ("-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"),
-                  "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "taskset": ("-c", "--cpu-list"),
-                  "timeout": ("-s", "-k", "--signal", "--kill-after"),
-                  "flock": ("-w", "--timeout", "--wait", "-E", "--conflict-exit-code"),
-                  "script": ("-E", "-I", "-O", "-B", "-T", "-m", "-o", "--echo", "--log-in", "--log-out", "--log-io",
-                             "--log-timing", "--logging-format", "--output-limit"),
-                  "watch": ("-n", "--interval")}
-WRAPPER_POSITIONAL = {
-    "timeout": re.compile(r"^\s*\+?(?:(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?|0[xX](?:[0-9a-fA-F]+\.?[0-9a-fA-F]*|"
-                          r"\.[0-9a-fA-F]+)(?:[pP][+-]?\d+)?|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?)[smhd]?$"),
-    "taskset": re.compile(r"^(?:0[xX])?[0-9a-fA-F,]+$"), "chrt": re.compile(r"^\d+$")}
+WRAPPERS = tuple(gate_wrappers.SPECS)
 WRAPPED = "<wrapper>"
-WRAPPER_REFUSAL = ("a wrapper word the gate cannot read ({word} after {wrapper}): not a duration, mask or priority it "
-                   "knows, so the command after it is not read. Write the wrapper's words out plainly, or none.")
+WRAPPER_REFUSAL = ("a wrapper word the gate cannot read ({word} after {wrapper}): not an option, duration, mask or "
+                   "priority it knows, so the command after it is not read. Write the wrapper's words out plainly, "
+                   "or none.")
 SUBSTITUTION = re.compile(r"[$`]")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
@@ -968,18 +956,31 @@ def simple_commands(command):
 
 
 def split_heredocs(command):
-    """Return (the command with every heredoc body removed, those bodies): the lines are data, not commands."""
-    kept, bodies, waiting = [], [], []
+    """Return (the command with every heredoc body removed, those bodies): the lines are data, not commands.
+
+    In a body whose delimiter is not quoted bash runs each $(...) and backtick, so those are kept as a line of
+    their own after the command, where they are read like any other substitution.
+    """
+    kept, bodies, waiting, runs = [], [], [], []
     for line in command.split("\n"):
         if waiting:
-            if line.strip() == waiting[0]:
+            if line.strip() == waiting[0][0]:
                 waiting.pop(0)
             else:
                 bodies.append(line)
+                runs += heredoc_substitutions(line) if not waiting[0][1] else []
             continue
         kept.append(line)
-        waiting = [found.group(2) for found in HEREDOC.finditer(uncommented(line).replace("<<<", "   "))]
+        waiting = [(found.group(2), found.group(1)) for found in
+                   HEREDOC.finditer(uncommented(line).replace("<<<", "   "))]
+    kept += [": " + " ".join(f"$({text})" for text in runs)] if runs else []
     return "\n".join(kept), bodies
+
+
+def heredoc_substitutions(line):
+    """Return the $(...) and backtick commands bash runs in a line of an unquoted heredoc, where quotes are text."""
+    masked = line.replace("'", "\x01").replace('"', "\x02")
+    return [text.replace("\x01", "'").replace("\x02", '"') for text in substitutions(masked)]
 
 
 def without_heredocs(command):
@@ -1019,41 +1020,13 @@ def unwrapped(tokens, env=None):
             if match and env is not None:
                 env[match.group(1)] = match.group(2)
             tokens = tokens[1:]
+        elif tokens[0] == "function" and len(tokens) > 1:
+            tokens = tokens[2:]
         elif name in WRAPPERS:
-            wrapper, tokens, options, ran = name, tokens[1:], [], False
-            if wrapper == "timeout":
-                taken = gate_options.wrapper_options(tokens)
-                if taken is None or taken > len(tokens):
-                    return [WRAPPED, wrapper, *tokens]
-                tokens = tokens[taken:]
-            while tokens and tokens[0].startswith("-") and wrapper != "timeout":
-                flag = tokens[0]
-                if wrapper == "env" and flag.startswith(("-S", "--split-string")):
-                    value, tokens = (tokens[1] if len(tokens) > 1 else "", tokens[2:]) if flag in (
-                        "-S", "--split-string") else (re.sub(r"^(-S|--split-string=)", "", flag), tokens[1:])
-                    tokens = words(value) + tokens
-                    break
-                if wrapper in ("flock", "script") and re.match(r"^(?:-[A-Za-z]*c|--command(?:=|$))", flag):
-                    value = flag.partition("=")[2] if flag.startswith("--") else flag[2:] if flag[1] == "c" else ""
-                    tokens = tokens[1:]
-                    if not value and tokens:
-                        value, tokens = tokens[0], tokens[1:]
-                    tokens, ran = words(value), True
-                    break
-                options.append(flag)
-                valued = flag in WRAPPER_VALUES.get(wrapper, ()) or wrapper == "exec" and re.fullmatch(r"-[cl]*a", flag)
-                tokens = tokens[2:] if valued else tokens[1:]
-            if wrapper == "flock" and not ran and tokens and not tokens[0].startswith("-"):
-                tokens = tokens[1:]
-                if tokens[:1] in (["-c"], ["--command"]) and len(tokens) > 1:
-                    tokens = words(tokens[1])
-            if wrapper == "watch":
-                tokens = words(" ".join(tokens))
-            lists_cpus = any(flag.startswith(("-c", "--cpu-list")) for flag in options)
-            if wrapper in WRAPPER_POSITIONAL and not (wrapper == "taskset" and lists_cpus) and tokens:
-                if not WRAPPER_POSITIONAL[wrapper].match(tokens[0]):
-                    return [WRAPPED, wrapper, *tokens]
-                tokens = tokens[1:]
+            rest = gate_wrappers.unwrap(name, tokens[1:], words)
+            if rest is None:
+                return [WRAPPED, name, *tokens[1:]]
+            tokens = rest
         else:
             break
     return tokens
@@ -1814,25 +1787,27 @@ def removes_exec(args):
 
 
 def skips_hooks(word, args):
-    """Say whether a git commit or push is told to skip git hooks: --no-verify, or -n on a commit."""
-    index = 0
+    """Say whether a git commit or push is told to skip git hooks: --no-verify, or -n on a commit; the last wins."""
+    index, skips = 0, False
     while index < len(args):
         token = args[index]
         index += 1
         if token == "--":
             break
         if len(token) > 4 and token.startswith("--no-v") and "--no-verify".startswith(token):
-            return True
+            skips = True
+        elif token == "--verify":
+            skips = False
         if word == "commit" and token.startswith("-") and not token.startswith("--"):
             for position, letter in enumerate(token[1:], 1):
                 if letter == "n":
-                    return True
+                    skips = True
                 if letter in COMMIT_VALUES:
                     index += 1 if position == len(token) - 1 else 0
                     break
         elif token in ("-m", "-F", "--message", "--file", "--author", "--date", "-t", "--template"):
             index += 1
-    return False
+    return skips
 
 
 @functools.lru_cache(maxsize=None)
@@ -2239,8 +2214,17 @@ def pushed_refs(args, current, configured=()):
 
 
 def push_flags(args):
-    """Return the long names of the options a git push gives, as git reads bundles and abbreviations (--al is --all)."""
-    return {name for name, _ in gate_options.read("push", args)[0]}
+    """Return the long names of the options a git push gives, as git reads bundles and abbreviations (--al is --all).
+
+    git reads them in order, so --no-x after --x leaves x off.
+    """
+    found = set()
+    for name, _ in gate_options.read("push", args)[0]:
+        if name.startswith("no-") and name != "no-verify":
+            found.discard(name[3:])
+        else:
+            found.add(name)
+    return found
 
 
 def fetched_onto(word, args, where):
@@ -2408,6 +2392,7 @@ class Judge:
         self.start = None
         self.roots, self.swept = {}, {}
         self.switched, self.worktree, self.started = {}, None, set()
+        self.addressed = False
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2555,7 +2540,10 @@ class Judge:
             return []
         if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
-        word = "push" if word in ("send-pack", "http-push") else word
+        sent = word if word in ("send-pack", "http-push") else None
+        word = "push" if sent else word
+        if word in ("config", "remote") and (word == "remote" or writes_config(args)):
+            self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
         if word == "config":
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) and known(target if resolved else folder):
@@ -2578,6 +2566,8 @@ class Judge:
         event = commit_event(word, args)
         where = target if resolved else folder
         if known(where):
+            named = [token for token in args if not token.startswith("-")][:1]
+            found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []
             moved = rewritten_ref(word, args, where)
             if moved:
                 found.append(f"git {word} rewrites {moved}: a loop branch moves only by commits the gate judges. "
@@ -2784,6 +2774,8 @@ class Judge:
             found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
                          "merges into it.")
         configured = [] if push_operands(args) else bare_specs(args, options, where, current)
+        found += [gate_address.SET_EARLIER] if self.addressed else []
+        found += gate_address.moved(git, where, gate_options.repositories("push", args), option_pairs(options), current)
         found += gate_push.refusal(args, configured)
         if gate_push.unreadable(args, text):
             found.append(gate_push.UNREADABLE)
