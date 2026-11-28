@@ -177,34 +177,55 @@ def check_default_branch(ctx):
     return "PASS", f"no setting lets the loop push to {default}; for information: {seen}{ignored}"
 
 
-def triggers_on_pull_request(text, branch):
-    """Return True when a workflow's text runs on pull requests into the branch, False when not, per its filters."""
+def event_filters(text, event="pull_request"):
+    """Return the filter lines a workflow gives an event (pull_request by default), or None when it has none."""
     lines = [line.split(" #")[0].rstrip() for line in text.splitlines()]
     start = next((i for i, line in enumerate(lines) if re.match(r"""^["']?on["']?\s*:""", line)), None)
     if start is None:
-        return False
+        return None
     first = re.sub(r"""^["']?on["']?\s*:""", "", lines[start]).strip()
     if first:
-        if not re.search(r"\bpull_request\b(?!_)", first):
-            return False
-        only = re.search(r"branches\s*:\s*\[([^\]]*)\]", first)
-        return branch_allowed([f"branches: {only.group(1)}"] if only else [], branch)
+        if not re.search(rf"\b{event}\b(?!_)", first):
+            return None
+        return [f"{key}: {found.group(1)}" for key in ("branches", "types")
+                for found in [re.search(rf"{key}\s*:\s*\[([^\]]*)\]", first)] if found]
     block = []
     for line in lines[start + 1:]:
         if line.strip() and not line.startswith((" ", "\t")):
             break
         block.append(line)
-    mine = re.compile(r"^\s*(?:-\s*)?pull_request\s*:?\s*(\[.*\])?$")
+    mine = re.compile(rf"^\s*(?:-\s*)?{event}\s*:?\s*(\[.*\])?$")
     own = next((i for i, line in enumerate(block) if mine.match(line)), None)
     if own is None:
-        return False
+        return None
     indent = len(block[own]) - len(block[own].lstrip())
     inner = []
     for line in block[own + 1:]:
         if line.strip() and len(line) - len(line.lstrip()) <= indent:
             break
         inner.append(line)
-    return branch_allowed(inner, branch)
+    return inner
+
+
+def triggers_on_pull_request(text, branch):
+    """Return True when a workflow's text runs on pull requests into the branch, False when not, per its filters."""
+    inner = event_filters(text)
+    return inner is not None and branch_allowed(inner, branch)
+
+
+def types_problem(text):
+    """Return why a workflow's pull_request(_target) types never run on a new or updated pull request, else None."""
+    bad = None
+    for event in ("pull_request", "pull_request_target"):
+        inner = event_filters(text, event)
+        types = None if inner is None else listed(inner, "types")
+        if inner is None:
+            continue
+        if types is None or {"opened", "synchronize", "reopened"} & set(types):
+            return None
+        bad = "unreadable" if not types or any("$" in name for name in types) else (
+            f"types {', '.join(types)} never run on a new or updated pull request")
+    return bad
 
 
 def listed(inner, key):
@@ -263,6 +284,15 @@ def check_ci(ctx):
         if file.endswith((".yml", ".yaml")) and triggers_on_pull_request(text, default):
             title = re.search(r"^name:\s*(.+?)\s*$", text, re.MULTILINE)
             running.append((file, (title.group(1).strip("'\"") if title else file).lower()))
+    problems = {file: types_problem(read(os.path.join(folder, file)) or "") for file, _ in running}
+    if running and all(problems.values()):
+        file, why = next(iter(problems.items()))
+        if why == "unreadable":
+            return "FAIL", (f"CI readiness could not be established: the pull_request types in {file} cannot be "
+                            "read reliably; a person must check that it runs when a pull request opens or updates")
+        return "FAIL", (f"{file} {why}; a person must add opened, synchronize or reopened to its types, because the "
+                        "final pull request needs a CI run")
+    running = [(file, name) for file, name in running if not problems[file]]
     if not running:
         return "FAIL", (f"no workflow in .github/workflows runs on pull requests into {default}; a person must add "
                         "one, because the final pull request needs a CI run")

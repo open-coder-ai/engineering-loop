@@ -311,6 +311,20 @@ class Ci(Case):
             with self.subTest(text=text, branch=branch):
                 self.assertIs(preflight.triggers_on_pull_request(text, branch), expected)
 
+    def test_fails_when_pull_request_types_never_include_a_new_or_updated_pull_request(self):
+        self.workflow("name: ci\non:\n  pull_request:\n    types: [closed]\n")
+        status, message = self.status(preflight.check_ci)
+        self.assertEqual((status, "closed" in message), ("FAIL", True))
+
+    def test_passes_when_pull_request_types_include_opened_and_synchronize(self):
+        self.workflow("name: ci\non:\n  pull_request:\n    types: [opened, synchronize]\n")
+        self.assertEqual(self.status(preflight.check_ci)[0], "PASS")
+
+    def test_says_readiness_could_not_be_established_when_types_cannot_be_read(self):
+        self.workflow("name: ci\non:\n  pull_request:\n    types: ${{ vars.T }}\n")
+        status, message = self.status(preflight.check_ci)
+        self.assertEqual((status, "could not be established" in message), ("FAIL", True))
+
     def test_fails_when_every_branch_but_the_default_is_listed(self):
         self.workflow("name: ci\non:\n  pull_request:\n    branches: ['**', '!main']\n")
         self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
