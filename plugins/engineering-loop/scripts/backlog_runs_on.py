@@ -1,7 +1,7 @@
 """Check the optional '## Runs on' section of decisions.md: a table of environments, or one 'none: [reason]' line."""
 import re
 
-from loop_md import fence_marker, section, table_rows
+from loop_md import fence_marker, row_cells, section, table_rows
 
 HEADING = "Runs on"
 COLUMNS = ("Environment", "Hosting", "Stored data there", "How it is deployed", "How it is rolled back", "Who deploys")
@@ -117,8 +117,8 @@ def tables_of(lines):
 
 def header_of(block):
     """Return the cells of a table block's first line."""
-    rows = table_rows(["| --- |", block[0]])  # a separator line first makes the header read as a body row
-    return rows[0] if rows else []  # a block that is only a separator has no header
+    cells = row_cells(block[0])
+    return [] if all(re.fullmatch(r":?-+:?", cell) for cell in cells) else cells  # a separator is no header
 
 
 def table_findings(block, human):

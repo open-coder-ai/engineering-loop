@@ -164,6 +164,17 @@ class Markup(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotIn("SECRET", cleaned(text))
 
+    def test_a_definition_shaped_line_github_shows_stays(self):
+        for text in ("```md\n[SECRET]: https://e.com\n```\n", "    [x]: u\n", "para\n[x]: u\n",
+                     "> para\n> [x]: u\n"):
+            with self.subTest(text=text):
+                self.assertEqual(cleaned(text), text)
+
+    def test_a_label_used_only_inside_code_is_not_a_use(self):
+        out = cleaned("`[SECRET do]`\n\n[SECRET do]: https://e.com\n")
+        self.assertEqual(out.count("SECRET"), 1)
+        self.assertTrue(out.startswith("`[SECRET do]`"))
+
     def test_the_alt_text_of_a_shortcut_reference_image_is_removed(self):
         self.assertNotIn("SECRET", cleaned("![SECRET]\n\n[SECRET]: x.png\n"))
         self.assertEqual(cleaned("a ![not an image] b"), "a ![not an image] b")
@@ -186,6 +197,18 @@ class MarkdownLiterals(unittest.TestCase):
                 self.assertNotIn("SECRET", out)
                 self.assertTrue(out.startswith("keep"))
                 self.assertIn("after", out)
+
+    def test_a_start_tag_inside_code_does_not_open_a_hidden_block(self):
+        text = "Use `<details>` and `</details>` tags.\n\nVISIBLE after\n"
+        self.assertEqual(cleaned(text), text)
+        self.assertEqual(cleaned("a \\<details> b\n\nVISIBLE\n"), "a \\<details> b\n\nVISIBLE\n")
+        self.assertNotIn("SECRET", cleaned("<details>\n\n`<details>`\n\nSECRET\n</details>\n"))
+
+    def test_code_that_appears_only_once_a_comment_or_hidden_character_is_removed_hides_nothing(self):
+        for text in ('<!---->```\n<span style="display:none">SECRET\n', '`\u200b``\n<span hidden>SECRET\n',
+                     '<!-- -->`<details>`\n\nSECRET\n'):
+            with self.subTest(text=text):
+                self.assertNotIn("SECRET", cleaned(text))
 
     def test_a_real_end_tag_still_ends_the_hidden_block(self):
         self.assertEqual(cleaned("<details>\nhid\n</details>\n\nshown\n"), "\n\nshown\n")

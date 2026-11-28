@@ -39,6 +39,8 @@ HTML_ENDS = ((re.compile(r"<(?:script|pre|style|textarea)(?=[\s>]|$)", re.I),
              (re.compile(r"<!--"), re.compile(r"-->")), (re.compile(r"<\?"), re.compile(r"\?>")),
              (re.compile(r"<!\[CDATA\["), re.compile(r"\]\]>")), (re.compile(r"<![A-Za-z]"), re.compile(r">")))
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
+                             r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
 LIST_ITEM = re.compile(r"^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)")
 COMMENT_LINE = re.compile(r"^[ \t]{0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)(?:[ \t]+(?:\([^\n]*\)|\"[^\n]*\"|'[^\n]*'))?[ \t]*$",
                           re.MULTILINE)
@@ -163,6 +165,7 @@ def tokenize(text):
 
 
 DEADLINE = [None]
+RECEIVED = [None]  # the text as given: Markdown's reading of it is GitHub's; a pass can make new code fences
 
 
 def block_lines(text):
@@ -235,11 +238,17 @@ def code_spans(chunk, base, spans, escaped):
             index = run
 
 
-def markdown_reading(text):
-    """Return (sorted literal spans, sorted html spans): text Markdown shows as written, and raw HTML blocks."""
+def markdown_reading(text, by_line=False):
+    """Return (sorted literal spans, sorted html spans): text Markdown shows as written, and raw HTML blocks.
+
+    A code span is looked for within a paragraph, ended at any line that starts another block; by_line looks within
+    each line only, a second reading a start tag must also be code in before it is taken as text."""
     literal, html_spans, escaped, chunk, start = [], [], [], [], 0
     for offset, line, kind in block_lines(text) + [(len(text), "", "blank")]:
         if kind == "text":
+            if chunk and (by_line or LIST_ITEM.match(line) or PARAGRAPH_BREAK.match(line)):
+                code_spans("".join(chunk), start, literal, escaped)
+                chunk = []
             if not chunk:
                 start = offset
             chunk.append(line)
@@ -255,7 +264,7 @@ def markdown_reading(text):
         elif kind == "html":
             html_spans.append((offset, offset + len(line)))
     literal += [(position, position + 1) for position in escaped]
-    return sorted(literal), html_spans
+    return sorted(set(literal)), html_spans
 
 
 def inside(spans, position):
@@ -323,6 +332,7 @@ def drop_hidden_blocks(text, found):
     """Remove hidden HTML elements with their content, and every attribute but href and src from the rest."""
     pieces, out, index, broken = tokenize(text), [], 0, 0
     literal, raw_html = markdown_reading(text)
+    line_literal = markdown_reading(text, by_line=True)[0] if text == RECEIVED[0] else []
     starts, offset = [], 0
     for piece in pieces:
         starts.append(offset)
@@ -344,7 +354,8 @@ def drop_hidden_blocks(text, found):
             found["html_comment"] = found.get("html_comment", 0) + 1
             continue
         _, closing, name, attributes, selfclosing, _raw = piece
-        reason = None if closing else is_hidden(name, attributes)
+        shows_tag = inside(literal, at) and inside(line_literal, at)  # code in both readings of the text as given
+        reason = None if closing or shows_tag else is_hidden(name, attributes)
         if not reason:
             shown = inside(literal, at) or not inside(raw_html, at) and not INLINE_TAG.fullmatch(_raw)
             out.append(_raw if shown else clean_tag(piece, found))  # text Markdown shows as written stays
@@ -357,8 +368,8 @@ def drop_hidden_blocks(text, found):
             nxt = pieces[index]
             index += 1
             if nxt[0] == "tag" and nxt[2] == name:  # <div/> opens a div: HTML ignores "/" on a non-void tag
-                if nxt[1] and inside(literal, starts[index - 1]):
-                    continue  # an end tag Markdown shows as text (code, a backslash) does not close the element
+                if inside(literal, starts[index - 1]) and (nxt[1] or inside(line_literal, starts[index - 1])):
+                    continue  # a tag Markdown shows as text (code, a backslash) does not open or close the element
                 depth += -1 if nxt[1] else 1
     return "".join(out)
 
@@ -390,27 +401,46 @@ def drop_image_alt(text, labels=frozenset()):
     return "".join(out), alts
 
 
-def drop_definitions(text):
-    """Return (text without the link reference definitions no link or image uses, count): Markdown shows none."""
-    rest = DEFINITION.sub("", text)
-    used = {label(each) for each in re.findall(r"\[((?:[^\[\]\\]|\\.)*)\]", rest)}
-    count = [0]
+def definitions(text):
+    """Return (start, end, label) of each link reference definition Markdown reads: not in code or HTML, and not a
+    paragraph's continuation line."""
+    found, previous, defined = [], None, False
+    for offset, line, kind in block_lines(text):
+        match = DEFINITION.match(line) if kind in ("text", "quote") else None
+        opens = (previous is None or previous[1] in ("blank", "html", "code") or defined or LIST_ITEM.match(line)
+                 or re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", previous[0]) or kind == "quote" != previous[1])
+        defined = bool(match and opens)
+        if defined:
+            found.append((offset, offset + len(line), label(match.group(1))))
+        previous = (line, kind)
+    return found
 
-    def drop(match):
-        """Drop an unused definition line."""
-        if label(match.group(1)) in used:
-            return match.group(0)
-        count[0] += 1
-        return "\n" if match.group(0).endswith("\n") else ""
-    return DEFINITION.sub(drop, text), count[0]
+
+def drop_definitions(text, found_lines):
+    """Return (text without the link reference definitions no link or image uses, count): Markdown shows none.
+
+    A label written inside code is not a use."""
+    pieces, last = [], 0
+    for start, end, _ in found_lines:
+        pieces.append(text[last:start])
+        last = end
+    rest = "".join(pieces) + text[last:]
+    literal = markdown_reading(rest)[0]
+    used = {label(each.group(1)) for each in re.finditer(r"\[((?:[^\[\]\\]|\\.)*)\]", rest)
+            if not inside(literal, each.start())}
+    parts, last, count = [], 0, 0
+    for start, end, name in found_lines:
+        if name not in used:
+            parts.append(text[last:start] + ("\n" if text[start:end].endswith("\n") else ""))
+            last, count = end, count + 1
+    return "".join(parts) + text[last:], count
 
 
 def drop_markdown(text, found):
     """Remove markdown comments ([//]: # (x)), unused link definitions and the alt text of images."""
     text, hits = COMMENT_LINE.subn("", text)
-    labels = {label(match.group(1)) for match in DEFINITION.finditer(text)}
-    text, alts = drop_image_alt(text, labels)
-    text, unused = drop_definitions(text)
+    text, alts = drop_image_alt(text, {name for _, _, name in definitions(text)})
+    text, unused = drop_definitions(text, definitions(text))
     hits += unused
     for kind, count in (("markdown_comment", hits), ("image_alt_text", alts)):
         if count:
@@ -421,7 +451,7 @@ def drop_markdown(text, found):
 def scrub(text):
     """Return (cleaned text, counts by kind), repeating every step until nothing more changes."""
     found = {}
-    DEADLINE[0] = time.monotonic() + MAX_SECONDS
+    DEADLINE[0], RECEIVED[0] = time.monotonic() + MAX_SECONDS, text
     for _ in range(MAX_PASSES):
         check_clock()
         before = text

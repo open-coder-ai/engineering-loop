@@ -116,23 +116,32 @@ def section(text, heading):
     return lines
 
 
+def row_cells(line):
+    """Return the cells of one table line, outer pipes dropped and an escaped pipe read as a pipe."""
+    return [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(line.strip().strip("|"))]
+
+
 def table_rows(lines):
     """Return the cells of every table body row in the lines, skipping header and separator rows.
 
-    As on GitHub, a body row needs no leading pipe: a table runs on to a blank line or the start of another block.
+    As on GitHub: a separator row holds a pipe and as many cells of dashes as the line before it (the header, outer
+    pipes optional); a body row needs no leading pipe, and the table runs on to a blank line or another block.
     """
-    rows, seen_separator = [], False
+    rows, seen_separator, header = [], False, None
     for line in lines:
         stripped = line.strip()
-        if not stripped.startswith("|") and not (seen_separator and stripped and not BLOCK_START.match(line)):
-            seen_separator = False
+        if seen_separator and stripped and (stripped.startswith("|") or not BLOCK_START.match(line)):
+            cells = row_cells(line)
+            if not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
+                rows.append(cells)
             continue
-        cells = [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(stripped.strip("|"))]
-        if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
-            seen_separator = True
+        seen_separator = False
+        cells = row_cells(line) if stripped else None
+        if (header is not None and cells and _CELL_SPLIT.search(stripped) and len(cells) == len(header)
+                and all(re.fullmatch(r":?-+:?", cell) for cell in cells)):
+            seen_separator, header = True, None
             continue
-        if seen_separator:
-            rows.append(cells)
+        header = cells if cells and (stripped.startswith("|") or not BLOCK_START.match(line)) else None
     return rows
 
 

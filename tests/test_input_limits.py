@@ -7,6 +7,7 @@ from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
 import import_spec_common  # noqa: E402
+import loop_md  # noqa: E402
 import verify_record  # noqa: E402
 
 
@@ -45,6 +46,20 @@ class CasePasses(unittest.TestCase):
         self.assertIsNone(verify_record.ran_verdict("a.py::t1 passed a.py::t2 passed"))
         self.assertIsNotNone(verify_record.ran_verdict("a.py::t1 failed"))
         self.assertIsNotNone(verify_record.ran_verdict("::t1 passed"))
+
+
+class TableRows(unittest.TestCase):
+    """Table body rows are read as GitHub reads them: the header and separator need no outer pipes."""
+
+    def test_a_header_without_pipes_and_a_short_separator_make_a_table(self):
+        self.assertEqual(loop_md.table_rows("ID | W\n--- | ---\nR1 | x".splitlines()), [["R1", "x"]])
+        self.assertEqual(loop_md.table_rows("|a|b|\n|-|-|\n|R1|x|".splitlines()), [["R1", "x"]])
+        self.assertEqual(loop_md.table_rows("ID\n|---|\n|R1|".splitlines()), [["R1"]])
+
+    def test_a_separator_that_does_not_match_its_header_makes_no_table(self):
+        self.assertEqual(loop_md.table_rows("a | b\n--- | --- | ---\nR1 | x".splitlines()), [])
+        self.assertEqual(loop_md.table_rows("# h\n|---|\n|R1|".splitlines()), [])
+        self.assertEqual(loop_md.table_rows("|---|\n|R1|".splitlines()), [])
 
 
 if __name__ == "__main__":
