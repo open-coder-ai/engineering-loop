@@ -69,7 +69,11 @@ def source_text(path, root=None):
         stop(f"{os.path.basename(path)} is a symbolic link; import the real file")
     if root is not None:
         real, top = os.path.realpath(path), os.path.realpath(root)
-        if os.path.normcase(os.path.commonpath([real, top])) != os.path.normcase(top):
+        try:
+            inside = os.path.normcase(os.path.commonpath([real, top])) == os.path.normcase(top)
+        except ValueError:  # on Windows, a file on another drive than the source (a junction to D:)
+            inside = False
+        if not inside:
             stop(f"{os.path.basename(path)} is outside the source folder (a linked folder); import the real files")
     if os.path.getsize(path) > MAX_BYTES:
         stop(f"{os.path.basename(path)} is over {MAX_BYTES} bytes; it is not a spec this importer reads")

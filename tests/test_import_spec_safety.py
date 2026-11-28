@@ -1,4 +1,5 @@
 """Tests that import_spec.py reads only inside its source and writes the six files whole or not at all."""
+import ntpath
 import os
 import shutil
 import unittest
@@ -54,6 +55,11 @@ class Links(Case):
         with self.assertRaises(SystemExit):
             import_spec_common.source_text(os.path.join(source, "linked", "spec.md"), source)
         self.assertEqual(import_spec_common.source_text(os.path.join(outside, "spec.md"), outside), "x\n")
+
+    def test_a_read_on_another_drive_is_refused_as_outside_not_a_traceback(self):
+        with mock.patch.object(import_spec_common.os, "path", ntpath), self.assertRaises(SystemExit) as stopped:
+            import_spec_common.source_text("D:\\other\\spec.md", "C:\\source")
+        self.assertEqual(stopped.exception.code, 2)
 
 
 class Whole(Case):
