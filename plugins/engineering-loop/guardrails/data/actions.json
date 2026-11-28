@@ -1,7 +1,7 @@
 {
-  "_": "Files where a uses: key can reach a third-party action; a ref must be a full lowercase commit SHA, a docker image a sha256 digest. uses_key finds the key at the start of a line (after an optional '- ') or inside a flow mapping or sequence; the value may sit on the next line.",
+  "_": "Files where a uses: key can reach a third-party action; a ref must be a full lowercase commit SHA, a docker image a sha256 digest. uses_key finds the key at the start of a line (after an optional '- ') or inside a flow mapping or sequence; the value may sit on the next line, after comments.",
   "paths": [".github/workflows/*", ".github/actions/*", "action.y*ml", "*/action.y*ml"],
-  "uses_key": "(?:^|(?<=[{,\\[]))[ \\t]*(?:-[ \\t]+)?[\"']?uses[\"']?[ \\t]*:\\s*[\"']?([^\\s\"'#,}\\]]+)",
+  "uses_key": "(?:^|(?<=[{,\\[]))[ \\t]*(?:-[ \\t]+)?[\"']?uses[\"']?[ \\t]*:(?:\\s*#[^\\r\\n]*[\\r\\n])*\\s*[\"']?([^\\s\"'#,}\\]]+)",
   "sha": "^[0-9a-f]{40}$",
   "digest": "^sha256:[0-9a-f]{64}$"
 }

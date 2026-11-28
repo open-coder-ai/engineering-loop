@@ -1,15 +1,18 @@
 """EXPERIMENTAL: import a Spec Kit, OpenSpec or BMAD spec as a draft project folder for a person to review."""
 import argparse
+import contextlib
 import os
 import sys
+import tempfile
 
 import check_backlog
+import loop_paths
 from import_spec_bmad import import_bmad
 from import_spec_common import slug  # noqa: F401  (the project branch name; the tests read it here)
 from import_spec_openspec import import_openspec
 from import_spec_speckit import import_speckit
 from import_spec_write import closing_questions, render, trace
-from loop_md import console_replace, stop, write_atomic
+from loop_md import console_replace, stop
 
 FORMATS = ("speckit", "openspec", "bmad")
 EXPERIMENTAL = ("import_spec is EXPERIMENTAL: its output is a draft a person must review and approve, and its parsers "
@@ -36,6 +39,31 @@ def refuse_unsafe(out):
         stop(f"{out} already holds {', '.join(held)}: import into an empty folder, or review and merge by hand")
 
 
+def write_whole(out, files):
+    """Write the six files into a staging folder beside out, then move them in: all of them or none."""
+    parent = os.path.dirname(os.path.abspath(out))
+    os.makedirs(parent, exist_ok=True)
+    stage, moved = tempfile.mkdtemp(dir=parent, prefix=".import-spec-"), []
+    try:
+        for name in check_backlog.FILES:
+            with open(os.path.join(stage, name), "w", encoding="utf-8", newline="\n") as handle:
+                handle.write(files[name])
+        if not os.path.exists(out):
+            os.chmod(stage, 0o755)
+            os.replace(stage, out)
+            return
+        for name in check_backlog.FILES:
+            os.replace(os.path.join(stage, name), os.path.join(out, name))
+            moved.append(name)
+    except BaseException:
+        for name in moved:  # refuse_unsafe saw none of the six in out, so taking them back restores it
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(out, name))
+        raise
+    finally:
+        loop_paths.rmtree(stage, ignore_errors=True)
+
+
 def run(source, out, kind, architecture):
     """Import the source into the folder; return the exit code."""
     if not os.path.exists(source):
@@ -50,9 +78,7 @@ def run(source, out, kind, architecture):
     trace(draft)
     closing_questions(draft)
     files = render(draft)
-    os.makedirs(out, exist_ok=True)
-    for name in check_backlog.FILES:
-        write_atomic(os.path.join(out, name), files[name])
+    write_whole(out, files)
     print(f"import_spec: ok ({kind}: {len(draft.items)} item(s), {len(draft.goals)} goal(s), "
           f"{len(draft.questions)} open question(s)) written to {out}")
     print("Nothing is approved: read the folder, answer the open questions at the end of brief.md, fill in "

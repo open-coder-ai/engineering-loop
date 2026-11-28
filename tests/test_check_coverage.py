@@ -406,6 +406,15 @@ class PlanTasks(unittest.TestCase):
         code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1-R3"))
         self.assertIn("T01: Requirements names R3, which is not in the coverage table", out)
 
+    def test_a_requirement_range_over_500_ids_is_a_finding_and_is_not_expanded(self):
+        code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1-R2, R3-R2000000"))
+        self.assertLess(len(out), 5000, "the range was expanded")
+        self.assertEqual(code, 1)
+        self.assertIn("T01: Requirements names R3-R2000000, a range of more than 500 IDs", out)
+        code, out, _ = self.plan_check(TASKS.replace("R1, R2", "R1-R500"))
+        self.assertIn("R500, which is not in the coverage table", out)
+        self.assertNotIn("more than 500", out)
+
     def test_a_missing_test_files_or_interfaces_line_and_a_shared_test_file_are_findings(self):
         code, out, _ = self.plan_check(self.two([("- Test files: tests/test_header.py · Interfaces: none", "- Do: x")]))
         self.assertEqual(code, 1)

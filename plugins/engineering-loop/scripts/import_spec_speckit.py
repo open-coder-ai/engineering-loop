@@ -91,7 +91,7 @@ def speckit_items(draft, stories, phases):
 
 def import_speckit(folder):
     """Read a Spec Kit feature folder (spec.md, optionally plan.md and tasks.md) into a Draft."""
-    spec = source_text(os.path.join(folder, "spec.md"))
+    spec = source_text(os.path.join(folder, "spec.md"), folder)
     title = re.search(r"^#\s+(?:Feature Specification:\s*)?(.+)$", spec, re.MULTILINE)
     draft = Draft(clean(title.group(1)) if title else os.path.basename(folder),
                   f"Spec Kit feature folder {os.path.basename(folder)}")
@@ -115,14 +115,14 @@ def import_speckit(folder):
     draft.reference += [f"Edge case: {text}" for text in bullets(find(sections(spec, 3), r"^Edge Cases"))]
     plan_path = os.path.join(folder, "plan.md")
     if os.path.isfile(plan_path):
-        plan = source_text(plan_path)
+        plan = source_text(plan_path, folder)
         speckit_technical(plan, draft)
         draft.questions += [f"plan.md: {clean(text)}" for text in CLARIFY.findall(plan)
                             if f"plan.md: {clean(text)}" not in draft.questions]
     else:
         draft.ask("plan.md is missing: record the stack in decisions.md")
     tasks_path = os.path.join(folder, "tasks.md")
-    phases = speckit_phases(source_text(tasks_path)) if os.path.isfile(tasks_path) else []
+    phases = speckit_phases(source_text(tasks_path, folder)) if os.path.isfile(tasks_path) else []
     if not phases:
         draft.ask("tasks.md is missing or lists no task: each item's size is its number of Must lines, not an estimate")
     speckit_items(draft, stories, phases)
