@@ -1,6 +1,7 @@
 """Drive a project: one fresh agent session per backlog item, each judged from the facts, with a status file."""
 import argparse
 import contextlib
+import ctypes
 import datetime
 import decimal
 import glob
@@ -16,6 +17,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 
@@ -36,6 +38,7 @@ COMMIT = re.compile(r"Commit verified:\s*\[?([0-9a-fA-F]{40})(?![0-9a-fA-F])")
 FULL = re.compile(r"^[0-9a-f]{40}$")
 SETTING = r"^\s*-\s*{}:\s*(.*)$"
 GRACE = 5
+DRAIN = 1.0  # seconds the pipe readers get after the leader exits, without os.waitid
 COMMAND_SECONDS = 900  # one preflight command or probe session; preflight.py takes it as its --timeout default
 MARGIN_SECONDS = 600
 HEARTBEAT = 30
@@ -79,7 +82,7 @@ class Stopped(Exception):
 
 
 class StateChanged(Stopped):
-    """status.json or status.md differs from what the driver last wrote."""
+    """status.json, status.md or the project tests lock differs from what the driver last wrote."""
 
 
 def now():
@@ -541,6 +544,13 @@ def wait_leader(process, timeout):
     return None
 
 
+def keep(sink, data):
+    """Append data to sink up to MAX_OUTPUT bytes in all; what comes past the cap is read and dropped."""
+    room = MAX_OUTPUT - sum(len(part) for part in sink)
+    if room > 0:
+        sink.append(data[:room])
+
+
 def drain(pipe, sink):
     """Read what a non-blocking pipe holds now into sink; return False at end of file."""
     while True:
@@ -550,20 +560,70 @@ def drain(pipe, sink):
             return True
         if not data:
             return False
-        sink.append(data)
+        keep(sink, data)
+
+
+def read_into(pipe, sink):
+    """Read a pipe into sink until end of file, or until it is closed under the reader (a thread's loop)."""
+    raw = getattr(pipe, "buffer", pipe)
+    raw = getattr(raw, "raw", raw)  # one read call returns what is there now, not a full buffer
+    while True:
+        try:
+            data = raw.read(65536)
+        except (OSError, ValueError):
+            return
+        if not data:
+            return
+        keep(sink, data)
+
+
+def texts_of(process, chunks):
+    """Return (stdout, stderr) from the bytes read from each pipe, decoded as the pipe would; None for no pipe."""
+    texts = []
+    for pipe in (process.stdout, process.stderr):
+        raw = b"".join(list(chunks.get(pipe, [])))
+        texts.append(None if pipe is None else raw.decode(pipe.encoding, pipe.errors or "strict")
+                     if hasattr(pipe, "encoding") else raw)
+    return tuple(texts)
+
+
+def communicate_threads(process, timeout):
+    """Without os.waitid: drain each pipe on a thread and return once the leader exits; raise TimeoutExpired.
+
+    The leader is reaped (Popen.wait), as wait_leader does here. A grandchild holding a pipe open does not stall the
+    caller: the readers get DRAIN seconds after the exit to reach end of file, then the caller sweeps the group.
+    """
+    pipes = [pipe for pipe in (process.stdout, process.stderr) if pipe is not None]
+    chunks = {pipe: [] for pipe in pipes}
+    readers = [threading.Thread(target=read_into, args=(pipe, chunks[pipe]), daemon=True) for pipe in pipes]
+    for reader in readers:
+        reader.start()
+    try:
+        process.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise  # the pipes stay open for the caller's Popen.communicate
+    except BaseException:
+        for pipe in pipes:
+            pipe.close()
+        raise
+    until = time.monotonic() + DRAIN
+    for reader in readers:
+        reader.join(max(0.0, until - time.monotonic()))
+    return texts_of(process, chunks)
 
 
 def communicate(process, timeout):
     """Return (stdout, stderr) once the leader exits, leaving it unreaped; raise TimeoutExpired at the limit.
 
     Pipes are drained while waiting, and after the leader exits until each is empty, but not waited on to end of
-    file: a grandchild holding one open must not stall the caller, which sweeps the group next. On a timeout the
-    pipes stay open for the caller's Popen.communicate; on any other exception they are closed.
-    Without os.waitid this is Popen.communicate.
+    file: a grandchild holding one open must not stall the caller, which sweeps the group next. Each pipe keeps at
+    most MAX_OUTPUT bytes; the rest is read and dropped. On a timeout the pipes stay open for the caller's
+    Popen.communicate; on any other exception they are closed.
+    Without os.waitid (Windows, macOS) this is communicate_threads.
     """
     pipes = [pipe for pipe in (process.stdout, process.stderr) if pipe is not None]
     if not can_wait_unreaped():
-        return process.communicate(timeout=timeout)
+        return communicate_threads(process, timeout)
     if not pipes:
         wait_leader(process, timeout)
         return None, None
@@ -591,12 +651,71 @@ def communicate(process, timeout):
         for pipe in pipes:
             pipe.close()
         raise
-    texts = []
-    for pipe in (process.stdout, process.stderr):
-        raw = b"".join(chunks.get(pipe, []))
-        texts.append(None if pipe is None else raw.decode(pipe.encoding, pipe.errors or "strict")
-                     if hasattr(pipe, "encoding") else raw)
-    return tuple(texts)
+    return texts_of(process, chunks)
+
+
+JOB_KILL_ON_CLOSE = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+JOB_EXTENDED_LIMITS = 9  # JobObjectExtendedLimitInformation
+
+
+def job_limits(ctypes):
+    """Return a JOBOBJECT_EXTENDED_LIMIT_INFORMATION whose limit is: kill every process of the job when it closes."""
+    big, word, size = ctypes.c_int64, ctypes.c_uint32, ctypes.c_size_t
+
+    class Basic(ctypes.Structure):
+        _fields_ = [("PerProcessUserTimeLimit", big), ("PerJobUserTimeLimit", big), ("LimitFlags", word),
+                    ("MinimumWorkingSetSize", size), ("MaximumWorkingSetSize", size), ("ActiveProcessLimit", word),
+                    ("Affinity", size), ("PriorityClass", word), ("SchedulingClass", word)]
+
+    class Counters(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_uint64) for name in ("Reads", "Writes", "Others", "ReadBytes", "WriteBytes",
+                                                         "OtherBytes")]
+
+    class Extended(ctypes.Structure):
+        _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Counters), ("ProcessMemoryLimit", size),
+                    ("JobMemoryLimit", size), ("PeakProcessMemoryUsed", size), ("PeakJobMemoryUsed", size)]
+
+    limits = Extended()
+    limits.BasicLimitInformation.LimitFlags = JOB_KILL_ON_CLOSE
+    return limits
+
+
+def join_job(process):
+    """On Windows, put a just-started child in its own Job Object, so end_group ends its whole tree; else nothing.
+
+    A Windows tree dissolves when its leader exits, so taskkill /T cannot find the grandchildren; a job keeps them.
+    Best effort: a process the child starts before it joins is not in the job. Any failure leaves taskkill alone.
+    """
+    if sys.platform != "win32":
+        return
+    try:
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.restype = ctypes.c_void_p
+        job = kernel.CreateJobObjectW(None, None)
+        if not job:
+            return
+        limits = job_limits(ctypes)
+        if not (kernel.SetInformationJobObject(ctypes.c_void_p(job), JOB_EXTENDED_LIMITS, ctypes.byref(limits),
+                                               ctypes.sizeof(limits))
+                and kernel.AssignProcessToJobObject(ctypes.c_void_p(job), ctypes.c_void_p(int(process._handle)))):
+            kernel.CloseHandle(ctypes.c_void_p(job))
+            return
+        process.job = (kernel, job)
+    except (OSError, AttributeError, TypeError, ValueError):
+        return
+
+
+def end_job(process):
+    """End every process in the child's Job Object and close it; nothing when the child has none."""
+    held = getattr(process, "job", None)
+    if not held:
+        return
+    process.job = None
+    kernel, job = held
+    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
+        kernel.TerminateJobObject(ctypes.c_void_p(job), 1)
+    with contextlib.suppress(OSError, AttributeError, TypeError, ValueError):
+        kernel.CloseHandle(ctypes.c_void_p(job))
 
 
 def end_group(process, grace=True):
@@ -607,6 +726,7 @@ def end_group(process, grace=True):
     with grace=False, which reaps last. Without os.waitid (macOS) the old order stays, reuse window included.
     """
     if os.name == "nt":
+        end_job(process)
         with contextlib.suppress(OSError, subprocess.TimeoutExpired):
             subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=30)
     elif not can_wait_unreaped():
@@ -657,6 +777,7 @@ def run_command(argv, folder, env=None, base="", timeout=600):
                                    text=True, encoding="utf-8", errors="replace", env=env, **flags)
     except OSError:
         return 2
+    join_job(process)
     try:
         communicate(process, timeout)
     except subprocess.TimeoutExpired:
@@ -804,13 +925,21 @@ def render(status):
     return "\n".join(lines) + "\n"
 
 
+LOCK_NAME = "tests-lock.json"  # the project tests lock: recorded once the driver has committed it
+
+
+def tracked(ctx):
+    """Return (name, path) of each file whose hash the driver records: the status files and the project tests lock."""
+    return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]), (LOCK_NAME, lock_path(ctx))]
+
+
 def changed_state(ctx):
-    """Return the names of status.json and status.md that the driver did not write; none before its first save."""
+    """Return the names of the recorded files the driver did not write; a file is judged once a hash is recorded."""
     if not ctx.get("state"):
         return []
     kept = (read_json(ctx["state"]) or {}).get("files") or {}
     found = []
-    for name, path in (("status.json", ctx["status"]), ("status.md", ctx["status_md"])):
+    for name, path in tracked(ctx):
         accepted = kept.get(name)
         if isinstance(accepted, list) and accepted and sha256(path) not in accepted:
             found.append(name)
@@ -822,6 +951,11 @@ def state_stop(ctx, names, kept):
     last = ctx.get("last_session") or (read_json(ctx["state"]) or {}).get("last_session") or {}
     who = (f"item {last.get('item')} session {last.get('session_id')}" if last.get("session_id")
            else "no item session has run yet")
+    pending = (read_json(ctx["state"]) or {}).get("lock_update") if ctx.get("state") else None
+    if pending and names == [LOCK_NAME]:
+        return StateChanged(f"the driver stopped while adding {pending}'s tests to the project {LOCK_NAME}",
+                            f"a person to check {LOCK_NAME}, then run project_run.py accept --repo <repo> and "
+                            f"resume; {kept}")
     reason = f"{' and '.join(names)} changed outside the driver"
     return StateChanged(reason, f"a person to read what changed ({who} ran last); {kept}")
 
@@ -829,8 +963,9 @@ def state_stop(ctx, names, kept):
 def keep_changed(ctx, names):
     """Copy the changed files next to the session files, outside the specs repo; return where, as a sentence."""
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
+    paths = dict(tracked(ctx))
     for name in names:
-        source = ctx["status"] if name == "status.json" else ctx["status_md"]
+        source = paths[name]
         with contextlib.suppress(OSError):
             shutil.copyfile(source, os.path.join(ctx["sessions_dir"], f"changed-{name}"))
     return f"the changed copy is in {ctx['sessions_dir']}"
@@ -844,12 +979,43 @@ def check_state(ctx, keep=True):
                          "then run project_run.py accept --repo <repo> to accept the files as they are, and resume")
 
 
-def record_state(ctx, files):
-    """Save, outside the specs repo, the hashes accepted for each status file, and the session that ran last."""
+def lock_path(ctx):
+    """Return the path of the project tests lock, beside status.json."""
+    return os.path.join(os.path.dirname(ctx["status"]), LOCK_NAME)
+
+
+def record_lock(ctx, only_if_unrecorded=False):
+    """Record the project tests lock as it is now, or that it is absent, so any later change outside the driver shows.
+
+    only_if_unrecorded (resume) leaves an existing record alone: a change made while the driver was down still stops.
+    """
+    if not ctx.get("state"):
+        return
+    if only_if_unrecorded and LOCK_NAME in ((read_json(ctx["state"]) or {}).get("files") or {}):
+        return
+    record_state(ctx, {LOCK_NAME: [sha256(lock_path(ctx))]})
+
+
+def mark_lock_update(ctx, name):
+    """Note in the hash record that the driver is adding an item's tests to the lock (None: the update is done)."""
     if not ctx.get("state"):
         return
     state = read_json(ctx["state"]) or {}
-    state["files"] = files
+    state["lock_update"] = name
+    os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+    write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+
+
+def record_state(ctx, files, replace=False):
+    """Save, outside the specs repo, the hashes accepted for the named files and the last session.
+
+    Files not named keep their record, unless replace: then only the named files are recorded.
+    """
+    if not ctx.get("state"):
+        return
+    state = read_json(ctx["state"]) or {}
+    kept = {} if replace or not isinstance(state.get("files"), dict) else state["files"]
+    state["files"] = {**kept, **files}
     if ctx.get("last_session"):
         state["last_session"] = ctx["last_session"]
     os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
@@ -980,7 +1146,8 @@ def run_preflight(ctx, reason=None):
     with contextlib.suppress(OSError):
         os.remove(probe)
     env = {k: v for k, v in os.environ.items() if k != NO_PROBE}
-    env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {})})
+    env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {}),
+                **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
     check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env)
     return output_of(probe) if os.path.exists(probe) else None
 
@@ -1075,6 +1242,7 @@ def run_suite(ctx, tree, commands=None):
                                        encoding="utf-8", errors="replace", **flags)
         except OSError:
             return command
+        join_job(process)
         try:
             communicate(process, ctx["cfg"]["hours"] * 3600)
         except subprocess.TimeoutExpired:
@@ -1181,9 +1349,10 @@ def run_session(ctx, status, prompt, entry=None):
     try:
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
             process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                       **flags)
+                                       env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
+    join_job(process)
     begun = last_progress = time.monotonic()
     started = time.time() - 5
     before = (entry or {}).get("elapsed") or 0.0
@@ -1332,15 +1501,21 @@ def add_to_project_lock(ctx, spec, name):
     """Copy the delivered item's lock entries into the project lock and commit that file in the specs repo."""
     if not os.path.exists(os.path.join(spec, "tests-lock.json")):
         return
+    check_state(ctx)  # a lock changed outside the driver stops here, before the driver commits it as its own
+    mark_lock_update(ctx, name)  # a crash from here to the record is reported as the driver's own unfinished update
     code = run_command([sys.executable, LOCKER, "project-add", spec], spec)
     if code != 0:
         raise Refused(f"the item {name} was delivered but project-add could not add its tests to the project lock")
-    lock = os.path.relpath(os.path.join(os.path.dirname(spec), "project", "tests-lock.json"), ctx["specs"])
+    path = os.path.join(os.path.dirname(spec), "project", LOCK_NAME)
+    lock = os.path.relpath(path, ctx["specs"])
     run_git(ctx["specs"], "add", "--", lock)
-    if run_git(ctx["specs"], "diff", "--cached", "--quiet", "--", lock)[0] == 0:
-        return
-    if run_git(ctx["specs"], "commit", "-m", f"project tests lock: {name}", "--", lock)[0] != 0:
+    unchanged = run_git(ctx["specs"], "diff", "--cached", "--quiet", "--", lock)[0] == 0
+    if not unchanged and run_git(ctx["specs"], "commit", "-m", f"project tests lock: {name}", "--", lock)[0] != 0:
         raise Refused("cannot commit the project tests lock to the specs repo")
+    record_state(ctx, {LOCK_NAME: [sha256(path)]})  # the lock as the driver last committed it
+    mark_lock_update(ctx, None)
+    if unchanged:
+        return
     if run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0 and run_git(ctx["specs"], "push")[0] != 0:
         print("warning: the project tests lock commit was not pushed", file=sys.stderr)
 
@@ -1774,6 +1949,7 @@ def start(args):
                           "that was created but not yet pushed)")
         with contextlib.suppress(OSError, KeyError):
             os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
+        record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
         try:
             approval = check_project(ctx, None)
             probe = run_preflight(ctx)
@@ -1810,6 +1986,7 @@ def resume(args):
     take_lock(ctx)
     try:
         status = load_status(ctx)
+        record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
         session = status.get("session") or {}
         if alive(session.get("pid")):
             raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running")
@@ -1845,14 +2022,14 @@ def show(args):
 
 
 def accept(args):
-    """Record the hashes of status.json and status.md as they are now: a person's way to accept a hand edit."""
+    """Record the hashes of the status files and the project tests lock as they are now: accepting a hand edit."""
     ctx = context(args)
     if not os.path.exists(ctx["status"]):
         raise Refused(f"no status file at {ctx['status']}; nothing to accept")
     names = changed_state(ctx)
-    files = {name: [sha256(path)] for name, path in (("status.json", ctx["status"]), ("status.md", ctx["status_md"]))
-             if os.path.exists(path)}
-    record_state(ctx, files)
+    files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
+    record_state(ctx, files, replace=True)  # an absent lock is recorded as absent
+    mark_lock_update(ctx, None)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
     print("next: project_run.py resume --repo <repo>")
@@ -1900,7 +2077,7 @@ def main(argv=None):
         ("start", start, "create the project branch and run every item"),
         ("resume", resume, "carry on from status.json"),
         ("status", show, "print the status"),
-        ("accept", accept, "accept status.json and status.md as they are after a hand edit"),
+        ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
