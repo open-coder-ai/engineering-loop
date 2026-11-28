@@ -5,11 +5,12 @@ import re
 PROTECTED = ("engineering-loop.md", ".production-key", "status.json", "status.md", "approval.json",
              "tests-lock.json", "item.json", "run-log.jsonl")
 WALK_LIMIT = 5000
+UNDER = r"(?:(?:.*/)?specs/(?:[^/]+/)*)?"  # where the loop writes: the repo root, or under a specs folder at any depth
 LOOP_FILE = re.compile(
-    r"(?:.*/)?(?:\.?engineering-loop\.md|\.production-key|tests-lock\.json|run-summary\.md)$"
-    r"|(?:.*/)?\d+-[^/]+/(?:spec\.md|plan\.md|verify\.md|claim|item\.json|\.run/.*)$"
-    r"|(?:.*/)?project/(?:approval\.json|status\.json|status\.md)$"
-    r"|(?:.*/)?\.run/(?:progress\.md|run-log\.jsonl|handoff/.*)$"
+    rf"{UNDER}(?:\.?engineering-loop\.md|\.production-key|tests-lock\.json|run-summary\.md)$"
+    rf"|{UNDER}\d+-[^/]+/(?:spec\.md|plan\.md|verify\.md|run-summary\.md|tests-lock\.json|claim|item\.json|\.run/.*)$"
+    rf"|{UNDER}project/(?:approval\.json|status\.json|status\.md)$"
+    rf"|{UNDER}\.run/(?:progress\.md|run-log\.jsonl|handoff/.*)$"
     r"|specs/\d+-[^/]+/.*", re.IGNORECASE)
 
 

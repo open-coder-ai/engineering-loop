@@ -66,7 +66,10 @@ class LoopFileNames(unittest.TestCase):
 
     def test_a_projects_own_documents_are_not_loop_files(self):
         for name in ("docs/plan.md", "plan.md", "spec.md", "src/status.json", "docs/verify.md", "project/readme.md",
-                     "docs/adr/0001-use-x.md", "status.md"):
+                     "docs/adr/0001-use-x.md", "status.md", "docs/adr/0001-use-postgres/plan.md", "lessons/01-intro/spec.md",
+                     "course/03-loops/plan.md", "content/2024-11-28-launch/spec.md", "examples/02-basic/verify.md",
+                     "db/migrations/001-init/item.json", "src/project/status.json", "web/public/project/status.md",
+                     "ops/run-summary.md", "tools/.run/progress.md", "node_modules/x/tests-lock.json"):
             with self.subTest(name=name):
                 self.assertEqual(loop_gate.rule_no_loop_files([name]), [], name)
 
@@ -88,7 +91,9 @@ class WindowsReadings(StateGateBase):
                               (f"echo x > {head}sta\\tus.json", MARKER),
                               (f"echo x > {head}appro\\val.json", MARKER)):
             with self.subTest(command=command):
-                self.assertTrue(any(says in item for item in self.judged(command)), command)
+                found = self.judged(command)
+                self.assertTrue(any(says in item for item in found), command)
+                self.assertEqual(len(found), len(set(found)), found)
 
     def test_a_windows_path_kept_whole_is_still_read(self):
         self.assertEqual(self.judged(r"type C:\Users\a\notes.txt"), [])

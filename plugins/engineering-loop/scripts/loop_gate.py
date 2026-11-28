@@ -3328,7 +3328,7 @@ def judge(command, cwd):
     if WINDOWS and not gate_readings.READING["git_bash"]:  # Git Bash drops a backslash the first reading keeps
         with gate_readings.as_git_bash():
             found += judge(command, cwd)
-    return found
+    return list(dict.fromkeys(found))
 
 
 def dry_run_sandbox(folder):
