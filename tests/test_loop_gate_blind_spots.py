@@ -1,6 +1,7 @@
 """Tests for loop_gate.py's reach: run-time commands, script files, git aliases, merges by number, git hooks."""
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import unittest
@@ -260,9 +261,10 @@ class Bypass(Blind):
         self.dirty()
         for command in ("git -calias.zz=commit zz -m x", "git -cuser.name=x commit -m x"):
             self.assertIn("spec first", self.hook(command) or "", command)
-        for command in (f"git -C{self.repo} commit -m x", f"git -C{self.repo} -cuser.name=x commit -m x"):
+        repo, tools = shlex.quote(self.repo), shlex.quote(self.tools)  # a Windows path's backslashes need quotes
+        for command in (f"git -C{repo} commit -m x", f"git -C{repo} -cuser.name=x commit -m x"):
             self.assertIn("spec first", self.hook(command, cwd=self.tools) or "", command)
-        for command in (f"git -C{self.tools} commit -m x", "git -cuser.name=x status", "git -calias.zz=status zz"):
+        for command in (f"git -C{tools} commit -m x", "git -cuser.name=x status", "git -calias.zz=status zz"):
             self.assertIsNone(self.hook(command, cwd=self.tools), command)
         self.assertIsNone(self.hook("git -calias.zz=status zz"))
 

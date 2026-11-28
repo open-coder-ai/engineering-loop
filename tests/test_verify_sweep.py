@@ -130,6 +130,7 @@ class Sweep(RepoCase):
         outside = os.path.join(self.parent, "outside.txt")
         write(self.parent, "outside.txt", "keep")
         os.chmod(outside, stat.S_IRUSR)
+        mode = stat.S_IMODE(os.stat(outside).st_mode)  # 0o400 here; Windows reports a read-only file as 0o444
         tree = os.path.join(self.parent, "tree")
         write(tree, "sub/a.txt", "a")
         os.symlink(outside, os.path.join(tree, "link"))
@@ -149,7 +150,7 @@ class Sweep(RepoCase):
         self.assertEqual((len(refused), os.path.exists(tree)), (1, False))
         self.assertTrue(touched)
         self.assertTrue(all(os.path.realpath(path).startswith(os.path.realpath(tree)) for path in touched), touched)
-        self.assertEqual((os.path.exists(outside), stat.S_IMODE(os.stat(outside).st_mode)), (True, stat.S_IRUSR))
+        self.assertEqual((os.path.exists(outside), stat.S_IMODE(os.stat(outside).st_mode)), (True, mode))
 
     def test_no_verify_folder_is_nothing_to_sweep(self):
         self.assertEqual(verify_sweep.sweep(tempfile.gettempdir(), self.folder, self.repo), [])
