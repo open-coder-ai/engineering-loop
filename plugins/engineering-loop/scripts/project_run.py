@@ -1107,7 +1107,8 @@ def run_preflight(ctx, reason=None):
     with contextlib.suppress(OSError):
         os.remove(probe)
     env = {k: v for k, v in os.environ.items() if k != NO_PROBE}
-    env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {})})
+    env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {}),
+                **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
     check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env)
     return output_of(probe) if os.path.exists(probe) else None
 

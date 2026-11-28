@@ -62,6 +62,15 @@ class SessionEnvironment(unittest.TestCase):
                 with open(seen, encoding="utf-8") as handle:
                     self.assertEqual(handle.read(), specs, outside)
 
+    def test_the_preflight_and_its_probe_session_get_the_specs_repo_too(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = {"sessions_dir": tmp, "preflight": ["x"], "cfg": {"suite": []}, "specs": os.path.join(tmp, "specs")}
+            with mock.patch.object(project_run, "check_run", side_effect=lambda *a: seen.append(a[4])), \
+                    mock.patch.dict(os.environ, {loop_paths.ENV_SPECS: os.path.join(tmp, "other")}):
+                project_run.run_preflight(ctx)
+        self.assertEqual(seen[0][loop_paths.ENV_SPECS], ctx["specs"])
+
 
 @unittest.skipUnless(hasattr(os, "waitid") and hasattr(os, "killpg"), "needs os.waitid to take away, and killpg")
 class WithoutWaitid(unittest.TestCase):
