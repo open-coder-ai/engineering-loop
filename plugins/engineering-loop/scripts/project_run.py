@@ -544,6 +544,13 @@ def wait_leader(process, timeout):
     return None
 
 
+def keep(sink, data):
+    """Append data to sink up to MAX_OUTPUT bytes in all; what comes past the cap is read and dropped."""
+    room = MAX_OUTPUT - sum(len(part) for part in sink)
+    if room > 0:
+        sink.append(data[:room])
+
+
 def drain(pipe, sink):
     """Read what a non-blocking pipe holds now into sink; return False at end of file."""
     while True:
@@ -553,7 +560,7 @@ def drain(pipe, sink):
             return True
         if not data:
             return False
-        sink.append(data)
+        keep(sink, data)
 
 
 def read_into(pipe, sink):
@@ -567,7 +574,7 @@ def read_into(pipe, sink):
             return
         if not data:
             return
-        sink.append(data)
+        keep(sink, data)
 
 
 def texts_of(process, chunks):
@@ -609,8 +616,9 @@ def communicate(process, timeout):
     """Return (stdout, stderr) once the leader exits, leaving it unreaped; raise TimeoutExpired at the limit.
 
     Pipes are drained while waiting, and after the leader exits until each is empty, but not waited on to end of
-    file: a grandchild holding one open must not stall the caller, which sweeps the group next. On a timeout the
-    pipes stay open for the caller's Popen.communicate; on any other exception they are closed.
+    file: a grandchild holding one open must not stall the caller, which sweeps the group next. Each pipe keeps at
+    most MAX_OUTPUT bytes; the rest is read and dropped. On a timeout the pipes stay open for the caller's
+    Popen.communicate; on any other exception they are closed.
     Without os.waitid (Windows, macOS) this is communicate_threads.
     """
     pipes = [pipe for pipe in (process.stdout, process.stderr) if pipe is not None]
@@ -922,8 +930,7 @@ LOCK_NAME = "tests-lock.json"  # the project tests lock: recorded once the drive
 
 def tracked(ctx):
     """Return (name, path) of each file whose hash the driver records: the status files and the project tests lock."""
-    return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]),
-            (LOCK_NAME, os.path.join(os.path.dirname(ctx["status"]), LOCK_NAME))]
+    return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]), (LOCK_NAME, lock_path(ctx))]
 
 
 def changed_state(ctx):
@@ -944,6 +951,11 @@ def state_stop(ctx, names, kept):
     last = ctx.get("last_session") or (read_json(ctx["state"]) or {}).get("last_session") or {}
     who = (f"item {last.get('item')} session {last.get('session_id')}" if last.get("session_id")
            else "no item session has run yet")
+    pending = (read_json(ctx["state"]) or {}).get("lock_update") if ctx.get("state") else None
+    if pending and names == [LOCK_NAME]:
+        return StateChanged(f"the driver stopped while adding {pending}'s tests to the project {LOCK_NAME}",
+                            f"a person to check {LOCK_NAME}, then run project_run.py accept --repo <repo> and "
+                            f"resume; {kept}")
     reason = f"{' and '.join(names)} changed outside the driver"
     return StateChanged(reason, f"a person to read what changed ({who} ran last); {kept}")
 
@@ -965,6 +977,33 @@ def check_state(ctx, keep=True):
     if names:
         raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
                          "then run project_run.py accept --repo <repo> to accept the files as they are, and resume")
+
+
+def lock_path(ctx):
+    """Return the path of the project tests lock, beside status.json."""
+    return os.path.join(os.path.dirname(ctx["status"]), LOCK_NAME)
+
+
+def record_lock(ctx, only_if_unrecorded=False):
+    """Record the project tests lock as it is now, or that it is absent, so any later change outside the driver shows.
+
+    only_if_unrecorded (resume) leaves an existing record alone: a change made while the driver was down still stops.
+    """
+    if not ctx.get("state"):
+        return
+    if only_if_unrecorded and LOCK_NAME in ((read_json(ctx["state"]) or {}).get("files") or {}):
+        return
+    record_state(ctx, {LOCK_NAME: [sha256(lock_path(ctx))]})
+
+
+def mark_lock_update(ctx, name):
+    """Note in the hash record that the driver is adding an item's tests to the lock (None: the update is done)."""
+    if not ctx.get("state"):
+        return
+    state = read_json(ctx["state"]) or {}
+    state["lock_update"] = name
+    os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+    write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
 
 def record_state(ctx, files, replace=False):
@@ -1463,6 +1502,7 @@ def add_to_project_lock(ctx, spec, name):
     if not os.path.exists(os.path.join(spec, "tests-lock.json")):
         return
     check_state(ctx)  # a lock changed outside the driver stops here, before the driver commits it as its own
+    mark_lock_update(ctx, name)  # a crash from here to the record is reported as the driver's own unfinished update
     code = run_command([sys.executable, LOCKER, "project-add", spec], spec)
     if code != 0:
         raise Refused(f"the item {name} was delivered but project-add could not add its tests to the project lock")
@@ -1473,6 +1513,7 @@ def add_to_project_lock(ctx, spec, name):
     if not unchanged and run_git(ctx["specs"], "commit", "-m", f"project tests lock: {name}", "--", lock)[0] != 0:
         raise Refused("cannot commit the project tests lock to the specs repo")
     record_state(ctx, {LOCK_NAME: [sha256(path)]})  # the lock as the driver last committed it
+    mark_lock_update(ctx, None)
     if unchanged:
         return
     if run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0 and run_git(ctx["specs"], "push")[0] != 0:
@@ -1908,6 +1949,7 @@ def start(args):
                           "that was created but not yet pushed)")
         with contextlib.suppress(OSError, KeyError):
             os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
+        record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
         try:
             approval = check_project(ctx, None)
             probe = run_preflight(ctx)
@@ -1944,6 +1986,7 @@ def resume(args):
     take_lock(ctx)
     try:
         status = load_status(ctx)
+        record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
         session = status.get("session") or {}
         if alive(session.get("pid")):
             raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running")
@@ -1984,8 +2027,9 @@ def accept(args):
     if not os.path.exists(ctx["status"]):
         raise Refused(f"no status file at {ctx['status']}; nothing to accept")
     names = changed_state(ctx)
-    files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path)}
-    record_state(ctx, files, replace=True)
+    files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
+    record_state(ctx, files, replace=True)  # an absent lock is recorded as absent
+    mark_lock_update(ctx, None)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
     print("next: project_run.py resume --repo <repo>")

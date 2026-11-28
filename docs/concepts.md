@@ -45,8 +45,8 @@ The loop's own state files are `status.json`, `status.md`, `approval.json`, `tes
 `item.json` and `.run/run-log.jsonl`, the driver's hash record, and the specs repo's `engineering-loop.md` and
 `.production-key`. The gate matches a name by case, with trailing dots and spaces dropped, and through a symbolic
 link or an existing hard link, but not through an 8.3 short name such as `STATUS~1.JSO`. What it does not see, the
-driver's hash record catches as a second layer: `status.json`, `status.md` or the project `tests-lock.json` the driver
-committed, changed outside the driver, stops the project, whatever wrote it (`project_run.py accept` records a
+driver's hash record catches as a second layer: `status.json`, `status.md` or the project `tests-lock.json` changed
+outside the driver stops the project, whatever wrote it (`project_run.py accept` records a
 deliberate hand edit).
 
 The gate's known limits are in `plugins/engineering-loop/skills/rules/gate-layers.md`. Read them before relying on a

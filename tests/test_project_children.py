@@ -120,6 +120,28 @@ class WithoutWaitid(unittest.TestCase):
             project_run.communicate(process, 0.5)
 
 
+class OutputCap(unittest.TestCase):
+    """Each pipe keeps at most MAX_OUTPUT bytes, with os.waitid and without it; the rest is read and dropped."""
+
+    def run_big(self):
+        """Run a child that writes far more than the cap on stdout; return its stdout as communicate gives it."""
+        process = subprocess.Popen([sys.executable, "-c", "import sys\nsys.stdout.write('a' * 200000)\n"],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                   start_new_session=os.name != "nt")
+        with mock.patch.object(project_run, "MAX_OUTPUT", 1000):
+            out, err = project_run.communicate(process, 30)
+        project_run.end_group(process, grace=False)
+        self.assertEqual(process.returncode, 0)
+        return out, err
+
+    def test_the_output_is_capped(self):
+        self.assertEqual(self.run_big(), ("a" * 1000, ""))
+
+    def test_the_output_is_capped_without_waitid(self):
+        with mock.patch.object(project_run, "can_wait_unreaped", return_value=False):
+            self.assertEqual(self.run_big(), ("a" * 1000, ""))
+
+
 class WindowsJob(unittest.TestCase):
     """On Windows each child joins a Job Object that ends its tree; the Windows calls are mocked here (not run)."""
 
