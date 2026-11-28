@@ -116,7 +116,8 @@ KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
 REDIRECT = re.compile(r"&?(?:<<<|<<-?|>>|>\||<>|>|<)(?:&(\d+-?|-)?)?")
 HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_]\w*)\1")
-GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--attr-source")
+GIT_VALUE_FLAGS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env",
+                   "--attr-source")
 WINDOWS = os.name == "nt"
 PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
 WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")

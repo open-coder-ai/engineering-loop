@@ -270,7 +270,7 @@ class RunsCommands(base.Blind):
 class BuiltScripts(base.Blind):
     """V1A-5: eval and shell -c made only of substitutions are refused on a loop branch of a known repo."""
 
-    def test_a_script_built_only_from_substitutions_is_refused_in_a_known_repo_on_a_loop_branch(self):
+    def test_a_script_built_only_from_substitutions_is_refused_in_a_known_repo_on_any_branch(self):
         for command in ('eval "$(cat x.sh)"', "eval `cat x.sh`", 'bash -c "$CMD"', "sh -c $CMD", 'zsh -c "${CMD}"',
                         'bash -c "$(cat x.sh)"', 'eval $A $B', 'eval "$CMD" "$ARG"',
                         'sudo bash -c "$CMD"', 'env X=1 sh -c "$CMD"'):
@@ -278,8 +278,8 @@ class BuiltScripts(base.Blind):
             self.assertIsNone(self.hook(command, cwd=self.tools), command)
             self.assertIsNone(self.hook(command, env=self.unknown()), command)
         self.git("checkout", "-q", "main")
-        self.assertIsNone(self.hook('eval "$(cat x.sh)"'))
-        self.assertIsNone(self.hook('bash -c "$CMD"'))
+        self.assertIn(UNREADABLE_PHRASE, self.hook('eval "$(cat x.sh)"') or "")
+        self.assertIn(UNREADABLE_PHRASE, self.hook('bash -c "$CMD"') or "")
 
     def test_eval_and_shell_c_with_text_in_them_are_not_refused_as_built(self):
         for command in ("eval ls", "eval 'echo hi'", "bash -c 'echo hi'", 'bash -c "echo $HOME"', 'sh -c "ls $DIR"',

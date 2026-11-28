@@ -121,12 +121,12 @@ class StateGate(StateGateBase):
                         "echo x > src/item.json", "echo x > .run/run-log.jsonl", "rm project/status.json"):
             self.assertFalse(self.state_refused(command), command)
 
-    def test_C2_nothing_is_refused_off_a_loop_branch(self):
+    def test_C2_a_state_file_is_refused_off_a_loop_branch_too(self):
         self.git("checkout", "-q", "main")
         loop_gate.known.cache_clear()
         with mock.patch.dict(os.environ, {**self.env, "CLAUDE_PROJECT_DIR": self.repo}):
             for target in self.targets():
-                self.assertFalse(any(MARKER in finding for finding in loop_gate.Judge().run(f"echo x > {target}", self.repo)))
+                self.assertTrue(any(MARKER in finding for finding in loop_gate.Judge().run(f"echo x > {target}", self.repo)))
 
     def test_C2_the_hook_answers_deny_for_a_redirect_onto_status_json(self):
         payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.repo,
