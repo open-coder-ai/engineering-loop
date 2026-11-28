@@ -35,12 +35,14 @@ record. The marker applies to no other check.
 ## Known limits (what these checks do not catch)
 
 - Secrets: split, concatenated, base64 or otherwise encoded values; a value the pattern does not know.
-- Skips: `skipIf(True)` and `if True: self.skipTest()` count as conditional; `.only` and focused tests are not
-  reported; JS and Java conditionals are not analysed; Go is not covered.
+- Skips: `skipIf(True)`, `skipUnless(False)` and `mark.skipif(True)` are reported, but any other condition
+  (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
+  JS, Java and C# conditionals are not analysed; Go is not covered.
 - Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
-  lines in a flow mapping, and reusable workflows named in other keys are not read.
+  lines in a flow mapping, and reusable workflows named in other keys are not read. An explicit `? uses` key is not
+  read either, so it is reported as unpinned whatever its value.
 - A change of more than `limits.json`'s `max_files` changed files, or whose blobs add up to more than its
   `max_total_bytes`, is not scanned at all: the scan stops as not run.
 - A file over `limits.json`'s byte cap is not scanned and is reported as `scan/file-not-scanned`; a submodule is

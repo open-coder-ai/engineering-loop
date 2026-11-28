@@ -57,6 +57,11 @@ class VerifyRecord(RepoCase):
         self.assertEqual(code, 1, out)
         self.assertIn(says, out)
 
+    def test_a_spec_row_without_a_leading_pipe_needs_its_own_verify_row(self):
+        write(self.spec, "spec.md", SPEC + "R3 | When the user has no admin role, the system refuses the export | unit\n")
+        self.record()
+        self.refused("verify.md: R3 has no row.")
+
     def test_a_stamped_all_pass_record_stands_and_may_merge(self):
         self.record()
         self.assertEqual(self.check()[0], 0)

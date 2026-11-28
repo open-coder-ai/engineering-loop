@@ -1,0 +1,51 @@
+"""Tests that the readers of agent- and author-written text finish in bounded time and read what they read before."""
+import sys
+import time
+import unittest
+
+from helpers import SCRIPTS
+
+sys.path.insert(0, SCRIPTS)
+import import_spec_common  # noqa: E402
+import verify_record  # noqa: E402
+
+
+class Headings(unittest.TestCase):
+    """The importer reads a heading line in linear time, with the same title as before."""
+
+    def test_a_long_heading_line_is_read_in_bounded_time(self):
+        line = "## a" + " " * 1_000_000 + "b"
+        started = time.monotonic()
+        found = import_spec_common.sections(line + "\nbody\n", 2)
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual([(title[:1], title[-1:], lines) for title, lines in found], [("a", "b", ["body"])])
+
+    def test_titles_are_read_as_before(self):
+        cases = {"## Goals": "Goals", "## Goals ##": "Goals", "##   Spaced   title  ": "Spaced   title",
+                 "## Decision: D1 #": "Decision: D1", "##\tTabbed": "Tabbed", "## ": ""}
+        for line, title in cases.items():
+            with self.subTest(line=line):
+                self.assertEqual(import_spec_common.sections(line + "\nx\n", 2), [(title, ["x"])])
+        self.assertEqual(import_spec_common.sections("####### seven\nx\n", 2), [])
+        self.assertEqual(import_spec_common.sections("##nospace\nx\n", 2), [])
+
+
+class CasePasses(unittest.TestCase):
+    """A 'path::name passed' line is counted in linear time, as the old pattern counted it."""
+
+    def test_a_long_cell_is_judged_in_bounded_time(self):
+        for cell in (":" * 2_000_000, "a::" * 600_000, "x" * 2_000_000 + " passed"):
+            with self.subTest(cell=cell[:6]):
+                started = time.monotonic()
+                verify_record.ran_verdict(cell)
+                self.assertLess(time.monotonic() - started, 2)
+
+    def test_case_lines_still_count_as_passes(self):
+        self.assertIsNone(verify_record.ran_verdict("tests/test_a.py::test_one PASSED"))
+        self.assertIsNone(verify_record.ran_verdict("a.py::t1 passed a.py::t2 passed"))
+        self.assertIsNotNone(verify_record.ran_verdict("a.py::t1 failed"))
+        self.assertIsNotNone(verify_record.ran_verdict("::t1 passed"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -15,6 +15,8 @@ REQUIREMENT_ID = re.compile(r"^R\d+$")
 ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
+BLOCK_START = re.compile(r"^(?: {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}"
+                         r"|<[A-Za-z/!?]|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)| {4}|\t)")
 
 
 def stop(message):
@@ -115,11 +117,14 @@ def section(text, heading):
 
 
 def table_rows(lines):
-    """Return the cells of every table body row in the lines, skipping header and separator rows."""
+    """Return the cells of every table body row in the lines, skipping header and separator rows.
+
+    As on GitHub, a body row needs no leading pipe: a table runs on to a blank line or the start of another block.
+    """
     rows, seen_separator = [], False
     for line in lines:
         stripped = line.strip()
-        if not stripped.startswith("|"):
+        if not stripped.startswith("|") and not (seen_separator and stripped and not BLOCK_START.match(line)):
             seen_separator = False
             continue
         cells = [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(stripped.strip("|"))]

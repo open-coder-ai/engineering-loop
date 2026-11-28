@@ -11,12 +11,18 @@
   ],
   "rules": [
     {"ext": [".py"], "scope": "line", "regex": "^\\s*@(?:unittest\\.)?skip\\s*\\(", "what": "unconditional skip decorator"},
-    {"ext": [".py"], "scope": "line", "regex": "^\\s*@pytest\\.mark\\.skip\\b(?!if)", "what": "unconditional skip mark"},
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*@(?:pytest\\.)?mark\\.skip\\b(?!if)", "what": "unconditional skip mark"},
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*@(?:unittest\\.)?expectedFailure\\b", "what": "expected-failure decorator, so a failing test passes"},
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*@(?:pytest\\.)?mark\\.xfail\\b(?!\\s*\\(\\s*(?!\\)|(?:reason|raises|run|strict)\\s*=))", "what": "xfail mark with no condition, so a failing test passes"},
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*@(?:unittest\\.)?skip(?:If\\s*\\(\\s*True|Unless\\s*\\(\\s*False)\\s*[,)]", "what": "skip decorator whose condition is a constant"},
+    {"ext": [".py"], "scope": "line", "regex": "^\\s*@(?:pytest\\.)?mark\\.skipif\\s*\\(\\s*True\\s*[,)]", "what": "skip mark whose condition is a constant"},
     {"ext": [".py"], "scope": "line", "regex": "^\\s*pytestmark\\s*=\\s*pytest\\.mark\\.skip\\b(?!if)", "what": "unconditional skip mark"},
     {"ext": [".py"], "scope": "statement", "regex": "^\\s*(?:self\\.skipTest|pytest\\.skip|raise\\s+(?:unittest\\.)?SkipTest)\\s*\\(", "what": "unconditional skip call"},
     {"ext": [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"], "scope": "line", "regex": "\\b(?:it|test|describe|context)\\.skip\\b", "what": "skipped test"},
     {"ext": [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"], "scope": "line", "regex": "(?<![\\w.])(?:xit|xtest|xdescribe|xcontext)\\s*\\(", "what": "skipped test"},
-    {"ext": [".java", ".kt"], "scope": "line", "regex": "^\\s*@(?:Disabled|Ignore)\\b", "what": "disabled test"},
+    {"ext": [".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"], "scope": "line", "regex": "\\b(?:it|test|describe|context)\\s*(?:\\.\\s*failing\\b|\\[\\s*[\"'`](?:skip|failing)[\"'`]\\s*\\])", "what": "skipped or failing-expected test"},
+        {"ext": [".java", ".kt"], "scope": "line", "regex": "^\\s*@(?:[\\w.]+\\.)?(?:Disabled|Ignore)\\b", "what": "disabled test"},
+    {"ext": [".cs"], "scope": "line", "regex": "^\\s*\\[[^\\]]*(?:\\bIgnore\\b|\\bSkip\\s*=)", "what": "ignored or skipped test"},
     {"ext": [".rs"], "scope": "line", "regex": "^\\s*#\\[ignore\\b", "what": "ignored test"}
   ]
 }

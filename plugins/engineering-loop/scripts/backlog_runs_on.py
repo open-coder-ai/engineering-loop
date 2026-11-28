@@ -117,7 +117,8 @@ def tables_of(lines):
 
 def header_of(block):
     """Return the cells of a table block's first line."""
-    return table_rows(["| --- |", block[0]])[0]  # a separator line first makes the header read as a body row
+    rows = table_rows(["| --- |", block[0]])  # a separator line first makes the header read as a body row
+    return rows[0] if rows else []  # a block that is only a separator has no header
 
 
 def table_findings(block, human):
