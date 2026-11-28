@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 import loop_paths
-from loop_md import console_replace, is_build_output, stop, write_atomic
+from loop_md import console_replace, is_build_output, stop
 
 MARKER = "engineering-loop-verify-checkout"
 RECORD = "verify-checkouts.json"
@@ -63,7 +63,7 @@ def write_record(checkouts):
     path = record_path()
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_atomic(path, json.dumps({"checkouts": checkouts}, indent=1))
+        loop_paths.replace_record(path, json.dumps({"checkouts": checkouts}, indent=1))
     except OSError as error:
         stop(f"the checkout record {path} cannot be written: {error.strerror}")
 
@@ -168,7 +168,7 @@ def prepare(repo, commit, into):
     with open(marker_path(target), "w", encoding="utf-8") as handle:
         handle.write(f"{sha}\n{token}\n")
     try:
-        with loop_paths.exclusive(loop_paths.home()):
+        with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
             checkouts = read_record()
             checkouts[os.path.realpath(target)] = {"token": token, "repo": os.path.realpath(top)}
             write_record(checkouts)
@@ -237,7 +237,7 @@ def clean(checkout):
     if os.path.islink(checkout.rstrip(os.sep) or os.sep):
         stop(f"{checkout} is a symbolic link: left alone")
     real = os.path.realpath(checkout)
-    with loop_paths.exclusive(loop_paths.home()):
+    with loop_paths.exclusive(loop_paths.home(), "the checkout registry"):
         return clean_recorded(checkout, real)
 
 

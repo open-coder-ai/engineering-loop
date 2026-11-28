@@ -17,13 +17,14 @@ import loop_paths
 import project_guard
 import scrub_content
 from collect_run_summary import STAGES
-from loop_md import command_value, console_replace, shell_command, table_rows, write_atomic
+from loop_md import command_value, console_replace, shell_command, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
 MARKER = ".engineering-loop-dry-run"
 LAST = "dry-run.json"
 SANDBOXES = "dry-run-sandboxes.json"
+BUILT = ("origin.git", "production", "specs")
 IDENTITY = ("-c", "user.name=Engineering Loop dry run", "-c", "user.email=dry-run@example.invalid",
             "-c", "commit.gpgsign=false")
 SETTINGS = """# engineering-loop.md: settings for __NAME__
@@ -122,30 +123,35 @@ def sandbox_record():
 
 def record_sandbox(sandbox, token):
     """Add (token) or remove (None) a sandbox in the private record that start keeps outside the sandbox."""
-    with loop_paths.exclusive(loop_paths.home()):
+    with loop_paths.exclusive(loop_paths.home(), "the dry-run sandbox record"):
         found = sandbox_record()
         if token is None:
             found.pop(sandbox, None)
         else:
-            found[sandbox] = token
-        write_atomic(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
+            found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox)}
+        loop_paths.replace_record(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
 
 
 def refuse_unproven(sandbox):
-    """Stop unless start recorded this folder's real path and the token in its marker, and it is not a protected one."""
+    """Stop unless start recorded this folder, its token and its parent, it has what start builds, and it is safe."""
     try:
         with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
             token = json.load(handle).get("token")
     except (OSError, ValueError, AttributeError):
         token = None
-    recorded = sandbox_record().get(sandbox)
-    if not isinstance(token, str) or not token or recorded != token:
+    entry = sandbox_record().get(sandbox)
+    if not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token:
         raise Stop(f"{sandbox} is not a sandbox this machine's dry_run.py started (no matching record): left alone")
+    parent = os.path.dirname(sandbox)
+    if entry.get("parent") != parent or not all(os.path.isdir(os.path.join(sandbox, name)) for name in BUILT):
+        raise Stop(f"{sandbox} is not a fresh folder start made in {entry.get('parent')} (it lacks {', '.join(BUILT)}"
+                   " or has moved): left alone")
     held = [os.path.realpath(path) for path in (os.path.expanduser("~"), loop_paths.home(), os.getcwd())]
-    if os.path.dirname(sandbox) == sandbox or os.path.exists(os.path.join(sandbox, ".git")) or any(
-            path == sandbox or path.startswith(sandbox + os.sep) for path in held):
-        raise Stop(f"{sandbox} is a root, a git repository, or holds your home, the loop folder or the current "
-                   "folder: left alone")
+    holds = any(path == sandbox or path.startswith(sandbox + os.sep) for path in held)
+    above_home = parent == held[0] or held[0].startswith(parent + os.sep)
+    if parent == sandbox or above_home or holds or os.path.exists(os.path.join(sandbox, ".git")):
+        raise Stop(f"{sandbox} is a root, a git repository, a direct child of your home, or holds your home, the "
+                   "loop folder or the current folder: left alone")
 
 
 def sandbox_of(folder):

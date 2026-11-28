@@ -43,6 +43,32 @@ class CleanGuard(Sandbox):
         self.assertEqual(code, 2, err)
         self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
 
+    def forged(self, folder, parent=None):
+        """Write a record entry for a folder, as a session that can write the loop home could."""
+        with open(self.record_file, encoding="utf-8") as handle:
+            found = json.load(handle)
+        found[folder] = {"token": "x", "parent": parent or os.path.dirname(folder)}
+        write(os.path.dirname(self.record_file), "dry-run-sandboxes.json", json.dumps(found))
+
+    def test_a_forged_record_and_marker_cannot_delete_a_folder_under_home(self):
+        fake_home = tempfile.TemporaryDirectory()
+        self.addCleanup(fake_home.cleanup)
+        documents = os.path.join(os.path.realpath(fake_home.name), "Documents")
+        write(documents, "precious.txt", "keep\n")
+        write(documents, MARKER, json.dumps({"token": "x"}))
+        self.forged(documents)
+        env = {**self.env, "HOME": os.path.realpath(fake_home.name), "USERPROFILE": os.path.realpath(fake_home.name)}
+        code, _, err = run_script("dry_run.py", "clean", documents, cwd=tempfile.gettempdir(), env=env)
+        self.assertEqual(code, 2, err)
+        self.assertTrue(os.path.exists(os.path.join(documents, "precious.txt")))
+
+    def test_a_forged_record_and_marker_cannot_delete_a_folder_start_did_not_build(self):
+        folder = self.folder_with(json.dumps({"token": "x"}))
+        self.forged(folder)
+        code, _, err = run_script("dry_run.py", "clean", folder, cwd=tempfile.gettempdir(), env=self.env)
+        self.assertEqual(code, 2, err)
+        self.assertTrue(os.path.exists(os.path.join(folder, "precious.txt")))
+
     def test_a_sandbox_that_is_a_git_repository_root_is_left_alone(self):
         self.git(self.sandbox, "init", "-q")
         code, _, err = run_script("dry_run.py", "clean", self.sandbox, env=self.env)

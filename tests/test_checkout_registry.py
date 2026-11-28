@@ -62,7 +62,7 @@ class Registry(RepoCase):
 
     def test_publishing_the_record_is_an_atomic_replace(self):
         with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}):
-            with mock.patch.object(verify_checkout, "write_atomic", wraps=verify_checkout.write_atomic) as atomic:
+            with mock.patch.object(verify_checkout.loop_paths, "replace_record", wraps=verify_checkout.loop_paths.replace_record) as atomic:
                 verify_checkout.write_record({"/x": {"token": "t", "repo": "/r"}})
         self.assertEqual(atomic.call_count, 1)
         self.assertEqual(os.listdir(self.home), ["verify-checkouts.json"])
