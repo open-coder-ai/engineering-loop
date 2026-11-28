@@ -1,11 +1,10 @@
 """Read an OpenSpec change folder (proposal.md, design.md, tasks.md, specs/) into a Draft."""
-import glob
 import os
 import re
 
 from import_spec_common import (
-    BULLET, CHECKBOX, LIMIT, TO_FILL, Draft, bullets, clean, find, first_sentence, paragraph, sections, significant,
-    source_text)
+    BULLET, CHECKBOX, LIMIT, TO_FILL, Draft, bullets, clean, find, first_sentence, linked, paragraph, sections,
+    significant, source_files, source_text)
 
 
 DELTA = re.compile(r"^(ADDED|MODIFIED|REMOVED)\s+Requirements", re.IGNORECASE)
@@ -14,9 +13,10 @@ DELTA = re.compile(r"^(ADDED|MODIFIED|REMOVED)\s+Requirements", re.IGNORECASE)
 def openspec_requirements(folder, draft):
     """Return [(domain, name, text, scenario lines)] for each added or modified requirement of the delta specs."""
     found = []
-    for path in sorted(glob.glob(os.path.join(folder, "specs", "**", "spec.md"), recursive=True)):
+    specs = os.path.join(folder, "specs")
+    for path in [] if linked(specs) else source_files(specs, lambda name: name == "spec.md"):
         domain = os.path.basename(os.path.dirname(path))
-        text = source_text(path)
+        text = source_text(path, folder)
         for kind, lines in sections(text, 2):
             delta = DELTA.match(kind.strip())
             if not (delta or kind.strip().lower() == "requirements"):
@@ -53,7 +53,7 @@ def openspec_groups(tasks):
 
 def import_openspec(folder):
     """Read an OpenSpec change folder (proposal.md, design.md, tasks.md, specs/) into a Draft."""
-    proposal = source_text(os.path.join(folder, "proposal.md"))
+    proposal = source_text(os.path.join(folder, "proposal.md"), folder)
     title = re.search(r"^#\s+(?:Proposal:\s*)?(.+)$", proposal, re.MULTILINE)
     draft = Draft(clean(title.group(1)) if title else os.path.basename(folder),
                   f"OpenSpec change folder {os.path.basename(folder)}")
@@ -76,7 +76,7 @@ def import_openspec(folder):
     draft.reference += [f"Approach: {paragraph(find(parts, '^Approach'))}"] if find(parts, "^Approach") else []
     design_path = os.path.join(folder, "design.md")
     if os.path.isfile(design_path):
-        for name, body in sections(source_text(design_path), 3):
+        for name, body in sections(source_text(design_path, folder), 3):
             if name.lower().startswith("decision:"):
                 draft.decisions.append((clean(name[len("decision:"):]), first_sentence(paragraph(body)) or TO_FILL))
     else:
@@ -85,7 +85,7 @@ def import_openspec(folder):
     draft.goals = [f"{domain}: {name}" + (f" - {first_sentence(text)}" if text else "")
                    for domain, name, text, _ in requirements]
     tasks_path = os.path.join(folder, "tasks.md")
-    groups = openspec_groups(source_text(tasks_path)) if os.path.isfile(tasks_path) else []
+    groups = openspec_groups(source_text(tasks_path, folder)) if os.path.isfile(tasks_path) else []
     if groups:
         for title_, texts in groups:
             words = significant(title_ + " " + " ".join(texts))

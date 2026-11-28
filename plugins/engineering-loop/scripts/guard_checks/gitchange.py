@@ -72,7 +72,10 @@ def changed_files(repo, base, head):
 
 def read_change(repo, base, head, blobs, limits, counts, change, assets):
     """Return (the change, the counts) for base..head, reading each blob through the one batch process."""
-    for old_mode, new_mode, old_sha, new_sha, status, old_path, path in raw_diff(repo, base, head):
+    rows, held = raw_diff(repo, base, head), 0
+    if len(rows) > limits["max_files"]:
+        stop(f"the change has {len(rows)} changed files, over the scan's budget of {limits['max_files']}")
+    for old_mode, new_mode, old_sha, new_sha, status, old_path, path in rows:
         kind = {"A": "added", "D": "deleted", "R": "renamed", "C": "added"}.get(status, "modified")
         renamed = old_path if kind == "renamed" else None
         if "160000" in (old_mode, new_mode):
@@ -81,6 +84,9 @@ def read_change(repo, base, head, blobs, limits, counts, change, assets):
             continue
         old, why_old = (None, None) if kind == "added" else blobs.get(old_sha, limits["max_bytes"])
         new, why_new = (None, None) if kind == "deleted" else blobs.get(new_sha, limits["max_bytes"])
+        held += sum(len(raw) for raw in (old, new) if raw is not None)
+        if held > limits["max_total_bytes"]:
+            stop(f"the change's files add up to over the scan's budget of {limits['max_total_bytes']} bytes")
         if why_new:
             counts[why_new] += 1
             change.append(ChangedFile(path, None, None, kind, renamed, why_new))

@@ -40,8 +40,9 @@ record. The marker applies to no other check.
 - Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
-  lines in a flow mapping, a comment between `uses:` and its next-line value, and reusable workflows named in other
-  keys are not read.
+  lines in a flow mapping, and reusable workflows named in other keys are not read.
+- A change of more than `limits.json`'s `max_files` changed files, or whose blobs add up to more than its
+  `max_total_bytes`, is not scanned at all: the scan stops as not run.
 - A file over `limits.json`'s byte cap is not scanned and is reported as `scan/file-not-scanned`; a submodule is
   reported as the note `scan/submodule-not-scanned`. Every other file is read: the secret check runs on every blob
   under the cap whatever its suffix, so an AWS key inside `logo.png` is reported. Files with an image, font, archive or

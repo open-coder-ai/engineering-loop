@@ -21,9 +21,10 @@ def unpinned_action(change):
             start = text.rfind("\n", 0, match.start(1)) + 1
             if "#" in text[start:match.start()] or value.startswith("./"):
                 continue
-            if ":" in value and not value.startswith("docker://"):
+            docker = value.casefold().startswith("docker://")
+            if ":" in value and not docker:
                 continue  # a key on the next line, not a ref
-            if value.startswith("docker://"):
+            if docker:
                 pinned = digest.match(value.partition("@")[2])
             else:
                 pinned = "@" in value and sha.match(value.rpartition("@")[2])
