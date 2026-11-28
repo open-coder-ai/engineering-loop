@@ -53,26 +53,38 @@ def data_digest():
 
 
 def commits_of(tree, base, head):
-    """Return the commits of base..head, oldest first, or the reason they could not be listed."""
+    """Return the commits of base..head, oldest first, each as (sha, its parents), or why they could not be listed."""
     try:
-        done = subprocess.run(["git", "-C", tree, "rev-list", "--reverse", f"{base}..{head}"], capture_output=True,
+        done = subprocess.run(["git", "-C", tree, "rev-list", "--reverse", "--parents", f"{base}..{head}"],
+                              capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=60, env=environment(),
                               check=False)
     except (OSError, subprocess.SubprocessError) as error:
         return f"the item's commits cannot be listed: {error}"
     if done.returncode != 0:
         return f"the item's commits cannot be listed: {clean(done.stderr.strip())}"
-    return done.stdout.split()
+    return [(line.split()[0], line.split()[1:]) for line in done.stdout.splitlines() if line.strip()]
 
 
-def call(prefix, tree, base, head, deadline, salt):
-    """Run the scan on base..head; return (its JSON, None), or (None, why it did not run)."""
+def jobs_of(commits, base, head):
+    """Return the scans to run as (arguments, label): each commit that is not a merge, then the range as a whole.
+
+    A merge commit is left out, since its diff from the first parent holds what the other side brought in; the whole
+    range covers the net change. A root commit has no parent to diff from, so it is scanned whole with --commit.
+    """
+    each = [(["--commit", sha] if not parents else ["--base", f"{sha}^", "--head", sha], sha[:12])
+            for sha, parents in commits if len(parents) < 2]
+    return each + [(["--base", base, "--head", head], None)]
+
+
+def call(prefix, tree, span, deadline, salt):
+    """Run the scan on the span (--base and --head, or --commit); return (its JSON, None), or (None, why not)."""
     left = deadline - time.monotonic()
     late = f"the scan did not finish in {SCAN_SECONDS} seconds"
     if left <= 0:
         return None, late
     try:
-        done = subprocess.run([*prefix, "--repo", tree, "--base", base, "--head", head], cwd=HERE,
+        done = subprocess.run([*prefix, "--repo", tree, *span], cwd=HERE,
                               stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=left, env={**environment(), SALT_ENV: salt}, check=False)
     except subprocess.TimeoutExpired:
@@ -163,16 +175,15 @@ def scan(tree, base, head):
               "--no-header", "--expect-index-sha256", digest]
     salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
     deadline = time.monotonic() + SCAN_SECONDS
-    jobs = [(f"{c}^", c, c[:12]) for c in commits] + [(base, head, None)]
     calls = []
-    for first, last, label in jobs:
-        found, why = call(prefix, tree, first, last, deadline, salt)
+    for span, label in jobs_of(commits, base, head):
+        found, why = call(prefix, tree, span, deadline, salt)
         if why:
             return not_run(why if label is None or not why.startswith("the scan exited") else f"{label}: {why}")
         calls.append((label, found))
     try:
         if data_digest() != before:
             return not_run("the scan's data files changed during the run")
-        return fields(union(calls), index, digest, len(commits), before)
+        return fields(union(calls), index, digest, len(calls) - 1, before)
     except (KeyError, TypeError, IndexError, ValueError, OSError):
         return not_run("the scan printed results the driver cannot read")
