@@ -18,6 +18,17 @@ from helpers import SCRIPTS, run_script, stand_in, write
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
 
+PROCESS_GROUPS = unittest.skipUnless(hasattr(os, "killpg"), "process groups are POSIX: this system has no os.killpg")
+KILL = getattr(signal, "SIGKILL", signal.SIGTERM)  # Windows has no SIGKILL; os.kill with SIGTERM terminates there
+
+
+def kill_tree(pid):
+    """Kill a session and its children: its process group on POSIX, its process tree with taskkill on Windows."""
+    if hasattr(os, "killpg"):
+        os.killpg(pid, KILL)
+    else:
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=30, check=False)
+
 def glob_one(folder, pattern):
     """Return the one file named like pattern anywhere under folder."""
     found = [os.path.join(root, name) for root, _, names in os.walk(folder) for name in names
@@ -462,6 +473,7 @@ class Unit(unittest.TestCase):
                          [("W001", []), ("W002", ["W001", "W003"]), ("W003", [])])
         self.assertFalse(hasattr(project_run, "ask_gh"))
 
+    @PROCESS_GROUPS
     def test_end_group_signals_a_group_only_while_its_leader_is_unreaped(self):
         for grace in (True, False):
             process = subprocess.Popen(["sleep", "30"], start_new_session=True)
@@ -478,6 +490,7 @@ class Unit(unittest.TestCase):
             self.assertEqual({returncode for _, returncode in seen}, {None})
             self.assertIsNotNone(process.returncode)
 
+    @PROCESS_GROUPS
     def test_end_group_signals_nothing_when_the_leader_was_already_reaped(self):
         process = subprocess.Popen(["true"], start_new_session=True)
         process.wait()
@@ -505,6 +518,7 @@ class Unit(unittest.TestCase):
                 time.sleep(0.1)
             self.assertFalse(project_run.alive(child))
 
+    @PROCESS_GROUPS
     def test_a_normal_exit_is_swept_before_the_leader_is_reaped(self):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(project_run.run_command([sys.executable, "-c", "pass"], tmp, timeout=20), 0)
@@ -1073,7 +1087,7 @@ class Projects(ProjectHarness):
         log = self.run_git(self.specs, "log", "--name-only", "--format=%s")
         self.assertIn("project status: W001 merged", log)
         committed = set(self.run_git(self.specs, "ls-files").splitlines())
-        self.assertTrue({os.path.relpath(os.path.join(self.project, name), self.specs)
+        self.assertTrue({os.path.relpath(os.path.join(self.project, name), self.specs).replace(os.sep, "/")
                          for name in ("status.json", "status.md")} <= committed)
         self.assertFalse([name for name in committed if name.endswith(("backlog.md", "approval.json"))])
 
@@ -1195,7 +1209,7 @@ class Projects(ProjectHarness):
         session = self.status()["session"]["pid"]
         driver.kill()
         driver.wait()
-        os.killpg(session, signal.SIGKILL)
+        kill_tree(session)
         for _ in range(100):
             if not project_run.alive(session):
                 break
@@ -1566,7 +1580,7 @@ class Projects(ProjectHarness):
         """Kill the child a stand-in left, if any."""
         try:
             with open(self.marker, encoding="utf-8") as handle:
-                os.kill(int(handle.read()), signal.SIGKILL)
+                os.kill(int(handle.read()), KILL)
         except (OSError, ValueError):
             pass
 
