@@ -126,6 +126,7 @@ SAFE_WORD = re.compile(r"^[A-Za-z0-9_./:@=+,%~^-]+$")
 DATA = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "cat", "less", "more", "head", "tail", "wc",
         "sort", "uniq", "cut", "tr", "test", "[", "[[", "true", "false", ":", "man", "which", "whereis", "type",
         "help", "apropos", "read", "git", "gh")
+MODELLED = ("trap", "coproc", "xargs", "parallel", "find", "eval", "source", ".")  # the gate reads these itself
 PUSHES = ("push", "send-pack", "http-push")
 
 
@@ -202,7 +203,7 @@ def hidden(tokens, program, text=""):
     From the word at, the rest is a git command (git or */git), a shell (sh, bash, ..., busybox sh), or, for a word
     that is not plain literal text with a push word after it, a command the gate cannot read.
     """
-    if program(tokens[0]) in DATA or program(tokens[0]).startswith("git-"):
+    if program(tokens[0]) in DATA + MODELLED or program(tokens[0]).startswith("git-"):
         return None
     for at, token in enumerate(tokens[1:], 1):
         name = program(token)
