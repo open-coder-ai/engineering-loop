@@ -209,7 +209,9 @@ unmeasured; two such cases are unit-tested, no more. There are no language-speci
 
 ## Rules the loop enforces itself
 Five rules exist only because of the loop, so they ship with the plugin and need nothing else installed. They apply
-on `loop/` branches only; on any other branch the plugin says and does nothing.
+on `loop/` branches only; on any other branch these five are silent. In a production repo the loop knows, the gate,
+when python runs it, still refuses on every branch a PowerShell call (unread), a push to the default branch and a
+push that forces or deletes; with no python, the hook refuses only on a loop branch (`skills/rules/gate-layers.md`).
 
 | Rule | Refused |
 | --- | --- |
@@ -314,7 +316,9 @@ file: `[project]/project/preflight.md` says `Item merges: auto`, `approval.json`
 of `preflight.md` as committed in the specs repo equals the hash listed. The settings file's `Item merges` line is
 gone and is ignored. Also: GitHub requires at least one status check on the project branch; the loop's git hooks are
 installed in this clone, each byte for byte what `loop_gate.py git-hooks install` writes for this plugin path; and the
-hook marker is recent. The ship stage still runs `loop_gate.py check merge --base [project branch]` before it merges.
+hook marker is recent. The driver still runs `loop_gate.py check merge --base [project branch]` before it merges an
+item; the ship stage never merges the loop branch into another branch (it only merges a moved default branch
+into the loop branch).
 An item's pull request into the default branch is refused by the gate whatever the settings say, and the default
 branch keeps the policy above unchanged. Otherwise the line is `pr-only`, with the reason, and the item is parked.
 
@@ -484,7 +488,7 @@ Passing a model to a sub-agent has not been tried in any tool. The run summary's
 
 ## Project driver (`project_run.py`)
 
-<p><img src="../../docs/assets/guardrails.png" alt="Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that fails closed on a loop branch and refuses a PowerShell call unread there, then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a force push or delete, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in strict mode a call off the allow list is denied, in auto mode a classifier decides and the gate still applies. The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded." width="100%"></p>
+<p><img src="../../docs/assets/guardrails.png" alt="Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a force push or delete, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in strict mode a call off the allow list is denied, in auto mode a classifier decides and the gate still applies. The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded." width="100%"></p>
 
 
 A person runs it in their own terminal: `start`, `resume`, `status`, `stop`, `finish`. It starts one fresh session per
