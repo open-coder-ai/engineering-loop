@@ -260,6 +260,9 @@ def folded(path):
 def hooks_path(common, top):
     """Return the real path core.hooksPath names in the repo's own config, read without git; None when unset.
 
+    ~ is expanded and a relative path is read against the work tree top, as git reads it; an absolute folder
+    outside the repo counts as well.
+
     A config with an include is asked of git instead, since the include may set it.
     """
     try:
@@ -288,8 +291,17 @@ def protected(paths, folder, how, known, hooks_of=None):
     costs one git call per folder in a hook call, and asks nothing else.
     """
     found = []
+    _, here_common, here_top, here_main = git_places(folder)
+    here = [root for root in dict.fromkeys((here_top, here_main)) if root]
+    here_hooks = [os.path.join(here_common, "hooks"),
+                  cached(("hookspath", here_common), lambda: hooks_path(here_common, here[0]))] if here else []
     for token in paths:
         path = os.path.realpath(os.path.join(folder, token))
+        mine = folded(path)
+        if any(hooks and mine.startswith(folded(hooks) + os.sep) for hooks in here_hooks) and item_branch(here[0]) \
+                and cached(("known", tuple(here)), lambda: any(known(root) for root in here)):
+            found.append(FILE_REFUSAL.format(name=path, how=how))
+            continue
         near = path
         while near and not os.path.isdir(near) and near != os.path.dirname(near):
             near = os.path.dirname(near)
@@ -297,7 +309,6 @@ def protected(paths, folder, how, known, hooks_of=None):
         tops = [root for root in dict.fromkeys((top, main)) if root]
         if common is None or not tops:
             continue
-        mine = folded(path)
         guarded = own_configs(near) | {os.path.join(root, ".claude", name) for root in tops for name in CLAUDE_SETTINGS}
         hit = mine in {folded(name) for name in guarded}
         if not hit:

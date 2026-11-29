@@ -39,8 +39,18 @@ which is the list to read before you decide a refusal that did not happen is a v
 - **It reads a command's text before the command runs.** A program or subcommand built at run time, a script it
   cannot open, and `eval` or `sh -c` built only from substitutions are not read. In a known production repo on a
   loop branch it refuses what it cannot read; elsewhere it does not.
-- **It reads shell commands as text, and file-tool calls by path.** The hook matches Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls; a file-tool call is refused only on the loop's own state files, and its content is not read. A tool the hook matcher (an owner-only file) does not name is not seen. The gate matches a protected name by case, with trailing dots and spaces dropped, and through a symbolic link or an existing hard link, but not through an 8.3 short name (`STATUS~1.JSO`), and creating an alias of a state file is not seen. What it does not see, the driver's hash record catches: `status.json` or `status.md` changed outside the driver stops the project, whatever wrote it. A call from the PowerShell tool is refused unread on every branch of a known production repo or in a
+- **It reads shell commands as text, and file-tool calls by path.** The hook matches Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls; a file-tool call is refused only on the loop's own state files and settings links, and, in a known production repo, on its git config, its git hooks (the repo's own folder and the `core.hooksPath` folder, wherever it points, where item sessions work) and its `.claude/settings.json` and `.claude/settings.local.json`; its content is not read. A tool the hook matcher (an owner-only file) does not name is not seen. The gate matches a protected name by case, with trailing dots and spaces dropped, and through a symbolic link or an existing hard link, but not through an 8.3 short name (`STATUS~1.JSO`), and creating an alias of a state file is not seen. What it does not see, the driver's hash record catches: `status.json` or `status.md` changed outside the driver stops the project, whatever wrote it. A call from the PowerShell tool is refused unread on every branch of a known production repo or in a
   dry-run sandbox, and ignored elsewhere. Other interpreters and binaries that call git are not seen.
+- **Interpreter commands are read best effort.** A python, node, deno, perl or ruby command is refused when its
+  words, heredoc body or piped-in text write and also quote a guarded path; that refuses a command whose write goes
+  elsewhere too (split the command to get through). Not seen: a path built at run time (`os.path.join`, `+`,
+  pathlib's `/`, `chr()`, implicit string concatenation, `os.chdir` then a relative open, `exec` of decoded text),
+  and launchers the gate does not read (`npx`, `uv run`, `python3 -m <module>`, `php -r`, `awk`, `tclsh`,
+  `find -exec sh -c '{}'`).
+- **Git settings that run a command are not identity keys.** The gate refuses a write of the settings that name or
+  re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`, `pushInsteadOf`, `remote.pushDefault`,
+  `branch.*.remote`, `pushRemote`, includes, `core.worktree`) where item sessions work. It does not refuse
+  `remote.*.receivepack`, `remote.*.uploadpack`, `*.proxy` or a `credential.helper` of `!...` by that rule.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the

@@ -282,5 +282,27 @@ class ReviewRoundOne(TrustBase):
         self.assertIn(CONFIG, self.bash(f"git config -f {self.repo}/.git/config core.worktree /"))
 
 
+class ReviewRoundTwo(TrustBase):
+    """Security review round 2 of #114: a core.hooksPath outside the repo is guarded, wherever it points."""
+
+    def test_an_absolute_or_home_hooks_path_is_guarded_from_file_tools_one_liners_and_shell_writes(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-r", "-f", outside], check=False)
+        home = tempfile.mkdtemp()
+        self.addCleanup(subprocess.run, ["rm", "-r", "-f", home], check=False)
+        os.makedirs(os.path.join(home, "gh"))
+        for setting, folder in ((outside, outside), ("~/gh", os.path.join(home, "gh"))):
+            self.git("config", "core.hooksPath", setting)
+            hook, env = os.path.join(folder, "pre-push"), {"HOME": home}
+            for branch, refused in (("loop/001-export", True), ("main", False)):
+                self.git("checkout", "-q", "-B", branch)
+                for said in (self.write_tool(hook, env=env),
+                             self.bash(f"python3 -c \"open('{hook}','w').write('x')\"", env=env),
+                             self.bash(f"echo x > {hook}", env=env)):
+                    self.assertEqual("is not changed by an agent" in said or "hooks" in said, refused,
+                                     (setting, branch, said))
+            self.assertNotIn("is not changed by an agent", self.write_tool(os.path.join(home, "notes.txt"), env=env))
+
+
 if __name__ == "__main__":
     unittest.main()

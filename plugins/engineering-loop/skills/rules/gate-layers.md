@@ -39,7 +39,14 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   program's write (as above), to the repo's `.git/config`, `config.worktree` and `.claude/settings.json` or
   `.claude/settings.local.json` (of a linked worktree's top and of the main top) on every branch, and to a file in its
   hooks folder or the `core.hooksPath` folder where item sessions work; other files under `.git/` and `.claude/`
-  pass. The `core.worktree` refusal applies only to a repo saved by its own link, not to one a saved default names.
+  pass; the `core.hooksPath` folder is guarded wherever it points (`~` expanded, a relative path read against the
+  top). The `core.worktree` refusal applies only to a repo saved by its own link, not to one a saved default names.
+  Limits: the interpreter check refuses a command whose write goes elsewhere when it also quotes a guarded path
+  (split the command); it does not see a path built at run time (`chr()`, implicit string concatenation, `os.chdir`
+  then a relative open, `exec` of decoded text) or a launcher it does not read (`npx`, `uv run`, `python3 -m`,
+  `php -r`, `awk`, `tclsh`, `find -exec sh -c`). Settings that run a command (`remote.*.receivepack`,
+  `remote.*.uploadpack`, `*.proxy`, a `credential.helper` of `!...`) are not identity keys and are not refused by
+  this rule.
   While the saved links (`repos.json`) cannot be read, a write to a file named like the loop's state is refused by its
   name, since the gate cannot tell whose it is.
 - It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` (or `GH_REPO`, when there is no `-R`) only as
