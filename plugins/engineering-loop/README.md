@@ -42,7 +42,7 @@ about a real project's size.
 sub-agents, each in its own fresh session, so no session checks its own work.
 
 There is one orchestrator agent and two levels of loop. The **outer loop** is the `run` skill: it takes the
-orchestrator agent through the stages in order, and, when a requirement fails, back to plan and then build (at most twice). Each stage
+orchestrator agent through the stages in order, and, when a requirement fails, back to plan and then build: at most 2 verify cycles, so a fail returns to plan at most once. Each stage
 is an **inner loop**, run by that stage's own skill: start the stage's agents, check what they return yourself,
 send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
 follows at that point, which is also why a stage can be run on its own.

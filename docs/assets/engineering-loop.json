@@ -16,7 +16,7 @@
     "back_files": "returns",
     "commit": "commits",
     "open": "opens",
-    "back": "a fail goes back to plan, then build, at most twice"
+    "back": "a fail goes back to plan, then build, at most once"
   },
   "stages": [
     {
