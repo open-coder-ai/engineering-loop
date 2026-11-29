@@ -21,9 +21,10 @@ KEPT_CONTROLS = frozenset("\t\n\r")
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 RAW_HIDDEN = frozenset(("script", "style", "template", "noscript"))
 KEPT_ATTRIBUTES = frozenset(("href", "src", "open"))
+ZERO = r"(?:0+(?:\.0*)?|\.0+)(?![\d.])"  # 0, 00, 0.0, .0, 0. with any unit after it; not 0.5 or 05
 HIDDEN_STYLE = re.compile(
-    r"display:none|visibility:(?:hidden|collapse)|font-size:0(?![.\d]*[1-9])|opacity:0(?![.\d]*[1-9])"
-    r"|color:transparent|(?:left|top|right|text-indent):-\d{3,}|\\")
+    rf"display:none|visibility:(?:hidden|collapse)|font-size:{ZERO}|opacity:{ZERO}"
+    rf"|scale[xy]?\((?:[^),]*,)?{ZERO}|color:transparent|(?:left|top|right|text-indent):-\d{{3,}}|\\")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
 DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading

@@ -108,6 +108,21 @@ class Markup(unittest.TestCase):
             with self.subTest(hidden=hidden):
                 self.assertEqual(cleaned(f"a{hidden}b"), "ab")
 
+    def test_every_spelling_of_zero_hides_and_scale_zero_hides(self):
+        for style in ("opacity:.0", "opacity:00", "opacity:0.", "opacity:0%", "font-size:.0px", "font-size:00em",
+                      "font-size:0.000rem", "transform:scale(0)", "transform: scale(.0, 1)", "transform:scale(1,0)",
+                      "transform:scaleX(0)", "transform:scaleY(0.0)"):
+            with self.subTest(style=style):
+                self.assertEqual(cleaned(f'a<span style="{style}">hid</span>b'), "ab")
+
+    def test_ordinary_styles_are_left_unchanged(self):
+        for style in ("opacity:0.5", "opacity:.05", "opacity:05", "font-size:10px", "font-size:0.5em",
+                      "font-size:.01px", "transform:scale(1)", "transform:scale(0.5)", "transform:scale(1, 0.5)"):
+            with self.subTest(style=style):
+                text = f'a<span style="{style}">shown</span>b'
+                self.assertEqual(cleaned(text), "a<span>shown</span>b")
+        self.assertEqual(cleaned("a<span>shown</span>b"), "a<span>shown</span>b")
+
     def test_nested_hidden_elements_of_the_same_name_are_removed_to_the_matching_close(self):
         text = 'a<div style="display:none">x<div>y</div>hid</div>b<div>shown</div>'
         self.assertEqual(cleaned(text), "ab<div>shown</div>")
