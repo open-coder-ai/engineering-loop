@@ -94,8 +94,8 @@ what is marked, so that `check` and the challenger judge the finished folder.
    - that nothing merges into the default branch;
    - that at the end `finish` prints the final pull request command, and only the person opens and merges that pull
      request (decision Q9).
-   Then tell the person to read the folder and run `approve` in their own terminal: `check_backlog.py approve --by
-   [name]` with this plugin's script path printed for them. `approve` writes `approval.json` and the settings lines
+   Then tell the person to read the folder and run `approve` in their own terminal: `check_backlog.py approve
+   [project folder] --by [name]` with this plugin's script path printed for them. `approve` writes `approval.json` and the settings lines
    and commits nothing: tell the person to commit `approval.json` and the settings file (`engineering-loop.md`)
    themselves after approving. You never run `approve` and never edit the folder after it.
 11. **Start.** After the person says they approved: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"

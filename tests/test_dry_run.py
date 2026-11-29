@@ -209,7 +209,7 @@ class DryRun(Sandbox):
         self.assertEqual([line.split(":")[0] for line in settings.splitlines() if line.startswith("- ")], labels)
 
     def test_the_fixture_projects_own_tests_pass(self):
-        result = subprocess.run(["python3", "-m", "unittest", "discover", "-s", "tests"], cwd=self.production,
+        result = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=self.production,
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -380,7 +380,7 @@ class Cases(Sandbox):
         for name in CASES:
             with self.subTest(case=name):
                 self.begin(name)
-                result = subprocess.run(["python3", "-m", "unittest", "discover", "-s", "tests"], cwd=self.production,
+                result = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=self.production,
                                         capture_output=True, text=True, check=False)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("# Use case:", self.started)

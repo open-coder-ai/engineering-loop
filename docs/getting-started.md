@@ -75,7 +75,7 @@ Project mode is the loop's main use: one approval, then an unattended run throug
    requirements first, the design second (when there are screens) and the stack and where it runs after that.
    `check_backlog.py check` refuses a folder with any fault, and a backlog challenger
    agent attacks it in a fresh session, at most two rounds.
-2. **Approve once, yourself.** Read the folder. In your own terminal run `check_backlog.py approve --by <name>`; the
+2. **Approve once, yourself.** Read the folder. In your own terminal run `check_backlog.py approve <project folder> --by <name>`; the
    skill prints the command with the plugin's script path. The approval records the sha256 of every file you
    reviewed, so any later edit needs a new approval. Commit `approval.json` and the settings file yourself.
 3. **Preflight.** The skill runs `check_backlog.py verify-approval` and `preflight.py check`, and prints

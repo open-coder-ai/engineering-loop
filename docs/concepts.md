@@ -31,9 +31,10 @@ stay locked, loop files never enter the production repo, no code without a spec,
 secret-named files. It runs in three layers:
 
 1. As a hook in Claude Code. It reads the text of a Bash command before it runs, so it is a guard against
-   mistakes, not a boundary. A PowerShell tool call on a `loop/` branch is refused unread, because the gate reads
-   POSIX shell only. The hook also matches Write, Edit, MultiEdit and NotebookEdit calls and judges them by
-   path: it refuses an agent's write to the loop's own state files (see below) and passes any other file unread.
+   mistakes, not a boundary. When python runs the gate, a PowerShell tool call on any branch of a production repo the
+   loop knows, or in a dry run, is refused unread, because the gate reads POSIX shell only; elsewhere it passes.
+   With no python, the hook refuses only on a `loop/` branch. The hook also matches
+   Write, Edit, MultiEdit and NotebookEdit calls and judges them by path: it refuses an agent's write to the loop's own state files (see below) and passes any other file unread.
    A tool the matcher does not name is not seen. In a production repo the loop knows it also refuses, from any
    branch, a `git push` that forces or deletes: `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec or
    a `:branch` refspec.
@@ -58,7 +59,7 @@ rule. A person merging the pull request is the final control.
 ## Check packs
 
 A pack is a file of checks for one area a change touches: `api`, `ui`, `data`, `security`, `infra`,
-`dependencies`, `docs`. `select_checks.py` picks packs from the plan and again from the real diff; an area the diff
+`dependencies`, `docs`, `ai`. `select_checks.py` picks packs from the plan and again from the real diff; an area the diff
 touches that the plan did not declare is a finding. Packs name checks, not job titles.
 
 ## Project mode

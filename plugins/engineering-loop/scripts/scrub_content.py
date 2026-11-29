@@ -1,8 +1,16 @@
 """Strip hidden and invisible text from untrusted input (stdin to stdout) and report what was removed.
 
 Known limits: link titles, a code fence's info string, <svg>, <textarea>, <math> and YAML front matter are
-left in, and so is text hidden only by rendering (color, height:0, font-size:1px). A scrub reduces the surface;
-it does not remove prompt injection.
+left in, and so is text hidden only by rendering. Among those left in:
+- a colour that matches the background, or a transparent one: rgba(0,0,0,0), #0000, #ffffff00;
+- near-zero values: scale(0.0001), font-size:0.0001px or 1px, opacity:0.001;
+- height:0 without overflow:hidden; line-height:0 with it; the screen-reader-only width:1px;height:1px;
+  overflow:hidden;
+- translateX(-9999px), a negative offset under three digits, filter:opacity(0), clip-path:polygon(...) and an
+  inset under 50%;
+- a <style> class rule, CSS variables, transform:matrix(...) and a value built with calc(...).
+A hidden <p> or <li> that is never closed also removes the visible text after it.
+A scrub reduces the surface; it does not remove prompt injection.
 """
 import argparse
 import bisect
@@ -21,9 +29,16 @@ KEPT_CONTROLS = frozenset("\t\n\r")
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 RAW_HIDDEN = frozenset(("script", "style", "template", "noscript"))
 KEPT_ATTRIBUTES = frozenset(("href", "src", "open"))
+ZERO = r"[-+]?(?:0+(?:\.0*)?|\.0+)(?![\d.])"  # 0, -0, 00, 0.0, .0, 0. with any unit after it; not 0.5 or 05
+ZERO_UNIT = ZERO + r"[a-z%]*"
+START = r"(?<![\w-])"  # a whole property name: color, not background-color
 HIDDEN_STYLE = re.compile(
-    r"display:none|visibility:(?:hidden|collapse)|font-size:0(?![.\d]*[1-9])|opacity:0(?![.\d]*[1-9])"
-    r"|color:transparent|(?:left|top|right|text-indent):-\d{3,}|\\")
+    rf"display:none|visibility:(?:hidden|collapse)|font-size:{ZERO}|opacity:(?:{ZERO}|-)"
+    rf"|scale[xyz]?\((?:[^),]*[, ])?{ZERO}|scale3d\((?:[^),]*[, ])?{ZERO}|{START}scale:(?:[^; ]+ )?{ZERO}"
+    rf"|clip:rect\((?:{ZERO_UNIT}[, ]?){{4}}\)|clip-path:(?:inset\((?:[5-9]\d|\d{{3,}})(?:\.\d*)?%"
+    rf"|(?:circle|ellipse)\({ZERO})|{START}color:transparent|{START}(?:left|top|right|text-indent):-\d{{3,}}|\\")
+COLLAPSED = re.compile(rf"{START}(?:max-)?(?:height|width):{ZERO_UNIT}(?![^;!])")
+OVERFLOW_HIDDEN = re.compile(rf"{START}overflow(?:-[xy])?:(?:hidden|clip)")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
 DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
@@ -286,7 +301,7 @@ def check_clock():
 
 
 def strip_css(text):
-    """Return a style value with its /* */ comments and whitespace removed, in one linear scan."""
+    """Return a style value with its /* */ comments removed, whitespace dropped around punctuation, else one space."""
     parts, position = [], 0
     while True:
         check_clock()
@@ -299,7 +314,12 @@ def strip_css(text):
         parts.append(text[position:start])
         position = end + 2
     parts.append(text[position:])
-    return re.sub(r"\s+", "", "".join(parts))
+    return re.sub(r"\s*([:;,()!])\s*", r"\1", re.sub(r"\s+", " ", "".join(parts))).strip()
+
+
+def hidden_style(style):
+    """Say whether a style value hides its element: one hiding declaration, or a zero size with overflow hidden."""
+    return bool(HIDDEN_STYLE.search(style) or COLLAPSED.search(style) and OVERFLOW_HIDDEN.search(style))
 
 
 def is_hidden(name, attributes):
@@ -314,7 +334,10 @@ def is_hidden(name, attributes):
             return "hidden_block"
         if attr == "open":
             unopened = False
-        if attr == "style" and HIDDEN_STYLE.search(strip_css(text)):
+        if attr == "aria-hidden" and text.strip() == "true" or name == "font" and attr == "size" \
+                and re.fullmatch(r"\s*[-+]?0+\s*", text):
+            return "hidden_block"
+        if attr == "style" and hidden_style(strip_css(text)):
             return "hidden_block"
     return "hidden_block" if unopened else None
 
