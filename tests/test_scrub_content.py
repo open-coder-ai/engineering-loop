@@ -127,7 +127,8 @@ class Markup(unittest.TestCase):
         for style in ("clip:rect(0,0,0,0)", "clip: rect(0 0 0 0)", "clip:rect(0px, 0px, 0px, 0px)",
                       "clip-path:inset(50%)", "clip-path: inset(100%)", "clip-path:circle(0)",
                       "height:0;overflow:hidden", "width: 0px; overflow: hidden", "max-height:0;overflow-y:hidden",
-                      "height:0 !important;overflow:clip", "opacity:-1", "opacity: -0.5", "scale:0", "scale: 1 0",
+                      "height:0 !important;overflow:clip", "top:-9999px", "position:absolute; left: -999px",
+                      "text-indent:-9999px", "opacity:-1", "opacity: -0.5", "scale:0", "scale: 1 0",
                       "transform:scale(-0)", "transform:scale(+0)", "transform:scale3d(0,0,0)",
                       "transform:scale3d(1, 0, 1)", "transform:scaleZ(0)"):
             with self.subTest(style=style):
@@ -143,7 +144,8 @@ class Markup(unittest.TestCase):
         for style in ("clip:rect(0,10px,10px,0)", "clip-path:inset(10%)", "clip-path:circle(50%)", "height:0",
                       "overflow:hidden", "height:10px;overflow:hidden", "line-height:0;overflow:hidden",
                       "border-width:0;overflow:hidden", "min-height:0;overflow:hidden", "scale:1", "scale: 1 1",
-                      "transform:scale3d(1,1,1)", "background-color:transparent"):
+                      "transform:scale3d(1,1,1)", "background-color:transparent", "margin-top:-100px",
+                      "margin-left:-9999px", "padding-right:-100px"):
             with self.subTest(style=style):
                 self.assertEqual(cleaned(f'a<span style="{style}">shown</span>b'), "a<span>shown</span>b")
         for tag in ('<span aria-hidden="false">shown</span>', "<font size=3>shown</font>"):

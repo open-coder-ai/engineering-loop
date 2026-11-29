@@ -1,8 +1,15 @@
 """Strip hidden and invisible text from untrusted input (stdin to stdout) and report what was removed.
 
 Known limits: link titles, a code fence's info string, <svg>, <textarea>, <math> and YAML front matter are
-left in, and so is text hidden only by rendering: a colour that matches the background, height:0 without
-overflow:hidden, font-size:1px, a <style> class rule, transform:matrix(...) and a value built with calc(...).
+left in, and so is text hidden only by rendering. Among those left in:
+- a colour that matches the background, or a transparent one: rgba(0,0,0,0), #0000, #ffffff00;
+- near-zero values: scale(0.0001), font-size:0.0001px or 1px, opacity:0.001;
+- height:0 without overflow:hidden; line-height:0 with it; the screen-reader-only width:1px;height:1px;
+  overflow:hidden;
+- translateX(-9999px), a negative offset under three digits, filter:opacity(0), clip-path:polygon(...) and an
+  inset under 50%;
+- a <style> class rule, CSS variables, transform:matrix(...) and a value built with calc(...).
+A hidden <p> or <li> that is never closed also removes the visible text after it.
 A scrub reduces the surface; it does not remove prompt injection.
 """
 import argparse
@@ -29,7 +36,7 @@ HIDDEN_STYLE = re.compile(
     rf"display:none|visibility:(?:hidden|collapse)|font-size:{ZERO}|opacity:(?:{ZERO}|-)"
     rf"|scale[xyz]?\((?:[^),]*[, ])?{ZERO}|scale3d\((?:[^),]*[, ])?{ZERO}|{START}scale:(?:[^; ]+ )?{ZERO}"
     rf"|clip:rect\((?:{ZERO_UNIT}[, ]?){{4}}\)|clip-path:(?:inset\((?:[5-9]\d|\d{{3,}})(?:\.\d*)?%"
-    rf"|(?:circle|ellipse)\({ZERO})|{START}color:transparent|(?:left|top|right|text-indent):-\d{{3,}}|\\")
+    rf"|(?:circle|ellipse)\({ZERO})|{START}color:transparent|{START}(?:left|top|right|text-indent):-\d{{3,}}|\\")
 COLLAPSED = re.compile(rf"{START}(?:max-)?(?:height|width):{ZERO_UNIT}(?![^;!])")
 OVERFLOW_HIDDEN = re.compile(rf"{START}overflow(?:-[xy])?:(?:hidden|clip)")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")

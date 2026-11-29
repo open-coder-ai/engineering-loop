@@ -83,8 +83,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
-    # Unmeasured on a hosted runner. A review measured about 530 tests in 50 minutes on Windows; at that rate the
-    # 2179 tests take about 206 minutes, and 300 leaves about 46% over it, under GitHub's 360-minute job limit.
+    # Unverified: no hosted Windows run has been timed. Carbon's outside confirmation review reported about 530
+    # tests in 50 minutes on Windows (not a timed hosted run); at that rate the 2179 tests take about 206 minutes,
+    # and 300 leaves about 46% over it, under GitHub's 360-minute job limit.
     # tests/test_ci_jobs.py keeps this above that rate times the suite's test count.
     timeout-minutes: 300
     steps:

@@ -10,7 +10,8 @@ from test_workflows import ROOT, read, strip_comments
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 # The longest full-suite time recorded: 2430 s for 2174 tests on a 4-CPU Linux machine (pull request 116: 1890 s).
 MEASURED_SUITE_SECONDS = 2430
-# Windows, from a review's run: about 530 tests in 50 minutes. Not yet measured on GitHub's hosted runner.
+# Windows: about 530 tests in 50 minutes, as Carbon's outside confirmation review reported it, not a timed hosted
+# run. Unverified until a hosted Windows run is timed; then replace these with that run's numbers.
 WINDOWS_TESTS, WINDOWS_SECONDS = 530, 3000
 TESTS = os.path.dirname(os.path.abspath(__file__))
 
