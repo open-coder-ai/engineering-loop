@@ -79,13 +79,25 @@ which is the list to read before you decide a refusal that did not happen is a v
   `parallel` is refused, a `-c` setting with push in its value, or `--config-env`, is refused, and a command that git, `watch` or `parallel`
   runs is judged as a command. A command with a
   backslash-newline is read joined and with the line broken, and refused if either reading is. Not seen: a push run
-  by another program (`python -c`, a script of another interpreter), a shell function body (refused unread on every
-  branch of a known production repo), a server-side force or delete (`gh api`, a repository setting), a config file a program edits before
+  by another program (`python -c`, a script of another interpreter), a server-side force or delete (`gh api`, a repository setting), a config file a program edits before
   the push runs (a file-tool, shell or interpreter write to a known repo's `.git/config` is refused; an
-  interpreter's path built at run time, by `os.path.join`, `+` or pathlib's `/`, is not seen), `git --exec-path=<folder> push` (it needs a planted program), and a push run through a wrapper
-  the gate does not read (`busybox sh -c`, `strace`, `ssh-agent`); see
+  interpreter's path built at run time, by `os.path.join`, `+` or pathlib's `/`, is not seen), `git --exec-path=<folder> push` (it needs a planted program), and a push run by a program that reaches
+  git another way (`ssh-agent`, a program's own code), or a push inside a script file a shell runs (`bash file.sh`,
+  `sh < file.sh`). For a program the gate does not model (`unshare`, `runuser`, `chroot`, `strace` and the like), in a
+  known production repo, the words from `git` on are judged as git and the words from a shell on as a shell command,
+  and a substitution or variable followed by a push word is refused unread; a wrapper's command string (`su -c`,
+  `script -c`, `flock -c`, `watch`) and `parallel ::: '...'` are read as whole shell commands; a push the command's own settings send to another
+  address (`-c remote.origin.url`, `url.*.insteadOf`, an earlier `git config` or `git remote set-url`) and
+  `git send-pack` are refused in a known production repo; see
   `gate-layers.md`. The gate reads command text and cannot see every way a program can push: branch protection on
   the default branch is the backstop, and preflight check 4 reports what GitHub enforces there.
+- **It is checked against what bash and git actually do.** `tests/gate_differential/` runs about 5,000 commands
+  through real bash with stand-in git and wrappers (`sudo python3 tests/gate_differential/run.py`, Linux) and compares
+  the gate's verdict with a reading of the arguments git receives; `tests/test_gate_differential.py` holds the gate to
+  a fixed subset of those verdicts in every test run. The refusals left on correct commands are by design: a word the
+  gate cannot read literally (a variable, a glob, `$'...'`, an unclosed quote), and a command whose folder the gate
+  cannot see, which it reads as run in the repo: `su -l` or `su -` (they start in the user's home), `chroot` (it
+  runs in its new root), and `find -execdir` or `-okdir` (they run in each found file's folder).
 - **Only a person merges.** No agent approves, reviews or merges a pull request, and the gate refuses the
   commands that try. That is a rule the loop follows, and the gate checks it only in the ways listed.
 
