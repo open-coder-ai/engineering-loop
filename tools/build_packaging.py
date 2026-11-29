@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -61,7 +62,8 @@ def expected():
 def git(root, *args):
     """Return git's stdout in root, or None when the command fails."""
     try:
-        result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, check=False)
+        result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", check=False)
     except OSError:
         return None
     return result.stdout if result.returncode == 0 else None
@@ -147,6 +149,23 @@ def version_check(root, base, explicit=False):
                     f"plugins/engineering-loop/{SOURCE}, then run: python tools/build_packaging.py")
 
 
+def _writable_retry(function, path, _error):
+    """Give the owner write access to the failed path and its folder, never through a symlink, and retry once."""
+    for one in (os.path.dirname(path), path):
+        mode = os.lstat(one).st_mode
+        if not stat.S_ISLNK(mode):
+            os.chmod(one, mode | (stat.S_IRWXU if stat.S_ISDIR(mode) else stat.S_IRUSR | stat.S_IWUSR))
+    function(path)
+
+
+def remove_tree(path):
+    """Remove a folder tree, clearing the read-only bit Windows refuses to delete through."""
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=_writable_retry)
+    else:
+        shutil.rmtree(path, onerror=_writable_retry)
+
+
 def build(name, out):
     """Build the plugin as a folder for a tool that installs from a local folder and reads only its own manifest."""
     vendors = json.loads(read(os.path.join(ROOT, "tools", "vendors.json")))
@@ -170,7 +189,7 @@ def build(name, out):
     for folder in vendor["copies"]:
         target = os.path.join(out, folder)
         if os.path.isdir(target):
-            shutil.rmtree(target)
+            remove_tree(target)
         shutil.copytree(os.path.join(PLUGIN, folder), target, ignore=shutil.ignore_patterns("__pycache__"))
     if vendor["manifest"]:
         with open(os.path.join(out, vendor["manifest"]), "w", encoding="utf-8", newline="\n") as handle:
