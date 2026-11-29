@@ -87,6 +87,17 @@ class Uses(unittest.TestCase):
                 f"  - uses:\n      actions/cache@{SHA}\n  - uses: docker://alpine@sha256:{'ab' * 32}\n")
         self.assertEqual(self.lines(text), [])
 
+    def test_a_hash_inside_a_quoted_flow_value_is_no_comment(self):
+        self.assertEqual(self.lines('steps:\n  - {name: "step #1", uses: actions/checkout@v4}\n'), [2])
+        self.assertEqual(self.lines("steps:\n  - {name: 'it''s #2', uses: actions/checkout@v4}\n"), [2])
+        self.assertEqual(self.lines('steps:\n  - {name: a#b, uses: actions/checkout@v4}\n'), [2])
+        self.assertEqual(self.lines('steps:\n  - {name: x} # , uses: actions/checkout@v4\n'), [])
+
+    def test_an_explicit_uses_key_is_reported_because_it_is_not_read(self):
+        self.assertEqual(self.lines("steps:\n  - ? uses\n    : actions/checkout@v4\n"), [2])
+        self.assertEqual(self.lines("steps:\n  - ? 'uses'\n    : actions/checkout@v4\n"), [2])
+        self.assertEqual(self.lines("steps:\n  - ? name\n    : x\n"), [])
+
     def test_a_flow_value_closed_by_a_bracket_or_brace_is_cut_there(self):
         self.assertEqual(self.lines(f"steps: [{{uses: a/b@{SHA}}}]\n"), [])
 

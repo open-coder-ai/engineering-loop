@@ -15,6 +15,8 @@ REQUIREMENT_ID = re.compile(r"^R\d+$")
 ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
+BLOCK_START = re.compile(r"^(?: {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}"
+                         r"|<[A-Za-z/!?]|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)| {4}|\t)")
 
 
 def stop(message):
@@ -114,20 +116,32 @@ def section(text, heading):
     return lines
 
 
+def row_cells(line):
+    """Return the cells of one table line, outer pipes dropped and an escaped pipe read as a pipe."""
+    return [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(line.strip().strip("|"))]
+
+
 def table_rows(lines):
-    """Return the cells of every table body row in the lines, skipping header and separator rows."""
-    rows, seen_separator = [], False
+    """Return the cells of every table body row in the lines, skipping header and separator rows.
+
+    As on GitHub: a separator row holds a pipe and as many cells of dashes as the line before it (the header, outer
+    pipes optional); a body row needs no leading pipe, and the table runs on to a blank line or another block.
+    """
+    rows, seen_separator, header = [], False, None
     for line in lines:
         stripped = line.strip()
-        if not stripped.startswith("|"):
-            seen_separator = False
+        if seen_separator and stripped and (stripped.startswith("|") or not BLOCK_START.match(line)):
+            cells = row_cells(line)
+            if not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
+                rows.append(cells)
             continue
-        cells = [normalise(cell.replace("\\|", "|")) for cell in _CELL_SPLIT.split(stripped.strip("|"))]
-        if all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
-            seen_separator = True
+        seen_separator = False
+        cells = row_cells(line) if stripped else None
+        if (header is not None and cells and _CELL_SPLIT.search(stripped) and len(cells) == len(header)
+                and all(re.fullmatch(r":?-+:?", cell) for cell in cells)):
+            seen_separator, header = True, None
             continue
-        if seen_separator:
-            rows.append(cells)
+        header = cells if cells and (stripped.startswith("|") or not BLOCK_START.match(line)) else None
     return rows
 
 

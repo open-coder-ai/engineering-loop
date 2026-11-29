@@ -286,6 +286,18 @@ class Ci(Case):
         self.workflow("name: ci\non: push\n")
         self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
 
+    def test_fails_when_pull_request_is_only_a_key_nested_under_another_event(self):
+        self.workflow("name: ci\non:\n  workflow_dispatch:\n    inputs:\n      pull_request:\n"
+                      "        description: the pull request to test\n        required: true\n")
+        self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")
+
+    def test_passes_when_pull_request_is_an_event_beside_others_or_in_a_list(self):
+        for text in ("name: ci\non:\n  push:\n    branches: [main]\n  pull_request:\n",
+                     "name: ci\non:\n  - push\n  - pull_request\n"):
+            with self.subTest(text=text):
+                self.workflow(text)
+                self.assertEqual(self.status(preflight.check_ci)[0], "PASS")
+
     def test_fails_when_pull_requests_into_the_default_branch_are_filtered_out(self):
         self.workflow("name: ci\non:\n  pull_request:\n    branches:\n      - develop\n")
         self.assertEqual(self.status(preflight.check_ci)[0], "FAIL")

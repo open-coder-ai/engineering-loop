@@ -7,7 +7,8 @@ import subprocess
 import sys
 
 import loop_paths
-from check_sizing import changed_files, matches, parse_block, sizing_line
+import check_sizing
+from check_sizing import changed_files, parse_block, sizing_line
 from loop_md import console_replace, read_text, stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -73,6 +74,11 @@ def load_packs(folder, built_in):
             stop(f"check pack {path}: {name[:-3]} is a built-in area; name the pack differently")
         found[name[:-3]] = {**pack_header(path), "pack": path}
     return found
+
+
+def matches(path, patterns):
+    """Say whether a path matches an area or sensitive pattern, case folded: a renamed folder keeps its area."""
+    return check_sizing.matches(path.casefold(), [pattern.casefold() for pattern in patterns])
 
 
 def project_checks(repo, given):

@@ -52,6 +52,13 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn("- security: src/reports/guard.py removes: verify_password(user)", out)
 
+    def test_area_paths_match_whatever_the_case_of_the_changed_path(self):
+        write(self.repo, "src/AUTH/Login.py", "def enter():\n    return 1\n")
+        write(self.repo, "dockerfile", "FROM scratch\n")
+        _, out, _ = self.diff()
+        self.assertIn("- security: changed file src/AUTH/Login.py", out)
+        self.assertIn("- infra: changed file dockerfile", out)
+
     def test_documentation_mentioning_a_security_word_selects_only_docs(self):
         write(self.repo, "README.md", "start\nSet your password and api_key in the environment.\n")
         write(self.repo, "docs/guide.md", "DROP TABLE is never run.\n")

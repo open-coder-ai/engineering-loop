@@ -47,7 +47,7 @@ is an **inner loop**, run by that stage's own skill: start the stage's agents, c
 send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
 follows at that point, which is also why a stage can be run on its own.
 
-<p><img src="../../docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve; the folder is hashed and an edit needs a new approval. Preflight runs, then you start the driver, which stops on a reached budget, several failures in a row or your stop. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build, at most twice). An item can end parked or failed and wait for a person. A guard scan and merge check follow, then fast-forward onto the project branch, and the driver takes the next item. With no item left a final record is written and one pull request is opened; only a person merges it. Nothing reaches the default branch except that pull request. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, and the stop, parked, pull request and merge boxes carry the human badge." width="100%"></p>
+<p><img src="../../docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve; the folder is hashed and an edit needs a new approval. Preflight runs, then you start the driver, which stops on a reached budget, several failures in a row or your stop. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build, at most twice). An item can end parked or failed and wait for a person. A guard scan and merge check follow, then fast-forward onto the project branch, and the driver takes the next item. With no item left a final record is written and a person opens one pull request; only a person merges it. Nothing reaches the default branch except that pull request. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, and the stop, parked, pull request and merge boxes carry the human badge." width="100%"></p>
 
 | Stage | Command | Agents the orchestrator agent starts | Output |
 | --- | --- | --- | --- |
@@ -104,7 +104,7 @@ skills/
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py  check_task.py
             verify_record.py  verify_checkout.py  collect_run_summary.py  loop_gate.py  loop_git.py  merge_policy.py
             dry_run.py  dry_run_cases/    the sandbox for a dry run, and its built-in use cases
-hooks/      claude-hooks.json             runs loop_gate.py before git commit, gh pr create and gh pr merge
+hooks/      claude-hooks.json             runs loop_gate.py before each Bash, PowerShell and file-tool call
 ```
 `plugin.json` lists the agent files so Claude Code registers them as sub-agents.
 
@@ -254,8 +254,8 @@ the hook's folder or `$CLAUDE_PROJECT_DIR`. `sed -i`, `perl -i`, `dd of=` and `>
 repo are not scoped: they make no commit.
 
 `scripts/loop_gate.py` does the checking. The orchestrator agent runs it before each commit, pull request and merge
-in every tool. In Claude Code it also runs as a plugin hook on `git commit`, `gh pr create` and `gh pr merge` and
-refuses the command (seen refusing a commit, and staying silent on a non-loop branch, in Claude Code 2.1.330; the
+in every tool. In Claude Code it also runs as a plugin hook before every Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit
+call, and refuses a `git commit`, `gh pr create` or `gh pr merge` that breaks a rule (seen refusing a commit, and staying silent on a non-loop branch, in Claude Code 2.1.330; the
 changes below were tested but not seen in a real session).
 It is a hook in the agent, not a commit or CI gate: it judges the shell commands the agent runs, in the repo the
 agent is working in, and a commit made outside the agent is not checked. It does not fetch: it compares with the
@@ -263,7 +263,8 @@ remote as last fetched, so someone else's push since then is not seen. It checks
 filled, not that what they say is true.
 
 ### The hook
-`hooks/claude-hooks.json` runs one shell command before every Bash tool call, with a 60 second timeout:
+`hooks/claude-hooks.json` runs one shell command before every Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit
+tool call, with a 60 second timeout:
 - It picks `python3`, or `python` when there is no working `python3`, and runs the gate once (no `exec`), so the tool
   call's text is read once and a second interpreter can never run it again after the first has failed. Only exit 2
   blocks a command in Claude Code, so when the gate ends with any other non-zero exit the command maps it to 2 on a
@@ -279,8 +280,9 @@ filled, not that what they say is true.
 ### Windows
 The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
 and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up
-removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs;
-the Windows CI job is the only run on Windows.** The hook file's shell command needs a POSIX shell. Claude Code on
+removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs.
+A Windows CI job (`windows-2025`) is defined, but it was skipped on every CI run checked on 2026-11-28, so no run of
+the suite on Windows is recorded.** The hook file's shell command needs a POSIX shell. Claude Code on
 Windows with PowerShell 5.1 ran the hook in the six live project dry runs listed in
 [docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md), and the hook ran and
 the gate refused commands in those runs; what it was seen doing is listed under "What the gate was seen doing" on that page.
@@ -365,7 +367,9 @@ What stays:
   historical, and an invalid lock is refused, never skipped; a locked path must be a regular file at the commit and in
   the working tree; the lock history is read completely (every historical `tests-lock.json` under the project, in any
   folder with the same `NNN-` number, with no window of commits); and a hand-written change entry does not make a
-  changed locked file acceptable to `ci`.
+  changed locked file acceptable to `ci`. The history read has a budget of 120 s, 128 MiB and 2 MiB per blob, and past
+  it the read fails closed. The project lock's check that every merged item is in it reads, for each locked file, only
+  the last 500 commits that changed it.
 
 Auto-merge is as before: `pr-only` by default, and a person merging the pull request is the control.
 
@@ -482,8 +486,8 @@ Passing a model to a sub-agent has not been tried in any tool. The run summary's
 
 
 A person runs it in their own terminal: `start`, `resume`, `status`, `stop`, `finish`. It starts one fresh session per
-backlog item. It never opens or merges a pull request, never pushes to the default branch, and never edits the project
-folder apart from `status.json` and `status.md`.
+backlog item. It never opens or merges a pull request, never pushes to the default branch, and in the project folder it edits only `status.json` and `status.md`, commits
+the project's `tests-lock.json` as items merge, and writes the final record `project-verify.md` at `finish`.
 
 - **What it trusts.** The unit-test commands, the budget, the time limit and the project branch come only from
   `preflight.md`, whose hash is checked against `approval.json` before every item. The settings file is not read for

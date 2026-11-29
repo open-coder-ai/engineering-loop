@@ -1422,7 +1422,7 @@ class LoopGate(RepoCase):
         self.assertEqual(self.shell_hook({}, "git commit -am wip"), (0, "", ""))
         self.assertEqual(self.shell_hook({}, "git status", cwd=os.path.dirname(self.repo)), (0, "", ""))
 
-    def test_B1_an_error_while_judging_is_a_refusal_on_a_loop_branch_and_in_a_dry_run_and_silent_elsewhere(self):
+    def test_B1_an_error_while_judging_is_a_refusal_in_a_known_repo_on_any_branch_and_in_a_dry_run_silent_elsewhere(self):
         with mock.patch.object(loop_gate, "judge", side_effect=RuntimeError("boom")):
             code, answer = self.in_process_hook("git status")
             self.assertEqual(code, 0)
@@ -1431,7 +1431,7 @@ class LoopGate(RepoCase):
             self.assertIn("RuntimeError: boom", answer["permissionDecisionReason"])
             self.assertEqual(self.in_process_hook("git status", cwd=os.path.dirname(self.repo)), (0, None))
             self.git("checkout", "-q", "main")
-            self.assertEqual(self.in_process_hook("git status"), (0, None))
+            self.assertEqual(self.in_process_hook("git status")[1]["permissionDecision"], "deny")
             self.dry_run()
             code, answer = self.in_process_hook("git status")
             self.assertEqual(code, 0)
@@ -1704,13 +1704,13 @@ class LoopGate(RepoCase):
                         f"cat {claim}"):
             self.assertIsNone(self.hook(command), command)
 
-    def test_a_powershell_call_is_refused_where_the_loop_judges_and_silent_elsewhere(self):
+    def test_a_powershell_call_is_refused_in_a_known_repo_on_any_branch_and_silent_elsewhere(self):
         for command in ("Get-ChildItem", "git commit -am wip", "& git status"):
             answer = self.hook(command, tool="PowerShell")
             self.assertIn("Run it with the Bash tool", answer["permissionDecisionReason"], command)
             self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
         self.git("checkout", "-q", "main")
-        self.assertIsNone(self.hook("git commit -am wip", tool="PowerShell"))
+        self.assertIn("Run it with the Bash tool", self.hook("git commit -am wip", tool="PowerShell")["permissionDecisionReason"])
         with tempfile.TemporaryDirectory() as unknown:
             self.assertIsNone(self.hook("git commit -am wip", cwd=unknown, tool="PowerShell"))
 

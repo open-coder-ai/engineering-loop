@@ -9,7 +9,7 @@ TO_FILL = "to fill in"
 LIMIT = check_backlog.DEFAULT_LIMIT
 MAX_BYTES = 2_000_000
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f\x85\u2028\u2029]")
-HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+HEADING = re.compile(r"(#{1,6})\s+(.*)")  # one reading, linear: the closing #s are stripped in code
 CHECKBOX = re.compile(r"^\s*-\s*\[[ xX]\]\s*(.*)$")
 BULLET = re.compile(r"^(\s*)[-*]\s+(.*\S)\s*$")
 
@@ -92,7 +92,8 @@ def sections(text, level):
             fence = None if fence else marker
         head = None if fence or marker else HEADING.match(line)
         if head and len(head.group(1)) <= level:
-            current = [head.group(2), []] if len(head.group(1)) == level else None
+            title = head.group(2).rstrip().rstrip("#").rstrip()
+            current = [title, []] if len(head.group(1)) == level else None
             if current:
                 found.append(current)
         elif current is not None:

@@ -1,9 +1,11 @@
 """Strip hidden and invisible text from untrusted input (stdin to stdout) and report what was removed.
 
-Known limits: link titles, <svg>, <textarea>, <math> and YAML front matter are left in, and so is text hidden only
-by rendering (color, height:0, font-size:1px). A scrub reduces the surface; it does not remove prompt injection.
+Known limits: link titles, a code fence's info string, <svg>, <textarea>, <math> and YAML front matter are
+left in, and so is text hidden only by rendering (color, height:0, font-size:1px). A scrub reduces the surface;
+it does not remove prompt injection.
 """
 import argparse
+import bisect
 import html
 import re
 import sys
@@ -24,6 +26,24 @@ HIDDEN_STYLE = re.compile(
     r"|color:transparent|(?:left|top|right|text-indent):-\d{3,}|\\")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
+DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
+                        r"\[(?!\^)((?:[^\]\\\n]|\\.){1,999})\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)"
+                        r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$\n?", re.MULTILINE)
+ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
+INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"
+                        r"|</[A-Za-z][A-Za-z0-9-]*\s*>")
+AUTOLINK = re.compile(r"<[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*>|<[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9]"
+                      r"(?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>")
+CONTAINER = re.compile(r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)])(?=[ \t]|$))*[ \t]*")
+HTML_START = re.compile(r"<(?:[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|/[A-Za-z]|[!?])")
+HTML_ENDS = ((re.compile(r"<(?:script|pre|style|textarea)(?=[\s>]|$)", re.I),
+              re.compile(r"</(?:script|pre|style|textarea)>", re.I)),
+             (re.compile(r"<!--"), re.compile(r"-->")), (re.compile(r"<\?"), re.compile(r"\?>")),
+             (re.compile(r"<!\[CDATA\["), re.compile(r"\]\]>")), (re.compile(r"<![A-Za-z]"), re.compile(r">")))
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
+                             r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
+LIST_ITEM = re.compile(r"^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)")
 COMMENT_LINE = re.compile(r"^[ \t]{0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)(?:[ \t]+(?:\([^\n]*\)|\"[^\n]*\"|'[^\n]*'))?[ \t]*$",
                           re.MULTILINE)
 
@@ -82,10 +102,12 @@ def drop_entities(text, found):
 
 def drop_comments(text, found):
     """Remove HTML comments (an unterminated one to the end) and other <!...> or <?...> declarations."""
-    out, position = [], 0
+    out, position, other = [], 0, -2
     while True:
+        check_clock()
         start = text.find("<!", position)
-        other = text.find("<?", position)
+        if other != -1 and other < position:
+            other = text.find("<?", position)
         if other != -1 and (start == -1 or other < start):
             start = other
         if start == -1:
@@ -145,6 +167,116 @@ def tokenize(text):
 
 
 DEADLINE = [None]
+RECEIVED = [None]  # the text as given: Markdown's reading of it is GitHub's; a pass can make new code fences
+
+
+def block_lines(text):
+    """Return (offset, line, kind) for each line: kind is html, code, quote, blank or text, as Markdown reads it."""
+    found, offset, html_end, fence, previous, listed = [], 0, None, None, "blank", False
+    for line in text.splitlines(keepends=True):
+        bare = line.rstrip("\r\n")
+        kind = "text"
+        if html_end is not None:
+            kind = "html"
+            if html_end == "blank" and not bare.strip():
+                kind, html_end = "blank", None
+            elif html_end != "blank" and html_end.search(bare):
+                html_end = None
+        elif fence:
+            kind = "code"
+            close = FENCE.match(bare)
+            if close and close.group(1)[0] == fence[0] and len(close.group(1)) >= len(fence):
+                fence = None if not close.group(2).strip() else fence
+        elif not bare.strip():
+            kind = "blank"
+        elif FENCE.match(bare) and not (FENCE.match(bare).group(1)[0] == "`" and "`" in FENCE.match(bare).group(2)):
+            kind, fence = "code", FENCE.match(bare).group(1)
+        elif (bare.startswith(("    ", "\t")) and previous in ("blank", "code") and not listed
+              and not bare.lstrip().startswith(">")):
+            kind = "code"
+        else:
+            rest = bare[CONTAINER.match(bare).end():]
+            if HTML_START.match(rest):
+                kind = "html"
+                html_end = next((end for start, end in HTML_ENDS if start.match(rest)), "blank")
+                if html_end != "blank" and html_end.search(rest[2:]):
+                    html_end = None
+            elif bare.lstrip().startswith(">"):
+                kind = "quote"
+        if kind not in ("blank", "html", "code") or kind == "html" and previous != "html":
+            listed = bool(LIST_ITEM.match(bare)) or (listed and bare[:1] in (" ", "\t"))
+        found.append((offset, line, kind))
+        previous = kind if kind != "quote" else "text"
+        offset += len(line)
+    return found
+
+
+def code_spans(chunk, base, spans, escaped):
+    """Add the code spans of a paragraph's text to spans, and the offset of each backslash-escaped < to escaped."""
+    runs = {}
+    for run in re.finditer(r"`+", chunk):
+        runs.setdefault(len(run.group(0)), []).append(run.start())
+    index, length = 0, len(chunk)
+    while index < length:
+        char = chunk[index]
+        if char == "\\":
+            if chunk[index + 1:index + 2] == "<":
+                escaped.append(base + index + 1)
+            index += 2
+            continue
+        if char == "<":  # an autolink or a tag that starts first wins: a backtick in it opens no code span
+            found = AUTOLINK.match(chunk, index) or INLINE_TAG.match(chunk, index)
+            index = found.end() if found else index + 1
+            continue
+        if char != "`":
+            index += 1
+            continue
+        run = index
+        while run < length and chunk[run] == "`":
+            run += 1
+        closers = runs.get(run - index, [])
+        at = bisect.bisect_left(closers, run)
+        if at < len(closers):
+            end = closers[at] + run - index
+            spans.append((base + index, base + end))
+            index = end
+        else:
+            index = run
+
+
+def markdown_reading(text, by_line=False):
+    """Return (sorted literal spans, sorted html spans): text Markdown shows as written, and raw HTML blocks.
+
+    A code span is looked for within a paragraph, ended at any line that starts another block; by_line looks within
+    each line only, a second reading a start tag must also be code in before it is taken as text."""
+    literal, html_spans, escaped, chunk, start = [], [], [], [], 0
+    for offset, line, kind in block_lines(text) + [(len(text), "", "blank")]:
+        if kind == "text":
+            if chunk and (by_line or LIST_ITEM.match(line) or PARAGRAPH_BREAK.match(line)):
+                code_spans("".join(chunk), start, literal, escaped)
+                chunk = []
+            if not chunk:
+                start = offset
+            chunk.append(line)
+            if re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", line):
+                code_spans("".join(chunk), start, literal, escaped)
+                chunk = []
+            continue
+        if chunk:
+            code_spans("".join(chunk), start, literal, escaped)
+            chunk = []
+        if kind == "code":
+            literal.append((offset, offset + len(line)))
+        elif kind == "html":
+            html_spans.append((offset, offset + len(line)))
+    literal += [(position, position + 1) for position in escaped]
+    return sorted(set(literal)), html_spans
+
+
+def inside(spans, position):
+    """Say whether a position falls in one of the sorted, non-overlapping (start, end) spans."""
+    at = bisect.bisect_right(spans, (position, float("inf"))) - 1
+    return at >= 0 and spans[at][0] <= position < spans[at][1]
 
 
 def check_clock():
@@ -205,9 +337,15 @@ def clean_tag(piece, found):
 def drop_hidden_blocks(text, found):
     """Remove hidden HTML elements with their content, and every attribute but href and src from the rest."""
     pieces, out, index, broken = tokenize(text), [], 0, 0
+    literal, raw_html = markdown_reading(text)
+    line_literal = markdown_reading(text, by_line=True)[0] if text == RECEIVED[0] else []
+    starts, offset = [], 0
+    for piece in pieces:
+        starts.append(offset)
+        offset += len(piece[5] if piece[0] == "tag" else piece[1])
     while index < len(pieces):
         check_clock()
-        piece = pieces[index]
+        piece, at = pieces[index], starts[index]
         index += 1
         if piece[0] == "unterminated":
             found["hidden_block"] = found.get("hidden_block", 0) + 1
@@ -222,9 +360,11 @@ def drop_hidden_blocks(text, found):
             found["html_comment"] = found.get("html_comment", 0) + 1
             continue
         _, closing, name, attributes, selfclosing, _raw = piece
-        reason = None if closing else is_hidden(name, attributes)
+        shows_tag = inside(literal, at) and inside(line_literal, at)  # code in both readings of the text as given
+        reason = None if closing or shows_tag else is_hidden(name, attributes)
         if not reason:
-            out.append(clean_tag(piece, found))
+            shown = inside(literal, at) or not inside(raw_html, at) and not INLINE_TAG.fullmatch(_raw)
+            out.append(_raw if shown else clean_tag(piece, found))  # text Markdown shows as written stays
             continue
         found[reason] = found.get(reason, 0) + 1
         if name in VOID:
@@ -234,12 +374,19 @@ def drop_hidden_blocks(text, found):
             nxt = pieces[index]
             index += 1
             if nxt[0] == "tag" and nxt[2] == name:  # <div/> opens a div: HTML ignores "/" on a non-void tag
+                if inside(literal, starts[index - 1]) and (nxt[1] or inside(line_literal, starts[index - 1])):
+                    continue  # a tag Markdown shows as text (code, a backslash) does not open or close the element
                 depth += -1 if nxt[1] else 1
     return "".join(out)
 
 
-def drop_image_alt(text):
-    """Return (text with the alt text of each ![alt](url) or ![alt][ref] image removed, count); one linear scan."""
+def label(text):
+    """Return a link label as Markdown matches it: case folded, runs of whitespace made one space."""
+    return " ".join(text.split()).casefold()
+
+
+def drop_image_alt(text, labels=frozenset()):
+    """Return (text with the alt text of each ![alt](url), ![alt][ref] or defined ![ref] image removed, count)."""
     out, position, alts, close = [], 0, 0, -1
     while True:
         start = text.find("![", position)
@@ -249,7 +396,7 @@ def drop_image_alt(text):
             close = text.find("]", start + 2)
             if close == -1:
                 break
-        if close > start + 2 and text[close + 1:close + 2] in ("(", "["):
+        if close > start + 2 and (text[close + 1:close + 2] in ("(", "[") or label(text[start + 2:close]) in labels):
             out.append(text[position:start + 2])
             position = close
             alts += 1
@@ -260,10 +407,47 @@ def drop_image_alt(text):
     return "".join(out), alts
 
 
+def definitions(text):
+    """Return (start, end, label) of each link reference definition Markdown reads: not in code or HTML, and not a
+    paragraph's continuation line."""
+    found, previous, defined = [], None, False
+    for offset, line, kind in block_lines(text):
+        match = DEFINITION.match(line) if kind in ("text", "quote") else None
+        opens = (previous is None or previous[1] in ("blank", "html", "code") or defined or LIST_ITEM.match(line)
+                 or re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", previous[0]) or kind == "quote" != previous[1])
+        defined = bool(match and opens)
+        if defined:
+            found.append((offset, offset + len(line), label(match.group(1))))
+        previous = (line, kind)
+    return found
+
+
+def drop_definitions(text, found_lines):
+    """Return (text without the link reference definitions no link or image uses, count): Markdown shows none.
+
+    A label written inside code is not a use."""
+    pieces, last = [], 0
+    for start, end, _ in found_lines:
+        pieces.append(text[last:start])
+        last = end
+    rest = "".join(pieces) + text[last:]
+    literal = markdown_reading(rest)[0]
+    used = {label(each.group(1)) for each in re.finditer(r"\[((?:[^\[\]\\]|\\.)*)\]", rest)
+            if not inside(literal, each.start())}
+    parts, last, count = [], 0, 0
+    for start, end, name in found_lines:
+        if name not in used:
+            parts.append(text[last:start] + ("\n" if text[start:end].endswith("\n") else ""))
+            last, count = end, count + 1
+    return "".join(parts) + text[last:], count
+
+
 def drop_markdown(text, found):
-    """Remove markdown comments ([//]: # (x)) and the alt text of images."""
+    """Remove markdown comments ([//]: # (x)), unused link definitions and the alt text of images."""
     text, hits = COMMENT_LINE.subn("", text)
-    text, alts = drop_image_alt(text)
+    text, alts = drop_image_alt(text, {name for _, _, name in definitions(text)})
+    text, unused = drop_definitions(text, definitions(text))
+    hits += unused
     for kind, count in (("markdown_comment", hits), ("image_alt_text", alts)):
         if count:
             found[kind] = found.get(kind, 0) + count
@@ -273,7 +457,7 @@ def drop_markdown(text, found):
 def scrub(text):
     """Return (cleaned text, counts by kind), repeating every step until nothing more changes."""
     found = {}
-    DEADLINE[0] = time.monotonic() + MAX_SECONDS
+    DEADLINE[0], RECEIVED[0] = time.monotonic() + MAX_SECONDS, text
     for _ in range(MAX_PASSES):
         check_clock()
         before = text

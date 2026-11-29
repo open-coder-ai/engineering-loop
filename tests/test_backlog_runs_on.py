@@ -38,6 +38,13 @@ class RunsOn(Folder):
         self.assertEqual((code, out.startswith("check_backlog: ok")), (0, True), out)
 
 
+class SeparatorOnly(RunsOn):
+    """A table that is only a separator line is a finding, not a crash."""
+
+    def test_a_separator_only_table_is_refused_with_a_message(self):
+        self.refused(runs_on("|---|\n"), "has neither an environment row nor a 'none: [reason]' line")
+
+
 class EmptyOrPlaceholderCell(RunsOn):
     """A row with an empty or [placeholder] cell is refused, naming the row and the column."""
 

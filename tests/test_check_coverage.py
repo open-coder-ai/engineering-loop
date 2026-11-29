@@ -91,6 +91,17 @@ class CheckCoverage(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("2 requirement(s)", out)
 
+    def test_a_row_github_shows_without_a_leading_pipe_is_a_requirement(self):
+        spec = SPEC.replace("| R2 | When the report", "R3 | When a user without the admin role exports, the system "
+                            "refuses it | unit\n| R2 | When the report")
+        code, out, _ = cover(self.folder(spec=spec, verify=None), "--stage", "plan")
+        self.assertEqual(code, 1, out)
+        self.assertIn("plan.md: R3 is missing", out)
+        ended = SPEC.replace("| R2 | When the report", "- a list item ends the table\n| R2 | When the report")
+        self.assertIn("1 requirement(s)", cover(self.folder(spec=ended, plan=PLAN.replace(
+            "| R2 | When the report is empty, the system   returns a header row only | export.py | unit: empty |\n", ""),
+            verify=None), "--stage", "plan")[1])
+
     def test_padding_inside_a_cell_is_not_a_wording_change(self):
         self.assertEqual(cover(self.folder())[0], 0)
 
