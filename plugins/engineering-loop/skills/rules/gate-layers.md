@@ -22,6 +22,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   with --receive-pack or --upload-pack, a raw git -c remote.origin.uploadpack pull without -C, a variable set by bash -c,
   declare -x, xargs env or find -exec. A person's own session
   has none of these denied, and the gate does not stop them there. Widening an allow rule makes them reachable: add the check first.
+- The hook command refuses on every branch when the gate process stops with a non-zero exit (the gate exits 0 for
+  every verdict), and refuses on a loop branch only when no python is on PATH.
 - It reads Bash commands only as text. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose
   syntax it cannot read (backtick escapes, the `&` call operator, other quoting). In a known production repo (any
   branch) or in a dry-run sandbox it refuses such a call unread and says to run the command with the Bash tool; anywhere else it stays silent,
