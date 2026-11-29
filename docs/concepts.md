@@ -31,8 +31,9 @@ stay locked, loop files never enter the production repo, no code without a spec,
 secret-named files. It runs in three layers:
 
 1. As a hook in Claude Code. It reads the text of a Bash command before it runs, so it is a guard against
-   mistakes, not a boundary. A PowerShell tool call on any branch of a production repo the loop knows, or in a
-   dry run, is refused unread, because the gate reads POSIX shell only; elsewhere it passes. The hook also matches
+   mistakes, not a boundary. When python runs the gate, a PowerShell tool call on any branch of a production repo the
+   loop knows, or in a dry run, is refused unread, because the gate reads POSIX shell only; elsewhere it passes.
+   With no python, the hook refuses only on a `loop/` branch. The hook also matches
    Write, Edit, MultiEdit and NotebookEdit calls and judges them by path: it refuses an agent's write to the loop's own state files (see below) and passes any other file unread.
    A tool the matcher does not name is not seen. In a production repo the loop knows it also refuses, from any
    branch, a `git push` that forces or deletes: `-f`, `--force*`, `--mirror`, `--prune`, `--delete`, a `+` refspec or
