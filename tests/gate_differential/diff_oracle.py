@@ -81,12 +81,15 @@ def judge_one(record, fx, notes):
         notes.append(f"not a git command: {word}")
         return []
     found = []
+    if word in ("push", "fetch", "pull", "ls-remote"):
+        found += [f"-c {key} runs a program to reach the remote"
+                  for key in diff_oracle_more.transport(options, env)][:1]
     if word == "push":
-        found = push(rest, config, fx, notes)
+        found += push(rest, config, fx, notes)
     elif word in ("send-pack", "http-push"):
         found = [f"{word} sends to an address, not a remote"]
     elif word in ("fetch", "pull", "ls-remote"):
-        found = fetch(word, rest, config, fx, notes)
+        found += fetch(word, rest, config, fx, notes)
     elif word == "commit":
         found = diff_replay.commit(record, fx, notes)
     elif word in diff_replay.MOVERS or word == "config":

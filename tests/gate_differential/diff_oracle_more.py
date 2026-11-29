@@ -10,6 +10,7 @@ globs, written out here from the docs rather than taken from the gate's own patt
 import fnmatch
 import re
 
+import diff_git
 import diff_replay
 
 LOOP = re.compile(r"^loop/\d+-")
@@ -19,7 +20,12 @@ RUNS = ("core.sshcommand", "core.fsmonitor", "core.pager", "core.editor", "core.
         "core.alternaterefscommand", "sequence.editor", "diff.external", "diff.*.textconv", "diff.*.command",
         "merge.*.driver", "credential.helper", "credential.*.helper", "filter.*.clean", "filter.*.smudge",
         "filter.*.process", "gpg.program", "gpg.*.program", "gpg.ssh.defaultkeycommand", "mergetool.*.cmd",
-        "difftool.*.cmd", "sendemail.sendmailcmd", "browser.*.cmd", "pager.*")
+        "difftool.*.cmd", "sendemail.sendmailcmd", "browser.*.cmd", "pager.*", "remote.*.uploadpack",
+        "remote.*.receivepack", "uploadpack.packobjectshook", "protocol.*.allow", "protocol.allow")
+# The settings a network command uses to reach the remote by running a program (gate-layers.md): given with -c to
+# a fetch, pull, push or ls-remote in a known repo, the command is refused.
+TRANSPORT = ("core.sshcommand", "core.gitproxy", "core.askpass", "remote.*.uploadpack", "remote.*.receivepack",
+             "protocol.*.allow", "protocol.allow", "credential.helper", "credential.*.helper")
 
 
 def branch_name(ref):
@@ -47,3 +53,9 @@ def judge(word, record, fx, notes):
 def refmap(flags):
     """Say whether a fetch or pull gives --refmap, which the gate refuses unread in a known repo."""
     return any(flag == "refmap" and not unset for flag, _, unset in flags)
+
+
+def transport(options, env):
+    """Return the -c settings (and GIT_CONFIG_* ones) of a git call that run a program to reach the remote."""
+    return [key for key, _ in diff_git.config_of(options, env)
+            if any(fnmatch.fnmatchcase(key.lower(), pattern) for pattern in TRANSPORT)]

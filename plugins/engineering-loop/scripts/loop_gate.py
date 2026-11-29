@@ -1309,6 +1309,8 @@ def programs(command, cwd, variables=None):
             for line in gate_wrappers.parallel_commands(tokens[1:], PARALLEL_VALUES):
                 found.extend(programs(line, folder, variables))
         elif carried(tokens):
+            if program_name(tokens[0]) == "find":
+                found.append((tokens, folder, text))  # its own words still name what -exec or -delete acts on
             for run in carried(tokens):
                 run = settled(run, variables)
                 if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_push(run):
@@ -2397,6 +2399,29 @@ def plain_name(token):
     return os.path.join(head, stripped) if stripped and tail not in (".", "..") else text
 
 
+def feeds_writer(command):
+    """Say whether a command pipes words into xargs or parallel running a program that does not only read them, so
+    the words of every piece count as that program's (find P | xargs rm)."""
+    for tokens, _, _ in programs_flat(command):
+        if program_name(tokens[0]) in ("xargs", "parallel"):
+            run = carried(tokens)
+            name = program_name(run[0][0]) if run and run[0] else "echo"
+            if not gate_trust.reads_only(name, run[0][1:] if run else []):
+                return True
+    return False
+
+
+def programs_flat(command):
+    """Return each simple command's words as the splitter reads them, launchers not followed (for feeds_writer)."""
+    found = []
+    for depth, text, _ in simple_commands(without_heredocs(gate_lines.joined(command))):
+        if depth in (1, -1):
+            continue
+        tokens = words(text)
+        found += [(unwrapped(tokens), None, text)] if tokens and unwrapped(tokens) else []
+    return found
+
+
 class Judge:
     """Judge one shell command text: every commit, pull request and merge in it, and every part it cannot read."""
 
@@ -2409,7 +2434,7 @@ class Judge:
         self.roots, self.swept = {}, {}
         self.switched, self.worktree, self.started = {}, None, set()
         self.addressed = False
-        self.source, self.unseen_files = None, []
+        self.source, self.unseen_files, self.feeds = None, [], False
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2417,6 +2442,7 @@ class Judge:
         command = current_branch_pushes(gate_lines.joined(command))
         self.start = self.start or cwd
         self.source = self.source or command
+        self.feeds = self.feeds or feeds_writer(command)
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):
                 self.lost = True
@@ -2435,9 +2461,10 @@ class Judge:
                 word = tokens[2] if len(tokens) > 2 else ""
                 found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if self.watched(tokens, folder) else []
             else:
-                found += self.hidden_run(tokens, folder, text, depth, hops, command) if gate_wrappers.hidden(
-                    tokens, program_name, command) else []
-                found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command)
+                hidden = gate_wrappers.hidden(tokens, program_name, command)
+                found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
+                found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
+                                                                          outer=bool(hidden))
         return found
 
     @staticmethod
@@ -2455,6 +2482,13 @@ class Judge:
         """
         kind, at = gate_wrappers.hidden(tokens, program_name, command)
         rest = tokens[at:]
+        name = program_name(tokens[0])
+        if name in gate_wrappers.FOLDER_PROGRAMS:
+            moved = gate_wrappers.working_folder(name, tokens[1:at])
+            if moved is None or moved and EXPANSION.search(moved):
+                return [f"{UNREADABLE} ({name} runs the command in a folder the gate cannot tell)."] \
+                    if self.guarded(folder) else []
+            folder = os.path.join(folder, drive_path(os.path.expanduser(moved))) if moved else folder
         if kind == "wrapper":
             return self.run(shlex.join(rest), folder, depth + 1, hops) if depth < SCRIPT_DEPTH else self.unreadable(
                 folder, "wrappers nest too deep")
@@ -2527,8 +2561,19 @@ class Judge:
         except CannotCheck as error:
             return [f"the gate could not check this {event}: {error}"]
 
-    def simple(self, tokens, folder, text, depth, hops, source):
-        """Return the findings for one simple command."""
+    def simple(self, tokens, folder, text, depth, hops, source, outer=False):
+        """Return the findings for one simple command: whether its words reach the plugin root, then its rules.
+
+        A program the gate does not read (outer) is judged by what it runs, not by its own words.
+        """
+        program = program_name(tokens[0])
+        git_word = subcommand(tokens[1:], GIT_VALUE_FLAGS)[1] if program == "git" else None
+        reach = [] if outer or not self.feeds and gate_trust.reads_only(program, tokens[1:], git_word) else \
+            gate_trust.plugin_words(program, tokens[1:], folder)
+        return list(dict.fromkeys(reach + self.simple_rules(tokens, folder, text, depth, hops, source)))
+
+    def simple_rules(self, tokens, folder, text, depth, hops, source):
+        """Return the findings of the loop's rules for one simple command."""
         program = program_name(tokens[0])
         if program.startswith("git-") and len(program) > 4:
             return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())
@@ -2544,11 +2589,8 @@ class Judge:
                                                                   tokens[1:], folder)))
             if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
                 return found
-        plugin = gate_trust.plugin_words(program, tokens[1:], folder) if program in gate_trust.PLUGIN_TOUCHERS else []
         if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
-            return list(dict.fromkeys(plugin + self.hook_files(program, tokens[1:], folder)))
-        if plugin:
-            return plugin
+            return self.hook_files(program, tokens[1:], folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
         if BRACES.search(tokens[0]) and GITWORD.search(tokens[0]):
@@ -2577,6 +2619,10 @@ class Judge:
         strange = gate_options.global_unknown(rest[:index])
         if strange and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.GLOBAL_REFUSAL.format(flags=" ".join(strange)))
+        transport = [setting.partition("=")[0] for flag, setting in option_pairs(rest[:index])
+                     if flag == "-c" and gate_trust.TRANSPORT_KEY.match(setting.partition("=")[0])]
+        if transport and word in NETWORK_WORDS and (known(where) or dry_run_sandbox(where) is not None):
+            hidden.append(gate_trust.TRANSPORT_REFUSAL.format(word=word, key=transport[0]))
         unread = gate_options.read(word, rest[index + 1:])[2] if word in NETWORK_WORDS else []
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
@@ -3025,8 +3071,11 @@ class Judge:
         file."""
         literals = gate_trust.written_words(text)
         how = "an interpreter's code writes it"
+        reached = [path for path in (os.path.realpath(os.path.join(folder, literal)) for literal in literals)
+                   if path != os.sep and gate_trust.in_plugin(path, above=True)]
         return list(dict.fromkeys(self.specs_files(literals, folder, how)
-                                  + gate_trust.protected(literals, folder, how, known, hooks_folders)))
+                                  + gate_trust.protected(literals, folder, how, known, hooks_folders)
+                                  + gate_trust.plugin_refusal(reached, folder, how)))
 
     def words_reach(self, program, args, folder):
         """Return the refusal for a cp, mv, ln, install, rsync or rm whose words reach a run's own files.
@@ -3310,6 +3359,10 @@ class Judge:
                     return found
             if written and known(folder) and any(CHECKS_ENDPOINT.search(api_path(token)) for token in after):
                 return [CHECKS_REFUSAL]
+            moved = self.remote_branch_write(after, folder, method or "POST", cwd) if written and known(folder) else ""
+            if moved:
+                return [f"default-merge: gh api {moved}, which rewrites branches on the remote. Only a person does "
+                        "that."]
             endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
                          REVIEW_ENDPOINT)
             judged = graph or written and any(pattern.search(api_path(token)) for pattern in endpoints
@@ -3393,6 +3446,36 @@ class Judge:
                 return ["default-merge: this gh api call writes the default branch. Only a person changes or merges "
                         "into it."]
         return []
+
+    def remote_branch_write(self, args, folder, method, cwd):
+        """Return what a gh api write does to the remote's branches when it rewrites them, else "": a forced ref
+        update (any branch), a branch rename, a removed branch protection, a new default branch, or a merge-upstream
+        into the default branch."""
+        files = self.query_files(args, cwd)
+        bodies = []
+        for text in files:
+            try:
+                body = json.loads(text)
+            except ValueError:
+                continue
+            bodies += [body] if isinstance(body, dict) else []
+        for path in (api_path(token) for token in args):
+            if REF_ENDPOINT.search(path) and method == "PATCH" and (
+                    any(value.lower() == "true" for value in api_values(args, files, "force"))
+                    or any(body.get("force") is True for body in bodies)):
+                return "forces a ref update"
+            if re.search(r"^repos/[^/]+/[^/]+/branches/[^/?]+/rename(?:\?|$)", path) and method == "POST":
+                return "renames a branch"
+            if re.search(r"^repos/[^/]+/[^/]+/branches/[^/?]+/protection(?:[/?]|$)", path) and method == "DELETE":
+                return "removes a branch protection"
+            if re.search(r"^repos/[^/]+/[^/?]+(?:\?|$)", path) and method == "PATCH" and (
+                    api_values(args, files, "default_branch") or any("default_branch" in body for body in bodies)):
+                return "sets the default branch"
+            if re.search(r"^repos/[^/]+/[^/]+/merge-upstream(?:\?|$)", path) and method == "POST":
+                named = api_values(args, files, "branch")
+                if not named or any(name in default_names(folder) for name in named):
+                    return "merges upstream into the default branch"
+        return ""
 
     @staticmethod
     def unseen_query(args):

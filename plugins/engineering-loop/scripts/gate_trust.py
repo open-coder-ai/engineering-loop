@@ -22,7 +22,13 @@ RUNS_KEY = re.compile(r"^(?:core\.(?:sshcommand|fsmonitor|pager|editor|askpass|g
                       r"sequence\.editor|diff\.external|diff\..+\.(?:textconv|command)|merge\..+\.driver|"
                       r"credential(?:\..+)?\.helper|filter\..+\.(?:clean|smudge|process)|gpg(?:\..+)?\.program|"
                       r"gpg\.ssh\.defaultkeycommand|(?:merge|diff)tool\..+\.cmd|sendemail\.sendmailcmd|"
-                      r"browser\..+\.cmd|pager\..+)$", re.IGNORECASE)
+                      r"browser\..+\.cmd|pager\..+|remote\..+\.(?:uploadpack|receivepack)|uploadpack\.packobjectshook|"
+                      r"protocol\..+\.allow|protocol\.allow)$", re.IGNORECASE)
+# The settings a fetch, pull, push or ls-remote uses to reach the remote by running a program, or to allow one.
+TRANSPORT_KEY = re.compile(r"^(?:core\.(?:sshcommand|gitproxy|askpass)|remote\..+\.(?:uploadpack|receivepack)|"
+                           r"protocol\..+\.allow|protocol\.allow|credential(?:\..+)?\.helper)$", re.IGNORECASE)
+TRANSPORT_REFUSAL = ("git {word} with -c {key}: the setting runs a program to reach the remote (or allows one), which "
+                     "the gate never reads. Run it without the setting.")
 RUNS_REFUSAL = ("git config {key} names a command git runs later on its own, which the gate never reads: in a known "
                 "production repo only a person sets it.")
 IDENTITY_SECTION = re.compile(r"^(?:remote(?:\..+)?|core|url\..+|branch\..+|include|includeif\..+)$", re.IGNORECASE)
@@ -367,9 +373,27 @@ def plugin_refusal(paths, folder, how):
     return [PLUGIN_REFUSAL.format(name=paths[0], how=how)]
 
 
-PLUGIN_TOUCHERS = ("cp", "mv", "rm", "ln", "install", "rsync", "chmod", "chown", "truncate", "tar")
+# Programs whose words a person or a skill gives only to read them: they never count as writing the plugin root.
+READ_ONLY = ("cat", "less", "more", "head", "tail", "ls", "stat", "wc", "grep", "egrep", "fgrep", "rg", "ag", "diff",
+             "cmp", "file", "tree", "du", "df", "realpath", "readlink", "basename", "dirname", "pwd", "echo", "printf",
+             "test", "[", "[[", "true", "false", "which", "type", "sha256sum", "sha1sum", "md5sum", "cksum", "sort",
+             "uniq", "cut", "tr", "jq", "column", "nl", "od", "xxd", "hexdump", "strings", "man", "help")
+GIT_READS = ("log", "show", "diff", "status", "ls-files", "rev-parse", "cat-file", "blame", "grep", "ls-tree")
+FIND_WRITES = ("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
+TRANSFERS = ("cp", "ln", "install", "rsync", "mv", "scp")
+ROOT_REMOVERS = ("rm", "mv", "chmod", "chown", "chattr", "setfacl", "mount", "umount", "find", "shred", "rmdir")
 TREE_WRITERS = ("checkout", "restore", "reset", "stash", "clean", "apply", "am", "merge", "pull", "rebase",
                 "cherry-pick", "revert", "switch", "rm", "mv")
+
+
+def reads_only(program, args, git_word=None):
+    """Say whether a command only reads its words: a program on the read-only list, find with no action that
+    writes or runs, or git log, show, diff, status and the other git reads."""
+    if program == "git":
+        return git_word in GIT_READS
+    if program == "find":
+        return not set(FIND_WRITES) & set(args)
+    return program in READ_ONLY
 
 
 def tar_places(words):
@@ -397,28 +421,43 @@ def tar_places(words):
 
 
 def plugin_words(program, args, folder):
-    """Return the refusal for cp, mv, rm, ln, install, rsync, chmod, chown, truncate or tar whose words reach the
-    plugin root: any word (an option's value too) that names it, a path under it, or a folder above it counts as
-    writing it. A copy's sources are only read, and its destination counts above the root only when a source of
-    the same name would land on the way to it. A glob or a built word counts from its literal folder."""
+    """Return the refusal for a command whose words reach the plugin root, for any program that does not only read.
+
+    A word (an option's value too, braces expanded; a glob or a built word from its literal folder) that resolves to
+    the root, a path under it, or exactly a folder above it counts as writing it, with these readings: tar counts
+    only the folder it extracts into and the archive it writes; an interpreter or shell only reads its script; a
+    copy (cp, ln, install, scp, rsync without --remove or --del) only reads its sources; the destination of a copy
+    or a move counts as a folder above the root only when what it copies would land on the way to the root (a
+    source of that name, the source's contents with a trailing /. or /, or -T); / counts only for removers.
+    """
     words = [word for arg in args for word in gate_folders.braces(arg)]
-    words = tar_places(words) if program == "tar" else [
-        word.partition("=")[2] if word.startswith("--") else word for word in words
-        if not word.startswith("-") or word.startswith("--") and "=" in word]
-    copies = program in ("cp", "ln", "install") or program == "rsync" and not any(
+    if program == "tar":
+        words = tar_places(words)
+    else:
+        words = [word.partition("=")[2] if word.startswith("--") else word for word in words
+                 if not word.startswith("-") or word.startswith("--") and "=" in word]
+    if language(program) or program in ("sh", "bash", "dash", "zsh", "ksh"):
+        words = words[1:]
+    transfer = program in TRANSFERS
+    copies = program in ("cp", "ln", "install", "scp") or program == "rsync" and not any(
         word.startswith(("--remove", "--del")) for word in args)
+    contents = any(word in ("-T", "--no-target-directory") or re.fullmatch(r"-[a-zA-Z]*T[a-zA-Z]*", word)
+                   for word in args) or any(re.search(r"[/\\]\.?$", word) for word in words[:-1])
     hits = []
     for at, word in enumerate(words):
         word = re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", word)
         cut = re.search(r"[$`*?\[]", word)
         word = os.path.dirname(word[:cut.start()]) or "." if cut else word
         path = os.path.realpath(os.path.join(folder, home_path(word)))
-        source = copies and at < len(words) - 1
-        if in_plugin(path) and not source:
-            hits.append(path)
-        elif in_plugin(path, above=True) and not in_plugin(path) and not source:
+        last = at == len(words) - 1
+        if in_plugin(path):
+            hits += [] if copies and not last else [path]
+        elif in_plugin(path, above=True):
+            if path == os.sep and program not in ROOT_REMOVERS or copies and not last:
+                continue
             below = os.path.relpath(PLUGIN_ROOT, path).split(os.sep)[0]
-            if not copies or any(os.path.basename(other.rstrip("/\\")) == below for other in words[:at]):
+            if not (transfer and last) or contents or any(
+                    os.path.basename(other.rstrip("/\\")) == below for other in words[:at]):
                 hits.append(path)
     return plugin_refusal(hits, folder, program)
 

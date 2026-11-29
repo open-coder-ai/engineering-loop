@@ -220,6 +220,32 @@ def substituted_push(name, text):
     return re.search(pattern, text) is not None
 
 
+FOLDER_PROGRAMS = ("unshare", "nsenter", "systemd-run")  # not modelled as wrappers, but each can set the folder
+
+
+def working_folder(name, words):
+    """Return the folder unshare -w/--wd, nsenter -w<dir>/--wd=<dir> or systemd-run --working-directory names among
+    a program's own words: "" when it names none (or -d, the same folder), None when it cannot be told (nsenter -w
+    alone takes the target process's folder)."""
+    found = ""
+    for at, word in enumerate(words):
+        following = words[at + 1] if at + 1 < len(words) else None
+        flag, equals, value = word.partition("=")
+        if name == "unshare" and word in ("-w", "--wd"):
+            found = following
+        elif name == "unshare" and (re.match(r"^-w.", word) or flag == "--wd" and equals):
+            found = value if equals else word[2:]
+        elif name == "nsenter" and word in ("-w", "--wd"):
+            found = None
+        elif name == "nsenter" and (re.match(r"^-w.", word) or flag == "--wd" and equals):
+            found = value if equals else word[2:]
+        elif name == "systemd-run" and word == "--working-directory":
+            found = following
+        elif name == "systemd-run" and flag == "--working-directory" and equals:
+            found = value
+    return found
+
+
 def hidden(tokens, program, text=""):
     """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("wrapper", at),
     ("unread", at) or None.
@@ -232,7 +258,7 @@ def hidden(tokens, program, text=""):
         return None
     for at, token in enumerate(tokens[1:], 1):
         name = program(token)
-        if name in SPECS and not any(re.search(r"[$`]", word) for word in tokens[at:]):
+        if (name in SPECS or name in FOLDER_PROGRAMS) and not any(re.search(r"[$`]", word) for word in tokens[at:]):
             return "wrapper", at
         if name == "git" or name in ("git-push", "git-send-pack", "git-http-push"):
             return "git", at
