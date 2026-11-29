@@ -5,33 +5,44 @@ import subprocess
 
 import loop_paths
 
-CONFIG_REFUSAL = ("git {what}: the remotes and core.worktree are the git settings of a known production repo that "
-                  "name it, and only a person changes them.")
+CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
+                  "of a known production repo that name where it pushes, and only a person changes them.")
 MOVED_REFUSAL = ("Engineering loop: refused. git reports {top} as the top of the production repo in {real} "
                  "(core.worktree is set): the gate knows a repo by the folder it sits in, so it judges nothing here "
                  "until a person unsets core.worktree.")
 FILE_REFUSAL = ("{name} is not changed by an agent ({how}): a known production repo's git settings, git hooks and "
                 "Claude Code settings configure every later session; a person changes them.")
 REMOTE_ACTIONS = ("add", "rename", "remove", "rm", "set-url")
-IDENTITY_KEY = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|core\.worktree)$", re.IGNORECASE)
-IDENTITY_SECTION = re.compile(r"^(?:remote(?:\..+)?|core)$", re.IGNORECASE)
+IDENTITY_KEY = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|core\.worktree|url\..+\.(?:pushinsteadof|insteadof)|"
+                          r"remote\.pushdefault|branch\..+\.(?:pushremote|remote)|include\.path|includeif\..+\.path)$",
+                          re.IGNORECASE)
+IDENTITY_SECTION = re.compile(r"^(?:remote(?:\..+)?|core|url\..+|branch\..+|include|includeif\..+)$", re.IGNORECASE)
 CONFIG_SUBCOMMANDS = {"set": True, "unset": True, "rename-section": True, "remove-section": True, "edit": True,
                       "get": False, "list": False}
 CLAUDE_SETTINGS = ("settings.json", "settings.local.json")
-WRITES = {
-    "python": re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]|\bwrite_(?:text|bytes)\s*\(|"""
-                         r"""\.write\s*\(|\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|"""
-                         r"""copyfile|copy|copy2|move|symlink|link|chmod)\s*\("""),
-    "node": re.compile(r"\b(?:writeFile|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|rm|truncate|"
-                       r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|\bopenSync\s*\([^)]*['\"][wa]"),
-    "perl": re.compile(r"""['"]\s*\+?(?:>|>>|\+<)|\b(?:unlink|rename|truncate|symlink|link|sysopen|copy|move|"""
-                       r"""chmod)\b"""),
-    "ruby": re.compile(r"""\b(?:File|IO)\.(?:write|binwrite|open|new|delete|unlink|rename|truncate|symlink|link|"""
-                       r"""chmod)\b|\bFileUtils\b|['"][wa]b?\+?['"]|\.write\s*\(|<<"""),
-}
-CODE_FLAGS = {"python": re.compile(r"^-[A-Za-z]*c$"), "node": re.compile(r"^(?:-e|-p|--eval|--print|-pe)$"),
-              "perl": re.compile(r"^-[A-Za-z]*[eE]$"), "ruby": re.compile(r"^-[A-Za-z]*e$")}
-LITERAL = re.compile(r"""'([^'\n]*)'|"([^"\n]*)\"""")
+WRITES = (
+    re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]|\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|"""
+               r"""\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
+               r"""symlink|link|chmod)\s*\("""),
+    re.compile(r"\b(?:write(?:Text)?File|appendFile|createWriteStream|copyFile|rename|unlink|rmSync|rm|truncate|"
+               r"symlink|link|cp|cpSync|writeSync|chmod)(?:Sync)?\s*\(|\bopenSync\s*\([^)]*['\"][wa]|"
+               r"\bDeno\.(?:write|remove|rename|create|open|truncate|copy|symlink|link|chmod)\w*"),
+    re.compile(r"""['"]\s*\+?(?:>|>>|\+<)|\b(?:unlink|rename|truncate|symlink|link|sysopen|copy|move|chmod)\b"""),
+    re.compile(r"""\b(?:File|IO)\.(?:write|binwrite|open|new|delete|unlink|rename|truncate|symlink|link|chmod)\b|"""
+               r"""\bFileUtils\b|['"][wa]b?\+?['"]"""),
+)
+WORD = re.compile(r"""'([^'\n]*)'|"([^"\n]*)"|([^\s'"()\[\]{},;=|&<>`]+)""")
+MAX_WORDS = 400
+CACHE = None  # a dict while one hook call runs: git's answers do not change within it
+
+
+def cached(key, compute):
+    """Return compute(), kept for the length of one hook call when the hook has turned the cache on."""
+    if CACHE is None:
+        return compute()
+    if key not in CACHE:
+        CACHE[key] = compute()
+    return CACHE[key]
 
 
 def language(program):
@@ -47,63 +58,62 @@ def language(program):
     return None
 
 
-def one_liner(program, tokens):
-    """Return (language, code) of an interpreter's inline program (python -c, node -e, perl -e, ruby -e), else None."""
-    kind = language(program)
-    if kind is None:
-        return None
-    for index, token in enumerate(tokens[1:-1], 1):
-        if CODE_FLAGS[kind].match(token):
-            return kind, tokens[index + 1]
-        if kind == "node" and token.startswith(("--eval=", "--print=")):
-            return kind, token.split("=", 1)[1]
-    return None
+def written_words(text):
+    """Return the words of a command text that runs an interpreter and writes, as paths; nothing when it only reads.
 
-
-def written_literals(kind, code):
-    """Return the quoted strings of an inline program that writes a file, as paths (a perl mode prefix dropped)."""
-    if not WRITES[kind].search(code):
+    Flags are not parsed: every quoted string and bare word of the whole command, its heredoc bodies and what is
+    piped in included, is a candidate, and a perl mode prefix (>, >>, +<) is dropped. A path the code builds at run
+    time (os.path.join, +, pathlib's /) is not seen.
+    """
+    if not any(pattern.search(text) for pattern in WRITES):
         return []
-    found = []
-    for single, double in LITERAL.findall(code):
-        text = (single or double).strip().lstrip("+<>|&").strip()
-        if text and len(text) < 4096 and "\0" not in text:
-            found.append(os.path.expanduser(text))
-    return list(dict.fromkeys(found))
+    found, pending = [], [text]
+    while pending and len(found) < MAX_WORDS * 4:
+        for single, double, bare in WORD.findall(pending.pop()):
+            word = (single or double or bare).strip()
+            if single or double:
+                pending.append(word)
+            word = word.lstrip("+<>|&").strip()
+            if word and len(word) < 4096 and "\0" not in word and not word.startswith("-"):
+                found.append(os.path.expanduser(word))
+    return list(dict.fromkeys(found))[:MAX_WORDS]
 
 
 def git_places(folder):
-    """Return (git dir, common git dir, work tree top) for the repo a folder is in or under; Nones outside one."""
+    """Return (git dir, common git dir, the top git reports, the top the .git folder sits in); Nones outside a repo."""
     def ask(*args):
         try:
             done = subprocess.run(["git", "-C", folder, "rev-parse", *args], capture_output=True, text=True,
                                   encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
         except (OSError, subprocess.SubprocessError):
             return None
-        return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
-    gitdir = ask("--absolute-git-dir")
-    if gitdir is None:
-        return None, None, None
-    common = ask("--path-format=absolute", "--git-common-dir") or gitdir
-    gitdir, common = os.path.realpath(gitdir), os.path.realpath(common)
-    top = os.path.dirname(common) if os.path.basename(common).casefold() == ".git" else ask("--show-toplevel")
-    return gitdir, common, os.path.realpath(top) if top else None
+        return done.stdout.splitlines() if done.returncode == 0 else None
+
+    def compute():
+        lines = ask("--absolute-git-dir", "--path-format=absolute", "--git-common-dir", "--show-toplevel")
+        lines = lines or ask("--absolute-git-dir", "--path-format=absolute", "--git-common-dir")
+        if not lines or len(lines) < 2:
+            return None, None, None, None
+        gitdir, common = os.path.realpath(lines[0]), os.path.realpath(lines[1])
+        main = os.path.dirname(common) if os.path.basename(common).casefold() == ".git" else None
+        top = os.path.realpath(lines[2]) if len(lines) > 2 and lines[2] else main
+        return gitdir, common, top, main
+    return cached(("places", folder), compute)
 
 
 def roots_of(folder):
     """Return the work tree tops a repo has: the one git reports and the one its .git folder sits in."""
-    found = [loop_paths.production_root(folder)]
-    common = git_places(folder)[1]
-    if common and os.path.basename(common).casefold() == ".git":
-        found.append(os.path.realpath(os.path.dirname(common)))
-    return [root for root in dict.fromkeys(found) if root]
+    _, _, top, main = git_places(folder)
+    return [root for root in dict.fromkeys((top, main)) if root]
 
 
 def saved_link(folder):
     """Say whether a saved link or the specs variable names the repo by a top its config cannot move.
 
     core.worktree moves what git reports as the top; a remote rename or a new url changes the key. The folder the
-    repo's .git sits in, and the root a person saved, do not change with them.
+    repo's .git sits in, and the root a person saved, do not change with them. As for loop_paths.configured, the
+    specs variable or a saved default names a repo that does not hold the specs repo; this reads that from the top
+    the .git folder sits in, which core.worktree cannot move.
     """
     try:
         saved = loop_paths.load()
@@ -115,22 +125,52 @@ def saved_link(folder):
     if any(entry.get("root") in roots and entry.get("specs") for entry in saved["projects"].values()):
         return True
     named = os.environ.get(loop_paths.ENV_SPECS) or saved.get("default")
-    if not named:
+    main = git_places(folder)[3]
+    if not named or not main:
         return False
     path = os.path.realpath(os.path.expanduser(str(named)))
-    return any(path != root and not path.startswith(root + os.sep) for root in roots[1:])
+    return path != main and not path.startswith(main + os.sep)
+
+
+def worktree_configured(folder):
+    """Say whether the repo's own config may set core.worktree, read from the file without running git.
+
+    A config with an include, or a .git that is a file, is not read here and counts as set: git is asked then.
+    """
+    here = os.path.realpath(folder)
+    while True:
+        dot = os.path.join(here, ".git")
+        if os.path.isfile(dot):
+            return True
+        if os.path.isdir(dot):
+            try:
+                with open(os.path.join(dot, "config"), encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()
+            except OSError:
+                return True
+            return bool(re.search(r"^\s*(?:worktree\s*=|\[\s*include)", text, re.IGNORECASE | re.MULTILINE))
+        if os.path.dirname(here) == here:
+            return True
+        here = os.path.dirname(here)
 
 
 def moved_top(folder, known):
-    """Return the refusal when core.worktree moves a known repo's top away from the folder its .git sits in, else ''.
+    """Return the refusal when core.worktree moves a saved repo's top away from the folder its .git sits in, else ''.
 
-    A linked worktree or a submodule keeps its git folder elsewhere and is not read as moved.
+    Only a repo saved by its own project entry counts, never one named only by a default or the specs variable, so
+    a dotfiles setup with core.worktree is left alone. A linked worktree or a submodule is not read as moved.
     """
-    gitdir = git_places(folder)[0]
-    if gitdir is None or os.path.basename(gitdir).casefold() != ".git":
+    try:
+        roots = {entry.get("root") for entry in loop_paths.load()["projects"].values() if entry.get("specs")}
+    except (loop_paths.NotSet, OSError, ValueError):
         return ""
-    real, top = os.path.realpath(os.path.dirname(gitdir)), loop_paths.production_root(folder)
-    if top is None or top == real or not (known(real) or known(top)):
+    if not roots or not worktree_configured(folder):
+        return ""
+    gitdir, _, top, _ = git_places(folder)
+    if gitdir is None or top is None or os.path.basename(gitdir).casefold() != ".git":
+        return ""
+    real = os.path.realpath(os.path.dirname(gitdir))
+    if top == real or not ({real, top} & roots):
         return ""
     return MOVED_REFUSAL.format(top=top, real=real)
 
@@ -155,33 +195,54 @@ def unreadable_links(paths, how, names):
 
 def item_branch(folder):
     """Say whether a repo is where an item session works: a loop or project branch, or a detached HEAD."""
-    try:
-        done = subprocess.run(["git", "-C", folder, "symbolic-ref", "--quiet", "--short", "HEAD"], capture_output=True,
-                              text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
-    except (OSError, subprocess.SubprocessError):
-        return True
-    if done.returncode != 0:
-        return os.path.isdir(folder)
-    return bool(re.match(r"^(?:loop/\d+-|project/)", done.stdout.strip()))
+    def compute():
+        try:
+            done = subprocess.run(["git", "-C", folder, "symbolic-ref", "--quiet", "--short", "HEAD"],
+                                  capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
+                                  check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return True
+        if done.returncode != 0:
+            return os.path.isdir(folder)
+        return bool(re.match(r"^(?:loop/\d+-|project/)", done.stdout.strip()))
+    return cached(("branch", folder), compute)
 
 
-def config_refusal(args, writes, keys):
-    """Return the refusal for a git config command that changes a remote's url, a pushurl, or core.worktree."""
+def own_configs(folder):
+    """Return the real paths of the repo's own git config files: config and both config.worktree files."""
+    gitdir, common, _, _ = git_places(folder)
+    if common is None:
+        return set()
+    return {os.path.join(common, "config"), os.path.join(common, "config.worktree"),
+            os.path.join(gitdir, "config.worktree")}
+
+
+def config_refusal(args, writes, keys, folder="."):
+    """Return the refusal for a git config write of a setting that names or re-points a remote, or core.worktree.
+
+    A --file that is not one of the repo's own config files is a file like any other and passes.
+    """
+    for index, token in enumerate(args):
+        named = token.split("=", 1)[1] if token.startswith("--file=") else (
+            args[index + 1] if token in ("-f", "--file") and index + 1 < len(args) else None)
+        if named is not None:
+            if os.path.realpath(os.path.join(folder, os.path.expanduser(named))) not in own_configs(folder):
+                return []
+            break
     command = keys[0] if keys and keys[0] in CONFIG_SUBCOMMANDS else None
     if command:
         writes, keys = CONFIG_SUBCOMMANDS[command], keys[1:]
     if not writes:
         return []
-    named = keys
     section = next((token for token in ("--rename-section", "--remove-section") if token in args), None)
     section = section or (command if command in ("rename-section", "remove-section") else None)
     if section:
-        return [CONFIG_REFUSAL.format(what=f"config {section} {named[0]}")] \
-            if named and IDENTITY_SECTION.match(named[0]) else []
+        return [CONFIG_REFUSAL.format(what=f"config {section} {keys[0]}")] \
+            if keys and IDENTITY_SECTION.match(keys[0]) else []
     if command == "edit" or any(token in ("-e", "--edit") for token in args):
         return [CONFIG_REFUSAL.format(what="config --edit")]
-    if named and IDENTITY_KEY.match(named[0]):
-        return [CONFIG_REFUSAL.format(what=f"config {named[0]}")]
+    if keys and IDENTITY_KEY.match(keys[0]):
+        return [CONFIG_REFUSAL.format(what=f"config {keys[0]}")]
     return []
 
 
@@ -191,41 +252,58 @@ def remote_refusal(args):
     return [CONFIG_REFUSAL.format(what=f"remote {action}")] if action in REMOTE_ACTIONS else []
 
 
-def guarded_files(folder, hooks=()):
-    """Return (the repo's top, its git config files, its hooks folders, its Claude settings files), real paths."""
-    gitdir, common, top = git_places(folder)
-    if common is None or top is None:
-        return None, (), (), ()
-    configs = (os.path.join(common, "config"), os.path.join(common, "config.worktree"),
-               os.path.join(gitdir, "config.worktree"))
-    folders = (os.path.join(common, "hooks"), *hooks)
-    claude = tuple(os.path.join(top, ".claude", name) for name in CLAUDE_SETTINGS)
-    return top, configs, folders, claude
-
-
 def folded(path):
     """Return a path as the file system matches it: case folded, trailing dots and spaces dropped from each part."""
     return os.sep.join(part.rstrip(" .") if part not in (".", "..") else part for part in path.split(os.sep)).casefold()
 
 
-def protected(paths, folder, how, known, hooks_of=lambda top: ()):
-    """Return the refusals for writes to a known repo's git config, git hooks or .claude settings files."""
+def hooks_path(common, top):
+    """Return the real path core.hooksPath names in the repo's own config, read without git; None when unset.
+
+    A config with an include is asked of git instead, since the include may set it.
+    """
+    try:
+        with open(os.path.join(common, "config"), encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    if re.search(r"^\s*\[\s*include", text, re.IGNORECASE | re.MULTILINE):
+        try:
+            done = subprocess.run(["git", "-C", top, "config", "--get", "core.hooksPath"], capture_output=True,
+                                  text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        value = done.stdout.strip() if done.returncode == 0 else ""
+    else:
+        found = re.findall(r"^\s*hookspath\s*=\s*(.*?)\s*$", text, re.IGNORECASE | re.MULTILINE)
+        value = found[-1].strip('"') if found else ""
+    return os.path.realpath(os.path.join(top, os.path.expanduser(value))) if value else None
+
+
+def protected(paths, folder, how, known, hooks_of=None):
+    """Return the refusals for writes to a known repo's git config, its hooks folders or its .claude settings.
+
+    The settings of both the top git reports (a linked worktree's own) and the main top are guarded; the hooks
+    folders (the repo's own and core.hooksPath) only where item sessions work. A path that cannot be one of these
+    costs one git call per folder in a hook call, and asks nothing else.
+    """
     found = []
     for token in paths:
         path = os.path.realpath(os.path.join(folder, token))
-        parts = [part.casefold() for part in path.split(os.sep)]
-        if ".git" not in parts and ".claude" not in parts and not any(part.endswith(".git") for part in parts):
-            continue
         near = path
         while near and not os.path.isdir(near) and near != os.path.dirname(near):
             near = os.path.dirname(near)
-        top, configs, folders, claude = guarded_files(near)
-        if top is None or not known(top):
+        gitdir, common, top, main = git_places(near)
+        tops = [root for root in dict.fromkeys((top, main)) if root]
+        if common is None or not tops:
             continue
-        folders = (*folders, *hooks_of(top)) if item_branch(top) else ()
         mine = folded(path)
-        hit = mine in {folded(name) for name in (*configs, *claude)} or any(
-            mine.startswith(folded(hooks) + os.sep) for hooks in folders)
-        if hit:
-            found.append(FILE_REFUSAL.format(name=os.path.relpath(path, top).replace(os.sep, "/"), how=how))
+        guarded = own_configs(near) | {os.path.join(root, ".claude", name) for root in tops for name in CLAUDE_SETTINGS}
+        hit = mine in {folded(name) for name in guarded}
+        if not hit:
+            configured = cached(("hookspath", common), lambda: hooks_path(common, tops[0]))
+            folders = [os.path.join(common, "hooks"), configured]
+            hit = any(hooks and mine.startswith(folded(hooks) + os.sep) for hooks in folders) and item_branch(tops[0])
+        if hit and cached(("known", tuple(tops)), lambda: any(known(root) for root in tops)):
+            found.append(FILE_REFUSAL.format(name=os.path.relpath(path, tops[0]).replace(os.sep, "/"), how=how))
     return list(dict.fromkeys(found))

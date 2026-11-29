@@ -124,7 +124,7 @@ PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
 WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
 REDIRECTED = "<redirect>"
 WRITERS = ("cp", "ln", "install", "tee", "truncate")
-EDITORS = ("sed", "perl", "dd", "rsync")
+EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
                           r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
@@ -1788,7 +1788,7 @@ def widens_config(args):
 
 def edits_in_place(program, args):
     """Say whether a sed or perl command edits its files in place: -i alone or in a bundle, --in-place."""
-    values = "efl" if program == "sed" else "eEMmIFxCdD"
+    values = "efl" if program == "sed" else "eErICFx" if program == "ruby" else "eEMmIFxCdD"
     for token in args:
         if token == "--":
             break
@@ -2145,7 +2145,7 @@ def written_paths(program, args):
     """Return the paths a command writes or removes: for cp, ln and install the destination, else every path named."""
     if program == "redirect":
         return list(args)
-    if program in ("sed", "perl"):
+    if program in ("sed", "perl", "ruby"):
         return [token for token in args if not token.startswith("-")] if edits_in_place(program, args) else []
     if program == "dd":
         return [token[3:] for token in args if token.startswith("of=")]
@@ -2505,10 +2505,14 @@ class Judge:
             return self.git(tokens[1:], folder, text, depth, hops, ())
         if program == "gh":
             return self.gh(tokens[1:], folder, text, depth, hops)
-        inline = gate_trust.one_liner(program, tokens)
-        if inline is not None:
-            found = self.inline_writes(*inline, folder)
-            return found + (self.hook_files(program, tokens[1:], folder) if program in EDITORS else [])
+        kind = gate_trust.language(program)
+        if kind:
+            found = self.inline_writes(source, folder)
+            if program in EDITORS or kind == "ruby":
+                return list(dict.fromkeys(found + self.hook_files("ruby" if kind == "ruby" else program,
+                                                                  tokens[1:], folder)))
+            if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
+                return found
         if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
             return self.hook_files(program, tokens[1:], folder)
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
@@ -2557,7 +2561,8 @@ class Judge:
         word = "push" if word in ("send-pack", "http-push") else word
         if word in ("config", "remote") and gate_trust.item_branch(target if resolved else folder) \
                 and known(target if resolved else folder):
-            found = gate_trust.config_refusal(args, writes_config(args), config_pairs(args)) if word == "config" \
+            found = gate_trust.config_refusal(args, writes_config(args), config_pairs(args),
+                                              target if resolved else folder) if word == "config" \
                 else gate_trust.remote_refusal(args)
             if found:
                 return found
@@ -2968,10 +2973,11 @@ class Judge:
         found += gate_trust.unreadable_links(paths, how, state)
         return list(dict.fromkeys(found))
 
-    def inline_writes(self, kind, code, folder):
-        """Return the refusal for an inline program (python -c, node -e, perl -e, ruby -e) writing a guarded file."""
-        literals = gate_trust.written_literals(kind, code)
-        how = f"{kind} inline code writes it"
+    def inline_writes(self, text, folder):
+        """Return the refusal for an interpreter command (its words, heredocs and what is piped in) writing a guarded
+        file."""
+        literals = gate_trust.written_words(text)
+        how = "an interpreter's code writes it"
         return list(dict.fromkeys(self.specs_files(literals, folder, how)
                                   + gate_trust.protected(literals, folder, how, known, hooks_folders)))
 
@@ -3406,6 +3412,14 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
 
 
 def hook():
+    """Judge a pre-tool hook event read from stdin (hook_judged), with git's answers kept for this one call only."""
+    try:
+        return hook_judged()
+    finally:
+        gate_trust.CACHE = None
+
+
+def hook_judged():
     """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
 
     Input the gate cannot read (empty, malformed, no command for a Bash or PowerShell call) is refused, not allowed.
@@ -3429,6 +3443,7 @@ def hook():
     reason = ""
     try:
         with within(HOOK_BUDGET):
+            gate_trust.CACHE = {}
             moved = gate_trust.moved_top(repo, known)
             if moved:
                 deny(moved)

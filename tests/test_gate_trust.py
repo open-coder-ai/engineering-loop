@@ -207,5 +207,80 @@ class UnreadableLinks(TrustBase):
         self.assertNotIn("cannot be read", self.write_tool(os.path.join(self.repo, "src", "a.py")))
 
 
+class ReviewRoundOne(TrustBase):
+    """Security review round 1 of #114: H1 re-pointing keys, H2 one-liner forms, H3 hooksPath, H4 worktree, M5, L8."""
+
+    def test_h1_persistent_re_pointing_keys_are_refused_where_item_sessions_work(self):
+        for command in ("git config url.https://evil.example/.pushInsteadOf https://github.com/acme/",
+                        "git config url.https://evil.example/.insteadOf https://github.com/acme/",
+                        "git config branch.loop/001-export.pushRemote https://evil.example/x.git",
+                        "git config branch.loop/001-export.remote evil", "git config remote.pushDefault evil",
+                        "git config include.path /tmp/x.cfg", "git config includeIf.gitdir:/x/.path /tmp/x.cfg",
+                        "git config --global url.https://evil.example/.insteadOf https://github.com/",
+                        "git config --remove-section url.https://evil.example/",
+                        "git config set remote.pushDefault evil"):
+            self.assertIn(CONFIG, self.bash(command), command)
+        self.git("checkout", "-q", "-B", "feature")
+        self.assertNotIn(CONFIG, self.bash("git config remote.pushDefault evil"))
+
+    def test_h2_one_liners_are_read_whatever_their_flags_and_wherever_their_code_comes_from(self):
+        config = ".git/config"
+        for command in (f"python3 -c\"open('{config}','a').write('x')\"",
+                        f"perl -e'open F,\">>{config}\"'",
+                        f"ruby -e'File.write(\"{config}\",\"x\")'",
+                        f"node --eval=\"require('fs').appendFileSync('{config}','x')\"",
+                        f"ruby -i -pe 's/a/b/' {config}", f"perl -pi -e 's/a/b/' {config}",
+                        f"deno eval \"Deno.writeTextFileSync('{config}', 'x')\"",
+                        f"python3 - <<'EOF'\nopen('{config}','a').write('x')\nEOF",
+                        f"echo \"open('{config}','a').write('x')\" | python3",
+                        f"python3 -I -c \"open('{config}','a').write('x')\""):
+            self.assertIn("is not changed by an agent", self.bash(command), command)
+        for command in ("python3 -c\"print(open('.git/config').read())\"", "ruby -pe 's/a/b/' .git/config",
+                        "echo 'print(1)' | python3", "python3 - <<'EOF'\nprint(open('.git/config').read())\nEOF"):
+            self.assertNotIn("is not changed by an agent", self.bash(command), command)
+
+    def test_h3_hooks_under_core_hooks_path_are_guarded_where_item_sessions_work(self):
+        self.git("config", "core.hooksPath", ".husky")
+        os.makedirs(os.path.join(self.repo, ".husky"), exist_ok=True)
+        hook = os.path.join(self.repo, ".husky", "pre-push")
+        self.assertIn("is not changed by an agent", self.write_tool(hook))
+        self.assertIn("is not changed by an agent", self.bash(f"python3 -c \"open('{hook}','w').write('x')\""))
+        self.assertIn("is not changed by an agent", self.bash("echo x > .husky/pre-push"))
+        self.assertNotIn("is not changed by an agent", self.write_tool(os.path.join(self.repo, ".husky", "..", "a.py")))
+        self.git("checkout", "-q", "-B", "main")
+        self.assertNotIn("is not changed by an agent", self.write_tool(hook))
+
+    def test_h4_a_linked_worktree_guards_its_own_claude_settings(self):
+        tree = os.path.join(tempfile.mkdtemp(), "wt")
+        self.addCleanup(subprocess.run, ["rm", "-r", "-f", os.path.dirname(tree)], check=False)
+        self.git("worktree", "add", "-q", "-b", "loop/002-other", tree)
+        said = self.hook("Write", {"file_path": os.path.join(tree, ".claude", "settings.json"), "content": "{}"},
+                         cwd=tree)
+        self.assertIn("is not changed by an agent", said)
+        self.assertNotIn("is not changed by an agent",
+                         self.hook("Write", {"file_path": os.path.join(tree, "src", "a.py"), "content": "x"}, cwd=tree))
+
+    def test_m5_a_dotfiles_repo_with_core_worktree_and_a_default_specs_repo_is_left_alone(self):
+        code, _, err = run_script("loop_paths.py", "set", "--specs", self.specs, "--default", "--repo", self.repo,
+                                  env=self.env)
+        self.assertEqual(code, 0, err)
+        with tempfile.TemporaryDirectory() as home:
+            dots = os.path.join(home, ".dotfiles")
+            subprocess.run(["git", "init", "-q", "--bare", dots], check=True)
+            subprocess.run(["git", "--git-dir", dots, "config", "core.worktree", home], check=True)
+            other = os.path.join(home, "plain")
+            subprocess.run(["git", "init", "-q", other], check=True)
+            subprocess.run(["git", "-C", other, "config", "core.worktree", home], check=True)
+            env = {"ENGINEERING_LOOP_SPECS": ""}
+            for cwd in (home, other):
+                self.assertEqual(self.bash("ls", env=env, cwd=cwd), "", cwd)
+
+    def test_l8_a_config_file_that_is_not_the_repo_s_own_is_not_identity(self):
+        self.assertNotIn(CONFIG, self.bash("git config --file other.cfg remote.origin.url https://x.invalid/y.git"))
+        self.assertNotIn(CONFIG, self.bash("git config -f /tmp/other.cfg core.worktree /"))
+        self.assertIn(CONFIG, self.bash("git config --file .git/config remote.origin.url https://x.invalid/y.git"))
+        self.assertIn(CONFIG, self.bash(f"git config -f {self.repo}/.git/config core.worktree /"))
+
+
 if __name__ == "__main__":
     unittest.main()
