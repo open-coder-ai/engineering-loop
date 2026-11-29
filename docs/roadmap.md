@@ -5,12 +5,8 @@ dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version h
 
 ## In review
 
-Open pull requests:
-
-- #81: import Spec Kit, OpenSpec and BMAD specs as project intake. It will ship marked experimental. Until it
-  merges, the loop cannot import those specs.
-- #92: the project driver runs the guard scan at merge, on every commit of an item, with `Guard scan: report |
-  enforce | off` and `Guard scan required: yes | no` in the preflight.
+No pull request is open. #81 (import Spec Kit, OpenSpec and BMAD specs as project intake, marked experimental) and
+#92 (the project driver runs the guard scan on every commit of an item) have merged.
 
 ## Next
 
