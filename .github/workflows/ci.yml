@@ -1,7 +1,8 @@
 name: CI
 
-# Linux on every pull request. Windows on a pull request only when the scripts, the hook, the tests or this
-# workflow change (Windows minutes bill double), and when started by hand.
+# Linux on every pull request and push to main. Windows on every push to main, on a pull request only when the
+# scripts, the hook, the tests, the tools, the guardrails or this workflow change (Windows minutes bill double), and
+# when started by hand.
 on:
   push:
     branches: [main]
@@ -23,8 +24,9 @@ concurrency:
 jobs:
   script-tests:
     runs-on: ubuntu-24.04
-    # The driver tests run real git and subprocess stand-ins; the suite passed 5 minutes.
-    timeout-minutes: 15
+    # The driver tests run real git and subprocess stand-ins. Pull request 116 recorded the full suite at 1890 s
+    # (31.5 min); 45 minutes leaves about 40% over it. tests/test_ci_jobs.py keeps this above the measured time.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -57,7 +59,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Did the scripts, the hook, the tests or this workflow change
+      - name: Is this a push to main, or did code, tests or this workflow change
         id: paths
         env:
           EVENT: ${{ github.event_name }}
@@ -68,8 +70,10 @@ jobs:
           windows=false
           if [ "$EVENT" = workflow_dispatch ] && [ "$INPUT" = true ]; then
             windows=true
+          elif [ "$EVENT" = push ]; then
+            windows=true
           elif [ "$EVENT" = pull_request ] && git diff --name-only "$BASE...$HEAD" |
-              grep -qE '^(plugins/engineering-loop/(scripts|hooks)/|tests/|\.github/workflows/ci\.yml$)'; then
+              grep -qE '^(plugins/engineering-loop/(scripts|hooks|guardrails)/|tests/|tools/|guardrails/|\.github/workflows/ci\.yml$)'; then
             windows=true
           fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
@@ -83,6 +87,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Unit tests for the check scripts
         run: python -m unittest discover -s tests
 
