@@ -12,6 +12,7 @@ from test_state_integrity import MARKER, StateGateBase
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+import loop_paths  # noqa: E402
 
 ORIGIN = "https://github.com/acme/prod.git"
 CONFIG = "the git settings of a known production repo"
@@ -252,7 +253,7 @@ class ReviewRoundOne(TrustBase):
 
     def test_h4_a_linked_worktree_guards_its_own_claude_settings(self):
         tree = os.path.join(tempfile.mkdtemp(), "wt")
-        self.addCleanup(subprocess.run, ["rm", "-r", "-f", os.path.dirname(tree)], check=False)
+        self.addCleanup(loop_paths.rmtree, os.path.dirname(tree), True)
         self.git("worktree", "add", "-q", "-b", "loop/002-other", tree)
         said = self.hook("Write", {"file_path": os.path.join(tree, ".claude", "settings.json"), "content": "{}"},
                          cwd=tree)
@@ -287,9 +288,9 @@ class ReviewRoundTwo(TrustBase):
 
     def test_an_absolute_or_home_hooks_path_is_guarded_from_file_tools_one_liners_and_shell_writes(self):
         outside = tempfile.mkdtemp()
-        self.addCleanup(subprocess.run, ["rm", "-r", "-f", outside], check=False)
+        self.addCleanup(loop_paths.rmtree, outside, True)
         home = tempfile.mkdtemp()
-        self.addCleanup(subprocess.run, ["rm", "-r", "-f", home], check=False)
+        self.addCleanup(loop_paths.rmtree, home, True)
         os.makedirs(os.path.join(home, "gh"))
         for setting, folder in ((outside, outside), ("~/gh", os.path.join(home, "gh"))):
             self.git("config", "core.hooksPath", setting)

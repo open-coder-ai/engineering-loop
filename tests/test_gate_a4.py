@@ -12,6 +12,9 @@ from test_state_integrity import MARKER, StateGateBase
 
 import loop_gate  # noqa: E402
 
+POSIX_HOOK = unittest.skipIf(os.name == "nt", "the hook is a POSIX sh script and this test builds a POSIX-only PATH "
+                                                "(/usr/bin:/bin, a #!/bin/sh stand-in, a symlink); git for Windows runs it under its own sh")
+
 
 class FolderWrites(StateGateBase):
     """A copy, move, link or install into a folder, and a removal of a folder, reach the state files inside it."""
@@ -162,6 +165,7 @@ class WindowsReadings(StateGateBase):
         self.assertTrue(any(MARKER in item for item in found), found)
 
 
+@POSIX_HOOK
 class GitHookPython(unittest.TestCase):
     """The git hook runs the first python that starts, not the first name on PATH."""
 

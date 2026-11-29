@@ -564,7 +564,7 @@ class Unit(unittest.TestCase):
         self.assertEqual((len(out), len(err)), (300000, 200000))
 
     def test_communicate_closes_the_pipes_on_an_exception_other_than_a_timeout(self):
-        process = subprocess.Popen(["sleep", "30"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    start_new_session=True)
         self.addCleanup(project_run.end_group, process)
         with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt):
