@@ -41,6 +41,13 @@ which is the list to read before you decide a refusal that did not happen is a v
   loop branch it refuses what it cannot read; elsewhere it does not.
 - **It reads shell commands as text, and file-tool calls by path.** The hook matches Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls; a file-tool call is refused only on the loop's own state files, and its content is not read. A tool the hook matcher (an owner-only file) does not name is not seen. The gate matches a protected name by case, with trailing dots and spaces dropped, and through a symbolic link or an existing hard link, but not through an 8.3 short name (`STATUS~1.JSO`), and creating an alias of a state file is not seen. What it does not see, the driver's hash record catches: `status.json`, `status.md` or the project `tests-lock.json` changed outside the driver stops the project, and within one run a rewritten or deleted record does too, since the driver holds the hashes in memory. The record lives in the loop home, which your own programs can write, so one that rewrites the files, the record and its anchors together between two driver runs is not caught. A call from the PowerShell tool is refused unread on every branch of a known production repo or in a
   dry-run sandbox, and ignored elsewhere. Other interpreters and binaries that call git are not seen.
+- **The project branch is not locked, and the driver does not stop when it moves.** The driver records the last commit
+  it delivered (`delivered_tip`). An item whose own commit is already on `project/[slug]` is parked; any other range it
+  did not deliver (an item session's push, or a commit of yours) is kept in `status.json` under `outside`, and the final
+  record names it until a person has read it and removed it. The run goes on, so a red branch still gets its repair item.
+- **A process an item leaves behind is ended only on Linux and Windows.** On Linux the driver is the child subreaper and
+  ends what is left under it once a session or check ends (`setsid` included); on Windows a job object ends the tree,
+  best effort; on macOS a process that left its session's group survives the session.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
