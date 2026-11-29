@@ -42,6 +42,7 @@ import project_guard
 import project_trust
 import project_verify
 import run_in_checkout
+import suite_clone
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command
 
@@ -1209,7 +1210,7 @@ def run_preflight(ctx, reason=None, status=None):
     probe = os.path.join(ctx["sessions_dir"], PROBE_GLOB.replace("*", uuid.uuid4().hex))
     env = {k: v for k, v in os.environ.items() if k not in (NO_PROBE, PROBE_USD)}
     capped = (ctx.get("cfg") or {}).get("usd_cap") is not None and not ctx.get("agent_command")
-    usd = session_usd(ctx, status) if capped else None
+    usd = session_usd(ctx, {"totals": probe_totals(ctx, status)}) if capped else None
     env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {}),
                 **({PROBE_USD: exact("usd", usd)} if usd is not None else {}),
                 **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
@@ -1218,6 +1219,16 @@ def run_preflight(ctx, reason=None, status=None):
     finally:
         if status is not None:
             count_probes(ctx, status)
+
+
+def probe_totals(ctx, status):
+    """Return the totals with every probe record not yet counted added, renaming nothing: what the cap must see."""
+    totals = {"sessions": 0, "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0, "tokens": None,
+              **json.loads(json.dumps((status or {}).get("totals") or {}))}
+    for path in sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB))):
+        totals["sessions"] += 1
+        add_usage(totals, output_of(path))
+    return totals
 
 
 def count_probes(ctx, status):
@@ -1345,46 +1356,20 @@ def suite_of(ctx, status):
     return cfg["suite"] + (cfg.get("later", []) if merged else [])
 
 
-def suite_env():
-    """Return the environment the approved test commands get: the driver's, less its git and GitHub credentials.
-
-    The named token and agent variables are dropped, git's credential helpers are reset to none (GIT_CONFIG_COUNT,
-    git 2.31 and later) and git never prompts. This is best effort: the tests still run as the operator, with
-    whatever the operator's files on disk give them.
-    """
-    env = {key: value for key, value in os.environ.items() if key not in project_trust.CREDENTIAL_ENV}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="credential.helper",
-               GIT_CONFIG_VALUE_0="")
-    return env
-
-
 def suite_checkout(ctx, folder, commit, steps=None):
-    """Clone the production repo into folder/tree and check out commit (detached unless steps say how); return it.
-
-    The clone has its own .git, so no git command in it writes the production repo's (cut_origin then takes
-    away its route there). The checkout's HEAD must be the commit: a ref moved meanwhile changes nothing that runs.
-    """
-    tree = os.path.join(folder, "tree")
-    code, output = run_git(folder, "clone", "--quiet", "--no-checkout", ctx["production"], tree)
-    if code != 0:
-        raise Refused(f"cannot make a fresh checkout: {output}")
-    for command in steps or (("checkout", "--quiet", "--detach", commit),):
-        code, output = run_git(tree, *command)
-        if code != 0:
-            raise Refused(f"cannot check out {commit}: {output}")
-    code, head = run_git(tree, "rev-parse", "--verify", "HEAD")
-    if code != 0 or head.lower() != commit.lower():
-        raise Refused(f"the fresh checkout is at {head[:12]}, not {commit[:12]}")
-    return tree
+    """Make the fresh clone the approved test commands run in (suite_clone.checkout); raise Refused when it fails."""
+    try:
+        return suite_clone.checkout(ctx["production"], folder, commit, steps)
+    except suite_clone.Failed as error:
+        raise Refused(str(error))
 
 
 def cut_origin(tree):
-    """Point the checkout's origin, fetch and push, at a path that cannot exist, keeping the refs it fetched."""
-    for command in (("remote", "set-url", "origin", project_trust.NO_REMOTE),
-                    ("remote", "set-url", "--push", "origin", project_trust.NO_REMOTE)):
-        code, output = run_git(tree, *command)
-        if code != 0:
-            raise Refused(f"cannot cut the checkout's origin before the tests run: {output}")
+    """Cut the clone off from the production clone and its remote (suite_clone.cut); raise Refused when it fails."""
+    try:
+        suite_clone.cut(tree)
+    except suite_clone.Failed as error:
+        raise Refused(str(error))
 
 
 def run_suite(ctx, tree, commands=None):
@@ -1393,7 +1378,7 @@ def run_suite(ctx, tree, commands=None):
     if not commands:
         raise Refused("preflight.md names no test command to run on the project branch")
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    env = suite_env()
+    env = suite_clone.environment()
     for command in commands:
         try:
             process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,

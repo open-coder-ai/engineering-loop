@@ -15,6 +15,7 @@ import loop_paths
 import merge_policy
 import project_run
 import select_checks
+import suite_clone
 from loop_md import console_replace, section, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -309,7 +310,7 @@ def check_ci(ctx):
 
 
 def check_commands(ctx):
-    """Check 6: each command in preflight.md runs and passes, through a shell as the driver runs them."""
+    """Check 6: each command in preflight.md passes, through a shell in a fresh clone of HEAD, as the driver runs it."""
     commands, later = [], []
     for label in COMMANDS:
         value = raw(ctx["pre"], label) or ""
@@ -321,16 +322,30 @@ def check_commands(ctx):
     waiting = f"; {len(later)} wait for the skeleton item" if later else ""
     if not commands:
         return "SKIP", "preflight.md names no command to run" + waiting
+    code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
+    if code != 0:
+        return "FAIL", f"the production clone has no commit to run the commands on ({head}); a person must check it"
     failed = []
-    for command in commands:
-        code, why = run(command, ctx["root"], ctx["timeout"], shell=True)
-        if code is None:
-            failed.append(f"`{command}` could not run ({why})")
-        elif code != 0:
-            failed.append(f"`{command}` exited {code}")
+    with tempfile.TemporaryDirectory() as where:
+        try:
+            tree = suite_clone.checkout(ctx["root"], where, head)
+            suite_clone.cut(tree)
+        except suite_clone.Failed as error:
+            return "FAIL", f"{error}; a person must check the production clone"
+        env = suite_clone.environment()
+        for command in commands:
+            code, why = run(command, tree, ctx["timeout"], env=env, shell=True)
+            if code is None:
+                failed.append(f"`{command}` could not run ({why})")
+            elif code != 0:
+                failed.append(f"`{command}` exited {code}")
     if failed:
-        return "FAIL", "; ".join(failed) + "; a person must make each command pass here, or correct preflight.md"
-    return "PASS", f"{len(commands)} command(s) ran and passed" + waiting
+        names = suite_clone.dropped()
+        without = f" and without {', '.join(names)}" if names else ""
+        return "FAIL", ("; ".join(failed) + f"; the commands ran as the driver runs them, in a fresh clone of "
+                        f"{head[:12]} cut off from its origin{without}; a person must make each command pass there "
+                        "(a test that needs a credential cannot be an approved command), or correct preflight.md")
+    return "PASS", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting
 
 
 def version_of(program, cwd):

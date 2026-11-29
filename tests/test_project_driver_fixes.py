@@ -52,7 +52,7 @@ class SuiteAfterChecks(guard_deliver.Base):
         with open(seen, encoding="utf-8") as handle:
             recorded = handle.read().strip()
         self.assertNotEqual(recorded, remote)
-        self.assertEqual(recorded, project_run.project_trust.NO_REMOTE)  # not the production clone either
+        self.assertEqual(recorded, project_run.suite_clone.NO_REMOTE)  # not the production clone either
         self.assertEqual(self.project_head(), self.tip)
 
     def test_when_nothing_refuses_the_suite_still_runs_once_before_the_branch_moves(self):

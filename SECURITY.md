@@ -73,13 +73,20 @@ which is the list to read before you decide a refusal that did not happen is a v
   `remote.*.receivepack`, `remote.*.uploadpack`, `*.proxy` or a `credential.helper` of `!...` by that rule.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
-- **The approved test commands are not sandboxed.** The driver runs them, on an item's tip and on the project
-  branch, in a fresh clone of the commit whose `origin` points nowhere, without `GH_TOKEN`, `GITHUB_TOKEN`, the
-  enterprise tokens, `GIT_ASKPASS`, `SSH_ASKPASS` or `SSH_AUTH_SOCK`, and with git's credential helpers reset to none
-  (git 2.31 or later), so a plain `git fetch` or `git push` there reaches neither the production remote nor the
-  production clone's `.git`. They still run as you, so code an item adds to a test can read and write your files (the production clone
-  by its path, `~/.ssh`, `~/.git-credentials`, `gh`'s login), use the network and push with a credential it finds on
-  disk. Approving a test command does not pin the code it runs; the final pull request is the control.
+- **The approved test commands are not sandboxed.** They run in three places: preflight check 6 (at `start`,
+  `resume` and `finish`), the suite on an item's tip before it is delivered, and the suite on the project branch
+  (between items and at `finish`). All three use one helper (`suite_clone.py`): a fresh clone of the commit that
+  shares no object file with the production clone, whose `origin` (fetch and push) points at a path that cannot
+  exist, and from which git's records of the production path (`FETCH_HEAD`, `ORIG_HEAD`, the reflogs) are removed.
+  The commands get the driver's environment less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`,
+  `GIT_CONFIG_PARAMETERS`, every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in `_TOKEN` or
+  `_PAT`, with git's credential helpers reset to none after your own `GIT_CONFIG_*` entries (git 2.31 or later)
+  and no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote nor the
+  production clone. They still run as you: code an item adds to a test can read and write any file you can,
+  including the production clone by its path if it knows or guesses it, `~/.ssh`, `~/.git-credentials` and `gh`'s
+  login, can use the network, and can push with a credential it finds. Other secrets in the environment or on
+  disk are not removed. Approving a test command does not pin the code it runs; the final pull request is the
+  control.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
   merge policy asks you to set GitHub's own required checks. A person's own session has none of the headless
   denials, and the gate does not stop a person.
