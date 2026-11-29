@@ -1,5 +1,6 @@
 """A lock file being deleted on Windows raises PermissionError; the locks wait for it as for one that exists."""
 import errno
+import io
 import os
 import sys
 import tempfile
@@ -70,6 +71,31 @@ class WindowsLockContention(unittest.TestCase):
                 pass
         with self.assertRaises(loop_paths.Failed):
             loop_paths.locked(self.folder)
+
+    def test_eacces_on_every_try_with_no_lock_file_says_permission_not_held(self):
+        self.windows(10 ** 6)
+        with self.assertRaises(loop_paths.Failed) as caught:
+            loop_paths.locked(self.folder)
+        self.assertIn("permission denied", str(caught.exception))
+        self.assertNotIn("another reservation holds", str(caught.exception))
+        self.assertIn(os.path.join(self.folder, loop_paths.LOCK), str(caught.exception))
+        for hold in (lambda: loop_paths.exclusive(self.folder, "the record"), lambda: self.budget()):
+            with mock.patch("sys.stderr", new_callable=io.StringIO) as err, self.assertRaises(SystemExit):
+                with hold():
+                    pass
+            self.assertIn("permission denied", err.getvalue())
+            self.assertNotIn("locked by", err.getvalue())
+            self.assertNotIn("another begin holds", err.getvalue())
+
+    def test_a_lock_file_held_through_every_try_still_says_held(self):
+        fake, _ = busy_then_free(10 ** 6, error=FileExistsError)
+        with mock.patch.object(os, "open", fake), self.assertRaises(loop_paths.Failed) as caught:
+            loop_paths.locked(self.folder)
+        self.assertIn("another reservation holds", str(caught.exception))
+
+    def budget(self):
+        """Return the budget lock of self.folder taken as a spec folder (its lock goes in .run/)."""
+        return collect_run_summary.budget_lock(self.folder)
 
     def test_eacces_is_raised_not_retried_off_windows(self):
         fake, calls = busy_then_free(1)

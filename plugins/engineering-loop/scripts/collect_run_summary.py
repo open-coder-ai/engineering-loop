@@ -600,6 +600,7 @@ def budget_lock(spec_dir):
     """Hold the run's budget lock, so two parallel begin calls cannot both take the last slot."""
     path = os.path.join(os.path.dirname(log_path(spec_dir)), "budget.lock")
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    last = None
     for _ in range(1200):
         try:
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -607,12 +608,14 @@ def budget_lock(spec_dir):
         except OSError as error:
             if not loop_paths.lock_busy(error):
                 raise
+            last = error
             with contextlib.suppress(OSError):
                 if time.time() - os.path.getmtime(path) > 120:
                     os.remove(path)
             time.sleep(0.05)
     else:
-        stop(f"begin: another begin holds {path}; remove it if no run is starting an agent")
+        stop("begin: " + loop_paths.lock_message(path, last, f"another begin holds {path}; remove it if no run is "
+                                                              "starting an agent"))
     try:
         yield
     finally:

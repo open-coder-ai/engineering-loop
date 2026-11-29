@@ -456,9 +456,17 @@ def lock_busy(error):
     return isinstance(error, FileExistsError) or (os.name == "nt" and isinstance(error, PermissionError))
 
 
+def lock_message(path, error, held):
+    """Return the held message, or, when the last try was refused permission and no lock file is there, say that."""
+    if isinstance(error, PermissionError) and not os.path.lexists(path):
+        return (f"{path} cannot be created: permission denied ({error.strerror}) on every try, and no lock file is "
+                "there; check who may write that folder, or what holds it open")
+    return held
+
+
 def locked(folder):
     """Take the project folder's reservation lock, so two runs on one machine cannot pick the same number."""
-    path = os.path.join(folder, LOCK)
+    path, last = os.path.join(folder, LOCK), None
     for _ in range(1200):
         try:
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
@@ -466,33 +474,37 @@ def locked(folder):
         except OSError as error:
             if not lock_busy(error):
                 raise
+            last = error
             try:
                 if time.time() - os.path.getmtime(path) > 120:
                     os.remove(path)
             except OSError:
                 pass
             time.sleep(0.05)
-    raise Failed(f"another reservation holds {path}; remove it if no run is reserving a number")
+    raise Failed(lock_message(path, last, f"another reservation holds {path}; remove it if no run is reserving a "
+                                          "number"))
 
 
 @contextlib.contextmanager
 def exclusive(folder, what):
     """Hold a record lock in the folder; wait ~60 s, then stop (never take over); release only our own lock."""
     os.makedirs(folder, exist_ok=True)
-    path, owner = os.path.join(folder, RECORD_LOCK), uuid.uuid4().hex
+    path, owner, last = os.path.join(folder, RECORD_LOCK), uuid.uuid4().hex, None
     for _ in range(RECORD_LOCK_TRIES):
         try:
             handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except OSError as error:
             if not lock_busy(error):
                 raise
+            last = error
             time.sleep(0.05)
             continue
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.write(owner)
         break
     else:
-        stop(f"{what} is locked by {path}; delete that file only if no engineering-loop run is active")
+        stop(lock_message(path, last, f"{what} is locked by {path}; delete that file only if no engineering-loop run "
+                                      "is active"))
     try:
         yield
     finally:
