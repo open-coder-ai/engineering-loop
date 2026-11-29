@@ -1120,6 +1120,10 @@ def load_status(ctx, guard=True):
     status = read_json(ctx["status"])
     if status is None:
         raise Refused(f"no status file at {ctx['status']}; use start")
+    if guard and not status.get("plugin_sha256"):
+        raise StateChanged("status.json holds no plugin pin, so the plugin the driver runs cannot be checked",
+                           "a person to check the plugin folder; after updating the plugin on purpose, run "
+                           "project_run.py accept --repo <repo>, which pins it as it is now, and resume")
     if guard and ctx.get("state"):
         record = read_json(ctx["state"]) or {}
         problem = project_trust.anchor_problem(status, ctx.get("anchor") or record.get("anchor"))
@@ -2199,6 +2203,10 @@ def accept(args):
         status = read_json(ctx["status"])
         if not isinstance(status, dict):
             raise Refused(f"{ctx['status']} is not a JSON object; correct it by hand, then accept")
+        if not status.get("plugin_sha256"):  # a person updated the plugin on purpose: pin it as it is now
+            status["plugin_sha256"] = project_trust.plugin_digest()
+            write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
+            print(f"pinned the plugin as it is now ({status['plugin_sha256'][:12]})")
         names = changed_state(ctx)
         files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
         record_state(ctx, files, replace=True,  # an absent lock is recorded as absent

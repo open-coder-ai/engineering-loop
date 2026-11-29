@@ -2,6 +2,7 @@
 import contextlib
 import ctypes
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -13,18 +14,32 @@ SKIPPED = ("__pycache__", ".pytest_cache")
 SUBREAPER, ADOPTED = 36, {"on": False}  # PR_SET_CHILD_SUBREAPER: the driver's orphans become its children
 QUIET, SETTLE, QUICK = 0.5, 10.0, 3  # quiet seconds after a kill; seconds before giving up; empty looks to pass
 ANCHORED = ("sessions", "usd")
+EXACT = ("plugin_sha256", "delivered_tip", "outside", "items")  # equal to the record, not only at least it
+UNPARSED = -2  # the parent and group of a process whose stat cannot be parsed
 NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
 NO_CACHE = {"PYTHONPYCACHEPREFIX": NOWHERE, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}  # for children
 PYTHON_FLAGS = ("-S", "-B", "-X", f"pycache_prefix={NOWHERE}", "-E", "-s")  # no site, user site, cache or PYTHON* vars
 
 
+def stat_fields(pid):
+    """Return the fields after the name in /proc/<pid>/stat, None when it is gone, [] when it cannot be parsed.
+
+    It is read as bytes and split on the last b")": a process name may hold any byte, a ")" or a space.
+    """
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return None
+    _, sep, tail = data.rpartition(b")")
+    fields = tail.split() if sep else []
+    return [field.decode("ascii", "replace") for field in fields] if len(fields) > 19 else []
+
+
 def proc_start(pid):
     """Return a process's start time from /proc (Linux), or None."""
-    try:
-        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
-            return handle.read().rsplit(")", 1)[1].split()[19]
-    except (OSError, IndexError):
-        return None
+    fields = stat_fields(pid)
+    return fields[19] if fields else None
 
 
 def windows_start(pid):
@@ -98,7 +113,7 @@ def plugin_problem(status, root=None):
     except OSError as error:
         return f"the plugin's files cannot be read to check them: {error}"
     if not pinned:
-        status["plugin_sha256"] = seen
+        status["plugin_sha256"] = seen  # a status made in this process; one read back with no pin is refused on load
         return None
     if seen == pinned:
         return None
@@ -137,9 +152,15 @@ def outside_problems(status):
 
 
 def anchor_of(status):
-    """Return the facts the record keeps beside the hashes: the approval and the totals that only grow."""
+    """Return the facts the record keeps beside the hashes: the approval, the totals that only grow, the plugin pin,
+    each item's state and commit, the delivered tip and the ranges outside."""
     totals = status.get("totals") or {}
-    return {"approval": status.get("approval"), **{name: totals.get(name) or 0 for name in ANCHORED}}
+    items = status.get("items") if isinstance(status.get("items"), dict) else {}
+    return {"approval": status.get("approval"), **{name: totals.get(name) or 0 for name in ANCHORED},
+            "plugin_sha256": status.get("plugin_sha256"), "delivered_tip": status.get("delivered_tip"),
+            "outside": status.get("outside") or [],
+            "items": {name: [(entry or {}).get("state"), (entry or {}).get("commit")] for name, entry in items.items()
+                      if isinstance(entry, dict)}}
 
 
 def anchor_problem(status, anchor):
@@ -148,13 +169,18 @@ def anchor_problem(status, anchor):
     The approval must be the one recorded, and no total that only grows may be lower than recorded.
     """
     if not isinstance(anchor, dict):
-        return None
+        return "the driver's record holds no anchor for it"
     totals = status.get("totals") or {}
     if anchor.get("approval") != status.get("approval"):
         return "its approval hash is not the one the driver recorded"
     lower = [name for name in ANCHORED if (totals.get(name) or 0) < (anchor.get(name) or 0)]
     if lower:
         return f"its {', '.join(lower)} are lower than the driver recorded"
+    seen = anchor_of(status)
+    differ = [name for name in EXACT if json.dumps(seen[name], sort_keys=True) != json.dumps(anchor.get(name),
+                                                                                             sort_keys=True)]
+    if differ:
+        return f"its {', '.join(differ)} differ from what the driver recorded"
     return None
 
 
@@ -184,12 +210,13 @@ def processes():
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
+        fields = stat_fields(name)
+        if fields is None:
+            continue  # gone
         try:
-            with open(f"/proc/{name}/stat", encoding="utf-8") as handle:
-                fields = handle.read().rsplit(")", 1)[1].split()
             found[int(name)] = (int(fields[1]), int(fields[2]), fields[0])
-        except (OSError, IndexError, ValueError):
-            continue
+        except (IndexError, ValueError):
+            found[int(name)] = (UNPARSED, UNPARSED, "?")  # counted as alive: the sweep cannot settle past it
     return found
 
 
@@ -210,6 +237,7 @@ def kill_round(groups, own):
     under = descendants(os.getpid(), table)
     groups.update(table[pid][1] for pid in under if table[pid][1] > 1 and table[pid][1] not in own)
     live = [pid for pid in under if table[pid][2] != "Z"]
+    unknown = any(row[0] == UNPARSED for row in table.values())  # never killed: it may not be the driver's
     for group in list(groups):
         try:
             os.killpg(group, signal.SIGKILL)  # the whole group at once: a member that forks and exits is in it too
@@ -221,7 +249,7 @@ def kill_round(groups, own):
     for pid in under:
         with contextlib.suppress(OSError):
             os.waitpid(pid, os.WNOHANG)
-    return bool(live or groups)
+    return bool(live or groups or unknown)
 
 
 def sweep_orphans():

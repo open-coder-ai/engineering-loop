@@ -135,7 +135,9 @@ class LockRecord(ProjectCase):
         self.assertIn("project_run.py accept --repo <repo> and resume", caught.exception.needs)
         with open(self.ctx["status"], "w", encoding="utf-8") as handle:
             handle.write("{}\n")
-        with mock.patch.object(project_run, "context", return_value=self.ctx):
+        person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}  # accept is a person's step
+        self.ctx["lock"] = os.path.join(os.path.dirname(self.ctx["state"]), "x.lock")
+        with mock.patch.object(project_run, "context", return_value=self.ctx), mock.patch.dict(os.environ, person):
             self.assertEqual(project_run.accept(None), 0)
         project_run.check_state(self.ctx)
         with open(self.ctx["state"], encoding="utf-8") as handle:
