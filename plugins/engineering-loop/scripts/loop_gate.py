@@ -2968,8 +2968,8 @@ class Judge:
         and any file name among the words put in any folder among them; brace words are expanded first, and a word a
         substitution builds counts from its literal start, as a glob does. A copy (cp, ln, install, rsync without a
         --remove or --del option) only reads a file its plain operands name before the last one that holds no $ or
-        backtick. A glob or built word is matched against every run the settings know, not only its nearest folder. A run's files are
-        looked up where the loop keeps them, never by walking a folder.
+        backtick. A glob or built word is matched against every run the settings know, not only its nearest folder.
+        A run's files are looked up where the loop keeps them, never by walking a folder.
         """
         expanded = [word for arg in args for word in gate_folders.braces(arg)]
         built = {word: gate_folders.glob_start(word, folder, gate_folders.BUILT)
