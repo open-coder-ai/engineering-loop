@@ -102,6 +102,9 @@ def scan(change, pack):
     skipped = [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
                        "blocker" if refuse else "warning", file.skipped)
                for file in change if file.skipped in ("too-large", "unreadable")]
+    skipped += [Finding("scan/file-not-scanned", item.file, 0, "the file was not scanned (package.json does not parse)",
+                        "blocker" if refuse else "warning", "unparsable")
+                for item in found.values() if item.check == "supply-chain/install-script" and item.key == "unparsable"]
     skipped += [Finding("scan/submodule-not-scanned", file.path, 0, "a submodule is not scanned", "minor", "submodule")
                 for file in change if file.skipped == "submodule"]
     return list(found.values()) + skipped

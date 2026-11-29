@@ -267,8 +267,8 @@ filled, not that what they say is true.
 tool call, with a 60 second timeout:
 - It picks `python3`, or `python` when there is no working `python3`, and runs the gate once (no `exec`), so the tool
   call's text is read once and a second interpreter can never run it again after the first has failed. Only exit 2
-  blocks a command in Claude Code, so when the gate ends with any other non-zero exit the command maps it to 2 on a
-  `loop/` branch and to 0 anywhere else.
+  blocks a command in Claude Code, and the gate exits 0 for every verdict, so when it ends with any other exit the
+  command maps it to 2 on every branch.
 - The gate fails closed: any error while it judges is a refusal on a `loop/` branch, in a dry run and in a repo the
   loop knows. Elsewhere it stays silent. Its own time limit is kept inside the 60 seconds.
 - With no python at all, the command refuses on a `loop/` branch and says so, and lets everything else through.
