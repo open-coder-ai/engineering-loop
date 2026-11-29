@@ -18,6 +18,21 @@ TEXT_MODES = ("r", "w", "a", "x")
 SUBPROCESS = {"run", "Popen", "check_output", "check_call", "call"}
 
 
+def has_handler(node):
+    """Say whether an rmtree call always passes onerror= or onexc=, also as a **{...} literal's key (a conditional
+    key counts only when both of its arms are one of them)."""
+    handlers = {"onerror", "onexc"}
+    if any(word.arg in handlers for word in node.keywords):
+        return True
+    for word in node.keywords:
+        if word.arg is None and isinstance(word.value, ast.Dict):
+            for key in word.value.keys:
+                arms = [key.body, key.orelse] if isinstance(key, ast.IfExp) else [key]
+                if all(isinstance(arm, ast.Constant) and arm.value in handlers for arm in arms):
+                    return True
+    return False
+
+
 def scan(source):
     """Return (line, kind) for each Windows hazard in a script's source."""
     found = []
@@ -35,7 +50,7 @@ def scan(source):
             if keywords & {"text", "universal_newlines"} and not {"encoding", "errors"} <= keywords:
                 found.append((node.lineno, "subprocess text mode without encoding= and errors="))
         if name in ("shutil.rmtree", "rmtree") or name.endswith(".rmtree") and name != "loop_paths.rmtree":
-            handled = keywords & {"onerror", "onexc"}
+            handled = has_handler(node)
             found.append((node.lineno, OWN_HANDLER if handled else "rmtree not through loop_paths.rmtree"))
         if name in ("sys.stdin.read", "sys.stdin.readline", "sys.stdin.readlines") or (
                 name in ("json.load", "json.loads") and node.args and ast.unparse(node.args[0]) == "sys.stdin"):
@@ -78,8 +93,11 @@ class Scan(unittest.TestCase):
                "subprocess.Popen(a, universal_newlines=True)\nshutil.rmtree(p)\nrmtree(p)\nsys.stdin.read()\n"
                "json.load(sys.stdin)\nos.path.join(a, 'b/c')\n")
         self.assertEqual(len(scan(bad)), 10)
-        self.assertEqual(scan("shutil.rmtree(p, onexc=retry)\nshutil.rmtree(p, onerror=retry)\n"),
-                         [(1, OWN_HANDLER), (2, OWN_HANDLER)])
+        self.assertEqual(scan("shutil.rmtree(p, onexc=retry)\nshutil.rmtree(p, onerror=retry)\n"
+                              "shutil.rmtree(p, **{'onexc' if new else 'onerror': retry})\n"),
+                         [(1, OWN_HANDLER), (2, OWN_HANDLER), (3, OWN_HANDLER)])
+        self.assertEqual(scan("shutil.rmtree(p, **{'x' if new else 'onerror': retry})\nshutil.rmtree(p, **extra)\n"),
+                         [(1, "rmtree not through loop_paths.rmtree"), (2, "rmtree not through loop_paths.rmtree")])
         good = ("open('x', encoding='utf-8')\nopen('x', 'rb')\nopen(p, mode='wb')\nsubprocess.run(a, text=True, "
                 "encoding='utf-8', errors='replace')\nsubprocess.run(a)\nloop_paths.rmtree(p)\nstdin_text()\n"
                 "os.path.join(a, 'b')\n")
