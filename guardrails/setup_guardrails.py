@@ -51,7 +51,8 @@ def run(cmd: list[str], check: bool = True) -> int:
 
 
 def tracked_files(root: Path) -> list[str]:
-    out = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, check=True)
+    out = subprocess.run(["git", "ls-files"], cwd=root, capture_output=True, text=True, encoding="utf-8",
+                         errors="replace", check=True)
     return out.stdout.splitlines()
 
 
@@ -76,7 +77,8 @@ def main() -> int:
     if marker and not args.dry_run:
         print(f"This must be run by a person in their own terminal, not by an agent ({marker} is set).", file=sys.stderr)
         return 1
-    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, encoding="utf-8",
+                         errors="replace")
     if top.returncode != 0:
         print("Run this inside a git repository.", file=sys.stderr)
         return 1

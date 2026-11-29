@@ -108,6 +108,50 @@ class Markup(unittest.TestCase):
             with self.subTest(hidden=hidden):
                 self.assertEqual(cleaned(f"a{hidden}b"), "ab")
 
+    def test_every_spelling_of_zero_hides_and_scale_zero_hides(self):
+        for style in ("opacity:.0", "opacity:00", "opacity:0.", "opacity:0%", "font-size:.0px", "font-size:00em",
+                      "font-size:0.000rem", "transform:scale(0)", "transform: scale(.0, 1)", "transform:scale(1,0)",
+                      "transform:scaleX(0)", "transform:scaleY(0.0)"):
+            with self.subTest(style=style):
+                self.assertEqual(cleaned(f'a<span style="{style}">hid</span>b'), "ab")
+
+    def test_ordinary_styles_are_left_unchanged(self):
+        for style in ("opacity:0.5", "opacity:.05", "opacity:05", "font-size:10px", "font-size:0.5em",
+                      "font-size:.01px", "transform:scale(1)", "transform:scale(0.5)", "transform:scale(1, 0.5)"):
+            with self.subTest(style=style):
+                text = f'a<span style="{style}">shown</span>b'
+                self.assertEqual(cleaned(text), "a<span>shown</span>b")
+        self.assertEqual(cleaned("a<span>shown</span>b"), "a<span>shown</span>b")
+
+    def test_clipping_collapsing_negative_opacity_and_every_zero_scale_hide(self):
+        for style in ("clip:rect(0,0,0,0)", "clip: rect(0 0 0 0)", "clip:rect(0px, 0px, 0px, 0px)",
+                      "clip-path:inset(50%)", "clip-path: inset(100%)", "clip-path:circle(0)",
+                      "height:0;overflow:hidden", "width: 0px; overflow: hidden", "max-height:0;overflow-y:hidden",
+                      "height:0 !important;overflow:clip", "top:-9999px", "position:absolute; left: -999px",
+                      "text-indent:-9999px", "opacity:-1", "opacity: -0.5", "scale:0", "scale: 1 0",
+                      "transform:scale(-0)", "transform:scale(+0)", "transform:scale3d(0,0,0)",
+                      "transform:scale3d(1, 0, 1)", "transform:scaleZ(0)"):
+            with self.subTest(style=style):
+                self.assertEqual(cleaned(f'a<span style="{style}">hid</span>b'), "ab")
+
+    def test_aria_hidden_and_a_zero_font_size_hide(self):
+        for tag in ('<span aria-hidden="true">hid</span>', "<span ARIA-HIDDEN=TRUE>hid</span>",
+                    "<font size=0>hid</font>", '<font size="-0">hid</font>'):
+            with self.subTest(tag=tag):
+                self.assertEqual(cleaned(f"a{tag}b"), "ab")
+
+    def test_visible_clips_sizes_scales_and_colours_are_kept(self):
+        for style in ("clip:rect(0,10px,10px,0)", "clip-path:inset(10%)", "clip-path:circle(50%)", "height:0",
+                      "overflow:hidden", "height:10px;overflow:hidden", "line-height:0;overflow:hidden",
+                      "border-width:0;overflow:hidden", "min-height:0;overflow:hidden", "scale:1", "scale: 1 1",
+                      "transform:scale3d(1,1,1)", "background-color:transparent", "margin-top:-100px",
+                      "margin-left:-9999px", "padding-right:-100px"):
+            with self.subTest(style=style):
+                self.assertEqual(cleaned(f'a<span style="{style}">shown</span>b'), "a<span>shown</span>b")
+        for tag in ('<span aria-hidden="false">shown</span>', "<font size=3>shown</font>"):
+            with self.subTest(tag=tag):
+                self.assertEqual(cleaned(f"a{tag}b"), f"a{tag.split(' ')[0]}>shown</{tag[1:tag.index(' ')]}>b")
+
     def test_nested_hidden_elements_of_the_same_name_are_removed_to_the_matching_close(self):
         text = 'a<div style="display:none">x<div>y</div>hid</div>b<div>shown</div>'
         self.assertEqual(cleaned(text), "ab<div>shown</div>")

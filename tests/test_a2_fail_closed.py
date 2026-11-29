@@ -11,6 +11,9 @@ from helpers import SCRIPTS, RepoCase, write
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
 
+POSIX_HOOK = unittest.skipIf(os.name == "nt", "the hook is a POSIX sh script and this test builds a POSIX-only PATH "
+                                                "(/bin/sh, symlinked tools); git for Windows runs it under its own sh")
+
 
 class SecretCheckOverARange(RepoCase):
     """A2-12: a range git cannot list is not read as 'no secret file was added'."""
@@ -26,6 +29,7 @@ class SecretCheckOverARange(RepoCase):
         self.assertEqual(loop_gate.rule_no_secret_files(self.repo, "HEAD", "HEAD"), [])
 
 
+@POSIX_HOOK
 class GitHookScript(RepoCase):
     """A2-14: the optional git hook refuses on a loop branch when no python is on PATH; elsewhere it passes.
 
