@@ -604,7 +604,9 @@ def budget_lock(spec_dir):
         try:
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             break
-        except FileExistsError:
+        except OSError as error:
+            if not loop_paths.lock_busy(error):
+                raise
             with contextlib.suppress(OSError):
                 if time.time() - os.path.getmtime(path) > 120:
                     os.remove(path)

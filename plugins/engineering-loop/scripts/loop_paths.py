@@ -451,6 +451,11 @@ class Failed(Exception):
     """A reservation could not be completed; the message says what happened."""
 
 
+def lock_busy(error):
+    """True when an exclusive create met a held lock; Windows raises PermissionError for one being deleted."""
+    return isinstance(error, FileExistsError) or (os.name == "nt" and isinstance(error, PermissionError))
+
+
 def locked(folder):
     """Take the project folder's reservation lock, so two runs on one machine cannot pick the same number."""
     path = os.path.join(folder, LOCK)
@@ -458,7 +463,9 @@ def locked(folder):
         try:
             os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
             return path
-        except FileExistsError:
+        except OSError as error:
+            if not lock_busy(error):
+                raise
             try:
                 if time.time() - os.path.getmtime(path) > 120:
                     os.remove(path)
@@ -476,7 +483,9 @@ def exclusive(folder, what):
     for _ in range(RECORD_LOCK_TRIES):
         try:
             handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        except OSError as error:
+            if not lock_busy(error):
+                raise
             time.sleep(0.05)
             continue
         with os.fdopen(handle, "w", encoding="utf-8") as out:
