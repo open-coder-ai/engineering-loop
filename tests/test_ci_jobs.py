@@ -10,6 +10,9 @@ from test_workflows import ROOT, read, strip_comments
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 # The longest full-suite time recorded: 2430 s for 2174 tests on a 4-CPU Linux machine (pull request 116: 1890 s).
 MEASURED_SUITE_SECONDS = 2430
+# Windows, from a review's run: about 530 tests in 50 minutes. Not yet measured on GitHub's hosted runner.
+WINDOWS_TESTS, WINDOWS_SECONDS = 530, 3000
+TESTS = os.path.dirname(os.path.abspath(__file__))
 
 
 def job(name):
@@ -60,6 +63,12 @@ class JobSettings(unittest.TestCase):
     def test_the_linux_suite_timeout_is_above_the_measured_suite_time(self):
         minutes = int(re.search(r"timeout-minutes:\s*(\d+)", job("script-tests")).group(1))
         self.assertGreater(minutes * 60, MEASURED_SUITE_SECONDS)
+
+    def test_the_windows_suite_timeout_is_above_the_measured_rate_times_the_suite(self):
+        minutes = int(re.search(r"timeout-minutes:\s*(\d+)", job("script-tests-windows")).group(1))
+        count = unittest.TestLoader().discover(TESTS, top_level_dir=TESTS).countTestCases()
+        self.assertGreater(minutes * 60, count * WINDOWS_SECONDS / WINDOWS_TESTS)
+        self.assertLessEqual(minutes, 360, "GitHub ends a hosted job at 360 minutes")
 
 
 if __name__ == "__main__":

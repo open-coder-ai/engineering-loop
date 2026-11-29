@@ -83,7 +83,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
-    timeout-minutes: 45
+    # Unmeasured on a hosted runner. A review measured about 530 tests in 50 minutes on Windows; at that rate the
+    # 2179 tests take about 206 minutes, and 300 leaves about 46% over it, under GitHub's 360-minute job limit.
+    # tests/test_ci_jobs.py keeps this above that rate times the suite's test count.
+    timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
