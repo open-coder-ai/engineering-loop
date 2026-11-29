@@ -80,10 +80,15 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   command string they run (`su -c` and the words after `su ... --`, `script -c`, `flock -c`, `watch`'s words) is read
   as a whole shell command, like `sh -c`; `env -S` is read as words, as env splits it; `env -C`, `env --chdir`,
   `sudo -D` and `sudo --chdir` move the folder the command is judged in, and are refused unread when a word after
-  them is not plain literal text. In a known production repo, any other program followed by `git` and a push word
-  (`unshare`, `runuser`, `setpriv`, `prlimit`, `chroot`, `nsenter`, `systemd-run`, `strace` and the like) is refused
-  unread; a program that only takes its words as data (`echo`, `printf`, `grep`, `cat` and the like) passes. A
-  program that runs git another way (`busybox sh -c`, `ssh-agent`, a script) hides a push from
+  them is not plain literal text. In a known production repo, for any other program (`unshare`, `runuser`, `setpriv`,
+  `prlimit`, `chroot`, `nsenter`, `systemd-run`, `strace` and the like) the words from the first `git` (or a path
+  ending in `/git`) are judged as a git command, aliases and all, and the words from the first shell (`sh`, `bash`,
+  `dash`, `zsh`, `ksh`, `busybox sh`) as a shell command; a word that is not plain literal text (`$(which git)`, a
+  backtick, `$VAR`) followed by `push`, `send-pack` or `http-push` is refused unread (so is `make -j$(nproc) push`). A
+  program that only takes its words as data (`echo`, `printf`, `grep`, `cat` and the like) passes. `parallel`'s
+  arguments after `:::` are judged as the shell commands it runs. A shell that runs a script file (`bash file.sh`,
+  `sh < file.sh`) is not read beyond what the gate reads of scripts, and a program that runs git another way
+  (`ssh-agent`, a program's own code) hides a push from
   it. A shell function body (`function f { ...; }` or `f() { ...; }`) and each `$(...)` or backtick in a heredoc whose
   delimiter is not quoted are read as commands, as bash runs them. A push inside an `eval` built at run time and a
   quoting shape the tokenizer cannot read (`"$(echo "it's")"`, `$'a\'b'`) are refused as unreadable on every branch of

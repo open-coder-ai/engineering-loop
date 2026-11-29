@@ -6,7 +6,7 @@ what it cannot read in a known repo rather than guess.
 BY_DESIGN = ("cannot read", "literally", "write the options out", "write git and gh out in full", "built at run time",
              "takes its words from stdin", "PowerShell", "--config-env takes its value", "with push in its value",
              "can make git run a command", "--git-dir, --work-tree or --namespace", "VAR=value assignment",
-             "the gate does not read how")
+             "through a word the gate cannot read")
 
 
 def by_design(reason):
@@ -15,9 +15,9 @@ def by_design(reason):
 
 
 # Refused on purpose though git runs elsewhere: a login shell (su -l, su -, su --login) starts in the user's home,
-# and find -execdir or -okdir runs in each found file's folder. The gate cannot see that folder, and it could be the
-# repo, so it reads the command as run here.
-CONSERVATIVE = ("su -l ", "su - ", "su --login ")
+# chroot runs in its new root, and find -execdir or -okdir runs in each found file's folder. The gate cannot see
+# that folder, and it could be the repo, so it reads the command as run here.
+CONSERVATIVE = ("su -l ", "su - ", "su --login ", "chroot ")
 ELSEWHERE = (" -execdir ", " -okdir ")
 
 

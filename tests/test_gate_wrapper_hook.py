@@ -11,10 +11,16 @@ PUSHES = (  # each runs a refused push under real bash and the real tool
 )
 HIDDEN = ("unshare git push -f", "runuser -u root -- git push -f", "setpriv --reuid 0 git push -f",
           "prlimit --nofile=1 git push -f", "chroot / git push -f", "nsenter -t 1 git push -f",
-          "systemd-run git push -f", "strace -f git push origin HEAD", "busybox git-push origin HEAD")
+          "systemd-run git push -f", "strace -f git push -f origin HEAD", "busybox git-push -f origin HEAD",
+          "unshare git -c alias.p=push p -f", "unshare sh -c 'git push -f'", "unshare bash -c 'true; git push -f'",
+          "nsenter -t 1 -m -- sh -c 'git push -f'", "setpriv --reuid=0 busybox sh -c 'git push -f'",
+          'unshare "$(which git)" push -f', "unshare $(which git) push -f", "unshare `which git` push -f",
+          "parallel ::: 'git push -f'", "parallel git push ::: -f")
 SILENT = ("echo git push", "grep push", "echo git push -f origin main", "printf '%s' 'git push -f'",
-          "grep -rn 'git push' docs", "su -c 'git status'", "watch -n1 git status", "env -C {repo} git status",
-          "unshare git status", "su root", "flock lock -c 'git status'")
+          "grep -rn 'git push' docs", 'grep -r "git push" docs/', "su -c 'git status'", "watch -n1 git status",
+          "env -C {repo} git status", "unshare git status", "strace git status", "make -j$(nproc)",
+          "timeout 60 git push origin loop/001-x", "su root", "flock lock -c 'git status'", "unshare git push origin HEAD",
+          "parallel echo ::: a b", "unshare $(which git) status")
 
 
 class Hook(base.Blind):
@@ -30,9 +36,9 @@ class Hook(base.Blind):
             if "{repo}" not in command:
                 self.assertEqual(self.said(command, cwd=self.plain, env=self.unknown()), "", command)
 
-    def test_a_program_the_gate_does_not_read_is_refused_when_it_runs_git_push(self):
+    def test_what_a_program_the_gate_does_not_model_runs_is_judged(self):
         for command in HIDDEN:
-            self.assertIn("the gate does not read how", self.said(command), command)
+            self.assertIn("refused", self.said(command), command)
             self.assertEqual(self.said(command, cwd=self.plain, env=self.unknown()), "", command)
 
     def test_a_command_that_only_names_git_push_passes(self):

@@ -185,14 +185,46 @@ def unwrap(wrapper, tokens, split):
     return in_folder(folder[-1], rest) if folder and folder[-1] else rest
 
 
-def hides_push(tokens, program):
-    """Say whether a program the gate does not read runs git push: a later word is git, then a push word."""
+SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
+
+
+def substituted_push(name, text):
+    """Say whether, in a command's text, the program is followed by a substitution and then a push word: the
+    splitter cuts a piece at the $( of an unquoted substitution, so the words after it are not in the program's own."""
+    pattern = (rf"(?<![\w/-]){re.escape(name)}(?![\w-])[^;&|\n]*?(?:\$\(|`)[^;&\n]*?"
+               rf"(?<![\w-])(?:{'|'.join(PUSHES)})(?![\w-])")
+    return re.search(pattern, text) is not None
+
+
+def hidden(tokens, program, text=""):
+    """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("unread", at) or None.
+
+    From the word at, the rest is a git command (git or */git), a shell (sh, bash, ..., busybox sh), or, for a word
+    that is not plain literal text with a push word after it, a command the gate cannot read.
+    """
     if program(tokens[0]) in DATA or program(tokens[0]).startswith("git-"):
-        return False
+        return None
     for at, token in enumerate(tokens[1:], 1):
         name = program(token)
-        if name in ("git-push", "git-send-pack", "git-http-push"):
-            return True
-        if name == "git":
-            return any(word in PUSHES for word in tokens[at + 1:])
-    return False
+        if name == "git" or name in ("git-push", "git-send-pack", "git-http-push"):
+            return "git", at
+        if name in SHELLS or name == "busybox" and program(tokens[at + 1] if at + 1 < len(tokens) else "") in SHELLS:
+            return "shell", at + (name == "busybox")
+        if not SAFE_WORD.match(token) and any(word in PUSHES for word in tokens[at + 1:]):
+            return "unread", at
+        if token.endswith("$") and at == len(tokens) - 1 and substituted_push(program(tokens[0]), text):
+            return "unread", at
+    return None
+
+
+def parallel_commands(rest, values):
+    """Return the shell command lines parallel runs for its ::: arguments: its command with each argument, or each
+    argument alone when it gives no command ({} takes the argument's place)."""
+    index = 0
+    while index < len(rest) and rest[index].startswith("-") and rest[index] not in (":::", "::::"):
+        index += 2 if rest[index] in values else 1
+    stop = next((at for at in range(index, len(rest)) if rest[at] in (":::", "::::")), len(rest))
+    command, arguments = " ".join(rest[index:stop]), [word for word in rest[stop:] if word not in (":::", "::::")]
+    if not command:
+        return arguments
+    return [command.replace("{}", word) if "{}" in command else f"{command} {word}" for word in arguments]

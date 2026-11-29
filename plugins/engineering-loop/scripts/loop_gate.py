@@ -59,8 +59,8 @@ WRAPPED = "<wrapper>"
 WRAPPER_REFUSAL = ("a wrapper word the gate cannot read ({word} after {wrapper}): not an option, duration, mask or "
                    "priority it knows, so the command after it is not read. Write the wrapper's words out plainly, "
                    "or none.")
-HIDDEN_PUSH = ("{program} runs git push, and the gate does not read how {program} runs a command (unshare, runuser, "
-               "nsenter and the like): run the git push itself.")
+HIDDEN_PUSH = ("{program} runs a git push through a word the gate cannot read (a substitution or a variable): run "
+               "the git push itself, written out.")
 SUBSTITUTION = re.compile(r"[$`]")
 BRACES = re.compile(r"\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}")
 MODE_WORD = re.compile(r"[0-7]{3,4}|[ugoa]*[-+=][rwxXst]*(?:,[ugoa]*[-+=][rwxXst]*)*")
@@ -1306,6 +1306,9 @@ def programs(command, cwd, variables=None):
             if only_expansions(inner):
                 found.append(([BUILT, inner], folder, text))
             found.extend(programs(inner, folder, variables))
+        elif program_name(tokens[0]) == "parallel" and ":::" in tokens:
+            for line in gate_wrappers.parallel_commands(tokens[1:], PARALLEL_VALUES):
+                found.extend(programs(line, folder, variables))
         elif carried(tokens):
             for run in carried(tokens):
                 run = settled(run, variables)
@@ -2419,12 +2422,25 @@ class Judge:
                 word = tokens[2] if len(tokens) > 2 else ""
                 watched = known(folder) or dry_run_sandbox(folder) is not None
                 found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if watched else []
-            elif gate_wrappers.hides_push(tokens, program_name):
-                watched = known(folder) or dry_run_sandbox(folder) is not None
-                found += [HIDDEN_PUSH.format(program=program_name(tokens[0]))] if watched else []
+            elif gate_wrappers.hidden(tokens, program_name, command) and (
+                    known(folder) or dry_run_sandbox(folder) is not None):
+                found += self.hidden_run(tokens, folder, text, depth, hops, command)
             else:
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command)
         return found
+
+    def hidden_run(self, tokens, folder, text, depth, hops, command):
+        """Return the findings for what a program the gate does not read runs: a git command, a shell, or unread."""
+        kind, at = gate_wrappers.hidden(tokens, program_name, command)
+        rest = tokens[at:]
+        if kind == "git":
+            return self.quoting(rest, folder, text) + self.simple(rest, folder, text, depth, hops, command)
+        inner = inner_command(rest) if kind == "shell" else None
+        if inner is not None and depth < SCRIPT_DEPTH:
+            return self.run(inner, folder, depth + 1, hops)
+        if kind == "shell":
+            return self.simple(rest, folder, text, depth, hops, command)
+        return [HIDDEN_PUSH.format(program=program_name(tokens[0]))]
 
     def quoting(self, tokens, folder, text):
         """Return the refusal for $'...' or $"..." in a git or gh command: the gate cannot read what the word says."""
