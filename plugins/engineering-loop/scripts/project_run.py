@@ -2,10 +2,18 @@
 import os
 import sys
 
-if __name__ == "__main__":  # never run a cache planted in the plugin: compile from the source the pin covers
-    sys.pycache_prefix = os.path.join(os.path.abspath(__file__), "no-bytecode")  # under a file: it cannot exist
+if __name__ == "__main__":  # run only the plugin's source: no site, user site, bytecode cache or PYTHON* variables
+    _NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it cannot exist
+    os.environ.update(PYTHONPYCACHEPREFIX=_NOWHERE, PYTHONDONTWRITEBYTECODE="1", PYTHONNOUSERSITE="1")  # children
+    if not (sys.flags.no_site and sys.flags.no_user_site and sys.flags.ignore_environment
+            and sys.pycache_prefix == _NOWHERE):
+        _ARGV = [sys.executable, "-S", "-B", "-X", f"pycache_prefix={_NOWHERE}", "-E", "-s", os.path.abspath(__file__),
+                 *sys.argv[1:]]
+        if os.name == "nt":  # no exec there: run the flagged driver and pass on its exit code
+            import subprocess as _subprocess
+            sys.exit(_subprocess.call(_ARGV))
+        os.execv(sys.executable, _ARGV)
     sys.dont_write_bytecode = True
-    os.environ.update(PYTHONPYCACHEPREFIX=sys.pycache_prefix, PYTHONDONTWRITEBYTECODE="1")  # every child too
 
 import argparse
 import contextlib
@@ -63,9 +71,10 @@ PREFIX = re.compile(r"^[A-Za-z0-9_./][A-Za-z0-9_./-]*( [A-Za-z0-9_./-]+)*$")
 TOOLS = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "websearch", "skill", "agent", "task",
          "notebookedit", "todowrite")
 BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
-BACKLOG_CHECK = [sys.executable, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
-PREFLIGHT = [sys.executable, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
-GATE_CHECK = [sys.executable, os.path.join(HERE, "loop_gate.py"), "check", "merge", "--base", "__BASE__", "--repo",
+PYTHON = [sys.executable, *project_trust.PYTHON_FLAGS]  # every Python child runs only the plugin's own source
+BACKLOG_CHECK = [*PYTHON, os.path.join(HERE, "check_backlog.py"), "verify-approval", "__FOLDER__"]
+PREFLIGHT = [*PYTHON, os.path.join(HERE, "preflight.py"), "__FOLDER__"]
+GATE_CHECK = [*PYTHON, os.path.join(HERE, "loop_gate.py"), "check", "merge", "--base", "__BASE__", "--repo",
               "__FOLDER__"]
 OLD_KEYS = ("pr", "verified_commit")
 PROGRESS = ("spec.md", "plan.md", "verify.md", "tests-lock.json")
@@ -1241,11 +1250,16 @@ def note_tip(status, tip):
         print(f"warning: {note}; the final record names the range until a person has read it")
 
 
-def check_orphans():
-    """Raise Stopped when processes kept starting under the driver after a step ended, past the sweep's limit."""
+def check_orphans(status):
+    """Raise Stopped when processes kept starting under the driver after a step ended, past the sweep's limit.
+
+    The note is also kept in status["orphans"], which resume does not clear, so the final record names it.
+    """
     unsettled = project_trust.ADOPTED.pop("unsettled", None)
     if unsettled:
-        raise Stopped(unsettled, "a person to find and end the processes the last session or check left running")
+        status.setdefault("orphans", []).append({"at": now(), "what": unsettled})
+        raise Stopped(unsettled, "a person to find and end the processes the last session or check left running, "
+                                 "then remove the entry from \"orphans\" in status.json and run project_run.py accept")
 
 
 def check_pin(ctx):
@@ -1478,7 +1492,7 @@ def run_session(ctx, status, prompt, entry=None):
     if entry is not None:
         entry["elapsed"] = before + time.monotonic() - begun
     count_session(totals, stem + ".out", session_id, started)
-    check_orphans()
+    check_orphans(status)
     check_state(ctx)  # whatever the session did to the status files is found before the driver reads or rewrites them
     return finished
 
@@ -1577,7 +1591,7 @@ def add_to_project_lock(ctx, spec, name):
     check_pin(ctx)  # project-add is the plugin's script
     check_state(ctx)  # a lock changed outside the driver stops here, before the driver commits it as its own
     mark_lock_update(ctx, name)  # a crash from here to the record is reported as the driver's own unfinished update
-    code = run_command([sys.executable, LOCKER, "project-add", spec], spec)
+    code = run_command([*PYTHON, LOCKER, "project-add", spec], spec)
     if code != 0:
         raise Refused(f"the item {name} was delivered but project-add could not add its tests to the project lock")
     path = os.path.join(os.path.dirname(spec), "project", LOCK_NAME)
@@ -1658,7 +1672,7 @@ def deliver(ctx, status, item, result, spec):
         commands = suite_of(ctx, status)
         run_git(tree, "remote", "set-url", "origin", repo)  # the item's tests never see the real remote
         failing = run_suite(ctx, tree, commands) if commands else None
-        check_orphans()
+        check_orphans(status)
         if failing:
             return "failed", f"the suite fails on the item tip: {failing}"
     entry = status["items"][item]
@@ -1958,7 +1972,7 @@ def loop(ctx, status, backlog, preflight=False):
             if repair and status["items"][repair["item"]]["state"] == "running":
                 drive_item(ctx, status, repair["item"], repair["prompt"])
                 continue
-            check_orphans()
+            check_orphans(status)
             tip = project_tip(ctx, status)
             note_tip(status, tip)
             check_plugin(status, ctx)

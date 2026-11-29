@@ -287,7 +287,10 @@ def delivery_problems(status, repo):
     if moved:
         found.append(f"{moved}: a commit no item delivered is on the branch. A person reads it, then sets "
                      f"\"delivered_tip\" in status.json to {tip_} and runs project_run.py accept --repo <repo>.")
-    return found + project_trust.outside_problems(status)
+    return found + project_trust.outside_problems(status) + [
+        f"processes kept starting under the driver after a step ({one.get('at')}: {one.get('what')}); a person checks "
+        "they are gone, then removes the entry from \"orphans\" in status.json and runs project_run.py accept --repo "
+        "<repo>." for one in status.get("orphans") or []]
 
 
 def backlog_problems(text, status, inner):

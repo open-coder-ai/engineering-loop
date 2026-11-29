@@ -49,9 +49,18 @@ which is the list to read before you decide a refusal that did not happen is a v
   the child subreaper: once a session or check ends it kills every process under it and every process group one of
   them was in, reaps, and repeats until nothing has lived for half a second; after 10 seconds it stops for a person.
   A process started outside the driver's tree (`at`, `cron`, `systemd-run`, a service or a login session) is not
-  under it and survives. On Windows a job object ends the tree, best effort; on macOS a process that left its
-  session's group survives the session. The driver also runs the plugin's Python with no bytecode cache, so a `.pyc`
-  planted in the plugin folder is never run.
+  under it and survives; a process stuck in the kernel (state D) cannot be killed and ends the step as unsettled,
+  which the final record names. On Windows a job object ends the tree, best effort; on macOS a process that left its
+  session's group survives the session. So rewriting every state file together between two driver runs now needs a
+  process outside the driver's tree, or macOS.
+- **The driver runs only the plugin's own Python source.** It re-runs itself, and starts every Python child (the gate,
+  the approval check, the preflight, the lock update, the guard scan), with `-S -s -E -B` and no bytecode cache, so a
+  `.pyc` planted in the plugin, a `usercustomize.py` or `.pth` file in your user site folder, a site-packages `.pth`
+  file and `PYTHON*` variables are not read; the plugin is standard-library only, so `-S` loses nothing. Not covered:
+  the interpreter you start the driver with, which reads them once before the driver re-runs itself; the standard
+  library itself where you can write it (pyenv, Homebrew, a user venv); and the in-session hook, which Claude Code
+  starts from `claude-hooks.json` (owner-only) without these flags: the driver passes `PYTHONNOUSERSITE`,
+  `PYTHONPYCACHEPREFIX` and `PYTHONDONTWRITEBYTECODE` to the session, and whether they reach the hook is unmeasured.
 - **Interpreter commands are read best effort.** A python, node, deno, perl or ruby command is refused when its
   words, heredoc body or piped-in text write and also quote a guarded path; that refuses a command whose write goes
   elsewhere too (split the command to get through). Not seen: a path built at run time (`os.path.join`, `+`,

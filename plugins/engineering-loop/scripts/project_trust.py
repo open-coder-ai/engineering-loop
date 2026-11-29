@@ -10,12 +10,12 @@ import time
 
 PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIPPED = ("__pycache__", ".pytest_cache")
-SUBREAPER = 36  # PR_SET_CHILD_SUBREAPER: orphans of the driver's children are re-parented to the driver
-ADOPTED = {"on": False}
-QUIET, SETTLE = 0.5, 10.0  # seconds with nothing alive under the driver; seconds before it gives up
+SUBREAPER, ADOPTED = 36, {"on": False}  # PR_SET_CHILD_SUBREAPER: the driver's orphans become its children
+QUIET, SETTLE, QUICK = 0.5, 10.0, 3  # quiet seconds after a kill; seconds before giving up; empty looks to pass
 ANCHORED = ("sessions", "usd")
 NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
-NO_CACHE = {"PYTHONPYCACHEPREFIX": NOWHERE, "PYTHONDONTWRITEBYTECODE": "1"}  # compile from source, write nothing
+NO_CACHE = {"PYTHONPYCACHEPREFIX": NOWHERE, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}  # for children
+PYTHON_FLAGS = ("-S", "-B", "-X", f"pycache_prefix={NOWHERE}", "-E", "-s")  # no site, user site, cache or PYTHON* vars
 
 
 def proc_start(pid):
@@ -227,18 +227,20 @@ def kill_round(groups, own):
 def sweep_orphans():
     """End every process left under the driver once a child's group is ended; return False if it never settles.
 
-    As the child subreaper the driver receives every orphan, so it kills what is under it and every process group one
-    of those was in, reaps, and repeats until nothing has lived for QUIET seconds, or SETTLE seconds have passed
-    (then ADOPTED["unsettled"] is set and the driver stops). Nothing unless adopted. A process started outside the
-    tree (at, cron, systemd-run, a service) is not under the driver and is not seen.
+    As the child subreaper the driver gets every orphan: it kills what is under it and every group one of those was
+    in, reaps, and repeats. Nothing found in QUICK looks returns at once; after a kill it waits for QUIET seconds with
+    nothing alive, or gives up after SETTLE (ADOPTED["unsettled"]; the driver stops). Nothing unless adopted; a process
+    started outside the tree (at, cron, systemd-run, a service) is not under the driver.
     """
     if not ADOPTED["on"]:
         return True
     own, groups = {os.getpgrp(), os.getsid(0)}, set()
-    begun = time.monotonic()
-    quiet = None
+    begun, quiet, killed, empty = time.monotonic(), None, False, 0
     while True:
         lived, now = kill_round(groups, own), time.monotonic()
+        killed, empty = killed or lived, 0 if lived else empty + 1
+        if not killed and empty >= QUICK:
+            return True
         quiet = None if lived else quiet or now
         if quiet is not None and now - quiet >= QUIET:
             return True

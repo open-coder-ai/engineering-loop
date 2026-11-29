@@ -66,8 +66,10 @@ class Bytecode(unittest.TestCase):
                   os.environ.get("PYTHONDONTWRITEBYTECODE"))
         """).replace("sys.argv_path", repr(os.path.join(SCRIPTS, "project_run.py")))
         clean = {k: v for k, v in os.environ.items() if not k.startswith("PYTHON")}
-        done = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, env=clean, check=False,
-                              timeout=60)
+        nowhere = os.path.join(SCRIPTS, "project_run.py", "no-bytecode")  # as the re-exec'd driver runs: no re-exec
+        flags = ["-S", "-B", "-X", f"pycache_prefix={nowhere}", "-E", "-s"]
+        done = subprocess.run([sys.executable, *flags, "-c", probe], capture_output=True, text=True, env=clean,
+                              check=False, timeout=60)
         self.assertEqual(done.stdout.strip().splitlines()[-1:], ["True True 1"], done.stdout + done.stderr)
 
 
