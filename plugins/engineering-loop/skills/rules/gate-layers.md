@@ -70,9 +70,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
 - In a known production repo it refuses to rewrite, move or delete a loop branch (`git branch -f|-m|-M|-d|-D`,
   `checkout -B`, `switch -C`, `symbolic-ref`, `update-ref`, a fetch into it, a push to it from any other branch, a
   push that deletes it, `git worktree add -b|-B` naming one), and to move the default branch locally
-  (`git branch -f|-m|-M|-c|-C` onto it, `git update-ref` of it, or of `HEAD` while it or a loop branch is checked
+  (a branch `-f|-m|-M|-c|-C` onto it, an `update-ref` of it, or of `HEAD` while it or a loop branch is checked
   out). A ref is read as git expands it in a push, fetch and pull: `heads/main` and `refs/heads/main` are `main`.
-  `git fetch` and `git pull` with `--refmap` are refused, since the map names where fetched branches are written. A push to the default branch is refused from any
+  A fetch or pull with `--refmap` is refused, since the map names where fetched branches are written. A push to the default branch is refused from any
   branch, also when it names no refspec: `remote.<name>.push`, a mirror, `push.default=matching` and `-c` or
   environment settings are read, `git send-pack` is judged as a push, and `git config` of `remote.*.push`,
   `remote.*.mirror` and `push.default` is refused. On a loop branch it refuses `git reset`,
@@ -126,7 +126,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   a known repo. From any folder, for any other program (`unshare`, `runuser`, `setpriv`, `prlimit`, `chroot`,
   `nsenter`, `systemd-run`, `strace` and the like) the words from the first `git` (or a path ending in `/git`) are
   judged as a git command, aliases and all, in the folder its own `-C` names, and the words from the first shell
-  (`sh`, `bash`, `dash`, `zsh`, `ksh`, `busybox sh`) as a shell command, so `cd /tmp && unshare git -C <repo> push`
+  (`sh`, `bash`, `dash`, `zsh`, `ksh`, `busybox sh`) as a shell command, so `cd <elsewhere> && unshare git -C <repo> push`
   is judged in `<repo>`; a word that is not plain literal text (`$(which git)`, a backtick, `$VAR`) followed by
   `push`, `send-pack` or `http-push` is refused unread where the same folders are known (so is
   `make -j$(nproc) push`). A

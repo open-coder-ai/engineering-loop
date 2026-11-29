@@ -51,8 +51,8 @@ class WrapperFolder(TrustBase):
     def test_ordinary_wrapped_commands_stay_silent(self):
         for command in (f"env -C {self.repo} git status", f"env -C {self.repo} git log -1 --format='%h %s'",
                         f"sudo -D {self.repo} git diff --stat", f"unshare git -C {self.repo} status",
-                        f"env -C {self.repo} git fetch origin main", "env -C /tmp git push -f origin HEAD",
-                        f"strace git -C {self.specs} status", "unshare git -C /tmp push --force origin HEAD:main"):
+                        f"env -C {self.repo} git fetch origin main", "env -C / git push -f origin HEAD",
+                        f"strace git -C {self.specs} status", "unshare git -C / push --force origin HEAD:main"):
             self.assertEqual(self.refusals(command, self.specs), [], command)
 
 
