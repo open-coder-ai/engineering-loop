@@ -24,9 +24,10 @@ concurrency:
 jobs:
   script-tests:
     runs-on: ubuntu-24.04
-    # The driver tests run real git and subprocess stand-ins. Pull request 116 recorded the full suite at 1890 s
-    # (31.5 min); 45 minutes leaves about 40% over it. tests/test_ci_jobs.py keeps this above the measured time.
-    timeout-minutes: 45
+    # The driver tests run real git and subprocess stand-ins. The full suite took 2430 s (40.5 min, 2174 tests) on
+    # a 4-CPU Linux machine, the most recorded (pull request 116: 1890 s); 60 minutes leaves about 48% over it.
+    # tests/test_ci_jobs.py keeps this above the measured time.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

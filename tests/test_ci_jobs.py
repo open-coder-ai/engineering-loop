@@ -8,8 +8,8 @@ import unittest
 from test_workflows import ROOT, read, strip_comments
 
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
-# The longest full-suite time recorded: pull request 116, 1890 s on its author's machine.
-MEASURED_SUITE_SECONDS = 1890
+# The longest full-suite time recorded: 2430 s for 2174 tests on a 4-CPU Linux machine (pull request 116: 1890 s).
+MEASURED_SUITE_SECONDS = 2430
 
 
 def job(name):
