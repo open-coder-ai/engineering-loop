@@ -50,9 +50,10 @@ Two parts are Claude Code only today:
 | Linux | Tested | The suite runs on `ubuntu-24.04` in CI. No live run on Linux is recorded here |
 | macOS | None | No check and no recorded run. The driver has a code path for a platform without `os.waitid`, which its comments name as macOS |
 
-On a `loop/` branch the gate refuses a PowerShell tool call unread, because it reads POSIX shell only. The hook
-command also needs a POSIX shell. In run 1 the gate refused the judging session's commit, so the hook did run on
-Windows; which shell Claude Code ran it under is not recorded here.
+On every branch of a production repo the loop knows, and in a dry run, the gate refuses a PowerShell tool call
+unread, because it reads POSIX shell only; elsewhere it lets one through. The hook command also needs a POSIX
+shell. In run 1 the gate refused the judging session's commit, so the hook did run on Windows; which shell Claude
+Code ran it under is not recorded here.
 
 ## Hosts and tools
 

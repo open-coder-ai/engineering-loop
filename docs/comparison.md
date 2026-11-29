@@ -66,6 +66,6 @@ about documentation on 2026-11-26. Several of the projects above document one or
 - It has never run on a real repository. The six live project dry runs used a built-in case in a sandbox
   ([Live project dry runs](dry-runs.md)).
 - The unattended driver is wired for Claude Code. The other ten agents are packaged and have never been installed.
-- It cannot yet import specs written for Spec Kit, OpenSpec or BMAD. That is in review ([Roadmap](roadmap.md)).
+- Its importer for specs written for Spec Kit, OpenSpec or BMAD is experimental ([Mapping](mapping.md)).
 - It does not give each item its own worktree, which some of the projects above document.
 - The gate is a guard against mistakes, not a boundary; its limits are listed in `gate-layers.md`.
