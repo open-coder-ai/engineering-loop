@@ -48,7 +48,7 @@ Verification is about one commit. It is run on the final candidate, and run agai
    (`env -u` or the shell's own), and use a virtual environment or install created inside the checkout, never the
    original folder's. In an item session it runs each of them as
    `python "${CLAUDE_SKILL_DIR}/../../scripts/run_in_checkout.py" [checkout folder] [command]`, never `cd` or `env`:
-   the script runs, in the checkout, only a command the preflight allows, with that clean environment. Give it this script's path too. A setup step that downloads or generates code is trusted as far as the project's own install
+   the script runs, in the checkout, only a command the preflight allows, with that clean environment. Give it this script's path too. Through it the checkout's own `.venv/bin/python`, written that way, stands for an allowed `python` command, and an install step runs only when the preflight allows it. A setup step that downloads or generates code is trusted as far as the project's own install
    is; say so in the record. Test output, logs and its working files go to the spec folder's `.run/`, never into
    either checkout's tree: it saves them with the Write tool, never a shell redirection, `cp` or `rm`, which an item
    session is not allowed. It runs the program only through a command the project's preflight allows (`python -m [package] [arguments]` when

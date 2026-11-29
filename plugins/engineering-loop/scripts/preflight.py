@@ -332,7 +332,7 @@ def check_commands(ctx):
             suite_clone.cut(tree)
         except suite_clone.Failed as error:
             return "FAIL", f"{error}; a person must check the production clone"
-        env = suite_clone.environment()
+        env = suite_clone.environment(tree=tree)
         for command in commands:
             code, why = run(command, tree, ctx["timeout"], env=env, shell=True)
             if code is None:

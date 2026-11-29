@@ -92,7 +92,8 @@ class Helper(RepoCase):
         self.assertEqual(code, 0, err)
         with open(self.seen, encoding="utf-8") as handle:
             found = json.load(handle)
-        self.assertEqual((os.path.realpath(found["cwd"]), found["vars"]), (os.path.realpath(self.checkout), []))
+        ours = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "GIT_TERMINAL_PROMPT"]  # the reset
+        self.assertEqual((os.path.realpath(found["cwd"]), found["vars"]), (os.path.realpath(self.checkout), ours))
 
     def test_the_exit_code_is_the_commands(self):
         self.assertEqual(self.run_it(self.checkout, sys.executable, "-c", "raise SystemExit(3)")[0], 3)

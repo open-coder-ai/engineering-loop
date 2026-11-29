@@ -36,15 +36,17 @@ def dropped(env=None):
                   or name.upper().endswith(SUFFIXES))
 
 
-def environment(env=None):
+def environment(env=None, tree=None):
     """Return the environment for the commands: env (default the driver's) less dropped(), and no git credential.
 
     git's credential helpers are reset to none by one more GIT_CONFIG_COUNT entry after the operator's own (git 2.31
-    and later), and git never prompts.
+    and later), and git never prompts. OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
     """
     env = dict(os.environ if env is None else env)
-    for name in dropped(env):
+    for name in dropped(env) + [name for name in env if name.upper() == "OLDPWD"]:
         env.pop(name)
+    if tree is not None:
+        env["PWD"] = os.path.abspath(tree)
     try:
         count = max(int(env.get("GIT_CONFIG_COUNT") or 0), 0)
     except ValueError:

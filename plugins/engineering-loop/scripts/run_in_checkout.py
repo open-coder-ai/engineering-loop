@@ -2,9 +2,11 @@
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 
+import suite_clone
 import verify_checkout
 from loop_md import console_replace, stop
 
@@ -24,15 +26,25 @@ def allowed_commands():
     return found
 
 
+VENV = re.compile(r"^\.venv[/\\](?:bin[/\\]python(?:3(?:\.\d+)?)?|Scripts[/\\]python(?:\.exe)?)$")
+
+
 def allows(commands, words):
-    """Say whether the words, joined, are an allowed command or begin with one followed by a space."""
-    line = " ".join(words)
-    return any(line == prefix or line.startswith(prefix + " ") for prefix in commands)
+    """Say whether the words, joined, are an allowed command or begin with one followed by a space.
+
+    The checkout's own .venv interpreter, written as a relative path, stands for an allowed python or python3 command.
+    """
+    lines = [" ".join(words)]
+    if VENV.match(words[0]):
+        lines += [" ".join([name, *words[1:]]) for name in ("python", "python3")]
+    return any(line == prefix or line.startswith(prefix + " ") for line in lines for prefix in commands)
 
 
-def clean_env():
-    """Return the environment without PYTHONPATH, PYTHONHOME, NODE_PATH or any GIT_* variable."""
-    return {name: value for name, value in os.environ.items() if name not in DROPPED and not name.startswith("GIT_")}
+def clean_env(checkout):
+    """Return the environment without PYTHONPATH, PYTHONHOME, NODE_PATH or any GIT_* variable of the session's, and
+    with the credential drop and git config reset the driver's suites get (suite_clone.environment)."""
+    own = {name: value for name, value in os.environ.items() if name not in DROPPED and not name.startswith("GIT_")}
+    return suite_clone.environment(own, checkout)
 
 
 def main(argv=None):
@@ -51,8 +63,11 @@ def main(argv=None):
     commands = allowed_commands()
     if not allows(commands, words):
         stop(f"{' '.join(words)!r} is not a command the preflight allows without a prompt")
+    if VENV.match(words[0]):
+        words = [os.path.join(os.path.abspath(checkout), words[0]), *words[1:]]  # the checkout's own, on any system
     try:
-        return subprocess.run(words, cwd=checkout, env=clean_env(), stdin=subprocess.DEVNULL, check=False).returncode
+        return subprocess.run(words, cwd=checkout, env=clean_env(checkout), stdin=subprocess.DEVNULL,
+                              check=False).returncode
     except OSError as error:
         stop(f"{words[0]} could not start: {error.strerror}")
 

@@ -1,6 +1,7 @@
 """Check what the driver acts on against what it holds itself: the delivered tip, the plugin, its anchors, processes."""
 import contextlib
 import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -14,7 +15,8 @@ SKIPPED = ("__pycache__", ".pytest_cache")
 SUBREAPER, ADOPTED = 36, {"on": False}  # PR_SET_CHILD_SUBREAPER: the driver's orphans become its children
 QUIET, SETTLE, QUICK = 0.5, 10.0, 3  # quiet seconds after a kill; seconds before giving up; empty looks to pass
 ANCHORED = ("sessions", "usd")
-EXACT = ("plugin_sha256", "delivered_tip", "outside", "items")  # equal to the record, not only at least it
+EXACT = ("plugin_sha256", "delivered_tip", "outside", "items", "started_at", "streak")
+ITEM_FACTS = ("state", "commit", "base", "lock_pending")  # each item's, in the anchor
 UNPARSED = -2  # the parent and group of a process whose stat cannot be parsed
 NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
 NO_CACHE = {"PYTHONPYCACHEPREFIX": NOWHERE, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}  # for children
@@ -22,15 +24,17 @@ PYTHON_FLAGS = ("-S", "-B", "-X", f"pycache_prefix={NOWHERE}", "-E", "-s")  # no
 
 
 def stat_fields(pid):
-    """Return the fields after the name in /proc/<pid>/stat, None when it is gone, [] when it cannot be parsed.
+    """Return the fields after the name in /proc/<pid>/stat, None when it is gone, [] when it cannot be read or parsed.
 
     It is read as bytes and split on the last b")": a process name may hold any byte, a ")" or a space.
     """
     try:
         with open(f"/proc/{pid}/stat", "rb") as handle:
             data = handle.read()
-    except OSError:
-        return None
+    except OSError as error:
+        return None if error.errno in (errno.ENOENT, errno.ESRCH) else []  # gone, or there but unreadable
+    if not data:
+        return None  # it ended while it was read
     _, sep, tail = data.rpartition(b")")
     fields = tail.split() if sep else []
     return [field.decode("ascii", "replace") for field in fields] if len(fields) > 19 else []
@@ -94,15 +98,25 @@ def plugin_files(root):
     return sorted(found)
 
 
-def plugin_digest(root=None):
-    """Return one sha256 over every file of the plugin the driver runs: scripts, packs, hooks, skills."""
+def plugin_hashes(root=None):
+    """Return {path inside the plugin: sha256} for every file of the plugin the driver runs."""
     root = root or PLUGIN
-    parts = []
+    found = {}
     for path in plugin_files(root):
         with open(path, "rb") as handle:
-            parts.append(os.path.relpath(path, root).replace(os.sep, "/") + "\0" + hashlib.sha256(
-                handle.read()).hexdigest())
-    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()
+            found[os.path.relpath(path, root).replace(os.sep, "/")] = hashlib.sha256(handle.read()).hexdigest()
+    return found
+
+
+def plugin_digest(root=None, hashes=None):
+    """Return one sha256 over every file of the plugin the driver runs: scripts, packs, hooks, skills."""
+    hashes = plugin_hashes(root) if hashes is None else hashes
+    return hashlib.sha256("\n".join(f"{name}\0{digest}" for name, digest in hashes.items()).encode("utf-8")).hexdigest()
+
+
+def plugin_changes(before, now):
+    """Return the plugin files added, removed or changed between two {path: sha256} maps, sorted."""
+    return sorted(name for name in set(before) | set(now) if before.get(name) != now.get(name))
 
 
 def plugin_problem(status, root=None):
@@ -153,13 +167,14 @@ def outside_problems(status):
 
 def anchor_of(status):
     """Return the facts the record keeps beside the hashes: the approval, the totals that only grow, the plugin pin,
-    each item's state and commit, the delivered tip and the ranges outside."""
+    each item's state, commit, base and lock_pending, the delivered tip, the ranges outside, the start and streak."""
     totals = status.get("totals") or {}
     items = status.get("items") if isinstance(status.get("items"), dict) else {}
     return {"approval": status.get("approval"), **{name: totals.get(name) or 0 for name in ANCHORED},
             "plugin_sha256": status.get("plugin_sha256"), "delivered_tip": status.get("delivered_tip"),
-            "outside": status.get("outside") or [],
-            "items": {name: [(entry or {}).get("state"), (entry or {}).get("commit")] for name, entry in items.items()
+            "outside": status.get("outside") or [], "started_at": totals.get("started_at"),
+            "streak": status.get("streak"),
+            "items": {name: [entry.get(key) for key in ITEM_FACTS] for name, entry in items.items()
                       if isinstance(entry, dict)}}
 
 

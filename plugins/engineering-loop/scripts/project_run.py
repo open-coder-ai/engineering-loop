@@ -1060,6 +1060,8 @@ def record_state(ctx, files, replace=False, anchor=None):
         state["anchor"] = ctx["anchor"] = anchor
     if ctx.get("last_session"):
         state["last_session"] = ctx["last_session"]
+    if ctx.get("plugin_files"):
+        state["plugin_files"] = ctx["plugin_files"]  # the files behind the pin, by path
     os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
     write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
@@ -1382,7 +1384,7 @@ def run_suite(ctx, tree, commands=None):
     if not commands:
         raise Refused("preflight.md names no test command to run on the project branch")
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    env = suite_clone.environment()
+    env = suite_clone.environment(tree=tree)
     for command in commands:
         try:
             process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,
@@ -2104,7 +2106,8 @@ def start(args):
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
-        pinned = ctx["plugin_sha256"] = project_trust.plugin_digest()  # before the preflight's probe session
+        ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
+        pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
         if os.path.exists(ctx["status"]):
             raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
                           "that was created but not yet pushed)")
@@ -2190,7 +2193,7 @@ def accept(args):
     """Record the hashes of the status files and the project tests lock as they are now: accepting a hand edit.
 
     It is a person's step: refused in an agent's shell, while a live driver holds the lock, and on a status.json
-    that is not a JSON object.
+    that is not a JSON object. With no plugin pin it pins the plugin files on disk now, which trusts them.
     """
     signal = check_backlog.agent_signal()
     if signal:
@@ -2203,10 +2206,17 @@ def accept(args):
         status = read_json(ctx["status"])
         if not isinstance(status, dict):
             raise Refused(f"{ctx['status']} is not a JSON object; correct it by hand, then accept")
-        if not status.get("plugin_sha256"):  # a person updated the plugin on purpose: pin it as it is now
-            status["plugin_sha256"] = project_trust.plugin_digest()
+        if not status.get("plugin_sha256"):  # a person's decision to trust the plugin files on disk now
+            now = ctx["plugin_files"] = project_trust.plugin_hashes()
+            before = (read_json(ctx["state"]) or {}).get("plugin_files") if ctx.get("state") else None
+            status["plugin_sha256"] = project_trust.plugin_digest(hashes=now)
             write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
-            print(f"pinned the plugin as it is now ({status['plugin_sha256'][:12]})")
+            print(f"pinned the plugin files as they are on disk now ({status['plugin_sha256'][:12]}): you trust them")
+            if isinstance(before, dict):
+                changed = project_trust.plugin_changes(before, now)
+                print(f"changed since the last pin: {', '.join(changed) or 'nothing'}")
+            else:
+                print("no earlier pin's files are recorded, so what changed cannot be shown")
         names = changed_state(ctx)
         files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
         record_state(ctx, files, replace=True,  # an absent lock is recorded as absent
@@ -2262,7 +2272,9 @@ def main(argv=None):
         ("start", start, "create the project branch and run every item"),
         ("resume", resume, "carry on from status.json"),
         ("status", show, "print the status"),
-        ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit"),
+        ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
+                           "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
+                           "decision to trust them, and names the files changed since the last pin"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
