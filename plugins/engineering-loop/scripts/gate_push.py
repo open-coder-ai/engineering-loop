@@ -73,12 +73,16 @@ def forms(args, configured=()):
     configured is what remote.<name>.push, remote.<name>.mirror or push.default sends when the push names no refspec.
     """
     flags, words = split_push(args)
-    found = []
+    state = {}
     for flag in flags:
+        negated = flag.startswith("--no-") and abbreviation("--" + flag[5:], FORCING)
         if flag in ("-f", "-d", "-D"):
-            found.append("--force" if flag == "-f" else "--delete")
+            state["--force" if flag == "-f" else "--delete"] = True
+        elif negated:
+            state[negated] = False  # git reads its options in order: the last of --x and --no-x wins
         elif flag.startswith("--") and abbreviation(flag, FORCING):
-            found.append(abbreviation(flag, FORCING))
+            state[abbreviation(flag, FORCING)] = True
+    found = [name for name, on in state.items() if on]
     repo = any(abbreviation(flag, {"--repo": 5}) for flag in flags)
     found += spec_forms(words if repo else words[1:])
     found += [f"{form} (remote.<name>.push)" for form in spec_forms(configured)]
