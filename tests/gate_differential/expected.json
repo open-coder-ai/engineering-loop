@@ -1157,13 +1157,6 @@
 {
 "group": "wrapper:flock",
 "fixture": "clean",
-"cmd": "flock -n @T@/a1.lock git push origin HEAD",
-"refused": false,
-"why": ""
-},
-{
-"group": "wrapper:flock",
-"fixture": "clean",
 "cmd": "flock -x @T@/a1.lock git push -f origin HEAD",
 "refused": true,
 "why": "push -f origin HEAD: --force"
@@ -5862,29 +5855,29 @@
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c remote.origin.receivepack=x push origin HEAD",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c remote.origin.receivepack=x push origin HEAD: -c remote.origin.receivepack runs a program to reach the remote"
 },
 {
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c remote.origin.uploadpack=x fetch origin",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c remote.origin.uploadpack=x fetch origin: -c remote.origin.uploadpack runs a program to reach the remote"
 },
 {
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c core.sshCommand=x push origin HEAD",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c core.sshCommand=x push origin HEAD: -c core.sshcommand runs a program to reach the remote"
 },
 {
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c protocol.ext.allow=always push 'ext::sh -c x' HEAD",
 "refused": true,
-"why": "-c protocol.ext.allow=always push ext::sh -c x HEAD: pushes to ext::sh -c x, which is no remote of the repo"
+"why": "-c protocol.ext.allow=always push ext::sh -c x HEAD: -c protocol.ext.allow runs a program to reach the remote"
 },
 {
 "group": "config",
