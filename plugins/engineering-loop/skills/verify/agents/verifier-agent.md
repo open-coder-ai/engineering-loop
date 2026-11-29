@@ -32,7 +32,8 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 ## Do
 1. In the checkout folder, run every command in the settings file for real: install, unit, integration,
    end-to-end, lint, type check, and the local run for a smoke check where there is one. Record the real results,
-   each command with the folder it ran in.
+   each command with the folder it ran in. In an item session run each one through the script `run_in_checkout.py`
+   with the checkout folder first, as the verify skill gives it, never `cd` or `env`.
 2. For EVERY requirement in the spec (no sampling): read its wording; find the tests that prove it; confirm they
    test that wording, including the number and the failure case; confirm they ran and passed; read the code they
    exercise. Where no test proves a requirement but you can prove it by running the program, do that and record the

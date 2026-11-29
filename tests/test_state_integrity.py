@@ -333,7 +333,7 @@ class DriverRecord(unittest.TestCase):
         self.status = {"project": "demo", "branch": "project/demo", "items": {"W001": project_run.new_item()},
                        "totals": {"agent_runs": 0, "tokens": None, "started_at": "t", "sessions": 0},
                        "stopped": None, "session": None, "incomplete": False, "final_pr": None, "streak": 0,
-                       "repair": None}
+                       "repair": None, "plugin_sha256": "p" * 64}  # as start pins it
 
     def test_C2_a_save_records_the_hash_of_each_file_and_a_second_save_passes(self):
         project_run.save(self.ctx, self.status)
