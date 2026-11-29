@@ -22,7 +22,7 @@ LIST_LIMIT = 50
 TEXT_LIMIT = 300
 SALT_ENV = "GUARD_SCAN_FINGERPRINT_SALT"
 NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
-PYTHON_FLAGS = ("-E", "-s", "-B", "-X", f"pycache_prefix={NOWHERE}")  # -E ignores PYTHON*, so -X keeps the cache out
+PYTHON_FLAGS = ("-B", "-X", f"pycache_prefix={NOWHERE}", "-E", "-s")  # -E ignores PYTHON*, so -X keeps the cache out
 RANK = {"skipped": 0, "pass": 1, "fail": 2, "error": 3}
 
 
