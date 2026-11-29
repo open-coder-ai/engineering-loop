@@ -9,6 +9,7 @@ import sys
 
 import check_backlog
 import project_guard
+import project_trust
 import verify_record
 from loop_md import console_replace, section, table_rows
 
@@ -282,7 +283,14 @@ def delivery_problems(status, repo):
                        for a, b in ((kept[one], kept[other]), (kept[other], kept[one]))):
                 found.append(f"item table: the commits of {one} and {other} are not in one line on {status['branch']}; "
                              "the driver fast-forwards the branch, so each delivered tip contains the one before.")
-    return found
+    moved = project_trust.tip_problem(status, tip_)
+    if moved:
+        found.append(f"{moved}: a commit no item delivered is on the branch. A person reads it, then sets "
+                     f"\"delivered_tip\" in status.json to {tip_} and runs project_run.py accept --repo <repo>.")
+    return found + project_trust.outside_problems(status) + [
+        f"processes kept starting under the driver after a step ({one.get('at')}: {one.get('what')}); a person checks "
+        "they are gone, then removes the entry from \"orphans\" in status.json and runs project_run.py accept --repo "
+        "<repo>." for one in status.get("orphans") or []]
 
 
 def backlog_problems(text, status, inner):

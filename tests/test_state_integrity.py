@@ -377,6 +377,7 @@ class DriverRecord(unittest.TestCase):
         kept["files"]["status.json"] = [old, hashlib.sha256(b"next").hexdigest()]  # killed before the file was replaced
         with open(self.ctx["state"], "w", encoding="utf-8") as handle:
             json.dump(kept, handle)
+        self.ctx.pop("written", None)  # the kill: the next driver process starts with no hashes in memory
         project_run.check_state(self.ctx)
 
     def test_C2_reading_for_the_status_command_does_not_judge(self):
