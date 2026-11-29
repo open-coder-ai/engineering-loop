@@ -121,11 +121,36 @@ def options(wrapper, tokens, split):
     return found, operands
 
 
+SAFE_WORD = re.compile(r"^[A-Za-z0-9_./:@=+,%~^-]+$")
+# Programs that take their words as data, never as a command to run: "echo git push" runs no git.
+DATA = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "cat", "less", "more", "head", "tail", "wc",
+        "sort", "uniq", "cut", "tr", "test", "[", "[[", "true", "false", ":", "man", "which", "whereis", "type",
+        "help", "apropos", "read", "git", "gh")
+PUSHES = ("push", "send-pack", "http-push")
+
+
+def shell(text):
+    """Return the words of a shell running a command string, which the gate reads like sh -c."""
+    return ["sh", "-c", text]
+
+
+def in_folder(folder, rest):
+    """Return the words of a command run in another folder (env -C, sudo -D), as a cd and the command; None when a
+    word is not plain literal text, since the words are joined into one command line again."""
+    if not all(SAFE_WORD.match(word) for word in [folder, *rest]):
+        return None
+    return shell(f"cd {folder} && " + " ".join(rest)) if rest else []
+
+
 def unwrap(wrapper, tokens, split):
     """Return the words of the command a wrapper runs (none when it runs no command), or None when it is unreadable.
 
-    split turns a command string (su -c, script -c, flock -c, watch's joined words, env -S) into words.
+    A command string (su -c, script -c, flock -c, watch's words) comes back as sh -c of that string, so every
+    command in it is read; env -S splits its string into words, as env does. split turns a string into words.
     """
+    tail = None
+    if wrapper == "su" and "--" in tokens:
+        tokens, tail = tokens[:tokens.index("--")], tokens[tokens.index("--") + 1:]
     if wrapper == "nice" and tokens and re.match(r"^-[-+]?\d+$", tokens[0]):
         tokens = tokens[1:]
     read = options(wrapper, tokens, split)
@@ -134,17 +159,21 @@ def unwrap(wrapper, tokens, split):
     found, rest = read
     named = {name for name, _ in found}
     given = [value for name, value in found if name in ("c", *COMMANDS) and value is not None]
-    if wrapper in ("su", "script"):
-        return split(given[-1]) if given else []
+    if wrapper == "su":
+        return shell(given[-1]) if given else ["sh", *tail] if tail else []
+    if wrapper == "script":
+        return shell(given[-1]) if given else []
+    moves = {"env": ("C", "chdir"), "sudo": ("D", "chdir")}.get(wrapper, ())  # sudo -C is --close-from
+    folder = [value for name, value in found if name in moves]
     if wrapper == "sudo" and "h" in named and not dict(found)["h"] and rest and "=" not in rest[0]:
         rest = rest[1:]
     if wrapper == "flock":
         if given:
-            return split(given[-1])
+            return shell(given[-1])
         rest = rest[1:]
-        return split(rest[1]) if rest[:1] in (["-c"], ["--command"]) and len(rest) > 1 else rest
+        return shell(rest[1]) if rest[:1] in (["-c"], ["--command"]) and len(rest) > 1 else rest
     if wrapper == "watch":
-        return rest if named & {"x", "exec"} else split(" ".join(rest))
+        return rest if named & {"x", "exec"} else shell(" ".join(rest)) if rest else []
     if wrapper in ("taskset", "chrt") and named & {"p", "pid"}:
         return rest[2:] if wrapper == "taskset" else rest[1:]
     positional = {"timeout": DURATION, "chrt": re.compile(r"^\d+$"),
@@ -153,4 +182,17 @@ def unwrap(wrapper, tokens, split):
         if not positional.match(rest[0]):
             return None
         rest = rest[1:]
-    return rest
+    return in_folder(folder[-1], rest) if folder and folder[-1] else rest
+
+
+def hides_push(tokens, program):
+    """Say whether a program the gate does not read runs git push: a later word is git, then a push word."""
+    if program(tokens[0]) in DATA or program(tokens[0]).startswith("git-"):
+        return False
+    for at, token in enumerate(tokens[1:], 1):
+        name = program(token)
+        if name in ("git-push", "git-send-pack", "git-http-push"):
+            return True
+        if name == "git":
+            return any(word in PUSHES for word in tokens[at + 1:])
+    return False

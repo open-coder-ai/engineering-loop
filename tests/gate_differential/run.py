@@ -26,7 +26,7 @@ import diff_runner  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "plugins", "engineering-loop", "scripts")
 EXPECTED = os.path.join(HERE, "expected.json")
-WHOLE = ("prior", "config", "fetch", "new-shell", "new-git", "commit-option", "commit-dirty", "quoting", "comment",
+WHOLE = ("prior", "config", "fetch", "new-shell", "new-git", "new-review", "commit-option", "commit-dirty", "quoting", "comment",
          "continuation", "expansion", "program-word", "remote")
 
 
@@ -62,7 +62,7 @@ def chosen(result):
 def one(item, fixtures, work, scripts, scratch):
     """Run one corpus item through bash and the oracle, then through the gate."""
     fx = fixtures[item["fixture"]]
-    command = item["cmd"].replace("@T@", scratch)
+    command = item["cmd"].replace("@T@", scratch).replace("@P@", fx["prod"])
     records, code, err = diff_runner.run(command, fx, work)
     refused, reasons, notes = diff_oracle.judge(records, fx)
     calls = [record["argv"] for record in records if record["tool"] == "git"]

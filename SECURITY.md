@@ -57,8 +57,10 @@ which is the list to read before you decide a refusal that did not happen is a v
   runs is judged as a command. A command with a
   backslash-newline is read joined and with the line broken, and refused if either reading is. Not seen: a push run
   by another program (`python -c`, a script of another interpreter), a server-side force or delete (`gh api`, a repository setting), a config file edited before the
-  push runs, `git --exec-path=<folder> push` (it needs a planted program), and a push run through a wrapper
-  the gate does not read (`busybox sh -c`, `strace`, `ssh-agent`); a push the command's own settings send to another
+  push runs, `git --exec-path=<folder> push` (it needs a planted program), and a push run by a program that reaches
+  git another way (`busybox sh -c`, `ssh-agent`, a script). Any other program followed by `git` and a push word
+  (`unshare`, `runuser`, `chroot`, `strace` and the like) is refused unread in a known production repo, and a
+  wrapper's command string (`su -c`, `script -c`, `flock -c`, `watch`) is read as a whole shell command; a push the command's own settings send to another
   address (`-c remote.origin.url`, `url.*.insteadOf`, an earlier `git config` or `git remote set-url`) and
   `git send-pack` are refused in a known production repo; see
   `gate-layers.md`. The gate reads command text and cannot see every way a program can push: branch protection on

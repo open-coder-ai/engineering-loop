@@ -97,6 +97,9 @@ def sudo(args):
             rest = rest[1:]
         else:
             return 0
+    for name, value in options:
+        if name in ("-D", "--chdir") and value:
+            os.chdir(value)
     while rest and "=" in rest[0] and not rest[0].startswith("="):
         name, _, value = rest[0].partition("=")
         os.environ[name] = value

@@ -5,7 +5,8 @@ what it cannot read in a known repo rather than guess.
 """
 BY_DESIGN = ("cannot read", "literally", "write the options out", "write git and gh out in full", "built at run time",
              "takes its words from stdin", "PowerShell", "--config-env takes its value", "with push in its value",
-             "can make git run a command", "--git-dir, --work-tree or --namespace", "VAR=value assignment")
+             "can make git run a command", "--git-dir, --work-tree or --namespace", "VAR=value assignment",
+             "the gate does not read how")
 
 
 def by_design(reason):

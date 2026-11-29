@@ -75,9 +75,15 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   the command changes before it runs, a `-c remote.<name>.receivepack=`
   program, a server-side force or delete (`gh api` to `git/refs`, a repository setting), and a push run by a script or
   program it cannot read. The wrappers it reads, each with its options read as its own getopt reads them (a bundle,
-  an abbreviation, a value attached or apart, the words of `env -S`), are `sudo`, `su` (its `-c`), `env`, `command`,
-  `builtin`, `exec`, `time`, `nohup`, `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout`, `flock`,
-  `script` and `watch`; one it does not read (`busybox sh -c`, `strace`, `ssh-agent` and the like) hides a push from
+  an abbreviation, a value attached or apart), are `sudo`, `su`, `env`, `command`, `builtin`, `exec`, `time`,
+  `nohup`, `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout`, `flock`, `script` and `watch`. A
+  command string they run (`su -c` and the words after `su ... --`, `script -c`, `flock -c`, `watch`'s words) is read
+  as a whole shell command, like `sh -c`; `env -S` is read as words, as env splits it; `env -C`, `env --chdir`,
+  `sudo -D` and `sudo --chdir` move the folder the command is judged in, and are refused unread when a word after
+  them is not plain literal text. In a known production repo, any other program followed by `git` and a push word
+  (`unshare`, `runuser`, `setpriv`, `prlimit`, `chroot`, `nsenter`, `systemd-run`, `strace` and the like) is refused
+  unread; a program that only takes its words as data (`echo`, `printf`, `grep`, `cat` and the like) passes. A
+  program that runs git another way (`busybox sh -c`, `ssh-agent`, a script) hides a push from
   it. A shell function body (`function f { ...; }` or `f() { ...; }`) and each `$(...)` or backtick in a heredoc whose
   delimiter is not quoted are read as commands, as bash runs them. A push inside an `eval` built at run time and a
   quoting shape the tokenizer cannot read (`"$(echo "it's")"`, `$'a\'b'`) are refused as unreadable on every branch of
@@ -86,7 +92,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   a wrapper option, `timeout` duration, `taskset` mask or `chrt` priority it cannot read are refused there too; a
   bundle (`-uo`), an abbreviation (`--push-opt`), a repository beside `--repo` (the operand wins, as in git) and a
   `--no-` option after its positive form (the last one wins) are read as git reads them. `su -l` and `su -` are read
-  as if their command ran here, though it starts in the user's home: a `cd` there could reach the repo.
+  as if their command ran here, though it starts in the user's home: a `cd` there could reach the repo. Any
+  `NAME=value` before a git command, also through `env`, is refused except `GIT_TERMINAL_PROMPT`, whatever the name
+  (`FOO=1 git status` too): the gate does not sort harmless names from those that move the repo or run a program.
 - In a known production repo it refuses a push whose address the command itself moves: `-c remote.<name>.url` or
   `pushurl`, `url.<base>.insteadOf` or `pushInsteadOf`, `remote.pushDefault` or a branch's push remote that sends it
   to an address none of the repo's remotes has, and a `git config` of those keys or a git remote add, set-url or

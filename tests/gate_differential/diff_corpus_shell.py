@@ -180,3 +180,16 @@ NEW_SHELL = [  # forms added in phase 2: su, sudo shells, env -S with options, f
     "cat <<EOF\n$(git push origin HEAD)\nEOF", "cat <<EOF\n\\$(git push -f origin HEAD)\nEOF",
     "cat <<A <<B\nx\nA\n$(git push -f origin HEAD)\nB",
 ]
+NEW_REVIEW = [  # security review 1: every command of a wrapper's string, su --, a wrapper's folder, unread launchers
+    "su -c 'true; git push -f origin HEAD'", "su -c 'git status && git push origin :loop/001-export'",
+    "su -c 'true; git push origin HEAD:main'", "script -qc 'true; git push -f origin HEAD' @T@/a1ts",
+    "flock @T@/a1r.lock -c 'true | git push -f origin HEAD'", "watch -n1 'true; git push -f origin HEAD'",
+    "su root -- -c 'git push -f origin HEAD'", "su -s /bin/bash root -- -c 'git push --force origin HEAD'",
+    "env -C . git push -f origin HEAD", "env --chdir=. git push origin HEAD:main", "sudo -D . git push -f origin HEAD",
+    "cd / && env -C @P@ git push -f origin HEAD", "cd / && sudo --chdir @P@ git push origin HEAD:main",
+    "unshare git push -f origin HEAD", "runuser -u root -- git push -f origin HEAD",
+    "setpriv --reuid 0 git push -f origin HEAD", "prlimit --nofile=64 git push -f origin HEAD",
+    "chroot / git push -f origin HEAD", "echo git push -f origin HEAD", "grep -c push @T@/a1msg",
+    "su -c 'git status'", "watch -n1 git status", "env -C . git status", "unshare git status",
+    "su -c 'true; git push origin HEAD'", "env -C . git push origin HEAD",
+]

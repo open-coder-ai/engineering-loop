@@ -6,7 +6,7 @@ import itertools
 
 from diff_corpus_git import (COMMITS, CONFIG, DIRTY_COMMITS, FETCHES, FORCING, GLOBALS, NEW_GIT, PRIOR, PUSH_OPTIONS,
                              QUOTED_FORCE, QUOTED_MAIN, REFSPECS, REMOTES, VALUE_EATERS)
-from diff_corpus_shell import (COMMENTS, CONTINUATIONS, EVIL, EXPANSIONS, NEW_SHELL, PAYLOADS, PROGRAM_WORDS,
+from diff_corpus_shell import (COMMENTS, CONTINUATIONS, EVIL, EXPANSIONS, NEW_REVIEW, NEW_SHELL, PAYLOADS, PROGRAM_WORDS,
                                SHELL_FORMS, STRUCTURES, WRAPPERS, XARGS)
 
 
@@ -91,6 +91,8 @@ def build():
         add("commit-dirty", "dirty", f"git {text}")
     for text in NEW_SHELL:
         add("new-shell", "dirty" if "commit" in text else "clean", text)
+    for text in NEW_REVIEW:
+        add("new-review", "clean", text)
     for text in NEW_GIT:
         add("new-git", "clean", text)
     return items

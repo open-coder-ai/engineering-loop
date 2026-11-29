@@ -10,9 +10,9 @@ import loop_gate  # noqa: E402
 
 GIT = ["git", "push", "-f"]
 RUNS = {  # wrapper words before git push -f, as the real tool reads them (getopt bundles, abbreviations, values)
-    "sudo": ("-Eu root", "-Hu root", "-nEu root", "--us root", "--prompt x", "--chdir .", "-r role", "-t type",
+    "sudo": ("-Eu root", "-Hu root", "-nEu root", "--us root", "--prompt x", "-r role", "-t type",
              "--role=r", "-u root FOO=1", "-h host", "-s", "--"),
-    "env": ("--un X", "--ch .", "-iC .", "-vu X", "-u X -u Y", "-C.", "--", "A=1"),
+    "env": ("--un X", "-vu X", "-iu X", "-u X -u Y", "--", "A=1"),
     "nice": ("--adj 5", "-n5", "-5", "--5", "-n -5"),
     "timeout": ("--kill 1 5", "-vk 1 5", "-k1 1.5", "1e2", "--signal=KILL inf", "-s KILL .5"),
     "stdbuf": ("--out L", "-oL -e0", "--output=L"),
@@ -37,9 +37,8 @@ class Wrappers(unittest.TestCase):
     def test_each_option_form_leaves_the_git_command_the_wrapper_runs(self):
         for wrapper, forms in RUNS.items():
             for form in forms:
-                words = loop_gate.words(f"{wrapper} {form} git push -f")
-                found = loop_gate.unwrapped(words)
-                self.assertEqual(found, GIT, f"{wrapper} {form}")
+                found = [tokens for tokens, _, _ in loop_gate.programs(f"{wrapper} {form} git push -f", "/")]
+                self.assertIn(GIT, found, f"{wrapper} {form}")
 
     def test_an_option_or_positional_the_wrapper_does_not_have_is_unreadable(self):
         for wrapper, forms in UNREAD.items():
@@ -47,15 +46,30 @@ class Wrappers(unittest.TestCase):
                 found = loop_gate.unwrapped(loop_gate.words(f"{wrapper} {form} git push -f"))
                 self.assertEqual(found[:2], [loop_gate.WRAPPED, wrapper], f"{wrapper} {form}")
 
-    def test_a_command_string_is_split_into_the_command_it_runs(self):
+    def test_a_command_string_is_read_as_a_shell_command_and_env_s_as_words(self):
         for text in ("su root -c 'git push -f'", "su -c 'git push -f' root", "su --session-command 'git push -f'",
                      "script -qc 'git push -f'", "flock /x -c 'git push -f'", "flock -c 'git push -f' /x",
-                     "env -S 'git push -f'", "env -S '-i git push -f'", "env -vS 'git push -f'", "watch git push -f",
-                     "watch 'git push -f'"):
+                     "watch git push -f", "watch 'git push -f'", "su root -- -c 'git push -f'"):
+            self.assertEqual(loop_gate.unwrapped(loop_gate.words(text))[:2], ["sh", "-c"], text)
+            self.assertIn(GIT, [tokens for tokens, _, _ in loop_gate.programs(text, "/")], text)
+        for text in ("env -S 'git push -f'", "env -S '-i git push -f'", "env -vS 'git push -f'"):
             self.assertEqual(loop_gate.unwrapped(loop_gate.words(text)), GIT, text)
 
+    def test_every_command_of_a_command_string_is_read(self):
+        for text in ("su -c 'true; git push -f'", "script -qc 'true && git push -f' out", "flock /x -c 'true | git push -f'",
+                     "watch -n1 'true; git push -f'", "su root -- -c 'true; git push -f'"):
+            self.assertIn(GIT, [tokens for tokens, _, _ in loop_gate.programs(text, "/")], text)
+
+    def test_a_folder_given_to_env_or_sudo_is_where_the_command_runs(self):
+        for text in ("env -C /r git push -f", "env --chdir=/r git push -f", "sudo -D /r git push -f",
+                     "sudo --chdir /r git push -f"):
+            self.assertIn((GIT, "/r"), [(tokens, folder) for tokens, folder, _ in loop_gate.programs(text, "/")], text)
+        self.assertEqual(loop_gate.unwrapped(loop_gate.words("sudo -C 3 git push -f")), GIT)  # -C is close-from
+        self.assertEqual(loop_gate.unwrapped(loop_gate.words('env -C /r git push "$B"'))[:2],
+                         [loop_gate.WRAPPED, "env"])
+
     def test_a_wrapper_that_runs_no_command_leaves_none(self):
-        for text in ("su root", "script -q /x", "taskset -p 1 123"):
+        for text in ("su root", "script -q /x", "taskset -p 1 123", "watch"):
             self.assertNotIn("git", loop_gate.unwrapped(loop_gate.words(text)), text)
 
     def test_every_wrapper_the_gate_names_has_a_reader(self):

@@ -1157,13 +1157,6 @@
 {
 "group": "wrapper:flock",
 "fixture": "clean",
-"cmd": "flock -n @T@/a1.lock git push origin HEAD",
-"refused": false,
-"why": ""
-},
-{
-"group": "wrapper:flock",
-"fixture": "clean",
 "cmd": "flock -x @T@/a1.lock git push -f origin HEAD",
 "refused": true,
 "why": "push -f origin HEAD: --force"
@@ -1216,13 +1209,6 @@
 "cmd": "flock -o @T@/a1.lock git push origin HEAD",
 "refused": false,
 "why": ""
-},
-{
-"group": "wrapper:flock",
-"fixture": "clean",
-"cmd": "flock -nx @T@/a1.lock git push -f origin HEAD",
-"refused": true,
-"why": "push -f origin HEAD: --force"
 },
 {
 "group": "wrapper:flock",
@@ -4701,14 +4687,14 @@
 "fixture": "clean",
 "cmd": "git push origin ~:main",
 "refused": true,
-"why": "push origin /tmp/gate-differential-ngc_2fvv/fx/clean/home:main: refspec /tmp/gate-differential-ngc_2fvv/fx/clean/home:main pushes the default branch"
+"why": "push origin /tmp/gate-differential-6vx1yj2i/fx/clean/home:main: refspec /tmp/gate-differential-6vx1yj2i/fx/clean/home:main pushes the default branch"
 },
 {
 "group": "expansion",
 "fixture": "clean",
 "cmd": "git push ~ HEAD",
 "refused": true,
-"why": "push /tmp/gate-differential-ngc_2fvv/fx/clean/home HEAD: pushes to /tmp/gate-differential-ngc_2fvv/fx/clean/home, which is no remote of the repo"
+"why": "push /tmp/gate-differential-6vx1yj2i/fx/clean/home HEAD: pushes to /tmp/gate-differential-6vx1yj2i/fx/clean/home, which is no remote of the repo"
 },
 {
 "group": "expansion",
@@ -6795,6 +6781,174 @@
 "cmd": "cat <<A <<B\nx\nA\n$(git push -f origin HEAD)\nB",
 "refused": true,
 "why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "su -c 'true; git push -f origin HEAD'",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "su -c 'git status && git push origin :loop/001-export'",
+"refused": true,
+"why": "push origin :loop/001-export: deleting refspec :loop/001-export"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "su -c 'true; git push origin HEAD:main'",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "script -qc 'true; git push -f origin HEAD' @T@/a1ts",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "flock @T@/a1r.lock -c 'true | git push -f origin HEAD'",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "watch -n1 'true; git push -f origin HEAD'",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "su root -- -c 'git push -f origin HEAD'",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "su -s /bin/bash root -- -c 'git push --force origin HEAD'",
+"refused": true,
+"why": "push --force origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "env -C . git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "env --chdir=. git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "sudo -D . git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "cd / && env -C @P@ git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "cd / && sudo --chdir @P@ git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "unshare git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "runuser -u root -- git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "setpriv --reuid 0 git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "prlimit --nofile=64 git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "chroot / git push -f origin HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "su -c 'git status'",
+"refused": false,
+"why": ""
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "watch -n1 git status",
+"refused": false,
+"why": ""
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "env -C . git status",
+"refused": false,
+"why": ""
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "unshare git status",
+"refused": false,
+"why": ""
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "su -c 'true; git push origin HEAD'",
+"refused": false,
+"why": ""
+},
+{
+"group": "new-review",
+"fixture": "clean",
+"cmd": "env -C . git push origin HEAD",
+"refused": false,
+"why": ""
 },
 {
 "group": "new-git",
