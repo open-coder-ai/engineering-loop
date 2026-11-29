@@ -81,6 +81,17 @@ class HumanChecks(FinalRepo):
             self.refused("human checks still to do: the section holds a code fence; write the table as a table, "
                          "so a person sees the checks.")
 
+    def test_a_table_inside_details_or_pre_or_indented_as_code_is_refused(self):
+        original = self.record()
+        indented = "".join("    " + line + "\n" for line in (TABLE + ROW).splitlines())
+        for wrapped, says in ((f"<details>\n\n{TABLE}{ROW}\n</details>\n", "<details>"),
+                              (f"<PRE>\n{TABLE}{ROW}</PRE>\n", "<pre>"), (indented, "indented"),
+                              ("\t" + TABLE + ROW, "indented")):
+            write(self.folder, project_verify.RECORD, original.replace(TABLE + ROW, wrapped))
+            self.save()
+            self.refused("human checks still to do: the section holds")
+            self.refused(says)
+
     def test_a_row_the_project_never_approved_is_refused(self):
         self.edit(ROW, ROW + "| H9 | Something else | W001 |\n")
         self.refused("human checks still to do: H9 is not in the approved human-checks.md.")

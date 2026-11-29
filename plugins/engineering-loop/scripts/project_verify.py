@@ -321,9 +321,13 @@ def human_problems(text, inner):
     found += [f"{heading}: {name} has more than one row." for name in dict.fromkeys(ids) if ids.count(name) > 1]
     found += [f"{heading}: the row of {cells[0]} has {len(cells)} cells; it must have 3 (ID, check, items)."
               for cells in rows if len(cells) > 3]
-    if any(line.strip().startswith(("```", "~~~")) for line in section(text, "Human checks still to do")):
-        found.append(f"{heading}: the section holds a code fence; write the table as a table, so a person sees the "
-                     "checks.")
+    lines = section(text, "Human checks still to do")
+    hidden = [("a code fence", any(line.strip().startswith(("```", "~~~")) for line in lines)),
+              ("<details>", any(re.match(r"\s*<details\b", line, re.I) for line in lines)),
+              ("<pre>", any(re.match(r"\s*<pre\b", line, re.I) for line in lines)),
+              ("lines indented as code", any(line.strip() and re.match(r" {4}", line.expandtabs(4)) for line in lines))]
+    found += [f"{heading}: the section holds {what}; write the table as a table, so a person sees the checks."
+              for what, there in hidden if there]
     return found + [f"{heading}: the row of {cells[0]} differs from human-checks.md ({'; '.join(wanted[cells[0]])})."
                     for cells in rows if cells[0] in wanted and ids.count(cells[0]) == 1
                     and (same(cells[1]), same(cells[2])) != wanted[cells[0]]]

@@ -63,6 +63,20 @@ class TaskRequirementIds(unittest.TestCase):
         findings, _ = check_coverage.task_findings(plan, ".")
         self.assertFalse([line for line in findings if line.startswith("T01") and "Requirements" in line], findings)
 
+    def test_a_range_whose_end_is_not_a_whole_id_is_a_finding(self):
+        for span in ("R1-R3a", "R1-Rx", "R1-R\u0663"):
+            self.assertEqual(check_coverage.cited_ids(span), ([], [span]), span)
+            code, out, _ = self.show(span)
+            self.assertEqual(code, 1, (span, out))
+            self.assertIn(f"- missing: Requirements names {span}, a range whose end is not a requirement ID", out)
+        findings, _ = check_coverage.task_findings(TASK_PLAN.replace("Requirements: R1 ·", "Requirements: R1-R3a ·"), ".")
+        self.assertIn("T01: Requirements names R1-R3a, a range whose end is not a requirement ID (write R1-R3)", findings)
+
+    def test_digits_that_are_not_ascii_name_nothing(self):
+        for cell in ("R\u0661-R\u0663", "R\uff11", "R\u0661"):
+            self.assertEqual(check_coverage.cited_ids(cell), ([], []), cell)
+        self.assertEqual(check_coverage.cited_ids("R\uff11, R2"), (["R2"], []))
+
     def test_a_single_id_still_prints_only_its_row(self):
         code, out, _ = self.show("R1")
         self.assertEqual(code, 0, out)
