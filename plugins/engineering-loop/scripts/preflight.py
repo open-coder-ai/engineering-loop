@@ -1,6 +1,7 @@
 """Check that everything a project run needs is in place before it starts; print one PASS, FAIL or SKIP line each."""
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -491,6 +492,28 @@ def check_agent(ctx):
         return probe_agent(ctx, os.path.join(where, "settings.json"))
 
 
+def probe_limits(ctx, found):
+    """Return the probe's per-session limits: an item session's, its dollars capped by what is left of the project's.
+
+    What is left is the project cap, or less when the driver says less is left (it can only narrow, never widen).
+    """
+    limits = dict(found["session_limits"])
+    if ctx["agent_command"]:
+        return limits  # an override carries no limit, as for an item session; a limit set here is refused
+    left = found.get("usd_cap")
+    named = os.environ.get(project_run.PROBE_USD)
+    if named is not None:
+        try:
+            value = float(named)
+        except ValueError:
+            value = math.nan
+        if not math.isfinite(value) or value <= 0:
+            raise project_run.Refused(f"the driver passed {project_run.PROBE_USD}={named!r}, not a positive amount")
+        left = value if left is None else min(left, value)
+    limits["usd"] = project_run.capped_usd(limits["usd"], left)
+    return limits
+
+
 def probe_agent(ctx, settings):
     """Run check 11's probe, with the session's allow rules written to the settings path."""
     text = ctx["pre"]
@@ -500,7 +523,7 @@ def probe_agent(ctx, settings):
     try:
         allowed = project_run.allowed_commands(text)
         found = project_run.read_preflight(text)
-        limits = found["session_limits"]
+        limits = probe_limits(ctx, found)
         top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
                                         settings=settings, permissions=found["permissions"])
@@ -519,9 +542,11 @@ def probe_agent(ctx, settings):
         env = dict(os.environ)
         if top and not env.get(loop_paths.ENV_SPECS):
             env[loop_paths.ENV_SPECS] = top
+        if os.environ.get(project_run.PROBE_OUT):  # the attempt is recorded before it runs: counted even if cut off
+            project_run.write_atomic(os.environ[project_run.PROBE_OUT], "")
         code, out = run(argv, clone, ctx["timeout"], env)
         loop_paths.rmtree(clone, ignore_errors=True)
-    if code is not None and os.environ.get(project_run.PROBE_OUT):  # the driver counts the session the probe started
+    if code is not None and os.environ.get(project_run.PROBE_OUT):  # what it reported, counted pass or fail
         project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")
     if code is None:
         return "FAIL", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"

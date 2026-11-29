@@ -15,6 +15,9 @@ QUIET, SETTLE, QUICK = 0.5, 10.0, 3  # quiet seconds after a kill; seconds befor
 ANCHORED = ("sessions", "usd")
 NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
 NO_CACHE = {"PYTHONPYCACHEPREFIX": NOWHERE, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}  # for children
+NO_REMOTE = os.path.join(os.path.abspath(__file__), "no-remote")  # where a test checkout's origin points: nowhere
+CREDENTIAL_ENV = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN",
+                  "GITHUB_ENTERPRISE_TOKEN", "GIT_CONFIG_PARAMETERS")  # never passed to the approved test commands
 PYTHON_FLAGS = ("-S", "-B", "-X", f"pycache_prefix={NOWHERE}", "-E", "-s")  # no site, user site, cache or PYTHON* vars
 
 
