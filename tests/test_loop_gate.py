@@ -1505,19 +1505,21 @@ class LoopGate(RepoCase):
     GATE_EXITS_1 = "#!/bin/sh\ncase \"$1\" in -c) exit 0;; esac\nexit 1\n"
 
     @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
-    def test_R3_B1_an_exit_that_is_not_a_block_is_made_one_on_a_loop_branch_only(self):
+    def test_R3_B1_an_exit_that_is_not_a_block_is_made_one_on_every_branch_and_no_python_only_on_a_loop_branch(self):
         for exit_code in (1, 3, 127):
             gate = self.GATE_EXITS_1.replace("exit 1", f"exit {exit_code}")
             code, _, err = self.shell_hook({"python3": gate}, "git commit -am wip")
             self.assertEqual(code, 2, (exit_code, err))
             self.assertIn("exit", err)
             self.git("checkout", "-q", "main")
-            self.assertEqual(self.shell_hook({"python3": gate}, "git commit -am wip")[::2], (0, ""), exit_code)
+            code, _, err = self.shell_hook({"python3": gate}, "git commit -am wip")
+            self.assertEqual(code, 2, (exit_code, err))
+            self.assertIn("exit", err)
             self.git("checkout", "-q", "loop/001-export")
         self.assertEqual(self.shell_hook({"python3": None}, "git status")[:2], (0, ""))
 
     @unittest.skipIf(os.name == "nt", "the hook file's command is for a POSIX shell")
-    def test_R3_B1_the_branch_is_read_from_the_project_folder_when_the_hooks_own_folder_is_elsewhere(self):
+    def test_R3_B1_a_crash_refuses_everywhere_and_no_python_is_judged_by_the_project_folders_branch(self):
         elsewhere = os.path.dirname(self.repo)
         project = {"CLAUDE_PROJECT_DIR": self.repo}
         for interpreters in ({}, {"python3": self.GATE_EXITS_1}):
@@ -1526,10 +1528,11 @@ class LoopGate(RepoCase):
                                                  git=git)
                 self.assertEqual(code, 2, (interpreters, git, out, err))
         self.git("checkout", "-q", "main")
-        for interpreters in ({}, {"python3": self.GATE_EXITS_1}):
-            for git in (True, False):
-                self.assertEqual(self.shell_hook(interpreters, "git commit -am wip", cwd=elsewhere, extra=project,
-                                                 git=git), (0, "", ""), (interpreters, git))
+        for git in (True, False):
+            self.assertEqual(self.shell_hook({}, "git commit -am wip", cwd=elsewhere, extra=project, git=git),
+                             (0, "", ""), git)
+            self.assertEqual(self.shell_hook({"python3": self.GATE_EXITS_1}, "git commit -am wip", cwd=elsewhere,
+                                             extra=project, git=git)[0], 2, git)
         self.assertEqual(self.shell_hook({}, "git status", cwd=elsewhere, git=False), (0, "", ""))
         self.assertEqual(self.shell_hook({}, "git status", cwd=elsewhere, extra={"CLAUDE_PROJECT_DIR": elsewhere}),
                          (0, "", ""))

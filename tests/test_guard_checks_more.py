@@ -57,6 +57,17 @@ class Manifests(unittest.TestCase):
         self.assertEqual(levels("supply-chain/install-script", added("package.json", "{")), [(1, "warning")])
         self.assertEqual(levels("supply-chain/install-script", edited("package.json", "{", "{ ")), [])
 
+    def test_a_package_json_that_does_not_parse_is_also_a_file_not_scanned(self):
+        from guard_scan import scan
+        for mode, unscanned, level in (("enforce", "fail", "blocker"), ("enforce", "warn", "warning"),
+                                       ("report", "fail", "warning")):
+            pack = {"checks": ["supply-chain/install-script"], "mode": mode, "unscanned": unscanned}
+            found = [(item.check, item.severity) for item in scan([added("package.json", "{")], pack)]
+            self.assertIn(("scan/file-not-scanned", level), found, mode)
+        pack = {"checks": ["supply-chain/install-script"], "mode": "enforce", "unscanned": "fail"}
+        self.assertEqual(scan([edited("package.json", "{", "{ ")], pack), [])
+        self.assertEqual(scan([added("package.json", '{"scripts": {}}')], pack), [])
+
     def test_the_scripts_npm_runs_on_install_are_listed_and_only_the_install_only_ones_block(self):
         for name, level in (("preinstall", "blocker"), ("install", "blocker"), ("postinstall", "blocker"),
                             ("prepublish", "warning"), ("preprepare", "warning"), ("prepare", "warning"),
