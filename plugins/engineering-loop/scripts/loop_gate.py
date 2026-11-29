@@ -17,8 +17,10 @@ import urllib.parse
 
 import check_backlog
 import check_tests_locked
+import gate_folders
 import gate_lines
 import gate_options
+import gate_readings
 import gate_push
 import loop_paths
 import project_verify
@@ -27,11 +29,7 @@ from loop_md import console_replace, stdin_text
 
 BRANCH = re.compile(r"^loop/([0-9]+)-", re.ASCII)
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
-LOOP_FILE = re.compile(
-    r"^(\.engineering-loop\.md$"
-    r"|specs/\d+-[^/]+/(spec\.md|plan\.md|verify\.md|run-summary\.md|\.run/)"
-    r"|\.run/(progress\.md$|run-log\.jsonl$|handoff/))"
-)
+LOOP_FILE = gate_folders.LOOP_FILE
 LOOP_PREFIX = re.compile(r"^(?:refs/heads/)?loop/\d+-")
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
@@ -464,7 +462,7 @@ def rule_no_secret_files(repo, base=None, head="HEAD"):
 
 def rule_no_loop_files(changed):
     """Loop files never enter the production repo: specs, plans, settings and working files live in the specs repo."""
-    found = sorted(name for name in changed if LOOP_FILE.match(name))
+    found = sorted(name for name in changed if gate_folders.loop_file(name))
     if found:
         return [
             f"loop files: {', '.join(found)} must not be in the production repo. "
@@ -833,7 +831,7 @@ def split_words(text, windows=None):
 
     On Windows (or with windows set) a backslash that is part of a path stays in the word.
     """
-    windows = WINDOWS if windows is None else windows
+    windows = gate_readings.keeps_backslashes(WINDOWS) if windows is None else windows
     return shlex.split(keep_backslashes(text) if windows else text)
 
 
@@ -2683,6 +2681,8 @@ class Judge:
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
         found = self.specs_files(paths, folder, "a redirect" if program == "redirect" else program) \
             if program != "chmod" else []
+        if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
+            found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
         in_git = ".git" in os.path.realpath(folder).split(os.sep)
         near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
         repos = {folder, *near}
@@ -2959,6 +2959,47 @@ class Judge:
                 if linked:
                     found.append(STATE_REFUSAL.format(name=os.path.basename(token), how=how))
         return list(dict.fromkeys(found))
+
+    def words_reach(self, program, args, folder):
+        """Return the refusal for a cp, mv, ln, install, rsync or rm whose words reach a run's own files.
+
+        No option grammar: every word, option value and glob match (gate_folders.words_of, named) that is a folder
+        above a run's file, or the file itself, counts as writing it; so does a glob whose literal start can reach one,
+        and any file name among the words put in any folder among them; brace words are expanded first, and a word a
+        substitution builds counts from its literal start, as a glob does. A copy (cp, ln, install, rsync without a
+        --remove or --del option) only reads a file its plain operands name before the last one that holds no $ or
+        backtick. A glob or built word is matched against every run the settings know, not only its nearest folder.
+        A run's files are looked up where the loop keeps them, never by walking a folder.
+        """
+        expanded = [word for arg in args for word in gate_folders.braces(arg)]
+        built = {word: gate_folders.glob_start(word, folder, gate_folders.BUILT)
+                 for word in gate_folders.words_of(expanded) if EXPANSION.search(word)}
+        words = [word for word in gate_folders.words_of(expanded) if not EXPANSION.search(word)]
+        places = [nearest_folder(folder, os.path.expanduser(word)) for word in words]
+        places += [nearest_folder(folder, start) for start in built.values() if start]
+        if built or any(gate_folders.GLOB.search(word) for word in words):
+            places += gate_folders.known_specs()
+        files = list(dict.fromkeys(path for where in dict.fromkeys(places)
+                                   for _, project, run in self.specs_runs(where, any_branch=True)
+                                   for path in gate_folders.run_files(project, run)))
+        plain = [word for word in expanded if word[:1] != "-"]
+        plain = plain[:max((index for index, word in enumerate(plain) if not EXPANSION.search(word)), default=0) + 1]
+        copies = program in ("cp", "ln", "install") or program == "rsync" and not any(
+            word.startswith(("--remove", "--del")) for word in args)
+        hits = []
+        for word in words + list(built):
+            read_only = copies and word in plain[:-1]
+            for path in gate_folders.named(word, folder) if word not in built else []:
+                real = os.path.normcase(os.path.realpath(path))
+                hits += [file for file in gate_folders.reaches(path, files) if not (read_only and file == real)]
+            start = built[word] if word in built else gate_folders.glob_start(word, folder)
+            hits += gate_folders.starts(start or "\0", files) if not read_only else []
+        found = self.specs_files(list(dict.fromkeys(hits)), folder, program) if hits else []
+        folders = [path for word in words for path in gate_folders.named(word, folder) if os.path.isdir(path)]
+        names = {os.path.basename(word.rstrip("/\\")) for word in words}
+        landed = [os.path.join(place, name) for place in folders for name in names
+                  if name.rstrip(" .").casefold() in (*STATE_FILES, *SPECS_FILES, "item.json", "run-log.jsonl")]
+        return list(dict.fromkeys(found + (self.specs_files(landed, folder, program) if landed else [])))
 
     def python_state(self, code, folder):
         """Return the refusal for python -c code that writes a state file by a path with a folder (best effort)."""
@@ -3299,13 +3340,17 @@ def judge(command, cwd):
     """Return the loop's findings for a shell command: refusals for what breaks a rule or cannot be read.
 
     A command with a backslash-newline is read twice, joined and with the line broken after a comment, and refused if
-    either reading is: the joiner does not know every place the shell ends a comment.
+    either reading is: the joiner does not know every place the shell ends a comment. On Windows every reading is
+    made again as Git Bash runs the command (a backslash escapes, ~ is $HOME), and a refusal in either stands.
     """
     found = Judge().run(command, cwd)
     broken = gate_lines.joined(command, broken=True)
     if "\\\n" in command and broken != gate_lines.joined(command):
         found += Judge().run(broken, cwd)
-    return found
+    if WINDOWS and not gate_readings.READING["git_bash"]:  # Git Bash drops a backslash the first reading keeps
+        with gate_readings.as_git_bash():
+            found += judge(command, cwd)
+    return list(dict.fromkeys(found))
 
 
 def dry_run_sandbox(folder):
@@ -3443,7 +3488,7 @@ if [ ! -f "$GATE" ]; then
   exit 0
 fi
 for PY in python3 python; do
-  if command -v "$PY" >/dev/null 2>&1; then
+  if command -v "$PY" >/dev/null 2>&1 && "$PY" -c "" >/dev/null 2>&1; then
     OUT=$("$PY" "$GATE" __ARGS__ 2>&1)
     CODE=$?
     [ "$CODE" -eq 0 ] || printf '%s\\n' "$OUT" >&2
