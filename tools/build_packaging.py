@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 
@@ -61,7 +62,8 @@ def expected():
 def git(root, *args):
     """Return git's stdout in root, or None when the command fails."""
     try:
-        result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, check=False)
+        result = subprocess.run(["git", "-C", root, *args], capture_output=True, text=True, encoding="utf-8",
+                                errors="replace", check=False)
     except OSError:
         return None
     return result.stdout if result.returncode == 0 else None
@@ -147,6 +149,28 @@ def version_check(root, base, explicit=False):
                     f"plugins/engineering-loop/{SOURCE}, then run: python tools/build_packaging.py")
 
 
+def remove_tree(path, _tried=None):
+    """Remove a folder tree, opening up read-only files and folders (Windows refuses otherwise); each folder once."""
+    tried = set() if _tried is None else _tried
+
+    def retry(function, failed, error):
+        """Give the owner access to the failed path and its folder, never through a symlink, and remove it again."""
+        if not os.path.lexists(failed):
+            return
+        for one in (os.path.dirname(failed), failed):
+            mode = os.lstat(one).st_mode
+            if not stat.S_ISLNK(mode):
+                os.chmod(one, mode | (stat.S_IRWXU if stat.S_ISDIR(mode) else stat.S_IRUSR | stat.S_IWUSR))
+        if not os.path.isdir(failed) or os.path.islink(failed):
+            return function(failed)  # a file: the call that failed takes the path alone
+        if failed in tried:
+            raise error[1] if isinstance(error, tuple) else error
+        tried.add(failed)
+        return remove_tree(failed, tried)
+
+    shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
+
+
 def build(name, out):
     """Build the plugin as a folder for a tool that installs from a local folder and reads only its own manifest."""
     vendors = json.loads(read(os.path.join(ROOT, "tools", "vendors.json")))
@@ -170,7 +194,7 @@ def build(name, out):
     for folder in vendor["copies"]:
         target = os.path.join(out, folder)
         if os.path.isdir(target):
-            shutil.rmtree(target)
+            remove_tree(target)
         shutil.copytree(os.path.join(PLUGIN, folder), target, ignore=shutil.ignore_patterns("__pycache__"))
     if vendor["manifest"]:
         with open(os.path.join(out, vendor["manifest"]), "w", encoding="utf-8", newline="\n") as handle:
@@ -182,9 +206,10 @@ def build(name, out):
 def main(argv=None):
     """Write the generated files, or with --check exit 1 when any differs from what would be written."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="write nothing; exit 1 if a generated file is out of date")
-    parser.add_argument("--build", metavar="AGENT",
-                        help="build the plugin as a folder for this agent (antigravity, goose)")
+    mode = parser.add_mutually_exclusive_group()  # argparse refuses both before anything is read or written
+    mode.add_argument("--check", action="store_true", help="write nothing; exit 1 if a generated file is out of date")
+    mode.add_argument("--build", metavar="AGENT",
+                      help="build the plugin as a folder for this agent (antigravity, goose); not with --check")
     parser.add_argument("--out", metavar="FOLDER",
                         help="with --build: the folder to build into, outside this repo's plugin")
     parser.add_argument("--base", default=None,

@@ -1,6 +1,5 @@
 """Remove the verify checkouts of a run that its record does not cite as evidence, and name any that stay."""
 import contextlib
-import glob
 import io
 import os
 import re
@@ -8,20 +7,50 @@ import re
 import loop_paths
 import verify_checkout
 
-EVIDENCE = [os.path.join(*parts) for parts in (("*", "verify.md"), ("*", ".run", "progress.md"))]
+def evidence(folder):
+    """Return (each verify.md and .run/progress.md path in a project's item folders, the folders that cannot be listed).
+
+    A missing project folder holds no evidence; one that is there but cannot be listed may hold some.
+    """
+    paths, unread = [], []
+
+    def names(where):
+        """List a folder, noting it as unread when it is there but cannot be listed."""
+        try:
+            return sorted(os.listdir(where))
+        except FileNotFoundError:
+            return []
+        except OSError:
+            unread.append(where)
+            return []
+
+    for name in names(folder):
+        item = os.path.join(folder, name)
+        if name.startswith(".") or not os.path.isdir(item):
+            continue
+        inside = names(item)
+        paths += [os.path.join(item, "verify.md")] if "verify.md" in inside else []
+        if ".run" in inside and os.path.isdir(os.path.join(item, ".run")):
+            paths += [os.path.join(item, ".run", "progress.md")] if "progress.md" in names(
+                os.path.join(item, ".run")) else []
+    return paths, unread
 
 
 def cited(folder):
-    """Return the text of every verify.md and progress.md under a project folder, lower case, with no space or hyphen.
+    """Return (the text of every verify.md and progress.md under a project folder, what could not be read).
 
-    A name matched against it survives upper case, soft line wraps and either path separator.
+    The text is lower case with no space or hyphen, so a name matched against it survives upper case, soft line wraps
+    and either path separator. A file or folder that cannot be read is named in the second part.
     """
+    paths, unread = evidence(folder)
     text = []
-    for pattern in EVIDENCE:
-        for path in glob.glob(os.path.join(folder, pattern)):
-            with contextlib.suppress(OSError), open(path, encoding="utf-8", errors="replace") as handle:
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
                 text.append(handle.read())
-    return re.sub(r"[\s\-\u00ad\u200b]+", "", "".join(text).lower())
+        except OSError:
+            unread.append(path)
+    return re.sub(r"[\s\-\u00ad\u200b]+", "", "".join(text).lower()), unread
 
 
 def is_cited(name, kept):
@@ -45,21 +74,28 @@ def remove(path):
 def sweep(specs, folder, repo):
     """Remove each checkout of this repo under the specs repo's .run/verify that no verify.md or progress.md cites.
 
-    Return the (path, reason) of every one that could not be removed: never silently left, never a crash.
+    Return the (path, reason) of every one that could not be removed: never silently left, never a crash. When one of
+    those files, or a folder that may hold one, cannot be read, what it cites is unknown, so every checkout of this
+    repo is kept and returned.
     """
     parent = os.path.join(specs, loop_paths.WORKING.rstrip("/"), "verify")
     try:
         names = sorted(os.listdir(parent))
     except OSError:
         return []
-    kept, left, recorded = cited(folder), [], verify_checkout.read_record()
+    (kept, unread), left, recorded = cited(folder), [], verify_checkout.read_record()
     for name in names:
         path = os.path.join(parent, name)
         entry = recorded.get(os.path.realpath(path))
-        if not verify_checkout.CHECKOUT_NAME.match(name) or not os.path.isdir(path) or is_cited(name, kept):
+        if not verify_checkout.CHECKOUT_NAME.match(name) or not os.path.isdir(path):
             continue
         if isinstance(entry, dict) and entry.get("repo") not in (None, os.path.realpath(repo)):
             continue  # another project's checkout, which its own run reports
+        if unread:
+            left.append((path, f"kept: {', '.join(unread)} could not be read, so it may cite this checkout"))
+            continue
+        if is_cited(name, kept):
+            continue
         why = remove(path)
         if why:
             left.append((path, why))

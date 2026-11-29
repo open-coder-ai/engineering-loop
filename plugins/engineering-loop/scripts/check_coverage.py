@@ -98,15 +98,27 @@ def planned_areas(entry_text):
 
 
 def cited_ids(value):
-    """Return (the IDs a Requirements cell names, upper-cased, R1-R3 expanded; the ranges over MAX_RANGE IDs)."""
+    """Return (the IDs a Requirements cell names, upper-cased, R1-R3 and R3-R1 expanded; the ranges it cannot expand).
+
+    An ID is a whole word of ASCII digits: PR5, HR2 and R\u0661 name no requirement. A range it cannot expand spans
+    more than MAX_RANGE IDs or ends in something that is not an ID (R1-R3a).
+    """
     ids, wide = [], []
-    for match in re.finditer(r"R(\d+)(?:\s*[-\u2013]\s*R?(\d+))?", value or "", re.I):
-        first, last = match.group(1), match.group(2) or match.group(1)
-        if len(first.lstrip("0")) > 9 or len(last.lstrip("0")) > 9 or int(last) - int(first) >= MAX_RANGE:
+    for match in re.finditer(r"\bR([0-9]+)\b(?:\s*[-\u2013]\s*(R\w*|[0-9]\w*))?", value or "", re.I):
+        end = re.fullmatch(r"R?([0-9]+)", match.group(2) or match.group(1), re.I)
+        first, last = sorted((match.group(1), end.group(1) if end else "0"), key=int)
+        if not end or len(first.lstrip("0")) > 9 or len(last.lstrip("0")) > 9 or int(last) - int(first) >= MAX_RANGE:
             wide.append(match.group(0))
             continue
         ids += [f"R{n}" for n in range(int(first), int(last) + 1)]
     return list(dict.fromkeys(ids)), wide
+
+
+def span_finding(span):
+    """Return why a Requirements cell's range cannot be expanded."""
+    if not re.fullmatch(r"R[0-9]+\s*[-\u2013]\s*R?[0-9]+", span, re.I):
+        return f"Requirements names {span}, a range whose end is not a requirement ID (write R1-R3)"
+    return f"Requirements names {span}, a range of more than {MAX_RANGE} IDs (name them, or split it)"
 
 
 def task_findings(plan_text, repo):
@@ -122,8 +134,7 @@ def task_findings(plan_text, repo):
     for task in ids:
         text = "\n".join(task_entry(plan_text, task))
         cited, wide = cited_ids(entry_field(text, "Requirements"))
-        findings += [f"{task}: Requirements names {span}, a range of more than {MAX_RANGE} IDs (name them, or split it)"
-                     for span in wide]
+        findings += [f"{task}: {span_finding(span)}" for span in wide]
         if not cited and not wide:
             findings.append(f"{task}: no requirement named (Requirements: R1, R2, ...; every task serves one)")
         for ref in cited:
@@ -227,12 +238,11 @@ def show_task(spec_dir, task, repo="."):
         stop(f"plan.md has no task {task} under '## Tasks'")
     text = "\n".join(entry)
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
-    cited = re.search(r"Requirements:\s*([^·\n]*)", text)
-    wanted = re.findall(r"\bR\d+\b", cited.group(1)) if cited else []
+    wanted, wide = cited_ids(entry_field(text, "Requirements"))
     numbers = re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1])
     print(f"task {task} in plan.md")
     print(text)
-    findings = []
+    findings = [span_finding(span) for span in wide]
     for number in numbers:
         found = approach_text(plan_text, number)
         print(f"\napproach section {number}:")
@@ -251,7 +261,7 @@ def show_task(spec_dir, task, repo="."):
     print(f"security reviewer agent: {'yes' if set(planned) & set(select_checks.OWN_SESSION) else 'no'}")
     for finding in findings:
         print(f"- missing: {finding}")
-    if not wanted:
+    if not wanted and not wide:
         print(f"- missing: {task} lists no requirements")
         return 1
     return 1 if findings else 0

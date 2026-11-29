@@ -104,6 +104,15 @@ class Manifests(unittest.TestCase):
             self.assertIn("not empty", text)
             self.assertEqual(os.listdir(folder), ["notes.txt"])
 
+    def test_check_with_build_is_refused_before_any_file_is_written(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = os.path.join(folder, "engineering-loop")
+            for args in (("--check", "--build", "goose", "--out", out), ("--build", "goose", "--out", out, "--check")):
+                code, text = self.build(*args)
+                self.assertEqual(code, 2, text)
+                self.assertIn("not allowed with argument", text)
+                self.assertEqual(os.listdir(folder), [], args)
+
     def test_build_refuses_an_agent_that_reads_the_repo_directly(self):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(self.build("--build", "cursor", "--out", os.path.join(folder, "x"))[0], 2)
