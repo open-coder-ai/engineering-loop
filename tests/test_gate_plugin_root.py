@@ -1,4 +1,4 @@
-"""The plugin the gate runs from is guarded in a known repo: its own scripts, hooks and skills, an installed copy too.
+"""The plugin the gate runs from is guarded from any folder: its own scripts, hooks and skills, an installed copy too.
 
 Developing the plugin is not refused: in a repo that holds the plugin root, off an item branch, its files pass.
 """
@@ -14,7 +14,7 @@ sys.path.insert(0, SCRIPTS)
 import gate_trust  # noqa: E402
 import loop_gate  # noqa: E402
 
-MARK = "a file of the engineering-loop plugin this gate runs from"
+MARK = "engineering-loop plugin this gate runs from"
 
 
 class PluginRoot(TrustBase):
@@ -67,7 +67,8 @@ class PluginRoot(TrustBase):
         self.assertEqual(self.file_tool(os.path.join(self.repo, "src", "app.py"), root), "")
         plain = tempfile.TemporaryDirectory()
         self.addCleanup(plain.cleanup)
-        self.assertEqual(self.file_tool(script, root, cwd=os.path.realpath(plain.name)), "")
+        self.assertEqual(self.file_tool(os.path.join(plain.name, "x.py"), root, cwd=os.path.realpath(plain.name)), "")
+        self.assertIn(MARK, self.file_tool(script, root, cwd=os.path.realpath(plain.name)))  # any cwd (M9)
 
     def test_developing_the_plugin_in_its_own_repo_off_an_item_branch_is_silent(self):
         root = os.path.join(self.repo, "plugins", "engineering-loop")

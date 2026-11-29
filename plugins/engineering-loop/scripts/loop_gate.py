@@ -2544,8 +2544,11 @@ class Judge:
                                                                   tokens[1:], folder)))
             if found or (kind == "python" and any(re.fullmatch(r"-[A-Za-z]*c.*", token) for token in tokens[1:])):
                 return found
+        plugin = gate_trust.plugin_words(program, tokens[1:], folder) if program in gate_trust.PLUGIN_TOUCHERS else []
         if program in ("rm", "mv", "chmod", *WRITERS, *EDITORS):
-            return self.hook_files(program, tokens[1:], folder)
+            return list(dict.fromkeys(plugin + self.hook_files(program, tokens[1:], folder)))
+        if plugin:
+            return plugin
         if program in ("trap", "coproc") and any(GITWORD.search(token) for token in tokens[1:]):
             return self.unreadable(folder, f"{program} runs a command later")
         if BRACES.search(tokens[0]) and GITWORD.search(tokens[0]):
@@ -2577,6 +2580,7 @@ class Judge:
         unread = gate_options.read(word, rest[index + 1:])[2] if word in NETWORK_WORDS else []
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
+        hidden += gate_trust.plugin_tree(word, rest[index + 1:], target, folder) if resolved else []
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
 

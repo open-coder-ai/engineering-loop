@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 
+import gate_folders
 import loop_paths
 
 CONFIG_REFUSAL = ("git {what}: the remotes, url rewrites, push remote, includes and core.worktree are the git settings "
@@ -30,9 +31,9 @@ CONFIG_SUBCOMMANDS = {"set": True, "unset": True, "rename-section": True, "remov
 CLAUDE_SETTINGS = ("settings.json", "settings.local.json")
 # The plugin this gate runs from (an installed copy, or a checkout), with symbolic links resolved.
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
-PLUGIN_REFUSAL = ("{name} is a file of the engineering-loop plugin this gate runs from ({how}): its scripts, hooks and "
-                  "skills judge every later command, so an agent working in a known production repo never changes "
-                  "them; a person updates the plugin.")
+PLUGIN_REFUSAL = ("{name} is in the engineering-loop plugin this gate runs from, or holds it ({how}): its scripts, "
+                  "hooks and skills judge every later command, so no agent session changes them; a person updates "
+                  "the plugin.")
 WRITES = (
     re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]|\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|"""
                r"""\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
@@ -343,19 +344,99 @@ def relative(path, start):
         return os.pardir + os.path.sep + path
 
 
-def plugin_file(mine, tops, known):
-    """Say whether a folded path is in the plugin this gate runs from, and the command runs in a known repo.
+def in_plugin(path, above=False):
+    """Say whether a real path is the plugin root this gate runs from or inside it (with above, also a folder that
+    holds the plugin root)."""
+    root, mine = folded(PLUGIN_ROOT), folded(path).rstrip(os.sep) or os.sep
+    return mine == root or mine.startswith(root + os.sep) or above and root.startswith(mine.rstrip(os.sep) + os.sep)
 
-    Developing the plugin is left alone: when the plugin root is inside the repo itself and the repo is off an item
-    branch (a feature branch or the default one), its files are the work.
-    """
-    root = folded(PLUGIN_ROOT)
-    if not tops or mine != root and not mine.startswith(root + os.sep):
-        return False
-    if not cached(("known", tuple(tops)), lambda: any(known(top) for top in tops)):
-        return False
-    developing = any(root.startswith(folded(top) + os.sep) for top in tops) and not item_branch(tops[0])
-    return not developing
+
+def developing(folder):
+    """Say whether a command here is the plugin's own development: the plugin root is inside the repo this folder
+    is in, and that repo is off an item branch (a feature branch or the default one)."""
+    _, _, top, main = git_places(folder)
+    tops = [root for root in dict.fromkeys((top, main)) if root]
+    return any(in_plugin(top, above=True) and not in_plugin(top) for top in tops) and not item_branch(tops[0])
+
+
+def plugin_refusal(paths, folder, how):
+    """Return the refusal for writes that reach the plugin this gate runs from, from any folder, known repo or not,
+    unless the command is the plugin's own development."""
+    if not paths or developing(folder):
+        return []
+    return [PLUGIN_REFUSAL.format(name=paths[0], how=how)]
+
+
+PLUGIN_TOUCHERS = ("cp", "mv", "rm", "ln", "install", "rsync", "chmod", "chown", "truncate", "tar")
+TREE_WRITERS = ("checkout", "restore", "reset", "stash", "clean", "apply", "am", "merge", "pull", "rebase",
+                "cherry-pick", "revert", "switch", "rm", "mv")
+
+
+def tar_places(words):
+    """Return what a tar command writes: the folder it extracts into (-C, --directory, only when it extracts) and
+    the archive it creates or changes (-f, --file, only when it writes one); bundles are read in order."""
+    found, index, letters = [], 0, ""
+    while index < len(words):
+        word = words[index]
+        index += 1
+        name, equals, value = word.partition("=")
+        if name in ("--directory", "--file"):
+            if not equals and index < len(words):
+                value, index = words[index], index + 1
+            found.append(("C" if name == "--directory" else "f", value))
+        elif name in ("--extract", "--get", "--create", "--append", "--update", "--concatenate", "--delete"):
+            letters += {"--extract": "x", "--get": "x", "--delete": "r"}.get(name, "c")
+        elif re.fullmatch(r"-?[A-Za-z]+", word) and (word.startswith("-") or index == 1):
+            letters += word.lstrip("-")
+            for letter in word.lstrip("-"):
+                if letter in "fC" and index < len(words):
+                    found.append((letter, words[index]))
+                    index += 1
+    extracts, writes = "x" in letters, bool(set(letters) & set("cruA"))
+    return [value for kind, value in found if kind == "C" and extracts or kind == "f" and writes]
+
+
+def plugin_words(program, args, folder):
+    """Return the refusal for cp, mv, rm, ln, install, rsync, chmod, chown, truncate or tar whose words reach the
+    plugin root: any word (an option's value too) that names it, a path under it, or a folder above it counts as
+    writing it. A copy's sources are only read, and its destination counts above the root only when a source of
+    the same name would land on the way to it. A glob or a built word counts from its literal folder."""
+    words = [word for arg in args for word in gate_folders.braces(arg)]
+    words = tar_places(words) if program == "tar" else [
+        word.partition("=")[2] if word.startswith("--") else word for word in words
+        if not word.startswith("-") or word.startswith("--") and "=" in word]
+    copies = program in ("cp", "ln", "install") or program == "rsync" and not any(
+        word.startswith(("--remove", "--del")) for word in args)
+    hits = []
+    for at, word in enumerate(words):
+        word = re.sub(r"^\$(?:HOME\b|\{HOME\})", "~", word)
+        cut = re.search(r"[$`*?\[]", word)
+        word = os.path.dirname(word[:cut.start()]) or "." if cut else word
+        path = os.path.realpath(os.path.join(folder, home_path(word)))
+        source = copies and at < len(words) - 1
+        if in_plugin(path) and not source:
+            hits.append(path)
+        elif in_plugin(path, above=True) and not in_plugin(path) and not source:
+            below = os.path.relpath(PLUGIN_ROOT, path).split(os.sep)[0]
+            if not copies or any(os.path.basename(other.rstrip("/\\")) == below for other in words[:at]):
+                hits.append(path)
+    return plugin_refusal(hits, folder, program)
+
+
+def plugin_tree(word, args, where, folder):
+    """Return the refusal for a git command that rewrites work tree files of the plugin root: one that writes the
+    tree (checkout, restore, reset, stash, ...) in a repo inside the plugin root or holding it, with no pathspec or a
+    pathspec that lands in it."""
+    top = git_places(where)[2]
+    if word not in TREE_WRITERS or not top or not in_plugin(top, above=True):
+        return []
+    specs = args[args.index("--") + 1:] if "--" in args else [token for token in args if not token.startswith("-")] \
+        if word in ("restore", "rm", "mv") else None
+    if specs is not None:
+        landed = [os.path.realpath(os.path.join(where, spec)) for spec in specs]
+        if not any(in_plugin(path, above=True) for path in landed):
+            return []
+    return plugin_refusal([top], folder, f"git {word}")
 
 
 def protected(paths, folder, how, known, hooks_of=None):
@@ -373,9 +454,11 @@ def protected(paths, folder, how, known, hooks_of=None):
     for token in paths:
         path = os.path.realpath(os.path.join(folder, local_path(token)))
         mine = folded(path)
-        if plugin_file(mine, here, known):
-            found.append(PLUGIN_REFUSAL.format(name=path, how=how))
-            continue
+        if in_plugin(path):
+            refusal = plugin_refusal([path], folder, how)
+            found += refusal
+            if refusal:
+                continue
         if any(hooks and mine.startswith(folded(hooks) + os.sep) for hooks in here_hooks) and item_branch(here[0]) \
                 and cached(("known", tuple(here)), lambda: any(known(root) for root in here)):
             found.append(FILE_REFUSAL.format(name=path, how=how))

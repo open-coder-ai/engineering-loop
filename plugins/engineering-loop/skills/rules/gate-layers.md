@@ -57,11 +57,16 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `HOME` (then the profile folder on Windows), as git does, and a relative path is read against the top.
   A file-tool path is read without a Windows device prefix in either slash form (`\\?\`, `//?/`, `\\.\`, `//./`,
   and `\\?\UNC\` as a share), and a path on another drive or mount is outside the repo; a file-tool call the gate
-  fails on while judging is refused, in any folder. In a known repo, on any branch, a file-tool, shell or inline
-  program's write into the plugin the gate runs from (its folder with symbolic links resolved: an installed copy
-  under the plugin cache, or a checkout) is refused; when that folder is inside the repo itself and the repo is off
-  an item branch, the writes are the plugin's own development and pass. Another folder that is only named
-  `plugins/engineering-loop` is not guarded. The `core.worktree` refusal applies only to a repo saved by its
+  fails on while judging is refused, in any folder. From any folder, known repo or not, a write that lands in the
+  plugin the gate runs from (its folder with symbolic links resolved: an installed copy under the plugin cache, or a
+  checkout) is refused: a file-tool, shell or inline program's write, any word of `cp`, `mv`, `rm`, `ln`, `install`,
+  `rsync`, `chmod`, `chown`, `truncate` or `tar` (`-C` when it extracts, `-f` when it writes an archive) that names
+  the folder, a path under it or a folder above it (a copy's sources are only read; its destination above the folder
+  counts when a source of the same name would land on the way), and a git `checkout`, `restore`, `reset`, `stash`,
+  `clean`, `merge`, `pull` and the like in a repo inside or holding the folder, with no pathspec or one that lands
+  in it. When the folder is inside the repo the command runs in and that repo is off an item branch, the writes are
+  the plugin's own development and pass. Another folder that is only named `plugins/engineering-loop` is not
+  guarded. The `core.worktree` refusal applies only to a repo saved by its
   own link, not to one a saved default names.
   Limits: the interpreter check refuses a command whose write goes elsewhere when it also quotes a guarded path
   (split the command); it does not see a path built at run time (`chr()`, implicit string concatenation, `os.chdir`
