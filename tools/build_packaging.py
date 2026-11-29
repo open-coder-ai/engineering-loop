@@ -182,9 +182,10 @@ def build(name, out):
 def main(argv=None):
     """Write the generated files, or with --check exit 1 when any differs from what would be written."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="write nothing; exit 1 if a generated file is out of date")
-    parser.add_argument("--build", metavar="AGENT",
-                        help="build the plugin as a folder for this agent (antigravity, goose)")
+    mode = parser.add_mutually_exclusive_group()  # argparse refuses both before anything is read or written
+    mode.add_argument("--check", action="store_true", help="write nothing; exit 1 if a generated file is out of date")
+    mode.add_argument("--build", metavar="AGENT",
+                      help="build the plugin as a folder for this agent (antigravity, goose); not with --check")
     parser.add_argument("--out", metavar="FOLDER",
                         help="with --build: the folder to build into, outside this repo's plugin")
     parser.add_argument("--base", default=None,

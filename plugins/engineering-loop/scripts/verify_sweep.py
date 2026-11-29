@@ -12,16 +12,20 @@ EVIDENCE = [os.path.join(*parts) for parts in (("*", "verify.md"), ("*", ".run",
 
 
 def cited(folder):
-    """Return the text of every verify.md and progress.md under a project folder, lower case, with no space or hyphen.
+    """Return (the text of every verify.md and progress.md under a project folder, the ones that could not be read).
 
-    A name matched against it survives upper case, soft line wraps and either path separator.
+    The text is lower case with no space or hyphen, so a name matched against it survives upper case, soft line wraps
+    and either path separator.
     """
-    text = []
+    text, unread = [], []
     for pattern in EVIDENCE:
-        for path in glob.glob(os.path.join(folder, pattern)):
-            with contextlib.suppress(OSError), open(path, encoding="utf-8", errors="replace") as handle:
-                text.append(handle.read())
-    return re.sub(r"[\s\-\u00ad\u200b]+", "", "".join(text).lower())
+        for path in sorted(glob.glob(os.path.join(folder, pattern))):
+            try:
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    text.append(handle.read())
+            except OSError:
+                unread.append(path)
+    return re.sub(r"[\s\-\u00ad\u200b]+", "", "".join(text).lower()), unread
 
 
 def is_cited(name, kept):
@@ -45,21 +49,27 @@ def remove(path):
 def sweep(specs, folder, repo):
     """Remove each checkout of this repo under the specs repo's .run/verify that no verify.md or progress.md cites.
 
-    Return the (path, reason) of every one that could not be removed: never silently left, never a crash.
+    Return the (path, reason) of every one that could not be removed: never silently left, never a crash. When one of
+    those files cannot be read, what it cites is unknown, so every checkout of this repo is kept and returned.
     """
     parent = os.path.join(specs, loop_paths.WORKING.rstrip("/"), "verify")
     try:
         names = sorted(os.listdir(parent))
     except OSError:
         return []
-    kept, left, recorded = cited(folder), [], verify_checkout.read_record()
+    (kept, unread), left, recorded = cited(folder), [], verify_checkout.read_record()
     for name in names:
         path = os.path.join(parent, name)
         entry = recorded.get(os.path.realpath(path))
-        if not verify_checkout.CHECKOUT_NAME.match(name) or not os.path.isdir(path) or is_cited(name, kept):
+        if not verify_checkout.CHECKOUT_NAME.match(name) or not os.path.isdir(path):
             continue
         if isinstance(entry, dict) and entry.get("repo") not in (None, os.path.realpath(repo)):
             continue  # another project's checkout, which its own run reports
+        if unread:
+            left.append((path, f"kept: {', '.join(unread)} could not be read, so it may cite this checkout"))
+            continue
+        if is_cited(name, kept):
+            continue
         why = remove(path)
         if why:
             left.append((path, why))

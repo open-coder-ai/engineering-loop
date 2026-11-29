@@ -227,12 +227,12 @@ def show_task(spec_dir, task, repo="."):
         stop(f"plan.md has no task {task} under '## Tasks'")
     text = "\n".join(entry)
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
-    cited = re.search(r"Requirements:\s*([^·\n]*)", text)
-    wanted = re.findall(r"\bR\d+\b", cited.group(1)) if cited else []
+    wanted, wide = cited_ids(entry_field(text, "Requirements"))
     numbers = re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1])
     print(f"task {task} in plan.md")
     print(text)
-    findings = []
+    findings = [f"Requirements names {span}, a range of more than {MAX_RANGE} IDs (name them, or split it)"
+                for span in wide]
     for number in numbers:
         found = approach_text(plan_text, number)
         print(f"\napproach section {number}:")
@@ -251,7 +251,7 @@ def show_task(spec_dir, task, repo="."):
     print(f"security reviewer agent: {'yes' if set(planned) & set(select_checks.OWN_SESSION) else 'no'}")
     for finding in findings:
         print(f"- missing: {finding}")
-    if not wanted:
+    if not wanted and not wide:
         print(f"- missing: {task} lists no requirements")
         return 1
     return 1 if findings else 0
