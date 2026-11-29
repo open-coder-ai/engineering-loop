@@ -1624,12 +1624,13 @@ class LoopGate(RepoCase):
         for command in ("git config --global user.name x", "git config --system core.editor vi",
                         "git config --global --unset user.name", "git config include.path /tmp/x.cfg",
                         "git config --local includeIf.gitdir:/a/.path /tmp/x.cfg",
-                        "git -c user.name=x config --global user.email x@example.com"):
+                        "git -c user.name=x config --global user.email x@example.com",
+                        "git config core.editor vi"):  # a command git runs later (Carbon 4)
             answer = self.hook(command)
             self.assertIsNotNone(answer, command)
             self.assertIn("git config", answer["permissionDecisionReason"], command)
         for command in ("git config --global --get user.name", "git config --global --list",
-                        "git config --get include.path", "git config user.name x", "git config core.editor vi"):
+                        "git config --get include.path", "git config user.name x", "git config --get core.editor"):
             self.assertIsNone(self.hook(command), command)
         self.git("checkout", "-q", "main")
         for command in ("git config --global user.name x", "git config include.path /tmp/x.cfg"):

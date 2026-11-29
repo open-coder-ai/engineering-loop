@@ -16,6 +16,12 @@ REMOTE_ACTIONS = ("add", "rename", "remove", "rm", "set-url")
 IDENTITY_KEY = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|core\.worktree|url\..+\.(?:pushinsteadof|insteadof)|"
                           r"remote\.pushdefault|branch\..+\.(?:pushremote|remote)|include\.path|includeif\..+\.path)$",
                           re.IGNORECASE)
+# Settings whose value is a command git runs later, on its own: set in a known repo, they run what the gate never read.
+RUNS_KEY = re.compile(r"^(?:core\.(?:sshcommand|fsmonitor|pager|editor|askpass|gitproxy)|sequence\.editor|"
+                      r"diff\.external|diff\..+\.(?:textconv|command)|merge\..+\.driver|credential(?:\..+)?\.helper|"
+                      r"filter\..+\.(?:clean|smudge|process)|gpg(?:\..+)?\.program|pager\..+)$", re.IGNORECASE)
+RUNS_REFUSAL = ("git config {key} names a command git runs later on its own, which the gate never reads: in a known "
+                "production repo only a person sets it.")
 IDENTITY_SECTION = re.compile(r"^(?:remote(?:\..+)?|core|url\..+|branch\..+|include|includeif\..+)$", re.IGNORECASE)
 CONFIG_SUBCOMMANDS = {"set": True, "unset": True, "rename-section": True, "remove-section": True, "edit": True,
                       "get": False, "list": False}
@@ -218,17 +224,23 @@ def own_configs(folder):
 
 
 def config_refusal(args, writes, keys, folder="."):
-    """Return the refusal for a git config write of a setting that names or re-points a remote, or core.worktree.
+    """Return the refusal for a git config write of a setting that names or re-points a remote, core.worktree, or a
+    command git runs later (core.sshCommand, a credential helper, a filter, ...).
 
-    A --file that is not one of the repo's own config files is a file like any other and passes.
+    git writes the last --file (or -f) it is given; when that is not one of the repo's own config files it is a file
+    like any other and passes.
     """
+    named = None
     for index, token in enumerate(args):
-        named = token.split("=", 1)[1] if token.startswith("--file=") else (
-            args[index + 1] if token in ("-f", "--file") and index + 1 < len(args) else None)
-        if named is not None:
-            if os.path.realpath(os.path.join(folder, os.path.expanduser(named))) not in own_configs(folder):
-                return []
-            break
+        if token.startswith("--file="):
+            named = token.split("=", 1)[1]
+        elif token in ("-f", "--file") and index + 1 < len(args):
+            named = args[index + 1]
+        elif re.match(r"^-f.", token):
+            named = token[2:]
+    if named is not None and os.path.realpath(os.path.join(folder, os.path.expanduser(named))) \
+            not in own_configs(folder):
+        return []
     command = keys[0] if keys and keys[0] in CONFIG_SUBCOMMANDS else None
     if command:
         writes, keys = CONFIG_SUBCOMMANDS[command], keys[1:]
@@ -243,6 +255,8 @@ def config_refusal(args, writes, keys, folder="."):
         return [CONFIG_REFUSAL.format(what="config --edit")]
     if keys and IDENTITY_KEY.match(keys[0]):
         return [CONFIG_REFUSAL.format(what=f"config {keys[0]}")]
+    if keys and RUNS_KEY.match(keys[0]):
+        return [RUNS_REFUSAL.format(key=keys[0])]
     return []
 
 
@@ -257,30 +271,50 @@ def folded(path):
     return os.sep.join(part.rstrip(" .") if part not in (".", "..") else part for part in path.split(os.sep)).casefold()
 
 
+def home_path(value):
+    """Return a path with a leading ~ read as git reads it: HOME first, then the user's profile folder (Windows)."""
+    if value == "~" or value.startswith(("~/", "~\\")):
+        return (os.environ.get("HOME") or os.path.expanduser("~")) + value[1:]
+    return os.path.expanduser(value)
+
+
 def hooks_path(common, top):
-    """Return the real path core.hooksPath names in the repo's own config, read without git; None when unset.
+    """Return the real path of the hooks folder core.hooksPath names, as git reads it; None when unset.
 
-    ~ is expanded and a relative path is read against the work tree top, as git reads it; an absolute folder
-    outside the repo counts as well.
-
-    A config with an include is asked of git instead, since the include may set it.
+    git itself is asked (git config --get --path), so a comment, a quote, an include or a section git reads
+    differently from a hand parser cannot hide the value; ~ is expanded by git with HOME, and a relative path is
+    read against the work tree top, as git reads it. common is kept for the cache key.
     """
     try:
-        with open(os.path.join(common, "config"), encoding="utf-8", errors="replace") as handle:
-            text = handle.read()
-    except OSError:
+        done = subprocess.run(["git", "-C", top, "config", "--get", "--path", "core.hooksPath"], capture_output=True,
+                              text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
+    except (OSError, subprocess.SubprocessError):
         return None
-    if re.search(r"^\s*\[\s*include", text, re.IGNORECASE | re.MULTILINE):
-        try:
-            done = subprocess.run(["git", "-C", top, "config", "--get", "core.hooksPath"], capture_output=True,
-                                  text=True, encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
-        except (OSError, subprocess.SubprocessError):
-            return None
-        value = done.stdout.strip() if done.returncode == 0 else ""
-    else:
-        found = re.findall(r"^\s*hookspath\s*=\s*(.*?)\s*$", text, re.IGNORECASE | re.MULTILINE)
-        value = found[-1].strip('"') if found else ""
-    return os.path.realpath(os.path.join(top, os.path.expanduser(value))) if value else None
+    value = done.stdout.strip() if done.returncode == 0 else ""
+    return os.path.realpath(os.path.join(top, home_path(value))) if value else None
+
+
+DEVICE = re.compile(r"^[\\/]{2}[?.][\\/](UNC[\\/])?", re.IGNORECASE)
+
+
+def local_path(path, windows=None):
+    r"""Return a path without a Windows device prefix, in either slash form: \\?\, //?/, \\.\ and //./ name the
+    same file as the path after them, and \\?\UNC\ the share after it. Elsewhere only the backslash form is
+    dropped, as before; //?/ is an ordinary folder there."""
+    windows = os.path.sep == "\\" if windows is None else windows
+    found = DEVICE.match(path) if windows or path.startswith("\\\\") else None
+    if not found:
+        return path
+    return ("\\\\" if found.group(1) else "") + path[found.end():]
+
+
+def relative(path, start):
+    """Return os.path.relpath(path, start), or a path outside start (..) when the two are on other drives or mounts,
+    where relpath raises."""
+    try:
+        return os.path.relpath(path, start)
+    except ValueError:
+        return os.pardir + os.path.sep + path
 
 
 def protected(paths, folder, how, known, hooks_of=None):
@@ -296,7 +330,7 @@ def protected(paths, folder, how, known, hooks_of=None):
     here_hooks = [os.path.join(here_common, "hooks"),
                   cached(("hookspath", here_common), lambda: hooks_path(here_common, here[0]))] if here else []
     for token in paths:
-        path = os.path.realpath(os.path.join(folder, token))
+        path = os.path.realpath(os.path.join(folder, local_path(token)))
         mine = folded(path)
         if any(hooks and mine.startswith(folded(hooks) + os.sep) for hooks in here_hooks) and item_branch(here[0]) \
                 and cached(("known", tuple(here)), lambda: any(known(root) for root in here)):
@@ -316,5 +350,5 @@ def protected(paths, folder, how, known, hooks_of=None):
             folders = [os.path.join(common, "hooks"), configured]
             hit = any(hooks and mine.startswith(folded(hooks) + os.sep) for hooks in folders) and item_branch(tops[0])
         if hit and cached(("known", tuple(tops)), lambda: any(known(root) for root in tops)):
-            found.append(FILE_REFUSAL.format(name=os.path.relpath(path, tops[0]).replace(os.sep, "/"), how=how))
+            found.append(FILE_REFUSAL.format(name=relative(path, tops[0]).replace(os.sep, "/"), how=how))
     return list(dict.fromkeys(found))

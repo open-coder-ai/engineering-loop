@@ -27,7 +27,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(HERE)), "plugins", "engineering-loop", "scripts")
 EXPECTED = os.path.join(HERE, "expected.json")
 WHOLE = ("prior", "config", "fetch", "new-shell", "new-git", "new-review", "commit-option", "commit-dirty", "quoting", "comment",
-         "continuation", "expansion", "program-word", "remote")
+         "continuation", "expansion", "program-word", "remote", "confirm")
 
 
 def classify(refused, reason, result):
@@ -67,7 +67,8 @@ def one(item, fixtures, work, scripts, scratch):
     refused, reasons, notes = diff_oracle.judge(records, fx)
     calls = [record["argv"] for record in records if record["tool"] == "git"]
     result = {**item, "bash_exit": code, "stderr": err[-200:], "argv": calls,
-              "oracle": refused, "oracle_reasons": [text.replace(scratch, "@T@") for text in reasons], "notes": notes}
+              "oracle": refused, "notes": notes, "oracle_reasons": [  # no machine path in a committed file
+                  text.replace(scratch, "@T@").replace(fx["prod"], "@P@").replace(work, "@W@") for text in reasons]}
     verdict, reason = diff_gate.verdict(scripts, fx, command)
     result["gate"] = {"refused": verdict, "reason": reason[:600], "class": classify(verdict, reason, result)}
     return result

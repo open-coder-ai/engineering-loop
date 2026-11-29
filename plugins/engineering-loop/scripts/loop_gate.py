@@ -33,7 +33,8 @@ from loop_md import console_replace, stdin_text
 BRANCH = re.compile(r"^loop/([0-9]+)-", re.ASCII)
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = gate_folders.LOOP_FILE
-LOOP_PREFIX = re.compile(r"^(?:refs/heads/)?loop/\d+-")
+LOOP_PREFIX = re.compile(r"^(?:refs/heads/|heads/)?loop/\d+-")
+HEADS = re.compile(r"^(?:refs/heads/|heads/)")  # git reads a partial ref heads/x as refs/heads/x
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
 BUILT = "<built-script>"
@@ -1568,15 +1569,18 @@ def rewritten_ref(word, args, repo):
         picked = []
         if given & set("dDmM") or flags & {"--delete", "--move"}:
             picked += named
-        if given & set("fcC") or flags & {"--force", "--copy"}:
-            picked += named[:1] if given & set("f") or "--force" in flags else named[-1:]
-        return next((name for name in picked if LOOP_PREFIX.match(name)), None)
+        onto = []
+        if given & set("fcCmM") or flags & {"--force", "--copy", "--move"}:
+            onto = named[:1] if given & set("f") or "--force" in flags else named[-1:]
+        defaults = default_names(repo) if onto else ()
+        return next((name for name in picked + onto if LOOP_PREFIX.match(name)), None) or next(
+            (name for name in onto if HEADS.sub("", name) in defaults), None)
     if word in ("checkout", "switch"):
         names = flag_values(args, "B", "force-create") if word == "checkout" else (
             flag_values(args, "C", "force-create"))
         existing = loop_refs(repo)
         return next((name for name in names if LOOP_PREFIX.match(name)
-                     and re.sub(r"^refs/heads/", "", name) in existing), None)
+                     and HEADS.sub("", name) in existing), None)
     if word == "symbolic-ref":
         named = operands(args, "m", ("-m",))
         deleting = bool(given & set("d") or "--delete" in args)
@@ -1586,7 +1590,12 @@ def rewritten_ref(word, args, repo):
         named = operands(args, "m", ("-m",))
         if "--stdin" in args:
             return "--stdin"
-        return named[0] if named and LOOP_PREFIX.match(named[0]) else None
+        if not named:
+            return None
+        ref = named[0] if named[0] != "HEAD" else "refs/heads/" + (git(repo, "symbolic-ref", "--quiet", "--short",
+                                                                         "HEAD", check=False) or "").strip()
+        branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
+        return named[0] if branch and (LOOP_PREFIX.match(branch) or branch in default_names(repo)) else None
     if word == "worktree" and args[:1] == ["add"]:
         return next((name for name in flag_values(args, "b", "branch") + flag_values(args, "B", "branch")
                      if LOOP_PREFIX.match(name)), None)
@@ -1595,7 +1604,7 @@ def rewritten_ref(word, args, repo):
         for spec in push_operands(args):
             source, colon, destination = spec.lstrip("+").partition(":")
             target = (destination if colon else source) if deleting or colon and not source else None
-            if target and re.match(r"^(?:refs/heads/)?loop/", target):
+            if target and re.match(r"^(?:refs/heads/|heads/)?loop/", target):
                 return target
     if word in ("fetch", "pull"):
         for spec in operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j")):
@@ -2211,8 +2220,8 @@ def pushed_refs(args, current, configured=()):
         source, colon, destination = spec.lstrip("+").partition(":")
         if not source:
             continue
-        branch = current if source in ("HEAD", "@") else re.sub(r"^refs/heads/", "", source)
-        found.append((branch, re.sub(r"^refs/heads/", "", destination) if destination else branch))
+        branch = current if source in ("HEAD", "@") else HEADS.sub("", source)
+        found.append((branch, HEADS.sub("", destination) if destination else branch))
     return found
 
 
@@ -2240,7 +2249,7 @@ def fetched_onto(word, args, where):
     operands = gate_options.read(word, args)[1]
     for spec in operands[1:]:
         source, _, destination = spec.lstrip("+").partition(":")
-        source, destination = (re.sub(r"^refs/heads/", "", name) for name in (source, destination))
+        source, destination = (HEADS.sub("", name) for name in (source, destination))
         moved = destination in default_names(where) and (
             operands[0] == "." or spec.startswith("+") or source != destination)
         if destination and (moved or LOOP_PREFIX.match(destination)):
@@ -2268,7 +2277,7 @@ def reaches_default(args, current, where, options=()):
             return "every branch"
         if raw == ":":
             return "every matching branch"
-        destination = re.sub(r"^refs/heads/", "", raw.partition(":")[2] or raw)
+        destination = HEADS.sub("", raw.partition(":")[2] or raw)
         hits = [name for name in names if fnmatch.fnmatchcase(name, destination)]
         if (":" in raw or "*" in raw or "delete" in flags) and hits:
             return hits[0]
@@ -2318,13 +2327,13 @@ def default_names(repo):
 
 def outside_run(path, specs, project, run):
     """Return why staging or committing a path in the specs repo is refused during a run: not the run's own folder."""
-    relative = os.path.relpath(path, specs).replace(os.sep, "/")
+    relative = gate_trust.relative(path, specs).replace(os.sep, "/")
     if os.path.basename(path) in SPECS_FILES and os.path.dirname(path) == project:
         return [f"specs repo: {relative} is not changed during a run; a project's settings and claim stay as they are."]
     if ".run" in relative.split("/"):
         return [f"specs repo: {relative} is a working file; .run/ is never committed to the specs repo."]
     if path != run and not path.startswith(run + os.sep):
-        folder = os.path.relpath(run, specs).replace(os.sep, "/")
+        folder = gate_trust.relative(run, specs).replace(os.sep, "/")
         return [f"specs repo: {relative} is outside this run's folder {folder}/; stage and commit only that folder."]
     return []
 
@@ -2353,7 +2362,7 @@ def specs_projects(path):
     found = []
     for top in {os.path.realpath(os.path.expanduser(str(value)))
                 for value in (os.environ.get(loop_paths.ENV_SPECS), *named) if value}:
-        relative = os.path.relpath(path, top)
+        relative = gate_trust.relative(path, top)
         if not relative.startswith("..") and os.sep in relative:
             found.append(os.path.join(top, relative.split(os.sep)[0]))
     return found
@@ -2362,7 +2371,7 @@ def specs_projects(path):
 def number_in_use(path, projects):
     """Return the refusal for a write that makes a second spec folder with a number another folder of a project has."""
     for project in projects:
-        relative = os.path.relpath(path, project)
+        relative = gate_trust.relative(path, project)
         first = relative.split(os.sep)[0]
         number = loop_paths.SPEC_FOLDER.match(first)
         if relative.startswith("..") or not number or os.path.isdir(os.path.join(project, first)):
@@ -2375,10 +2384,11 @@ def number_in_use(path, projects):
 
 
 def plain_name(token):
-    """Return a path argument without a Windows long-path prefix and without trailing separators, dots and spaces."""
+    """Return a path argument without a Windows device prefix (either slash form) and without trailing separators,
+    dots and spaces."""
     if "\0" in token:
         raise ValueError("a path with a NUL byte")
-    text = token[4:] if token.startswith("\\\\?\\") else token
+    text = gate_trust.local_path(token, WINDOWS or os.path.sep == "\\")
     head, tail = os.path.split(text.rstrip("/\\") or text)
     stripped = tail.rstrip(" .")
     return os.path.join(head, stripped) if stripped and tail not in (".", "..") else text
@@ -2396,12 +2406,14 @@ class Judge:
         self.roots, self.swept = {}, {}
         self.switched, self.worktree, self.started = {}, None, set()
         self.addressed = False
+        self.source, self.unseen_files = None, []
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
         command = current_branch_pushes(gate_lines.joined(command))
         self.start = self.start or cwd
+        self.source = self.source or command
         for tokens, folder, text in programs(command, cwd):
             if tokens[0] in ("cd", "pushd"):
                 self.lost = True
@@ -2418,17 +2430,26 @@ class Judge:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == WRAPPED:
                 word = tokens[2] if len(tokens) > 2 else ""
-                watched = known(folder) or dry_run_sandbox(folder) is not None
-                found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if watched else []
+                found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if self.watched(tokens, folder) else []
             else:
-                hidden = gate_wrappers.hidden(tokens, program_name, command) and (
-                    known(folder) or dry_run_sandbox(folder) is not None)
-                found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
+                found += self.hidden_run(tokens, folder, text, depth, hops, command) if gate_wrappers.hidden(
+                    tokens, program_name, command) else []
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command)
         return found
 
+    @staticmethod
+    def watched(tokens, folder):
+        """Say whether the loop judges the folder a command runs in or any folder its words name for it to run in."""
+        places = [folder] + [os.path.join(folder, drive_path(os.path.expanduser(place)))
+                             for place in gate_wrappers.named_folders(tokens) if not EXPANSION.search(place)]
+        return any(known(place) or dry_run_sandbox(place) is not None for place in places)
+
     def hidden_run(self, tokens, folder, text, depth, hops, command):
-        """Return the findings for what a program the gate does not read runs: a git command, a shell, or unread."""
+        """Return the findings for what a program the gate does not read runs: a git command, a shell, or unread.
+
+        A git command or a shell is judged wherever it runs, as if typed alone, so the folder its own git -C or cd
+        names is the one judged; a word the gate cannot read is refused where the loop judges a folder it names.
+        """
         kind, at = gate_wrappers.hidden(tokens, program_name, command)
         rest = tokens[at:]
         if kind == "git":
@@ -2438,7 +2459,7 @@ class Judge:
             return self.run(inner, folder, depth + 1, hops)
         if kind == "shell":
             return self.simple(rest, folder, text, depth, hops, command)
-        return [HIDDEN_PUSH.format(program=program_name(tokens[0]))]
+        return [HIDDEN_PUSH.format(program=program_name(tokens[0]))] if self.watched(tokens, folder) else []
 
     def quoting(self, tokens, folder, text):
         """Return the refusal for $'...' or $"..." in a git or gh command: the gate cannot read what the word says."""
@@ -2599,8 +2620,11 @@ class Judge:
             found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []
             moved = rewritten_ref(word, args, where)
             if moved:
-                found.append(f"git {word} rewrites {moved}: a loop branch moves only by commits the gate judges. "
-                             "Only a person rewrites or deletes it.")
+                found.append(f"git {word} rewrites {moved}: a loop branch and the default branch move only by "
+                             "commits the gate judges. Only a person rewrites or deletes them.")
+            if word in ("fetch", "pull") and any(name == "refmap" for name, _ in gate_options.read(word, args)[0]):
+                found.append(f"git {word} --refmap names where fetched branches are written, which the gate does "
+                             "not read. Fetch without it, or name each refspec.")
             foreign = foreign_tree(word, args, where) if loop_branch(where) is not None else None
             if foreign:
                 found.append(f"git {word} takes the tree of {foreign} onto a loop branch, which is neither HEAD nor "
@@ -2899,7 +2923,7 @@ class Judge:
         found = []
         for specs, project, run in runs:
             hidden = os.path.join(run, ".run")
-            relative = os.path.relpath(hidden, specs).replace(os.sep, "/")
+            relative = gate_trust.relative(hidden, specs).replace(os.sep, "/")
             for path in dict.fromkeys(os.path.realpath(path) for path in chosen):
                 found += outside_run(path, specs, project, run)
                 if word == "add" and path == run and os.path.isdir(hidden) and git(
@@ -3130,8 +3154,42 @@ class Judge:
         return found + self.verdict(event, folder, text, target)
 
     def gh(self, rest, folder, text, depth=0, hops=0):
-        """Return the findings for a gh command: a dry run's containment, then the loop's rules."""
+        """Return the findings for a gh command: a dry run's containment, then the loop's rules.
+
+        A gh api call's words are read once as gh reads them, and every rule reads that one form.
+        """
+        index, word = subcommand(rest, GH_VALUE_FLAGS)
+        if word == "api":
+            after, self.unseen_files = self.api_words(rest[index + 1:], folder, text)
+            rest = [*rest[:index + 1], *after]
         return self.contain_gh(rest, folder) + self.gh_rules(rest, folder, text, depth, hops)
+
+    def api_words(self, args, folder, text):
+        """Return (gh api's words in one spelling, the files it reads that the gate cannot read now).
+
+        Each flag comes back as --name value (--method, --field, --raw-field, --input), the operands after them;
+        a --field key=@file takes the file's text as gh does. A file that is stdin, missing, or named earlier in the
+        same command (so it may be written before gh reads it) cannot be read now.
+        """
+        options, operands = gate_options.gh_api(args)
+        source = self.source or text
+        before = source[:source.find(text)] if text and text in source else source
+        out, unseen = [], []
+        for name, value in options:
+            key, _, raw = (value or "").partition("=")
+            named = value if name == "input" else raw[1:] if name == "field" and raw.startswith("@") else None
+            if named is not None:
+                try:
+                    content = None if named in ("", "-") or named in before else read(
+                        os.path.join(folder, os.path.expanduser(named)))
+                except ValueError:
+                    content = None
+                if content is None:
+                    unseen.append(named)
+                elif name == "field":
+                    value = f"{key}={content.strip()}"
+            out += [f"--{name}"] + ([] if value is None else [value])
+        return out + ["--"] + operands if any(word.startswith("-") for word in operands) else out + operands, unseen
 
     def gh_rules(self, rest, folder, text, depth=0, hops=0):
         """Return the findings for a gh command that opens or merges a pull request."""
@@ -3218,6 +3276,13 @@ class Judge:
                     return found
             if written and known(folder) and any(CHECKS_ENDPOINT.search(api_path(token)) for token in after):
                 return [CHECKS_REFUSAL]
+            endpoints = (MERGE_ENDPOINT, REF_ENDPOINT, MERGES_ENDPOINT, CONTENTS_ENDPOINT, PULL_CREATE, PULL_EDIT,
+                         REVIEW_ENDPOINT)
+            judged = graph or written and any(pattern.search(api_path(token)) for pattern in endpoints
+                                              for token in after)
+            if self.unseen_files and judged and self.guarded(folder):
+                return [f"{UNREADABLE} (gh api reads {self.unseen_files[0]}, which the gate cannot read now: stdin, "
+                        "a file that is missing, or one the same command may write first)."]
             if (method or ("POST" if fields else "GET")) == "POST" and any(
                     PULL_CREATE.search(api_path(t)) for t in after):
                 files, heads = self.query_files(after, cwd), []
@@ -3515,7 +3580,7 @@ def hook_judged():
                 reason = "\n".join(dict.fromkeys(file_judged(tool, item, repo) for item in targets)).strip() \
                     if tool in FILE_TOOLS else judged(command, repo)
             except Exception as error:  # noqa: BLE001 - whatever went wrong, the hook still answers
-                if not (guarded or watching_command(command, repo)):
+                if tool not in FILE_TOOLS and not (guarded or watching_command(command, repo)):
                     return 0
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "

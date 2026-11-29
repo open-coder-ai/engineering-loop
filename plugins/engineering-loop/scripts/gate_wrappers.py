@@ -1,5 +1,6 @@
 """Read the wrappers the gate names as each one reads its own words: GNU getopt (bundles, abbreviations, values)."""
 import re
+import shlex
 
 # Each wrapper: short letters (":" after a letter takes a value, "::" one only attached), long options ("" none,
 # "=" a value attached or the next word, "?" one only after "="), and whether it reads options after its operands.
@@ -121,6 +122,7 @@ def options(wrapper, tokens, split):
     return found, operands
 
 
+EXPANDED = re.compile(r"[$`*?\[{\n]")
 SAFE_WORD = re.compile(r"^[A-Za-z0-9_./:@=+,%~^-]+$")
 # Programs that take their words as data, never as a command to run: "echo git push" runs no git.
 DATA = ("echo", "printf", "grep", "egrep", "fgrep", "rg", "ag", "ack", "cat", "less", "more", "head", "tail", "wc",
@@ -136,11 +138,32 @@ def shell(text):
 
 
 def in_folder(folder, rest):
-    """Return the words of a command run in another folder (env -C, sudo -D), as a cd and the command; None when a
-    word is not plain literal text, since the words are joined into one command line again."""
-    if not all(SAFE_WORD.match(word) for word in [folder, *rest]):
+    """Return the words of a command run in another folder (env -C, sudo -D), as sh -c of a cd and the command.
+
+    Each word is quoted again, so a space, a quote or a backslash in it reads as it did; None when a word holds an
+    expansion the shell made before the wrapper ran ($, a backquote, a glob or a brace), which the gate cannot read.
+    """
+    if any(EXPANDED.search(word) for word in [folder, *rest]):
         return None
-    return shell(f"cd {folder} && " + " ".join(rest)) if rest else []
+    return shell(f"cd -- {shlex.quote(folder)} && {shlex.join(rest)}") if rest else []
+
+
+def named_folders(tokens):
+    """Return the folders the words of a wrapped command name for where it runs: a wrapper's -C, -D or --chdir, and
+    each git -C, --git-dir, --work-tree and cd after it, as typed; the gate judges the command in each one."""
+    found, index = [], 0
+    while index < len(tokens):
+        token, following = tokens[index], tokens[index + 1] if index + 1 < len(tokens) else ""
+        flag, equals, value = token.partition("=")
+        if flag in ("-C", "-D", "--chdir", "--git-dir", "--work-tree", "cd", "pushd") and not equals and following:
+            found.append(following)
+            index += 1
+        elif flag in ("--chdir", "--git-dir", "--work-tree") and equals:
+            found.append(value)
+        elif re.match(r"^-[CD].", token):
+            found.append(token[2:])
+        index += 1
+    return found
 
 
 def unwrap(wrapper, tokens, split):

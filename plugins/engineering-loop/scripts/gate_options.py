@@ -166,3 +166,42 @@ def push_repository(args):
     repos = [value for name, value in options if name == "repo" and value]
     return operands[0] if operands else repos[-1] if repos else None
 
+
+
+# gh api's own flags (gh 2.x), read by pflag: a value flag takes -Xv, -X=v, -X v, --method=v or --method v, and
+# boolean letters bundle before one (-iXPUT). pflag takes no abbreviation of a long flag.
+GH_API_SHORT = {"X": "method", "F": "field", "f": "raw-field", "H": "header", "p": "preview", "q": "jq",
+                "t": "template", "i": "include", "h": "help"}
+GH_API_VALUES = ("method", "field", "raw-field", "header", "preview", "jq", "template", "input", "hostname", "cache")
+
+
+def gh_api(args):
+    """Return ([(long name, value)], operands) of gh api's arguments as pflag reads them; a flag gh api does not
+    have comes back by its typed name with no value."""
+    options, operands, index = [], [], 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            operands += args[index:]
+            break
+        if token.startswith("--"):
+            name, equals, value = token[2:].partition("=")
+            if name in GH_API_VALUES and not equals:
+                value, index = (args[index] if index < len(args) else None), index + 1
+            options.append((name, value if equals or name in GH_API_VALUES else None))
+        elif token.startswith("-") and len(token) > 1:
+            for position, letter in enumerate(token[1:], 1):
+                name = GH_API_SHORT.get(letter, letter)
+                if name not in GH_API_VALUES:
+                    options.append((name, None))
+                    continue
+                rest = token[position + 1:]
+                value = rest[1:] if rest.startswith("=") else rest
+                if not rest:
+                    value, index = (args[index] if index < len(args) else None), index + 1
+                options.append((name, value))
+                break
+        else:
+            operands.append(token)
+    return options, operands

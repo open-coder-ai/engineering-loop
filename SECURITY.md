@@ -67,10 +67,14 @@ which is the list to read before you decide a refusal that did not happen is a v
   pathlib's `/`, `chr()`, implicit string concatenation, `os.chdir` then a relative open, `exec` of decoded text),
   and launchers the gate does not read (`npx`, `uv run`, `python3 -m <module>`, `php -r`, `awk`, `tclsh`,
   `find -exec sh -c '{}'`).
-- **Git settings that run a command are not identity keys.** The gate refuses a write of the settings that name or
-  re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`, `pushInsteadOf`, `remote.pushDefault`,
-  `branch.*.remote`, `pushRemote`, includes, `core.worktree`) where item sessions work. It does not refuse
-  `remote.*.receivepack`, `remote.*.uploadpack`, `*.proxy` or a `credential.helper` of `!...` by that rule.
+- **Git settings are refused by a fixed list.** Where item sessions work, the gate refuses a `git config` write of
+  the settings that name or re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`,
+  `pushInsteadOf`, `remote.pushDefault`, `branch.*.remote`, `pushRemote`, includes, `core.worktree`) and of the
+  settings whose value is a command git runs later (`core.sshCommand`, `core.fsmonitor`, `core.pager`, `core.editor`,
+  `core.askPass`, `core.gitProxy`, `sequence.editor`, `diff.external`, `diff.*.textconv`, `diff.*.command`,
+  `merge.*.driver`, `credential.helper` and `credential.*.helper`, `filter.*.clean`, `smudge` and `process`,
+  `gpg.program`, `pager.*`), judging the last `--file` given, as git writes it. It does not refuse
+  `remote.*.receivepack`, `remote.*.uploadpack` or `*.proxy` by that rule, nor a setting outside the list.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
