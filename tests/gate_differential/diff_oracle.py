@@ -7,6 +7,7 @@ import os
 import re
 
 import diff_git
+import diff_oracle_gh
 import diff_oracle_more
 import diff_replay
 import diff_tables
@@ -30,6 +31,8 @@ def judge(records, fx):
             found = judge_one(record, {**fx, "overlay": overlay}, notes)
             reasons += [f"{' '.join(record['argv'])}: {text}" for text in found]
             overlay += set_by(record["argv"])
+        elif record["tool"] == "gh":
+            reasons += [f"gh {' '.join(record['argv'])}: {text}" for text in diff_oracle_gh.judge(record, fx, notes)]
     return bool(reasons), reasons, notes
 
 
@@ -86,8 +89,8 @@ def judge_one(record, fx, notes):
         found = fetch(word, rest, config, fx, notes)
     elif word == "commit":
         found = diff_replay.commit(record, fx, notes)
-    elif word in ("update-ref", "branch", "config"):
-        found = diff_oracle_more.judge(word, rest, folder, fx)
+    elif word in diff_replay.MOVERS or word == "config":
+        found = diff_oracle_more.judge(word, record, fx, notes)
     elif word in ("merge", "rebase", "am") and "--no-verify" in rest:
         found = [f"{word} --no-verify"]
     if diff_git.get(config, "core.hookspath") is not None and word in HOOKED:

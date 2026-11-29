@@ -175,7 +175,7 @@ def main():
         sub = diff_git.dashed(name)
         return git(([sub] if sub else []) + args)
     record(name, args)
-    return {"sudo": sudo, "watch": watch, "script": script, "time": time_}[name](args)
+    return {"sudo": sudo, "watch": watch, "script": script, "time": time_, "gh": lambda _: 0}[name](args)
 
 
 if __name__ == "__main__":

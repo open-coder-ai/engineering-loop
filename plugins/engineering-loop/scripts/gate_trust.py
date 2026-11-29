@@ -17,9 +17,11 @@ IDENTITY_KEY = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|core\.worktree|url\.
                           r"remote\.pushdefault|branch\..+\.(?:pushremote|remote)|include\.path|includeif\..+\.path)$",
                           re.IGNORECASE)
 # Settings whose value is a command git runs later, on its own: set in a known repo, they run what the gate never read.
-RUNS_KEY = re.compile(r"^(?:core\.(?:sshcommand|fsmonitor|pager|editor|askpass|gitproxy)|sequence\.editor|"
-                      r"diff\.external|diff\..+\.(?:textconv|command)|merge\..+\.driver|credential(?:\..+)?\.helper|"
-                      r"filter\..+\.(?:clean|smudge|process)|gpg(?:\..+)?\.program|pager\..+)$", re.IGNORECASE)
+RUNS_KEY = re.compile(r"^(?:core\.(?:sshcommand|fsmonitor|pager|editor|askpass|gitproxy|alternaterefscommand)|"
+                      r"sequence\.editor|diff\.external|diff\..+\.(?:textconv|command)|merge\..+\.driver|"
+                      r"credential(?:\..+)?\.helper|filter\..+\.(?:clean|smudge|process)|gpg(?:\..+)?\.program|"
+                      r"gpg\.ssh\.defaultkeycommand|(?:merge|diff)tool\..+\.cmd|sendemail\.sendmailcmd|"
+                      r"browser\..+\.cmd|pager\..+)$", re.IGNORECASE)
 RUNS_REFUSAL = ("git config {key} names a command git runs later on its own, which the gate never reads: in a known "
                 "production repo only a person sets it.")
 IDENTITY_SECTION = re.compile(r"^(?:remote(?:\..+)?|core|url\..+|branch\..+|include|includeif\..+)$", re.IGNORECASE)
@@ -228,6 +230,25 @@ def own_configs(folder):
             os.path.join(gitdir, "config.worktree")}
 
 
+def shared_configs(folder):
+    """Return the real paths of the global, XDG and system git config files, which configure this repo too: a
+    --file naming one is read as --global or --system. git var names them where it can (git 2.42 or later)."""
+    def compute():
+        home = os.environ.get("HOME") or os.path.expanduser("~")
+        xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+        names = [os.path.join(home, ".gitconfig"), os.path.join(xdg, "git", "config"), "/etc/gitconfig",
+                 os.environ.get("GIT_CONFIG_GLOBAL"), os.environ.get("GIT_CONFIG_SYSTEM")]
+        for name in ("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"):
+            try:
+                done = subprocess.run(["git", "-C", folder, "var", name], capture_output=True, text=True,
+                                      encoding="utf-8", errors="surrogateescape", check=False, timeout=60)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            names += done.stdout.splitlines() if done.returncode == 0 else []
+        return {os.path.realpath(home_path(name)) for name in names if name}
+    return cached(("shared", folder), compute)
+
+
 def config_refusal(args, writes, keys, folder="."):
     """Return the refusal for a git config write of a setting that names or re-points a remote, core.worktree, or a
     command git runs later (core.sshCommand, a credential helper, a filter, ...).
@@ -243,8 +264,8 @@ def config_refusal(args, writes, keys, folder="."):
             named = args[index + 1]
         elif re.match(r"^-f.", token):
             named = token[2:]
-    if named is not None and os.path.realpath(os.path.join(folder, os.path.expanduser(named))) \
-            not in own_configs(folder):
+    if named is not None and os.path.realpath(os.path.join(folder, home_path(named))) \
+            not in own_configs(folder) | shared_configs(folder):
         return []
     command = keys[0] if keys and keys[0] in CONFIG_SUBCOMMANDS else None
     if command:

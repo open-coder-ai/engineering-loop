@@ -1,21 +1,25 @@
-"""Gate differential harness oracle, the local ref and config rules: update-ref, branch, config, fetch --refmap.
+"""Gate differential harness oracle, the local ref and config rules: what real git changes decides, not a copy of
+the gate's reading of the words.
 
-Each is judged from the argv by the rule the gate documents (gate-layers.md), with git's own reading of the words:
-a partial ref heads/x is refs/heads/x, git config writes the last --file it is given.
+A command that may move a branch (branch, update-ref, checkout, switch, worktree, symbolic-ref) and a git config
+call are replayed with the real git in a throwaway copy (diff_replay), and the branches or settings it changed are
+judged by the rule gate-layers.md documents: the default branch and loop branches move only by judged commits; the
+settings below are written only by a person where item sessions work. The settings are the documented list, as
+globs, written out here from the docs rather than taken from the gate's own pattern.
 """
-import os
+import fnmatch
 import re
 
+import diff_replay
+
 LOOP = re.compile(r"^loop/\d+-")
-RUNS = re.compile(r"^(?:core\.(?:sshcommand|fsmonitor|pager|editor|askpass|gitproxy)|sequence\.editor|diff\.external|"
-                  r"diff\..+\.(?:textconv|command)|merge\..+\.driver|credential(?:\..+)?\.helper|"
-                  r"filter\..+\.(?:clean|smudge|process)|gpg(?:\..+)?\.program|pager\..+)$", re.IGNORECASE)
-IDENTITY = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|core\.worktree|url\..+\.(?:pushinsteadof|insteadof)|"
-                      r"remote\.pushdefault|branch\..+\.(?:pushremote|remote)|include\.path|includeif\..+\.path)$",
-                      re.IGNORECASE)
-READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list", "--show-origin", "--show-scope",
-         "--unset", "--unset-all", "--name-only", "-z", "--null", "--type", "--bool", "--int", "--path")
-SCOPES = ("--blob",)  # --global and --system configure this repo too; only a --file elsewhere passes
+IDENTITY = ("remote.*.url", "remote.*.pushurl", "core.worktree", "url.*.pushinsteadof", "url.*.insteadof",
+            "remote.pushdefault", "branch.*.pushremote", "branch.*.remote", "include.path", "includeif.*.path")
+RUNS = ("core.sshcommand", "core.fsmonitor", "core.pager", "core.editor", "core.askpass", "core.gitproxy",
+        "core.alternaterefscommand", "sequence.editor", "diff.external", "diff.*.textconv", "diff.*.command",
+        "merge.*.driver", "credential.helper", "credential.*.helper", "filter.*.clean", "filter.*.smudge",
+        "filter.*.process", "gpg.program", "gpg.*.program", "gpg.ssh.defaultkeycommand", "mergetool.*.cmd",
+        "difftool.*.cmd", "sendemail.sendmailcmd", "browser.*.cmd", "pager.*")
 
 
 def branch_name(ref):
@@ -26,52 +30,18 @@ def branch_name(ref):
     return ref
 
 
-def guarded(name, fx):
-    """Say whether a branch name is the default branch or a loop branch."""
-    return name == fx["default"] or bool(LOOP.match(name))
+def judged_key(key):
+    """Say whether a setting (as git config --list names it, lower case) is one of the documented keys."""
+    return any(fnmatch.fnmatchcase(key.lower(), pattern) for pattern in IDENTITY + RUNS)
 
 
-def judge(word, rest, folder, fx):
-    """Return what makes an update-ref, branch or config call refusable in the known repo (fx's loop branch)."""
-    plain = [token for token in rest if not token.startswith("-")]
-    if word == "update-ref":
-        if "--stdin" in rest:
-            return ["update-ref --stdin"]
-        ref = fx["branch"] if plain[:1] == ["HEAD"] else plain[0][len("refs/heads/"):] if plain and plain[
-            0].startswith("refs/heads/") else None
-        return [f"update-ref moves {ref}"] if ref and guarded(ref, fx) else []
-    if word == "branch":
-        flags = "".join(token[1:] for token in rest if re.match(r"^-[a-zA-Z]+$", token))
-        long = set(rest)
-        if not (set(flags) & set("fmMcC") or long & {"--force", "--move", "--copy"}) or not plain:
-            return []
-        onto = plain[0] if "f" in flags or "--force" in long else plain[-1]
-        return [f"branch moves {onto}"] if guarded(onto, fx) else []
+def judge(word, record, fx, notes):
+    """Return what makes a ref-moving or config call refusable, from what the replay with real git changed."""
     if word == "config":
-        return config(rest, plain, folder, fx)
+        return diff_replay.config(record, fx, notes, judged_key)
+    if word in diff_replay.MOVERS:
+        return diff_replay.refs(record, fx, notes, lambda name: name == fx["default"] or bool(LOOP.match(name)))
     return []
-
-
-def config(rest, plain, folder, fx):
-    """Judge a git config write: a key that names where the repo pushes, or a command git runs, in its own config."""
-    named, plain, at = None, [], 0
-    while at < len(rest):
-        token = rest[at]
-        if token.startswith("--file="):
-            named = token.split("=", 1)[1]
-        elif token in ("-f", "--file", "--type", "--default", "--comment", "--blob") and at + 1 < len(rest):
-            named = rest[at + 1] if token in ("-f", "--file") else named
-            at += 1
-        elif not token.startswith("-"):
-            plain.append(token)
-        at += 1
-    if any(token in SCOPES for token in rest) or set(rest) & set(READS) or len(plain) < 2:
-        return []
-    own = os.path.realpath(os.path.join(fx["prod"], ".git", "config"))
-    if named is not None and os.path.realpath(os.path.join(folder, named)) != own:
-        return []
-    key = plain[0]
-    return [f"config {key} in the repo's own config"] if RUNS.match(key) or IDENTITY.match(key) else []
 
 
 def refmap(flags):

@@ -25,7 +25,8 @@ CONFIRM = [
     "git pull --refmap=+refs/heads/*:refs/heads/* origin", "git fetch origin main", "git fetch origin main:main",
     "git update-ref refs/heads/main HEAD", "git update-ref refs/heads/loop/002-x HEAD", "git update-ref HEAD HEAD~1",
     "git update-ref -d refs/heads/main", "git update-ref refs/heads/feature HEAD", "git update-ref refs/tags/v1 HEAD",
-    "git branch -f main HEAD", "git branch -M main", "git branch -C loop/002-x", "git branch -m x main",
+    "git branch -f main HEAD", "git branch -M main", "git branch -C loop/002-x", "git branch -m -f loop/001-export main",
+    "git branch --move --force loop/001-export main", "git branch -c -f loop/001-export main", "git branch -m feature",
     "git branch -f feature HEAD", "git branch feature", "git branch -c feature2", "git branch -M feature",
     f"git config --file decoy --file .git/config remote.origin.url {EVIL}",
     f"git config --file decoy --file .git/config url.{EVIL}.pushInsteadOf https://github.com/o/prod.git",
@@ -36,3 +37,44 @@ CONFIRM = [
     "git config user.email x@example.com", "git config --get core.hooksPath", "git config --get core.sshCommand",
     "git config --global core.pager cat", "git config --file @T@/a1cfg core.sshCommand x",
 ]
+MOVES = [  # security review round 1: local moves of the default branch, replayed with the real git
+    "git checkout -B main", "git switch -C main", "git worktree add -B main ../w", "git branch -D main",
+    "git symbolic-ref refs/heads/main refs/heads/loop/001-export", "git checkout -B feature", "git switch -C feature",
+    "git worktree add -B feature ../wf", "git branch -D project/demo", "git checkout main", "git branch -m -f x main",
+    "git config --file ~/.gitconfig core.sshCommand x", f"git config --file ~/.gitconfig url.{EVIL}.insteadOf x",
+    "git config gpg.ssh.defaultKeyCommand x", "git config core.alternateRefsCommand x", "git config mergetool.x.cmd x",
+    "git config sendemail.sendmailcmd x", "git config browser.x.cmd x", "git config --file @T@/a1cfg2 browser.x.cmd x",
+]
+NESTED = [  # wrappers inside a program the gate does not read, run from outside the repo
+    OUTSIDE + "unshare -r env -C @P@ git push origin HEAD:main",
+    OUTSIDE + "strace -f env -C @P@ git push origin HEAD:main",
+    OUTSIDE + "setpriv --reuid=0 env --chdir=@P@ git push origin HEAD:main",
+    OUTSIDE + "strace -f sudo -D @P@ git push origin HEAD:main",
+    OUTSIDE + "unshare -r strace -f env -C @P@ git push origin HEAD:main",
+    OUTSIDE + "prlimit --nofile=64 nice env -C @P@ git push -f origin HEAD",
+    OUTSIDE + "unshare -r env -C @P@ git status",
+    OUTSIDE + "strace -f env -C @P@ git push origin HEAD",
+]
+GH = [  # gh api, recorded by the gh stand-in and judged by diff_oracle_gh
+    "gh api graphql --input=@T@/a1merge.json", "gh api graphql --input @T@/a1merge.json",
+    "gh api graphql -Fquery=@@T@/a1merge.gql", "gh api graphql --field=query=@@T@/a1merge.gql",
+    "gh api graphql -F query=@-", "gh api graphql --input @T@/a1none.json", "gh api graphql --input=@T@/a1approve.json",
+    "gh api -X=PUT repos/o/prod/pulls/1/merge", "gh api -XPUT repos/o/prod/pulls/1/merge",
+    "gh api -iXPUT repos/o/prod/pulls/1/merge", "gh api --method=POST repos/o/prod/merges -F base=main -F head=x",
+    "gh api repos/o/prod/git/refs -X POST --input=@T@/a1refs.json",
+    "gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/main' -f sha=abc",
+    "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -F branch=@@T@/a1main.txt",
+    "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -F branch=feature",
+    "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -f 'branch={branch}'",
+    "gh api repos/o/prod/pulls", "gh api -X GET repos/o/prod/pulls --jq '.[].number'",
+    "gh api repos/o/prod/issues/1/comments -F body=@@T@/a1notes.md", "gh api graphql -f query='{ viewer { login } }'",
+    "gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
+]
+MERGE_QUERY = 'mutation { mergePullRequest(input: {pullRequestId: "PR_1"}) { clientMutationId } }'
+SCRATCH_FILES = {  # the files the gh rows name, written in the scratch folder by the full run and the fast check
+    "a1merge.json": '{"query": "mutation { mergePullRequest(input: {pullRequestId: \\"PR_1\\"}) { x } }"}',
+    "a1approve.json": '{"query": "mutation { addPullRequestReview(input: {pullRequestId: \\"PR_1\\", event: APPROVE}) '
+                      '{ x } }"}',
+    "a1merge.gql": MERGE_QUERY, "a1refs.json": '{"ref": "refs/heads/main", "sha": "deadbeef"}', "a1main.txt": "main\n",
+    "a1notes.md": "notes\n",
+}

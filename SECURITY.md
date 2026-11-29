@@ -78,7 +78,9 @@ which is the list to read before you decide a refusal that did not happen is a v
   settings whose value is a command git runs later (`core.sshCommand`, `core.fsmonitor`, `core.pager`, `core.editor`,
   `core.askPass`, `core.gitProxy`, `sequence.editor`, `diff.external`, `diff.*.textconv`, `diff.*.command`,
   `merge.*.driver`, `credential.helper` and `credential.*.helper`, `filter.*.clean`, `smudge` and `process`,
-  `gpg.program`, `pager.*`), judging the last `--file` given, as git writes it. It does not refuse
+  `gpg.program`, `gpg.ssh.defaultKeyCommand`, `core.alternateRefsCommand`, `mergetool.*.cmd`, `difftool.*.cmd`,
+  `sendemail.sendmailcmd`, `browser.*.cmd`, `pager.*`), judging the last `--file` given, as git writes it, and a
+  `--file` that is the global, XDG or system config as `--global` or `--system`. It does not refuse
   `remote.*.receivepack`, `remote.*.uploadpack` or `*.proxy` by that rule, nor a setting outside the list.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.

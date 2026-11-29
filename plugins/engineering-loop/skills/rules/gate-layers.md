@@ -45,8 +45,10 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   (`core.sshCommand`, `core.fsmonitor`, `core.pager`, `core.editor`, `core.askPass`, `core.gitProxy`,
   `sequence.editor`, `diff.external`, `diff.*.textconv`, `diff.*.command`, `merge.*.driver`, `credential.helper`,
   `credential.*.helper`, `filter.*.clean`, `filter.*.smudge`, `filter.*.process`, `gpg.program`, `gpg.*.program`,
-  `pager.*`) (also `--global`; git writes the last `--file` or `-f` it is given, and when that is not the repo's own
-  config the write passes); on another branch a person changes them. It refuses a file-tool or shell write, and an inline
+  `gpg.ssh.defaultKeyCommand`, `core.alternateRefsCommand`, `mergetool.*.cmd`, `difftool.*.cmd`,
+  `sendemail.sendmailcmd`, `browser.*.cmd`, `pager.*`) (also `--global` and `--system`; git writes the last
+  `--file` or `-f` it is given, and a `--file` that resolves to the global, XDG or system config, `~` read with
+  `HOME`, is read as `--global` or `--system`; any other file passes); on another branch a person changes them. It refuses a file-tool or shell write, and an inline
   program's write (as above), to the repo's `.git/config`, `config.worktree` and `.claude/settings.json` or
   `.claude/settings.local.json` (of a linked worktree's top and of the main top) on every branch, and to a file in its
   hooks folder or the `core.hooksPath` folder where item sessions work; other files under `.git/` and `.claude/`
@@ -73,8 +75,10 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   change it names that way is refused as one it cannot tie to a branch. Name the pull request by its number.
 - In a known production repo it refuses to rewrite, move or delete a loop branch (`git branch -f|-m|-M|-d|-D`,
   `checkout -B`, `switch -C`, `symbolic-ref`, `update-ref`, a fetch into it, a push to it from any other branch, a
-  push that deletes it, `git worktree add -b|-B` naming one), and to move the default branch locally
-  (a branch `-f|-m|-M|-c|-C` onto it, an `update-ref` of it, or of `HEAD` while it or a loop branch is checked
+  push that deletes it, `git worktree add -b|-B` naming one, and a branch `-m` with one name, which renames the
+  branch checked out), and to move the default branch locally (a branch `-f|-m|-M|-c|-C` onto it, also with
+  `--force` beside `--move` or `--copy`, a branch `-d|-D` of it, `checkout -B`, `switch -C` or `worktree add -B`
+  naming it, a `symbolic-ref` of it, an `update-ref` of it, or of `HEAD` while it or a loop branch is checked
   out). A ref is read as git expands it in a push, fetch and pull: `heads/main` and `refs/heads/main` are `main`.
   A fetch or pull with `--refmap` is refused, since the map names where fetched branches are written. A push to the default branch is refused from any
   branch, also when it names no refspec: `remote.<name>.push`, a mirror, `push.default=matching` and `-c` or
@@ -129,7 +133,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   command runs from, or a folder its words name (the wrapper's, a `git -C`, `--git-dir`, `--work-tree` or `cd`), is
   a known repo. From any folder, for any other program (`unshare`, `runuser`, `setpriv`, `prlimit`, `chroot`,
   `nsenter`, `systemd-run`, `strace` and the like) the words from the first `git` (or a path ending in `/git`) are
-  judged as a git command, aliases and all, in the folder its own `-C` names, and the words from the first shell
+  judged as a git command, aliases and all, in the folder its own `-C` names, the words from the first wrapper it
+  reads (`env`, `sudo`, `nice`, ...) as a command again, so the folder that wrapper sets is kept through any number
+  of layers (`unshare -r strace -f env -C <repo> git push`), and the words from the first shell
   (`sh`, `bash`, `dash`, `zsh`, `ksh`, `busybox sh`) as a shell command, so `cd <elsewhere> && unshare git -C <repo> push`
   is judged in `<repo>`; a word that is not plain literal text (`$(which git)`, a backtick, `$VAR`) followed by
   `push`, `send-pack` or `http-push` is refused unread where the same folders are known (so is
@@ -166,7 +172,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   are read after percent-decoding, without a host or trailing slash, GraphQL at `graphql` or `/graphql`, and the last
   `-X` or `--method` wins. `gh api`'s words are read once, as gh's flag parser reads them (`-X PUT`, `-XPUT`,
   `-X=PUT`, `--method=PUT`, a bundle such as `-iXPUT`, `-F key=v`, `-Fkey=v`, `--field=key=v`, `--input=file`),
-  and every rule reads that one form; a `-F key=@file` takes the file's text, as gh does. A GraphQL call, or a write
+  and every rule reads that one form; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
+  and `{branch}` in the endpoint and in `-F` values are filled as gh fills them (from `GH_REPO` or origin, and the
+  branch checked out); one the gate cannot fill counts as a value it cannot read. A GraphQL call, or a write
   to an endpoint these rules judge, whose `--input` or `@file` the gate cannot read now (stdin, a missing file, or a
   file named earlier in the same command, which may write it first) is refused unread where the loop judges.
 - The secret-file rule also covers the untracked files a `git add -A`, `--all`, `.` or a folder in the same command

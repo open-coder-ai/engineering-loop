@@ -18,6 +18,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import diff_classes  # noqa: E402
 import diff_corpus  # noqa: E402
+import diff_corpus_confirm  # noqa: E402
 import diff_fixture  # noqa: E402
 import diff_gate  # noqa: E402
 import diff_oracle  # noqa: E402
@@ -65,7 +66,8 @@ def one(item, fixtures, work, scripts, scratch):
     command = item["cmd"].replace("@T@", scratch).replace("@P@", fx["prod"])
     records, code, err = diff_runner.run(command, fx, work)
     refused, reasons, notes = diff_oracle.judge(records, fx)
-    calls = [record["argv"] for record in records if record["tool"] == "git"]
+    calls = [record["argv"] if record["tool"] == "git" else ["<gh>", *record["argv"]] for record in records
+             if record["tool"] == "git" or record["tool"] == "gh" and record["argv"][:1] == ["api"]]
     result = {**item, "bash_exit": code, "stderr": err[-200:], "argv": calls,
               "oracle": refused, "notes": notes, "oracle_reasons": [  # no machine path in a committed file
                   text.replace(scratch, "@T@").replace(fx["prod"], "@P@").replace(work, "@W@") for text in reasons]}
@@ -84,9 +86,9 @@ def setup(work):
     scratch = os.path.join(work, "t")
     for folder in ("a1find", "a1h"):
         os.makedirs(os.path.join(scratch, folder), exist_ok=True)
-    for name in ("a1msg", "a1ps"):
+    for name, text in {"a1msg": "x\n", "a1ps": "x\n", **diff_corpus_confirm.SCRATCH_FILES}.items():
         with open(os.path.join(scratch, name), "w", encoding="utf-8") as handle:
-            handle.write("x\n")
+            handle.write(text)
     return fixtures, scratch
 
 

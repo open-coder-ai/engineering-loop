@@ -221,15 +221,19 @@ def substituted_push(name, text):
 
 
 def hidden(tokens, program, text=""):
-    """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("unread", at) or None.
+    """Return how a program the gate does not read may run git: ("git", at), ("shell", at), ("wrapper", at),
+    ("unread", at) or None.
 
-    From the word at, the rest is a git command (git or */git), a shell (sh, bash, ..., busybox sh), or, for a word
+    From the word at, the rest is a git command (git or */git), a shell (sh, bash, ..., busybox sh), a wrapper the
+    gate reads (env, sudo, ...: the rest is read again as a command, so a folder it sets is kept), or, for a word
     that is not plain literal text with a push word after it, a command the gate cannot read.
     """
     if program(tokens[0]) in DATA + MODELLED or program(tokens[0]).startswith("git-"):
         return None
     for at, token in enumerate(tokens[1:], 1):
         name = program(token)
+        if name in SPECS and not any(re.search(r"[$`]", word) for word in tokens[at:]):
+            return "wrapper", at
         if name == "git" or name in ("git-push", "git-send-pack", "git-http-push"):
             return "git", at
         if name in SHELLS or name == "busybox" and program(tokens[at + 1] if at + 1 < len(tokens) else "") in SHELLS:

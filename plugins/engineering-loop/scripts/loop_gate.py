@@ -1566,25 +1566,26 @@ def rewritten_ref(word, args, repo):
         named = operands(args, "u", ("--set-upstream-to", "--contains", "--no-contains", "--merged", "--no-merged",
                                      "--points-at", "--sort", "--format", "--column", "--abbrev"))
         flags = set(args)
-        picked = []
-        if given & set("dDmM") or flags & {"--delete", "--move"}:
-            picked += named
-        onto = []
-        if given & set("fcCmM") or flags & {"--force", "--copy", "--move"}:
-            onto = named[:1] if given & set("f") or "--force" in flags else named[-1:]
-        defaults = default_names(repo) if onto else ()
+        moving, copying = given & set("mM") or "--move" in flags, given & set("cC") or "--copy" in flags
+        picked = named if moving or given & set("dD") or "--delete" in flags else []
+        if moving and len(named) == 1:  # git branch -m <new> renames the branch checked out
+            picked = [(git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip(), *named]
+        onto = named[-1:] if moving or copying else named[:1] if "f" in given or "--force" in flags else []
+        defaults = default_names(repo) if picked or onto else ()
         return next((name for name in picked + onto if LOOP_PREFIX.match(name)), None) or next(
-            (name for name in onto if HEADS.sub("", name) in defaults), None)
+            (name for name in onto + picked if HEADS.sub("", name) in defaults), None)
     if word in ("checkout", "switch"):
         names = flag_values(args, "B", "force-create") if word == "checkout" else (
             flag_values(args, "C", "force-create"))
-        existing = loop_refs(repo)
-        return next((name for name in names if LOOP_PREFIX.match(name)
-                     and HEADS.sub("", name) in existing), None)
+        existing, defaults = loop_refs(repo), default_names(repo) if names else ()
+        return next((name for name in names if LOOP_PREFIX.match(name) and HEADS.sub("", name) in existing
+                     or HEADS.sub("", name) in defaults), None)
     if word == "symbolic-ref":
         named = operands(args, "m", ("-m",))
         deleting = bool(given & set("d") or "--delete" in args)
-        if named and (named[0] == "HEAD" or LOOP_PREFIX.match(named[0])) and (len(named) > 1 or deleting):
+        default = bool(named) and named[0].startswith("refs/heads/") and HEADS.sub("", named[0]) in default_names(
+            repo)
+        if named and (named[0] == "HEAD" or LOOP_PREFIX.match(named[0]) or default) and (len(named) > 1 or deleting):
             return named[0]
     if word == "update-ref":
         named = operands(args, "m", ("-m",))
@@ -1597,8 +1598,10 @@ def rewritten_ref(word, args, repo):
         branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
         return named[0] if branch and (LOOP_PREFIX.match(branch) or branch in default_names(repo)) else None
     if word == "worktree" and args[:1] == ["add"]:
-        return next((name for name in flag_values(args, "b", "branch") + flag_values(args, "B", "branch")
-                     if LOOP_PREFIX.match(name)), None)
+        reset = flag_values(args, "B", "branch")
+        defaults = default_names(repo) if reset else ()
+        return next((name for name in flag_values(args, "b", "branch") + reset if LOOP_PREFIX.match(name)), None) \
+            or next((name for name in reset if HEADS.sub("", name) in defaults), None)
     if word == "push":
         deleting = "d" in letters(args) or "--delete" in args
         for spec in push_operands(args):
@@ -2452,6 +2455,9 @@ class Judge:
         """
         kind, at = gate_wrappers.hidden(tokens, program_name, command)
         rest = tokens[at:]
+        if kind == "wrapper":
+            return self.run(shlex.join(rest), folder, depth + 1, hops) if depth < SCRIPT_DEPTH else self.unreadable(
+                folder, "wrappers nest too deep")
         if kind == "git":
             return self.quoting(rest, folder, text) + self.simple(rest, folder, text, depth, hops, command)
         inner = inner_command(rest) if kind == "shell" else None
@@ -3189,7 +3195,31 @@ class Judge:
                 elif name == "field":
                     value = f"{key}={content.strip()}"
             out += [f"--{name}"] + ([] if value is None else [value])
+        out, operands = self.placeholders(out, operands, folder, unseen)
         return out + ["--"] + operands if any(word.startswith("-") for word in operands) else out + operands, unseen
+
+    @staticmethod
+    def placeholders(out, operands, folder, unseen):
+        """Return (flags, operands) with {owner}, {repo} and {branch} filled as gh fills them, in the endpoint and in
+        a --field value: from GH_REPO or origin, and the branch checked out. One the gate cannot fill is unseen."""
+        if not any(re.search(r"\{(?:owner|repo|branch)\}", word) for word in out + operands):
+            return out, operands
+        named = os.environ.get("GH_REPO") or (git(folder, "remote", "get-url", "origin", check=False) or "").strip()
+        found = re.search(r"([^/:]+)/([^/:]+?)(?:\.git)?/?$", named)
+        branch = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+        values = {"owner": found.group(1) if found else None, "repo": found.group(2) if found else None,
+                  "branch": branch or None}
+
+        def fill(word):
+            for key, value in values.items():
+                if "{" + key + "}" in word:
+                    if value is None:
+                        unseen.append("{" + key + "}")
+                    else:
+                        word = word.replace("{" + key + "}", value)
+            return word
+        fields = [fill(word) if at and out[at - 1] == "--field" else word for at, word in enumerate(out)]
+        return fields, [fill(word) for word in operands]
 
     def gh_rules(self, rest, folder, text, depth=0, hops=0):
         """Return the findings for a gh command that opens or merges a pull request."""

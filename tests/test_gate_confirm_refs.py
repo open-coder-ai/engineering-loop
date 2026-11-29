@@ -40,18 +40,19 @@ class Refs(TrustBase):
     def test_local_writes_onto_the_default_or_a_loop_branch_are_refused(self):
         for command in ("git update-ref refs/heads/main HEAD", "git update-ref -d refs/heads/main",
                         "git update-ref HEAD HEAD", "git branch -f main HEAD", "git branch -M main",
-                        "git branch -C main", "git branch -m x main", "git update-ref refs/heads/loop/002-x HEAD"):
+                        "git branch -C main", "git branch -m x main", "git update-ref refs/heads/loop/002-x HEAD",
+                        "git branch -M feature"):  # renames the loop branch checked out
             found = self.refusals(command)
             self.assertTrue(any("move only by commits the gate judges" in item for item in found), (command, found))
 
     def test_ordinary_ref_commands_stay_silent(self):
         for command in ("git push origin loop/001-x", "git fetch origin main", "git fetch origin main:main",
                         "git fetch origin", "git branch feature", "git branch -f feature HEAD",
-                        "git update-ref refs/heads/feature HEAD", "git update-ref refs/tags/v1 HEAD",
-                        "git branch -M feature"):
+                        "git update-ref refs/heads/feature HEAD", "git update-ref refs/tags/v1 HEAD"):
             self.assertEqual(self.refusals(command), [], command)
         self.git("checkout", "-q", "-b", "feature")
-        for command in ("git update-ref HEAD HEAD", "git push origin HEAD:heads/feature", "git push origin HEAD"):
+        for command in ("git update-ref HEAD HEAD", "git push origin HEAD:heads/feature", "git push origin HEAD",
+                        "git branch -M feature2"):
             self.assertEqual(self.refusals(command), [], command)
 
 
