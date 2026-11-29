@@ -2965,29 +2965,35 @@ class Judge:
 
         No option grammar: every word, option value and glob match (gate_folders.words_of, named) that is a folder
         above a run's file, or the file itself, counts as writing it; so does a glob whose literal start can reach one,
-        and any file name among the words put in any folder among them. A copy (cp, ln, install, rsync without a
-        --remove or --del option) only reads a file its plain operands name before the last one. A run's files are
+        and any file name among the words put in any folder among them; brace words are expanded first, and a word a
+        substitution builds counts from its literal start, as a glob does. A copy (cp, ln, install, rsync without a
+        --remove or --del option) only reads a file its plain operands name before the last one that holds no $ or
+        backtick. A glob or built word is matched against every run the settings know, not only its nearest folder. A run's files are
         looked up where the loop keeps them, never by walking a folder.
         """
-        words = [word for word in gate_folders.words_of(args) if not EXPANSION.search(word)]
-        files, seen = [], set()
-        for word in words:
-            where = nearest_folder(folder, os.path.expanduser(word))
-            if where not in seen:
-                seen.add(where)
-                files += [path for _, project, run in self.specs_runs(where, any_branch=True)
-                          for path in gate_folders.run_files(project, run)]
-        files = list(dict.fromkeys(files))
-        plain = [word for word in args if word[:1] != "-"]
+        expanded = [word for arg in args for word in gate_folders.braces(arg)]
+        built = {word: gate_folders.glob_start(word, folder, gate_folders.BUILT)
+                 for word in gate_folders.words_of(expanded) if EXPANSION.search(word)}
+        words = [word for word in gate_folders.words_of(expanded) if not EXPANSION.search(word)]
+        places = [nearest_folder(folder, os.path.expanduser(word)) for word in words]
+        places += [nearest_folder(folder, start) for start in built.values() if start]
+        if built or any(gate_folders.GLOB.search(word) for word in words):
+            places += gate_folders.known_specs()
+        files = list(dict.fromkeys(path for where in dict.fromkeys(places)
+                                   for _, project, run in self.specs_runs(where, any_branch=True)
+                                   for path in gate_folders.run_files(project, run)))
+        plain = [word for word in expanded if word[:1] != "-"]
+        plain = plain[:max((index for index, word in enumerate(plain) if not EXPANSION.search(word)), default=0) + 1]
         copies = program in ("cp", "ln", "install") or program == "rsync" and not any(
             word.startswith(("--remove", "--del")) for word in args)
         hits = []
-        for word in words:
+        for word in words + list(built):
             read_only = copies and word in plain[:-1]
-            for path in gate_folders.named(word, folder):
+            for path in gate_folders.named(word, folder) if word not in built else []:
                 real = os.path.normcase(os.path.realpath(path))
                 hits += [file for file in gate_folders.reaches(path, files) if not (read_only and file == real)]
-            hits += gate_folders.starts(gate_folders.glob_start(word, folder) or "\0", files) if not read_only else []
+            start = built[word] if word in built else gate_folders.glob_start(word, folder)
+            hits += gate_folders.starts(start or "\0", files) if not read_only else []
         found = self.specs_files(list(dict.fromkeys(hits)), folder, program) if hits else []
         folders = [path for word in words for path in gate_folders.named(word, folder) if os.path.isdir(path)]
         names = {os.path.basename(word.rstrip("/\\")) for word in words}
