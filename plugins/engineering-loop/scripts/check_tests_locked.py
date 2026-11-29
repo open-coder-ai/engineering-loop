@@ -783,8 +783,15 @@ def accepted_hashes(held, corrections):
         accepted |= more
 
 
-def committed_lock(folder, spec):
-    """Return the tests lock of a spec folder as committed in the specs repo's HEAD, None when there is none."""
+class UnreadableLock(Exception):
+    """A tests lock is committed but is not one 'lock' writes."""
+
+
+def committed_lock(folder, spec, strict=False):
+    """Return the tests lock of a spec folder as committed in the specs repo's HEAD, None when there is none.
+
+    With strict, a committed lock that does not parse raises UnreadableLock instead of reading as none.
+    """
     top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                          encoding="utf-8", errors="replace",
                          check=False, timeout=GIT_TIMEOUT)
@@ -796,7 +803,9 @@ def committed_lock(folder, spec):
                            timeout=GIT_TIMEOUT)
     try:
         return parse_lock(shown.stdout) if shown.returncode == 0 else None
-    except InvalidLock:
+    except InvalidLock as error:
+        if strict:
+            raise UnreadableLock(str(error)) from error
         return None
 
 
@@ -818,7 +827,12 @@ def unlocked_merged_items(repo, project_dir, head, before):
     for number, name in loop_paths.numbered(folder):
         spec = os.path.join(folder, name)
         item = loop_paths.read_item(spec) if number < before and os.path.exists(os.path.join(spec, ITEM)) else None
-        kept = committed_lock(folder, name) if item else None
+        try:
+            kept = committed_lock(folder, name, strict=True) if item else None
+        except UnreadableLock:
+            found.append(f"{item['item']} ({name}) has a committed tests lock that cannot be read, so whether its "
+                         "tests reached this head cannot be told; a person restores it")
+            continue
         if not kept or not reached(repo, head, locked_files(kept)):
             continue
         for task, body in sorted(kept["tasks"].items()):
