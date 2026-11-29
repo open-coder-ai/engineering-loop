@@ -57,7 +57,7 @@ Then, in any project:
 | `tests/` | unit tests for the scripts and the manifests: `python -m unittest discover -s tests` |
 | `.claude-plugin/`, `.cursor-plugin/`, `.factory-plugin/` | the marketplace files (Copilot and Codex read the Claude one) |
 | `docs/assets/overview.*`, `project-loop.*`, `engineering-loop.*` | the three pictures: the overview above, and the two detailed ones in `docs/architecture.md`: their text (`.json`), the script that draws them (`.mjs`) and the images |
-| `tools/build_packaging.py` | generates the other agents' manifests from the Claude Code one (`--check` in CI), and builds the folder for Antigravity or Goose (`--build`) |
+| `tools/build_packaging.py` | generates the other agents' manifests from the Claude Code one (`--check` in CI), and builds the folder for Antigravity or Goose (`--build`, never with `--check`). A rebuild removes only the folders it copies, under the absolute path made from `--out`, clearing read-only bits as it goes |
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
 | `docs/chock-integration.md` | how the loop and Chock fit together |

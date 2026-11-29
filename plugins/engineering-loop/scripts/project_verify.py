@@ -174,7 +174,7 @@ def build(path, repo, commands):
     """Return a record for the project branch as it is now: what the driver knows filled in, the rest 'cannot tell'.
 
     commands is [(command, note)] the driver ran on the branch head and saw pass. The final session's verifier agent
-    replaces the goal, rule, human check and scope rows with its own judgement.
+    replaces the goal, rule and scope rows with its own judgement; the human check rows stay the approved ones.
     """
     folder, inner = folders(path)
     status = read_status(folder)
@@ -261,14 +261,36 @@ def item_problems(text, status):
     return found
 
 
+def branch_order(repo, tip_):
+    """Return {commit: position} for every commit on the branch, children before parents; raise CannotCheck."""
+    code, out = run_git(repo, "rev-list", "--topo-order", tip_)
+    if code != 0:
+        raise CannotCheck(f"git cannot list the commits of {tip_[:12]} in {repo}")
+    return {commit: at for at, commit in enumerate(out.split())}
+
+
+def line_problems(kept, order, repo, branch):
+    """Return a finding for each pair of delivered commits, adjacent in branch order, where neither holds the other.
+
+    Sorted parents first, the commits are in one line exactly when each holds the one before it, so this takes one
+    git call per item, not one per pair.
+    """
+    names = sorted(kept, key=lambda name: order[kept[name]], reverse=True)
+    return [f"item table: the commits of {one} and {other} are not in one line on {branch}; the driver "
+            "fast-forwards the branch, so each delivered tip contains the one before."
+            for one, other in zip(names, names[1:])
+            if run_git(repo, "merge-base", "--is-ancestor", kept[one], kept[other])[0] != 0]
+
+
 def delivery_problems(status, repo):
     """Return what is wrong with the merged commits: on the branch, one per item, in the line the driver pushed."""
     found, tip_, kept = [], tip(repo, status["branch"]), {}
+    on_branch = branch_order(repo, tip_)
     for name, item in status["items"].items():
         commit = str(item.get("commit") or "")
         if item["state"] != "merged":
             continue
-        if not FULL.match(commit) or run_git(repo, "merge-base", "--is-ancestor", commit, tip_)[0] != 0:
+        if not FULL.match(commit) or commit not in on_branch:
             found.append(f"item table: {name} says merged, but its commit is not on {status['branch']} in git.")
         elif commit in kept.values():
             holder = next(other for other, held in kept.items() if held == commit)
@@ -276,13 +298,7 @@ def delivery_problems(status, repo):
                          "at a tip of its own.")
         else:
             kept[name] = commit
-    names = list(kept)
-    for at, one in enumerate(names):
-        for other in names[at + 1:]:
-            if not any(run_git(repo, "merge-base", "--is-ancestor", a, b)[0] == 0
-                       for a, b in ((kept[one], kept[other]), (kept[other], kept[one]))):
-                found.append(f"item table: the commits of {one} and {other} are not in one line on {status['branch']}; "
-                             "the driver fast-forwards the branch, so each delivered tip contains the one before.")
+    found += line_problems(kept, on_branch, repo, status["branch"])
     moved = project_trust.tip_problem(status, tip_)
     if moved:
         found.append(f"{moved}: a commit no item delivered is on the branch. A person reads it, then sets "
@@ -291,6 +307,30 @@ def delivery_problems(status, repo):
         f"processes kept starting under the driver after a step ({one.get('at')}: {one.get('what')}); a person checks "
         "they are gone, then removes the entry from \"orphans\" in status.json and runs project_run.py accept --repo "
         "<repo>." for one in status.get("orphans") or []]
+
+
+def human_problems(text, inner):
+    """Return how the record's human-check table differs from the approved human-checks.md: IDs, text and items."""
+    heading, same = "human checks still to do", lambda value: " ".join(value.split())
+    wanted = {check: (same(words), same(items)) for check, words, items in humans_of(inner)}
+    rows = [cells + [""] * (3 - len(cells)) for cells in rows_of(text, "Human checks still to do")]
+    ids = [cells[0] for cells in rows]
+    found = [f"{heading}: {name} is an approved human check but has no row." for name in wanted if name not in ids]
+    found += [f"{heading}: {name} is not in the approved human-checks.md." for name in dict.fromkeys(ids)
+              if name not in wanted]
+    found += [f"{heading}: {name} has more than one row." for name in dict.fromkeys(ids) if ids.count(name) > 1]
+    found += [f"{heading}: the row of {cells[0]} has {len(cells)} cells; it must have 3 (ID, check, items)."
+              for cells in rows if len(cells) > 3]
+    lines = section(text, "Human checks still to do")
+    hidden = [("a code fence", any(line.strip().startswith(("```", "~~~")) for line in lines)),
+              ("<details>", any(re.match(r"\s*<details\b", line, re.I) for line in lines)),
+              ("<pre>", any(re.match(r"\s*<pre\b", line, re.I) for line in lines)),
+              ("lines indented as code", any(line.strip() and re.match(r" {4}", line.expandtabs(4)) for line in lines))]
+    found += [f"{heading}: the section holds {what}; write the table as a table, so a person sees the checks."
+              for what, there in hidden if there]
+    return found + [f"{heading}: the row of {cells[0]} differs from human-checks.md ({'; '.join(wanted[cells[0]])})."
+                    for cells in rows if cells[0] in wanted and ids.count(cells[0]) == 1
+                    and (same(cells[1]), same(cells[2])) != wanted[cells[0]]]
 
 
 def backlog_problems(text, status, inner):
@@ -386,7 +426,7 @@ def findings(path, repo, saved=True, stubs=True):
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
     found += header_problems(text, status, repo, inner) + item_problems(text, status) + delivery_problems(status, repo)
-    found += backlog_problems(text, status, inner) + judged_problems(text, inner, status)
+    found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(text, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
     return found + (stub_problems(text) if stubs else [])
 
