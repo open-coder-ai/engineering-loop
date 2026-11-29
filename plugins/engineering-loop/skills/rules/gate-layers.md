@@ -55,7 +55,11 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `HOME` (then the profile folder on Windows), as git does, and a relative path is read against the top.
   A file-tool path is read without a Windows device prefix in either slash form (`\\?\`, `//?/`, `\\.\`, `//./`,
   and `\\?\UNC\` as a share), and a path on another drive or mount is outside the repo; a file-tool call the gate
-  fails on while judging is refused, in any folder. The `core.worktree` refusal applies only to a repo saved by its
+  fails on while judging is refused, in any folder. In a known repo, on any branch, a file-tool, shell or inline
+  program's write into the plugin the gate runs from (its folder with symbolic links resolved: an installed copy
+  under the plugin cache, or a checkout) is refused; when that folder is inside the repo itself and the repo is off
+  an item branch, the writes are the plugin's own development and pass. Another folder that is only named
+  `plugins/engineering-loop` is not guarded. The `core.worktree` refusal applies only to a repo saved by its
   own link, not to one a saved default names.
   Limits: the interpreter check refuses a command whose write goes elsewhere when it also quotes a guarded path
   (split the command); it does not see a path built at run time (`chr()`, implicit string concatenation, `os.chdir`

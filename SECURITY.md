@@ -67,6 +67,11 @@ which is the list to read before you decide a refusal that did not happen is a v
   pathlib's `/`, `chr()`, implicit string concatenation, `os.chdir` then a relative open, `exec` of decoded text),
   and launchers the gate does not read (`npx`, `uv run`, `python3 -m <module>`, `php -r`, `awk`, `tclsh`,
   `find -exec sh -c '{}'`).
+- **The plugin guards its own files only where the loop works.** In a known production repo the gate refuses a
+  file-tool, shell or inline program's write into the plugin folder it runs from (an installed copy or a checkout,
+  symbolic links resolved), except the plugin's own development: a checkout inside the repo, off an item branch.
+  Outside a known repo, and through the writes the gate does not see, the driver's plugin pin is what catches a
+  change.
 - **Git settings are refused by a fixed list.** Where item sessions work, the gate refuses a `git config` write of
   the settings that name or re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`,
   `pushInsteadOf`, `remote.pushDefault`, `branch.*.remote`, `pushRemote`, includes, `core.worktree`) and of the

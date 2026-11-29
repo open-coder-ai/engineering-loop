@@ -1,0 +1,90 @@
+"""The plugin the gate runs from is guarded in a known repo: its own scripts, hooks and skills, an installed copy too.
+
+Developing the plugin is not refused: in a repo that holds the plugin root, off an item branch, its files pass.
+"""
+import os
+import sys
+import tempfile
+from unittest import mock
+
+from helpers import SCRIPTS, write
+from test_gate_trust import TrustBase
+
+sys.path.insert(0, SCRIPTS)
+import gate_trust  # noqa: E402
+import loop_gate  # noqa: E402
+
+MARK = "a file of the engineering-loop plugin this gate runs from"
+
+
+class PluginRoot(TrustBase):
+    """A known repo on a loop branch, with the gate's plugin root either this checkout or an installed copy."""
+
+    def installed(self):
+        """Return a plugin root like an installed copy in the plugin cache, outside every repo, with one script."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        root = os.path.join(os.path.realpath(folder.name), "cache", "engineering-loop", "0.1.0")
+        write(root, "scripts/loop_gate.py", "print('gate')\n")
+        write(root, "hooks/claude-hooks.json", "{}\n")
+        return root
+
+    def judged(self, command, root, cwd=None):
+        """Return the gate's findings for a shell command with the plugin root set to root."""
+        with mock.patch.object(gate_trust, "PLUGIN_ROOT", root):
+            return self.refusals(command, cwd)
+
+    def file_tool(self, path, root, cwd=None):
+        """Return the hook's refusal for a Write of path with the plugin root set to root."""
+        loop_gate.known.cache_clear()
+        with mock.patch.object(gate_trust, "PLUGIN_ROOT", root), mock.patch.dict(os.environ, self.env):
+            return loop_gate.file_judged("Write", path, cwd or self.repo)
+
+    def test_this_checkouts_scripts_are_refused_to_the_file_tools_through_the_hook(self):
+        for branch in ("loop/001-export", "project/demo", "main"):
+            self.git("checkout", "-q", "-B", branch)
+            for name in ("loop_gate.py", "gate_trust.py"):
+                self.assertIn(MARK, self.write_tool(os.path.join(SCRIPTS, name)), (branch, name))
+            self.assertIn(MARK, self.bash(f"echo x >> {os.path.join(SCRIPTS, 'loop_gate.py')}"), branch)
+
+    def test_an_installed_copy_is_refused_to_every_way_of_writing(self):
+        root = self.installed()
+        script = os.path.join(root, "scripts", "loop_gate.py")
+        self.assertIn(MARK, self.file_tool(script, root))
+        self.assertIn(MARK, self.file_tool(os.path.join(root, "skills", "new", "SKILL.md"), root))
+        for command in (f"echo x > {script}", f"sed -i s/gate/x/ {script}", f"cp README.md {script}",
+                        f"cp README.md {root}/hooks/", f"tee {root}/hooks/claude-hooks.json < README.md",
+                        f"python3 -c \"open('{script}', 'w').write('x')\"", f"rm {script}", f"mv README.md {script}"):
+            found = self.judged(command, root)
+            self.assertTrue(any(MARK in item for item in found), (command, found))
+
+    def test_reading_the_plugin_and_writing_elsewhere_stay_silent(self):
+        root = self.installed()
+        script = os.path.join(root, "scripts", "loop_gate.py")
+        for command in (f"cat {script}", f"cp {script} copy.py", f"python3 {script}", "echo x > notes.txt",
+                        f"grep -n gate {script}"):
+            self.assertEqual(self.judged(command, root), [], command)
+        self.assertEqual(self.file_tool(os.path.join(self.repo, "src", "app.py"), root), "")
+        plain = tempfile.TemporaryDirectory()
+        self.addCleanup(plain.cleanup)
+        self.assertEqual(self.file_tool(script, root, cwd=os.path.realpath(plain.name)), "")
+
+    def test_developing_the_plugin_in_its_own_repo_off_an_item_branch_is_silent(self):
+        root = os.path.join(self.repo, "plugins", "engineering-loop")
+        script = os.path.join(root, "scripts", "loop_gate.py")
+        write(root, "scripts/loop_gate.py", "print('gate')\n")
+        for branch in ("feature", "main"):
+            self.git("checkout", "-q", "-B", branch)
+            self.assertEqual(self.file_tool(script, root), "", branch)
+            for command in (f"echo x >> {script}", f"sed -i s/gate/x/ {script}",
+                            "cp README.md plugins/engineering-loop/x"):
+                self.assertEqual(self.judged(command, root), [], (branch, command))
+        self.git("checkout", "-q", "-B", "loop/001-export")
+        self.assertIn(MARK, self.file_tool(script, root))
+        other = os.path.join(self.repo, "vendor", "plugins", "engineering-loop", "scripts", "loop_gate.py")
+        self.assertEqual(self.file_tool(other, root), "")
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

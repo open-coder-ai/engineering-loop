@@ -26,6 +26,11 @@ IDENTITY_SECTION = re.compile(r"^(?:remote(?:\..+)?|core|url\..+|branch\..+|incl
 CONFIG_SUBCOMMANDS = {"set": True, "unset": True, "rename-section": True, "remove-section": True, "edit": True,
                       "get": False, "list": False}
 CLAUDE_SETTINGS = ("settings.json", "settings.local.json")
+# The plugin this gate runs from (an installed copy, or a checkout), with symbolic links resolved.
+PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+PLUGIN_REFUSAL = ("{name} is a file of the engineering-loop plugin this gate runs from ({how}): its scripts, hooks and "
+                  "skills judge every later command, so an agent working in a known production repo never changes "
+                  "them; a person updates the plugin.")
 WRITES = (
     re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]|\bwrite_(?:text|bytes)\s*\(|\.write\s*\(|"""
                r"""\bjson\.dump\s*\(|\b(?:unlink|remove|rename|replace|truncate|rmtree|copyfile|copy|copy2|move|"""
@@ -317,6 +322,21 @@ def relative(path, start):
         return os.pardir + os.path.sep + path
 
 
+def plugin_file(mine, tops, known):
+    """Say whether a folded path is in the plugin this gate runs from, and the command runs in a known repo.
+
+    Developing the plugin is left alone: when the plugin root is inside the repo itself and the repo is off an item
+    branch (a feature branch or the default one), its files are the work.
+    """
+    root = folded(PLUGIN_ROOT)
+    if not tops or mine != root and not mine.startswith(root + os.sep):
+        return False
+    if not cached(("known", tuple(tops)), lambda: any(known(top) for top in tops)):
+        return False
+    developing = any(root.startswith(folded(top) + os.sep) for top in tops) and not item_branch(tops[0])
+    return not developing
+
+
 def protected(paths, folder, how, known, hooks_of=None):
     """Return the refusals for writes to a known repo's git config, its hooks folders or its .claude settings.
 
@@ -332,6 +352,9 @@ def protected(paths, folder, how, known, hooks_of=None):
     for token in paths:
         path = os.path.realpath(os.path.join(folder, local_path(token)))
         mine = folded(path)
+        if plugin_file(mine, here, known):
+            found.append(PLUGIN_REFUSAL.format(name=path, how=how))
+            continue
         if any(hooks and mine.startswith(folded(hooks) + os.sep) for hooks in here_hooks) and item_branch(here[0]) \
                 and cached(("known", tuple(here)), lambda: any(known(root) for root in here)):
             found.append(FILE_REFUSAL.format(name=path, how=how))
