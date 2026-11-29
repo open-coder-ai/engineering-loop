@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 import loop_paths
+import suite_clone
 from loop_md import console_replace, is_build_output, stop
 
 MARKER = "engineering-loop-verify-checkout"
@@ -168,6 +169,10 @@ def prepare(repo, commit, into):
         links = refuse_outside_the_commit(target, sha)
         run_git(target, "checkout", "--quiet", "--detach", sha)
         refuse_escaping_links(target, links)
+        try:
+            suite_clone.cut(target)  # the tests run here too: no route back to the production clone or its remote
+        except suite_clone.Failed as error:
+            stop(str(error))
     except BaseException:
         loop_paths.rmtree(target, ignore_errors=True)
         raise

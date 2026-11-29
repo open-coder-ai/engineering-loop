@@ -56,11 +56,17 @@
         "loop_git",
         "loop_paths",
         "merge_policy",
+        "run_in_checkout",
         "scrub_content",
         "select_checks",
         "verify_checkout",
         "verify_record"
       ],
+      "script_skills": {
+        "run_in_checkout": [
+          "verify"
+        ]
+      },
       "script_subs": {
         "check_backlog": [
           "check",

@@ -1,6 +1,7 @@
 """Check that everything a project run needs is in place before it starts; print one PASS, FAIL or SKIP line each."""
 import argparse
 import json
+import math
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import loop_paths
 import merge_policy
 import project_run
 import select_checks
+import suite_clone
 from loop_md import console_replace, section, split_command
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -308,7 +310,7 @@ def check_ci(ctx):
 
 
 def check_commands(ctx):
-    """Check 6: each command in preflight.md runs and passes, through a shell as the driver runs them."""
+    """Check 6: each command in preflight.md passes, through a shell in a fresh clone of HEAD, as the driver runs it."""
     commands, later = [], []
     for label in COMMANDS:
         value = raw(ctx["pre"], label) or ""
@@ -320,16 +322,30 @@ def check_commands(ctx):
     waiting = f"; {len(later)} wait for the skeleton item" if later else ""
     if not commands:
         return "SKIP", "preflight.md names no command to run" + waiting
+    code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
+    if code != 0:
+        return "FAIL", f"the production clone has no commit to run the commands on ({head}); a person must check it"
     failed = []
-    for command in commands:
-        code, why = run(command, ctx["root"], ctx["timeout"], shell=True)
-        if code is None:
-            failed.append(f"`{command}` could not run ({why})")
-        elif code != 0:
-            failed.append(f"`{command}` exited {code}")
+    with tempfile.TemporaryDirectory() as where:
+        try:
+            tree = suite_clone.checkout(ctx["root"], where, head)
+            suite_clone.cut(tree)
+        except suite_clone.Failed as error:
+            return "FAIL", f"{error}; a person must check the production clone"
+        env = suite_clone.environment(tree=tree)
+        for command in commands:
+            code, why = run(command, tree, ctx["timeout"], env=env, shell=True)
+            if code is None:
+                failed.append(f"`{command}` could not run ({why})")
+            elif code != 0:
+                failed.append(f"`{command}` exited {code}")
     if failed:
-        return "FAIL", "; ".join(failed) + "; a person must make each command pass here, or correct preflight.md"
-    return "PASS", f"{len(commands)} command(s) ran and passed" + waiting
+        names = suite_clone.dropped()
+        without = f" and without {', '.join(names)}" if names else ""
+        return "FAIL", ("; ".join(failed) + f"; the commands ran as the driver runs them, in a fresh clone of "
+                        f"{head[:12]} cut off from its origin{without}; a person must make each command pass there "
+                        "(a test that needs a credential cannot be an approved command), or correct preflight.md")
+    return "PASS", f"{len(commands)} command(s) ran and passed in a fresh clone of {head[:12]}" + waiting
 
 
 def version_of(program, cwd):
@@ -491,6 +507,28 @@ def check_agent(ctx):
         return probe_agent(ctx, os.path.join(where, "settings.json"))
 
 
+def probe_limits(ctx, found):
+    """Return the probe's per-session limits: an item session's, its dollars capped by what is left of the project's.
+
+    What is left is the project cap, or less when the driver says less is left (it can only narrow, never widen).
+    """
+    limits = dict(found["session_limits"])
+    if ctx["agent_command"]:
+        return limits  # an override carries no limit, as for an item session; a limit set here is refused
+    left = found.get("usd_cap")
+    named = os.environ.get(project_run.PROBE_USD)
+    if named is not None:
+        try:
+            value = float(named)
+        except ValueError:
+            value = math.nan
+        if not math.isfinite(value) or value <= 0:
+            raise project_run.Refused(f"the driver passed {project_run.PROBE_USD}={named!r}, not a positive amount")
+        left = value if left is None else min(left, value)
+    limits["usd"] = project_run.capped_usd(limits["usd"], left)
+    return limits
+
+
 def probe_agent(ctx, settings):
     """Run check 11's probe, with the session's allow rules written to the settings path."""
     text = ctx["pre"]
@@ -500,7 +538,7 @@ def probe_agent(ctx, settings):
     try:
         allowed = project_run.allowed_commands(text)
         found = project_run.read_preflight(text)
-        limits = found["session_limits"]
+        limits = probe_limits(ctx, found)
         top = shutil.which("git") and loop_paths.git(ctx["folder"], "rev-parse", "--show-toplevel")
         argv = project_run.session_argv(agent, PROBE, allowed, ctx["agent_command"], limits, add_dir=top or None,
                                         settings=settings, permissions=found["permissions"])
@@ -519,9 +557,11 @@ def probe_agent(ctx, settings):
         env = dict(os.environ)
         if top and not env.get(loop_paths.ENV_SPECS):
             env[loop_paths.ENV_SPECS] = top
+        if os.environ.get(project_run.PROBE_OUT):  # the attempt is recorded before it runs: counted even if cut off
+            project_run.write_atomic(os.environ[project_run.PROBE_OUT], "")
         code, out = run(argv, clone, ctx["timeout"], env)
         loop_paths.rmtree(clone, ignore_errors=True)
-    if code is not None and os.environ.get(project_run.PROBE_OUT):  # the driver counts the session the probe started
+    if code is not None and os.environ.get(project_run.PROBE_OUT):  # what it reported, counted pass or fail
         project_run.write_atomic(os.environ[project_run.PROBE_OUT], out or "")
     if code is None:
         return "FAIL", f"{argv[0]} did not run a session ({out}); a person must check the agent tool starts headless"
