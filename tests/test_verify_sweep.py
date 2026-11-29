@@ -175,6 +175,25 @@ class Sweep(RepoCase):
         self.assertEqual(self.sweep(), [])
         self.assertEqual((os.path.isdir(cited), os.path.exists(other)), (True, False))
 
+    def test_an_item_folder_that_cannot_be_listed_keeps_every_checkout_and_is_named(self):
+        cited, other = self.checkout(), self.checkout()
+        write(self.folder, "001-a/verify.md", f"Evidence kept: {cited}\n")
+        write(self.folder, "002-b/.run/progress.md", "nothing named\n")
+        for hidden in (os.path.join(self.folder, "001-a"), os.path.join(self.folder, "002-b", ".run"), self.folder):
+            def refusing(real, hidden=hidden):
+                """Return real, refusing one folder as a folder at mode 000 refuses a user who cannot read it."""
+                def call(path=".", *args, **kwargs):
+                    if isinstance(path, str) and os.path.realpath(path) == os.path.realpath(hidden):
+                        raise PermissionError(13, "Permission denied", path)
+                    return real(path, *args, **kwargs)
+                return call
+
+            with mock.patch("os.listdir", refusing(os.listdir)), mock.patch("os.scandir", refusing(os.scandir)):
+                left = self.sweep()
+            self.assertEqual(sorted(path for path, _ in left), sorted([cited, other]), hidden)
+            self.assertTrue(all(hidden in why for _, why in left), (hidden, left))
+            self.assertEqual((os.path.isdir(cited), os.path.isdir(other)), (True, True), hidden)
+
     def test_no_verify_folder_is_nothing_to_sweep(self):
         self.assertEqual(verify_sweep.sweep(tempfile.gettempdir(), self.folder, self.repo), [])
 

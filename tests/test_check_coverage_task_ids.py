@@ -43,6 +43,26 @@ class TaskRequirementIds(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn(f"- missing: Requirements names {span}, a range of more than", out)
 
+    def test_a_reversed_range_gives_the_ids_of_the_forward_one(self):
+        for cell, ids in (("R3-R1", ["R1", "R2", "R3"]), ("R1, R3-R2", ["R1", "R2", "R3"])):
+            self.assertEqual(sorted(check_coverage.cited_ids(cell)[0]), ids, cell)
+            code, out, _ = self.show(cell)
+            self.assertEqual(code, 0, (cell, out))
+            self.assertEqual([row in out for row in ROWS.values()], [True] * 3, (cell, out))
+        span = f"R{check_coverage.MAX_RANGE + 1}-R1"
+        self.assertEqual(check_coverage.cited_ids(span), ([], [span]))
+
+    def test_an_id_inside_another_word_is_not_a_requirement(self):
+        self.assertEqual(check_coverage.cited_ids("PR5, HR2, R1, xr3"), (["R1"], []))
+        code, out, _ = self.show("PR2, R1")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([row in out for row in ROWS.values()], [True, False, False], out)
+
+    def test_the_plan_stage_reads_a_reversed_range_and_a_prefixed_id_the_same_way(self):
+        plan = TASK_PLAN.replace("Requirements: R1 ·", "Requirements: R3-R1, PR7 ·")
+        findings, _ = check_coverage.task_findings(plan, ".")
+        self.assertFalse([line for line in findings if line.startswith("T01") and "Requirements" in line], findings)
+
     def test_a_single_id_still_prints_only_its_row(self):
         code, out, _ = self.show("R1")
         self.assertEqual(code, 0, out)

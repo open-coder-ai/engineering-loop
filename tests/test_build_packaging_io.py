@@ -63,6 +63,44 @@ class ReadOnlyRebuild(unittest.TestCase):
                 packaging.remove_tree(tree)
             self.assertEqual((len(refused), os.path.exists(tree)), (1, False))
 
+    def test_a_folder_that_cannot_be_opened_is_opened_up_and_removed_not_a_type_error(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = os.path.join(folder, "tree")
+            locked = os.path.join(tree, "sub", "deeper")
+            os.makedirs(locked)
+            with open(os.path.join(locked, "a.txt"), "w", encoding="utf-8") as handle:
+                handle.write("a")
+            os.chmod(locked, 0)
+            os.chmod(os.path.dirname(locked), 0)
+            real, refused = os.open, []
+
+            def opener(path, flags, *args, dir_fd=None, **kwargs):
+                """Refuse to open a folder without its read bit, as a user who cannot read it is refused."""
+                mode = os.stat(path, dir_fd=dir_fd, follow_symlinks=False).st_mode
+                if stat.S_ISDIR(mode) and not mode & stat.S_IRUSR:
+                    refused.append(path)
+                    raise PermissionError(13, "Permission denied", str(path))
+                return real(path, flags, *args, dir_fd=dir_fd, **kwargs)
+
+            with mock.patch("os.open", opener):
+                packaging.remove_tree(tree)
+            self.assertEqual((len(refused) >= 2, os.path.exists(tree)), (True, False))
+
+    def test_a_folder_that_stays_unreadable_is_an_error_not_a_loop(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tree = os.path.join(folder, "tree")
+            os.makedirs(os.path.join(tree, "sub"))
+            real = os.open
+
+            def opener(path, flags, *args, dir_fd=None, **kwargs):
+                """Refuse the sub folder whatever its mode."""
+                if str(path).endswith("sub"):
+                    raise PermissionError(13, "Permission denied", str(path))
+                return real(path, flags, *args, dir_fd=dir_fd, **kwargs)
+
+            with mock.patch("os.open", opener), self.assertRaises(PermissionError):
+                packaging.remove_tree(tree)
+
     def test_a_rebuild_over_a_read_only_file_succeeds(self):
         with tempfile.TemporaryDirectory() as folder:
             out = os.path.join(folder, "engineering-loop")

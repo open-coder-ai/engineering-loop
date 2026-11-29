@@ -69,6 +69,18 @@ class HumanChecks(FinalRepo):
             self.refused("human checks still to do: the row of H1 differs from human-checks.md (Open the export; "
                          "W001).")
 
+    def test_a_row_with_an_extra_cell_is_refused(self):
+        self.edit(ROW, "| H1 | Open the export | W001 | done |\n")
+        self.refused("human checks still to do: the row of H1 has 4 cells; it must have 3 (ID, check, items).")
+
+    def test_a_table_inside_a_code_fence_is_refused(self):
+        original = self.record()
+        for fence in ("```", "~~~", "    ```text"):
+            write(self.folder, project_verify.RECORD, original.replace(TABLE + ROW, f"{fence}\n{TABLE}{ROW}{fence}\n"))
+            self.save()
+            self.refused("human checks still to do: the section holds a code fence; write the table as a table, "
+                         "so a person sees the checks.")
+
     def test_a_row_the_project_never_approved_is_refused(self):
         self.edit(ROW, ROW + "| H9 | Something else | W001 |\n")
         self.refused("human checks still to do: H9 is not in the approved human-checks.md.")

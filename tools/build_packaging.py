@@ -149,21 +149,26 @@ def version_check(root, base, explicit=False):
                     f"plugins/engineering-loop/{SOURCE}, then run: python tools/build_packaging.py")
 
 
-def _writable_retry(function, path, _error):
-    """Give the owner write access to the failed path and its folder, never through a symlink, and retry once."""
-    for one in (os.path.dirname(path), path):
-        mode = os.lstat(one).st_mode
-        if not stat.S_ISLNK(mode):
-            os.chmod(one, mode | (stat.S_IRWXU if stat.S_ISDIR(mode) else stat.S_IRUSR | stat.S_IWUSR))
-    function(path)
+def remove_tree(path, _tried=None):
+    """Remove a folder tree, opening up read-only files and folders (Windows refuses otherwise); each folder once."""
+    tried = set() if _tried is None else _tried
 
+    def retry(function, failed, error):
+        """Give the owner access to the failed path and its folder, never through a symlink, and remove it again."""
+        if not os.path.lexists(failed):
+            return
+        for one in (os.path.dirname(failed), failed):
+            mode = os.lstat(one).st_mode
+            if not stat.S_ISLNK(mode):
+                os.chmod(one, mode | (stat.S_IRWXU if stat.S_ISDIR(mode) else stat.S_IRUSR | stat.S_IWUSR))
+        if not os.path.isdir(failed) or os.path.islink(failed):
+            return function(failed)  # a file: the call that failed takes the path alone
+        if failed in tried:
+            raise error[1] if isinstance(error, tuple) else error
+        tried.add(failed)
+        return remove_tree(failed, tried)
 
-def remove_tree(path):
-    """Remove a folder tree, clearing the read-only bit Windows refuses to delete through."""
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=_writable_retry)
-    else:
-        shutil.rmtree(path, onerror=_writable_retry)
+    shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
 
 
 def build(name, out):

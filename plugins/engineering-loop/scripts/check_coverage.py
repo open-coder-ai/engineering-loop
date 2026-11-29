@@ -98,10 +98,13 @@ def planned_areas(entry_text):
 
 
 def cited_ids(value):
-    """Return (the IDs a Requirements cell names, upper-cased, R1-R3 expanded; the ranges over MAX_RANGE IDs)."""
+    """Return (the IDs a Requirements cell names, upper-cased, R1-R3 and R3-R1 expanded; the ranges over MAX_RANGE IDs).
+
+    An ID is a whole word: PR5 or HR2 names no requirement.
+    """
     ids, wide = [], []
-    for match in re.finditer(r"R(\d+)(?:\s*[-\u2013]\s*R?(\d+))?", value or "", re.I):
-        first, last = match.group(1), match.group(2) or match.group(1)
+    for match in re.finditer(r"\bR(\d+)(?:\s*[-\u2013]\s*R?(\d+))?\b", value or "", re.I):
+        first, last = sorted((match.group(1), match.group(2) or match.group(1)), key=int)
         if len(first.lstrip("0")) > 9 or len(last.lstrip("0")) > 9 or int(last) - int(first) >= MAX_RANGE:
             wide.append(match.group(0))
             continue

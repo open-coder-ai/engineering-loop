@@ -1,6 +1,5 @@
 """Remove the verify checkouts of a run that its record does not cite as evidence, and name any that stay."""
 import contextlib
-import glob
 import io
 import os
 import re
@@ -8,23 +7,49 @@ import re
 import loop_paths
 import verify_checkout
 
-EVIDENCE = [os.path.join(*parts) for parts in (("*", "verify.md"), ("*", ".run", "progress.md"))]
+def evidence(folder):
+    """Return (each verify.md and .run/progress.md path in a project's item folders, the folders that cannot be listed).
+
+    A missing project folder holds no evidence; one that is there but cannot be listed may hold some.
+    """
+    paths, unread = [], []
+
+    def names(where):
+        """List a folder, noting it as unread when it is there but cannot be listed."""
+        try:
+            return sorted(os.listdir(where))
+        except FileNotFoundError:
+            return []
+        except OSError:
+            unread.append(where)
+            return []
+
+    for name in names(folder):
+        item = os.path.join(folder, name)
+        if name.startswith(".") or not os.path.isdir(item):
+            continue
+        inside = names(item)
+        paths += [os.path.join(item, "verify.md")] if "verify.md" in inside else []
+        if ".run" in inside and os.path.isdir(os.path.join(item, ".run")):
+            paths += [os.path.join(item, ".run", "progress.md")] if "progress.md" in names(
+                os.path.join(item, ".run")) else []
+    return paths, unread
 
 
 def cited(folder):
-    """Return (the text of every verify.md and progress.md under a project folder, the ones that could not be read).
+    """Return (the text of every verify.md and progress.md under a project folder, what could not be read).
 
     The text is lower case with no space or hyphen, so a name matched against it survives upper case, soft line wraps
-    and either path separator.
+    and either path separator. A file or folder that cannot be read is named in the second part.
     """
-    text, unread = [], []
-    for pattern in EVIDENCE:
-        for path in sorted(glob.glob(os.path.join(folder, pattern))):
-            try:
-                with open(path, encoding="utf-8", errors="replace") as handle:
-                    text.append(handle.read())
-            except OSError:
-                unread.append(path)
+    paths, unread = evidence(folder)
+    text = []
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                text.append(handle.read())
+        except OSError:
+            unread.append(path)
     return re.sub(r"[\s\-\u00ad\u200b]+", "", "".join(text).lower()), unread
 
 
@@ -50,7 +75,8 @@ def sweep(specs, folder, repo):
     """Remove each checkout of this repo under the specs repo's .run/verify that no verify.md or progress.md cites.
 
     Return the (path, reason) of every one that could not be removed: never silently left, never a crash. When one of
-    those files cannot be read, what it cites is unknown, so every checkout of this repo is kept and returned.
+    those files, or a folder that may hold one, cannot be read, what it cites is unknown, so every checkout of this
+    repo is kept and returned.
     """
     parent = os.path.join(specs, loop_paths.WORKING.rstrip("/"), "verify")
     try:
