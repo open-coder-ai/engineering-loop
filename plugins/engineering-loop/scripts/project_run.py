@@ -41,6 +41,7 @@ import loop_paths
 import project_guard
 import project_trust
 import project_verify
+import run_in_checkout
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command
 
@@ -324,6 +325,8 @@ def driver_rules(agent):
     for where in roots:
         for skill in skills:
             for name in entry.get("scripts", []):
+                if skill not in entry.get("script_skills", {}).get(name, [skill]):
+                    continue  # a script only one skill runs gets that skill's folder rule only
                 for sub in entry.get("script_subs", {}).get(name) or [None]:
                     rule = entry["sub_rule" if sub else "script_rule"]
                     values = (("__ROOT__", where), ("__SKILL__", skill), ("__NAME__", name), ("__SUB__", sub))
@@ -332,6 +335,8 @@ def driver_rules(agent):
                     rules.append(rule)
     for where in roots:
         for name in entry.get("scripts", []):
+            if name in entry.get("script_skills", {}):
+                continue  # no plain-path form: the one skill that runs it writes its skill-folder path
             for sub in entry.get("script_subs", {}).get(name) or [None]:
                 for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
                     for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
@@ -1498,7 +1503,8 @@ def run_session(ctx, status, prompt, entry=None):
     try:
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
             process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                       env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, **flags)
+                                       env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
+                                            run_in_checkout.ALLOWED: json.dumps(ctx["commands"])}, **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
     join_job(process)
@@ -2192,16 +2198,29 @@ def show(args):
 
 
 def accept(args):
-    """Record the hashes of the status files and the project tests lock as they are now: accepting a hand edit."""
+    """Record the hashes of the status files and the project tests lock as they are now: accepting a hand edit.
+
+    It is a person's step: refused in an agent's shell, while a live driver holds the lock, and on a status.json
+    that is not a JSON object.
+    """
+    signal = check_backlog.agent_signal()
+    if signal:
+        raise Refused(f"accept is for a person's own terminal; this shell is an agent's ({signal} is set)")
     ctx = context(args)
     if not os.path.exists(ctx["status"]):
         raise Refused(f"no status file at {ctx['status']}; nothing to accept")
-    names = changed_state(ctx)
-    files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
-    status = read_json(ctx["status"])
-    record_state(ctx, files, replace=True,  # an absent lock is recorded as absent
-                 anchor=project_trust.anchor_of(status) if status else None)
-    mark_lock_update(ctx, None)
+    take_lock(ctx)
+    try:
+        status = read_json(ctx["status"])
+        if not isinstance(status, dict):
+            raise Refused(f"{ctx['status']} is not a JSON object; correct it by hand, then accept")
+        names = changed_state(ctx)
+        files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
+        record_state(ctx, files, replace=True,  # an absent lock is recorded as absent
+                     anchor=project_trust.anchor_of(status))
+        mark_lock_update(ctx, None)
+    finally:
+        drop_lock(ctx)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
     print("next: project_run.py resume --repo <repo>")

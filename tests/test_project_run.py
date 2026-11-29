@@ -997,8 +997,9 @@ class ProjectHarness(unittest.TestCase):
 
     def driver(self, name, *extra):
         """Run a driver command and return (exit code, output, error text)."""
+        person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""} if name == "accept" else {}
         done = subprocess.run(self.command(name, *extra), capture_output=True, text=True, check=False,
-                              env={**os.environ, **self.env}, timeout=300)
+                              env={**os.environ, **self.env, **person}, timeout=300)  # a person runs accept
         return done.returncode, done.stdout, done.stderr
 
     def status(self):
