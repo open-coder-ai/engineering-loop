@@ -13,10 +13,6 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(SCRIPTS)))
 SCANNED = (os.path.join(SCRIPTS, "*.py"), os.path.join(SCRIPTS, "guard_checks", "*.py"),
            os.path.join(REPO, "tools", "*.py"), os.path.join(REPO, "guardrails", "*.py"))
 OWN_HANDLER = "rmtree with its own error handler"
-# Hazards another open plan item fixes in a file this one may not edit (CF2 owns tools/build_packaging.py).
-# test_every_pending_hazard_is_still_there fails once one is fixed, so the entry is deleted then.
-PENDING = {"tools/build_packaging.py subprocess text mode without encoding= and errors=",
-           "tools/build_packaging.py rmtree not through loop_paths.rmtree"}
 
 TEXT_MODES = ("r", "w", "a", "x")
 SUBPROCESS = {"run", "Popen", "check_output", "check_call", "call"}
@@ -65,18 +61,13 @@ def allowed(name, kind):
         or (not plugin and kind == OWN_HANDLER)
 
 
-def found_hazards():
-    """Return (name, line, kind) for every hazard not allowed where it is."""
+def hazards():
+    """Return 'file:line kind' for every hazard not allowed where it is."""
     found = []
     for name, path in scripts():
         with open(path, encoding="utf-8") as handle:
-            found += [(name, line, kind) for line, kind in scan(handle.read()) if not allowed(name, kind)]
+            found += [f"{name}:{line} {kind}" for line, kind in scan(handle.read()) if not allowed(name, kind)]
     return found
-
-
-def hazards():
-    """Return 'file:line kind' for every hazard, the pending ones another plan item fixes left out."""
-    return [f"{name}:{line} {kind}" for name, line, kind in found_hazards() if f"{name} {kind}" not in PENDING]
 
 
 class Scan(unittest.TestCase):
@@ -110,9 +101,6 @@ class Scan(unittest.TestCase):
         self.assertTrue(allowed("tools/x.py", OWN_HANDLER))
         self.assertFalse(allowed("plugins/engineering-loop/scripts/x.py", OWN_HANDLER))
         self.assertFalse(allowed("tools/x.py", "rmtree not through loop_paths.rmtree"))
-
-    def test_every_pending_hazard_is_still_there(self):
-        self.assertLessEqual(PENDING, {f"{name} {kind}" for name, _, kind in found_hazards()})
 
 
 class StdinText(unittest.TestCase):
