@@ -1,4 +1,12 @@
 """Drive a project: one fresh agent session per backlog item, each judged from the facts, with a status file."""
+import os
+import sys
+
+if __name__ == "__main__":  # never run a cache planted in the plugin: compile from the source the pin covers
+    sys.pycache_prefix = os.path.join(os.path.abspath(__file__), "no-bytecode")  # under a file: it cannot exist
+    sys.dont_write_bytecode = True
+    os.environ.update(PYTHONPYCACHEPREFIX=sys.pycache_prefix, PYTHONDONTWRITEBYTECODE="1")  # every child too
+
 import argparse
 import contextlib
 import ctypes
@@ -8,14 +16,12 @@ import glob
 import hashlib
 import json
 import math
-import os
 import re
 import shlex
 import selectors
 import shutil
 import signal
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -1142,6 +1148,7 @@ def agent_runs(spec):
 
 def check_project(ctx, expected, preflight=False):
     """Check the approval, and the preflight when asked; raise Stopped when one fails, Refused when one cannot run."""
+    check_pin(ctx)  # the approval check and the preflight are the plugin's scripts
     approval = os.path.join(ctx["project_dir"], "approval.json")
     seen = sha256(approval)
     if seen is None:
@@ -1169,6 +1176,7 @@ def run_preflight(ctx, reason=None):
 
     With a reason the preflight skips its agent probe (check 11) and says why, so it starts no session.
     """
+    check_pin(ctx)
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     probe = os.path.join(ctx["sessions_dir"], "preflight-probe.out")
     with contextlib.suppress(OSError):
@@ -1212,9 +1220,14 @@ def load_preflight(ctx):
     ctx["cfg"], ctx["commands"] = read_preflight(text), allowed_commands(text)
 
 
-def check_plugin(status):
-    """Raise Stopped when the plugin's files are not the ones the project pinned at start (pinned now if none)."""
+def check_plugin(status, ctx=None):
+    """Raise Stopped when the plugin's files are not the ones the project pinned at start (pinned now if none).
+
+    With ctx the pin is also kept there, so a step that holds no status (a check, the preflight) is judged too.
+    """
     problem = project_trust.plugin_problem(status, project_trust.PLUGIN)
+    if ctx is not None and status.get("plugin_sha256"):
+        ctx["plugin_sha256"] = status["plugin_sha256"]
     if problem:
         raise Stopped(problem, "a person to check the plugin folder; after updating the plugin on purpose, "
                                "remove \"plugin_sha256\" from status.json, run project_run.py accept --repo <repo>, "
@@ -1226,6 +1239,19 @@ def note_tip(status, tip):
     note = project_trust.note_outside(status, tip)
     if note:
         print(f"warning: {note}; the final record names the range until a person has read it")
+
+
+def check_orphans():
+    """Raise Stopped when processes kept starting under the driver after a step ended, past the sweep's limit."""
+    unsettled = project_trust.ADOPTED.pop("unsettled", None)
+    if unsettled:
+        raise Stopped(unsettled, "a person to find and end the processes the last session or check left running")
+
+
+def check_pin(ctx):
+    """Raise Stopped before a step that runs plugin code when the plugin is not the pinned one; nothing unpinned."""
+    if ctx.get("plugin_sha256"):
+        check_plugin({"plugin_sha256": ctx["plugin_sha256"]})
 
 
 def budget_stop(ctx, status):
@@ -1375,6 +1401,7 @@ def run_session(ctx, status, prompt, entry=None):
     an interrupt included, ends the session's process group and clears status["session"] before it propagates.
     """
     budget_stop(ctx, status)
+    check_plugin(status, ctx)  # the session's hook runs the plugin's gate
     totals = status["totals"]
     stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
     session_id = str(uuid.uuid4())
@@ -1451,6 +1478,7 @@ def run_session(ctx, status, prompt, entry=None):
     if entry is not None:
         entry["elapsed"] = before + time.monotonic() - begun
     count_session(totals, stem + ".out", session_id, started)
+    check_orphans()
     check_state(ctx)  # whatever the session did to the status files is found before the driver reads or rewrites them
     return finished
 
@@ -1546,6 +1574,7 @@ def add_to_project_lock(ctx, spec, name):
     """Copy the delivered item's lock entries into the project lock and commit that file in the specs repo."""
     if not os.path.exists(os.path.join(spec, "tests-lock.json")):
         return
+    check_pin(ctx)  # project-add is the plugin's script
     check_state(ctx)  # a lock changed outside the driver stops here, before the driver commits it as its own
     mark_lock_update(ctx, name)  # a crash from here to the record is reported as the driver's own unfinished update
     code = run_command([sys.executable, LOCKER, "project-add", spec], spec)
@@ -1616,7 +1645,7 @@ def deliver(ctx, status, item, result, spec):
             if code != 0:
                 raise Refused(f"cannot check out the item tip: {output}")
         prepare_gate(ctx, tree, branch, tip)  # the gate and guard need no test output: they run first
-        check_plugin(status)  # the gate, the guard scan and the lock check below are the plugin's pinned files
+        check_plugin(status, ctx)  # the gate, the guard scan and the lock check below are the plugin's pinned files
         gate = run_command(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, branch)
         if gate == 2:
             raise Refused("loop_gate.py check merge could not run")
@@ -1629,6 +1658,7 @@ def deliver(ctx, status, item, result, spec):
         commands = suite_of(ctx, status)
         run_git(tree, "remote", "set-url", "origin", repo)  # the item's tests never see the real remote
         failing = run_suite(ctx, tree, commands) if commands else None
+        check_orphans()
         if failing:
             return "failed", f"the suite fails on the item tip: {failing}"
     entry = status["items"][item]
@@ -1820,6 +1850,7 @@ def finish(ctx, status, checked=False):
 
     Return 0 when the project is complete and the record stands, 1 otherwise (the reason is in the status).
     """
+    check_plugin(status, ctx)  # the record is built and judged by the plugin's scripts
     status["incomplete"] = any(item["state"] != "merged" for item in status["items"].values())
     tip = project_tip(ctx, status)
     note_tip(status, tip)
@@ -1927,9 +1958,10 @@ def loop(ctx, status, backlog, preflight=False):
             if repair and status["items"][repair["item"]]["state"] == "running":
                 drive_item(ctx, status, repair["item"], repair["prompt"])
                 continue
+            check_orphans()
             tip = project_tip(ctx, status)
             note_tip(status, tip)
-            check_plugin(status)
+            check_plugin(status, ctx)
             failing = suite_state(ctx, status, tip)
             if failing is None:
                 status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
@@ -2002,7 +2034,7 @@ def start(args):
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
-        pinned = project_trust.plugin_digest()  # before the preflight's probe session: the plugin as installed
+        pinned = ctx["plugin_sha256"] = project_trust.plugin_digest()  # before the preflight's probe session
         if os.path.exists(ctx["status"]):
             raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
                           "that was created but not yet pushed)")
@@ -2046,6 +2078,7 @@ def resume(args):
     take_lock(ctx)
     try:
         status = load_status(ctx)
+        check_plugin(status, ctx)  # before anything of the plugin runs again
         record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
         session = status.get("session") or {}
         if project_trust.same_process(session.get("pid"), session.get("start"), alive):
@@ -2118,6 +2151,7 @@ def final(args):
     take_lock(ctx)
     try:
         status = load_status(ctx)
+        check_plugin(status, ctx)  # before anything of the plugin runs again
         status["stopped"] = None
         try:
             check_project(ctx, status["approval"])

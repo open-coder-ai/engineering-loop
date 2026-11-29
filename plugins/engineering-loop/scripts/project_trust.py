@@ -12,8 +12,10 @@ PLUGIN = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIPPED = ("__pycache__", ".pytest_cache")
 SUBREAPER = 36  # PR_SET_CHILD_SUBREAPER: orphans of the driver's children are re-parented to the driver
 ADOPTED = {"on": False}
-SWEEPS = 20
+QUIET, SETTLE = 0.5, 10.0  # seconds with nothing alive under the driver; seconds before it gives up
 ANCHORED = ("sessions", "usd")
+NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
+NO_CACHE = {"PYTHONPYCACHEPREFIX": NOWHERE, "PYTHONDONTWRITEBYTECODE": "1"}  # compile from source, write nothing
 
 
 def proc_start(pid):
@@ -176,47 +178,71 @@ def release_orphans():
     ADOPTED["on"] = False
 
 
-def descendants(root):
-    """Return the pids of every process under root, read from /proc."""
-    children = {}
+def processes():
+    """Return {pid: (parent, group, state)} for every process, read from /proc."""
+    found = {}
     for name in os.listdir("/proc"):
         if not name.isdigit():
             continue
         try:
             with open(f"/proc/{name}/stat", encoding="utf-8") as handle:
-                parent = int(handle.read().rsplit(")", 1)[1].split()[1])
+                fields = handle.read().rsplit(")", 1)[1].split()
+            found[int(name)] = (int(fields[1]), int(fields[2]), fields[0])
         except (OSError, IndexError, ValueError):
             continue
-        children.setdefault(parent, []).append(int(name))
-    found, todo = [], [root]
-    while todo:
-        for child in children.get(todo.pop(), []):
-            found.append(child)
-            todo.append(child)
     return found
 
 
-def sweep_orphans():
-    """End and reap every process left under the driver once a child's group is ended; nothing unless adopted.
+def descendants(root, table):
+    """Return the pids under root in a process table."""
+    found, todo = [], [root]
+    while todo:
+        parent = todo.pop()
+        children = [pid for pid, row in table.items() if row[0] == parent]
+        found += children
+        todo += children
+    return found
 
-    The driver runs one child at a time, so whatever is still under it then (a setsid daemon included) is left over.
+
+def kill_round(groups, own):
+    """Kill every process under the driver and every group one of them was seen in; reap; return whether any lived."""
+    table = processes()
+    under = descendants(os.getpid(), table)
+    groups.update(table[pid][1] for pid in under if table[pid][1] > 1 and table[pid][1] not in own)
+    live = [pid for pid in under if table[pid][2] != "Z"]
+    for group in list(groups):
+        try:
+            os.killpg(group, signal.SIGKILL)  # the whole group at once: a member that forks and exits is in it too
+        except OSError:
+            groups.discard(group)
+    for pid in live:
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGKILL)
+    for pid in under:
+        with contextlib.suppress(OSError):
+            os.waitpid(pid, os.WNOHANG)
+    return bool(live or groups)
+
+
+def sweep_orphans():
+    """End every process left under the driver once a child's group is ended; return False if it never settles.
+
+    As the child subreaper the driver receives every orphan, so it kills what is under it and every process group one
+    of those was in, reaps, and repeats until nothing has lived for QUIET seconds, or SETTLE seconds have passed
+    (then ADOPTED["unsettled"] is set and the driver stops). Nothing unless adopted. A process started outside the
+    tree (at, cron, systemd-run, a service) is not under the driver and is not seen.
     """
     if not ADOPTED["on"]:
-        return []
-    ended = []
-    for _ in range(SWEEPS):
-        try:
-            found = descendants(os.getpid())
-        except OSError:
-            return ended
-        if not found:
-            break
-        for pid in found:
-            with contextlib.suppress(OSError):
-                os.kill(pid, signal.SIGKILL)
-        for pid in found:
-            with contextlib.suppress(OSError):
-                os.waitpid(pid, os.WNOHANG)
-        ended += [pid for pid in found if pid not in ended]
-        time.sleep(0.05)
-    return ended
+        return True
+    own, groups = {os.getpgrp(), os.getsid(0)}, set()
+    begun = time.monotonic()
+    quiet = None
+    while True:
+        lived, now = kill_round(groups, own), time.monotonic()
+        quiet = None if lived else quiet or now
+        if quiet is not None and now - quiet >= QUIET:
+            return True
+        if now - begun >= SETTLE:
+            ADOPTED["unsettled"] = f"processes were still starting under the driver after {SETTLE:g} seconds"
+            return False
+        time.sleep(0.005)

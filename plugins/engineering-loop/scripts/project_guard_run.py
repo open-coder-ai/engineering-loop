@@ -21,6 +21,8 @@ SUBMODULE_RULE = "scan/submodule-not-scanned"  # content the scan did not read, 
 LIST_LIMIT = 50
 TEXT_LIMIT = 300
 SALT_ENV = "GUARD_SCAN_FINGERPRINT_SALT"
+NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
+PYTHON_FLAGS = ("-E", "-s", "-B", "-X", f"pycache_prefix={NOWHERE}")  # -E ignores PYTHON*, so -X keeps the cache out
 RANK = {"skipped": 0, "pass": 1, "fail": 2, "error": 3}
 
 
@@ -200,7 +202,7 @@ def scan(tree, base, head):
         before = data_digest()
     except OSError as error:
         return not_run(f"the scan's data files cannot be read: {error}")
-    prefix = [sys.executable, "-E", "-s", SCAN, "scan", "--packs", ",".join(names), "--format", "json",
+    prefix = [sys.executable, *PYTHON_FLAGS, SCAN, "scan", "--packs", ",".join(names), "--format", "json",
               "--no-header", "--expect-index-sha256", digest]
     salt = os.urandom(16).hex()  # in the scan's environment only, never on its command line
     deadline = time.monotonic() + SCAN_SECONDS

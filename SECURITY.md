@@ -45,9 +45,13 @@ which is the list to read before you decide a refusal that did not happen is a v
   it delivered (`delivered_tip`). An item whose own commit is already on `project/[slug]` is parked; any other range it
   did not deliver (an item session's push, or a commit of yours) is kept in `status.json` under `outside`, and the final
   record names it until a person has read it and removed it. The run goes on, so a red branch still gets its repair item.
-- **A process an item leaves behind is ended only on Linux and Windows.** On Linux the driver is the child subreaper and
-  ends what is left under it once a session or check ends (`setsid` included); on Windows a job object ends the tree,
-  best effort; on macOS a process that left its session's group survives the session.
+- **A process an item leaves behind is ended on Linux, best effort on Windows, and not on macOS.** On Linux the driver is
+  the child subreaper: once a session or check ends it kills every process under it and every process group one of
+  them was in, reaps, and repeats until nothing has lived for half a second; after 10 seconds it stops for a person.
+  A process started outside the driver's tree (`at`, `cron`, `systemd-run`, a service or a login session) is not
+  under it and survives. On Windows a job object ends the tree, best effort; on macOS a process that left its
+  session's group survives the session. The driver also runs the plugin's Python with no bytecode cache, so a `.pyc`
+  planted in the plugin folder is never run.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
