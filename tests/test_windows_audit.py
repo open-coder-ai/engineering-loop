@@ -1,4 +1,4 @@
-"""Static scan of the scripts for the kinds of Windows failure live run 3 found; each one stays fixed."""
+"""Static scan of the scripts, guard checks, tools and guardrails for the kinds of Windows failure live run 3 found."""
 import ast
 import glob
 import os
@@ -8,6 +8,15 @@ import tempfile
 import unittest
 
 from helpers import SCRIPTS, run_script
+
+REPO = os.path.dirname(os.path.dirname(os.path.dirname(SCRIPTS)))
+SCANNED = (os.path.join(SCRIPTS, "*.py"), os.path.join(SCRIPTS, "guard_checks", "*.py"),
+           os.path.join(REPO, "tools", "*.py"), os.path.join(REPO, "guardrails", "*.py"))
+OWN_HANDLER = "rmtree with its own error handler"
+# Hazards another open plan item fixes in a file this one may not edit (CF2 owns tools/build_packaging.py).
+# test_every_pending_hazard_is_still_there fails once one is fixed, so the entry is deleted then.
+PENDING = {"tools/build_packaging.py subprocess text mode without encoding= and errors=",
+           "tools/build_packaging.py rmtree not through loop_paths.rmtree"}
 
 TEXT_MODES = ("r", "w", "a", "x")
 SUBPROCESS = {"run", "Popen", "check_output", "check_call", "call"}
@@ -30,7 +39,8 @@ def scan(source):
             if keywords & {"text", "universal_newlines"} and not {"encoding", "errors"} <= keywords:
                 found.append((node.lineno, "subprocess text mode without encoding= and errors="))
         if name in ("shutil.rmtree", "rmtree") or name.endswith(".rmtree") and name != "loop_paths.rmtree":
-            found.append((node.lineno, "rmtree not through loop_paths.rmtree"))
+            handled = keywords & {"onerror", "onexc"}
+            found.append((node.lineno, OWN_HANDLER if handled else "rmtree not through loop_paths.rmtree"))
         if name in ("sys.stdin.read", "sys.stdin.readline", "sys.stdin.readlines") or (
                 name in ("json.load", "json.loads") and node.args and ast.unparse(node.args[0]) == "sys.stdin"):
             found.append((node.lineno, "stdin read in the console's code page, not through loop_md.stdin_text"))
@@ -42,20 +52,31 @@ def scan(source):
 
 
 def scripts():
-    """Return (name, path) for each Python script of the plugin."""
-    return [(os.path.basename(path), path) for path in sorted(glob.glob(os.path.join(SCRIPTS, "*.py")))]
+    """Return (name, path) for each Python file scanned, the name relative to the repo with / separators."""
+    paths = sorted(path for pattern in SCANNED for path in glob.glob(pattern))
+    return [(os.path.relpath(path, REPO).replace(os.sep, "/"), path) for path in paths]
 
 
-def hazards():
-    """Return 'file:line kind' for every hazard in the scripts; loop_paths.py may call shutil.rmtree, loop_md.py read stdin."""
+def allowed(name, kind):
+    """Say whether a hazard is allowed where it is: loop_paths.py is the rmtree, loop_md.py reads stdin, and a tool
+    outside the plugin cannot import loop_paths, so its own rmtree error handler is enough."""
+    base, plugin = os.path.basename(name), name.startswith("plugins/")
+    return (base == "loop_paths.py" and "rmtree" in kind) or (base == "loop_md.py" and "stdin" in kind) \
+        or (not plugin and kind == OWN_HANDLER)
+
+
+def found_hazards():
+    """Return (name, line, kind) for every hazard not allowed where it is."""
     found = []
     for name, path in scripts():
         with open(path, encoding="utf-8") as handle:
-            for line, kind in scan(handle.read()):
-                if (name == "loop_paths.py" and "rmtree" in kind) or (name == "loop_md.py" and "stdin" in kind):
-                    continue
-                found.append(f"{name}:{line} {kind}")
+            found += [(name, line, kind) for line, kind in scan(handle.read()) if not allowed(name, kind)]
     return found
+
+
+def hazards():
+    """Return 'file:line kind' for every hazard, the pending ones another plan item fixes left out."""
+    return [f"{name}:{line} {kind}" for name, line, kind in found_hazards() if f"{name} {kind}" not in PENDING]
 
 
 class Scan(unittest.TestCase):
@@ -66,6 +87,8 @@ class Scan(unittest.TestCase):
                "subprocess.Popen(a, universal_newlines=True)\nshutil.rmtree(p)\nrmtree(p)\nsys.stdin.read()\n"
                "json.load(sys.stdin)\nos.path.join(a, 'b/c')\n")
         self.assertEqual(len(scan(bad)), 10)
+        self.assertEqual(scan("shutil.rmtree(p, onexc=retry)\nshutil.rmtree(p, onerror=retry)\n"),
+                         [(1, OWN_HANDLER), (2, OWN_HANDLER)])
         good = ("open('x', encoding='utf-8')\nopen('x', 'rb')\nopen(p, mode='wb')\nsubprocess.run(a, text=True, "
                 "encoding='utf-8', errors='replace')\nsubprocess.run(a)\nloop_paths.rmtree(p)\nstdin_text()\n"
                 "os.path.join(a, 'b')\n")
@@ -76,6 +99,20 @@ class Scan(unittest.TestCase):
 
     def test_the_scan_covers_every_script(self):
         self.assertGreater(len(scripts()), 15)
+
+    def test_the_scan_covers_the_guard_checks_the_tools_and_the_guardrails(self):
+        names = {name for name, _ in scripts()}
+        for name in ("plugins/engineering-loop/scripts/guard_checks/secrets.py", "tools/build_packaging.py",
+                     "guardrails/setup_guardrails.py"):
+            self.assertIn(name, names)
+
+    def test_an_own_rmtree_handler_is_enough_only_outside_the_plugin(self):
+        self.assertTrue(allowed("tools/x.py", OWN_HANDLER))
+        self.assertFalse(allowed("plugins/engineering-loop/scripts/x.py", OWN_HANDLER))
+        self.assertFalse(allowed("tools/x.py", "rmtree not through loop_paths.rmtree"))
+
+    def test_every_pending_hazard_is_still_there(self):
+        self.assertLessEqual(PENDING, {f"{name} {kind}" for name, _, kind in found_hazards()})
 
 
 class StdinText(unittest.TestCase):
