@@ -18,6 +18,85 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
+- Unread constructs (`gate_unread.py`, `gate_reads.py`). In a known production repo or a dry-run sandbox, on every
+  branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
+  substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double
+  quotes, or in the body of a heredoc whose delimiter is not quoted) that it does not read, whatever the program
+  (`git merge-base $(python -c ...)`, `python -m unittest $(...)`, `git -C <repo> rev-parse <(...)`). It reads a
+  substitution that is one command, or a pipeline (`|`) of commands, each from this list: `cat`, `head`, `tail`, `wc`,
+  `pwd`, `date` (only `+FORMAT`, `-u`), `nproc`, `basename`, `dirname`, `printf`, `echo`, `whoami`, `uname`, `which`,
+  `type`, `command -v`, and git `rev-parse`, `log`, `show`, `status`, `describe`, `merge-base`, `rev-list`,
+  `ls-files`, `symbolic-ref` (one operand at most), `branch --show-current` and `config --get KEY`, with git's options
+  only from a fixed list (`-N`, `-n`, `-q`, `-s`, `--oneline`, `--format=`, `--pretty=`, `--show-toplevel`,
+  `--abbrev-ref` and the like; no `-c` before git's subcommand, `--exec-path`, `--output` or `--ext-diff`). It has no redirect but a
+  heredoc with a quoted delimiter into `cat`, no `;`, `&&`, `||` or `&`, and no nested substitution; each command in it
+  is also judged on its own. Where the output lands:
+  - A value the gate computes itself, in the folder the command starts in, is written in literally and the command is
+    judged as written: `pwd`, `nproc`, `git rev-parse --show-toplevel`, `--abbrev-ref HEAD`, `--git-dir` and
+    `--show-prefix`, git `branch --show-current`, git `symbolic-ref --short HEAD`, and `basename` or `dirname` of a
+    literal word. It may land anywhere: `git push -u origin "$(git branch --show-current)"` is judged as a push of
+    that branch, `cd "$(git rev-parse --show-toplevel)"` as a cd there, `make -j$(nproc)` with the count. A value after
+    a `cd`, `pushd` or `popd` earlier in the same command, or one that is empty or not plain text, is refused.
+  - Any other read substitution may land only as a whole argument of `echo` or `printf` (not `printf -v`) whose
+    command's output goes nowhere else (no pipe, no `>`, `>>` or `&>`, not in a `(...)` subshell), as the value of a
+    commit or tag message (`-m`, `--message`), as the `--body`, `-b`, `--title` or `-t` of `gh pr create`, `edit` or
+    `comment` or `gh issue create` or `comment`. `git commit -m "$(cat <<'EOF' ... EOF)"` passes. Anywhere else (a
+    ref, a refspec, a flag, the program word, a `-C` folder, a config key or value, a path, a redirect's file, a
+    here-string's word (`<<<`, which lands on stdin), `eval` text, part of a longer word) it is refused:
+    `git push origin "$(cat b.txt)"`, `eval "$(cat x)"`, `echo "$(cat x)" | sh`. The script of a `sh -c`, an `eval`
+    or a `trap` is read by the same rules, and a name shadowed outside it stays shadowed inside it.
+  - A `for NAME in $(...)` list is read only when it is git's own path listing (git's `ls-files`,
+    `diff --name-only` or `--name-status`, `ls-tree --name-only`, with literal arguments or pathspec globs),
+    the loop's output is not piped, redirected or in a subshell, the body holds no other loop, and `$NAME` is never
+    the program a command in the body runs (first, or after `env`, `command`, `exec`, `xargs` and the like). The
+    variable is then a word the gate cannot read in the body (`git push origin $f` is refused).
+  - A substitution that stands for its words is judged as those words: `$(which X)` or `$(command -v X)` with a
+    literal name X, as the program word (first, or after a launcher such as `unshare`, `env`, `sudo` and their
+    options), is read as X, so `$(which git) push --force` is judged as `git push --force`, and anywhere else the
+    landing rule applies; `date` with no argument, `nproc`, and `wc -l`, `-c` or `-w` at the end of a pipe print a
+    fixed shape (letters, digits, spaces, colons) and are read as a placeholder of it anywhere, `eval` text included;
+    `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS
+    (`cd "$(echo $R)"` as `cd "$R"`). `date` with an argument, `wc` with a file, and `echo` with an option or any
+    other construct stay plain readers.
+  - `$((...))` is read when it holds only numbers and operators. `git merge-base A B` with literal A and B, and
+    `git rev-parse REV` (with only `--verify`, `-q` or `--short`) of a literal REV, print a hash, read as a
+    placeholder of one anywhere: `git diff $(git merge-base HEAD origin/main)` passes.
+  - None of this holds in a command that can change what a name runs or how a word splits: one that defines a
+    function (`name()`, `function name`) or an alias, runs `source` or `.`, `enable`, `hash`, `shopt`, `set -o` or
+    `set +o`, or assigns or exports `PATH`, `BASH_ENV`, `ENV` or `IFS`, or names an exported function (an `env`
+    argument, assignment or `export` with `BASH_FUNC_`, `%%` or a `() {` value). There every substitution is refused
+    unread.
+    The check reads the command's text with heredoc bodies and comments taken out, so a quoted message that mentions
+    them refuses too.
+
+  Text in single quotes, in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is
+  literal and passes. It also refuses `sh`, `bash`, `dash`, `zsh` or `ksh -c SCRIPT` given words after the script
+  (`sh -c 'exec "$@"' _ git commit --no-verify`), which the script reads as `$0`, `$1` or `"$@"`, directly or behind
+  a wrapper (`timeout`, `env`), and a shell that reads its script from another program's output
+  (`{ cat x; } | sh`), a here-string (`sh <<<...`), a file named by a variable, or a file the same command wrote
+  (`exec >f; ...; bash f`, `echo x > f; sh < f`), unless one `printf` or `echo` of literal words wrote it, which is
+  read as that script (`printf 'echo hi' > r.sh && bash r.sh` passes). `xargs` running `sh`, `bash`, `dash`, `zsh`
+  or `eval` (also behind `env` or `command`) is refused: its script or words come from input the gate does not read
+  (an `xargs wc -l` fed by git's `ls-files` passes). A shell fed a heredoc, or one file the gate reads (`sh < f`, `cat f | sh`),
+  is read as that script, and is silent when the file does not exist. In an item session all of this holds in every
+  folder, a repo the loop does not know included, and so does the refusal of an `eval`, `trap` or shell `-c` whose
+  script is only a word the gate cannot read (`eval $f`, `bash -c "$f"`, `trap $f EXIT`). Not refused: a variable whose value is code a later expansion runs (an arithmetic subscript
+  `a[$x]`, `${x@P}`), a script file a shell runs that the command did not write, and any of these in a folder the
+  loop does not know in a person's own session.
+- Item sessions. The driver starts each item session with `ENGINEERING_LOOP_ITEM_SESSION=1` in its launch
+  environment; a command the agent runs cannot change its parent's environment, and no file in the checkout carries
+  the mark. In a marked session, in every repo, known or not: a push that forces, mirrors, prunes or deletes (its
+  words, or `remote.<name>.mirror` or `remote.<name>.push` when it names no refspec) is refused, as is `--no-verify`,
+  `-n` or `-c core.hooksPath` on a commit or push, and a commit of a secret-named file (staged, or added earlier in
+  the same command); a `git checkout` or `git switch` onto the default branch (`main`, `master`, the settings'
+  default, `origin/HEAD`), by any spelling git expands to it (`heads/main`, `refs/heads/main`, `origin/main`), by
+  name, `--detach`, `-t` or a remote branch, is refused, and so is any commit while HEAD is the default branch;
+  git's `branch -f`, `-M` or `-C` and `update-ref` onto the default branch are refused, and so is a push whose
+  destination is the default branch (`HEAD:main`, `work:heads/main`, `x:refs/heads/main`); a checkout, switch,
+  `branch -f|-M|-C`, `update-ref` or push whose ref word the gate cannot read (`$B`, a glob, a brace list) is refused
+  unread (a path after `checkout --` is no ref). Not refused: a commit on
+  a detached HEAD at another commit. A person's own session has no mark and is unchanged. Whether Claude Code
+  passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
 - Known limits of the git network and config checks, kept as they are because an item session cannot reach them (no allow rule of the
   headless session matches them, so dontAsk denies them; test_headless_rules asserts that): git send-pack and fetch-pack
   with --receive-pack or --upload-pack, a raw git -c remote.origin.uploadpack pull without -C, a variable set by bash -c,
@@ -177,7 +256,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   address: they push to the address they name, never to a remote by name.
 - Commits brought onto a loop branch by `cherry-pick`, `merge`, `am` or `rebase` are judged only by the tree check at
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
-  person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the gate.
+  person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the loop's rules;
+  in an item session a commit on the default branch is refused and its secret files and `--no-verify` are checked.
 - Everywhere, because no agent approves or reviews a pull request, it refuses `gh pr review --approve` (or `-a`), a
   `gh api` write to `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
   `submitPullRequestReview`. Replying to a review comment (`pulls/comments/{id}/replies`) or an issue comment passes.

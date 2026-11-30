@@ -37,6 +37,7 @@ import uuid
 
 import check_backlog
 import check_tests_locked
+import gate_unread
 import loop_paths
 import project_guard
 import project_trust
@@ -1502,7 +1503,8 @@ def run_session(ctx, status, prompt, entry=None):
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
             process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
                                        env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
-                                            run_in_checkout.ALLOWED: json.dumps(ctx["commands"])}, **flags)
+                                            run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
+                                            gate_unread.ITEM_SESSION: "1"}, **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
     join_job(process)
