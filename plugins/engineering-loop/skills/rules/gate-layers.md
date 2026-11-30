@@ -37,10 +37,14 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     literal word. It may land anywhere: `git push -u origin "$(git branch --show-current)"` is judged as a push of
     that branch, `cd "$(git rev-parse --show-toplevel)"` as a cd there, `make -j$(nproc)` with the count. A value after
     a `cd`, `pushd` or `popd` earlier in the same command, or one that is empty or not plain text, is refused.
-  - Any other read substitution may land only as a whole argument of `echo` or `printf`, or as the value of a commit
-    or tag message (`-m`, `--message`): `git commit -m "$(cat <<'EOF' ... EOF)"` passes. Anywhere else (a ref, a
-    refspec, a flag, the program word, a `-C` folder, a config key or value, a path, a redirect's file, `eval` text,
-    part of a longer word) it is refused: `git push origin "$(cat b.txt)"`, `eval "echo $(date)"`.
+  - Any other read substitution may land only as a whole argument of `echo` or `printf` (not `printf -v`) whose
+    command's output goes nowhere else (no pipe, no `>`, `>>` or `&>`, not in a `(...)` subshell), as the value of a
+    commit or tag message (`-m`, `--message`), as the `--body`, `-b`, `--title` or `-t` of `gh pr create`, `edit` or
+    `comment` or `gh issue create` or `comment`, or as the list of a `for NAME in` loop, whose variable is then a word
+    the gate cannot read in the body (`git push origin $f` is refused). `git commit -m "$(cat <<'EOF' ... EOF)"`
+    passes. Anywhere else (a ref, a refspec, a flag, the program word, a `-C` folder, a config key or value, a path, a
+    redirect's file, `eval` text, part of a longer word) it is refused: `git push origin "$(cat b.txt)"`,
+    `eval "$(cat x)"`, `echo "$(cat x)" | sh`. The script of a `sh -c` or an `eval` is read by the same rules.
   - A substitution that stands for its words is judged as those words: `$(which X)` or `$(command -v X)` with a
     literal name X, as the program word (first, or after a launcher such as `unshare`, `env`, `sudo` and their
     options), is read as X, so `$(which git) push --force` is judged as `git push --force`, and anywhere else the
@@ -49,7 +53,14 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS
     (`cd "$(echo $R)"` as `cd "$R"`). `date` with an argument, `wc` with a file, and `echo` with an option or any
     other construct stay plain readers.
-  - `$((...))` is read when it holds only numbers and operators.
+  - `$((...))` is read when it holds only numbers and operators. `git merge-base A B` with literal A and B, and
+    `git rev-parse REV` (with only `--verify`, `-q` or `--short`) of a literal REV, print a hash, read as a
+    placeholder of one anywhere: `git diff $(git merge-base HEAD origin/main)` passes.
+  - None of this holds in a command that can change what a name runs or how a word splits: one that defines a
+    function (`name()`, `function name`) or an alias, runs `source` or `.`, `enable`, `hash`, `shopt`, `set -o` or
+    `set +o`, or assigns or exports `PATH`, `BASH_ENV`, `ENV` or `IFS`. There every substitution is refused unread.
+    The check reads the command's text with heredoc bodies and comments taken out, so a quoted message that mentions
+    them refuses too.
 
   Text in single quotes, in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is
   literal and passes. It also refuses `sh`, `bash`, `dash`, `zsh` or `ksh -c SCRIPT` given words after the script
@@ -63,9 +74,11 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   words, or `remote.<name>.mirror` or `remote.<name>.push` when it names no refspec) is refused, as is `--no-verify`,
   `-n` or `-c core.hooksPath` on a commit or push, and a commit of a secret-named file (staged, or added earlier in
   the same command); a `git checkout` or `git switch` onto the default branch (`main`, `master`, the settings'
-  default, `origin/HEAD`), by name, `--detach`, `-t` or a remote branch, is refused, and so is any commit while HEAD
-  is the default branch. Not refused: a commit on a detached HEAD at another commit, and a push to an unknown repo's
-  default branch that does not force. A person's own session has no mark and is unchanged. Whether Claude Code
+  default, `origin/HEAD`), by any spelling git expands to it (`heads/main`, `refs/heads/main`, `origin/main`), by
+  name, `--detach`, `-t` or a remote branch, is refused, and so is any commit while HEAD is the default branch;
+  git's `branch -f`, `-M` or `-C` and `update-ref` onto the default branch are refused, and so is a push whose
+  destination is the default branch (`HEAD:main`, `work:heads/main`, `x:refs/heads/main`). Not refused: a commit on
+  a detached HEAD at another commit. A person's own session has no mark and is unchanged. Whether Claude Code
   passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
 - Known limits of the git network and config checks, kept as they are because an item session cannot reach them (no allow rule of the
   headless session matches them, so dontAsk denies them; test_headless_rules asserts that): git send-pack and fetch-pack

@@ -143,8 +143,10 @@ def judged(text, folder=None):
     else are refused. A value after a cd or pushd in the same command is refused: the gate cannot tell its folder.
     """
     layout = {"subs": [], "breaks": [-1]}
-    scan(text, layout=layout)
+    plain = scan(text, layout=layout)[1]
     unread, splices, inners = [], [], []
+    if gate_reads.shadows(plain):  # a name may run something else here, so no substitution is read
+        return list(dict.fromkeys(sub["kind"][:2] if sub["kind"] != "`" else "`" for sub in layout["subs"])), text, []
     for sub in layout["subs"]:
         kind, inner = sub["kind"], sub["inner"]
         name = kind if kind in ("`", "<(", ">(") else "$("

@@ -22,6 +22,16 @@ VALUES = (("pwd",), ("nproc",), ("git", "rev-parse", "--show-toplevel"), ("git",
 LITERAL = re.compile(r"^[A-Za-z0-9_./:@+,%=~-]+$")
 LANDS = ("echo", "printf")  # a reader's output may be a whole argument of these, or a commit or tag message
 MESSAGE = ("-m", "--message")
+GH_TEXT = ("--body", "-b", "--title", "-t")  # the text of a gh pull request or issue, or of a comment on one
+GH_WRITES = (["pr", "create"], ["pr", "edit"], ["pr", "comment"], ["issue", "create"], ["issue", "comment"])
+LEADS = ("--message=", "--body=", "--title=", "-m", "-b", "-t")
+HEX = "0" * 40
+# What, in the same command, can change what a name runs or how a word splits: then no substitution is read.
+SHADOWS = re.compile(r"(?:^|[\s;&|(){}])function\s+\S|[^\s;&|()<>'\"$`=]+[ \t]*\([ \t]*\)|"
+                     r"(?:^|[;&|(){}\n]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:builtin\s+|command\s+)?"
+                     r"(?:alias|source|\.|enable|hash|shopt|set\s+[-+]o)(?=[\s;&|]|$)|"
+                     r"(?:^|[\s;&|(){}])(?:(?:export|declare|typeset|local|readonly)\s+(?:-\w+\s+)*)?"
+                     r"(?:PATH|BASH_ENV|ENV|IFS)\+?=|\bexport\s+(?:[-\w]+\s+)*?(?:PATH|BASH_ENV|ENV|IFS)\b")
 ECHOED = re.compile(r"(?:[A-Za-z0-9_./:@+,%=~-]|\$\w+|\$\{\w+\})+")
 LAUNCHERS = ("unshare", "strace", "ltrace", "sudo", "env", "nice", "nohup", "setsid", "setpriv", "runuser", "chroot",
              "exec", "command", "time", "stdbuf", "ionice", "prlimit", "nsenter")
@@ -118,7 +128,7 @@ def before_word(text, start, end, quoted, breaks):
         if text[start - 1:start] != '"' or text[end:end + 1] != '"':
             return None
         start, end = start - 1, end + 1
-    lead = next((flag for flag in ("--message=", "-m") if text[:start].endswith(flag)), "")
+    lead = next((flag for flag in LEADS if text[:start].endswith(flag)), "")
     begin = max(spot for spot in breaks if spot < start) + 1
     if end < len(text) and text[end] not in " \t\n;&|)" or start - len(lead) > begin and \
             text[start - len(lead) - 1] not in " \t":
@@ -129,17 +139,43 @@ def before_word(text, start, end, quoted, breaks):
         return None
 
 
+def sent_on(text, start, end, quoted, breaks):
+    """Say whether the command holding text[start:end] sends its output on: piped, redirected or in a subshell."""
+    after = [spot for spot in breaks if spot >= end + quoted]
+    stop = min(after) if after else len(text)
+    begin = max(spot for spot in breaks if spot < start)
+    if stop < len(text) and (text[stop] == "|" and text[stop + 1:stop + 2] != "|" or text[stop] == ")"
+                             or text.startswith("&>", stop)) or begin >= 0 and text[begin] == "(":
+        return True
+    try:
+        rest = shlex.split(text[end + quoted:stop])
+    except ValueError:
+        return True
+    return any(">" in word for word in rest)
+
+
 def lands(text, start, end, quoted, breaks):
-    """Say whether a reader's output at text[start:end] is a whole argument of echo or printf, or a -m message."""
+    """Say whether a reader's output at text[start:end] is a whole argument of echo or printf whose output goes
+    nowhere else, a commit or tag message, a gh pull request's or issue's text, or a for loop's list."""
     found = before_word(text, start, end, quoted, breaks)
-    if found is None:
+    if found is None or sent_on(text, start, end, quoted, breaks):
         return False
     before, lead = found
-    if not before or lead and before[0] != "git" or before[-1][-1:] in ("<", ">"):  # a redirect's file is no argument
+    if not before or any(">" in word or "<" in word for word in before):  # a redirect's file is no argument
         return False
     if before[0] in LANDS and not lead:
+        return not (before[0] == "printf" and any(word.startswith("-v") for word in before))
+    if before[0] == "for" and len(before) > 2 and before[2] == "in" and not lead:
         return True
-    return before[0] == "git" and bool({"commit", "tag"} & set(before)) and (bool(lead) or before[-1] in MESSAGE)
+    if before[0] == "gh" and before[1:3] in GH_WRITES:
+        return lead in ("--body=", "--title=", "-b", "-t") or not lead and before[-1] in GH_TEXT
+    return before[0] == "git" and bool({"commit", "tag"} & set(before)) and (
+        lead in ("--message=", "-m") or not lead and before[-1] in MESSAGE)
+
+
+def shadows(plain):
+    """Say whether a command defines a function or alias, sources a file, changes the shell, or sets PATH or IFS."""
+    return bool(SHADOWS.search(plain))
 
 
 def same_words(inner):
@@ -160,6 +196,13 @@ def same_words(inner):
         return ("Thu Jan 1 00:00:00 UTC 1970", "anywhere") if last == ["date"] else ("1", "anywhere")
     if last[0] == "wc" and len(last) == 2 and last[1] in ("-l", "-c", "-w") and len(commands) > 1:
         return "1", "anywhere"
+    if len(commands) == 1 and last[:2] == ["git", "merge-base"] and len(last) == 4 and all(
+            LITERAL.match(word) and not word.startswith("-") for word in last[2:]):
+        return HEX, "anywhere"
+    revs = [word for word in last[2:] if word not in ("--verify", "-q", "--quiet", "--short")]
+    if len(commands) == 1 and last[:2] == ["git", "rev-parse"] and len(revs) == 1 and LITERAL.match(revs[0]) \
+            and not revs[0].startswith("-"):
+        return (HEX[:7] if "--short" in last else HEX), "anywhere"
     words = inner.split()
     if len(commands) == 1 and words[:1] == ["echo"] and len(words) > 1 and not words[1].startswith("-") and all(
             ECHOED.fullmatch(word) for word in words[1:]):

@@ -36,6 +36,7 @@ TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = gate_folders.LOOP_FILE
 LOOP_PREFIX = re.compile(r"^(?:refs/heads/|heads/)?loop/\d+-")
 HEADS = re.compile(r"^(?:refs/heads/|heads/)")  # git reads a partial ref heads/x as refs/heads/x
+DEFAULT_REF = re.compile(r"^(?:refs/)?(?:heads/|remotes/[^/]+/)?(?:origin/)?")  # a ref name as git expands it
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
 BUILT = "<built-script>"
@@ -43,6 +44,7 @@ ENV_SET = "<git-env>"
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
+SCRIPT = "<script>"  # the text a shell -c or an eval runs, read again for what the gate does not read
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
@@ -1306,6 +1308,7 @@ def programs(command, cwd, variables=None):
         if inner:
             if gate_unread.positional(tokens, program_name):
                 found.append(([POSITIONAL, program_name(tokens[0])], folder, text))
+            found.append(([SCRIPT, inner], folder, text))
             if only_expansions(inner):
                 found.append(([BUILT, inner], folder, text))
             found.extend(programs(inner, folder, variables))
@@ -2464,6 +2467,8 @@ class Judge:
                 found += self.hook_files("redirect", tokens[1:], folder)
             elif tokens[0] == STDIN_PUSH:
                 found += [gate_push.STDIN] if known(folder) else []
+            elif tokens[0] == SCRIPT:
+                found += self.script_text(tokens[1], folder)
             elif tokens[0] == POSITIONAL:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
             elif tokens[0] == ENV_SET:
@@ -2477,6 +2482,13 @@ class Judge:
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
                                                                           outer=bool(hidden))
         return found
+
+    @staticmethod
+    def script_text(script, folder):
+        """Return the refusal for a construct the gate does not read in a script a shell -c or an eval runs."""
+        if not any(mark in script for mark in ("$(", "`", "<(", ">(")) or not judges(folder):
+            return []
+        return gate_unread.refusals(gate_unread.judged(script, folder)[0])
 
     @staticmethod
     def watched(tokens, folder):
@@ -2510,7 +2522,7 @@ class Judge:
         if shell:
             return [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
         if inner is not None and depth < SCRIPT_DEPTH:
-            return self.run(inner, folder, depth + 1, hops)
+            return self.script_text(inner, folder) + self.run(inner, folder, depth + 1, hops)
         if kind == "shell":
             return self.simple(rest, folder, text, depth, hops, command)
         return [HIDDEN_PUSH.format(program=program_name(tokens[0]))] if self.watched(tokens, folder) else []
@@ -2732,13 +2744,16 @@ class Judge:
 
         Off a known repo's loop branch a commit is not judged by the loop's rules, so its secret files are.
         """
-        if not event and word not in ("checkout", "switch"):
+        if not event and word not in ("checkout", "switch", "branch", "update-ref"):
             return []
         found, defaults = [], default_names(where)
-        moved = branch_switch(word, args, where)
-        named = [re.sub(r"^(?:refs/heads/|refs/remotes/[^/]+/|origin/)", "", value) for value in operands(
+        rewritten = rewritten_ref(word, args, where) if word in ("branch", "update-ref") and not known(where) else None
+        found += [f"default-merge: git {word} moves {rewritten}: in an item session the default branch moves only by "
+                  "a person's merge."] if rewritten else []
+        moved = branch_switch(word, args, where) if word in ("checkout", "switch") else None
+        named = [DEFAULT_REF.sub("", value) for value in operands(
             args, "bBcC", ("--conflict", "--pathspec-from-file", "--orphan"))[:1]] if moved == "" else []
-        if moved is not None and (moved in defaults or set(named) & defaults):
+        if moved is not None and (DEFAULT_REF.sub("", moved) in defaults or set(named) & defaults):
             found.append(f"default-merge: an item session does not switch or check out onto the default branch "
                          f"({moved or named[0]}): only a person commits there. Stay on the item's loop branch.")
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
@@ -2908,7 +2923,11 @@ class Judge:
             if not gate_unread.item_session():
                 return []
             current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
-            return gate_push.refusal(args, [] if push_operands(args) else bare_specs(args, options, where, current))
+            configured = [] if push_operands(args) else bare_specs(args, options, where, current)
+            onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)]
+            return gate_push.refusal(args, configured) + [
+                f"default-merge: git push sends onto the default branch {onto[0]}: in an item session only a "
+                "person's merge moves it, in any repo."] if onto else gate_push.refusal(args, configured)
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
         found = []
         switched = self.switched.get(os.path.realpath(where))
