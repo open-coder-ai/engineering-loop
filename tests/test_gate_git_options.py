@@ -243,3 +243,43 @@ class NoFalseRefusal(base.Blind):
                         "git rebase --trailer 'a: b' HEAD~1", "git worktree add --relative-paths ../w",
                         "git branch --with HEAD", "git add --no-warn-embedded-repo x"):
             self.assertNotIn(CANNOT_READ, self.hook(command) or "", command)
+
+
+RUNS = "names a command git"
+COMMANDS = ("git -c diff.external='sh x' diff HEAD", "git -c core.fsmonitor=./x status",
+            "git -c core.fsmonitor=x status",
+            "git -c core.editor='sh x' commit --allow-empty", "git -c pager.log='sh x' log -1",
+            "git -c interactive.diffFilter='sh x' add -p", "git -c uploadpack.packObjectsHook=x status",
+            "git -c sequence.editor='sh x' rebase -i HEAD~1", "git -c gpg.program=x commit --allow-empty -S -m x",
+            "git -c core.pager=less log -1", "git --config-env=core.editor=ED status",
+            "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.fsmonitor GIT_CONFIG_VALUE_0=x git status",
+            "git config core.editor 'sh x'", "git config set pager.log x", "git config --add diff.external x",
+            "git config alias.y '!sh x'", "git config set credential.helper store",
+            "GIT_EDITOR='sh x' git commit --amend", "env GIT_SSH_COMMAND=x git fetch origin",
+            "export GIT_PAGER=less", "EDITOR='sh x' git commit", "export PAGER=less; git log -1",
+            "VISUAL=x python3 -c 1", "GIT_EXTERNAL_DIFF=x git diff")
+QUIET = ("git -c core.editor=true rebase --continue", "GIT_EDITOR=true git commit --amend --no-edit",
+         "git -c core.pager=cat log -1", "GIT_PAGER=cat git log -1", "git -c core.editor=: status",
+         "git config core.editor", "git config --get core.pager", "git -c color.ui=never log -1",
+         "git config alias.st status", "PAGER= git log -1")
+
+
+class CommandSettings(ItemBase):
+    """Security round 2: a git setting or variable whose value is a command git runs is refused where config is
+    judged, whatever its value; an editor or pager that runs nothing (true, :, cat, empty) passes."""
+
+    def test_a_command_setting_is_refused_in_a_known_repo_and_in_an_item_session(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "start", repo=self.plain)
+        for command in COMMANDS:
+            self.assertIn(RUNS, self.hook(command, env=self.person) or "", ("K", command))
+            self.assertIn(RUNS, self.hook(command, cwd=self.plain) or "", ("IU", command))
+
+    def test_a_command_setting_in_a_persons_unknown_repo_is_not_refused_as_one(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "start", repo=self.plain)
+        for command in COMMANDS:
+            self.assertNotIn(RUNS, self.hook(command, cwd=self.plain, env=self.person) or "", command)
+
+    def test_an_editor_or_pager_that_runs_nothing_is_silent(self):
+        for command in QUIET:
+            self.assertIsNone(self.hook(command, env=self.person), ("K", command))
+            self.assertIsNone(self.hook(command), ("item", command))

@@ -18,6 +18,7 @@ import urllib.parse
 import check_backlog
 import check_tests_locked
 import gate_address
+import gate_commands
 import gate_config
 import gate_folders
 import gate_gitargs
@@ -44,6 +45,7 @@ REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
 BUILT = "<built-script>"
 ENV_SET = "<git-env>"
+COMMAND_ENV = "<command-env>"  # a variable that names a command git or a program runs (gate_commands)
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
@@ -1355,10 +1357,14 @@ def programs(command, cwd, variables=None):
             found.append(([UNPARSED, text], cwd, text))
         setting = assigned(raw)
         if setting:
+            found += [([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
+                      if gate_commands.env_refusal(name, value)]
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
             continue
         env = {}
         tokens = settled(raw, variables, env)
+        found += [([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
+                  if gate_commands.env_refusal(name, value)]
         target = cd_target(tokens) if tokens[:1] in (["cd"], ["pushd"]) else None
         if target is not None:
             built = "$(" in target or "`" in target
@@ -1367,8 +1373,9 @@ def programs(command, cwd, variables=None):
             cwd = cwd if target == "-" or built else moved_to(cwd, target)
         elif tokens:
             if program_name(tokens[0]) == "git":
-                if any(name not in PLAIN_ENV for name in env) or any(
-                        name.startswith("GIT_") and name not in PLAIN_ENV for name in variables):
+                if any(name not in PLAIN_ENV and not gate_commands.quiet(name, value) for name, value in env.items()) \
+                        or any(name.startswith("GIT_") and name not in PLAIN_ENV
+                               and not gate_commands.quiet(name, value) for name, value in variables.items()):
                     found.append(([ENV_SET], cwd, text))
                 tokens = with_git_env(tokens, env, variables)
             elif program_name(tokens[0]) == "gh" and gh_repo(tokens) is None:
@@ -2476,6 +2483,8 @@ class Judge:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
+            elif tokens[0] == COMMAND_ENV:
+                found += [gate_commands.env_refusal(tokens[1], tokens[2])] if judges_config(folder) else []
             elif tokens[0] == WRAPPED:
                 word = tokens[2] if len(tokens) > 2 else ""
                 found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if self.watched(tokens, folder) else []
@@ -2655,6 +2664,7 @@ class Judge:
         unread = gate_options.read(word, rest[index + 1:])[2] if word in NETWORK_WORDS else []
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
+        hidden += gate_commands.setting_refusals(option_pairs(rest[:index])) if judges_config(where) else []
         unread = gate_gitargs.unreadable(word, rest[index + 1:])
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
@@ -2680,6 +2690,12 @@ class Judge:
                 else gate_trust.remote_refusal(args)
             if found:
                 return found
+        if word == "config" and judges_config(target if resolved else folder):
+            parsed = gate_config.parse(args)
+            if parsed.action in (None, "set") and len(parsed.names) >= 2:
+                refused = gate_commands.key_refusal(parsed.names[0], parsed.names[1])
+                if refused:
+                    return [refused]
         if word == "config":
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
