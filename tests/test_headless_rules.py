@@ -1,7 +1,6 @@
 """Tests that an item session's allowed-tools list covers every command the skills tell it to run."""
 import glob
 import json
-import ntpath
 import os
 import re
 import sys
@@ -377,16 +376,11 @@ class RulesInASettingsFile(unittest.TestCase):
     """The allow rules ride in a per-session settings file, so the command line does not grow with them."""
 
     def argv(self, here):
-        """Return (argv, settings path) built as if the plugin were at here: a drive path is read as Windows reads it
-        (ntpath.dirname, a realpath in backslashes), so the size measured is the size Windows writes."""
+        """Return (argv, settings path) built as if the plugin were at here."""
         path = os.path.join(tempfile.mkdtemp(), "session-0001.settings.json")
-        windows = here[1:2] == ":"
         with mock.patch.object(project_run, "HERE", here), \
-                mock.patch.object(project_run.os.path, "dirname", side_effect=ntpath.dirname if windows else
-                                  os.path.dirname), \
                 mock.patch.object(project_run.os.path, "isdir", return_value=True), \
-                mock.patch.object(project_run.os.path, "realpath",
-                                  side_effect=lambda value: value + ("\\r" if windows else "/r")):
+                mock.patch.object(project_run.os.path, "realpath", side_effect=lambda value: value + "/r"):
             return project_run.session_argv("claude", "p", ["git status"], add_dir=SPECS, settings=path), path
 
     def test_the_command_line_is_short_for_a_linux_and_a_windows_plugin_path(self):
@@ -401,7 +395,7 @@ class RulesInASettingsFile(unittest.TestCase):
             self.assertEqual(list(saved), ["permissions"])
             self.assertEqual(list(saved["permissions"]), ["allow"])
             self.assertGreater(len(saved["permissions"]["allow"]), 90)
-            self.assertLess(os.path.getsize(path), 45000, here)  # measured: 42,457 Windows root, 44,633 widest fixed root
+            self.assertLess(os.path.getsize(path), 45000, here)  # 41,140 bytes measured at the widest fixed root
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

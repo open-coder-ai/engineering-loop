@@ -95,21 +95,24 @@ class Clone(RepoCase):
 class Environment(unittest.TestCase):
     """M4 and L5: the operator's git settings stay; credentials go by rule; ordinary variables pass."""
 
-    def test_the_credential_reset_comes_after_the_operators_own_entries(self):
+    def test_the_operators_git_config_entries_are_dropped_and_only_the_credential_reset_is_given(self):
         base = {"PATH": os.environ["PATH"], "GIT_CONFIG_COUNT": "2",
                 "GIT_CONFIG_KEY_0": "url.https://a.example/.insteadOf", "GIT_CONFIG_VALUE_0": "x:",
                 "GIT_CONFIG_KEY_1": "url.https://b.example/.insteadOf", "GIT_CONFIG_VALUE_1": "y:"}
         env = suite_clone.environment(base)
-        self.assertEqual((env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_2"], env["GIT_CONFIG_VALUE_2"]),
-                         ("3", "credential.helper", ""))
+        self.assertEqual(sorted(name for name in env if name.startswith("GIT_CONFIG")),
+                         ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"])
+        self.assertEqual((env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"]),
+                         ("1", "credential.helper", ""))
         found = subprocess.run(["git", "config", "--get-regexp", r"^url\."], env=env, capture_output=True, text=True,
                                check=False, cwd=tempfile.gettempdir()).stdout.splitlines()
-        self.assertEqual(len(found), 2, found)
+        self.assertEqual(found, [])
 
     def test_credentials_are_dropped_by_rule_and_ordinary_variables_pass(self):
         secret = ("GITHUB_PAT", "GH_CONFIG_DIR", "GIT_SSH_COMMAND", "GIT_SSH", "NPM_TOKEN", "MY_PAT", "GITHUB_TOKEN",
-                  "GH_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_CONFIG_PARAMETERS")
-        ordinary = ("PATH", "HOME", "LANG", "FOO", "PYTHONPATH", "TOKENIZER", "GIT_AUTHOR_NAME")
+                  "GH_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_CONFIG_PARAMETERS", "GIT_AUTHOR_NAME",
+                  "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CONFIG_GLOBAL")
+        ordinary = ("PATH", "HOME", "LANG", "FOO", "PYTHONPATH", "TOKENIZER")
         env = suite_clone.environment({name: "v" for name in secret + ordinary})
         self.assertEqual([name for name in secret if name in env], [])
         self.assertEqual([name for name in ordinary if name not in env], [])

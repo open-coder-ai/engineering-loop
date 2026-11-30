@@ -48,22 +48,20 @@ def dropped(env=None):
 
 
 def environment(env=None, tree=None):
-    """Return the environment for the commands: env (default the driver's) less dropped(), and no git credential.
+    """Return the environment for the commands: env (default the driver's) less dropped() and every GIT_* name.
 
-    git's credential helpers are reset to none by one more GIT_CONFIG_COUNT entry after the operator's own (git 2.31
-    and later), and git never prompts. OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
+    No inherited GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_CONFIG_* reaches the commands, so git there works on
+    the clone. git's credential helpers are reset to none by the one GIT_CONFIG_COUNT entry added here (git 2.31 and
+    later), and git never prompts. OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
     """
     env = dict(os.environ if env is None else env)
-    for name in dropped(env) + [name for name in env if name.upper() == "OLDPWD"]:
+    for name in set(dropped(env)) | {name for name in env if name.upper() == "OLDPWD" or
+                                     name.upper().startswith("GIT_")}:
         env.pop(name)
     if tree is not None:
         env["PWD"] = os.path.abspath(tree)
-    try:
-        count = max(int(env.get("GIT_CONFIG_COUNT") or 0), 0)
-    except ValueError:
-        count = 0
-    env.update({"GIT_TERMINAL_PROMPT": "0", f"GIT_CONFIG_KEY_{count}": "credential.helper",
-                f"GIT_CONFIG_VALUE_{count}": "", "GIT_CONFIG_COUNT": str(count + 1)})
+    env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "",
+                "GIT_CONFIG_COUNT": "1"})
     return env
 
 
@@ -98,13 +96,18 @@ def within(path, tree):
 def cut(tree):
     """Point origin (fetch and push) at a path that cannot exist and remove git's records of where it fetched from.
 
-    Nothing is changed unless the git folder git resolves for the tree lies inside the tree: never another repository.
+    Nothing is changed unless the git folder and the common git folder git resolves for the tree both lie inside the
+    tree (a .git/commondir can name another repository's): never another repository.
     """
     code, folder = git(tree, "rev-parse", "--absolute-git-dir")
     if code != 0:
         raise Failed(f"cannot find the checkout's .git: {folder}")
-    if not within(folder, tree):
-        raise Failed(f"the checkout's git folder {folder} is outside the checkout {tree}; nothing was changed")
+    code, common = git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code != 0:
+        raise Failed(f"cannot find the checkout's common git folder: {common}")
+    for name, path in (("git folder", folder), ("common git folder", common)):
+        if not within(path, tree):
+            raise Failed(f"the checkout's {name} {path} is outside the checkout {tree}; nothing was changed")
     for command in (("remote", "set-url", "origin", NO_REMOTE), ("remote", "set-url", "--push", "origin", NO_REMOTE)):
         code, output = git(tree, *command)
         if code != 0:
@@ -120,11 +123,20 @@ def cut(tree):
             raise Failed(f"cannot remove {name} from the checkout: {error.strerror}")
 
 
-def bash(env=None):
-    """Return the bash the gate reads commands as: on Windows Git Bash beside git (never WSL's), else bash on PATH."""
+class NoShell(Failed):
+    """No shell this system has can run the command: the command could not run, which is not a failing suite."""
+
+
+def shell(env=None):
+    """Return the shell commands run in: bash on PATH, else /bin/bash or /usr/bin/bash, else /bin/sh; on Windows Git
+    Bash beside git (never WSL's bash); None when there is none."""
     path = (os.environ if env is None else env).get("PATH")
     if os.name != "nt":
-        return shutil.which("bash", path=path)
+        found = shutil.which("bash", path=path)
+        for candidate in ([found] if found else []) + ["/bin/bash", "/usr/bin/bash", "/bin/sh"]:
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+        return None
     found = shutil.which("git", path=path)
     if not found:
         return None
@@ -136,20 +148,20 @@ def bash(env=None):
 
 
 def command_argv(command, env=None):
-    """Return the argv an approved command runs as, read the way the gate judged it; raise Failed when it cannot run.
+    """Return the argv an approved command runs as, read the way the gate judged it; raise NoShell when none can.
 
     A program on PATH with plain arguments (letters, digits and _ . / : , + @ = - only) runs as those words with no
     shell. Anything else (a builtin, an assignment, quoting, an operator, a .bat or .cmd program on Windows) runs as
-    `bash -c <command>`, since the gate reads a command as bash does; with no bash (on Windows, none beside git) it is
-    not run. cmd.exe and PowerShell are never chosen, though a .bat or .cmd program bash starts runs in cmd.exe.
+    `<shell> -c <command>` with shell(): bash, as the gate reads it, or /bin/sh where a POSIX system has no bash.
+    cmd.exe and PowerShell are never chosen, though a .bat or .cmd program bash starts runs in cmd.exe.
     """
     words = command.split()
     program = shutil.which(words[0], path=(os.environ if env is None else env).get("PATH")) if words else None
     if program and all(PLAIN_WORD.fullmatch(word) for word in words) and not (
             os.name == "nt" and program.lower().endswith((".bat", ".cmd"))):
         return words
-    shell = bash(env)
-    if not shell:
-        raise Failed(f"`{command}` needs bash, which the gate reads it as, and none was found"
-                     + (" beside git (Git Bash)" if os.name == "nt" else " on PATH"))
-    return [shell, "-c", command]
+    found = shell(env)
+    if not found:
+        raise NoShell(f"`{command}` could not run: it needs a shell and none was found"
+                      + (" (Git Bash beside git)" if os.name == "nt" else " (bash or /bin/sh)"))
+    return [found, "-c", command]
