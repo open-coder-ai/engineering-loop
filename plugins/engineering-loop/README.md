@@ -61,7 +61,7 @@ The table follows the figure, box by box. Rows 1 to 6 run in your own session, r
 | 5 | Rules, backlog, preflight | human and agent | same session; `check_backlog.py check` | explorer agent, first, for a repo that has code | `rules.md`, `human-checks.md`, `backlog.md`, `preflight.md`, in the specs repo |
 | 6 | Challenger attacks the folder | agent | same session | backlog challenger agent; at most 2 fix rounds; it writes nothing | `.intake/findings-backlog.md` |
 | 7 | Approved folder | human and script | `check_backlog.py approve --by [name]`, which you run in your own terminal; then `check_backlog.py verify-approval` | none | `approval.json`: a hash of every file; an edit needs a new approval |
-| 8 | Preflight | script | `preflight.py check [project]`; the driver runs it again at `start`, `resume` and `finish` | none | one `PASS`, `FAIL` or `SKIP` line per check |
+| 8 | Preflight | script | `preflight.py check [project]`; the driver runs it again at `start`, `resume` and `finish` | the probe agent (check 11): one headless session in a throwaway clone, asked to run a command the gate refuses, paid and counted like an item session ([budget](#project-driver-project_runpy)); skipped at `finish` and when no agent tool is on PATH | one `PASS`, `FAIL` or `SKIP` line per check |
 | 9 | Project driver | script | `project_run.py start`, which you run in your own terminal | one fresh session per item; one repair session when the project branch is red | each item judged from git: on a fresh checkout, the gate's merge check, the guard scan and the suite; `status.json`; it stops on the budget, a run of failed or parked items, a red branch after a repair, or your stop |
 | 10 | Spec | agent | `/engineering-loop:run --item W[nnn] --base [project branch] --no-questions`, started by the driver | spec critic agent; at most 2 fix rounds | `spec.md` |
 | 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent (skipped for quick work), planner agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
@@ -326,30 +326,29 @@ Everything else, general safety such as secrets and destructive commands, is Cho
 
 ## Merge policy
 A new setup is `pr-only`: the run ends at an open, verified pull request, and a person merges it. Into the default branch the policy is always `pr-only` and the gate refuses an agent's merge there; the conditions below apply to an item into a project branch.
-`scripts/merge_policy.py` decides, and prints one line with its reason. It says `auto` only when all of these hold:
-1. the settings file says `Merge policy: auto`;
-2. the settings file names the verification check or checks, as `- Verification check: [name]`, and the app that
-   produces them, as `- Verification app: [id]`; with no app named the policy is `pr-only`;
-3. GitHub requires every named check on the default branch (branch protection or a ruleset), from the named app. A
-   different required check, such as `script-tests` alone, is not enough, nor one of several named;
-4. in that same requirement, branches must be up to date (`strict` in the same `required_status_checks`; for a
-   ruleset, the rule that lists the check, or a merge queue rule of the same ruleset), so the check is judged on
-   what would really be merged. A ruleset that decides this must be read from GitHub as `active` with no bypass
-   actors; classic protection must also apply to administrators (`enforce_admins`). The default branch in the
-   settings must be the repository's own, as GitHub reports it;
-5. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your own folder,
-   `~/.engineering-loop/hook-seen.json`, never in either repo);
-6. the repo is on a loop branch.
+`scripts/merge_policy.py` decides, and prints one line, `merge policy: auto` or `merge policy: pr-only` with its
+reason (see [`merge-policy.md`](skills/rules/merge-policy.md)). It records nothing itself. Into the default branch,
+or for a run that is not an item of a project, it says `pr-only` whatever the settings file says: the settings
+file's `Merge policy:` line names no condition that could make it `auto`.
 
-For an item of a project (a spec folder with `item.json`), the target is the `project/` branch in that file and the
-bar is lower, and only for that branch. The policy is read from the approved project folder, never from the settings
-file: `[project]/project/preflight.md` says `Item merges: auto`, `approval.json` lists `preflight.md`, and the sha256
-of `preflight.md` as committed in the specs repo equals the hash listed. The settings file's `Item merges` line is
-gone and is ignored. Also: GitHub requires at least one status check on the project branch; the loop's git hooks are
-installed in this clone, each byte for byte what `loop_gate.py git-hooks install` writes for this plugin path; and the
-hook marker is recent. The driver still runs `loop_gate.py check merge --base [project branch]` before it merges an
-item; the ship stage never merges the loop branch into another branch (it only merges a moved default branch
-into the loop branch).
+For an item of a project (a spec folder with `item.json`), the target is the `project/` branch in that file, and it
+says `auto` only when the settings file can be read (its `Merge policy:` line is not consulted) and all of these hold:
+1. the policy is read from the approved project folder, never from the settings file:
+   `[project]/project/preflight.md` says `Item merges: auto`, `approval.json` is committed in the specs repo and lists
+   `preflight.md`, and the sha256 of `preflight.md` as committed equals the hash listed, with no uncommitted change.
+   The settings file's `Item merges` line is gone and is ignored;
+2. the production repo is on a loop branch;
+3. the loop's git hooks are installed in this clone, each byte for byte what `loop_gate.py git-hooks install` writes
+   for this plugin path;
+4. the gate has recorded a hook call for this production repo in the last 12 hours (the hook leaves a marker in your
+   own folder, `~/.engineering-loop/hook-seen.json`, never in either repo);
+5. GitHub requires at least one status check on the project branch, through classic protection or a ruleset. Which
+   check, which app posts it and whether the branch must be up to date are not judged.
+
+`--pr-only` makes it `pr-only` in every case. The driver still runs `loop_gate.py check merge --base [project branch]`
+before it merges an item; the ship stage never merges the loop branch into another branch (it only merges a moved
+default branch into the loop branch).
+
 An item's pull request into the default branch is refused by the gate whatever the settings say, and the default
 branch keeps the policy above unchanged. Otherwise the line is `pr-only`, with the reason, and the item is parked.
 
@@ -367,15 +366,15 @@ together, and nothing in the loop can stop that. Only a person-only protection o
 CODEOWNERS on `*/project/**`, which GitHub does not offer on a free private repo) could. The final pull request to
 the default branch, merged by a person, stays the control.
 
-Anything else is `pr-only`, with the reason: the settings do not ask for auto, no verification check is named,
-GitHub does not require every one of them, no app is named or it is another app, nothing keeps it current, a ruleset
-can be bypassed or is not active, administrators are exempt, the default branch differs, GitHub could not be asked, there is
-no recent hook marker, or `--pr-only` was passed. Today the hook condition can only hold in Claude Code. The
-marker is not proof: an agent with file access can write the file. It tells an agent with no hook from one with a
-hook; it does not stop a hostile agent. A project whose settings already say `auto` keeps it only where the rest hold.
+Anything else is `pr-only`, with the reason: the run is not an item, `item.json` is not usable, the approval or
+`preflight.md` does not hold, the approved `preflight.md` does not say `Item merges: auto`, the repo is not on a loop
+branch, the git hooks are not installed, there is no recent hook marker, GitHub requires no status check on the
+project branch or could not be asked, or `--pr-only` was passed. Today the hook condition can only hold in Claude Code.
+The marker is not proof: an agent with file access can write the file. It tells an agent with no hook from one with a
+hook; it does not stop a hostile agent.
 
-The loop's own check on GitHub is parked (see below), so no such check exists for the loop to name: in practice auto
-stays off, and every run stops at the pull request. Ship never merges; only a person merges into the default branch.
+The loop's own check on GitHub is parked (see below), so the check GitHub requires on a project branch is one of
+your own CI's. Ship never merges; only a person merges into the default branch.
 
 ### What is verified locally and what needs GitHub
 Verified locally, by tests:
@@ -384,8 +383,7 @@ Verified locally, by tests:
 - the parser for "Ran and passed" cells.
 
 Needs a live GitHub integration and has never been exercised:
-- that GitHub really enforces the named check on the commit it would merge;
-- how a merge queue behaves.
+- that GitHub really enforces a required check on the project branch before the driver's push lands.
 
 ## A check GitHub enforces: parked
 A check that GitHub itself enforces on the verification record was built and parked on 2026-11-22, after four
@@ -410,9 +408,8 @@ What stays:
 
 Auto-merge is as before: `pr-only` by default, and a person merging the pull request is the control.
 
-Limits stated, not fixed: the `branches/<b>` answer from GitHub has no `strict` or `enforce_admins` in its `protection`
-summary, so classic protection read that way always gives `pr-only` (safe). Relying on classic protection would need
-the policy to read `branches/<b>/protection`, which needs admin rights; that is not done. In the fresh checkout,
+Limits stated, not fixed: the policy reads classic protection from the `branches/<b>` answer's `protection` summary
+(no admin rights needed), and from it only whether a status check is required. In the fresh checkout,
 untracked files in `build/`, `dist/`, `target/` and `node_modules/` are allowed and listed, and a `.pyc` beside its
 tracked `.py` is not compared with it: setup is trusted that far.
 

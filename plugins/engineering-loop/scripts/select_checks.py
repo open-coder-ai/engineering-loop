@@ -8,14 +8,13 @@ import sys
 
 import loop_paths
 import check_sizing
-from check_sizing import changed_files, parse_block, sizing_line
+from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import console_replace, read_text, stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AREAS_FILE = os.path.join(HERE, "check_areas.json")
 PACKS = os.path.normpath(os.path.join(HERE, "..", "skills", "rules", "checks"))
 OWN_SESSION = ("security", "dependencies")
-TASK = re.compile(r"^### (T\d+)\b", re.MULTILINE)
 SENSITIVE = re.compile(r"^\s*-\s*Sensitive paths:\s*(.*)$", re.MULTILINE)
 SENSITIVE_AREA = "security"
 HEADER = re.compile(r"^<!--\s*area:\s*(\{.*\})\s*-->$")
@@ -132,8 +131,8 @@ def declared_checks(plan_text, task):
     """Return the area names on the task's `Checks:` line, lower-cased; none for `none` or a placeholder."""
     inside, names = False, []
     for line in plan_text.splitlines():
-        if re.match(r"^#{1,3} ", line):
-            inside = bool(re.match(rf"^### {re.escape(task)}\b", line))
+        if re.match(r"^ {0,3}#{1,3}(?:[ \t]|$)", line):
+            inside = task_id(line) == task.upper()
         elif inside and (found := re.search(r"Checks:[ \t]*([^·\n]*)", line)):
             names += [item.strip(" `[]").lower() for item in found.group(1).split("<!--")[0].split(",")]
     return [name for name in names if name and name != "none" and not name.startswith("areas")]
@@ -272,7 +271,7 @@ def plan(args):
     areas, text = load_areas(args.areas, project_checks(args.repo, args.project_checks)), read_text(args.plan)
     only(args, areas)
     sensitive = sensitive_paths(args.repo, args.settings)
-    tasks = [args.task] if args.task else TASK.findall(text)
+    tasks = [args.task] if args.task else list(dict.fromkeys(filter(None, map(task_id, text.splitlines()))))
     if not tasks:
         stop("plan.md has no tasks (### T01: ...)")
     for task in tasks:
