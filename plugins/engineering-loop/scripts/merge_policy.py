@@ -15,7 +15,6 @@ import loop_paths
 from loop_md import console_replace
 
 BRANCH = re.compile(r"^loop/(\d+)-")
-POLICY = re.compile(r"^\s*-\s*Merge policy:\s*(.*)$", re.MULTILINE)
 ITEM_POLICY = re.compile(r"^\s*-\s*Item merges:\s*(.*)$", re.MULTILINE)
 PART = re.compile(r"[A-Za-z0-9_.-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
@@ -33,9 +32,9 @@ def read(path):
         return None
 
 
-def asked_for(settings_text, pattern=POLICY):
-    """Return the merge policy a settings line states: 'auto' only when the line says exactly that."""
-    found = pattern.search(settings_text)
+def asked_for(text):
+    """Return the item merge policy a preflight.md line states: 'auto' only when the line says exactly that."""
+    found = ITEM_POLICY.search(text)
     value = found.group(1).split("<!--")[0].strip().strip("[]` ").lower() if found else ""
     return "auto" if value == "auto" else "pr-only"
 
@@ -78,45 +77,39 @@ def gh_json(gh, path):
 
 
 def required_by_branch(answer):
-    """Return (checks, strict, admins) from classic protection, checks as (name, app id or None); None if malformed."""
+    """Return the checks classic protection requires, as (name, app id or None); None when malformed."""
     if not isinstance(answer, dict):
         return None
     protection = answer.get("protection")
     if protection is None:
-        return [], False, False
+        return []
     if not isinstance(protection, dict):
         return None
     required = protection.get("required_status_checks")
     if required is None:
-        return [], False, False
+        return []
     if not isinstance(required, dict):
         return None
     listed = [required.get(name) for name in ("contexts", "checks")]
     if any(value is not None and not isinstance(value, list) for value in listed):
         return None
     if required.get("enforcement_level", "off") == "off":
-        return [], False, False
+        return []
     checks = {(str(name), None) for name in listed[0] or []}
     for item in listed[1] or []:
         if not isinstance(item, dict) or not isinstance(item.get("context"), str):
             return None
         app = item.get("app_id")
         checks.add((item["context"], app if isinstance(app, int) and app > 0 else None))
-    admins = protection.get("enforce_admins")
-    return sorted(checks, key=str), required.get("strict") is True, isinstance(admins, dict) and admins.get(
-        "enabled") is True
+    return sorted(checks, key=str)
 
 
 def required_by_rules(answer):
-    """Return (requirements, queues): (ruleset id, checks, strict) per required-checks rule, ids with a queue rule."""
+    """Return the checks each required-checks rule lists, as (name, app id or None); None when malformed."""
     if not isinstance(answer, list) or not all(isinstance(rule, dict) for rule in answer):
         return None
-    found, queues = [], set()
+    found = []
     for rule in answer:
-        ident = rule.get("ruleset_id")
-        ident = ident if isinstance(ident, int) and ident > 0 else None
-        if rule.get("type") == "merge_queue":
-            queues.add(ident)
         if rule.get("type") != "required_status_checks":
             continue
         parameters = rule.get("parameters")
@@ -131,8 +124,8 @@ def required_by_rules(answer):
                 return None
             app = item.get("integration_id")
             checks.append((item["context"], app if isinstance(app, int) and app > 0 else None))
-        found.append((ident, checks, (parameters or {}).get("strict_required_status_checks_policy") is True))
-    return found, queues
+        found.append(checks)
+    return found
 
 
 def requires_checks(key, branch):
@@ -149,7 +142,7 @@ def requires_checks(key, branch):
     by_rules = required_by_rules(gh_json(gh, f"{base}/rules/branches/{quoted}"))
     if by_branch is None or by_rules is None:
         return False, f"GitHub could not be asked about the required checks on {branch}"
-    if by_branch[0] or any(checks for _, checks, _ in by_rules[0]):
+    if by_branch or any(by_rules):
         return True, None
     return False, f"GitHub requires no status check on {branch}"
 
@@ -183,7 +176,7 @@ def decide_item(repo, paths, item, found):
     text, why = approved_preflight(paths)
     if text is None:
         return "pr-only", why
-    if asked_for(text, ITEM_POLICY) != "auto":
+    if asked_for(text) != "auto":
         return "pr-only", "the approved preflight.md does not say 'Item merges: auto'"
     if not on_loop_branch(repo):
         return "pr-only", "the production repo is not on a loop branch"

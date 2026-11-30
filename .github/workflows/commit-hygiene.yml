@@ -33,11 +33,15 @@ jobs:
           if [ "$ACTOR" = "dependabot[bot]" ]; then
             exit 0
           fi
+          if ! commits=$(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); then
+            echo "::error::could not list the commits of $BASE_SHA..$HEAD_SHA, so none was checked"
+            exit 1
+          fi
           missing=0
-          while read -r sha; do
+          for sha in $commits; do
             if ! git log -1 --format=%B "$sha" | git interpret-trailers --parse | grep -qE '^Signed-off-by: .+ <.+@.+>$'; then
               echo "::error::commit $sha has no Signed-off-by trailer; amend it with git commit -s"
               missing=1
             fi
-          done < <(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA")
+          done
           exit "$missing"
