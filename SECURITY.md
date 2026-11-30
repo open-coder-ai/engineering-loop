@@ -47,8 +47,9 @@ which is the list to read before you decide a refusal that did not happen is a v
   (`pwd`, `nproc`, `git branch --show-current`, `git rev-parse --show-toplevel` and the others listed) is written in
   and the command judged as written; any other reader's output may land only as a whole `echo` or `printf` argument
   or a commit or tag message (`-m`), and is refused anywhere else (`git push origin "$(cat f)"`,
-  `eval "$(cat f)"`). So is `sh|bash|dash|zsh|ksh -c SCRIPT` given words after the script
-  (`sh -c 'exec "$@"' _ <command>`). Single-quoted text, `$'...'`, comments and quoted-delimiter heredocs are
+  `eval "$(cat f)"`). `$(which X)` as the program word, `$(echo WORDS)` of literals and variables, and the fixed
+  shapes of `date`, `nproc` and `wc -l` are read as the words they stand for. `sh|bash|dash|zsh|ksh -c SCRIPT`
+  given words after the script (`sh -c 'exec "$@"' _ <command>`) is refused too. Single-quoted text, `$'...'`, comments and quoted-delimiter heredocs are
   literal and pass. Not refused: code kept in a variable that a later expansion runs (an arithmetic subscript,
   `${x@P}`), a script file a shell runs, and these constructs in a person's own session outside a known repo.
 - **In an item session every repo counts as known for pushes, commits and switches.** The driver marks the session

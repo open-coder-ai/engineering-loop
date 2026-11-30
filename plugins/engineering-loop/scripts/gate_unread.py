@@ -156,6 +156,11 @@ def judged(text, folder=None):
             continue
         sort = gate_reads.sort(inner)
         inners += [sub["raw"]] if sort else []
+        same = gate_reads.same_words(inner) if not sub["body"] else None
+        if same and (same[1] == "anywhere" or gate_reads.program_word(
+                text, sub["start"], sub["end"], sub["quoted"], layout["breaks"])):
+            splices.append((sub["start"], sub["end"], same[0]))  # read as the words it stands for
+            continue
         if sort == "value" and not sub["body"] and folder is not None:
             begin = max(spot for spot in layout["breaks"] if spot < sub["start"]) + 1  # where its command starts
             value = None if MOVES.search(text[:begin]) else gate_reads.value(inner, folder, sub["quoted"])

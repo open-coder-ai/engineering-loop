@@ -41,6 +41,14 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     or tag message (`-m`, `--message`): `git commit -m "$(cat <<'EOF' ... EOF)"` passes. Anywhere else (a ref, a
     refspec, a flag, the program word, a `-C` folder, a config key or value, a path, a redirect's file, `eval` text,
     part of a longer word) it is refused: `git push origin "$(cat b.txt)"`, `eval "echo $(date)"`.
+  - A substitution that stands for its words is judged as those words: `$(which X)` or `$(command -v X)` with a
+    literal name X, as the program word (first, or after a launcher such as `unshare`, `env`, `sudo` and their
+    options), is read as X, so `$(which git) push --force` is judged as `git push --force`, and anywhere else the
+    landing rule applies; `date` with no argument, `nproc`, and `wc -l`, `-c` or `-w` at the end of a pipe print a
+    fixed shape (letters, digits, spaces, colons) and are read as a placeholder of it anywhere, `eval` text included;
+    `$(echo WORDS)`, plain `echo` with no option and WORDS of literals and `$VAR` or `${VAR}`, is read as WORDS
+    (`cd "$(echo $R)"` as `cd "$R"`). `date` with an argument, `wc` with a file, and `echo` with an option or any
+    other construct stay plain readers.
   - `$((...))` is read when it holds only numbers and operators.
 
   Text in single quotes, in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is

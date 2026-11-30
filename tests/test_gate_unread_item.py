@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -10,7 +11,6 @@ import test_command_census as census
 import test_loop_gate_blind_spots as base
 from helpers import SCRIPTS, write
 
-import sys
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
@@ -85,6 +85,17 @@ class UnreadConstructs(base.Blind):
         for command in ('echo "$(cat f)"', 'printf "%s" "$(git status)"', 'git commit -m "$(cat f)"',
                         'git tag -m "$(git log -1 --format=%s)" v1', 'git commit --message="$(cat f)"'):
             self.assertNotIn(UNREAD, self.hook(command) or "", command)
+
+    def test_a_substitution_that_stands_for_its_words_is_judged_as_those_words(self):
+        for command in ("unshare $(which git) status", 'eval "echo $(date)"', 'cd "$(echo $R)" && ls',
+                        'git log --format="$(echo %h)" -1', "unshare $(command -v git) status", "echo x | wc -l"):
+            self.assertIsNone(self.hook(command), command)
+        self.assertIn(FORCE, self.hook("$(which git) push --force origin HEAD") or "")
+
+    def test_the_edges_of_the_equivalence_rules_are_refused(self):
+        for command in ('eval "$(date +%s; rm x)"', "eval \"$(date -f file)\"", 'cd "$(echo $(cat f))"',
+                        "rm $(which git)", 'cd "$(echo -e x)"', 'eval "$(wc -l f)"', "cd $(which -a git)"):
+            self.assertIn(UNREAD, self.hook(command) or "", command)
 
     def test_a_computed_value_is_judged_as_if_written_literally(self):
         self.git("branch", "-f", "main", "HEAD")

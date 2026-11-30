@@ -22,6 +22,9 @@ VALUES = (("pwd",), ("nproc",), ("git", "rev-parse", "--show-toplevel"), ("git",
 LITERAL = re.compile(r"^[A-Za-z0-9_./:@+,%=~-]+$")
 LANDS = ("echo", "printf")  # a reader's output may be a whole argument of these, or a commit or tag message
 MESSAGE = ("-m", "--message")
+ECHOED = re.compile(r"(?:[A-Za-z0-9_./:@+,%=~-]|\$\w+|\$\{\w+\})+")
+LAUNCHERS = ("unshare", "strace", "ltrace", "sudo", "env", "nice", "nohup", "setsid", "setpriv", "runuser", "chroot",
+             "exec", "command", "time", "stdbuf", "ionice", "prlimit", "nsenter")
 
 
 def reads(words):
@@ -106,23 +109,66 @@ def value(inner, folder, quoted):
     return found if LITERAL.match(found) else f"'{found}'" if "'" not in found else None
 
 
-def lands(text, start, end, quoted, breaks):
-    """Say whether a reader's output at text[start:end] is a whole argument of echo or printf, or a -m message."""
+def before_word(text, start, end, quoted, breaks):
+    """Return (the words before a whole word at text[start:end] in its command, its -m or --message= lead), or None.
+
+    None when the substitution is only part of a longer word, or the words before it cannot be read.
+    """
     if quoted:
         if text[start - 1:start] != '"' or text[end:end + 1] != '"':
-            return False
+            return None
         start, end = start - 1, end + 1
     lead = next((flag for flag in ("--message=", "-m") if text[:start].endswith(flag)), "")
     begin = max(spot for spot in breaks if spot < start) + 1
     if end < len(text) and text[end] not in " \t\n;&|)" or start - len(lead) > begin and \
             text[start - len(lead) - 1] not in " \t":
-        return False
+        return None
     try:
-        before = shlex.split(text[begin:start - len(lead)])
+        return shlex.split(text[begin:start - len(lead)]), lead
     except ValueError:
+        return None
+
+
+def lands(text, start, end, quoted, breaks):
+    """Say whether a reader's output at text[start:end] is a whole argument of echo or printf, or a -m message."""
+    found = before_word(text, start, end, quoted, breaks)
+    if found is None:
         return False
+    before, lead = found
     if not before or lead and before[0] != "git" or before[-1][-1:] in ("<", ">"):  # a redirect's file is no argument
         return False
     if before[0] in LANDS and not lead:
         return True
     return before[0] == "git" and bool({"commit", "tag"} & set(before)) and (bool(lead) or before[-1] in MESSAGE)
+
+
+def same_words(inner):
+    """Return (the words a substitution stands for, "program" or "anywhere"), or None when it stands for none.
+
+    which X and command -v X (a literal name) stand for X as the program; date with no argument, nproc, and wc -l,
+    -c or -w reading a pipe print a fixed shape (a placeholder of it); echo WORDS of literals and $VAR prints WORDS.
+    """
+    commands = pipeline(inner)
+    if not commands or not all(reads(command) for command in commands):
+        return None
+    last = commands[-1]
+    if len(commands) == 1 and len(last) == 2 and last[0] == "which" or last[:2] in (["command", "-v"],) and \
+            len(last) == 3 and len(commands) == 1:
+        name = last[-1]
+        return (name, "program") if LITERAL.match(name) and "/" not in name and not name.startswith("-") else None
+    if len(commands) == 1 and last in (["date"], ["nproc"]):
+        return ("Thu Jan 1 00:00:00 UTC 1970", "anywhere") if last == ["date"] else ("1", "anywhere")
+    if last[0] == "wc" and len(last) == 2 and last[1] in ("-l", "-c", "-w") and len(commands) > 1:
+        return "1", "anywhere"
+    words = inner.split()
+    if len(commands) == 1 and words[:1] == ["echo"] and len(words) > 1 and not words[1].startswith("-") and all(
+            ECHOED.fullmatch(word) for word in words[1:]):
+        return " ".join(words[1:]), "anywhere"
+    return None
+
+
+def program_word(text, start, end, quoted, breaks):
+    """Say whether a whole word is the program its command runs: the first word, or the first after a launcher."""
+    found = before_word(text, start, end, quoted, breaks)
+    return found is not None and not found[1] and (not found[0] or found[0][0] in LAUNCHERS and all(
+        word.startswith("-") or word == found[0][0] for word in found[0]))
