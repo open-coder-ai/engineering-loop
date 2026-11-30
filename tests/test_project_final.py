@@ -351,7 +351,7 @@ class ProjectLockRule(test_project_deliver.DeliverCase):
         for approver in ("reviewer-agent", "person:owner", "person:Dev"):
             code, out, err = run_script("check_tests_locked.py", "lock", self.second, "--task", "T01", "--also",
                                         "tests/test_export.py", "--repo", self.repo, "--reason", "the test was wrong",
-                                        "--approved-by", approver, env=self.env)
+                                        "--approved-by", approver, env={**self.env, **test_project_deliver.shell_of(approver)})
             self.assertEqual(code, 0, out + err)
             self.refused("push")
             self.refused("merge", "--base", BASE)

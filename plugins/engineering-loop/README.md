@@ -138,7 +138,7 @@ the result and does its own check: both, not one instead of the other.
 | `check_coverage.py` | every requirement ID in `spec.md` is in `plan.md`'s coverage table with identical wording; at the verify stage it reads `verify.md` with the same schema as `verify_record.py`. `--task T[nn]` prints one task's entry, the approach sections it cites and its coverage rows (its Requirements cell read as the plan stage reads it: `R1-R3` and `R3-R1` ranges, any letter case, whole words of ASCII digits only, so `PR5` and `R١` name no requirement; a range whose end is not an ID, such as `R1-R3a`, is a finding), so an agent is handed the plan path and the task ID instead of the plan | plan, build, verify |
 | `check_task.py` | the three checks after a build task in one call: `check_tests_locked.py verify-lock`, `check_sizing.py` and `select_checks.py diff`. One line each (the diff line carries the pack files and the security reviewer answer), the full text only for a check that fails; exit 1 when one fails, 2 when one could not check | build |
 | `check_sizing.py` | a task's real diff against its sizing block: file count, module, public interface, data or migration, config or CI | build |
-| `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed. Build output (`__pycache__`, `*.pyc`, `node_modules` and the rest of `scripts/build_output.json`) is never locked; `lock --drop` removes a wrong entry only when it is build output, and records it; a wrongly locked real file needs a person. In project mode (an `item.json` in the spec folder) `project-add` copies a merged item's lock into `project/tests-lock.json`, `project-sync` adds any merged item missing from it, and `verify-lock` also refuses an edit to an earlier item's locked test unless an approved correction is recorded | build; `verify-lock` through the gate up to the merge |
+| `check_tests_locked.py` | test files unchanged since the tests commit (small task) or since they were handed over (full task). `lock` writes the task's test files, with any fixtures and test runner configuration named, into `tests-lock.json` in the spec folder, which is kept; `verify-lock` names every locked file that has changed. Build output (`__pycache__`, `*.pyc`, `node_modules` and the rest of `scripts/build_output.json`) is never locked; `lock --drop` removes a wrong entry only when it is build output, and records it; a wrongly locked real file needs a person. `lock --approved-by person:<name>` is refused from an agent's shell (the markers `check_backlog.py approve` reads). In project mode (an `item.json` in the spec folder) `project-add` copies a merged item's lock into `project/tests-lock.json`, `project-sync` adds any merged item missing from it, and `verify-lock` also refuses an edit to an earlier item's locked test unless an approved correction is recorded | build; `verify-lock` through the gate up to the merge |
 | `verify_record.py` | the one schema for `verify.md`. `stamp` prints its header line: the full commit, the sha256 of `spec.md` and of `tests-lock.json`. `check` refuses a malformed record and a stale one; `check --merge` also needs every requirement to pass. When the spec folder has an `item.json`, `verify.md` also needs a
 "Project rules" table (rule, its test, the runner's line), and a record without it is refused. `ci` judges a record from two plain checkouts against a given commit, for a person or a CI job they write themselves (see "A check GitHub enforces: parked") | verify; ship, again after any later commit |
 | `select_checks.py` | picks the check packs for a task: from the plan, and again from the task's real diff; an area the diff touches that the plan did not declare is a finding (see "Check packs") | plan, build, verify |
@@ -243,7 +243,9 @@ push that forces or deletes; with no python, the hook refuses only on a loop bra
 | No secret-named files | a commit, push, pull request or merge that adds or renames to a file named in `scripts/secret_files.json` (any letter case), or an untracked file that `git add -A` would pick up; private key names such as `id_rsa` or `id_ed25519_work` are refused and `.pub` public keys are allowed; a modified tracked file is not refused, and a person can commit one deliberately outside the loop |
 
 What "current" means for `verify.md`: it names the full commit that was verified, the sha256 of `spec.md` and the
-sha256 of `tests-lock.json`. If the branch gains a commit, the spec changes or the tests lock changes, the record
+sha256 of `tests-lock.json`, each over the file's text with CRLF line endings read as LF, so a checkout that writes
+CRLF (`core.autocrlf`) checks the same record; a record stamped over the raw bytes before this still stands while the
+file is unchanged. If the branch gains a commit, the spec changes or the tests lock changes, the record
 is stale and the gate refuses until the record is stamped again for the new commit. The skills require a fresh
 verifier agent to verify again before that stamp; nothing checks who wrote it. So a CI fix or a base update after
 verify always means another verify. What "well-formed" means: exactly one row per requirement, a result of `pass`,
@@ -254,8 +256,13 @@ least one test passed, no failure or error (a failed or errored suite line inclu
 ("not passed"), no nonzero exit in any common form (`exit 1`, `exit code: 1`, `rc=1`, `status: 1`, `returned 1`), and
 none of timeout, crash, panic, killed, aborted, segfault, core dumped, interrupted or cancelled. Several `cargo test`
 result lines and several Maven `Tests run:` lines are summed, a vitest `Test Files` line beside its `Tests` line is
-no contradiction, and a Go `ok pkg (cached)` counts. All-skipped runs, a bare `yes`, `PASS`, `OK` and a Gradle
-`BUILD SUCCESSFUL` alone (no count) are refused. That the cells are true is not checked. A
+no contradiction, and a Go `ok pkg (cached)` counts. A Python unittest summary (`Ran N tests ... OK (skipped=s,
+expected failures=x, unexpected successes=u)`) is read one outcome at a time: its ordinary passes are N less each of
+those, and at least one is needed. All-skipped runs, a bare `yes`, `PASS`, `OK` and a Gradle
+`BUILD SUCCESSFUL` alone (no count) are refused. That the cells are true is not checked: outside project mode the
+verify record is the verifier's table, and `check pr` and `check merge` read it as written; no test suite runs at
+either (`verify_record.py check` says so when it passes). Only the project driver runs the approved test commands, in
+a fresh clone, before it delivers an item. A
 `cannot tell` may open a pull request; the loop never merges it.
 
 Working files (`.run/`) stay on disk until the run is over, after the merge or once the pull request is handed over,

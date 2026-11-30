@@ -32,6 +32,8 @@ SKIPPED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+)?(?:skipped|pending|ignored
                  re.compile(r"\bexpected failures\s*=\s*(\d+)\b"))
 RUN_COUNT = (re.compile(r"\btests?\s+run\s*[:=]\s*(\d+)\b"), re.compile(r"\b(\d+)\s+(?:examples?|total)\b"))
 RAN_COUNT = re.compile(r"\bran\s+(\d+)\s+tests?\b")
+UNITTEST = re.compile(r"\bran\s+(\d+)\s+tests?(?:\s+in\s+[\d.]+\s*s)?[\s,.;:-]*\b(ok|failed)\b(?:\s*\(([^()]*)\))?")
+UNITTEST_KINDS = ("failures", "errors", "skipped", "expected failures", "unexpected successes")
 SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
 CASE_START = re.compile(r"(?<!\S)(?=(\S+)(\s+)passed\b)")  # at a word start only, so linear
 GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
@@ -64,6 +66,7 @@ TAIL = "Verified by a fresh agent that took no part in the build"
 MAX_BYTES = 2 * 1024 * 1024
 NET_TIMEOUT = 120
 MAX_ROWS = 500
+READ_AS_WRITTEN = "the verifier's table, read as written; this check runs no tests"
 
 
 class CannotCheck(Exception):
@@ -122,6 +125,23 @@ def sha256(path):
         return None
 
 
+def text_sha256(path):
+    """Return the sha256 of a text file in its canonical form (CRLF read as LF), or None when it is absent.
+
+    So a checkout that writes CRLF line endings (core.autocrlf) stamps and checks the same text as one that writes LF.
+    """
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read().replace(b"\r\n", b"\n")).hexdigest()
+    except OSError:
+        return None
+
+
+def same_text(stamped, path):
+    """Say whether a stamped hash names the file: its canonical hash, or (records stamped before) its raw bytes."""
+    return stamped is not None and stamped in (text_sha256(path), sha256(path))
+
+
 def head(repo, rev="HEAD"):
     """Return the production repo's current commit, or the commit a revision names."""
     result = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", f"{rev}^{{commit}}"],
@@ -139,8 +159,8 @@ def in_repo(repo):
 
 
 def lock_hash(spec_dir):
-    """Return the sha256 of the spec folder's tests-lock.json, or 'none' when it has none."""
-    return sha256(os.path.join(spec_dir, "tests-lock.json")) or "none"
+    """Return the canonical sha256 of the spec folder's tests-lock.json, or 'none' when it has none."""
+    return text_sha256(os.path.join(spec_dir, "tests-lock.json")) or "none"
 
 
 def header(text):
@@ -306,6 +326,30 @@ def maven_total(text):
     return total, None if total >= 1 else "no test passed (all were skipped, or none ran)"
 
 
+def unittest_passes(text):
+    """Return (text with each unittest summary read as its ordinary passes, why not); outcome kinds read one by one.
+
+    'Ran N tests ... OK (skipped=s, expected failures=x, unexpected successes=u)' holds N - s - x - u ordinary
+    passes; FAILED, or any failure or error, refuses, and so does a summary with no ordinary pass.
+    """
+    parts, last = [], 0
+    for found in UNITTEST.finditer(text):
+        counts = {}
+        for item in filter(None, (part.strip() for part in (found.group(3) or "").split(","))):
+            kind, _, value = (piece.strip() for piece in item.partition("="))
+            if kind not in UNITTEST_KINDS or kind in counts or not value.isdigit():
+                return text, "its unittest summary names an outcome that cannot be read"
+            counts[kind] = int(value)
+        if found.group(2) == "failed" or counts.get("failures") or counts.get("errors"):
+            return text, "it reports a failure or error count"
+        passes = int(found.group(1)) - sum(counts.get(kind, 0) for kind in UNITTEST_KINDS[2:])
+        if passes < 1:
+            return text, "no test passed (all were skipped, expected failures or unexpected successes)"
+        parts.append(f"{text[last:found.start()]} {passes} passed ")
+        last = found.end()
+    return "".join(parts) + text[last:], None
+
+
 def numbers(patterns, text):
     """Return every integer the patterns capture from the text."""
     return [int(found) for pattern in patterns for found in pattern.findall(text)]
@@ -332,6 +376,9 @@ def ran_verdict(cell):
         return why
     text = CARGO.sub(" ", text)
     text = MAVEN.sub(" ", text) if maven else text
+    text, why = unittest_passes(text)
+    if why:
+        return why
     if NEGATED.search(text):
         return "it says nothing passed or that the run did not pass"
     exits = [int(code) for code in EXIT.findall(text)]
@@ -394,9 +441,10 @@ def stale(spec_dir, repo, rev="HEAD"):
             f"verify.md verified commit {str(commit)[:12]}, but the branch is now at {now[:12]}. "
             "Verify again with a fresh verifier agent; evidence does not carry over to a later commit."
         )
-    if spec_hash != sha256(os.path.join(spec_dir, "spec.md")):
+    if not same_text(spec_hash, os.path.join(spec_dir, "spec.md")):
         found.append("spec.md has changed since it was verified. Verify again against the spec as it is now.")
-    if lock != lock_hash(spec_dir):
+    path = os.path.join(spec_dir, "tests-lock.json")
+    if not (lock == "none" and not os.path.exists(path) or lock != "none" and same_text(lock, path)):
         found.append(
             "tests-lock.json is not the one that was verified. Verify again against the tests as they are now."
         )
@@ -432,7 +480,7 @@ def findings(spec_dir, repo, merge=False, pull_request=False):
 
 def stamp_line(spec_dir, repo):
     """Return the header line a record for the current candidate must carry."""
-    spec_hash = sha256(os.path.join(spec_dir, "spec.md"))
+    spec_hash = text_sha256(os.path.join(spec_dir, "spec.md"))
     if spec_hash is None:
         raise CannotCheck(f"{spec_dir} has no spec.md")
     return (f"- Commit verified: {head(repo)} · Spec: sha256 {spec_hash} · "
@@ -613,7 +661,7 @@ def main(argv=None):
         for finding in found:
             print(f"- {finding}")
         return 1
-    print("verify record: ok" + (" to merge" if args.merge else ""))
+    print("verify record: ok" + (" to merge" if args.merge else "") + f" ({READ_AS_WRITTEN})")
     return 0
 
 

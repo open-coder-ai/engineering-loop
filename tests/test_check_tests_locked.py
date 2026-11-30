@@ -192,6 +192,37 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.assertEqual(saved["tasks"]["T01"]["files"]["tests/test_export.py"], change["to"])
         self.assertEqual(self.verify()[0], 0)
 
+    def test_a_person_approval_is_refused_from_an_agents_shell_and_taken_from_a_persons(self):
+        person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        later = self.commit("[001] T02 tests: weaker")
+        before = self.saved()
+        for marker, value in (("CLAUDECODE", "1"), ("AI_AGENT", "claude-code_1.0_agent"), ("CHOCK_AGENT_COMMIT", "1")):
+            for name in ("person:owner", " Person:Owner "):
+                code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task",
+                                            "T02", "--commit", later, "--reason", "make green", "--approved-by", name,
+                                            env={**person, marker: value})
+                self.assertEqual(code, 1, out + err)
+                self.assertIn(f"the shell is an agent's ({marker}", out)
+                self.assertEqual(self.saved(), before)
+        self.assertEqual(self.verify()[0], 1)
+        code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task", "T02",
+                                    "--commit", later, "--reason", "R2 changed", "--approved-by", "person:owner",
+                                    env=person)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.saved()["changes"][0]["approved_by"], "person:owner")
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_a_reviewing_agent_still_approves_from_an_agents_shell(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        later = self.commit("[001] T02 tests: export again")
+        code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task", "T02",
+                                    "--commit", later, "--reason", "no negative case", "--approved-by",
+                                    "reviewer-agent", env={"CLAUDECODE": "1", "AI_AGENT": "claude-code_1.0_agent"})
+        self.assertEqual(code, 0, out + err)
+
     def commit_specs(self, message):
         """Commit the specs repo."""
         self.git("add", "-A", repo=self.specs)

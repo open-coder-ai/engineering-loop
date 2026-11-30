@@ -13,6 +13,16 @@ import loop_paths  # noqa: E402
 import project_run  # noqa: E402
 
 
+def shell_of(approver):
+    """Return the shell markers a lock approved by this name is recorded with: a person's own terminal for 'person:'.
+
+    check_tests_locked.py refuses a person's name from an agent's shell, so these tests write such a record as a
+    person (or a hand edit) would, to show what delivery does with it.
+    """
+    person = approver.strip().lower().startswith("person:")
+    return {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""} if person else {}
+
+
 class DeliverCase(ItemRepo):
     """An item built and verified as a run builds it, handed to deliver() with the gate the driver really runs."""
 
@@ -165,7 +175,7 @@ class ProjectLock(DeliverCase):
         self.commit(f"[{self.number}] T01 tests: corrected")
         code, out, err = run_script("check_tests_locked.py", "lock", self.second_spec, "--task", "T01", "--also",
                                     "tests/test_export.py", "--repo", self.repo, "--reason", "the test was wrong",
-                                    "--approved-by", approver, env=self.env)
+                                    "--approved-by", approver, env={**self.env, **shell_of(approver)})
         self.assertEqual(code, 0, out + err)
 
     def test_an_edit_with_a_recorded_approved_correction_is_parked(self):

@@ -666,8 +666,21 @@ def drop_entries(data, args):
     return None
 
 
+def names_a_person(name):
+    """Say whether an --approved-by value names a person ('person:<name>'), read as approver() reads it."""
+    return bool(name) and unicodedata.normalize("NFKC", name).strip().lower().startswith("person:")
+
+
 def lock(args):
     """Add a task's test files to the kept lock; a changed locked file needs a reason and an independent approver."""
+    import check_backlog
+
+    signal = check_backlog.agent_signal()
+    if signal and names_a_person(args.approved_by):
+        print(f"tests locked: REFUSED ({args.approved_by} cannot approve from this shell: it names a person, and "
+              f"the shell is an agent's ({signal} is set); a person runs lock in their own terminal, or name the "
+              "reviewing agent)")
+        return 1
     data = load_lock(args.spec_dir)
     files, skipped = files_to_lock(args)
     if files is None:
