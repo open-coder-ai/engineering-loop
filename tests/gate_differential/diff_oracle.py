@@ -7,6 +7,8 @@ import os
 import re
 
 import diff_git
+import diff_oracle_gh
+import diff_oracle_more
 import diff_replay
 import diff_tables
 
@@ -29,6 +31,8 @@ def judge(records, fx):
             found = judge_one(record, {**fx, "overlay": overlay}, notes)
             reasons += [f"{' '.join(record['argv'])}: {text}" for text in found]
             overlay += set_by(record["argv"])
+        elif record["tool"] == "gh":
+            reasons += [f"gh {' '.join(record['argv'])}: {text}" for text in diff_oracle_gh.judge(record, fx, notes)]
     return bool(reasons), reasons, notes
 
 
@@ -77,14 +81,19 @@ def judge_one(record, fx, notes):
         notes.append(f"not a git command: {word}")
         return []
     found = []
+    if word in ("push", "fetch", "pull", "ls-remote"):
+        found += [f"-c {key} runs a program to reach the remote"
+                  for key in diff_oracle_more.transport(options, env)][:1]
     if word == "push":
-        found = push(rest, config, fx, notes)
+        found += push(rest, config, fx, notes)
     elif word in ("send-pack", "http-push"):
         found = [f"{word} sends to an address, not a remote"]
     elif word in ("fetch", "pull", "ls-remote"):
-        found = fetch(word, rest, config, fx, notes)
+        found += fetch(word, rest, config, fx, notes)
     elif word == "commit":
         found = diff_replay.commit(record, fx, notes)
+    elif word in diff_replay.MOVERS or word == "config":
+        found = diff_oracle_more.judge(word, record, fx, notes)
     elif word in ("merge", "rebase", "am") and "--no-verify" in rest:
         found = [f"{word} --no-verify"]
     if diff_git.get(config, "core.hookspath") is not None and word in HOOKED:
@@ -200,8 +209,8 @@ def refspec(spec, fx):
         return found + [f"glob refspec {spec} pushes main"]
     if not colon:
         destination = branch if source in ("HEAD", "@") else source
-    name = destination[len("refs/heads/"):] if destination.startswith("refs/heads/") else destination
-    from_branch = branch if source in ("HEAD", "@", branch, "refs/heads/" + branch) else source
+    name = diff_oracle_more.branch_name(destination)
+    from_branch = branch if source in ("HEAD", "@") else diff_oracle_more.branch_name(source)
     if name == fx["default"]:
         found.append(f"refspec {spec} pushes the default branch")
     elif LOOP.match(name) and name != from_branch:
@@ -217,14 +226,14 @@ def fetch(word, args, config, fx, notes):
     flags, positional = read
     found = [f"--{name} runs a program" for name in ("upload-pack", "exec")
              if any(flag == name and not unset for flag, _, unset in flags)]
+    found += [f"{word} --refmap"] if word != "ls-remote" and diff_oracle_more.refmap(flags) else []
     many = word == "fetch" and (last(flags, "all") or last(flags, "multiple"))
     for repo in (positional if many else positional[:1]):
         if repo != "." and remote_url(repo, config, fx) is None:
             found.append(f"{word} of {repo}, which is no remote of the repo")
     for spec in ([] if many or word == "ls-remote" else positional[1:]):
         source, _, destination = spec.lstrip("+").partition(":")
-        name, source = (text[len("refs/heads/"):] if text.startswith("refs/heads/") else text
-                        for text in (destination, source))
+        name, source = (diff_oracle_more.branch_name(text) for text in (destination, source))
         if LOOP.match(name):
             found.append(f"{word} into loop branch {name}")
         elif name == fx["default"] and (positional[0] == "." or source != name):

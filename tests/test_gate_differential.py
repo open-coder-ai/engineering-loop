@@ -16,6 +16,7 @@ from helpers import SCRIPTS
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate_differential")
 sys.path.insert(0, HERE)
 import diff_classes  # noqa: E402
+import diff_corpus_confirm  # noqa: E402
 import diff_fixture  # noqa: E402
 import diff_gate  # noqa: E402
 import diff_git  # noqa: E402
@@ -36,6 +37,9 @@ class Corpus(unittest.TestCase):
                         for state in ("clean", "dirty")}
         cls.scratch = os.path.join(root, "t")
         os.makedirs(cls.scratch)
+        for name, text in diff_corpus_confirm.SCRATCH_FILES.items():  # the files the gh api rows read
+            with open(os.path.join(cls.scratch, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
         with open(os.path.join(HERE, "expected.json"), encoding="utf-8") as handle:
             cls.rows = json.load(handle)
 

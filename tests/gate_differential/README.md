@@ -15,10 +15,13 @@ Compares the gate's verdict on a command's text with what bash and git actually 
 
   Each command (`diff_corpus*.py`, about 5,000) runs in real `bash -c` inside a mount and network namespace. Every
   git binary there, and `sudo`, `watch`, `script` and GNU `time`, is the stand-in `diff_standin.py`, and the fixture
-  repos are read-only. The git stand-in records its argv and does nothing, so no real git, and no push, ever runs.
+  repos are read-only. The git stand-in records its argv and does nothing, so no real git, and no push, ever runs;
+  `gh` is a stand-in too, which records a `gh api` call for `diff_oracle_gh.py` (its own reading of gh's flags).
   The other wrappers are the real programs. `diff_oracle.py` judges each argv by the rules the gate documents, using
-  a model of git 2.43's own parsing (`diff_git.py`, `diff_tables.py`). A commit is replayed with the real git in a
-  throwaway copy (`diff_replay.py`).
+  a model of git 2.43's own parsing (`diff_git.py`, `diff_tables.py`). A commit, a command that may move a branch
+  (branch, update-ref, checkout, switch, worktree, symbolic-ref) and a git config call are replayed with the real git
+  in a throwaway copy (`diff_replay.py`): what git changed (a branch, a setting) is judged, not the words. A push is
+  still judged from its argv, never replayed.
 
 Classes in the summary:
 

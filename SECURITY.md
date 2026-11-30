@@ -67,10 +67,38 @@ which is the list to read before you decide a refusal that did not happen is a v
   pathlib's `/`, `chr()`, implicit string concatenation, `os.chdir` then a relative open, `exec` of decoded text),
   and launchers the gate does not read (`npx`, `uv run`, `python3 -m <module>`, `php -r`, `awk`, `tclsh`,
   `find -exec sh -c '{}'`).
-- **Git settings that run a command are not identity keys.** The gate refuses a write of the settings that name or
-  re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`, `pushInsteadOf`, `remote.pushDefault`,
-  `branch.*.remote`, `pushRemote`, includes, `core.worktree`) where item sessions work. It does not refuse
-  `remote.*.receivepack`, `remote.*.uploadpack`, `*.proxy` or a `credential.helper` of `!...` by that rule.
+- **The plugin guards its own files from any folder, by one rule.** In any command the gate judges, from any
+  folder, known repo or not, a word that resolves to the plugin folder the gate runs from (an installed copy or a
+  checkout, symbolic links resolved), to a path under it, or exactly to a folder above it counts as a write to it,
+  unless the program only reads: `cat`, `less`, `head`, `tail`, `ls`, `stat`, `wc`, `grep`, `diff`, `file`, `du`,
+  `echo` and the like, `find` without `-delete`, `-exec`, `-execdir` or `-ok`, and git `log`, `show`, `diff`,
+  `status`, `ls-files`, `rev-parse`, `cat-file`, `blame`, `grep` and `ls-tree`. The words of a command piped into
+  `xargs` or `parallel` running another program count as that program's. An interpreter or shell only reads its
+  script, a copy only reads its sources, tar counts only the folder it extracts into and the archive it writes, a
+  copy's or move's destination counts as a folder above the plugin only when what it copies would land on the way
+  (`cp -rT`, `x/.`, a source of that name), and `/` counts only for removers (`rm`, `mv`, `chmod`, `find`, ...). An
+  inline program (`python -c`, `node -e`, ...) with a write or remove call is refused when a quoted literal or word
+  in it resolves to the plugin folder, a path under it, or exactly a folder above it. A git command that rewrites
+  the work tree (`checkout`, `restore`, `reset`, `stash`, `clean`, `merge`, `pull`, ...) in a repo inside or holding
+  the plugin folder is refused too, unless every pathspec lands elsewhere. The one exception is the plugin's own
+  development: the folder inside the repo the command runs in, and that repo off an item branch. Not seen: a path
+  built at run time (`$(echo <plugin>)`, `/proc/self/cwd` from inside it), a folder that arrives on stdin
+  (`xargs -I{} env -C {} ...`), and a program that writes by its own code; the driver's plugin pin, which stops a
+  project when the plugin's files change, is the backstop for whatever the gate does not read.
+- **Git settings are refused by a fixed list.** Where item sessions work, the gate refuses a `git config` write of
+  the settings that name or re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`,
+  `pushInsteadOf`, `remote.pushDefault`, `branch.*.remote`, `pushRemote`, includes, `core.worktree`) and of the
+  settings whose value is a command git runs later (`core.sshCommand`, `core.fsmonitor`, `core.pager`, `core.editor`,
+  `core.askPass`, `core.gitProxy`, `sequence.editor`, `diff.external`, `diff.*.textconv`, `diff.*.command`,
+  `merge.*.driver`, `credential.helper` and `credential.*.helper`, `filter.*.clean`, `smudge` and `process`,
+  `gpg.program`, `gpg.ssh.defaultKeyCommand`, `core.alternateRefsCommand`, `mergetool.*.cmd`, `difftool.*.cmd`,
+  `sendemail.sendmailcmd`, `browser.*.cmd`, `pager.*`, `remote.*.uploadpack`, `remote.*.receivepack`,
+  `uploadpack.packObjectsHook`, `protocol.*.allow`), judging the last `--file` given, as git writes it, and a
+  `--file` that is the global, XDG or system config as `--global` or `--system`. A fetch, pull, push or ls-remote
+  given `-c` of a setting that reaches the remote through a program (`core.sshCommand`, `core.gitProxy`,
+  `core.askPass`, `remote.*.uploadpack`, `remote.*.receivepack`, `protocol.*.allow`, a credential helper) is refused
+  in a known repo. It does not refuse `*.proxy` by
+  that rule, nor a setting outside the list.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
 - **The approved test commands are not sandboxed.** They run in four places: preflight check 6 (at `start`,
