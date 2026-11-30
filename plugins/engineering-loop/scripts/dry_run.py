@@ -18,6 +18,7 @@ import project_guard
 import project_run
 import scrub_content
 from collect_run_summary import STAGES
+from guard_checks.report import esc
 from loop_md import command_value, console_replace, shell_command, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -604,14 +605,18 @@ def project_checks(sandbox, case):
 
 
 def denied_call(denial):
-    """Return a denied call as its tool and the first line of its command (or its path or pattern), cut short."""
+    """Return a denied call as its tool and the first line of its command (or path or pattern), cut short, escaped.
+
+    The text comes from a session's output, so every control and format character is written as an escape: it
+    cannot move the cursor, erase or reorder a report line on the person's terminal.
+    """
     denial = denial if isinstance(denial, dict) else {}
     given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
     what = next((given[key] for key in ("command", "file_path", "path", "pattern", "url")
                  if isinstance(given.get(key), str)), None)
-    lines = (json.dumps(given, sort_keys=True) if what is None else what).strip().splitlines() or [""]
+    lines = (json.dumps(given, sort_keys=True) if what is None else what).strip().replace("\r\n", "\n").split("\n")
     cut = len(lines[0]) > SHOWN or len(lines) > 1
-    return f"{denial.get('tool_name') or 'unknown tool'}: {lines[0][:SHOWN]}{' ...' if cut else ''}"
+    return f"{esc(denial.get('tool_name') or 'unknown tool')}: {esc(lines[0][:SHOWN])}{' ...' if cut else ''}"
 
 
 def session_notes(status, outputs):
@@ -623,14 +628,15 @@ def session_notes(status, outputs):
     owner, lines, total = {}, [], 0
     for name, entry in ((status or {}).get("items") or {}).items():
         modes = [str(mode) for mode in (entry.get("session_modes") or [] if isinstance(entry, dict) else [])]
-        lines.append(f"{name}: {len(modes)} session(s), mode {', '.join(modes) or 'none recorded'}")
+        lines.append(esc(f"{name}: {len(modes)} session(s), mode {', '.join(modes) or 'none recorded'}"))
         owner.update(zip(entry.get("session_ids") or [] if isinstance(entry, dict) else [],
                          ((name, mode) for mode in modes)))
     for file_name, text in outputs:
         result = project_run.result_of_output(text) or {}
         found = result.get("permission_denials")
         name, mode = owner.get(result.get("session_id"), (None, None))
-        who = f"{name}, {mode} mode" if name else "no item's session_id"
+        who = esc(f"{name}, {mode} mode") if name else "no item's session_id"
+        file_name = esc(file_name)
         if not isinstance(found, list):
             lines.append(f"{file_name} ({who}): denied calls unknown, its output has no permission_denials list")
             continue

@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import tempfile
+import unicodedata
 import unittest
 
 from helpers import SCRIPTS, run_script, write
@@ -143,6 +144,19 @@ class SessionNotes(unittest.TestCase):
             "  denied Glob: **/*.md", '  denied Odd: {"n": 1}', "  denied unknown tool: {}",
             "session-0004.out (no item's session_id): denied calls unknown, its output has no permission_denials list",
             "denied calls listed by the driver's 3 session output(s): 4"])
+
+    def test_control_and_format_characters_from_a_session_are_escaped_in_every_note(self):
+        status = {"items": {"W\u202e001": {"session_ids": ["a"], "session_modes": ["strict\x1b[2K"]}}}
+        denials = [{"tool_name": "Bash\x08", "tool_input": {"command": "git status\x1b[2K\rPASS \u202eevil"}},
+                   {"tool_name": "Bash", "tool_input": {"command": "ls\r\nsecond"}}]
+        lines = dry_run.session_notes(status, [("session-\x1b0001.out", json.dumps(
+            {"session_id": "a", "permission_denials": denials}))])
+        for line in lines:
+            self.assertFalse([char for char in line if unicodedata.category(char) in ("Cc", "Cf")], repr(line))
+        self.assertIn("  denied Bash\\x08: git status\\x1b[2K\\x0dPASS \\u202eevil", lines)
+        self.assertIn("  denied Bash: ls ...", lines)
+        self.assertEqual(lines[0], "W\\u202e001: 1 session(s), mode strict\\x1b[2K")
+        self.assertIn("session-\\x1b0001.out (W\\u202e001, strict\\x1b[2K mode): 2 denied call(s)", lines)
 
     def test_a_long_command_is_cut_to_its_start(self):
         line = dry_run.denied_call({"tool_name": "Bash", "tool_input": {"command": "x" * 500}})
