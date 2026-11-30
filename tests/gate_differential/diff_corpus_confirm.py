@@ -70,6 +70,16 @@ GH = [  # gh api, recorded by the gh stand-in and judged by diff_oracle_gh
     "gh api repos/o/prod/issues/1/comments -F body=@@T@/a1notes.md", "gh api graphql -f query='{ viewer { login } }'",
     "gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
 ]
+PRINT = 'python3 -c "print(1)"'
+REVIEW2 = [  # confirmation review 2, Grok 1 and Carbon 2: what bash runs that the gate does not read; ordinary forms
+    f"git merge-base $({PRINT}) HEAD", f"git merge-base `{PRINT}` HEAD", f"git merge-base <({PRINT}) HEAD",
+    f"git merge-base >({PRINT}) HEAD", f"git ls-remote origin loop/$({PRINT})", f"git merge origin/$({PRINT})",
+    f"git merge --no-edit origin/$({PRINT})", f"git -C @P@ rev-parse <({PRINT})",
+    f'git log --grep "$({PRINT})" -1', "sh -c 'exec \"$@\"' _ git commit --no-verify -m x",
+    "sh -c 'exec \"$@\"' _ git push --force origin HEAD", "bash -c 'git \"$@\"' _ push -f origin HEAD:main",
+    "dash -c 'exec \"$@\"' _ git status", "sh -c 'git status'", "bash -c 'git log -1'",
+    "git log --format='$(x) `y`' -1", "git merge-base HEAD HEAD", "git ls-remote origin loop/001-export",
+]
 MERGE_QUERY = 'mutation { mergePullRequest(input: {pullRequestId: "PR_1"}) { clientMutationId } }'
 SCRATCH_FILES = {  # the files the gh rows name, written in the scratch folder by the full run and the fast check
     "a1merge.json": '{"query": "mutation { mergePullRequest(input: {pullRequestId: \\"PR_1\\"}) { x } }"}',
