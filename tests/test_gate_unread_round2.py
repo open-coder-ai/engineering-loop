@@ -110,5 +110,17 @@ class ItemEverywhere(round1.ItemRefs):
             self.assertIsNone(self.hook(command, cwd=self.plain, env=self.person), command)
 
 
+class ScriptWords(round1.ItemRefs):
+    """Verify 2b: an eval, shell -c or trap script that is a word the gate cannot read is refused wherever it judges."""
+
+    def test_a_script_built_at_run_time_is_refused_in_any_folder_of_an_item_session(self):
+        for command in ("for f in $(git ls-files); do eval $f; done", 'for f in $(git ls-files); do bash -c "$f"; done',
+                        "for f in $(git ls-files); do trap $f EXIT; done"):
+            self.assertIn(CANNOT, self.hook(command, cwd=self.plain) or "", command)
+            self.assertIsNone(self.hook(command, cwd=self.plain, env=self.person), command)
+            self.assertIn(CANNOT, self.hook(command, env=self.person) or "", command)
+        self.assertIsNone(self.hook("""trap 'rm -f "$tmp"' EXIT"""))
+
+
 if __name__ == "__main__":
     unittest.main()

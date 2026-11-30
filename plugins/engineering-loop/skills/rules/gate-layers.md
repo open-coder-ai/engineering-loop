@@ -79,7 +79,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   or `eval` (also behind `env` or `command`) is refused: its script or words come from input the gate does not read
   (an `xargs wc -l` fed by git's `ls-files` passes). A shell fed a heredoc, or one file the gate reads (`sh < f`, `cat f | sh`),
   is read as that script, and is silent when the file does not exist. In an item session all of this holds in every
-  folder, a repo the loop does not know included. Not refused: a variable whose value is code a later expansion runs (an arithmetic subscript
+  folder, a repo the loop does not know included, and so does the refusal of an `eval`, `trap` or shell `-c` whose
+  script is only a word the gate cannot read (`eval $f`, `bash -c "$f"`, `trap $f EXIT`). Not refused: a variable whose value is code a later expansion runs (an arithmetic subscript
   `a[$x]`, `${x@P}`), a script file a shell runs that the command did not write, and any of these in a folder the
   loop does not know in a person's own session.
 - Item sessions. The driver starts each item session with `ENGINEERING_LOOP_ITEM_SESSION=1` in its launch

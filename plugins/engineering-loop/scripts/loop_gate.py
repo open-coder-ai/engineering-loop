@@ -1308,6 +1308,8 @@ def programs(command, cwd, variables=None):
         """Record a command, or the commands it runs: a shell -c, an eval, a trap, xargs, parallel, find -exec."""
         if program_name(tokens[0]) == "trap" and tokens[1:2] and not tokens[1].startswith("-"):
             found.append(([SCRIPT, tokens[1]], folder, text))  # a trap's string is a script, run later
+            if only_expansions(tokens[1]):
+                found.append(([BUILT, tokens[1]], folder, text))
             found.extend(programs(tokens[1], folder, variables))
         inner = inner_command(tokens)
         if inner:
@@ -2471,7 +2473,7 @@ class Judge:
             elif tokens[0] == UNPARSED:
                 found += self.unreadable(folder, "its quoting cannot be read") if GITWORD.search(tokens[1]) else []
             elif tokens[0] == BUILT:
-                found += [f"{UNREADABLE} (eval or a shell -c runs a script built at run time)."] if known(
+                found += [f"{UNREADABLE} (eval, a trap or a shell -c runs a script built at run time)."] if judges(
                     folder) else []
             elif tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
