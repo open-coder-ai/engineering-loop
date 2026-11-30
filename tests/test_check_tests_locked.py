@@ -214,6 +214,16 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.assertEqual(self.saved()["changes"][0]["approved_by"], "person:owner")
         self.assertEqual(self.verify()[0], 0)
 
+    def test_the_docs_say_the_person_refusal_checks_the_environment_only(self):
+        plugin = os.path.dirname(SCRIPTS)
+        for name, says in (("README.md", "that checks the environment only, the record is still a claim that proves "
+                            "nothing, and a changed locked test still needs a person at merge"),
+                           (os.path.join("skills", "rules", "SKILL.md"), "That is a check of the environment only")):
+            with open(os.path.join(plugin, name), encoding="utf-8") as handle:
+                text = " ".join(handle.read().split())
+            self.assertIn(says, text, name)
+            self.assertNotIn("refused from an agent's shell", text, name)
+
     def test_a_reviewing_agent_still_approves_from_an_agents_shell(self):
         self.lock("--task", "T01", "--commit", self.tests)
         write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")

@@ -353,16 +353,33 @@ class VerifyRecord(RepoCase):
         write(self.spec, "spec.md", SPEC.replace("CSV", "TSV").replace("\n", "\r\n"))
         self.refused("spec.md has changed since it was verified")
 
-    def test_a_record_stamped_on_the_raw_bytes_before_still_stands(self):
-        self.record()
+    def test_a_new_stamp_is_marked_as_hashed_over_the_text_and_only_an_unmarked_one_is_read_as_raw_bytes(self):
+        lf, crlf = hashlib.sha256(SPEC.encode()).hexdigest(), hashlib.sha256(SPEC.replace("\n", "\r\n").encode())
+        crlf = crlf.hexdigest()
+        marked = self.stamp()
+        self.assertIn(" · Hashed: text, LF line endings · Verified by", marked)
+        unmarked = marked.replace(" · Hashed: text, LF line endings", "")
+        self.record(header=unmarked)
+        self.assertEqual(self.check("--merge")[0], 0)
+        self.record(header=unmarked.replace("Spec: sha256 ", "Spec: sha256 [").replace(" · Tests", "] · Tests"))
+        self.assertEqual(self.check("--merge")[0], 0)
         self.crlf("spec.md")
-        old = self.stamp().replace(hashlib.sha256(SPEC.encode()).hexdigest(), hashlib.sha256(
-            SPEC.replace("\n", "\r\n").encode()).hexdigest())
-        self.record(header=old)
+        self.record(header=unmarked.replace(lf, crlf))
         self.assertEqual(self.check("--merge")[0], 0)
-        write(self.spec, "spec.md", SPEC)
-        self.record(header=self.stamp().replace("Spec: sha256 ", "Spec: sha256 [").replace(" · Tests", "] · Tests"))
+        self.record(header=marked.replace(lf, crlf))
+        self.refused("spec.md has changed since it was verified", "--merge")
+        self.record(header=marked)
         self.assertEqual(self.check("--merge")[0], 0)
+        lock = '{\n  "changes": [],\n  "tasks": {}\n}\n'
+        write(self.spec, "tests-lock.json", lock.replace("\n", "\r\n"))
+        raw = hashlib.sha256(lock.replace("\n", "\r\n").encode()).hexdigest()
+        for header in (unmarked.replace(lf, crlf).replace("Tests lock: sha256 none", f"Tests lock: sha256 {raw}"),
+                       self.stamp()):
+            self.record(header=header)
+            self.assertEqual(self.check("--merge")[0], 0, header)
+            write(self.spec, "tests-lock.json", lock.replace("\n", "\r\r\n"))
+            self.refused("tests-lock.json is not the one that was verified", "--merge")
+            write(self.spec, "tests-lock.json", lock.replace("\n", "\r\n"))
 
     def item(self):
         """Make the spec folder an item of a project."""
@@ -440,11 +457,18 @@ class VerifyRecord(RepoCase):
         for line in ("Ran 2 tests in 0.001s OK (skipped=1, expected failures=1)",
                      "Ran 3 tests in 0.001s OK (skipped=1, expected failures=2)",
                      "Ran 1 test in 0.001s OK (unexpected successes=1)", "Ran 2 tests in 0.001s OK (skipped=1, x=1)",
-                     "Ran 2 tests in 0.001s OK (skipped=1, skipped=1)", "Ran 3 tests in 0.01s OK, 4 passed"):
+                     "Ran 2 tests in 0.001s OK (skipped=1, skipped=1)", "Ran 3 tests in 0.01s OK, 4 passed",
+                     "Ran 2 tests OK [skipped=2]", "Ran 2 tests in 0.002s OK 2 skipped",
+                     "Ran 2 tests in 0.002s OK, 2 skipped", "Ran 2 tests in 0.002s OK - skipped: 2",
+                     "Ran 2 tests in 0.002s OK skipped=2", "Ran 2 tests in 0.002s OK (skipped=2",
+                     "Ran 2 tests in 0.002s OK {skipped=2}", "Ran 2 tests in 0.002s OK 2 tests skipped",
+                     "Ran 2 tests in 0.002s OK [expected failures=2]", "Ran 2 tests in 0.002s OK unexpected successes=2",
+                     "Ran 3 tests in 0.002s OK (skipped=1) [expected failures=2]"):
             self.assertIsNotNone(verify_record.ran_verdict(line), line)
         for line in ("Ran 3 tests in 0.001s OK (skipped=1, expected failures=1)",
                      "Ran 4 tests in 0.001s OK (skipped=1, expected failures=2)",
-                     "Ran 3 tests in 0.01s OK, 3 passed", "Ran 3 tests in 0.01s\n\nOK"):
+                     "Ran 3 tests in 0.01s OK, 3 passed", "Ran 3 tests in 0.01s\n\nOK",
+                     "Ran 3 tests in 0.002s OK [skipped=2]", "Ran 3 tests in 0.002s OK, 1 skipped, expected failures=1"):
             self.assertIsNone(verify_record.ran_verdict(line), line)
 
     def test_a_runner_summary_in_the_bun_node_and_jest_forms_is_read(self):

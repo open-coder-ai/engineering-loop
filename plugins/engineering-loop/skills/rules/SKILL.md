@@ -175,9 +175,10 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    `[spec-folder]/tests-lock.json`, with the fixtures they read and the test runner's configuration. A locked file
    changes only through a recorded correction with a reason and an approver: the reviewer, security reviewer or verifier agent (`reviewer-agent`, `security-reviewer-agent`,
    `verifier-agent`, compared without plugin prefix, case or separators) or a person (`person:<name>`), never the
-   implementer, builder, orchestrator or test author. `lock` refuses `person:<name>` from an agent's shell
-   (`CLAUDECODE=1`, `AI_AGENT` or `CHOCK_AGENT_COMMIT` set, as `check_backlog.py approve` reads them), so a person
-   records their own approval in their own terminal. That
+   implementer, builder, orchestrator or test author. `lock` refuses `--approved-by person:<name>` while an agent
+   marker is set (`CLAUDECODE=1`, a non-empty `AI_AGENT`, or `CHOCK_AGENT_COMMIT`, read as `check_backlog.py approve`
+   reads them). That is a check of the environment only: a shell without the markers, or a hand edit of the lock,
+   still records the claim, and a changed locked test still needs a person at merge, as below. That
    record is written by whoever calls `lock`: it records a claim of approval and does not prove one. Once
    a task's lock file exists, which the build skill creates for every task, a commit subject authorises nothing;
    with no lock file the older commit-subject rule applies. The local merge check accepts a locked test changed with
