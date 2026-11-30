@@ -26,6 +26,9 @@ PLAN = """# Plan 001: Export
 ### T07: module folder, small
 - Sizing: files [2: src/reports/export.py, tests/test_export.py] · module [src/reports] · public interface [no] · data or migration [no] · config or CI [no] → [small]
 
+### T08: misspelled path
+- Sizing: files [2: src/reports/export.py, tests/test_export.py] · module [src/reports] · public interface [no] · data or migration [no] · config or CI [no] → [smal]
+
 ### T04: incomplete
 - Sizing: files [1: a.py] · module [core]
 """
@@ -54,6 +57,12 @@ class CheckSizing(RepoCase):
         code, out, _ = self.sizing("T01")
         self.assertEqual(code, 0, out)
         self.assertIn("declared 2, actual 2", out)
+
+    def test_a_path_that_is_not_exactly_small_or_full_is_refused(self):
+        write(self.repo, "src/reports/export.py", "x = 1\n")
+        code, out, err = self.sizing("T08")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("'smal', not exactly small or full", err)
 
     def test_files_written_to_the_specs_repo_do_not_count(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")

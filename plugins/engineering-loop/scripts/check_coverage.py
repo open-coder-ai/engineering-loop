@@ -131,6 +131,9 @@ def task_findings(plan_text, repo):
     findings, after, owner, packs = [], {}, {}, []
     known = [cells[0] for cells in table_rows(section(plan_text, "Requirement coverage"))]
     named = set()
+    findings += [f"{task}: more than one task is headed ### {task} (give each task its own ID)"
+                 for task in duplicates((task, None) for task in ids)]
+    ids = list(dict.fromkeys(ids))
     for task in ids:
         text = "\n".join(task_entry(plan_text, task))
         cited, wide = cited_ids(entry_field(text, "Requirements"))
@@ -141,11 +144,13 @@ def task_findings(plan_text, repo):
             if ref not in known:
                 findings.append(f"{task}: Requirements names {ref}, which is not in the coverage table")
         named.update(cited)
+        why = io.StringIO()
         try:
-            with contextlib.redirect_stderr(io.StringIO()):
+            with contextlib.redirect_stderr(why):
                 block = parse_block((re.search(r"Sizing:(.*)", text) or [None, ""])[1])
         except SystemExit:
-            findings.append(f"{task}: the sizing block is missing or incomplete (files, module and the three flags)")
+            reason = why.getvalue().strip()[len("error: "):] or "files, module, the three flags, → small or full"
+            findings.append(f"{task}: the sizing block is missing or incomplete ({reason})")
             continue
         after[task] = [ref for ref in re.findall(r"\bT\d+\b", entry_field(text, "After") or "")]
         for ref in after[task]:
@@ -165,6 +170,9 @@ def task_findings(plan_text, repo):
             findings.append(f"{task}: public interface is yes, so Interfaces: must name them")
         found = select_checks.areas_of_plan(areas, plan_text, task, sensitive)
         planned = planned_areas(text)
+        findings += [f"{task}: Checks names {name}, which is not a check pack (known: {', '.join(sorted(areas))})"
+                     for name in planned if name not in areas]
+        planned = [name for name in planned if name in areas]
         findings += [f"{task}: Checks lacks {name} ({why})" for name, why in sorted(found.items())
                      if name not in planned]
         risk = (re.search(r"Risk:\s*(\w+)", text) or [None, ""])[1].lower()
@@ -236,6 +244,9 @@ def show_task(spec_dir, task, repo="."):
     entry = task_entry(plan_text, task)
     if not entry:
         stop(f"plan.md has no task {task} under '## Tasks'")
+    headings = [line for line in entry if re.match(rf"^### {re.escape(task)}\b", line)]
+    if len(headings) > 1:
+        stop(f"plan.md has {len(headings)} tasks headed ### {task}; give each task its own ID, then run the plan check")
     text = "\n".join(entry)
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
     wanted, wide = cited_ids(entry_field(text, "Requirements"))

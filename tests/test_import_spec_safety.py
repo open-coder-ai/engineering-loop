@@ -91,20 +91,22 @@ class Whole(Case):
         self.failing(out)
         self.assertEqual(sorted(os.listdir(out)), ["notes.txt"])
 
-    def test_a_fault_on_the_third_move_takes_back_the_files_already_moved(self):
+    def test_a_fault_on_the_third_file_takes_back_the_files_already_written(self):
         out = os.path.join(self.tmp, "held")
         write(out, "notes.txt", "mine\n")
-        real, calls = os.replace, []
+        real, calls = open, []
 
-        def replace(source, target):
-            """Fail the third move."""
-            calls.append(target)
-            if len(calls) == 3:
-                raise OSError("disk full")
-            real(source, target)
+        def fail_third(path, mode="r", *args, **kwargs):
+            """Fail the third file written into the folder."""
+            if os.path.dirname(path) == out and "x" in mode:
+                calls.append(path)
+                if len(calls) == 3:
+                    raise OSError("disk full")
+            return real(path, mode, *args, **kwargs)
 
-        with mock.patch("os.replace", replace), self.assertRaises(OSError):
+        with mock.patch("builtins.open", fail_third), self.assertRaises(OSError):
             import_spec.run(os.path.join(FIXTURES, SAMPLES["openspec"]), out, None, None)
+        self.assertEqual(len(calls), 3)
         self.assertEqual(sorted(os.listdir(out)), ["notes.txt"])
         self.assertEqual([name for name in os.listdir(self.tmp) if name.startswith(".")], [])
 

@@ -15,6 +15,7 @@ FLAGS = (
     ("data or migration", "data_or_migration"),
     ("config or CI", "config_or_ci"),
 )
+PATHS = ("small", "full")
 PATTERNS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sizing_patterns.json")
 
 
@@ -42,12 +43,15 @@ def parse_block(line):
     count = re.match(r"\d+", fields.get("files", ""))
     if missing or not count:
         stop(f"sizing block is incomplete (missing: {', '.join(missing) or 'file count'})")
+    way = path.replace("[", "").replace("]", "").strip()
+    if way not in PATHS:
+        stop(f"sizing block path is {way or 'empty'!r}, not exactly small or full (write → [small] or → [full])")
     listed = fields["files"][count.end():].lstrip(": ")
     block = {
         "count": int(count.group()),
         "files": [name.strip(" `") for name in listed.split(",") if name.strip(" `")],
         "module": fields["module"].strip(" `"),
-        "path": path.replace("[", "").replace("]", "").strip().lower(),
+        "path": way,
     }
     for name, key in FLAGS:
         block[key] = not fields[name].lower().startswith("no")

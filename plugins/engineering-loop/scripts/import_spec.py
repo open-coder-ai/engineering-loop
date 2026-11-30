@@ -39,29 +39,64 @@ def refuse_unsafe(out):
         stop(f"{out} already holds {', '.join(held)}: import into an empty folder, or review and merge by hand")
 
 
+LOCK = ".import-spec.lock"
+
+
 def write_whole(out, files):
-    """Write the six files into a staging folder beside out, then move them in: all of them or none."""
+    """Write the six files: a new folder is published by one rename, an existing one under a lock, no file replaced."""
+    data = {name: files[name].encode("utf-8") for name in check_backlog.FILES}
+    if os.path.isdir(out):
+        return write_into(out, data)
     parent = os.path.dirname(os.path.abspath(out))
     os.makedirs(parent, exist_ok=True)
-    stage, moved = tempfile.mkdtemp(dir=parent, prefix=".import-spec-"), []
+    stage = tempfile.mkdtemp(dir=parent, prefix=".import-spec-")
     try:
         for name in check_backlog.FILES:
-            with open(os.path.join(stage, name), "w", encoding="utf-8", newline="\n") as handle:
-                handle.write(files[name])
-        if not os.path.exists(out):
-            os.chmod(stage, 0o755)
-            os.replace(stage, out)
-            return
+            with open(os.path.join(stage, name), "wb") as handle:
+                handle.write(data[name])
+        os.chmod(stage, 0o755)
+        try:
+            os.rename(stage, out)
+        except OSError as error:
+            if not os.path.isdir(out):
+                raise
+            stop(f"{out} was created while the import ran ({error.strerror}); nothing was written: run it again")
+    finally:
+        loop_paths.rmtree(stage, ignore_errors=True)
+
+
+def write_into(out, data):
+    """Write the six files into an existing folder: serialised by a lock, each created only if absent, all or none.
+
+    Recovery: an import that is killed leaves the lock, and the next import refuses until a person has checked the
+    files it names and removed them and the lock.
+    """
+    lock = os.path.join(out, LOCK)
+    try:
+        handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        stop(f"{lock} exists: another import is writing to {out}, or one was stopped part way. If none is running, "
+             f"check the files it lists ({', '.join(check_backlog.FILES)}), delete the ones it wrote, then the lock")
+    created = []
+    try:
+        os.write(handle, ("\n".join(check_backlog.FILES) + "\n").encode("utf-8"))
+        os.close(handle)
+        handle = None
+        refuse_unsafe(out)  # again, under the lock: a file written since the first check is not written over
         for name in check_backlog.FILES:
-            os.replace(os.path.join(stage, name), os.path.join(out, name))
-            moved.append(name)
+            with open(os.path.join(out, name), "xb") as target:
+                created.append(name)
+                target.write(data[name])
     except BaseException:
-        for name in moved:  # refuse_unsafe saw none of the six in out, so taking them back restores it
+        for name in created:  # each was created by this import (mode x), so removing it restores the folder
             with contextlib.suppress(OSError):
                 os.remove(os.path.join(out, name))
         raise
     finally:
-        loop_paths.rmtree(stage, ignore_errors=True)
+        if handle is not None:
+            os.close(handle)
+        with contextlib.suppress(OSError):
+            os.remove(lock)
 
 
 def run(source, out, kind, architecture):
