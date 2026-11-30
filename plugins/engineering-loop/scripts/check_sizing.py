@@ -16,7 +16,7 @@ FLAGS = (
     ("config or CI", "config_or_ci"),
 )
 PATH = re.compile(r"\s*(?:\[\s*(small|full)\s*\]|(small|full))\s*", re.IGNORECASE)  # one bracket pair at most
-TASK_HEADING = re.compile(r"^ {0,3}###[ \t]+(T\d+)\b", re.IGNORECASE)
+TASK_HEADING = re.compile(r"^ {0,3}###[ \t]+(T[0-9]+)(?![0-9A-Za-z_])", re.IGNORECASE)
 PATTERNS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sizing_patterns.json")
 
 

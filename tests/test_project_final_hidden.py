@@ -64,6 +64,10 @@ class HiddenByHtml(FinalRepo):
             self.assertIn(f"| H1 | {words} | W001 |", self.record())
             self.assert_ok()
 
+    def test_an_escaped_backtick_opens_no_code_span_so_the_comment_is_refused(self):
+        self.wrapped(f"{TABLE}{ROW}Read \\`<!--\\` here\n")
+        self.refused(SAYS)
+
     def test_an_inline_comment_after_the_table_is_refused(self):
         self.wrapped(f"{TABLE}{ROW}x <!-- y -->\n")
         self.refused(SAYS)

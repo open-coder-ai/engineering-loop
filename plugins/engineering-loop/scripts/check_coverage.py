@@ -128,6 +128,22 @@ def span_finding(span):
     return f"Requirements names {span}, a range of more than {MAX_RANGE} IDs (name them, or split it)"
 
 
+FIELDS = ("Requirements", "Approach sections", "After", "Do", "Done when", "Test files", "Interfaces", "Sizing", "Risk",
+          "Checks")
+TASK_REF = re.compile(r"\bT[0-9]+(?![0-9A-Za-z_])", re.IGNORECASE)
+LIKE_HEADING = re.compile(r"^\s*#{1,6}\s*T[0-9]+(?![0-9A-Za-z_])", re.IGNORECASE)
+
+
+def entry_problems(task, lines):
+    """Return a finding for each field the entry gives twice, and each other line that reads as a task heading."""
+    text = "\n".join(lines)
+    found = [f"{task}: the entry gives '{name}:' {count} times; give each field once"
+             for name in FIELDS if (count := len(re.findall(rf"(?:^[ \t]*[-*+]?[ \t]*|·[ \t]*){re.escape(name)}:",
+                                                            text, re.MULTILINE))) > 1]
+    return found + [f"{task}: the entry holds '{line.strip()}', which reads as a task heading; write each task under "
+                    "its own '### T..' heading, once" for line in lines[1:] if LIKE_HEADING.match(line)]
+
+
 def task_findings(plan_text, repo):
     """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks."""
     ids = [task for task in map(task_id, section(plan_text, "Tasks")) if task]
@@ -142,6 +158,7 @@ def task_findings(plan_text, repo):
                  for task in duplicates((task, None) for task in ids)]
     ids = list(dict.fromkeys(ids))
     for task in ids:
+        findings += entry_problems(task, task_entry(plan_text, task))
         text = "\n".join(task_entry(plan_text, task))
         cited, wide = cited_ids(entry_field(text, "Requirements"))
         findings += [f"{task}: {span_finding(span)}" for span in wide]
@@ -159,7 +176,7 @@ def task_findings(plan_text, repo):
             reason = why.getvalue().strip()[len("error: "):] or "files, module, the three flags, → small or full"
             findings.append(f"{task}: the sizing block is missing or incomplete ({reason})")
             continue
-        after[task] = [ref for ref in re.findall(r"\bT\d+\b", entry_field(text, "After") or "")]
+        after[task] = [ref.upper() for ref in TASK_REF.findall(entry_field(text, "After") or "")]
         for ref in after[task]:
             if ref not in ids or ref == task:
                 findings.append(f"{task}: After names {ref}, which is not another task of the plan")
@@ -258,7 +275,8 @@ def show_task(spec_dir, task, repo="."):
     numbers = re.findall(NUMBER, (re.search(r"Approach sections:\s*([^·\n]*)", text) or [None, ""])[1])
     print(f"task {task} in plan.md")
     print(text)
-    findings = [span_finding(span) for span in wide]
+    findings = [span_finding(span) for span in wide] + [
+        finding.split(": ", 1)[1] for finding in entry_problems(task.upper(), entry)]
     for number in numbers:
         found = approach_text(plan_text, number)
         print(f"\napproach section {number}:")

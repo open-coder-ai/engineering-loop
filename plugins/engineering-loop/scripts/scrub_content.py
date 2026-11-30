@@ -10,6 +10,7 @@ left in, and so is text hidden only by rendering. Among those left in:
   inset under 50%;
 - a <style> class rule, CSS variables, transform:matrix(...) and a value built with calc(...).
 A hidden <p> or <li> that is never closed also removes the visible text after it.
+A line ends at CRLF, LF or a lone CR, as Markdown reads them.
 An unused link reference definition whose label spans lines, or whose title spans more than MAX_TITLE_LINES lines,
 is left in; so is image alt text that a blank line splits (Markdown does not read that as an image either).
 A scrub reduces the surface; it does not remove prompt injection.
@@ -44,14 +45,17 @@ COLLAPSED = re.compile(rf"{START}(?:max-)?(?:height|width):{ZERO_UNIT}(?![^;!])"
 OVERFLOW_HIDDEN = re.compile(rf"{START}overflow(?:-[xy])?:(?:hidden|clip)")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
-NEXT_LINE = r"[ \t]*\r?\n(?:[ \t]*>)*[ \t]*"  # one line break, and the next line's quote markers
+BREAK = r"(?:\r\n|\r(?!\n)|\n)"  # a line ending: CRLF, a lone CR or LF, as Markdown reads them
+LINE_START = r"(?:\A|(?<=[\r\n]))"
+NEXT_LINE = rf"[ \t]*{BREAK}(?:[ \t]*>)*[ \t]*"  # one line break, and the next line's quote markers
 TITLE_LINE = r"(?:[^{0}\\\r\n]|\\.)*"  # any text on one line but the closing mark
-TITLE_TEXT = TITLE_LINE + rf"(?:\r?\n(?![ \t]*\r?\n){TITLE_LINE}){{{{0,{MAX_TITLE_LINES - 1}}}}}"  # never a blank line
-DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
-                        rf"\[(?!\^)((?:[^\]\\\n]|\\.){{1,999}})\]:(?:{NEXT_LINE}|[ \t]*)(?:<[^<>\n]*>|[^\s<]\S*)"
+# a title over up to MAX_TITLE_LINES lines, never across a blank one
+TITLE_TEXT = TITLE_LINE + rf"(?:{BREAK}(?![ \t]*[\r\n]){TITLE_LINE}){{{{0,{MAX_TITLE_LINES - 1}}}}}"
+DEFINITION = re.compile(LINE_START + r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
+                        rf"\[(?!\^)((?:[^\]\\\r\n]|\\.){{1,999}})\]:(?:{NEXT_LINE}|[ \t]*)(?:<[^<>\r\n]*>|[^\s<]\S*)"
                         rf"(?:(?:{NEXT_LINE}|[ \t]+)(?:\"{TITLE_TEXT.format('"')}\"|'{TITLE_TEXT.format("'")}'"
-                        rf"|\({TITLE_TEXT.format('()')}\)))?[ \t]*\r?(?:\n|\Z)", re.MULTILINE)
-BRACKET = re.compile(r"\\.|\[|\]|\n[ \t]*\r?\n", re.DOTALL)
+                        rf"|\({TITLE_TEXT.format('()')}\)))?[ \t]*(?:{BREAK}|\Z)")
+BRACKET = re.compile(rf"\\.|\[|\]|{BREAK}[ \t]*[\r\n]", re.DOTALL)
 ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
 INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"
                         r"|</[A-Za-z][A-Za-z0-9-]*\s*>")
@@ -67,8 +71,8 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
                              r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
 LIST_ITEM = re.compile(r"^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)")
-COMMENT_LINE = re.compile(r"^[ \t]{0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)"
-                          r"(?:[ \t]+(?:\([^\r\n]*\)|\"[^\r\n]*\"|'[^\r\n]*'))?[ \t]*(?=\r?$)",
+COMMENT_LINE = re.compile(LINE_START + r"[ \t]{0,3}\[[^\]\r\n]*\]:[ \t]*(?:#|<>)"
+                          r"(?:[ \t]+(?:\([^\r\n]*\)|\"[^\r\n]*\"|'[^\r\n]*'))?[ \t]*(?=[\r\n]|\Z)",
                           re.MULTILINE)
 
 
@@ -430,7 +434,7 @@ def bracket_pairs(text):
             open_at.append(match.start())
         elif token == "]" and open_at:
             pairs[open_at.pop()] = match.start()
-        elif token.startswith("\n"):
+        elif token[0] in "\r\n":
             open_at = []
     return pairs
 
@@ -487,7 +491,7 @@ def drop_definitions(text, found_lines):
     for start, end, name in found_lines:
         if name not in used:
             piece = text[start:end]
-            ending = "\r\n" if piece.endswith("\r\n") else "\n" if piece.endswith("\n") else ""
+            ending = next((end for end in ("\r\n", "\r", "\n") if piece.endswith(end)), "")
             parts.append(text[last:start] + ending)
             last, count = end, count + 1
     return "".join(parts) + text[last:], count

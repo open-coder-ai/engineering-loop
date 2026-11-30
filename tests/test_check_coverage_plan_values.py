@@ -46,6 +46,34 @@ class PlanValues(unittest.TestCase):
             self.assertEqual(code, 2, (heading, out + err))
             self.assertNotIn("produce a preview", out, heading)
 
+    def test_a_field_given_twice_in_an_entry_is_a_finding_and_refused_at_build(self):
+        for extra in ("- Do: produce a preview\n", "```\n- Do: produce a preview\n```\n",
+                      "- Risk: normal · Checks: security\n", "- Requirements: R1\n"):
+            folder = self.folder(TASKS + extra)
+            code, out, _ = cover(folder, "--stage", "plan")
+            self.assertEqual(code, 1, (extra, out))
+            self.assertIn("T01: the entry gives", out, extra)
+            code, out, _ = cover(folder, "--task", "T01")
+            self.assertEqual(code, 1, (extra, out))
+            self.assertIn("- missing: the entry gives", out, extra)
+
+    def test_a_line_that_reads_as_a_task_heading_at_another_level_is_a_finding(self):
+        for line in ("#### T01: export", "    ### T01: export", "##### t02", "###T01"):
+            code, out, _ = cover(self.folder(TASKS + line + "\n- Do: produce a preview\n"), "--stage", "plan")
+            self.assertEqual(code, 1, (line, out))
+            self.assertIn("which reads as a task heading", out, line)
+
+    def test_task_ids_are_ascii_digits_only(self):
+        for heading in ("### T\uff10\uff11: export", "### T\u0660\u0661: export"):
+            code, out, _ = cover(self.folder(TASKS.replace("### T01: export", heading)), "--stage", "plan")
+            self.assertEqual(code, 1, (heading, out))
+            self.assertIn("plan.md has no tasks", out, heading)
+
+    def test_a_done_when_line_and_prose_naming_a_field_pass_silently(self):
+        text = TASKS.replace("- Do: export the report", "- Do: export the report; the CSV has a Risk: column")
+        code, out, err = cover(self.folder(text), "--stage", "plan")
+        self.assertEqual((code, err), (0, ""), out)
+
     def test_a_lone_task_heading_in_lower_case_is_read_as_its_id(self):
         folder = self.folder(TASKS.replace("### T01: export", "### t01: export"))
         self.assertEqual(cover(folder, "--stage", "plan")[0], 0)

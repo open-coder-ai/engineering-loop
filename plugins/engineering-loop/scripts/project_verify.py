@@ -14,8 +14,8 @@ import verify_record
 from loop_md import console_replace, section, table_rows
 
 RECORD = "project-verify.md"
-CODE_SPAN = r"(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
 UNESCAPED = r"(?:^|(?<=[^\\]))(?P<even>(?:\\\\)*)"  # an even run of backslashes, so what follows is not escaped
+CODE_SPAN = r"(?:^|(?<=[^\\]))(?:\\\\)*(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"  # \` opens none
 COMMENT = re.compile(rf"(?P<code>{CODE_SPAN})|{UNESCAPED}<!--(?:.*?-->|.*\Z)", re.S)  # one never closed: to the end
 TAG = r"<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*\s*/?>"
 HTML = re.compile(rf"^ {{0,3}}<(?:[A-Za-z]|/[A-Za-z]|[!?])|{UNESCAPED}(?:<!--|{TAG}|</[A-Za-z][A-Za-z0-9-]*\s*>|<[!?])")

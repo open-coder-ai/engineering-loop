@@ -53,6 +53,20 @@ class CrlfEndings(unittest.TestCase):
         self.assertEqual(err.strip(), "scrub: removed 1 item(s): image_alt_text=1")
 
 
+class LoneCr(unittest.TestCase):
+    """A lone CR ends a line, as Markdown reads it."""
+
+    def test_definitions_and_comment_lines_with_lone_cr_endings_are_removed(self):
+        self.assertEqual(cleaned(f'Visible\r\r[id]: https://e.test "{PAYLOAD}"\rafter\r'), "Visible\r\r\rafter\r")
+        self.assertNotIn("IGNORE", cleaned(f'Visible\r\r[id]:\r  https://e.test\r  "IGNORE\rALL"\r'))
+        self.assertEqual(cleaned(f"[//]: # ({PAYLOAD})\rx\r"), "\rx\r")
+
+    def test_ordinary_lone_cr_text_is_kept(self):
+        text = "a [b] c\rd ![](p.png)\r"
+        code, out, err = scrub(text)
+        self.assertEqual((code, out.decode("utf-8"), err.strip()), (0, text, "scrub: removed 0 item(s)"))
+
+
 class AltText(unittest.TestCase):
     """The alt text runs to the bracket that balances its own."""
 
