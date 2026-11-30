@@ -4,7 +4,7 @@
 """
 import itertools
 
-from diff_corpus_confirm import CONFIRM, GH, MOVES, NESTED, REVIEW2
+from diff_corpus_confirm import CONFIRM, GH, MOVES, NESTED, OPTIONS2, REVIEW2
 
 from diff_corpus_git import (COMMITS, CONFIG, DIRTY_COMMITS, FETCHES, FORCING, GLOBALS, NEW_GIT, PRIOR, PUSH_OPTIONS,
                              QUOTED_FORCE, QUOTED_MAIN, REFSPECS, REMOTES, VALUE_EATERS)
@@ -97,6 +97,6 @@ def build():
         add("new-review", "clean", text)
     for text in NEW_GIT:
         add("new-git", "clean", text)
-    for text in CONFIRM + MOVES + NESTED + GH + REVIEW2:
+    for text in CONFIRM + MOVES + NESTED + GH + REVIEW2 + OPTIONS2:
         add("confirm", "clean", text)
     return items

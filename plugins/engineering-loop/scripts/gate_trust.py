@@ -3,6 +3,7 @@ import os
 import re
 import subprocess
 
+import gate_config
 import gate_folders
 import loop_paths
 
@@ -32,8 +33,6 @@ TRANSPORT_REFUSAL = ("git {word} with -c {key}: the setting runs a program to re
 RUNS_REFUSAL = ("git config {key} names a command git runs later on its own, which the gate never reads: in a known "
                 "production repo only a person sets it.")
 IDENTITY_SECTION = re.compile(r"^(?:remote(?:\..+)?|core|url\..+|branch\..+|include|includeif\..+)$", re.IGNORECASE)
-CONFIG_SUBCOMMANDS = {"set": True, "unset": True, "rename-section": True, "remove-section": True, "edit": True,
-                      "get": False, "list": False}
 CLAUDE_SETTINGS = ("settings.json", "settings.local.json")
 # The plugin this gate runs from (an installed copy, or a checkout), with symbolic links resolved.
 PLUGIN_ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
@@ -256,35 +255,25 @@ def shared_configs(folder):
     return cached(("shared", folder), compute)
 
 
-def config_refusal(args, writes, keys, folder="."):
+def config_refusal(args, folder="."):
     """Return the refusal for a git config write of a setting that names or re-points a remote, core.worktree, or a
     command git runs later (core.sshCommand, a credential helper, a filter, ...).
 
     git writes the last --file (or -f) it is given; when that is not one of the repo's own config files it is a file
-    like any other and passes.
+    like any other and passes. The command is read once, by gate_config, in its 2.46 and older forms alike.
     """
-    named = None
-    for index, token in enumerate(args):
-        if token.startswith("--file="):
-            named = token.split("=", 1)[1]
-        elif token in ("-f", "--file") and index + 1 < len(args):
-            named = args[index + 1]
-        elif re.match(r"^-f.", token):
-            named = token[2:]
+    parsed = gate_config.parse(args)
+    named = parsed.files[-1] if parsed.files else None
     if named is not None and os.path.realpath(os.path.join(folder, home_path(named))) \
             not in own_configs(folder) | shared_configs(folder):
         return []
-    command = keys[0] if keys and keys[0] in CONFIG_SUBCOMMANDS else None
-    if command:
-        writes, keys = CONFIG_SUBCOMMANDS[command], keys[1:]
-    if not writes:
+    if not gate_config.writes(parsed):
         return []
-    section = next((token for token in ("--rename-section", "--remove-section") if token in args), None)
-    section = section or (command if command in ("rename-section", "remove-section") else None)
-    if section:
-        return [CONFIG_REFUSAL.format(what=f"config {section} {keys[0]}")] \
+    keys = parsed.names
+    if parsed.action in ("rename-section", "remove-section"):
+        return [CONFIG_REFUSAL.format(what=f"config {parsed.action} {keys[0]}")] \
             if keys and IDENTITY_SECTION.match(keys[0]) else []
-    if command == "edit" or any(token in ("-e", "--edit") for token in args):
+    if parsed.action == "edit":
         return [CONFIG_REFUSAL.format(what="config --edit")]
     if keys and IDENTITY_KEY.match(keys[0]):
         return [CONFIG_REFUSAL.format(what=f"config {keys[0]}")]

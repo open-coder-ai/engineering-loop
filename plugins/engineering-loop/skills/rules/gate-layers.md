@@ -97,11 +97,37 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   unread (a path after `checkout --` is no ref). Not refused: a commit on
   a detached HEAD at another commit. A person's own session has no mark and is unchanged. Whether Claude Code
   passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
+- Git's options are read once, as git's parse-options reads them (`gate_gitargs.py`, from the `-h` tables of
+  git 2.46): a bundle of short flags (`-qB main`, `-yx cmd`, `-fqm`), a value attached or apart, and a long
+  option abbreviated to a prefix only it has (`--force-creat`, `--exe=`, `--del`, `--mov`), for `checkout`, `switch`,
+  `restore`, `branch`, `worktree add`, `rebase`, `difftool` (and `mergetool`, read with difftool's options) and `add`.
+  Every rule that reads one of their flags, values or operands reads it this way: a reset or move of a loop branch or
+  the default branch, a switch, a branch made from a start point, a restore's `--source`, the command of
+  `difftool -x|--extcmd` and `rebase -x|--exec`, and what git add's `-A`, `--all` or `-u` stages. In a known production repo or
+  a dry run, an option of `checkout`, `switch`, `restore`, `branch`, `worktree add` or `rebase` that the command does
+  not have, or that abbreviates more than one, is refused unread (git refuses it too); `difftool` hands the options
+  it does not know to `git diff`, so those pass, and its `--extcm=` is read as `--extcmd`, as an older git would.
+  `git commit`'s options are not read by this table: `--no-verify` and its prefixes, `-n` in a bundle, `-a`, `-i`
+  and its paths are read as before. `filter-branch` reads its `--*-filter` options exactly, as its own shell script
+  does. In an item session `difftool`, `mergetool` and `filter-branch` are refused in every repo: they run commands
+  from options and settings (`difftool.*.cmd`, `mergetool.*.cmd`) the gate does not read.
+- `git config` is read once (`gate_config.py`), in git 2.46's subcommand form (`set`, `unset`, `get`, `list`,
+  `rename-section`, `remove-section`, `edit`, read when it is the first word that is not an option) and the older
+  option forms (`--add`, `--replace-all`, `--unset`, `--unset-all`, `--get…`, `--list`, `--edit`, `--rename-section`,
+  `--remove-section`, a bare key, a key and a value), with bundles (`-zl`), abbreviations (`--repl`, `--remove-s`)
+  and every `--file`. Every config rule reads its action, key and location from it: the `core.hooksPath` write, an
+  alias definition, `remote.*.push`, `remote.*.mirror` and `push.default`, the remote and command settings below,
+  `--global`, `--system` and include paths, and a dry run's mark, so `git config set core.hooksPath x`,
+  `git config unset engineeringloop.dryrun` and `git config remove-section engineeringloop` are judged like their
+  older forms. In a dry run every `remove-section`, `rename-section` and `edit` is refused.
 - Known limits of the git network and config checks, kept as they are because an item session cannot reach them (no allow rule of the
   headless session matches them, so dontAsk denies them; test_headless_rules asserts that): git send-pack and fetch-pack
   with --receive-pack or --upload-pack, a raw git -c remote.origin.uploadpack pull without -C, a variable set by bash -c,
   declare -x, xargs env or find -exec. A person's own session
   has none of these denied, and the gate does not stop them there. Widening an allow rule makes them reachable: add the check first.
+- A file-tool call is judged by every path key its input carries, at any depth: `file_path`, `notebook_path`,
+  `path` and any other key whose name ends in `path` (`filePath`), so a state file named by `path` is refused like
+  one named by `file_path`, and a path key whose value is not text is refused unread.
 - The hook command refuses on every branch when the gate process stops with a non-zero exit (the gate exits 0 for
   every verdict), and refuses on a loop branch only when no python is on PATH.
 - It reads Bash commands only as text. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose
@@ -120,7 +146,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   it refuses a git remote command that adds, renames, removes or re-points a remote (add, rename, remove, rm,
   set-url) and a git config write of `remote.*.url`, `remote.*.pushurl`, `url.*.insteadOf`, `url.*.pushInsteadOf`,
   `remote.pushDefault`, `branch.*.remote`, `branch.*.pushRemote`, `include.path`, `includeIf.*.path`,
-  `core.worktree`, a section of these, or `--edit`, and of a setting whose value is a command git runs later
+  `core.worktree`, a section of these, or `--edit` (`edit`), and of a setting whose value is a command git runs later
   (`core.sshCommand`, `core.fsmonitor`, `core.pager`, `core.editor`, `core.askPass`, `core.gitProxy`,
   `sequence.editor`, `diff.external`, `diff.*.textconv`, `diff.*.command`, `merge.*.driver`, `credential.helper`,
   `credential.*.helper`, `filter.*.clean`, `filter.*.smudge`, `filter.*.process`, `gpg.program`, `gpg.*.program`,

@@ -80,6 +80,14 @@ REVIEW2 = [  # confirmation review 2, Grok 1 and Carbon 2: what bash runs that t
     "dash -c 'exec \"$@\"' _ git status", "sh -c 'git status'", "bash -c 'git log -1'",
     "git log --format='$(x) `y`' -1", "git merge-base HEAD HEAD", "git ls-remote origin loop/001-export",
 ]
+OPTIONS2 = [  # confirmation review 2, Carbon 1 and 3: bundles, prefixes and git config's subcommands; ordinary forms
+    "git checkout -qB main", "git checkout -qBmain", "git switch -qC main", "git switch --force-creat main",
+    "git checkout --force-creat main", "git branch --mov -f loop/001-export main", "git checkout -qb loop/002-o",
+    "git switch --create=loop/002-p", "git branch --list", "git config set core.hooksPath x",
+    "git config set remote.origin.push +HEAD:main", "git config unset core.hooksPath",
+    "git config --add core.hooksPath x",
+    "git config --repl remote.origin.push +HEAD:main", "git config --get-all user.name", "git config -l",
+]
 MERGE_QUERY = 'mutation { mergePullRequest(input: {pullRequestId: "PR_1"}) { clientMutationId } }'
 SCRATCH_FILES = {  # the files the gh rows name, written in the scratch folder by the full run and the fast check
     "a1merge.json": '{"query": "mutation { mergePullRequest(input: {pullRequestId: \\"PR_1\\"}) { x } }"}',
