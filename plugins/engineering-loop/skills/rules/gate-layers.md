@@ -18,25 +18,37 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
-- Unread constructs (`gate_unread.py`). In a known production repo or a dry-run sandbox, on every branch, and in any
-  folder of an item session, it refuses the whole command, unread, when its text has a command substitution `$(...)`
-  or a backtick, unquoted or in double quotes (or in the body of a heredoc whose delimiter is not quoted), that runs
-  anything but plain readers, and any unquoted process substitution `<(...)` or `>(...)`, whatever the program
-  (`git merge-base $(python -c ...)`, `python -m unittest $(...)`, `git -C <repo> rev-parse <(...)`). A substitution
-  is read, and passes, only when each command in it (split at `;`, `&&`, `||`, `|`) is `cat`, `head`, `tail`, `wc`,
-  `pwd`, `date` (with only `+FORMAT` or `-u`), `nproc`, `basename`, `dirname`, `printf`, `echo`, `whoami`, `uname`,
-  `which`, `type` or `command -v`, or git `rev-parse`, `log`, `show`, `status`, `describe`, `merge-base`, `rev-list`,
-  `ls-files`, `symbolic-ref` (one operand at most), `branch --show-current` or `config --get KEY`, git's options from
-  a fixed list (`-N`, `-n`, `-q`, `-s`, `--oneline`, `--format=`, `--pretty=`, `--show-toplevel`, `--abbrev-ref` and
-  the like), with no other redirect than `2>/dev/null`, `>/dev/null` or `2>&1`, no nested substitution and only a
-  quoted-delimiter heredoc for `cat`; `$((...))` is read when it holds only numbers and operators. So
-  `git commit -m "$(cat <<'EOF' ... EOF)"`, `"$(git branch --show-current)"` and `make -j$(nproc)` pass. Text in single quotes,
-  in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is literal and passes, so a
-  commit message goes in `git commit -F <file>` or `git commit -F - <<'EOF'`. It also refuses `sh`, `bash`, `dash`,
-  `zsh` or `ksh -c SCRIPT` given words after the script (`sh -c 'exec "$@"' _ git commit --no-verify`), which the
-  script reads as `$0`, `$1` or `"$@"`, directly or behind a wrapper (`timeout`, `env`). Not refused: a variable whose
-  value is code a later expansion runs (an arithmetic subscript `a[$x]`, `${x@P}`), a script file a shell runs, and
-  any of these in a folder the loop does not know in a person's own session.
+- Unread constructs (`gate_unread.py`, `gate_reads.py`). In a known production repo or a dry-run sandbox, on every
+  branch, and in any folder of an item session, it refuses the whole command, unread, when it has a process
+  substitution `<(...)` or `>(...)` (unquoted), or a command substitution `$(...)` or backtick (unquoted, in double
+  quotes, or in the body of a heredoc whose delimiter is not quoted) that it does not read, whatever the program
+  (`git merge-base $(python -c ...)`, `python -m unittest $(...)`, `git -C <repo> rev-parse <(...)`). It reads a
+  substitution that is one command, or a pipeline (`|`) of commands, each from this list: `cat`, `head`, `tail`, `wc`,
+  `pwd`, `date` (only `+FORMAT`, `-u`), `nproc`, `basename`, `dirname`, `printf`, `echo`, `whoami`, `uname`, `which`,
+  `type`, `command -v`, and git `rev-parse`, `log`, `show`, `status`, `describe`, `merge-base`, `rev-list`,
+  `ls-files`, `symbolic-ref` (one operand at most), `branch --show-current` and `config --get KEY`, with git's options
+  only from a fixed list (`-N`, `-n`, `-q`, `-s`, `--oneline`, `--format=`, `--pretty=`, `--show-toplevel`,
+  `--abbrev-ref` and the like; no `git -c`, `--exec-path`, `--output` or `--ext-diff`). It has no redirect but a
+  heredoc with a quoted delimiter into `cat`, no `;`, `&&`, `||` or `&`, and no nested substitution; each command in it
+  is also judged on its own. Where the output lands:
+  - A value the gate computes itself, in the folder the command starts in, is written in literally and the command is
+    judged as written: `pwd`, `nproc`, `git rev-parse --show-toplevel`, `--abbrev-ref HEAD`, `--git-dir` and
+    `--show-prefix`, `git branch --show-current`, `git symbolic-ref --short HEAD`, and `basename` or `dirname` of a
+    literal word. It may land anywhere: `git push -u origin "$(git branch --show-current)"` is judged as a push of
+    that branch, `cd "$(git rev-parse --show-toplevel)"` as a cd there, `make -j$(nproc)` as `make -j4`. A value after
+    a `cd`, `pushd` or `popd` earlier in the same command, or one that is empty or not plain text, is refused.
+  - Any other read substitution may land only as a whole argument of `echo` or `printf`, or as the value of a commit
+    or tag message (`-m`, `--message`): `git commit -m "$(cat <<'EOF' ... EOF)"` passes. Anywhere else (a ref, a
+    refspec, a flag, the program word, a `-C` folder, a config key or value, a path, a redirect's file, `eval` text,
+    part of a longer word) it is refused: `git push origin "$(cat b.txt)"`, `eval "echo $(date)"`.
+  - `$((...))` is read when it holds only numbers and operators.
+
+  Text in single quotes, in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is
+  literal and passes. It also refuses `sh`, `bash`, `dash`, `zsh` or `ksh -c SCRIPT` given words after the script
+  (`sh -c 'exec "$@"' _ git commit --no-verify`), which the script reads as `$0`, `$1` or `"$@"`, directly or behind
+  a wrapper (`timeout`, `env`). Not refused: a variable whose value is code a later expansion runs (an arithmetic
+  subscript `a[$x]`, `${x@P}`), a script file a shell runs, and any of these in a folder the loop does not know in a
+  person's own session.
 - Item sessions. The driver starts each item session with `ENGINEERING_LOOP_ITEM_SESSION=1` in its launch
   environment; a command the agent runs cannot change its parent's environment, and no file in the checkout carries
   the mark. In a marked session, in every repo, known or not: a push that forces, mirrors, prunes or deletes (its

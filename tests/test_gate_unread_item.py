@@ -65,7 +65,7 @@ class UnreadConstructs(base.Blind):
         for command in ('git commit --allow-empty -m "$(cat <<\'EOF\'\nit\'s a fix # (1) $(rm x)\nEOF\n)"',
                         'git push -u origin "$(git branch --show-current)"', "$(pwd)/node_modules/.bin/jest -x",
                         "make -j$(nproc) -n", 'cd "$(git rev-parse --show-toplevel)" && git status',
-                        "echo $(git log -1 --format=%B 2>/dev/null | head -1)", "echo `pwd`", "echo $((1 + 2))",
+                        "echo $(git log -1 --format=%B | head -1)", "echo `pwd`", "echo $((1 + 2))",
                         'echo "$(git config --get user.name)"', "echo $(date +%F)"):
             self.assertIsNone(self.hook(command), command)
 
@@ -73,8 +73,25 @@ class UnreadConstructs(base.Blind):
         for command in ("echo $(cat a; rm b)", "echo $(git config user.name x)", "echo $(git rev-parse $(id))",
                         "echo $(cat <<EOF\n$(id)\nEOF\n)", "echo $(git log --output=x)", "echo $(cat a > b)",
                         "echo $(git symbolic-ref HEAD refs/heads/main)", "echo $((x))", "echo $(date -s 1)",
-                        "echo $(git -C . push)", "echo $(cat a &)"):
+                        "echo $(git -C . push)", "echo $(cat a &)", "echo $(git log -1 2>/dev/null)",
+                        "echo $(cat a && cat b)", "echo $(git -c x=y log -1)", "echo $(git log --output=x -1)",
+                        "echo $(git log --ext-diff -1)"):
             self.assertIn(UNREAD, self.hook(command) or "", command)
+
+    def test_a_readers_output_lands_only_in_an_echo_or_printf_argument_or_a_message(self):
+        for command in ('git push origin "$(cat b.txt)"', 'git -C "$(cat d)" push --force', 'eval "$(cat x)"',
+                        'git log --format="$(cat f)"', "$(cat p) status", "echo x > $(cat f)",
+                        'git checkout "$(git log -1 --format=%H)"', 'echo "a $(cat f)"', "cd x && echo $(pwd)"):
+            self.assertIn(UNREAD, self.hook(command) or "", command)
+        for command in ('echo "$(cat f)"', 'printf "%s" "$(git status)"', 'git commit -m "$(cat f)"',
+                        'git tag -m "$(git log -1 --format=%s)" v1', 'git commit --message="$(cat f)"'):
+            self.assertNotIn(UNREAD, self.hook(command) or "", command)
+
+    def test_a_computed_value_is_judged_as_if_written_literally(self):
+        self.git("branch", "-f", "main", "HEAD")
+        self.assertIsNone(self.hook('git push -u origin "$(git branch --show-current)"'))
+        self.git("checkout", "-q", "main")
+        self.assertIn("default branch", self.hook('git push origin "$(git branch --show-current)"') or "")
 
     def test_every_carbon_two_command_is_refused_in_a_known_repo(self):
         status = os.path.join(self.project, "project", "status.json")

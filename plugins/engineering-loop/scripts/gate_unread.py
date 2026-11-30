@@ -1,33 +1,23 @@
 """Gate: the shell constructs the gate does not read, refused unread, and the item session the driver marks."""
 import os
 import re
-import shlex
+
+import gate_reads
 
 # The driver sets this in an item session's launch environment; the hook inherits it from the agent process, and a
 # command the agent runs cannot change its parent's environment, so the agent cannot clear it from its shell.
 ITEM_SESSION = "ENGINEERING_LOOP_ITEM_SESSION"
 SHELLS = ("sh", "bash", "dash", "zsh", "ksh")
-REFUSAL = ("the gate cannot read this command: {what} runs a command the gate does not see (inside one only plain "
-           "readers such as cat, pwd or git rev-parse are read). Write the command out without it (a commit message "
-           "goes in a file with git commit -F, or in a heredoc with a quoted delimiter: git commit -F - <<'EOF').")
+REFUSAL = ("the gate cannot read this command: {what} runs a command the gate does not see, or puts a reader's output "
+           "where the gate's rules look (gate-layers.md lists what is read). Write the command out without it (a "
+           "commit message goes in a file with git commit -F, or in a heredoc with a quoted delimiter: "
+           "git commit -F - <<'EOF').")
 POSITIONAL_REFUSAL = ("the gate cannot read this command: {shell} -c is given arguments after its script, which the "
                       "script reads as $0, $1 or \"$@\" and the gate does not see. Write the command out instead.")
 NAMES = {"$(": "a command substitution $(...)", "`": "a backtick command substitution",
          "<(": "a process substitution <(...)", ">(": "a process substitution >(...)"}
 WORD_BREAK = " \t\n;&|()<>"
-HEREDOC = re.compile(r"<<(-?)[ \t]*((?:[^\s;&|()<>'\"\\]|\\.|'[^']*'|\"[^\"]*\")+)")
-
-
-DEVNULL = re.compile(r"(?<![^\s;&|])(?:[12]?>\s*/dev/null|2>&1)(?![^\s;&|])")
-PUNCTUATION = ";&|<>()"
-PLAIN = ("cat", "head", "tail", "wc", "pwd", "date", "nproc", "basename", "dirname", "printf", "echo", "whoami",
-         "uname", "which", "type")
-GIT_READS = ("rev-parse", "log", "show", "status", "describe", "merge-base", "rev-list", "ls-files", "symbolic-ref",
-             "branch", "config")
-GIT_OPTION = re.compile(r"^(?:-\d+|-[nqs]|--(?:oneline|short|abbrev-ref|show-toplevel|show-current|show-prefix|"
-                        r"show-cdup|git-dir|git-common-dir|absolute-git-dir|is-inside-work-tree|verify|quiet|"
-                        r"porcelain(?:=v[12])?|name-only|tags|always|get|symbolic-full-name|count|first-parent)|"
-                        r"--(?:format|pretty|abbrev|max-count|date)=.*)$", re.DOTALL)
+MOVES = re.compile(r"(?:^|[;&|(\n])\s*(?:cd|pushd|popd)(?![\w.-])")
 
 
 def item_session():
@@ -35,57 +25,8 @@ def item_session():
     return os.environ.get(ITEM_SESSION) == "1"
 
 
-def reads(words):
-    """Say whether one command only reads: a plain reader, or git rev-parse, log, status and the like, plainly."""
-    name, rest = words[0], words[1:]
-    if name == "command":
-        return rest[:1] in (["-v"], ["-V"])
-    if name in PLAIN:
-        return name != "date" or all(word.startswith("+") or word in ("-u", "--utc") for word in rest)
-    if name != "git" or not rest or rest[0] not in GIT_READS:
-        return False
-    word, args = rest[0], rest[1:]
-    if not all(GIT_OPTION.match(arg) or not arg.startswith("-") for arg in args):
-        return False
-    if word in ("branch", "config"):
-        return args == ["--show-current"] if word == "branch" else args[:1] == ["--get"] and len(args) == 2
-    return word != "symbolic-ref" or len([arg for arg in args if not arg.startswith("-")]) <= 1
-
-
-def reads_only(inner):
-    """Say whether a substitution's text (heredoc bodies taken out) runs only commands that read: then it is read."""
-    text = DEVNULL.sub(" ", inner).replace("\n", " ; ")
-    try:
-        lexer = shlex.shlex(text, posix=True, punctuation_chars=PUNCTUATION)
-        lexer.whitespace_split = True
-        tokens = list(lexer)
-    except ValueError:
-        return False
-    commands, index = [[]], 0
-    while index < len(tokens):
-        token = tokens[index]
-        if token in (";", "&&", "||", "|"):
-            commands.append([])
-        elif token in ("<<", "<<-") and commands[-1][:1] == ["cat"] and index + 1 < len(tokens):
-            index += 1  # a heredoc for cat: its body was taken out, and its quoting checked, by the scan
-        elif set(token) <= set(PUNCTUATION) or "$(" in token or "`" in token:
-            return False
-        else:
-            commands[-1].append(token)
-        index += 1
-    commands = [command for command in commands if command]
-    return bool(commands) and all(reads(command) for command in commands)
-
-
-def readable(kind, inner, nested):
-    """Say whether a substitution is one the gate reads: arithmetic on numbers, or commands that only read."""
-    if kind == "$((":
-        return inner is not None and bool(re.fullmatch(r"\([\d\s+*/%()-]*\)", inner))
-    return kind in ("$(", "`") and inner is not None and not nested and reads_only(inner)
-
-
-def heredoc_bodies(text, end, pending):
-    """Read the heredoc bodies after the newline at end; return (unread substitutions in them, index after them)."""
+def heredoc_bodies(text, end, pending, layout):
+    """Read the heredoc bodies after the newline at end; return (constructs in them, index after them)."""
     found, index = [], end + 1
     for strip, delimiter, quoted in pending:
         lines = []
@@ -97,33 +38,36 @@ def heredoc_bodies(text, end, pending):
             if (line.lstrip("\t") if strip else line) == delimiter:
                 break
             lines.append(line)
-        found += [] if quoted else scan("\n".join(lines), body=True)[0]
+        found += [] if quoted else scan("\n".join(lines), body=True, layout=layout)[0]
     return found, index
 
 
 def substitution(text, index):
-    """Read the $(...), $((...)) or backtick at index; return (its kind, its text or None, unread in it, end)."""
+    """Read the $(...), $((...)), backtick, <(...) or >(...) at index; return (kind, plain text or None, raw text,
+    constructs in it, end)."""
     if text[index] == "`":
         stop = index + 1
         while stop < len(text) and text[stop] != "`":
             stop += 2 if text[stop] == "\\" else 1
         if stop >= len(text):
-            return "`", None, [], len(text)
-        nested, plain, _ = scan(re.sub(r"\\([`$\\])", r"\1", text[index + 1:stop]))
-        return "`", plain, nested, stop + 1
-    kind = "$((" if text.startswith("$((", index) else "$("
+            return "`", None, "", [], len(text)
+        raw = re.sub(r"\\([`$\\])", r"\1", text[index + 1:stop])
+        nested, plain, _ = scan(raw)
+        return "`", plain, raw, nested, stop + 1
+    kind = "$((" if text.startswith("$((", index) else text[index:index + 2]
     nested, plain, stop = scan(text, index + 2, closing=True)
     if stop is None:
-        return kind, None, nested, len(text)
-    return kind, plain, nested, stop + 1
+        return kind, None, "", nested, len(text)
+    return kind, plain, text[index + 2:stop], nested, stop + 1
 
 
-def scan(text, index=0, closing=False, body=False):
-    """Return (unread constructs, the text with heredoc bodies and comments taken out, index of the closing paren).
+def scan(text, index=0, closing=False, body=False, layout=None):
+    """Return (every construct, the text with heredoc bodies and comments taken out, index of the closing paren).
 
-    A $(...) or backtick is unread unless it only reads (readable); <( and >( always are; so is either in the body of
-    a heredoc whose delimiter is not quoted. Single quotes, $'...', comments and quoted heredocs are literal text. A
-    heredoc body (body) reads quotes as text. With closing, the scan stops at the paren that ends a $(...).
+    $( and backticks unquoted, in double quotes or in the body of a heredoc whose delimiter is not quoted, and <( and
+    >( unquoted, count; single quotes, $'...', comments and quoted heredocs are literal text. A heredoc body (body)
+    reads quotes as text. With closing, the scan stops at the paren that ends a $(...). With a layout, the scan of a
+    whole command keeps each substitution it meets ("subs") and where each simple command starts ("breaks").
     """
     found, plain, quote, pending, depth, start = [], [], None, [], 0, True
     while index < len(text):
@@ -138,10 +82,15 @@ def scan(text, index=0, closing=False, body=False):
             plain.append(text[index:index + 2])
             index, start = index + 2, False
             continue
-        if text.startswith("$(", index) or char == "`":
-            kind, inner, nested, index = substitution(text, index)
-            found += [] if readable(kind, inner, nested) else [kind[:2]]
+        if text.startswith("$(", index) or char == "`" or not quote and not body and text.startswith(
+                ("<(", ">("), index):
+            kind, inner, raw, nested, end = substitution(text, index)
+            found += [kind[:2] if kind != "`" else kind] + nested
+            if layout is not None:
+                layout["subs"].append({"kind": kind, "inner": inner, "raw": raw, "nested": nested, "start": index,
+                                       "end": end, "quoted": quote == '"', "body": body})
             plain.append(" x ")
+            index, start = end, False
             continue
         if quote == '"' or body:
             quote = None if char == '"' and not body else quote
@@ -149,9 +98,11 @@ def scan(text, index=0, closing=False, body=False):
             index += 1
             continue
         if char == "\n" and pending:
-            more, index = heredoc_bodies(text, index, pending)
+            more, index = heredoc_bodies(text, index, pending, layout)
             found, pending, start = found + more, [], True
             plain.append("\n")
+            if layout is not None:
+                layout["breaks"].append(index - 1)
             continue
         if char == "#" and start:
             stop = text.find("\n", index)
@@ -164,7 +115,7 @@ def scan(text, index=0, closing=False, body=False):
             plain.append("$'")
             index += 2
             continue
-        heredoc = HEREDOC.match(text, index) if text.startswith("<<", index) and not text.startswith(
+        heredoc = gate_reads.HEREDOC.match(text, index) if text.startswith("<<", index) and not text.startswith(
             "<<<", index) else None
         if heredoc:
             word = heredoc.group(2)
@@ -174,22 +125,59 @@ def scan(text, index=0, closing=False, body=False):
             index, start = heredoc.end(), False
             continue
         quote = char if char in "'\"" else quote
-        found += [text[index:index + 2]] if text.startswith(("<(", ">("), index) else []
         depth += 1 if char == "(" else -1 if char == ")" else 0
+        if layout is not None and char in ";&|\n()":
+            layout["breaks"].append(index)
         start = char in WORD_BREAK
         plain.append(char)
         index += 1
     return found, "".join(plain), None if closing else index
 
 
+def judged(text, folder=None):
+    """Return (constructs refused unread, the text with each computed value written in, each reader's own text).
+
+    A substitution is read when it is one command or a pipeline of plain readers (gate_reads.sort): a value the gate
+    computes in the folder (none when folder is None) is written in, anywhere; another reader's output may land only
+    in a whole argument of echo or printf or a commit or tag message. <( and >(, a nested substitution and anything
+    else are refused. A value after a cd or pushd in the same command is refused: the gate cannot tell its folder.
+    """
+    layout = {"subs": [], "breaks": [-1]}
+    scan(text, layout=layout)
+    unread, splices, inners = [], [], []
+    for sub in layout["subs"]:
+        kind, inner = sub["kind"], sub["inner"]
+        name = kind if kind in ("`", "<(", ">(") else "$("
+        if kind in ("<(", ">(") or inner is None or sub["nested"]:
+            unread.append(name)
+            continue
+        if kind == "$((":
+            unread += [] if re.fullmatch(r"\([\d\s+*/%()-]*\)", inner) else [name]
+            continue
+        sort = gate_reads.sort(inner)
+        inners += [sub["raw"]] if sort else []
+        if sort == "value" and not sub["body"] and folder is not None:
+            begin = max(spot for spot in layout["breaks"] if spot < sub["start"]) + 1  # where its command starts
+            value = None if MOVES.search(text[:begin]) else gate_reads.value(inner, folder, sub["quoted"])
+            if value is None:
+                unread.append(name)
+            else:
+                splices.append((sub["start"], sub["end"], value))
+        elif sort is None or sort == "read" and (sub["body"] or not gate_reads.lands(
+                text, sub["start"], sub["end"], sub["quoted"], layout["breaks"])):
+            unread.append(name)
+    for begin, end, value in sorted(splices, reverse=True):
+        text = text[:begin] + value + text[end:]
+    return list(dict.fromkeys(unread)), text, inners
+
+
 def constructs(text):
-    """Return each construct in a command text that runs a command the gate does not read: $(, `, <( or >(."""
-    return list(dict.fromkeys(scan(text)[0]))
+    """Return each construct in a command text that the gate refuses unread (values counted as read)."""
+    return judged(text)[0]
 
 
-def refusals(command):
-    """Return the refusal for a command text with a construct the gate does not read, else an empty list."""
-    found = constructs(command)
+def refusals(found):
+    """Return the refusal for the constructs the gate refuses unread, else an empty list."""
     return [REFUSAL.format(what=", ".join(NAMES[item] for item in found))] if found else []
 
 

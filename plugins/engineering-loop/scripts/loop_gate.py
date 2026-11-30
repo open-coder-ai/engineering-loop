@@ -3607,8 +3607,12 @@ def judge(command, cwd):
     made again as Git Bash runs the command (a backslash escapes, ~ is $HOME), and a refusal in either stands.
     """
     found = Judge().run(command, cwd)
-    if gate_unread.constructs(command) and (judges(cwd) or watching_command(command, cwd)):
-        found = gate_unread.refusals(command) + found
+    if any(mark in command for mark in ("$(", "`", "<(", ">(")) and (judges(cwd) or watching_command(command, cwd)):
+        unread, written, inners = gate_unread.judged(command, cwd)  # a value is judged as if written literally
+        found = gate_unread.refusals(unread) + found
+        found += Judge().run(written, cwd) if written != command and not unread else []
+        for inner in inners:  # what a reader runs is judged as if typed on its own
+            found += Judge().run(inner, cwd)
     broken = gate_lines.joined(command, broken=True)
     if "\\\n" in command and broken != gate_lines.joined(command):
         found += Judge().run(broken, cwd)
