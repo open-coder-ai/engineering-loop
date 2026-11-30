@@ -320,7 +320,7 @@ def driver_rules(agent):
     root = os.path.dirname(HERE)
     if any(char in root for char in "*)"):
         raise Refused(f"the plugin folder {root!r} holds a character a permission rule cannot carry")
-    roots = list(dict.fromkeys([root, os.path.realpath(root), root.replace("\\", "/")]))
+    roots = list(dict.fromkeys([root, os.path.realpath(root)]))  # one slash form: the system's own, as on Windows
     skills = [name for name in entry.get("item_skills", []) if os.path.isdir(os.path.join(root, "skills", name))]
     rules = []
     for where in roots:
@@ -1387,10 +1387,10 @@ def run_suite(ctx, tree, commands=None):
     env = suite_clone.environment(tree=tree)
     for command in commands:
         try:
-            process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,
+            process = subprocess.Popen(suite_clone.command_argv(command, env), cwd=tree, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                        encoding="utf-8", errors="replace", env=env, **flags)
-        except OSError:
+        except (OSError, suite_clone.Failed):
             return command
         join_job(process)
         try:

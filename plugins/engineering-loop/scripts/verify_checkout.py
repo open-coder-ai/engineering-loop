@@ -22,11 +22,11 @@ CHECKOUT_NAME = re.compile(r"^engineering-loop-verify-[a-z0-9_]{8}$")
 
 
 def git(folder, *args):
-    """Run git in a folder with no GIT_* variable and return the finished process, or stop when git is missing."""
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    """Run git in a folder with no GIT_* variable (suite_clone.git_environment, as cut's own git calls) and return the
+    finished process, or stop when git is missing."""
     try:
         return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, env=env)
+                              encoding="utf-8", errors="replace", check=False, env=suite_clone.git_environment())
     except OSError:
         stop("git is not available")
 
@@ -201,31 +201,36 @@ def build_label(path):
     return path
 
 
-def compiled_without_source(path, tracked):
-    """Say whether an untracked path is a .pyc outside __pycache__, or one with no tracked .py of its module."""
+def compiled_without_source(path, tracked, built=()):
+    """Say whether an untracked path is a .pyc outside __pycache__, or one with no .py of its module beside it.
+
+    The .py is a tracked file, or an untracked one in `built` (the untracked paths that are build output), as a
+    verifier's scratch copy under build/scratch is.
+    """
     parts = path.replace("\\", "/").split("/")
     if "__pycache__" not in parts and not path.endswith(PYC):
         return False
     if len(parts) < 2 or parts[-2] != "__pycache__" or not parts[-1].endswith(PYC):
         return True
-    return "/".join([*parts[:-2], parts[-1].split(".")[0] + ".py"]) not in tracked
+    source = "/".join([*parts[:-2], parts[-1].split(".")[0] + ".py"])
+    return source not in tracked and not (source in built and is_build_output(source))
 
 
 def changes(checkout):
     """Return (what differs from the commit, build output allowed): tracked changes and files not build output."""
     entries = run_git(checkout, "status", "--porcelain", "-z", "--untracked-files=all", "--ignored").split("\0")
     tracked = set(run_git(checkout, "ls-files", "-z").split("\0"))
-    found, built, position = [], set(), 0
+    found, built, position, rows = [], set(), 0, []
     while position < len(entries) and entries[position]:
-        code, path = entries[position][:2], entries[position][3:]
-        position += 1
-        if "R" in code or "C" in code:
-            position += 1
+        rows.append((entries[position][:2], entries[position][3:]))
+        position += 2 if "R" in entries[position][:2] or "C" in entries[position][:2] else 1
+    untracked = {path for code, path in rows if code in ("??", "!!")}
+    for code, path in rows:
         if code not in ("??", "!!"):
             found.append(f"changed tracked file: {path}")
         elif not is_build_output(path):
             found.append(f"unexpected untracked file: {path}")
-        elif compiled_without_source(path, tracked):
+        elif compiled_without_source(path, tracked, untracked):
             found.append(f"unexpected untracked file: {path} (not a .pyc beside its tracked .py in __pycache__)")
         else:
             built.add(build_label(path))

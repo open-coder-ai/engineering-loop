@@ -310,7 +310,7 @@ def check_ci(ctx):
 
 
 def check_commands(ctx):
-    """Check 6: each command in preflight.md passes, through a shell in a fresh clone of HEAD, as the driver runs it."""
+    """Check 6: each command in preflight.md passes in a fresh clone of HEAD, run as the driver runs it."""
     commands, later = [], []
     for label in COMMANDS:
         value = raw(ctx["pre"], label) or ""
@@ -334,7 +334,10 @@ def check_commands(ctx):
             return "FAIL", f"{error}; a person must check the production clone"
         env = suite_clone.environment(tree=tree)
         for command in commands:
-            code, why = run(command, tree, ctx["timeout"], env=env, shell=True)
+            try:
+                code, why = run(suite_clone.command_argv(command, env), tree, ctx["timeout"], env=env)
+            except suite_clone.Failed as error:
+                code, why = None, str(error)
             if code is None:
                 failed.append(f"`{command}` could not run ({why})")
             elif code != 0:

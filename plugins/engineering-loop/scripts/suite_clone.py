@@ -4,6 +4,8 @@ The one place that decides where those commands run and with what environment: p
 item's tip and the suite on the project branch all use it. It is no sandbox: the commands run as the operator.
 """
 import os
+import re
+import shutil
 import subprocess
 
 import loop_paths
@@ -13,17 +15,26 @@ NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS")
 PREFIXES = ("GIT_SSH", "GH_", "GITHUB_")
 SUFFIXES = ("_TOKEN", "_PAT")
 TRACES = ("FETCH_HEAD", "ORIG_HEAD", "logs")  # where git records the folder it fetched from
+PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:,+@=-]+")  # a word that means the same to bash and as a program argument
 
 
 class Failed(Exception):
     """The clone could not be made, checked out at the commit, or cut off."""
 
 
+def git_environment():
+    """Return the environment every git call of preparation and cut runs with: the driver's, less every GIT_* name.
+
+    An inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would otherwise point git at another repository.
+    """
+    return {name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")}
+
+
 def git(folder, *args):
-    """Run git in a folder and return (exit code, output)."""
+    """Run git in a folder with git_environment() and return (exit code, output)."""
     try:
         done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=600)
+                              errors="replace", check=False, timeout=600, env=git_environment())
     except (OSError, subprocess.TimeoutExpired) as error:
         return 1, str(error)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()
@@ -75,15 +86,29 @@ def checkout(repo, folder, commit, steps=None):
     return tree
 
 
+def within(path, tree):
+    """Say whether a path, resolved, is the tree or below it."""
+    path, tree = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(tree))
+    try:
+        return os.path.commonpath([path, tree]) == tree
+    except ValueError:  # another drive
+        return False
+
+
 def cut(tree):
-    """Point origin (fetch and push) at a path that cannot exist and remove git's records of where it fetched from."""
+    """Point origin (fetch and push) at a path that cannot exist and remove git's records of where it fetched from.
+
+    Nothing is changed unless the git folder git resolves for the tree lies inside the tree: never another repository.
+    """
+    code, folder = git(tree, "rev-parse", "--absolute-git-dir")
+    if code != 0:
+        raise Failed(f"cannot find the checkout's .git: {folder}")
+    if not within(folder, tree):
+        raise Failed(f"the checkout's git folder {folder} is outside the checkout {tree}; nothing was changed")
     for command in (("remote", "set-url", "origin", NO_REMOTE), ("remote", "set-url", "--push", "origin", NO_REMOTE)):
         code, output = git(tree, *command)
         if code != 0:
             raise Failed(f"cannot cut the checkout's origin before the tests run: {output}")
-    code, folder = git(tree, "rev-parse", "--absolute-git-dir")
-    if code != 0:
-        raise Failed(f"cannot find the checkout's .git: {folder}")
     for name in TRACES:
         path = os.path.join(folder, name)
         try:
@@ -93,3 +118,38 @@ def cut(tree):
                 os.remove(path)
         except OSError as error:
             raise Failed(f"cannot remove {name} from the checkout: {error.strerror}")
+
+
+def bash(env=None):
+    """Return the bash the gate reads commands as: on Windows Git Bash beside git (never WSL's), else bash on PATH."""
+    path = (os.environ if env is None else env).get("PATH")
+    if os.name != "nt":
+        return shutil.which("bash", path=path)
+    found = shutil.which("git", path=path)
+    if not found:
+        return None
+    top = os.path.dirname(os.path.dirname(os.path.realpath(found)))  # <Git>\cmd\git.exe or <Git>\bin\git.exe
+    for candidate in (os.path.join(top, "bin", "bash.exe"), os.path.join(top, "usr", "bin", "bash.exe")):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def command_argv(command, env=None):
+    """Return the argv an approved command runs as, read the way the gate judged it; raise Failed when it cannot run.
+
+    A program on PATH with plain arguments (letters, digits and _ . / : , + @ = - only) runs as those words with no
+    shell. Anything else (a builtin, an assignment, quoting, an operator, a .bat or .cmd program on Windows) runs as
+    `bash -c <command>`, since the gate reads a command as bash does; with no bash (on Windows, none beside git) it is
+    not run. cmd.exe and PowerShell are never chosen, though a .bat or .cmd program bash starts runs in cmd.exe.
+    """
+    words = command.split()
+    program = shutil.which(words[0], path=(os.environ if env is None else env).get("PATH")) if words else None
+    if program and all(PLAIN_WORD.fullmatch(word) for word in words) and not (
+            os.name == "nt" and program.lower().endswith((".bat", ".cmd"))):
+        return words
+    shell = bash(env)
+    if not shell:
+        raise Failed(f"`{command}` needs bash, which the gate reads it as, and none was found"
+                     + (" beside git (Git Bash)" if os.name == "nt" else " on PATH"))
+    return [shell, "-c", command]

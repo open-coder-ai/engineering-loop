@@ -106,8 +106,12 @@ which is the list to read before you decide a refusal that did not happen is a v
   (between items and at `finish`), and the verifier's runs in its verify checkout through `run_in_checkout.py`.
   All four use one helper (`suite_clone.py`): a fresh clone of the commit that shares no object file with the
   production clone, whose `origin` (fetch and push) points at a path that cannot exist, and from which git's records
-  of the production path (`FETCH_HEAD`, `ORIG_HEAD`, the reflogs) are removed. The commands get the driver's (or
-  the session's) environment less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
+  of the production path (`FETCH_HEAD`, `ORIG_HEAD`, the reflogs) are removed; every git call that makes and cuts
+  the clone runs without an inherited `GIT_*` variable, and the cut changes nothing unless the git folder git resolves
+  lies inside the clone. Check 6 and the driver's suites run a command as bash reads it (`bash -c`; on Windows Git
+  Bash beside `git`, never cmd.exe or PowerShell), or as an argument list with no shell when it is one program with
+  plain arguments; `run_in_checkout.py` always runs an argument list. The commands get the driver's (or the
+  session's) environment less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
   every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in `_TOKEN` or `_PAT`, less `OLDPWD`, with
   `PWD` set to the clone, with git's credential helpers reset to none after your own `GIT_CONFIG_*` entries (git
   2.31 or later) and no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote
