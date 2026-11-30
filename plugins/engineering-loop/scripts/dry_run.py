@@ -599,8 +599,9 @@ def clean(args):
     last = os.path.join(loop_paths.home(), LAST)
     if os.path.exists(last):
         with open(last, encoding="utf-8") as handle:
-            if os.path.realpath(json.load(handle).get("last", "")) == sandbox:
-                remember(None)
+            ours = os.path.realpath(json.load(handle).get("last", "")) == sandbox
+        if ours:  # removed after the file is closed: Windows refuses to remove an open file
+            remember(None)
     print(f"dry run: removed {sandbox}")
     return 0
 

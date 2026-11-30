@@ -1379,7 +1379,10 @@ def cut_origin(tree):
 
 
 def run_suite(ctx, tree, commands=None):
-    """Run the approved test commands in a checkout; return the first command that fails or times out, else None."""
+    """Run the approved test commands in a checkout; return the first command that fails or times out, else None.
+
+    A command no shell on this system can run raises Refused: it could not run, which is not a failing suite.
+    """
     commands = ctx["cfg"]["suite"] if commands is None else commands
     if not commands:
         raise Refused("preflight.md names no test command to run on the project branch")
@@ -1387,7 +1390,11 @@ def run_suite(ctx, tree, commands=None):
     env = suite_clone.environment(tree=tree)
     for command in commands:
         try:
-            process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,
+            argv = suite_clone.command_argv(command, env)
+        except suite_clone.NoShell as error:
+            raise Refused(f"{error}; that is not a failing suite, and nothing was recorded against the code")
+        try:
+            process = subprocess.Popen(argv, cwd=tree, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                        encoding="utf-8", errors="replace", env=env, **flags)
         except OSError:
