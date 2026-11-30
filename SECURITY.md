@@ -40,9 +40,10 @@ which is the list to read before you decide a refusal that did not happen is a v
   cannot open, and `eval` or `sh -c` built only from substitutions are not read. In a known production repo on a
   loop branch it refuses what it cannot read; elsewhere it does not.
 - **It refuses unread what runs a command it does not see.** In a known production repo or a dry-run sandbox (every
-  branch), and in every folder of an item session, a command whose text has `$(...)` or a backtick (unquoted or in
-  double quotes), `<(...)` or `>(...)` (unquoted), or either substitution in a heredoc whose delimiter is not quoted,
-  is refused whole, whatever the program; so is `sh|bash|dash|zsh|ksh -c SCRIPT` given words after the script
+  branch), and in every folder of an item session, a command whose text has `$(...)` or a backtick (unquoted, in
+  double quotes, or in a heredoc whose delimiter is not quoted) that runs anything but the plain readers
+  `gate-layers.md` lists (`cat`, `pwd`, `git rev-parse`, `git branch --show-current` and the like), or an unquoted
+  `<(...)` or `>(...)`, is refused whole, whatever the program; so is `sh|bash|dash|zsh|ksh -c SCRIPT` given words after the script
   (`sh -c 'exec "$@"' _ <command>`). Single-quoted text, `$'...'`, comments and quoted-delimiter heredocs are
   literal and pass. Not refused: code kept in a variable that a later expansion runs (an arithmetic subscript,
   `${x@P}`), a script file a shell runs, and these constructs in a person's own session outside a known repo.

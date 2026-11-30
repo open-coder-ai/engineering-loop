@@ -61,6 +61,21 @@ class UnreadConstructs(base.Blind):
                         "cat <<-'EOF'\n\t$(y)\n\tEOF\ngit status"):
             self.assertIsNone(self.hook(command), command)
 
+    def test_a_substitution_that_only_reads_is_read_and_passes(self):
+        for command in ('git commit --allow-empty -m "$(cat <<\'EOF\'\nit\'s a fix # (1) $(rm x)\nEOF\n)"',
+                        'git push -u origin "$(git branch --show-current)"', "$(pwd)/node_modules/.bin/jest -x",
+                        "make -j$(nproc) -n", 'cd "$(git rev-parse --show-toplevel)" && git status',
+                        "echo $(git log -1 --format=%B 2>/dev/null | head -1)", "echo `pwd`", "echo $((1 + 2))",
+                        'echo "$(git config --get user.name)"', "echo $(date +%F)"):
+            self.assertIsNone(self.hook(command), command)
+
+    def test_a_substitution_that_writes_or_nests_is_refused(self):
+        for command in ("echo $(cat a; rm b)", "echo $(git config user.name x)", "echo $(git rev-parse $(id))",
+                        "echo $(cat <<EOF\n$(id)\nEOF\n)", "echo $(git log --output=x)", "echo $(cat a > b)",
+                        "echo $(git symbolic-ref HEAD refs/heads/main)", "echo $((x))", "echo $(date -s 1)",
+                        "echo $(git -C . push)", "echo $(cat a &)"):
+            self.assertIn(UNREAD, self.hook(command) or "", command)
+
     def test_every_carbon_two_command_is_refused_in_a_known_repo(self):
         status = os.path.join(self.project, "project", "status.json")
         for command in ("sh -c 'exec \"$@\"' _ git commit --no-verify -m x",

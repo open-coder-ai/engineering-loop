@@ -20,9 +20,17 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
 - Unread constructs (`gate_unread.py`). In a known production repo or a dry-run sandbox, on every branch, and in any
   folder of an item session, it refuses the whole command, unread, when its text has a command substitution `$(...)`
-  (`$((...))` included) or a backtick, unquoted or in double quotes, a process substitution `<(...)` or `>(...)`
-  unquoted, or either substitution in the body of a heredoc whose delimiter is not quoted, whatever the program
-  (`git merge-base $(...)`, `python -m unittest $(...)`, `git -C <repo> rev-parse <(...)`). Text in single quotes,
+  or a backtick, unquoted or in double quotes (or in the body of a heredoc whose delimiter is not quoted), that runs
+  anything but plain readers, and any unquoted process substitution `<(...)` or `>(...)`, whatever the program
+  (`git merge-base $(python -c ...)`, `python -m unittest $(...)`, `git -C <repo> rev-parse <(...)`). A substitution
+  is read, and passes, only when each command in it (split at `;`, `&&`, `||`, `|`) is `cat`, `head`, `tail`, `wc`,
+  `pwd`, `date` (with only `+FORMAT` or `-u`), `nproc`, `basename`, `dirname`, `printf`, `echo`, `whoami`, `uname`,
+  `which`, `type` or `command -v`, or git `rev-parse`, `log`, `show`, `status`, `describe`, `merge-base`, `rev-list`,
+  `ls-files`, `symbolic-ref` (one operand at most), `branch --show-current` or `config --get KEY`, git's options from
+  a fixed list (`-N`, `-n`, `-q`, `-s`, `--oneline`, `--format=`, `--pretty=`, `--show-toplevel`, `--abbrev-ref` and
+  the like), with no other redirect than `2>/dev/null`, `>/dev/null` or `2>&1`, no nested substitution and only a
+  quoted-delimiter heredoc for `cat`; `$((...))` is read when it holds only numbers and operators. So
+  `git commit -m "$(cat <<'EOF' ... EOF)"`, `"$(git branch --show-current)"` and `make -j$(nproc)` pass. Text in single quotes,
   in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is literal and passes, so a
   commit message goes in `git commit -F <file>` or `git commit -F - <<'EOF'`. It also refuses `sh`, `bash`, `dash`,
   `zsh` or `ksh -c SCRIPT` given words after the script (`sh -c 'exec "$@"' _ git commit --no-verify`), which the
