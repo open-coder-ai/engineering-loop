@@ -28,14 +28,14 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `type`, `command -v`, and git `rev-parse`, `log`, `show`, `status`, `describe`, `merge-base`, `rev-list`,
   `ls-files`, `symbolic-ref` (one operand at most), `branch --show-current` and `config --get KEY`, with git's options
   only from a fixed list (`-N`, `-n`, `-q`, `-s`, `--oneline`, `--format=`, `--pretty=`, `--show-toplevel`,
-  `--abbrev-ref` and the like; no `git -c`, `--exec-path`, `--output` or `--ext-diff`). It has no redirect but a
+  `--abbrev-ref` and the like; no `-c` before git's subcommand, `--exec-path`, `--output` or `--ext-diff`). It has no redirect but a
   heredoc with a quoted delimiter into `cat`, no `;`, `&&`, `||` or `&`, and no nested substitution; each command in it
   is also judged on its own. Where the output lands:
   - A value the gate computes itself, in the folder the command starts in, is written in literally and the command is
     judged as written: `pwd`, `nproc`, `git rev-parse --show-toplevel`, `--abbrev-ref HEAD`, `--git-dir` and
-    `--show-prefix`, `git branch --show-current`, `git symbolic-ref --short HEAD`, and `basename` or `dirname` of a
+    `--show-prefix`, git `branch --show-current`, git `symbolic-ref --short HEAD`, and `basename` or `dirname` of a
     literal word. It may land anywhere: `git push -u origin "$(git branch --show-current)"` is judged as a push of
-    that branch, `cd "$(git rev-parse --show-toplevel)"` as a cd there, `make -j$(nproc)` as `make -j4`. A value after
+    that branch, `cd "$(git rev-parse --show-toplevel)"` as a cd there, `make -j$(nproc)` with the count. A value after
     a `cd`, `pushd` or `popd` earlier in the same command, or one that is empty or not plain text, is refused.
   - Any other read substitution may land only as a whole argument of `echo` or `printf`, or as the value of a commit
     or tag message (`-m`, `--message`): `git commit -m "$(cat <<'EOF' ... EOF)"` passes. Anywhere else (a ref, a

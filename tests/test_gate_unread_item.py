@@ -12,7 +12,6 @@ from helpers import SCRIPTS, write
 
 import sys
 sys.path.insert(0, SCRIPTS)
-import gate_unread  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
@@ -198,6 +197,7 @@ def measured():
 
 def unread(command):
     """Say whether the gate refuses a command unread: a construct it does not see, or a shell -c with arguments."""
+    import gate_unread  # here, so the rest of this file also runs against a gate that has no such module
     try:
         markers = [tokens for tokens, _, _ in loop_gate.programs(command, tempfile.gettempdir())]
     except ValueError:
