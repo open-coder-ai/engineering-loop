@@ -128,6 +128,21 @@ which is the list to read before you decide a refusal that did not happen is a v
   `git config` in the 2.46 subcommand form (`set`, `unset`, `get`, `list`, `rename-section`, `remove-section`,
   `edit`) and the older option forms, and every config rule (hooks path, aliases, push settings, the list below,
   `--global`/`--system`, a dry run's mark) reads the action and key from it.
+- **A git setting or variable that names a command git runs is refused, whatever its value.** One list
+  (`gate_commands.py`, checked against `git help --config`): `core.fsmonitor`, `core.pager`, `pager.*`,
+  `core.editor`, `sequence.editor`, `diff.external`, `diff.*.command`, `diff.*.textconv`, `merge.*.driver`,
+  `filter.*.clean|smudge|process`, `core.sshCommand`, `ssh.variant`, credential helpers, `gpg.program` and
+  `gpg.*.program`, `gpg.ssh.defaultKeyCommand`, `core.askPass`, `core.gitProxy`, `core.alternateRefsCommand`,
+  `core.hooksPath`, `interactive.diffFilter`, `uploadpack.packObjectsHook`, `gc.recentObjectsHook`,
+  `remote.*.uploadpack|receivepack`, `difftool.*` and `mergetool.*` `cmd` and `path`, `web.browser`,
+  `help.browser`, `instaweb.browser`, `browser.*.cmd|path`, `guitool.*.cmd`, `man.*.cmd`, `sendemail.*`, and an
+  `alias.*` whose value starts with `!`; and the variables `GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`,
+  `EDITOR`, `VISUAL`, `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`, `SSH_ASKPASS` and
+  `GIT_PROXY_COMMAND`. In a known repo, and in every repo of an item session, setting one by `git -c`,
+  `--config-env`, `GIT_CONFIG_COUNT`, a `git config` write in any form, a `VAR=` prefix, `env` or an assignment or
+  `export` is refused. An editor or pager given exactly `true`, `:` or `cat`, or nothing, passes
+  (`git -c core.editor=true rebase --continue`). A `VAR=` prefix on git other than such an editor or pager, and
+  `GIT_TERMINAL_PROMPT`, stays refused in every folder, as before.
 - **Git settings are refused by a fixed list.** Where item sessions work, the gate refuses a `git config` write of
   the settings that name or re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`,
   `pushInsteadOf`, `remote.pushDefault`, `branch.*.remote`, `pushRemote`, includes, `core.worktree`) and of the
