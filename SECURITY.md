@@ -106,12 +106,29 @@ which is the list to read before you decide a refusal that did not happen is a v
   (between items and at `finish`), and the verifier's runs in its verify checkout through `run_in_checkout.py`.
   All four use one helper (`suite_clone.py`): a fresh clone of the commit that shares no object file with the
   production clone, whose `origin` (fetch and push) points at a path that cannot exist, and from which git's records
-  of the production path (`FETCH_HEAD`, `ORIG_HEAD`, the reflogs) are removed. The commands get the driver's (or
-  the session's) environment less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
-  every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in `_TOKEN` or `_PAT`, less `OLDPWD`, with
-  `PWD` set to the clone, with git's credential helpers reset to none after your own `GIT_CONFIG_*` entries (git
-  2.31 or later) and no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote
-  nor the production clone. They still run as you. A test can learn the driver's folder from `/proc` (its parent's
+  of the production path (`FETCH_HEAD`, `ORIG_HEAD`, the reflogs) are removed; every git call that makes and cuts
+  the clone runs without an inherited `GIT_*` variable, and the cut changes nothing unless the git folder and the
+  common git folder git resolves both lie inside the clone. Check 6 and the driver's suites run a command as bash
+  reads it (`bash -c`: bash on `PATH`, else `/bin/bash` or `/usr/bin/bash`; on Windows Git Bash beside `git`, never
+  cmd.exe or PowerShell), or as an argument list with no shell when it is one program with plain arguments. `/bin/sh`
+  is never used (dash exits 0 for `false &> x`, so a failing suite would read as passing): with no bash, a command
+  that needs a shell could not run, which stops the driver (or fails check 6) and is not recorded as a failing suite.
+  `run_in_checkout.py` always runs an argument list. The commands get the driver's (or the session's) environment
+  less every variable that chooses a repository, worktree, object store or config file (git's own
+  `rev-parse --local-env-vars` list less `GIT_CONFIG_COUNT`, plus the discovery and config-file variables of git(1):
+  `GIT_DIR`, `GIT_WORK_TREE`, `GIT_IMPLICIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_GRAFT_FILE`, `GIT_SHALLOW_FILE`, `GIT_REPLACE_REF_BASE`,
+  `GIT_NO_REPLACE_OBJECTS`, `GIT_PREFIX`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES`,
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and
+  `GIT_CONFIG_NOSYSTEM`), and less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
+  `GIT_PROXY_COMMAND`, `GIT_EXEC_PATH`, every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in
+  `_TOKEN` or `_PAT`, less `OLDPWD`, with `PWD` set to the clone. Your own `GIT_CONFIG_COUNT` entries, `GIT_AUTHOR_*` and `GIT_COMMITTER_*` are kept, and
+  git's credential helpers are reset to none by one more `GIT_CONFIG_*` entry after yours (git 2.31 or later), with
+  no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote
+  nor the production clone, with two limits: one of your own config entries can still route it (a
+  `url.<x>.insteadOf` whose value is the no-remote path sends `git ls-remote origin` to `<x>`, which needs you to have
+  set it), and `GIT_TEMPLATE_DIR` and `GIT_TRACE` are kept. They still run as you. A test can learn the driver's
+  folder from `/proc` (its parent's
   working folder and command line) and write there, and it can read and write any other file you can (`~/.ssh`,
   `~/.git-credentials`, `gh`'s login), use the network, and push with a credential it finds. It can also set its
   own `GIT_CONFIG_COUNT` and undo the credential reset. Other secrets in the environment or on disk are not

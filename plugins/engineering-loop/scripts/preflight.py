@@ -310,7 +310,7 @@ def check_ci(ctx):
 
 
 def check_commands(ctx):
-    """Check 6: each command in preflight.md passes, through a shell in a fresh clone of HEAD, as the driver runs it."""
+    """Check 6: each command in preflight.md passes in a fresh clone of HEAD, run as the driver runs it."""
     commands, later = [], []
     for label in COMMANDS:
         value = raw(ctx["pre"], label) or ""
@@ -320,6 +320,15 @@ def check_commands(ctx):
         elif not unnamed(value) or found:
             commands += [item for item in found if item.lower() != "none"]
     waiting = f"; {len(later)} wait for the skeleton item" if later else ""
+    unrunnable = []
+    for command in commands + [item for item in later if item not in COMMANDS]:
+        try:
+            suite_clone.command_argv(command)
+        except suite_clone.NoShell as error:
+            unrunnable.append(str(error))
+    if unrunnable:
+        return "FAIL", "; ".join(unrunnable) + ("; a person must install bash (on Windows, Git for Windows) or "
+                                                "correct preflight.md")
     if not commands:
         return "SKIP", "preflight.md names no command to run" + waiting
     code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
@@ -334,7 +343,10 @@ def check_commands(ctx):
             return "FAIL", f"{error}; a person must check the production clone"
         env = suite_clone.environment(tree=tree)
         for command in commands:
-            code, why = run(command, tree, ctx["timeout"], env=env, shell=True)
+            try:
+                code, why = run(suite_clone.command_argv(command, env), tree, ctx["timeout"], env=env)
+            except suite_clone.NoShell as error:
+                code, why = None, str(error)
             if code is None:
                 failed.append(f"`{command}` could not run ({why})")
             elif code != 0:

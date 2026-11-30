@@ -76,13 +76,16 @@ def sweep(specs, folder, repo):
 
     Return the (path, reason) of every one that could not be removed: never silently left, never a crash. When one of
     those files, or a folder that may hold one, cannot be read, what it cites is unknown, so every checkout of this
-    repo is kept and returned.
+    repo is kept and returned. A missing .run/verify holds none; one that cannot be listed is returned as itself.
     """
     parent = os.path.join(specs, loop_paths.WORKING.rstrip("/"), "verify")
     try:
         names = sorted(os.listdir(parent))
-    except OSError:
+    except FileNotFoundError:
         return []
+    except OSError as error:
+        return [(parent, f"the verify checkout folder could not be listed ({error.strerror or error}), so any "
+                         "checkout in it is left and unknown")]
     (kept, unread), left, recorded = cited(folder), [], verify_checkout.read_record()
     for name in names:
         path = os.path.join(parent, name)

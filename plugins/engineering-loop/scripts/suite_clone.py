@@ -4,26 +4,44 @@ The one place that decides where those commands run and with what environment: p
 item's tip and the suite on the project branch all use it. It is no sandbox: the commands run as the operator.
 """
 import os
+import re
+import shutil
 import subprocess
 
 import loop_paths
 
 NO_REMOTE = os.path.join(os.path.abspath(__file__), "no-remote")  # a folder under a file: it can never exist
-NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS")
+NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH")
 PREFIXES = ("GIT_SSH", "GH_", "GITHUB_")
 SUFFIXES = ("_TOKEN", "_PAT")
 TRACES = ("FETCH_HEAD", "ORIG_HEAD", "logs")  # where git records the folder it fetched from
+# What chooses a repository, worktree, object store or config file: git's own `git rev-parse --local-env-vars` (2.43),
+# less GIT_CONFIG_COUNT (the operator's entries are kept), plus the discovery and config-file variables of git(1).
+LOCATIONS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+             "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
+             "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
+             "GIT_CONFIG_NOSYSTEM")
+PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:,+@=-]+")  # a word that means the same to bash and as a program argument
 
 
 class Failed(Exception):
     """The clone could not be made, checked out at the commit, or cut off."""
 
 
+def git_environment():
+    """Return the environment every git call of preparation and cut runs with: the driver's, less every GIT_* name.
+
+    An inherited GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would otherwise point git at another repository.
+    """
+    return {name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")}
+
+
 def git(folder, *args):
-    """Run git in a folder and return (exit code, output)."""
+    """Run git in a folder with git_environment() and return (exit code, output)."""
     try:
         done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=600)
+                              errors="replace", check=False, timeout=600, env=git_environment())
     except (OSError, subprocess.TimeoutExpired) as error:
         return 1, str(error)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()
@@ -37,13 +55,15 @@ def dropped(env=None):
 
 
 def environment(env=None, tree=None):
-    """Return the environment for the commands: env (default the driver's) less dropped(), and no git credential.
+    """Return the environment for the commands: env (default the driver's) less dropped() and LOCATIONS.
 
-    git's credential helpers are reset to none by one more GIT_CONFIG_COUNT entry after the operator's own (git 2.31
-    and later), and git never prompts. OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
+    No inherited variable chooses another repository, worktree or config file for git there. The operator's
+    GIT_CONFIG_COUNT entries, GIT_AUTHOR_*, GIT_COMMITTER_* and the rest stay. git's credential helpers are reset to
+    none by one more GIT_CONFIG_COUNT entry after the operator's own (git 2.31 and later), and git never prompts.
+    OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
     """
     env = dict(os.environ if env is None else env)
-    for name in dropped(env) + [name for name in env if name.upper() == "OLDPWD"]:
+    for name in set(dropped(env)) | {name for name in env if name.upper() == "OLDPWD" or name.upper() in LOCATIONS}:
         env.pop(name)
     if tree is not None:
         env["PWD"] = os.path.abspath(tree)
@@ -75,15 +95,34 @@ def checkout(repo, folder, commit, steps=None):
     return tree
 
 
+def within(path, tree):
+    """Say whether a path, resolved, is the tree or below it."""
+    path, tree = os.path.normcase(os.path.realpath(path)), os.path.normcase(os.path.realpath(tree))
+    try:
+        return os.path.commonpath([path, tree]) == tree
+    except ValueError:  # another drive
+        return False
+
+
 def cut(tree):
-    """Point origin (fetch and push) at a path that cannot exist and remove git's records of where it fetched from."""
+    """Point origin (fetch and push) at a path that cannot exist and remove git's records of where it fetched from.
+
+    Nothing is changed unless the git folder and the common git folder git resolves for the tree both lie inside the
+    tree (a .git/commondir can name another repository's): never another repository.
+    """
+    code, folder = git(tree, "rev-parse", "--absolute-git-dir")
+    if code != 0:
+        raise Failed(f"cannot find the checkout's .git: {folder}")
+    code, common = git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if code != 0:
+        raise Failed(f"cannot find the checkout's common git folder: {common}")
+    for name, path in (("git folder", folder), ("common git folder", common)):
+        if not within(path, tree):
+            raise Failed(f"the checkout's {name} {path} is outside the checkout {tree}; nothing was changed")
     for command in (("remote", "set-url", "origin", NO_REMOTE), ("remote", "set-url", "--push", "origin", NO_REMOTE)):
         code, output = git(tree, *command)
         if code != 0:
             raise Failed(f"cannot cut the checkout's origin before the tests run: {output}")
-    code, folder = git(tree, "rev-parse", "--absolute-git-dir")
-    if code != 0:
-        raise Failed(f"cannot find the checkout's .git: {folder}")
     for name in TRACES:
         path = os.path.join(folder, name)
         try:
@@ -93,3 +132,47 @@ def cut(tree):
                 os.remove(path)
         except OSError as error:
             raise Failed(f"cannot remove {name} from the checkout: {error.strerror}")
+
+
+class NoShell(Failed):
+    """No shell this system has can run the command: the command could not run, which is not a failing suite."""
+
+
+def shell(env=None):
+    """Return the bash commands run in: on PATH, else /bin/bash or /usr/bin/bash; on Windows Git Bash beside git (never
+    WSL's bash); None when there is none. Never /bin/sh: dash exits 0 for `false &> x`, a false green."""
+    path = (os.environ if env is None else env).get("PATH")
+    if os.name != "nt":
+        found = shutil.which("bash", path=path)
+        for candidate in ([found] if found else []) + ["/bin/bash", "/usr/bin/bash"]:
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+        return None
+    found = shutil.which("git", path=path)
+    if not found:
+        return None
+    top = os.path.dirname(os.path.dirname(os.path.realpath(found)))  # <Git>\cmd\git.exe or <Git>\bin\git.exe
+    for candidate in (os.path.join(top, "bin", "bash.exe"), os.path.join(top, "usr", "bin", "bash.exe")):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def command_argv(command, env=None):
+    """Return the argv an approved command runs as, read the way the gate judged it; raise NoShell when none can.
+
+    A program on PATH with plain arguments (letters, digits and _ . / : , + @ = - only) runs as those words with no
+    shell. Anything else (a builtin, an assignment, quoting, an operator, a .bat or .cmd program on Windows) runs as
+    `<bash> -c <command>` with shell(), as the gate reads it; with no bash only the plain commands run.
+    cmd.exe and PowerShell are never chosen, though a .bat or .cmd program bash starts runs in cmd.exe.
+    """
+    words = command.split()
+    program = shutil.which(words[0], path=(os.environ if env is None else env).get("PATH")) if words else None
+    if program and all(PLAIN_WORD.fullmatch(word) for word in words) and not (
+            os.name == "nt" and program.lower().endswith((".bat", ".cmd"))):
+        return words
+    found = shell(env)
+    if not found:
+        raise NoShell(f"`{command}` could not run: it needs bash and none was found"
+                      + (" (Git Bash beside git)" if os.name == "nt" else " (on PATH, /bin/bash or /usr/bin/bash)"))
+    return [found, "-c", command]
