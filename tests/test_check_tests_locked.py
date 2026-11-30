@@ -216,13 +216,19 @@ class TestsLockKeptToTheMerge(RepoCase):
 
     def test_the_docs_say_the_person_refusal_checks_the_environment_only(self):
         plugin = os.path.dirname(SCRIPTS)
-        for name, says in (("README.md", "that checks the environment only, the record is still a claim that proves "
-                            "nothing, and a changed locked test still needs a person at merge"),
-                           (os.path.join("skills", "rules", "SKILL.md"), "That is a check of the environment only")):
+        for name, says in (("README.md", "that checks the environment only, and the record is still a claim that "
+                            "proves nothing. Locally a changed or hand-edited lock that records a reason and an approver "
+                            "passes `verify-lock` and the local merge check; a changed locked test needs a person at merge "
+                            "only where `verify_record.py ci --merge` runs"),
+                           (os.path.join("skills", "rules", "SKILL.md"), "That is a check of the environment only"),
+                           (os.path.join("skills", "rules", "SKILL.md"), "A changed locked test needs a person at merge "
+                            "only where `verify_record.py ci --merge` runs")):
             with open(os.path.join(plugin, name), encoding="utf-8") as handle:
                 text = " ".join(handle.read().split())
             self.assertIn(says, text, name)
             self.assertNotIn("refused from an agent's shell", text, name)
+            self.assertNotIn("always needs a person at merge", text, name)
+            self.assertNotIn("still needs a person at merge", text, name)
 
     def test_a_reviewing_agent_still_approves_from_an_agents_shell(self):
         self.lock("--task", "T01", "--commit", self.tests)

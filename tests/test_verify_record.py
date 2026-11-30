@@ -373,6 +373,13 @@ class VerifyRecord(RepoCase):
         lock = '{\n  "changes": [],\n  "tasks": {}\n}\n'
         write(self.spec, "tests-lock.json", lock.replace("\n", "\r\n"))
         raw = hashlib.sha256(lock.replace("\n", "\r\n").encode()).hexdigest()
+        old = unmarked.replace(lf, crlf).replace("Tests lock: sha256 none", f"Tests lock: sha256 {raw}")
+        self.record((R1, R2.replace("| pass | |", "| pass | x · Hashed: text, LF line endings · y |")), header=old)
+        self.assertEqual(self.check("--merge")[0], 0)
+        write(self.spec, "tests-lock.json", lock.replace("\n", "\r\r\n"))
+        self.refused("tests-lock.json is not the one that was verified", "--merge")
+        write(self.spec, "tests-lock.json", lock.replace("\n", "\r\n"))
+        raw = hashlib.sha256(lock.replace("\n", "\r\n").encode()).hexdigest()
         for header in (unmarked.replace(lf, crlf).replace("Tests lock: sha256 none", f"Tests lock: sha256 {raw}"),
                        self.stamp()):
             self.record(header=header)
@@ -457,7 +464,8 @@ class VerifyRecord(RepoCase):
         for line in ("Ran 2 tests in 0.001s OK (skipped=1, expected failures=1)",
                      "Ran 3 tests in 0.001s OK (skipped=1, expected failures=2)",
                      "Ran 1 test in 0.001s OK (unexpected successes=1)", "Ran 2 tests in 0.001s OK (skipped=1, x=1)",
-                     "Ran 2 tests in 0.001s OK (skipped=1, skipped=1)", "Ran 3 tests in 0.01s OK, 4 passed",
+                     "Ran 2 tests in 0.001s OK (skipped=1, skipped=1)", "Ran 3 tests OK (skipped=\u00b2)",
+                     "Ran 3 tests OK (skipped=\u0661)", "Ran 3 tests OK, 1 passed, 2 passed",
                      "Ran 2 tests OK [skipped=2]", "Ran 2 tests in 0.002s OK 2 skipped",
                      "Ran 2 tests in 0.002s OK, 2 skipped", "Ran 2 tests in 0.002s OK - skipped: 2",
                      "Ran 2 tests in 0.002s OK skipped=2", "Ran 2 tests in 0.002s OK (skipped=2",
@@ -468,8 +476,14 @@ class VerifyRecord(RepoCase):
         for line in ("Ran 3 tests in 0.001s OK (skipped=1, expected failures=1)",
                      "Ran 4 tests in 0.001s OK (skipped=1, expected failures=2)",
                      "Ran 3 tests in 0.01s OK, 3 passed", "Ran 3 tests in 0.01s\n\nOK",
-                     "Ran 3 tests in 0.002s OK [skipped=2]", "Ran 3 tests in 0.002s OK, 1 skipped, expected failures=1"):
+                     "Ran 3 tests in 0.002s OK [skipped=2]", "Ran 3 tests in 0.002s OK, 1 skipped, expected failures=1",
+                     "Ran 5 tests OK (skipped=2); pytest: 3 passed, 2 skipped",
+                     "unittest Ran 3 (skipped=2); pytest 4 passed, 2 skipped",
+                     "unittest Ran 3 tests in 0.1s OK (skipped=2); pytest 4 passed, 2 skipped",
+                     "Ran 3 tests OK (skipped=2) 2 skipped"):
             self.assertIsNone(verify_record.ran_verdict(line), line)
+        for line in ("Ran 3 tests OK two skipped", "Ran 3 tests OK 3 deselected", "Ran 3 tests in 0.01s OK, 4 passed"):
+            self.assertIsNone(verify_record.ran_verdict(line), f"a stated limit: {line}")
 
     def test_a_runner_summary_in_the_bun_node_and_jest_forms_is_read(self):
         for line in ("5 pass, 0 fail", "ℹ pass 5\nℹ fail 0", "Tests: 1 todo, 3 passed, 4 total", "3 passed, 1 todo"):
