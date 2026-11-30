@@ -2002,6 +2002,17 @@ def judges(folder):
     return gate_unread.item_session() or known(folder) or dry_run_sandbox(folder) is not None
 
 
+def judges_config(folder, rule=None):
+    """Say whether a config rule or a git -c setting is judged in this folder: any folder in an item session, else
+    where the rule's own test holds (a known repo by default). The one switch every config rule goes through."""
+    return gate_unread.item_session() or (rule or known)(folder)
+
+
+def item_branch_known(folder):
+    """Say whether a folder is a known repo on a branch item sessions work on (loop, project, detached HEAD)."""
+    return gate_trust.item_branch(folder) and known(folder)
+
+
 def refusable(folder):
     """Say whether the loop would judge a commit here: a known production repo, on a loop branch."""
     return loop_branch(folder) is not None and known(folder)
@@ -2631,14 +2642,15 @@ class Judge:
                     for flag, setting in option_pairs(rest[:index]))
         hidden = [gate_push.UNREADABLE_OPTIONS] if not trail and (risky or word in gate_push.PUSHES
                                                                     or word not in builtins()) \
-            and known(target if resolved else folder) and gate_push.options_unreadable(text, rest[:index], word) else []
+            and judges_config(target if resolved else folder) \
+            and gate_push.options_unreadable(text, rest[:index], word) else []
         where = target if resolved else folder
         strange = gate_options.global_unknown(rest[:index])
         if strange and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.GLOBAL_REFUSAL.format(flags=" ".join(strange)))
         transport = [setting.partition("=")[0] for flag, setting in option_pairs(rest[:index])
                      if flag == "-c" and gate_trust.TRANSPORT_KEY.match(setting.partition("=")[0])]
-        if transport and word in NETWORK_WORDS and (known(where) or dry_run_sandbox(where) is not None):
+        if transport and word in NETWORK_WORDS and (judges_config(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_trust.TRANSPORT_REFUSAL.format(word=word, key=transport[0]))
         unread = gate_options.read(word, rest[index + 1:])[2] if word in NETWORK_WORDS else []
         if unread and (known(where) or dry_run_sandbox(where) is not None):
@@ -2663,22 +2675,22 @@ class Judge:
         word = "push" if sent else word
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
-        if word in ("config", "remote") and gate_trust.item_branch(target if resolved else folder) \
-                and known(target if resolved else folder):
+        if word in ("config", "remote") and judges_config(target if resolved else folder, item_branch_known):
             found = gate_trust.config_refusal(args, target if resolved else folder) if word == "config" \
                 else gate_trust.remote_refusal(args)
             if found:
                 return found
         if word == "config":
             keys = config_pairs(args)
-            if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) and known(target if resolved else folder):
+            if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
+                    and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
             defined = config_alias(args)
             if defined:
                 self.git_aliases[defined[0]] = defined[1]
-            if sets_hooks_path(args) and refusable(target if resolved else folder):
+            if sets_hooks_path(args) and judges_config(target if resolved else folder, refusable):
                 return [HOOKS_REFUSAL + "."]
-            if widens_config(args) and refusable(target if resolved else folder):
+            if widens_config(args) and judges_config(target if resolved else folder, refusable):
                 return [SETTINGS_REFUSAL + "."]
         alias = alias_of(target, options, word, self.git_aliases) if resolved and word not in trail else None
         if alias is not None:
@@ -2707,6 +2719,8 @@ class Judge:
             found += fetched_onto(word, args, where) if word in ("fetch", "pull") else []
             found += self.git_runs(options, word, args, where, depth, hops)
             found += self.after_switch(word, args, where, folder)
+        elif judges_config(where):  # an item session: the commands git -c runs are judged in every repo
+            found += self.git_runs(options, word, args, where, depth, hops)
         if (event or word == "push") and (refusable(target if resolved else folder) or gate_unread.item_session()):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
                              for flag, value in option_pairs(options))
@@ -2740,7 +2754,7 @@ class Judge:
         """
         if gate_gitargs.item_refusal(word):
             return [gate_gitargs.item_refusal(word)]
-        if not event and word not in ("checkout", "switch", "branch", "update-ref", "push"):
+        if not event and word not in ("checkout", "switch", "branch", "update-ref", "push", "worktree"):
             return []
         words = args[:args.index("--")] if "--" in args and word == "checkout" else args
         moving = word != "branch" or gate_gitargs.given(word, args, "force", "move", "M", "copy", "C")
@@ -2749,6 +2763,10 @@ class Judge:
         if word == "push":
             return []
         found, defaults = [], default_names(where)
+        made = gate_gitargs.values(word, args, "b", "B") + gate_gitargs.operands(word, args)[1:2] \
+            if word == "worktree" else []
+        found += [f"default-merge: an item session does not make a worktree on the default branch ({name}): only a "
+                  "person commits there." for name in made if DEFAULT_REF.sub("", name) in defaults][:1]
         rewritten = rewritten_ref(word, args, where) if word in ("branch", "update-ref") and not known(where) else None
         found += [f"default-merge: git {word} moves {rewritten}: in an item session the default branch moves only by "
                   "a person's merge."] if rewritten else []
@@ -2821,7 +2839,7 @@ class Judge:
                 found += self.run(command, where, depth, hops + 1)
         hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
                          for flag, value in option_pairs(options))
-        if hooks_path and word not in ("commit", "push", "merge", "am") and refusable(where):
+        if hooks_path and word not in ("commit", "push", "merge", "am") and judges_config(where, refusable):
             found.append(HOOKS_REFUSAL + ".")
         return found
 
@@ -3735,16 +3753,26 @@ def judged(command, repo):
 FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
-def path_values(found):
-    """Return the value of every path key a file-tool input carries (path, file_path, notebook_path, ...), nested
-    ones too; a value that is not text comes back as it is, so the caller refuses it."""
+def path_key(key):
+    """Return how a file-tool input key names paths: "many" for one ending in paths, "one" for one ending in path or
+    file, or target (any case), else ""."""
+    name = key.lower() if isinstance(key, str) else ""
+    return "many" if name.endswith("paths") else "one" if name.endswith(("path", "file")) or name == "target" else ""
+
+
+def path_values(found, kind=""):
+    """Return the value of every path key a file-tool input carries (path, file_path, paths, target, ...), nested
+    ones too, and each item of a paths list; a value that is not text (a list under a one-path key) comes back as it
+    is, so the caller refuses it."""
+    if kind == "many" and isinstance(found, list):
+        return [value for item in found for value in path_values(item, "one")]
+    if kind:
+        return [found]
     if isinstance(found, list):
         return [value for item in found for value in path_values(item)]
-    if not isinstance(found, dict):
-        return []
-    own = [value for key, value in found.items()
-           if isinstance(key, str) and re.fullmatch(r"\w*path", key, re.IGNORECASE) and value is not None]
-    return own + [value for item in found.values() if isinstance(item, (dict, list)) for value in path_values(item)]
+    if isinstance(found, dict):
+        return [value for key, item in found.items() if item is not None for value in path_values(item, path_key(key))]
+    return []
 
 
 def file_judged(tool, path, repo):

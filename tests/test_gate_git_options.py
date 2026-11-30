@@ -2,12 +2,18 @@
 path key, and an item session runs no difftool, mergetool or filter-branch."""
 import json
 import os
+import sys
 import tempfile
+import unittest
 
+import git_help_options
 import test_gate_unread_item as item
 import test_loop_gate_blind_spots as base
-from helpers import run_script, write
+from helpers import SCRIPTS, run_script, write
 from test_state_integrity import MARKER, StateGateBase
+
+sys.path.insert(0, SCRIPTS)
+import gate_gitargs  # noqa: E402
 
 STATE = "status.json is the loop's own state"
 REWRITES = "rewrites main"
@@ -17,6 +23,7 @@ APPROVE = "approve"
 PUSH = "what a push with no refspec sends"
 DRY = "This is a dry run; nothing leaves this machine."
 ITEM_TOOLS = "an item session does not run it"
+DEFAULT_BRANCH = "default branch"
 
 
 class BundledAndAbbreviated(base.Blind):
@@ -109,8 +116,8 @@ class ConfigForms(base.Blind):
             self.assertIsNone(self.hook(command), command)
 
 
-class ItemTools(base.Blind):
-    """An item session runs no difftool, mergetool or filter-branch, in any repo; a person's own session does."""
+class ItemBase(base.Blind):
+    """An item session, and the person's own session beside it, with the repo known by its saved link."""
 
     both = item.ItemSession.both
 
@@ -121,6 +128,15 @@ class ItemTools(base.Blind):
         write(self.env["ENGINEERING_LOOP_HOME"], "repos.json", json.dumps({"projects": {key: {"specs": self.specs}}}))
         self.person = {**self.env, "ENGINEERING_LOOP_SPECS": "", item.ITEM: ""}
         self.env = {**self.person, item.ITEM: "1"}
+
+    def refused(self, command, cwd=None):
+        """The command is refused in an item session and silent in a person's own session."""
+        self.assertIsNotNone(self.hook(command, cwd=cwd), command)
+        self.assertIsNone(self.hook(command, cwd=cwd, env=self.person), command)
+
+
+class ItemTools(ItemBase):
+    """An item session runs no difftool, mergetool or filter-branch, in any repo; a person's own session does."""
 
     def test_difftool_mergetool_and_filter_branch_are_refused_in_an_item_session(self):
         self.git("commit", "-q", "--allow-empty", "-m", "start", repo=self.plain)
@@ -148,11 +164,82 @@ class PathKey(StateGateBase):
                 answer = self.raw(tool, tool_input) or {}
                 self.assertIn(MARKER, answer.get("permissionDecisionReason", ""), (tool, tool_input))
 
+    def test_a_hooks_file_named_by_a_paths_file_or_target_key_is_refused(self):
+        hook = os.path.join(self.repo, ".git", "hooks", "pre-commit")
+        for tool_input in ({"paths": [hook]}, {"file_paths": ["a.txt", hook]}, {"target": hook},
+                           {"source_file": hook}, {"edits": [{"targetPaths": [hook]}]}):
+            answer = self.raw("Write", {**tool_input, "content": "x"}) or {}
+            self.assertEqual(answer.get("hookSpecificOutput", {}).get("permissionDecision"), "deny", tool_input)
+
     def test_an_ordinary_path_key_is_silent(self):
         for tool in ("Write", "Edit"):
             self.assertIsNone(self.raw(tool, {"path": os.path.join(self.repo, "src", "a.py"), "content": "x"}), tool)
+            self.assertIsNone(self.raw(tool, {"paths": ["src/a.py", "README.md"], "target": "src/b.py"}), tool)
 
     def test_a_path_key_that_is_not_text_is_refused(self):
         for tool in ("Write", "Edit"):
             answer = self.raw(tool, {"path": 5, "content": "x"}) or {}
             self.assertEqual(answer.get("hookSpecificOutput", {}).get("permissionDecision"), "deny", tool)
+
+
+class ItemSessionConfig(ItemBase):
+    """Security round 1: in an item session the config rules and the -c commands are judged in every repo."""
+
+    def test_a_command_run_from_a_git_c_setting_is_refused_in_any_repo(self):
+        for command in ("git -c core.fsmonitor='git push --force origin HEAD' status",
+                        "git -c core.pager='git push --force origin HEAD' log",
+                        "git -c core.sshCommand='sh x' fetch origin",
+                        "git -c alias.x='!git push --force origin HEAD' x"):
+            self.refused(command, cwd=self.plain)
+
+    def test_a_config_write_is_refused_in_any_repo(self):
+        for command in ("git config set core.hooksPath /var/h", "git config include.path ./evil.cfg",
+                        "git config core.fsmonitor 'sh x'", "git config core.sshCommand 'sh x'",
+                        "git config --global core.pager cat", "git config remote.origin.push +HEAD:main"):
+            self.refused(command, cwd=self.plain)
+
+    def test_a_worktree_made_on_the_default_branch_is_refused(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "start", repo=self.plain)
+        self.git("checkout", "-q", "-b", "work", repo=self.plain)
+        for command in ("git worktree add -B main ../w", "git worktree add -fB main ../w",
+                        "git worktree add --force -B main ../w", "git worktree add ../w -B main",
+                        "git worktree add -b main ../w", "git worktree add ../w main",
+                        "git worktree add --detach ../w main"):
+            self.both(command, DEFAULT_BRANCH, cwd=self.plain)
+
+    def test_ordinary_config_and_worktree_work_in_an_item_session_is_silent(self):
+        self.git("commit", "-q", "--allow-empty", "-m", "start", repo=self.plain)
+        for command in ("git config user.name", "git config --get core.hooksPath", "git config set user.email a@b.c",
+                        "git -c color.ui=never log -1", "git worktree add -b feature ../w2", "git config -l"):
+            self.assertIsNone(self.hook(command, cwd=self.plain), command)
+
+
+class TablesMatchGit(unittest.TestCase):
+    """Security round 1: every option the installed git lists for a command is in the reader's table, with its kind."""
+
+    def test_every_option_git_lists_is_read_with_its_kind(self):
+        for command, (letters, names) in gate_gitargs.TABLES.items():
+            shorts, longs = git_help_options.help_options(command)
+            self.assertTrue(longs, command)
+            for letter, kind in shorts.items():
+                self.assertEqual(letters.get(letter, (None, None))[1], kind, (command, letter))
+            for name, kind in longs.items():
+                plain = name[3:] if name.startswith("no-") and name not in names else name
+                self.assertIn(plain, names, (command, name))
+                if plain == name:
+                    self.assertEqual(names[name], kind, (command, name))
+
+    def test_the_options_of_a_newer_git_are_named(self):
+        for command, newer in gate_gitargs.NEWER.items():
+            for name in newer:
+                self.assertIn(name, gate_gitargs.TABLES[command][1], (command, name))
+
+
+class NoFalseRefusal(base.Blind):
+    """Security round 1: an option git has, hidden or newer, is not refused as one the gate cannot read."""
+
+    def test_hidden_and_newer_options_are_read(self):
+        for command in ("git rebase -k HEAD~1", "git rebase --keep-empty HEAD~1",
+                        "git rebase --trailer 'a: b' HEAD~1", "git worktree add --relative-paths ../w",
+                        "git branch --with HEAD", "git add --no-warn-embedded-repo x"):
+            self.assertNotIn(CANNOT_READ, self.hook(command) or "", command)

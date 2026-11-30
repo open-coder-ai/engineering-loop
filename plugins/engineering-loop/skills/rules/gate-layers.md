@@ -97,7 +97,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   unread (a path after `checkout --` is no ref). Not refused: a commit on
   a detached HEAD at another commit. A person's own session has no mark and is unchanged. Whether Claude Code
   passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
-- Git's options are read once, as git's parse-options reads them (`gate_gitargs.py`, from the `-h` tables of
+- Git's options are read once, as git's parse-options reads them (`gate_gitargs.py`, from the option lists of
   git 2.46): a bundle of short flags (`-qB main`, `-yx cmd`, `-fqm`), a value attached or apart, and a long
   option abbreviated to a prefix only it has (`--force-creat`, `--exe=`, `--del`, `--mov`), for `checkout`, `switch`,
   `restore`, `branch`, `worktree add`, `rebase`, `difftool` (and `mergetool`, read with difftool's options) and `add`.
@@ -110,7 +110,10 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `git commit`'s options are not read by this table: `--no-verify` and its prefixes, `-n` in a bundle, `-a`, `-i`
   and its paths are read as before. `filter-branch` reads its `--*-filter` options exactly, as its own shell script
   does. In an item session `difftool`, `mergetool` and `filter-branch` are refused in every repo: they run commands
-  from options and settings (`difftool.*.cmd`, `mergetool.*.cmd`) the gate does not read.
+  from options and settings (`difftool.*.cmd`, `mergetool.*.cmd`) the gate does not read; so is `worktree add` with
+  `-b` or `-B` onto the default branch, or with it as the commit to check out. The tables hold every option the
+  installed git lists in its `--help-all` output, hidden ones included, with its kind, and named options of a
+  newer git (`rebase --trailer`, `worktree add --relative-paths`); a test checks the tables against git.
 - `git config` is read once (`gate_config.py`), in git 2.46's subcommand form (`set`, `unset`, `get`, `list`,
   `rename-section`, `remove-section`, `edit`, read when it is the first word that is not an option) and the older
   option forms (`--add`, `--replace-all`, `--unset`, `--unset-all`, `--get…`, `--list`, `--edit`, `--rename-section`,
@@ -119,15 +122,19 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   alias definition, `remote.*.push`, `remote.*.mirror` and `push.default`, the remote and command settings below,
   `--global`, `--system` and include paths, and a dry run's mark, so `git config set core.hooksPath x`,
   `git config unset engineeringloop.dryrun` and `git config remove-section engineeringloop` are judged like their
-  older forms. In a dry run every `remove-section`, `rename-section` and `edit` is refused.
+  older forms. In a dry run every `remove-section`, `rename-section` and `edit` is refused. In an item session every
+  config rule and every rule on a `-c` setting before git's subcommand (a value that runs a push or a command, a transport setting) holds in every
+  repo, known or not, through one switch (`judges_config`).
 - Known limits of the git network and config checks, kept as they are because an item session cannot reach them (no allow rule of the
   headless session matches them, so dontAsk denies them; test_headless_rules asserts that): git send-pack and fetch-pack
   with --receive-pack or --upload-pack, a raw git -c remote.origin.uploadpack pull without -C, a variable set by bash -c,
   declare -x, xargs env or find -exec. A person's own session
   has none of these denied, and the gate does not stop them there. Widening an allow rule makes them reachable: add the check first.
-- A file-tool call is judged by every path key its input carries, at any depth: `file_path`, `notebook_path`,
-  `path` and any other key whose name ends in `path` (`filePath`), so a state file named by `path` is refused like
-  one named by `file_path`, and a path key whose value is not text is refused unread.
+- A file-tool call is judged by every path key its input carries, at any depth: a key whose name, case aside, ends in
+  `path`, `paths` or `file`, or is `target` (`file_path`, `notebook_path`, `path`, `filePath`, `paths`, each item of
+  a `paths` list), so a state file named by `path` is refused like one named by `file_path`, and a path key whose
+  value is not text is refused unread. An MCP tool (`mcp__*`) reaches the gate only if the owner-only hook matcher
+  names it.
 - The hook command refuses on every branch when the gate process stops with a non-zero exit (the gate exits 0 for
   every verdict), and refuses on a loop branch only when no python is on PATH.
 - It reads Bash commands only as text. The hook also receives the `PowerShell` tool's calls (the payload's `tool_name`), whose

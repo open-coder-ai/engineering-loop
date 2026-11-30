@@ -8,9 +8,10 @@ import collections
 
 from gate_options import resolve
 
-# Each command: (short letters, long options). A long option's kind is "" (no value), "=" (a value, attached or the
-# next word) or "?" (a value only after "="). A short letter maps to (name, kind); a letter git has no long name for
-# is its own name ("B", "D"), which no long prefix reaches.
+# Each command: (short letters, long options), hidden ones included (git <command> --help-all), and those of a
+# newer git than the tests run with, named in NEWER. A long option's kind is "" (no value), "=" (a value, attached or
+# the next word) or "?" (a value only after "="). A short letter maps to (name, kind); a letter git has no long name
+# for is its own name ("B", "D"), which no long prefix reaches.
 TRACK = {"t": ("track", "?")}
 CHECKOUT_LONG = {"guess": "", "overlay": "", "quiet": "", "recurse-submodules": "?", "progress": "", "merge": "",
                  "conflict": "=", "detach": "", "track": "?", "force": "", "orphan": "=", "overwrite-ignore": "",
@@ -38,15 +39,16 @@ TABLES = {
                 "remotes": "", "contains": "=", "no-contains": "=", "abbrev": "?", "all": "", "delete": "",
                 "move": "", "omit-empty": "", "copy": "", "list": "", "show-current": "", "create-reflog": "",
                 "edit-description": "", "force": "", "merged": "=", "no-merged": "=", "column": "?", "sort": "=",
-                "points-at": "=", "ignore-case": "", "recurse-submodules": "", "format": "="}),
+                "points-at": "=", "ignore-case": "", "recurse-submodules": "", "format": "=", "with": "=",
+                "without": "=", "set-upstream": ""}),
     "worktree add": ({"f": ("force", ""), "b": ("b", "="), "B": ("B", "="), "d": ("detach", ""),
                       "q": ("quiet", "")},
                      {"force": "", "orphan": "", "detach": "", "checkout": "", "lock": "", "reason": "=", "quiet": "",
-                      "track": "", "guess-remote": ""}),
+                      "track": "", "guess-remote": "", "relative-paths": ""}),
     "rebase": ({"q": ("quiet", ""), "v": ("verbose", ""), "n": ("no-stat", ""), "C": ("C", "="),
                 "f": ("force-rebase", ""), "m": ("merge", ""), "i": ("interactive", ""), "S": ("gpg-sign", "?"),
                 "x": ("exec", "="), "r": ("rebase-merges", "?"), "s": ("strategy", "="),
-                "X": ("strategy-option", "=")},
+                "X": ("strategy-option", "="), "k": ("keep-empty", ""), "p": ("preserve-merges", "")},
                {"onto": "=", "keep-base": "", "no-verify": "", "verify": "", "quiet": "", "verbose": "",
                 "no-stat": "", "stat": "", "signoff": "", "committer-date-is-author-date": "",
                 "reset-author-date": "", "ignore-whitespace": "", "whitespace": "=", "force-rebase": "", "no-ff": "",
@@ -54,7 +56,8 @@ TABLES = {
                 "show-current-patch": "", "apply": "", "merge": "", "interactive": "", "rerere-autoupdate": "",
                 "empty": "=", "autosquash": "", "update-refs": "", "gpg-sign": "?", "autostash": "", "exec": "=",
                 "rebase-merges": "?", "fork-point": "", "strategy": "=", "strategy-option": "=", "root": "",
-                "reschedule-failed-exec": "", "reapply-cherry-picks": ""}),
+                "reschedule-failed-exec": "", "reapply-cherry-picks": "", "keep-empty": "", "preserve-merges": "",
+                "allow-empty-message": "", "ignore-date": "", "trailer": "="}),
     # difftool hands the options it does not know to git diff, so a word it does not know is no error here
     "difftool": ({"g": ("gui", ""), "d": ("dir-diff", ""), "y": ("no-prompt", ""), "t": ("tool", "="),
                   "x": ("extcmd", "=")},
@@ -64,8 +67,10 @@ TABLES = {
              "e": ("edit", ""), "f": ("force", ""), "u": ("update", ""), "N": ("intent-to-add", ""), "A": ("all", "")},
             {"dry-run": "", "verbose": "", "interactive": "", "patch": "", "edit": "", "force": "", "update": "",
              "renormalize": "", "intent-to-add": "", "all": "", "ignore-removal": "", "refresh": "",
-             "ignore-errors": "", "ignore-missing": "", "sparse": "", "chmod": "=", **PATHSPEC}),
+             "ignore-errors": "", "ignore-missing": "", "sparse": "", "chmod": "=", "warn-embedded-repo": "",
+             **PATHSPEC}),
 }
+NEWER = {"rebase": ("trailer",), "worktree add": ("relative-paths",)}  # git 2.46 and later
 KEEPS_UNKNOWN = ("difftool",)
 # The commands whose rules read their operands: an option the reader does not know might take the next word, so in a
 # repo the loop judges it is refused, not guessed (git itself refuses an option it does not have).
