@@ -73,10 +73,17 @@ class StdinShells(base.Blind):
     def test_shells_fed_another_way_than_a_heredoc_are_refused(self):
         for command in ("{ cat x; } | sh", "cat x | tr a b | bash", "sh < $F", "bash <<<'echo hi'", "echo hi | dash",
                         "echo hi > r.sh; sh < r.sh", "cat a b | sh",
-                        "exec >f; echo hi; bash f", "echo hi > f; sh f", "printf x | tee f; bash f",
+                        "exec >f; echo hi; bash f", "echo $V > f; sh f", "printf x | tee f; bash f",
                         "trap '$(cat x)' EXIT", "trap 'echo $(cat x) | sh' EXIT"):
             self.assertIn(CANNOT, self.hook(command) or "", command)
         self.assertIn(item.FORCE, self.hook(f"trap '{X}' EXIT") or "")
+
+    def test_a_file_written_from_literal_words_is_judged_as_that_script(self):
+        self.assertIsNone(self.hook("printf 'echo hi' > r.sh && bash r.sh"))
+        self.assertIn(item.FORCE, self.hook(f"printf '{X}' > r.sh && bash r.sh") or "")
+        for command in ('printf "$(cat x)" > r.sh && bash r.sh', "printf '%s' x > r.sh; bash r.sh",
+                        "echo hi > r.sh; echo $V >> r.sh; bash r.sh", "echo -e 'a' > r.sh; sh r.sh"):
+            self.assertIn(CANNOT, self.hook(command) or "", command)
 
     def test_a_heredoc_shell_and_a_plain_trap_pass(self):
         for command in ("bash <<'EOF'\necho hi\nEOF", "trap 'rm -f tmp.txt' EXIT", "sh -c 'echo hi'"):

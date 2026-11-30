@@ -3604,6 +3604,22 @@ class Judge:
         return []
 
     @staticmethod
+    def literal_written(name, source):
+        """Return the text a command writes to a file with one printf or echo of literal words only, else None."""
+        target = re.escape(name)
+        writers = re.findall(rf"(?:>>?|\btee\b|\b(?:cp|mv|ln|dd|install|rsync)\b)[^;&|\n]*{target}", source)
+        found = re.findall(rf"(?:^|[;&|(\n]\s*)(printf|echo)((?:\s+(?:'[^']*'|\"[^\"$`\\]*\"|[\w./:@%+,=-]+))+)"
+                           rf"\s*>\s*['\"]?(?:\S*/)?{target}['\"]?(?=[\s;&|)]|$)", source)
+        if len(writers) != 1 or len(found) != 1:
+            return None
+        program, words = found[0][0], shlex.split(found[0][1])
+        if program == "echo":
+            return None if words[:1] and words[0].startswith("-") else " ".join(words)
+        if not words or "%" in words[0] or len(words) > 1:
+            return None
+        return words[0].replace("\\n", "\n").replace("\\t", "\t")
+
+    @staticmethod
     def written(name, source, always=False):
         """Say whether a command text writes a file of that name (and, unless always, says git or gh): not read yet."""
         target = re.escape(name)
@@ -3626,7 +3642,12 @@ class Judge:
         if state == "none":
             return []
         if self.written(name, source, always=judges(folder)):
-            return self.unreadable(folder, f"{name} is written and run by one command")
+            literal = self.literal_written(name, source)
+            if literal is None or depth >= SCRIPT_DEPTH:
+                return self.unreadable(folder, f"{name} is written and run by one command")
+            named = self.unreadable(folder, f"{name} is written and run by one command") if GITWORD.search(
+                source) else []
+            return list(dict.fromkeys(named + self.run(literal, folder, depth + 1, hops)))
         mentions = mentions or bool(GITWORD.search(name))
         if state == "missing" or (state == "unread" and not mentions):
             return []
