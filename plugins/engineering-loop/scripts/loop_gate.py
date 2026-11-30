@@ -36,6 +36,7 @@ TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = gate_folders.LOOP_FILE
 LOOP_PREFIX = re.compile(r"^(?:refs/heads/|heads/)?loop/\d+-")
 HEADS = re.compile(r"^(?:refs/heads/|heads/)")  # git reads a partial ref heads/x as refs/heads/x
+UNREAD_REF = re.compile(r"[*?\[]|\{[^}]*(?:,|\.\.)[^}]*\}")  # a glob or a brace list bash expands in a ref word
 DEFAULT_REF = re.compile(r"^(?:refs/)?(?:heads/|remotes/[^/]+/)?(?:origin/)?")  # a ref name as git expands it
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
@@ -1303,7 +1304,10 @@ def programs(command, cwd, variables=None):
     command = gate_lines.joined(command)
 
     def add(tokens, folder, text):
-        """Record a command, or the commands it runs: a shell -c, an eval, xargs, parallel, find -exec."""
+        """Record a command, or the commands it runs: a shell -c, an eval, a trap, xargs, parallel, find -exec."""
+        if program_name(tokens[0]) == "trap" and tokens[1:2] and not tokens[1].startswith("-"):
+            found.append(([SCRIPT, tokens[1]], folder, text))  # a trap's string is a script, run later
+            found.extend(programs(tokens[1], folder, variables))
         inner = inner_command(tokens)
         if inner:
             if gate_unread.positional(tokens, program_name):
@@ -2447,12 +2451,15 @@ class Judge:
         self.switched, self.worktree, self.started = {}, None, set()
         self.addressed = False
         self.source, self.unseen_files, self.feeds = None, [], False
+        self.shadowed = False  # the outer command shadows a name: no substitution in a script it runs is read
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
         found = []
         command = current_branch_pushes(gate_lines.joined(command))
         self.start = self.start or cwd
+        if self.source is None and any(mark in command for mark in ("$(", "`", "<(", ">(")):
+            self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command
         self.feeds = self.feeds or feeds_writer(command)
         for tokens, folder, text in programs(command, cwd):
@@ -2483,12 +2490,11 @@ class Judge:
                                                                           outer=bool(hidden))
         return found
 
-    @staticmethod
-    def script_text(script, folder):
-        """Return the refusal for a construct the gate does not read in a script a shell -c or an eval runs."""
+    def script_text(self, script, folder):
+        """Return the refusal for a construct the gate does not read in a script a shell -c, an eval or a trap runs."""
         if not any(mark in script for mark in ("$(", "`", "<(", ">(")) or not judges(folder):
             return []
-        return gate_unread.refusals(gate_unread.judged(script, folder)[0])
+        return gate_unread.refusals(gate_unread.judged(script, folder, self.shadowed)[0])
 
     @staticmethod
     def watched(tokens, folder):
@@ -2744,7 +2750,13 @@ class Judge:
 
         Off a known repo's loop branch a commit is not judged by the loop's rules, so its secret files are.
         """
-        if not event and word not in ("checkout", "switch", "branch", "update-ref"):
+        if not event and word not in ("checkout", "switch", "branch", "update-ref", "push"):
+            return []
+        words = args[:args.index("--")] if "--" in args and word == "checkout" else args
+        moving = word != "branch" or bool(letters(args) & set("fMC")) or {"--force", "--move", "--copy"} & set(args)
+        if moving and any(EXPANSION.search(token) or UNREAD_REF.search(token) for token in words):
+            return [f"{UNREADABLE} (in an item session git {word} names a ref the gate cannot read)."]
+        if word == "push":
             return []
         found, defaults = [], default_names(where)
         rewritten = rewritten_ref(word, args, where) if word in ("branch", "update-ref") and not known(where) else None
@@ -3571,10 +3583,19 @@ class Judge:
         return []
 
     def stdin_shell(self, folder, text, source, depth=0, hops=0):
-        """Return the findings for a shell fed from stdin: a file named as its input is read, else git or gh refuses."""
+        """Return the findings for a shell fed from stdin: a file named as its input is read, else git or gh refuses.
+
+        Where the loop judges, a shell fed anything else than one file it reads (< f, or cat f straight into it) or a
+        heredoc is refused: another program's output, a here-string, a file the same command writes.
+        """
         line = next((line for line in source.splitlines() if text.strip() and text.strip() in line), source)
-        named = re.findall(r"(?<![<\d(])<\s*([^\s;|&<>()]+)", line) or re.findall(r"\bcat\s+([^\s;|&<>()]+)\s*\|", line)
-        if len(named) == 1 and not EXPANSION.search(named[0]):
+        named = re.findall(r"(?<![<\d(])<\s*([^\s;|&<>()]+)", line) or re.findall(
+            r"\bcat\s+([^\s;|&<>()]+)\s*\|\s*(?:\S*/)?(?:ba|da|z|k)?sh\b", line)
+        single = len(named) == 1 and not EXPANSION.search(named[0])
+        if judges(folder) and not re.search(r"(?<!<)<<-?(?!<)", line) and (
+                not single or self.written(os.path.basename(named[0]), source, always=True)):
+            return [f"{UNREADABLE} (a shell reads its commands from a pipe, a here-string or a file it writes)."]
+        if single:
             path = os.path.join(folder, os.path.expanduser(named[0]))
             if os.path.isfile(path):
                 return self.script(("shell", named[0]), text, folder, depth, hops, source)
@@ -3583,11 +3604,11 @@ class Judge:
         return []
 
     @staticmethod
-    def written(name, source):
-        """Say whether a command text writes a file of that name and also says git or gh: the file is not read yet."""
+    def written(name, source, always=False):
+        """Say whether a command text writes a file of that name (and, unless always, says git or gh): not read yet."""
         target = re.escape(name)
         writes = rf"(?:>>?|\btee\b(?:\s+-\w+)*|\b(?:cp|mv)\b\s+\S+|\bln\b(?:\s+-\w+)*\s+\S+)\s*['\"]?\S*{target}"
-        return bool(GITWORD.search(source) and re.search(writes, source))
+        return bool((always or GITWORD.search(source)) and re.search(writes, source))
 
     def script(self, script, text, folder, depth, hops, source):
         """Return the findings for a shell script a command runs: judge its text, or refuse what cannot be read."""
@@ -3604,7 +3625,7 @@ class Judge:
         state, body, mentions = read_script(path, kind)
         if state == "none":
             return []
-        if self.written(name, source):
+        if self.written(name, source, always=judges(folder)):
             return self.unreadable(folder, f"{name} is written and run by one command")
         mentions = mentions or bool(GITWORD.search(name))
         if state == "missing" or (state == "unread" and not mentions):

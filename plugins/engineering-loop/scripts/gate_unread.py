@@ -115,8 +115,11 @@ def scan(text, index=0, closing=False, body=False, layout=None):
             plain.append("$'")
             index += 2
             continue
-        heredoc = gate_reads.HEREDOC.match(text, index) if text.startswith("<<", index) and not text.startswith(
-            "<<<", index) else None
+        if text.startswith("<<<", index):  # a here-string: its word is read like any other, and lands on stdin
+            plain.append("<<<")
+            index, start = index + 3, False
+            continue
+        heredoc = gate_reads.HEREDOC.match(text, index) if text.startswith("<<", index) else None
         if heredoc:
             word = heredoc.group(2)
             delimiter = re.sub(r"\\(.)", r"\1", re.sub(r"'([^']*)'|\"([^\"]*)\"", r"\1\2", word))
@@ -134,18 +137,19 @@ def scan(text, index=0, closing=False, body=False, layout=None):
     return found, "".join(plain), None if closing else index
 
 
-def judged(text, folder=None):
+def judged(text, folder=None, shadowed=False):
     """Return (constructs refused unread, the text with each computed value written in, each reader's own text).
 
     A substitution is read when it is one command or a pipeline of plain readers (gate_reads.sort): a value the gate
     computes in the folder (none when folder is None) is written in, anywhere; another reader's output may land only
     in a whole argument of echo or printf or a commit or tag message. <( and >(, a nested substitution and anything
     else are refused. A value after a cd or pushd in the same command is refused: the gate cannot tell its folder.
+    shadowed: an outer command (the one whose sh -c, eval or trap runs this text) already shadows a name.
     """
     layout = {"subs": [], "breaks": [-1]}
     plain = scan(text, layout=layout)[1]
     unread, splices, inners = [], [], []
-    if gate_reads.shadows(plain):  # a name may run something else here, so no substitution is read
+    if shadowed or gate_reads.shadows(plain):  # a name may run something else here, so no substitution is read
         return list(dict.fromkeys(sub["kind"][:2] if sub["kind"] != "`" else "`" for sub in layout["subs"])), text, []
     for sub in layout["subs"]:
         kind, inner = sub["kind"], sub["inner"]
@@ -155,6 +159,11 @@ def judged(text, folder=None):
             continue
         if kind == "$((":
             unread += [] if re.fullmatch(r"\([\d\s+*/%()-]*\)", inner) else [name]
+            continue
+        listed = gate_reads.for_list(text, sub, layout["breaks"])
+        if listed is not None:  # a for loop's list: only git's own path listing, in a loop that keeps it in
+            unread += [] if listed else [name]
+            inners += [sub["raw"]] if listed else []
             continue
         sort = gate_reads.sort(inner)
         inners += [sub["raw"]] if sort else []
@@ -176,6 +185,11 @@ def judged(text, folder=None):
     for begin, end, value in sorted(splices, reverse=True):
         text = text[:begin] + value + text[end:]
     return list(dict.fromkeys(unread)), text, inners
+
+
+def shadowed(text):
+    """Say whether a command text shadows a name (gate_reads.shadows), with heredoc bodies and comments taken out."""
+    return gate_reads.shadows(scan(text)[1])
 
 
 def constructs(text):

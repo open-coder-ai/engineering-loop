@@ -40,11 +40,16 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   - Any other read substitution may land only as a whole argument of `echo` or `printf` (not `printf -v`) whose
     command's output goes nowhere else (no pipe, no `>`, `>>` or `&>`, not in a `(...)` subshell), as the value of a
     commit or tag message (`-m`, `--message`), as the `--body`, `-b`, `--title` or `-t` of `gh pr create`, `edit` or
-    `comment` or `gh issue create` or `comment`, or as the list of a `for NAME in` loop, whose variable is then a word
-    the gate cannot read in the body (`git push origin $f` is refused). `git commit -m "$(cat <<'EOF' ... EOF)"`
-    passes. Anywhere else (a ref, a refspec, a flag, the program word, a `-C` folder, a config key or value, a path, a
-    redirect's file, `eval` text, part of a longer word) it is refused: `git push origin "$(cat b.txt)"`,
-    `eval "$(cat x)"`, `echo "$(cat x)" | sh`. The script of a `sh -c` or an `eval` is read by the same rules.
+    `comment` or `gh issue create` or `comment`. `git commit -m "$(cat <<'EOF' ... EOF)"` passes. Anywhere else (a
+    ref, a refspec, a flag, the program word, a `-C` folder, a config key or value, a path, a redirect's file, a
+    here-string's word (`<<<`, which lands on stdin), `eval` text, part of a longer word) it is refused:
+    `git push origin "$(cat b.txt)"`, `eval "$(cat x)"`, `echo "$(cat x)" | sh`. The script of a `sh -c`, an `eval`
+    or a `trap` is read by the same rules, and a name shadowed outside it stays shadowed inside it.
+  - A `for NAME in $(...)` list is read only when it is git's own path listing (git's `ls-files`,
+    `diff --name-only` or `--name-status`, `ls-tree --name-only`, with literal arguments or pathspec globs),
+    the loop's output is not piped, redirected or in a subshell, the body holds no other loop, and `$NAME` is never
+    the program a command in the body runs (first, or after `env`, `command`, `exec`, `xargs` and the like). The
+    variable is then a word the gate cannot read in the body (`git push origin $f` is refused).
   - A substitution that stands for its words is judged as those words: `$(which X)` or `$(command -v X)` with a
     literal name X, as the program word (first, or after a launcher such as `unshare`, `env`, `sudo` and their
     options), is read as X, so `$(which git) push --force` is judged as `git push --force`, and anywhere else the
@@ -58,16 +63,21 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     placeholder of one anywhere: `git diff $(git merge-base HEAD origin/main)` passes.
   - None of this holds in a command that can change what a name runs or how a word splits: one that defines a
     function (`name()`, `function name`) or an alias, runs `source` or `.`, `enable`, `hash`, `shopt`, `set -o` or
-    `set +o`, or assigns or exports `PATH`, `BASH_ENV`, `ENV` or `IFS`. There every substitution is refused unread.
+    `set +o`, or assigns or exports `PATH`, `BASH_ENV`, `ENV` or `IFS`, or names an exported function (an `env`
+    argument, assignment or `export` with `BASH_FUNC_`, `%%` or a `() {` value). There every substitution is refused
+    unread.
     The check reads the command's text with heredoc bodies and comments taken out, so a quoted message that mentions
     them refuses too.
 
   Text in single quotes, in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is
   literal and passes. It also refuses `sh`, `bash`, `dash`, `zsh` or `ksh -c SCRIPT` given words after the script
   (`sh -c 'exec "$@"' _ git commit --no-verify`), which the script reads as `$0`, `$1` or `"$@"`, directly or behind
-  a wrapper (`timeout`, `env`). Not refused: a variable whose value is code a later expansion runs (an arithmetic
-  subscript `a[$x]`, `${x@P}`), a script file a shell runs, and any of these in a folder the loop does not know in a
-  person's own session.
+  a wrapper (`timeout`, `env`), and a shell that reads its script from another program's output
+  (`{ cat x; } | sh`), a here-string (`sh <<<...`), a file named by a variable, or a file the same command wrote
+  (`exec >f; ...; bash f`, `echo x > f; sh < f`). A shell fed a heredoc, or one file the gate reads (`sh < f`,
+  `cat f | sh`), is read as that script, and is silent when the file does not exist. Not refused: a variable whose value is code a later expansion runs (an arithmetic subscript
+  `a[$x]`, `${x@P}`), a script file a shell runs that the command did not write, and any of these in a folder the
+  loop does not know in a person's own session.
 - Item sessions. The driver starts each item session with `ENGINEERING_LOOP_ITEM_SESSION=1` in its launch
   environment; a command the agent runs cannot change its parent's environment, and no file in the checkout carries
   the mark. In a marked session, in every repo, known or not: a push that forces, mirrors, prunes or deletes (its
@@ -77,7 +87,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   default, `origin/HEAD`), by any spelling git expands to it (`heads/main`, `refs/heads/main`, `origin/main`), by
   name, `--detach`, `-t` or a remote branch, is refused, and so is any commit while HEAD is the default branch;
   git's `branch -f`, `-M` or `-C` and `update-ref` onto the default branch are refused, and so is a push whose
-  destination is the default branch (`HEAD:main`, `work:heads/main`, `x:refs/heads/main`). Not refused: a commit on
+  destination is the default branch (`HEAD:main`, `work:heads/main`, `x:refs/heads/main`); a checkout, switch,
+  `branch -f|-M|-C`, `update-ref` or push whose ref word the gate cannot read (`$B`, a glob, a brace list) is refused
+  unread (a path after `checkout --` is no ref). Not refused: a commit on
   a detached HEAD at another commit. A person's own session has no mark and is unchanged. Whether Claude Code
   passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
 - Known limits of the git network and config checks, kept as they are because an item session cannot reach them (no allow rule of the

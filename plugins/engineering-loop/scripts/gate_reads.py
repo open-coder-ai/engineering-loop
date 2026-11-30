@@ -31,7 +31,12 @@ SHADOWS = re.compile(r"(?:^|[\s;&|(){}])function\s+\S|[^\s;&|()<>'\"$`=]+[ \t]*\
                      r"(?:^|[;&|(){}\n]|\b(?:then|do|else)\b)\s*(?:\w+=\S*\s+)*(?:builtin\s+|command\s+)?"
                      r"(?:alias|source|\.|enable|hash|shopt|set\s+[-+]o)(?=[\s;&|]|$)|"
                      r"(?:^|[\s;&|(){}])(?:(?:export|declare|typeset|local|readonly)\s+(?:-\w+\s+)*)?"
-                     r"(?:PATH|BASH_ENV|ENV|IFS)\+?=|\bexport\s+(?:[-\w]+\s+)*?(?:PATH|BASH_ENV|ENV|IFS)\b")
+                     r"(?:PATH|BASH_ENV|ENV|IFS)\+?=|\bexport\s+(?:[-\w]+\s+)*?(?:PATH|BASH_ENV|ENV|IFS)\b|"
+                     r"BASH_FUNC_|%%|=['\"]?[ \t]*\([ \t]*\)")
+LISTERS = (["git", "ls-files"], ["git", "diff"], ["git", "ls-tree"])  # git's own path listings, for a for loop
+UNSAFE_OPTION = ("--output", "--ext-diff", "--textconv", "-O", "--open-files-in-pager", "--exec")
+RUNS_VARIABLE = r"(?:^|[;&|\n(!{{}}]|\b(?:do|then|else)\b)\s*(?:(?:env|command|exec|nohup|sudo|xargs|nice|time|" \
+                r"timeout\s+\S+)\s+)*[\"']?\$\{{?{name}\b"
 ECHOED = re.compile(r"(?:[A-Za-z0-9_./:@+,%=~-]|\$\w+|\$\{\w+\})+")
 LAUNCHERS = ("unshare", "strace", "ltrace", "sudo", "env", "nice", "nohup", "setsid", "setpriv", "runuser", "chroot",
              "exec", "command", "time", "stdbuf", "ionice", "prlimit", "nsenter")
@@ -55,10 +60,7 @@ def reads(words):
 
 
 def pipeline(inner):
-    """Return the commands of a substitution's text that is one command or a pipeline, else None.
-
-    No redirect but a heredoc with a quoted delimiter into cat (its body is already taken out); no ; && || or &.
-    """
+    """Return the commands of one command or a pipeline: no redirect but a quoted heredoc into cat, no ; && ||."""
     if any(not re.search(r"['\"\\]", found.group(2)) for found in HEREDOC.finditer(inner)):
         return None
     try:
@@ -120,10 +122,7 @@ def value(inner, folder, quoted):
 
 
 def before_word(text, start, end, quoted, breaks):
-    """Return (the words before a whole word at text[start:end] in its command, its -m or --message= lead), or None.
-
-    None when the substitution is only part of a longer word, or the words before it cannot be read.
-    """
+    """Return (the words before a whole word at text[start:end] in its command, its --flag= lead), else None."""
     if quoted:
         if text[start - 1:start] != '"' or text[end:end + 1] != '"':
             return None
@@ -165,12 +164,40 @@ def lands(text, start, end, quoted, breaks):
         return False
     if before[0] in LANDS and not lead:
         return not (before[0] == "printf" and any(word.startswith("-v") for word in before))
-    if before[0] == "for" and len(before) > 2 and before[2] == "in" and not lead:
-        return True
     if before[0] == "gh" and before[1:3] in GH_WRITES:
         return lead in ("--body=", "--title=", "-b", "-t") or not lead and before[-1] in GH_TEXT
     return before[0] == "git" and bool({"commit", "tag"} & set(before)) and (
         lead in ("--message=", "-m") or not lead and before[-1] in MESSAGE)
+
+
+def lists_paths(inner):
+    """Say whether a substitution is only git's own listing of paths: ls-files, diff or ls-tree naming only paths."""
+    commands = pipeline(inner)
+    if not commands or len(commands) != 1 or commands[0][:2] not in LISTERS:
+        return False
+    words, args = commands[0], commands[0][2:]
+    named = {"diff": ("--name-only", "--name-status"), "ls-tree": ("--name-only",)}.get(words[1])
+    plain = [arg.replace("*", "").replace("?", "") or "x" for arg in args]  # a pathspec glob names paths too
+    return (not named or bool(set(named) & set(args))) and all(
+        LITERAL.match(word) and not arg.startswith(UNSAFE_OPTION) for word, arg in zip(plain, args))
+
+
+def for_list(text, sub, breaks):
+    """Return None for no for loop's list, else whether it is git's path listing in a loop that keeps it in."""
+    found = before_word(text, sub["start"], sub["end"], sub["quoted"], breaks)
+    if not found or found[1] or found[0][:1] != ["for"] or len(found[0]) < 3 or found[0][2] != "in":
+        return None
+    name, end = found[0][1], sub["end"]
+    closing = re.search(r"\bdone\b", text[end:])
+    if not lists_paths(sub["inner"]) or not closing or not re.fullmatch(r"\w+", name):
+        return False
+    body, after = text[end:end + closing.start()], text[end + closing.end():].lstrip(" \t")
+    begin = max(spot for spot in breaks if spot < sub["start"])
+    if re.search(r"\b(?:for|while|until|select)\b", body) or begin >= 0 and text[begin] == "(":
+        return False
+    if after.startswith(("|", ">", "&>", ")")) and not after.startswith("||"):
+        return False
+    return not re.search(RUNS_VARIABLE.format(name=re.escape(name)), body)
 
 
 def shadows(plain):
@@ -179,11 +206,7 @@ def shadows(plain):
 
 
 def same_words(inner):
-    """Return (the words a substitution stands for, "program" or "anywhere"), or None when it stands for none.
-
-    which X and command -v X (a literal name) stand for X as the program; date with no argument, nproc, and wc -l,
-    -c or -w reading a pipe print a fixed shape (a placeholder of it); echo WORDS of literals and $VAR prints WORDS.
-    """
+    """Return (the words a substitution stands for, "program" or "anywhere"): which X, a fixed shape, echo WORDS."""
     commands = pipeline(inner)
     if not commands or not all(reads(command) for command in commands):
         return None
