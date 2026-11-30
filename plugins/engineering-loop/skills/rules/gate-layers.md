@@ -18,6 +18,27 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   `@` or with no refspec is judged as the branch the command switched to, and refused when that branch is not named
   (a tag, a commit, `-` or a worktree), and a `merge`, `commit`, `cherry-pick`, `pull`, `rebase` or `am` after a switch to
   the default branch is refused. A path restore (`git checkout -- <paths>`) is no switch.
+- Unread constructs (`gate_unread.py`). In a known production repo or a dry-run sandbox, on every branch, and in any
+  folder of an item session, it refuses the whole command, unread, when its text has a command substitution `$(...)`
+  (`$((...))` included) or a backtick, unquoted or in double quotes, a process substitution `<(...)` or `>(...)`
+  unquoted, or either substitution in the body of a heredoc whose delimiter is not quoted, whatever the program
+  (`git merge-base $(...)`, `python -m unittest $(...)`, `git -C <repo> rev-parse <(...)`). Text in single quotes,
+  in `$'...'`, after a `#` comment or in a heredoc with a quoted delimiter (`<<'EOF'`) is literal and passes, so a
+  commit message goes in `git commit -F <file>` or `git commit -F - <<'EOF'`. It also refuses `sh`, `bash`, `dash`,
+  `zsh` or `ksh -c SCRIPT` given words after the script (`sh -c 'exec "$@"' _ git commit --no-verify`), which the
+  script reads as `$0`, `$1` or `"$@"`, directly or behind a wrapper (`timeout`, `env`). Not refused: a variable whose
+  value is code a later expansion runs (an arithmetic subscript `a[$x]`, `${x@P}`), a script file a shell runs, and
+  any of these in a folder the loop does not know in a person's own session.
+- Item sessions. The driver starts each item session with `ENGINEERING_LOOP_ITEM_SESSION=1` in its launch
+  environment; a command the agent runs cannot change its parent's environment, and no file in the checkout carries
+  the mark. In a marked session, in every repo, known or not: a push that forces, mirrors, prunes or deletes (its
+  words, or `remote.<name>.mirror` or `remote.<name>.push` when it names no refspec) is refused, as is `--no-verify`,
+  `-n` or `-c core.hooksPath` on a commit or push, and a commit of a secret-named file (staged, or added earlier in
+  the same command); a `git checkout` or `git switch` onto the default branch (`main`, `master`, the settings'
+  default, `origin/HEAD`), by name, `--detach`, `-t` or a remote branch, is refused, and so is any commit while HEAD
+  is the default branch. Not refused: a commit on a detached HEAD at another commit, and a push to an unknown repo's
+  default branch that does not force. A person's own session has no mark and is unchanged. Whether Claude Code
+  passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
 - Known limits of the git network and config checks, kept as they are because an item session cannot reach them (no allow rule of the
   headless session matches them, so dontAsk denies them; test_headless_rules asserts that): git send-pack and fetch-pack
   with --receive-pack or --upload-pack, a raw git -c remote.origin.uploadpack pull without -C, a variable set by bash -c,
@@ -177,7 +198,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   address: they push to the address they name, never to a remote by name.
 - Commits brought onto a loop branch by `cherry-pick`, `merge`, `am` or `rebase` are judged only by the tree check at
   commit time. The binding check is verification on the exact commit, then the pull request and merge gate, and a
-  person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the gate.
+  person's merge (Q9). Commits made on main, `project/*` or a detached HEAD are never judged by the loop's rules;
+  in an item session a commit on the default branch is refused and its secret files and `--no-verify` are checked.
 - Everywhere, because no agent approves or reviews a pull request, it refuses `gh pr review --approve` (or `-a`), a
   `gh api` write to `pulls/*/reviews` or `reviews/*/events` whatever its body, and a GraphQL `addPullRequestReview` or
   `submitPullRequestReview`. Replying to a review comment (`pulls/comments/{id}/replies`) or an issue comment passes.

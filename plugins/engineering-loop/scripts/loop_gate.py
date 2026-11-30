@@ -24,6 +24,7 @@ import gate_options
 import gate_readings
 import gate_push
 import gate_trust
+import gate_unread
 import gate_wrappers
 import loop_paths
 import project_verify
@@ -41,6 +42,7 @@ BUILT = "<built-script>"
 ENV_SET = "<git-env>"
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
+POSITIONAL = "<positional>"
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
@@ -1302,6 +1304,8 @@ def programs(command, cwd, variables=None):
         """Record a command, or the commands it runs: a shell -c, an eval, xargs, parallel, find -exec."""
         inner = inner_command(tokens)
         if inner:
+            if gate_unread.positional(tokens, program_name):
+                found.append(([POSITIONAL, program_name(tokens[0])], folder, text))
             if only_expansions(inner):
                 found.append(([BUILT, inner], folder, text))
             found.extend(programs(inner, folder, variables))
@@ -2005,6 +2009,11 @@ def known(folder):
         return False
 
 
+def judges(folder):
+    """Say whether the gate refuses what it cannot read here: an item session, a known repo or a dry run."""
+    return gate_unread.item_session() or known(folder) or dry_run_sandbox(folder) is not None
+
+
 def refusable(folder):
     """Say whether the loop would judge a commit here: a known production repo, on a loop branch."""
     return loop_branch(folder) is not None and known(folder)
@@ -2455,6 +2464,8 @@ class Judge:
                 found += self.hook_files("redirect", tokens[1:], folder)
             elif tokens[0] == STDIN_PUSH:
                 found += [gate_push.STDIN] if known(folder) else []
+            elif tokens[0] == POSITIONAL:
+                found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == WRAPPED:
@@ -2495,6 +2506,9 @@ class Judge:
         if kind == "git":
             return self.quoting(rest, folder, text) + self.simple(rest, folder, text, depth, hops, command)
         inner = inner_command(rest) if kind == "shell" else None
+        shell = gate_unread.positional(rest, program_name) if inner is not None and judges(folder) else None
+        if shell:
+            return [gate_unread.POSITIONAL_REFUSAL.format(shell=shell)]
         if inner is not None and depth < SCRIPT_DEPTH:
             return self.run(inner, folder, depth + 1, hops)
         if kind == "shell":
@@ -2688,7 +2702,7 @@ class Judge:
             found += fetched_onto(word, args, where) if word in ("fetch", "pull") else []
             found += self.git_runs(options, word, args, where, depth, hops)
             found += self.after_switch(word, args, where, folder)
-        if (event or word == "push") and refusable(target if resolved else folder):
+        if (event or word == "push") and (refusable(target if resolved else folder) or gate_unread.item_session()):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
                              for flag, value in option_pairs(options))
             if word in ("commit", "push", "merge", "am") and skips_hooks(word, args) or hooks_path:
@@ -2703,13 +2717,40 @@ class Judge:
             found += self.push_rules(args, target, options, text)
         if word in ("add", "commit", "rm", "mv") and resolved:
             found += self.specs_rules(word, args, target)
-        if word == "add" and resolved and refusable(target):
+        if word == "add" and resolved and (refusable(target) or gate_unread.item_session()):
             self.swept[target] = sweep(args, target)
         if event and not resolved:
             return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
-        if event and refusable(target):
+        if event and (refusable(target) or gate_unread.item_session()):
             found += secret_refusal(self.swept.get(target, []), "would be staged by the git add in this command")
+        found += self.item_rules(word, args, event, where) if gate_unread.item_session() and resolved else []
         return found + (self.verdict("commit", target, text) if event else [])
+
+    @staticmethod
+    def item_rules(word, args, event, where):
+        """Return what an item session may not do in any repo: switch onto the default branch, or commit on it.
+
+        Off a known repo's loop branch a commit is not judged by the loop's rules, so its secret files are.
+        """
+        if not event and word not in ("checkout", "switch"):
+            return []
+        found, defaults = [], default_names(where)
+        moved = branch_switch(word, args, where)
+        named = [re.sub(r"^(?:refs/heads/|refs/remotes/[^/]+/|origin/)", "", value) for value in operands(
+            args, "bBcC", ("--conflict", "--pathspec-from-file", "--orphan"))[:1]] if moved == "" else []
+        if moved is not None and (moved in defaults or set(named) & defaults):
+            found.append(f"default-merge: an item session does not switch or check out onto the default branch "
+                         f"({moved or named[0]}): only a person commits there. Stay on the item's loop branch.")
+        current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+        if event and current in defaults:
+            found.append(f"default-merge: an item session does not commit on the default branch {current}. Only a "
+                         "person commits there.")
+        if event and not refusable(where):
+            try:
+                found += rule_no_secret_files(where)
+            except CannotCheck as error:
+                found.append(f"the gate could not check this commit: {error}")
+        return found
 
     def after_switch(self, word, args, where, folder):
         """Return the refusal for a commit, merge or the like after a switch to a default-named branch in one command.
@@ -2859,9 +2900,15 @@ class Judge:
         return []
 
     def push_rules(self, args, where, options=(), text=""):
-        """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default."""
+        """Return the findings for a push: a loop branch judged where sent; any branch refused onto the default.
+
+        In an item session a push from a repo the loop does not know is still refused if it forces, mirrors or deletes.
+        """
         if not known(where):
-            return []
+            if not gate_unread.item_session():
+                return []
+            current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
+            return gate_push.refusal(args, [] if push_operands(args) else bare_specs(args, options, where, current))
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
         found = []
         switched = self.switched.get(os.path.realpath(where))
@@ -3560,6 +3607,8 @@ def judge(command, cwd):
     made again as Git Bash runs the command (a backslash escapes, ~ is $HOME), and a refusal in either stands.
     """
     found = Judge().run(command, cwd)
+    if gate_unread.constructs(command) and (judges(cwd) or watching_command(command, cwd)):
+        found = gate_unread.refusals(command) + found
     broken = gate_lines.joined(command, broken=True)
     if "\\\n" in command and broken != gate_lines.joined(command):
         found += Judge().run(broken, cwd)
