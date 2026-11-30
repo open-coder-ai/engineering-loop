@@ -53,7 +53,9 @@ which is the list to read before you decide a refusal that did not happen is a v
   script is read by the same rules. In a command that defines a function or alias, sources a file, changes shell
   options, sets `PATH`, `BASH_ENV`, `ENV` or `IFS`, or names an exported function (`BASH_FUNC_`, `%%`), every
   substitution is refused, inner scripts included. A shell reading its script from another program's output, a
-  here-string or a file the same command wrote is refused; one fed a single file the gate reads is judged by it. `$(which X)` as the program word, `$(echo WORDS)` of literals and variables, and the fixed
+  here-string or a file the same command wrote (unless one `printf` or `echo` of literal words wrote it) is refused,
+  as is `xargs` running a shell or `eval`; one fed a single file the gate reads is judged by it. In an item session
+  these hold in every folder. `$(which X)` as the program word, `$(echo WORDS)` of literals and variables, and the fixed
   shapes of `date`, `nproc` and `wc -l` are read as the words they stand for. `sh|bash|dash|zsh|ksh -c SCRIPT`
   given words after the script (`sh -c 'exec "$@"' _ <command>`) is refused too. Single-quoted text, `$'...'`, comments and quoted-delimiter heredocs are
   literal and pass. Not refused: code kept in a variable that a later expansion runs (an arithmetic subscript,

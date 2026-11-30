@@ -90,5 +90,25 @@ class StdinShells(base.Blind):
             self.assertIsNone(self.hook(command), command)
 
 
+class XargsShells(base.Blind):
+    """Verify 1: xargs running a shell or eval takes its script or words from input the gate does not read."""
+
+    def test_xargs_feeding_a_shell_is_refused_and_an_ordinary_xargs_passes(self):
+        for command in ("cat x | xargs sh -c", "xargs -a x sh -c", "cat x | xargs -I{} sh -c '{}'",
+                        "cat x | xargs bash", "cat x | xargs env sh -c", "cat x | xargs -0 command dash -s"):
+            self.assertIn(CANNOT, self.hook(command) or "", command)
+        self.assertIsNone(self.hook("git ls-files | xargs wc -l"))
+
+
+class ItemEverywhere(round1.ItemRefs):
+    """Verify 2: in an item session the stdin-shell and here-string rules hold in a repo the loop does not know."""
+
+    def test_the_rules_hold_in_an_unknown_repo(self):
+        for command in ("exec >f; cat x; bash f", "trap 'sh x' EXIT; echo $(cat y) | sh", "sh -s < $F", "cat x | tr a b | sh",
+                        "{ cat x; } | sh", 'cat <<<"$(cat x)"', "bash <<<'echo hi'", "cat x | xargs sh -c"):
+            self.assertIn(CANNOT, self.hook(command, cwd=self.plain) or "", command)
+            self.assertIsNone(self.hook(command, cwd=self.plain, env=self.person), command)
+
+
 if __name__ == "__main__":
     unittest.main()

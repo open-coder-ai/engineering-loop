@@ -45,6 +45,7 @@ ENV_SET = "<git-env>"
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
+XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
 SCRIPT = "<script>"  # the text a shell -c or an eval runs, read again for what the gate does not read
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
@@ -1326,6 +1327,8 @@ def programs(command, cwd, variables=None):
                 run = settled(run, variables)
                 if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_push(run):
                     found.append(([STDIN_PUSH], folder, text))
+                if run and program_name(tokens[0]) == "xargs" and gate_unread.runs_shell(run, program_name):
+                    found.append(([XARGS_SHELL], folder, text))
                 if run:
                     add(run, folder, text)
         else:
@@ -2474,6 +2477,9 @@ class Judge:
                 found += self.hook_files("redirect", tokens[1:], folder)
             elif tokens[0] == STDIN_PUSH:
                 found += [gate_push.STDIN] if known(folder) else []
+            elif tokens[0] == XARGS_SHELL:
+                found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read)."] if judges(
+                    folder) else []
             elif tokens[0] == SCRIPT:
                 found += self.script_text(tokens[1], folder)
             elif tokens[0] == POSITIONAL:
@@ -3643,10 +3649,10 @@ class Judge:
             return []
         if self.written(name, source, always=judges(folder)):
             literal = self.literal_written(name, source)
+            refusal = [f"{UNREADABLE} ({name} is written and run by one command)."] if judges(folder) else []
             if literal is None or depth >= SCRIPT_DEPTH:
-                return self.unreadable(folder, f"{name} is written and run by one command")
-            named = self.unreadable(folder, f"{name} is written and run by one command") if GITWORD.search(
-                source) else []
+                return refusal
+            named = refusal if GITWORD.search(source) else []
             return list(dict.fromkeys(named + self.run(literal, folder, depth + 1, hops)))
         mentions = mentions or bool(GITWORD.search(name))
         if state == "missing" or (state == "unread" and not mentions):

@@ -222,6 +222,15 @@ def shell_arguments(rest):
     return index, command
 
 
+def runs_shell(words, program_name):
+    """Say whether the words run a shell or eval, directly or behind env or command (and their options)."""
+    while words and program_name(words[0]) in ("env", "command"):
+        words = words[1:]
+        while words and (words[0].startswith("-") or "=" in words[0]):
+            words = words[1:]
+    return bool(words) and (program_name(words[0]) in SHELLS or words[0] == "eval")
+
+
 def positional(tokens, program_name):
     """Return the shell's name when the words are sh|bash|dash|zsh|ksh -c SCRIPT with arguments after it, else None."""
     name = program_name(tokens[0]) if tokens else ""
