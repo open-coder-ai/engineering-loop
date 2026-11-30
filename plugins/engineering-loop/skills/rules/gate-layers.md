@@ -130,7 +130,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   helpers, gpg programs, hooks paths and hooks, tool and browser commands, `sendemail.*`, an alias starting with `!`)
   and a variable naming one (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `EDITOR`, `VISUAL`,
   `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_PROXY_COMMAND`) is refused
-  wherever the config rules judge (a known repo, any repo of an item session), whatever its value and however it is
+  wherever the config rules judge (a known repo on a loop or project branch or a detached HEAD, any repo of an item
+  session), whatever its value and however it is
   set: `-c`, `--config-env`, `GIT_CONFIG_COUNT`, a config write, a `VAR=` prefix, `env`, an assignment or
   `export`. An editor or pager set to exactly `true`, `:`, `cat` or nothing passes. Known and kept: `--conflict
   main` is not read as a ref (git refuses it), and file-tool keys named `dest` or `filename` are not read as paths

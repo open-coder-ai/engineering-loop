@@ -2484,7 +2484,8 @@ class Judge:
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
             elif tokens[0] == COMMAND_ENV:
-                found += [gate_commands.env_refusal(tokens[1], tokens[2])] if judges_config(folder) else []
+                found += [gate_commands.env_refusal(tokens[1], tokens[2])] \
+                    if judges_config(folder, item_branch_known) else []
             elif tokens[0] == WRAPPED:
                 word = tokens[2] if len(tokens) > 2 else ""
                 found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if self.watched(tokens, folder) else []
@@ -2664,7 +2665,8 @@ class Judge:
         unread = gate_options.read(word, rest[index + 1:])[2] if word in NETWORK_WORDS else []
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
-        hidden += gate_commands.setting_refusals(option_pairs(rest[:index])) if judges_config(where) else []
+        hidden += gate_commands.setting_refusals(option_pairs(rest[:index])) \
+            if judges_config(where, item_branch_known) else []
         unread = gate_gitargs.unreadable(word, rest[index + 1:])
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
