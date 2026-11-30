@@ -11,7 +11,7 @@ import subprocess
 import loop_paths
 
 NO_REMOTE = os.path.join(os.path.abspath(__file__), "no-remote")  # a folder under a file: it can never exist
-NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS")
+NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS", "GIT_PROXY_COMMAND", "GIT_EXEC_PATH")
 PREFIXES = ("GIT_SSH", "GH_", "GITHUB_")
 SUFFIXES = ("_TOKEN", "_PAT")
 TRACES = ("FETCH_HEAD", "ORIG_HEAD", "logs")  # where git records the folder it fetched from
@@ -139,12 +139,12 @@ class NoShell(Failed):
 
 
 def shell(env=None):
-    """Return the shell commands run in: bash on PATH, else /bin/bash or /usr/bin/bash, else /bin/sh; on Windows Git
-    Bash beside git (never WSL's bash); None when there is none."""
+    """Return the bash commands run in: on PATH, else /bin/bash or /usr/bin/bash; on Windows Git Bash beside git (never
+    WSL's bash); None when there is none. Never /bin/sh: dash exits 0 for `false &> x`, a false green."""
     path = (os.environ if env is None else env).get("PATH")
     if os.name != "nt":
         found = shutil.which("bash", path=path)
-        for candidate in ([found] if found else []) + ["/bin/bash", "/usr/bin/bash", "/bin/sh"]:
+        for candidate in ([found] if found else []) + ["/bin/bash", "/usr/bin/bash"]:
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                 return candidate
         return None
@@ -163,7 +163,7 @@ def command_argv(command, env=None):
 
     A program on PATH with plain arguments (letters, digits and _ . / : , + @ = - only) runs as those words with no
     shell. Anything else (a builtin, an assignment, quoting, an operator, a .bat or .cmd program on Windows) runs as
-    `<shell> -c <command>` with shell(): bash, as the gate reads it, or /bin/sh where a POSIX system has no bash.
+    `<bash> -c <command>` with shell(), as the gate reads it; with no bash only the plain commands run.
     cmd.exe and PowerShell are never chosen, though a .bat or .cmd program bash starts runs in cmd.exe.
     """
     words = command.split()
@@ -173,6 +173,6 @@ def command_argv(command, env=None):
         return words
     found = shell(env)
     if not found:
-        raise NoShell(f"`{command}` could not run: it needs a shell and none was found"
-                      + (" (Git Bash beside git)" if os.name == "nt" else " (bash or /bin/sh)"))
+        raise NoShell(f"`{command}` could not run: it needs bash and none was found"
+                      + (" (Git Bash beside git)" if os.name == "nt" else " (on PATH, /bin/bash or /usr/bin/bash)"))
     return [found, "-c", command]

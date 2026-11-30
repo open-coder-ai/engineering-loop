@@ -39,17 +39,26 @@ class RunAsJudged(unittest.TestCase):
         self.assertIsNone(project_run.run_suite({"cfg": {"suite": [command], "hours": 1}}, tree))
         self.assertIsNone(project_run.run_suite({"cfg": {"suite": [f"{sys.executable} -c pass"], "hours": 1}}, tree))
 
-    def test_bash_off_path_is_found_where_it_usually_is_and_sh_is_the_posix_fallback(self):
+    def test_bash_off_path_is_found_where_it_usually_is_and_sh_is_never_used(self):
         empty = {"PATH": tempfile.gettempdir()}
         with mock.patch.object(suite_clone.os, "name", "posix"), \
                 mock.patch.object(suite_clone.os, "access", return_value=True), \
                 mock.patch.object(suite_clone.shutil, "which", return_value=None):
-            for present, expected in ((("/usr/bin/bash", "/bin/sh"), "/usr/bin/bash"), (("/bin/sh",), "/bin/sh")):
+            for present, expected in ((("/usr/bin/bash", "/bin/sh"), "/usr/bin/bash"), (("/bin/sh",), None)):
                 with mock.patch.object(suite_clone.os.path, "isfile", side_effect=lambda path: path in present):
                     self.assertEqual(suite_clone.shell(empty), expected, present)
-        with mock.patch.object(suite_clone, "shell", return_value="/bin/sh"):
-            self.assertEqual(suite_clone.command_argv("cd tests && ls", empty),
-                             ["/bin/sh", "-c", "cd tests && ls"])
+
+    def test_with_no_bash_a_redirect_that_sh_would_pass_is_not_run_and_a_plain_command_still_runs(self):
+        failing = f'{sys.executable} -c "import sys; sys.exit(1)" &> out.log'
+        tree = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tree, True)
+        with mock.patch.object(suite_clone, "shell", return_value=None):
+            with self.assertRaises(project_run.Refused) as refused:
+                project_run.run_suite({"cfg": {"suite": [failing], "hours": 1}}, tree)
+            self.assertIn("could not run", str(refused.exception))
+            self.assertIsNone(project_run.run_suite({"cfg": {"suite": [f"{sys.executable} -c pass"], "hours": 1}},
+                                                    tree))
+        self.assertEqual(project_run.run_suite({"cfg": {"suite": [failing], "hours": 1}}, tree), failing)
 
     def test_with_no_shell_the_command_could_not_run_which_is_not_a_failing_suite(self):
         with mock.patch.object(suite_clone, "shell", return_value=None):

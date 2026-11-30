@@ -111,6 +111,8 @@ class InheritedGitDir(RepoCase):
         self.assertEqual((env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_1"]), ("2", "credential.helper"))
         for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CONFIG_GLOBAL"):
             self.assertIn(name, suite_clone.LOCATIONS)
+        programs = suite_clone.environment({"GIT_PROXY_COMMAND": "x", "GIT_EXEC_PATH": "/x", "git_exec_path": "/y"})
+        self.assertEqual([name for name in programs if "PROXY" in name or "EXEC_PATH" in name.upper()], [])
 
     def test_every_git_call_runs_without_git_variables(self):
         seen = []
