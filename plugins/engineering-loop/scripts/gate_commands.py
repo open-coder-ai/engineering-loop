@@ -4,7 +4,8 @@ Such a value is a script the gate does not read, so wherever the config rules ju
 whatever its value: by `git -c`, `--config-env`, GIT_CONFIG_COUNT/KEY_n, a `git config` write in any form, or, for the
 environment forms, a `VAR=` prefix, `env VAR=…` or an assignment or `export`. The one exception: an editor or pager
 given exactly `true`, `:` or `cat`, or nothing, which runs nothing of the agent's (`git -c core.editor=true rebase
---continue`, `GIT_EDITOR=true git commit --amend --no-edit`).
+--continue`, `GIT_EDITOR=true git commit --amend --no-edit`); and core.fsmonitor given a boolean, which is git's own
+daemon, not a command.
 """
 import re
 
@@ -26,6 +27,7 @@ COMMAND_ENV = ("GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "PAGER", "EDITO
 QUIET_KEYS = re.compile(r"^(?:core\.(?:editor|pager)|pager\..+|sequence\.editor)$", re.IGNORECASE)
 QUIET_ENV = ("GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "PAGER", "EDITOR", "VISUAL")
 INERT = ("", "true", ":", "cat")
+BOOLEAN = ("true", "false", "yes", "no", "on", "off", "1", "0", "")
 KEY_REFUSAL = ("git setting {key} names a command git runs, a script the gate does not read: where the loop judges "
                "git's settings an agent does not set it (an editor or pager may be true, : or cat).")
 ENV_REFUSAL = ("{name} names a command git or a program runs, a script the gate does not read: where the loop judges "
@@ -38,6 +40,8 @@ def runs(key, value):
         return value is None or value.lstrip().startswith("!")
     if not COMMAND_KEYS.match(key):
         return False
+    if key.lower() == "core.fsmonitor" and value is not None and value.strip().lower() in BOOLEAN:
+        return False  # a boolean is git's own daemon, not a command
     return not (QUIET_KEYS.match(key) and value is not None and value.strip() in INERT)
 
 

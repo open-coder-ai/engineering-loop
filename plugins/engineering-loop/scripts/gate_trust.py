@@ -263,9 +263,7 @@ def config_refusal(args, folder="."):
     like any other and passes. The command is read once, by gate_config, in its 2.46 and older forms alike.
     """
     parsed = gate_config.parse(args)
-    named = parsed.files[-1] if parsed.files else None
-    if named is not None and os.path.realpath(os.path.join(folder, home_path(named))) \
-            not in own_configs(folder) | shared_configs(folder):
+    if other_file(parsed, folder):
         return []
     if not gate_config.writes(parsed):
         return []
@@ -280,6 +278,14 @@ def config_refusal(args, folder="."):
     if keys and RUNS_KEY.match(keys[0]):
         return [RUNS_REFUSAL.format(key=keys[0])]
     return []
+
+
+def other_file(parsed, folder):
+    """Say whether a parsed git config command writes a file other than the repo's own, global or system config: the
+    last --file it is given, as git writes it."""
+    named = parsed.files[-1] if parsed.files else None
+    return named is not None and os.path.realpath(os.path.join(folder, home_path(named))) \
+        not in own_configs(folder) | shared_configs(folder)
 
 
 def remote_refusal(args):

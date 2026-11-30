@@ -2690,12 +2690,6 @@ class Judge:
                 else gate_trust.remote_refusal(args)
             if found:
                 return found
-        if word == "config" and judges_config(target if resolved else folder):
-            parsed = gate_config.parse(args)
-            if parsed.action in (None, "set") and len(parsed.names) >= 2:
-                refused = gate_commands.key_refusal(parsed.names[0], parsed.names[1])
-                if refused:
-                    return [refused]
         if word == "config":
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
@@ -2708,6 +2702,13 @@ class Judge:
                 return [HOOKS_REFUSAL + "."]
             if widens_config(args) and judges_config(target if resolved else folder, refusable):
                 return [SETTINGS_REFUSAL + "."]
+            if judges_config(target if resolved else folder, item_branch_known):  # as the settings list
+                parsed = gate_config.parse(args)
+                if parsed.action in (None, "set") and len(parsed.names) >= 2 \
+                        and not gate_trust.other_file(parsed, target if resolved else folder):
+                    refused = gate_commands.key_refusal(parsed.names[0], parsed.names[1])
+                    if refused:
+                        return [refused]
         alias = alias_of(target, options, word, self.git_aliases) if resolved and word not in trail else None
         if alias is not None:
             if hops >= ALIAS_DEPTH:

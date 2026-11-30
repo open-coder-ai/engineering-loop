@@ -261,7 +261,8 @@ COMMANDS = ("git -c diff.external='sh x' diff HEAD", "git -c core.fsmonitor=./x 
 QUIET = ("git -c core.editor=true rebase --continue", "GIT_EDITOR=true git commit --amend --no-edit",
          "git -c core.pager=cat log -1", "GIT_PAGER=cat git log -1", "git -c core.editor=: status",
          "git config core.editor", "git config --get core.pager", "git -c color.ui=never log -1",
-         "git config alias.st status", "PAGER= git log -1")
+         "git config alias.st status", "PAGER= git log -1", "git config --file a.cfg core.editor 'sh x'",
+         "git -c core.fsmonitor=false status")
 
 
 class CommandSettings(ItemBase):
