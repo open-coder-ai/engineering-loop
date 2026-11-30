@@ -114,10 +114,17 @@ which is the list to read before you decide a refusal that did not happen is a v
   system with no bash runs it with `/bin/sh`, which can read it differently from the gate; with no shell at all the
   command could not run, which stops the driver (or fails check 6) and is not recorded as a failing suite.
   `run_in_checkout.py` always runs an argument list. The commands get the driver's (or the session's) environment
-  less every `GIT_*` variable (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_CONFIG_*` and the rest) and, by rule,
-  `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name
-  ending in `_TOKEN` or `_PAT`, less `OLDPWD`, with `PWD` set to the clone, with git's credential helpers reset to
-  none by the one `GIT_CONFIG_*` entry the driver adds (git 2.31 or later) and no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote
+  less every variable that chooses a repository, worktree, object store or config file (git's own
+  `rev-parse --local-env-vars` list less `GIT_CONFIG_COUNT`, plus the discovery and config-file variables of git(1):
+  `GIT_DIR`, `GIT_WORK_TREE`, `GIT_IMPLICIT_WORK_TREE`, `GIT_COMMON_DIR`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`,
+  `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_GRAFT_FILE`, `GIT_SHALLOW_FILE`, `GIT_REPLACE_REF_BASE`,
+  `GIT_NO_REPLACE_OBJECTS`, `GIT_PREFIX`, `GIT_NAMESPACE`, `GIT_CEILING_DIRECTORIES`,
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM`, `GIT_CONFIG`, `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM` and
+  `GIT_CONFIG_NOSYSTEM`), and less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
+  every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in `_TOKEN` or `_PAT`, less `OLDPWD`, with
+  `PWD` set to the clone. Your own `GIT_CONFIG_COUNT` entries, `GIT_AUTHOR_*` and `GIT_COMMITTER_*` are kept, and
+  git's credential helpers are reset to none by one more `GIT_CONFIG_*` entry after yours (git 2.31 or later), with
+  no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote
   nor the production clone. They still run as you. A test can learn the driver's folder from `/proc` (its parent's
   working folder and command line) and write there, and it can read and write any other file you can (`~/.ssh`,
   `~/.git-credentials`, `gh`'s login), use the network, and push with a credential it finds. It can also set its

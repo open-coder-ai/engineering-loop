@@ -15,6 +15,13 @@ NAMED = ("GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", "GIT_CONFIG_PARAMETERS")
 PREFIXES = ("GIT_SSH", "GH_", "GITHUB_")
 SUFFIXES = ("_TOKEN", "_PAT")
 TRACES = ("FETCH_HEAD", "ORIG_HEAD", "logs")  # where git records the folder it fetched from
+# What chooses a repository, worktree, object store or config file: git's own `git rev-parse --local-env-vars` (2.43),
+# less GIT_CONFIG_COUNT (the operator's entries are kept), plus the discovery and config-file variables of git(1).
+LOCATIONS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+             "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+             "GIT_REPLACE_REF_BASE", "GIT_NO_REPLACE_OBJECTS", "GIT_PREFIX", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES",
+             "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
+             "GIT_CONFIG_NOSYSTEM")
 PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:,+@=-]+")  # a word that means the same to bash and as a program argument
 
 
@@ -48,20 +55,24 @@ def dropped(env=None):
 
 
 def environment(env=None, tree=None):
-    """Return the environment for the commands: env (default the driver's) less dropped() and every GIT_* name.
+    """Return the environment for the commands: env (default the driver's) less dropped() and LOCATIONS.
 
-    No inherited GIT_DIR, GIT_WORK_TREE, GIT_COMMON_DIR or GIT_CONFIG_* reaches the commands, so git there works on
-    the clone. git's credential helpers are reset to none by the one GIT_CONFIG_COUNT entry added here (git 2.31 and
-    later), and git never prompts. OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
+    No inherited variable chooses another repository, worktree or config file for git there. The operator's
+    GIT_CONFIG_COUNT entries, GIT_AUTHOR_*, GIT_COMMITTER_* and the rest stay. git's credential helpers are reset to
+    none by one more GIT_CONFIG_COUNT entry after the operator's own (git 2.31 and later), and git never prompts.
+    OLDPWD is dropped and PWD names the tree, so neither says where the driver is.
     """
     env = dict(os.environ if env is None else env)
-    for name in set(dropped(env)) | {name for name in env if name.upper() == "OLDPWD" or
-                                     name.upper().startswith("GIT_")}:
+    for name in set(dropped(env)) | {name for name in env if name.upper() == "OLDPWD" or name.upper() in LOCATIONS}:
         env.pop(name)
     if tree is not None:
         env["PWD"] = os.path.abspath(tree)
-    env.update({"GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_KEY_0": "credential.helper", "GIT_CONFIG_VALUE_0": "",
-                "GIT_CONFIG_COUNT": "1"})
+    try:
+        count = max(int(env.get("GIT_CONFIG_COUNT") or 0), 0)
+    except ValueError:
+        count = 0
+    env.update({"GIT_TERMINAL_PROMPT": "0", f"GIT_CONFIG_KEY_{count}": "credential.helper",
+                f"GIT_CONFIG_VALUE_{count}": "", "GIT_CONFIG_COUNT": str(count + 1)})
     return env
 
 

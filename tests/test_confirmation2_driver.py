@@ -100,6 +100,18 @@ class InheritedGitDir(RepoCase):
             self.assertEqual(handle.read().strip(), suite_clone.NO_REMOTE)
         self.assert_victim_untouched()
 
+    def test_the_suite_drops_what_chooses_a_repository_and_keeps_the_operators_settings(self):
+        kept = {"GIT_AUTHOR_NAME": "a", "GIT_AUTHOR_EMAIL": "a@x", "GIT_COMMITTER_NAME": "c", "GIT_COMMITTER_DATE": "1",
+                "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "url.https://a.example/.insteadOf",
+                "GIT_CONFIG_VALUE_0": "x:", "PATH": os.environ["PATH"]}
+        env = suite_clone.environment({**kept, **{name: "x" for name in suite_clone.LOCATIONS}})
+        self.assertEqual([name for name in suite_clone.LOCATIONS if name in env], [])
+        self.assertEqual({name: env[name] for name in kept if name != "GIT_CONFIG_COUNT"},
+                         {name: value for name, value in kept.items() if name != "GIT_CONFIG_COUNT"})
+        self.assertEqual((env["GIT_CONFIG_COUNT"], env["GIT_CONFIG_KEY_1"]), ("2", "credential.helper"))
+        for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_CONFIG_GLOBAL"):
+            self.assertIn(name, suite_clone.LOCATIONS)
+
     def test_every_git_call_runs_without_git_variables(self):
         seen = []
         real = subprocess.run
