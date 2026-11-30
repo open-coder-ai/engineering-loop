@@ -39,7 +39,7 @@ which is the list to read before you decide a refusal that did not happen is a v
 - **It reads a command's text before the command runs.** A program or subcommand built at run time, a script it
   cannot open, and `eval` or `sh -c` built only from substitutions are not read. In a known production repo on a
   loop branch it refuses what it cannot read; elsewhere it does not.
-- **It reads shell commands as text, and file-tool calls by path.** The hook matches Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls; a file-tool call is refused only on the loop's own state files and settings links, and, in a known production repo, on its git config, its git hooks (the repo's own folder and the `core.hooksPath` folder, wherever it points, where item sessions work) and its `.claude/settings.json` and `.claude/settings.local.json`; its content is not read. A tool the hook matcher (an owner-only file) does not name is not seen. The gate matches a protected name by case, with trailing dots and spaces dropped, and through a symbolic link or an existing hard link, but not through an 8.3 short name (`STATUS~1.JSO`), and creating an alias of a state file is not seen. For `cp`, `mv`, `ln`, `install`, `rsync` and `rm` every word counts (option values, combined short flags and glob matches included): a word that is a state file or a folder holding one is refused as writing it (a copy's source file is only read), the run's files being looked up where the loop keeps them. Brace words are expanded first, a word built by `$(...)` or a backtick counts from its literal start, and a glob or built word is matched against every run the settings know. Linking or copying a folder that holds a run's files is refused even when it only reads them (`ln -s <project folder> repo/specs-link`, `cp -r <project folder> <backup folder>`). The gate does not see these, and only the driver's hash record of `status.json`, `status.md` and the project `tests-lock.json` catches them: programs other than those six (`find -delete` or `-exec`, `xargs`, `unlink`, `shred`, `rmdir`, `tar -C … -x`, `unzip -d`, git's `checkout -- .` and `clean` run in the specs repo, a `perl` unlink), a substitution that builds the whole folder (`cp x $(echo <project folder>)/`), and an alias made by `ln`. On Windows a command is judged twice, as the gate reads a Windows path and as Git Bash runs it (a backslash escapes, `~` is `$HOME`), and refused if either reading is. What it does not see, the driver's hash record catches: `status.json`, `status.md` or the project `tests-lock.json` changed outside the driver stops the project, and within one run a rewritten or deleted record does too, since the driver holds the hashes in memory. The record lives in the loop home, which your own programs can write, so one that rewrites the files, the record and its anchors together between two driver runs is not caught. A call from the PowerShell tool is refused unread on every branch of a known production repo or in a
+- **It reads shell commands as text, and file-tool calls by path.** The hook matches Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls; a file-tool call is refused only on the loop's own state files and settings links, and, in a known production repo, on its git config, its git hooks (the repo's own folder and the `core.hooksPath` folder, wherever it points, where item sessions work) and its `.claude/settings.json` and `.claude/settings.local.json`; its content is not read. A tool the hook matcher (an owner-only file) does not name is not seen. The gate matches a protected name by case, with trailing dots and spaces dropped, and through a symbolic link or an existing hard link, but not through an 8.3 short name (`STATUS~1.JSO`), and creating an alias of a state file is not seen. For `cp`, `mv`, `ln`, `install`, `rsync` and `rm` every word counts (option values, combined short flags and glob matches included): a word that is a state file or a folder holding one is refused as writing it (a copy's source file is only read), the run's files being looked up where the loop keeps them. Brace words are expanded first, a word built by `$(...)` or a backtick counts from its literal start, and a glob or built word is matched against every run the settings know. Linking or copying a folder that holds a run's files is refused even when it only reads them (`ln -s <project folder> repo/specs-link`, `cp -r <project folder> <backup folder>`). The gate does not see these, and only the driver's hash record of `status.json`, `status.md` and the project `tests-lock.json` catches them: programs other than those six (`find -delete` or `-exec`, `xargs`, `unlink`, `shred`, `rmdir`, `tar -C … -x`, `unzip -d`, git's `checkout -- .` and `clean` run in the specs repo, a `perl` unlink), a substitution that builds the whole folder (`cp x $(echo <project folder>)/`), and an alias made by `ln`. On Windows a command is judged twice, as the gate reads a Windows path and as Git Bash runs it (a backslash escapes, `~` is `$HOME`), and refused if either reading is. What it does not see, the driver's hash record catches: `status.json`, `status.md` or the project `tests-lock.json` changed outside the driver stops the project, and within one run a rewritten or deleted record does too, since the driver holds the hashes in memory. The record lives in the loop home, which your own programs can write. Besides the hashes it holds an anchor: the approval hash, the session and dollar totals (which may only grow), the plugin pin, each item's state, commit, base and pending lock update, the last delivered commit, the ranges outside the driver, the start time and the failure streak; a resume or finish with no anchor, or with no plugin pin in `status.json`, is refused. So a program that changes any of those in `status.json` between two driver runs must also rewrite the record's `status.json` hash and the matching anchor fields to go unseen; one that does both is not caught. A change to `status.json` outside those fields is caught only by the hash. `project_run.py accept` is a person's step (refused in an agent's shell and while a driver runs): it records the files as they are, and when `status.json` holds no plugin pin it pins the plugin files on disk now, which is a decision to trust them; it names the files changed since the last pin. A probe session whose record is empty (cut off before it reported) reserves nothing from the dollar budget when there is no per-session cap; with a project dollar cap the driver then stops, since the budget cannot be checked. A call from the PowerShell tool is refused unread on every branch of a known production repo or in a
   dry-run sandbox, and ignored elsewhere. Other interpreters and binaries that call git are not seen.
 - **The project branch is not locked, and the driver does not stop when it moves.** The driver records the last commit
   it delivered (`delivered_tip`). An item whose own commit is already on `project/[slug]` is parked; any other range it
@@ -47,7 +47,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   record names it until a person has read it and removed it. The run goes on, so a red branch still gets its repair item.
 - **A process an item leaves behind is ended on Linux, best effort on Windows, and not on macOS.** On Linux the driver is
   the child subreaper: once a session or check ends it kills every process under it and every process group one of
-  them was in, reaps, and repeats until nothing has lived for half a second; after 10 seconds it stops for a person.
+  them was in, reaps, and repeats until nothing has lived for half a second; after 10 seconds it stops for a person. A process is read from `/proc` as bytes, so a name holding any byte is still seen. An entry that cannot be read or parsed, anywhere on the machine, is never killed but holds the sweep for up to 10 seconds and then stops the run; one that vanished while it was read is gone, not unreadable.
   A process started outside the driver's tree (`at`, `cron`, `systemd-run`, a service or a login session) is not
   under it and survives; a process stuck in the kernel (state D) cannot be killed and ends the step as unsettled,
   which the final record names. On Windows a job object ends the tree, best effort; on macOS a process that left its
@@ -67,12 +67,55 @@ which is the list to read before you decide a refusal that did not happen is a v
   pathlib's `/`, `chr()`, implicit string concatenation, `os.chdir` then a relative open, `exec` of decoded text),
   and launchers the gate does not read (`npx`, `uv run`, `python3 -m <module>`, `php -r`, `awk`, `tclsh`,
   `find -exec sh -c '{}'`).
-- **Git settings that run a command are not identity keys.** The gate refuses a write of the settings that name or
-  re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`, `pushInsteadOf`, `remote.pushDefault`,
-  `branch.*.remote`, `pushRemote`, includes, `core.worktree`) where item sessions work. It does not refuse
-  `remote.*.receivepack`, `remote.*.uploadpack`, `*.proxy` or a `credential.helper` of `!...` by that rule.
+- **The plugin guards its own files from any folder, by one rule.** In any command the gate judges, from any
+  folder, known repo or not, a word that resolves to the plugin folder the gate runs from (an installed copy or a
+  checkout, symbolic links resolved), to a path under it, or exactly to a folder above it counts as a write to it,
+  unless the program only reads: `cat`, `less`, `head`, `tail`, `ls`, `stat`, `wc`, `grep`, `diff`, `file`, `du`,
+  `echo` and the like, `find` without `-delete`, `-exec`, `-execdir` or `-ok`, and git `log`, `show`, `diff`,
+  `status`, `ls-files`, `rev-parse`, `cat-file`, `blame`, `grep` and `ls-tree`. The words of a command piped into
+  `xargs` or `parallel` running another program count as that program's. An interpreter or shell only reads its
+  script, a copy only reads its sources, tar counts only the folder it extracts into and the archive it writes, a
+  copy's or move's destination counts as a folder above the plugin only when what it copies would land on the way
+  (`cp -rT`, `x/.`, a source of that name), and `/` counts only for removers (`rm`, `mv`, `chmod`, `find`, ...). An
+  inline program (`python -c`, `node -e`, ...) with a write or remove call is refused when a quoted literal or word
+  in it resolves to the plugin folder, a path under it, or exactly a folder above it. A git command that rewrites
+  the work tree (`checkout`, `restore`, `reset`, `stash`, `clean`, `merge`, `pull`, ...) in a repo inside or holding
+  the plugin folder is refused too, unless every pathspec lands elsewhere. The one exception is the plugin's own
+  development: the folder inside the repo the command runs in, and that repo off an item branch. Not seen: a path
+  built at run time (`$(echo <plugin>)`, `/proc/self/cwd` from inside it), a folder that arrives on stdin
+  (`xargs -I{} env -C {} ...`), and a program that writes by its own code; the driver's plugin pin, which stops a
+  project when the plugin's files change, is the backstop for whatever the gate does not read.
+- **Git settings are refused by a fixed list.** Where item sessions work, the gate refuses a `git config` write of
+  the settings that name or re-point a known repo's remote (`remote.*.url`, `pushurl`, `url.*.insteadOf`,
+  `pushInsteadOf`, `remote.pushDefault`, `branch.*.remote`, `pushRemote`, includes, `core.worktree`) and of the
+  settings whose value is a command git runs later (`core.sshCommand`, `core.fsmonitor`, `core.pager`, `core.editor`,
+  `core.askPass`, `core.gitProxy`, `sequence.editor`, `diff.external`, `diff.*.textconv`, `diff.*.command`,
+  `merge.*.driver`, `credential.helper` and `credential.*.helper`, `filter.*.clean`, `smudge` and `process`,
+  `gpg.program`, `gpg.ssh.defaultKeyCommand`, `core.alternateRefsCommand`, `mergetool.*.cmd`, `difftool.*.cmd`,
+  `sendemail.sendmailcmd`, `browser.*.cmd`, `pager.*`, `remote.*.uploadpack`, `remote.*.receivepack`,
+  `uploadpack.packObjectsHook`, `protocol.*.allow`), judging the last `--file` given, as git writes it, and a
+  `--file` that is the global, XDG or system config as `--global` or `--system`. A fetch, pull, push or ls-remote
+  given `-c` of a setting that reaches the remote through a program (`core.sshCommand`, `core.gitProxy`,
+  `core.askPass`, `remote.*.uploadpack`, `remote.*.receivepack`, `protocol.*.allow`, a credential helper) is refused
+  in a known repo. It does not refuse `*.proxy` by
+  that rule, nor a setting outside the list.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
+- **The approved test commands are not sandboxed.** They run in four places: preflight check 6 (at `start`,
+  `resume` and `finish`), the suite on an item's tip before it is delivered, the suite on the project branch
+  (between items and at `finish`), and the verifier's runs in its verify checkout through `run_in_checkout.py`.
+  All four use one helper (`suite_clone.py`): a fresh clone of the commit that shares no object file with the
+  production clone, whose `origin` (fetch and push) points at a path that cannot exist, and from which git's records
+  of the production path (`FETCH_HEAD`, `ORIG_HEAD`, the reflogs) are removed. The commands get the driver's (or
+  the session's) environment less, by rule, `GIT_ASKPASS`, `SSH_ASKPASS`, `SSH_AUTH_SOCK`, `GIT_CONFIG_PARAMETERS`,
+  every `GIT_SSH*`, `GH_*` and `GITHUB_*` variable and every name ending in `_TOKEN` or `_PAT`, less `OLDPWD`, with
+  `PWD` set to the clone, with git's credential helpers reset to none after your own `GIT_CONFIG_*` entries (git
+  2.31 or later) and no prompt. So a plain `git fetch` or `git push` there reaches neither the production remote
+  nor the production clone. They still run as you. A test can learn the driver's folder from `/proc` (its parent's
+  working folder and command line) and write there, and it can read and write any other file you can (`~/.ssh`,
+  `~/.git-credentials`, `gh`'s login), use the network, and push with a credential it finds. It can also set its
+  own `GIT_CONFIG_COUNT` and undo the credential reset. Other secrets in the environment or on disk are not
+  removed. Approving a test command does not pin the code it runs; the final pull request is the control.
 - **It runs in your session, on your machine.** Nothing on GitHub enforces the verification record yet, so the
   merge policy asks you to set GitHub's own required checks. A person's own session has none of the headless
   denials, and the gate does not stop a person.

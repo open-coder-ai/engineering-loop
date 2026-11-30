@@ -11,7 +11,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = "/opt/a1/log"  # the stand-ins write here; each command binds its own log file onto it
-STANDINS = ("git", "sudo", "watch", "script", "time")
+STANDINS = ("git", "sudo", "watch", "script", "time", "gh")  # gh records its argv, as git does
 SETUP = r'''set -e
 mount --bind "$A1_BIN/git" /usr/bin/git
 mount --bind "$A1_CORE" /usr/lib/git-core

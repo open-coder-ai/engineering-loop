@@ -663,7 +663,8 @@ class EachStepOnce(unittest.TestCase):
         """Run suite_state() with the branch at tip; return (result, whether the suite ran)."""
         ctx = {"production": "x", "cfg": {"suite": self.SUITE, "hours": 1.0}, **(ctx_extra or {})}
         with mock.patch.object(project_run, "project_tip", return_value=tip), \
-                mock.patch.object(project_run, "run_git", return_value=(0, "")), \
+                mock.patch.object(project_run, "suite_checkout", return_value="tree"), \
+                mock.patch.object(project_run, "cut_origin"), \
                 mock.patch.object(project_run, "run_suite", return_value=ran) as suite:
             result = project_run.suite_state(ctx, {"branch": "project/x"})
         return result, suite.called
@@ -741,7 +742,8 @@ class DriverFixes(unittest.TestCase):
         status = {"branch": "project/x", "items": {"W001": {"state": "ready"}}}
         ctx = self.ctx()
         with mock.patch.object(project_run, "project_tip", return_value="a" * 40), \
-                mock.patch.object(project_run, "run_git", return_value=(0, "")), \
+                mock.patch.object(project_run, "suite_checkout", return_value="tree"), \
+                mock.patch.object(project_run, "cut_origin"), \
                 mock.patch.object(project_run, "run_suite", return_value=None) as suite:
             project_run.suite_state(ctx, status)
             self.assertEqual(suite.call_args[0][2], ["python check.py"])
@@ -761,15 +763,16 @@ class DriverFixes(unittest.TestCase):
         tested = []
         with mock.patch.object(project_run, "project_tip", side_effect=lambda *_: next(tips)), \
                 mock.patch.object(project_run, "is_ancestor", return_value=True), \
-                mock.patch.object(project_run, "run_git", side_effect=lambda *a: tested.append(a) or (0, "")), \
+                mock.patch.object(project_run, "run_git", return_value=(0, "")), \
+                mock.patch.object(project_run, "suite_checkout", side_effect=lambda *a: tested.append(a) or "tree"), \
+                mock.patch.object(project_run, "cut_origin"), \
                 mock.patch.object(project_run, "run_suite", return_value=None), \
                 mock.patch.object(project_run, "record_stands", return_value=False), \
                 mock.patch.object(project_run, "write_atomic"), mock.patch.object(project_run, "save"), \
                 mock.patch.object(project_run, "publish"), mock.patch.object(project_run, "say_next"), \
                 mock.patch.object(project_run.project_verify, "build", return_value="") as build:
             project_run.finish(ctx, status)
-        worktree = next(call for call in tested if call[1:3] == ("worktree", "add"))
-        self.assertEqual(worktree[-1], "a" * 40)
+        self.assertEqual([call[2] for call in tested], ["a" * 40])  # the fresh clone is checked out at that commit
         self.assertEqual(build.call_args[0][2], [("python check.py", "exit 0 on " + "a" * 12)])
 
     def test_finish_runs_the_suite_again_when_the_loops_green_run_was_on_an_earlier_tip(self):
@@ -994,8 +997,9 @@ class ProjectHarness(unittest.TestCase):
 
     def driver(self, name, *extra):
         """Run a driver command and return (exit code, output, error text)."""
+        person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""} if name == "accept" else {}
         done = subprocess.run(self.command(name, *extra), capture_output=True, text=True, check=False,
-                              env={**os.environ, **self.env}, timeout=300)
+                              env={**os.environ, **self.env, **person}, timeout=300)  # a person runs accept
         return done.returncode, done.stdout, done.stderr
 
     def status(self):

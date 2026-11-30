@@ -41,6 +41,8 @@ import loop_paths
 import project_guard
 import project_trust
 import project_verify
+import run_in_checkout
+import suite_clone
 import verify_sweep
 from loop_md import console_replace, shell_command, split_command
 
@@ -80,6 +82,8 @@ OLD_KEYS = ("pr", "verified_commit")
 PROGRESS = ("spec.md", "plan.md", "verify.md", "tests-lock.json")
 LATER = "after the skeleton item"
 PROBE_OUT = "ENGINEERING_LOOP_PROBE_OUT"
+PROBE_USD = "ENGINEERING_LOOP_PROBE_USD"  # what is left of the project's dollars, for the preflight's probe session
+PROBE_GLOB = "preflight-probe-*.out"  # a probe's record, written before it runs; counted once, then renamed
 MIN_USD = 0.01  # a session is never started with less than this left of the project dollars
 NO_PROBE = "ENGINEERING_LOOP_NO_PROBE"  # set to the reason when the preflight must start no session
 
@@ -322,6 +326,8 @@ def driver_rules(agent):
     for where in roots:
         for skill in skills:
             for name in entry.get("scripts", []):
+                if skill not in entry.get("script_skills", {}).get(name, [skill]):
+                    continue  # a script only one skill runs gets that skill's folder rule only
                 for sub in entry.get("script_subs", {}).get(name) or [None]:
                     rule = entry["sub_rule" if sub else "script_rule"]
                     values = (("__ROOT__", where), ("__SKILL__", skill), ("__NAME__", name), ("__SUB__", sub))
@@ -330,6 +336,8 @@ def driver_rules(agent):
                     rules.append(rule)
     for where in roots:
         for name in entry.get("scripts", []):
+            if name in entry.get("script_skills", {}):
+                continue  # no plain-path form: the one skill that runs it writes its skill-folder path
             for sub in entry.get("script_subs", {}).get(name) or [None]:
                 for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
                     for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
@@ -1052,6 +1060,8 @@ def record_state(ctx, files, replace=False, anchor=None):
         state["anchor"] = ctx["anchor"] = anchor
     if ctx.get("last_session"):
         state["last_session"] = ctx["last_session"]
+    if ctx.get("plugin_files"):
+        state["plugin_files"] = ctx["plugin_files"]  # the files behind the pin, by path
     os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
     write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
@@ -1082,12 +1092,21 @@ def save(ctx, status, force=False):
     record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=project_trust.anchor_of(status))
 
 
+def stage(repo, names, what):
+    """Stage the named files; return whether the index now differs from HEAD for them. A failed step raises Refused."""
+    code, output = run_git(repo, "add", "--", *names)
+    if code != 0:
+        raise Refused(f"cannot stage {what} in the specs repo: {output}")
+    code, output = run_git(repo, "diff", "--cached", "--quiet", "--", *names)
+    if code not in (0, 1):
+        raise Refused(f"cannot compare {what} with the specs repo's last commit: {output}")
+    return code == 1
+
+
 def publish(ctx, message, extra=()):
     """Commit and push only the two status files (and any named extra) to the specs repo; a failed push only warns."""
     names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], ctx["status_md"], *extra)]
-    run_git(ctx["specs"], "add", "--", *names)
-    code, _ = run_git(ctx["specs"], "diff", "--cached", "--quiet", "--", *names)
-    if code == 0:
+    if not stage(ctx["specs"], names, "the status files"):
         return
     code, output = run_git(ctx["specs"], "commit", "-m", message, "--", *names)
     if code != 0:
@@ -1103,6 +1122,10 @@ def load_status(ctx, guard=True):
     status = read_json(ctx["status"])
     if status is None:
         raise Refused(f"no status file at {ctx['status']}; use start")
+    if guard and not status.get("plugin_sha256"):
+        raise StateChanged("status.json holds no plugin pin, so the plugin the driver runs cannot be checked",
+                           "a person to check the plugin folder; after updating the plugin on purpose, run "
+                           "project_run.py accept --repo <repo>, which pins it as it is now, and resume")
     if guard and ctx.get("state"):
         record = read_json(ctx["state"]) or {}
         problem = project_trust.anchor_problem(status, ctx.get("anchor") or record.get("anchor"))
@@ -1180,28 +1203,46 @@ def check_run(ctx, argv, label, timeout, env=None):
         raise Stopped(f"{label} no longer passes", "a person to fix what it reports, then resume")
 
 
-def run_preflight(ctx, reason=None):
-    """Run the preflight; return the output of the probe session it started, or None when it started none.
+def run_preflight(ctx, reason=None, status=None):
+    """Run the preflight; with a status, count every probe session it (or an earlier one) started, pass or fail.
 
-    With a reason the preflight skips its agent probe (check 11) and says why, so it starts no session.
+    The probe's dollar cap is what is left of the project's, as for an item session. The probe records its attempt
+    before it runs, so one that fails, or is cut off, is still counted (with no report, at an unknown cost). With
+    no status yet (at start) the records wait for count_probes. With a reason the preflight skips its agent probe
+    (check 11) and says why, so it starts no session.
     """
     check_pin(ctx)
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
-    probe = os.path.join(ctx["sessions_dir"], "preflight-probe.out")
-    with contextlib.suppress(OSError):
-        os.remove(probe)
-    env = {k: v for k, v in os.environ.items() if k != NO_PROBE}
+    probe = os.path.join(ctx["sessions_dir"], PROBE_GLOB.replace("*", uuid.uuid4().hex))
+    env = {k: v for k, v in os.environ.items() if k not in (NO_PROBE, PROBE_USD)}
+    capped = (ctx.get("cfg") or {}).get("usd_cap") is not None and not ctx.get("agent_command")
+    usd = session_usd(ctx, {"totals": probe_totals(ctx, status)}) if capped else None
     env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {}),
+                **({PROBE_USD: exact("usd", usd)} if usd is not None else {}),
                 **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
-    check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env)
-    return output_of(probe) if os.path.exists(probe) else None
+    try:
+        check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env)
+    finally:
+        if status is not None:
+            count_probes(ctx, status)
 
 
-def count_probe(status, output):
-    """Count the preflight's probe session, when it started one, in the totals like any other session."""
-    if output is not None:
+def probe_totals(ctx, status):
+    """Return the totals with every probe record not yet counted added, renaming nothing: what the cap must see."""
+    totals = {"sessions": 0, "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0, "tokens": None,
+              **json.loads(json.dumps((status or {}).get("totals") or {}))}
+    for path in sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB))):
+        totals["sessions"] += 1
+        add_usage(totals, output_of(path))
+    return totals
+
+
+def count_probes(ctx, status):
+    """Count each probe session the preflight recorded, in the totals like any other session, once each."""
+    for path in sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB))):
         status["totals"]["sessions"] += 1
-        add_usage(status["totals"], output)
+        add_usage(status["totals"], output_of(path))  # an empty record: no report, so the totals are a lower bound
+        os.replace(path, path[:-len(".out")] + ".counted")
 
 
 def preflight_seconds(ctx):
@@ -1295,15 +1336,23 @@ def budget_stop(ctx, status):
             raise Stopped(f"the project budget of {limits['hours']:g} hours is reached", "a person to raise it")
 
 
+def capped_usd(per_session, left):
+    """Return the lower of a per-session dollar cap and what is left of the project's, either of them None."""
+    return per_session if left is None else left if per_session is None else min(per_session, left)
+
+
 def session_usd(ctx, status):
-    """Return the dollar cap for the next session: the per-session cap, or what is left of the project cap if less."""
+    """Return the dollar cap for the next session: the per-session cap, or what is left of the project cap if less.
+
+    With no status yet (the preflight at start) nothing has been spent, so all of the project cap is left.
+    """
     per_session, cap = ctx["cfg"]["session_limits"]["usd"], ctx["cfg"].get("usd_cap")
     if cap is None:
         return per_session
-    totals = status["totals"]
-    unreported = max(totals["sessions"] - totals.get("sessions_costed", 0), 0)
+    totals = (status or {}).get("totals") or {}
+    unreported = max(totals.get("sessions", 0) - totals.get("sessions_costed", 0), 0)
     left = max(round(cap - totals.get("usd", 0.0) - unreported * (per_session or 0.0), 6), 0.000001)
-    return left if per_session is None else min(per_session, left)
+    return capped_usd(per_session, left)
 
 
 def suite_of(ctx, status):
@@ -1313,17 +1362,34 @@ def suite_of(ctx, status):
     return cfg["suite"] + (cfg.get("later", []) if merged else [])
 
 
+def suite_checkout(ctx, folder, commit, steps=None):
+    """Make the fresh clone the approved test commands run in (suite_clone.checkout); raise Refused when it fails."""
+    try:
+        return suite_clone.checkout(ctx["production"], folder, commit, steps)
+    except suite_clone.Failed as error:
+        raise Refused(str(error))
+
+
+def cut_origin(tree):
+    """Cut the clone off from the production clone and its remote (suite_clone.cut); raise Refused when it fails."""
+    try:
+        suite_clone.cut(tree)
+    except suite_clone.Failed as error:
+        raise Refused(str(error))
+
+
 def run_suite(ctx, tree, commands=None):
     """Run the approved test commands in a checkout; return the first command that fails or times out, else None."""
     commands = ctx["cfg"]["suite"] if commands is None else commands
     if not commands:
         raise Refused("preflight.md names no test command to run on the project branch")
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    env = suite_clone.environment(tree=tree)
     for command in commands:
         try:
             process = subprocess.Popen(command, shell=True, cwd=tree, stdin=subprocess.DEVNULL,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                                       encoding="utf-8", errors="replace", **flags)
+                                       encoding="utf-8", errors="replace", env=env, **flags)
         except OSError:
             return command
         join_job(process)
@@ -1357,11 +1423,10 @@ def project_tip(ctx, status):
 
 
 def suite_state(ctx, status, tip=None):
-    """Run the approved test commands on the project branch (or `tip`) in a temporary worktree; return the failing one.
+    """Run the approved test commands on the project branch (or `tip`) in a fresh clone; return the failing one.
 
     Nothing is run while every command waits for the skeleton item. On a green run ctx["suite_tip"] names the commit.
     """
-    repo = ctx["production"]
     tip = tip or project_tip(ctx, status)
     commands = suite_of(ctx, status)
     if not commands:
@@ -1372,14 +1437,9 @@ def suite_state(ctx, status, tip=None):
         ctx["suite_tip"] = tip
         return None  # the driver itself ran these commands green on this exact commit in deliver()
     with tempfile.TemporaryDirectory() as folder:
-        tree = os.path.join(folder, "tree")
-        code, output = run_git(repo, "worktree", "add", "--detach", tree, tip)
-        if code != 0:
-            raise Refused(f"cannot check out {tip}: {output}")
-        try:
-            failing = run_suite(ctx, tree, commands)
-        finally:
-            run_git(repo, "worktree", "remove", "--force", tree)
+        tree = suite_checkout(ctx, folder, tip)
+        cut_origin(tree)
+        failing = run_suite(ctx, tree, commands)
     if failing is None:
         ctx["suite_tip"] = tip
     return failing
@@ -1434,7 +1494,8 @@ def run_session(ctx, status, prompt, entry=None):
     try:
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
             process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                       env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, **flags)
+                                       env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
+                                            run_in_checkout.ALLOWED: json.dumps(ctx["commands"])}, **flags)
     except OSError as error:
         raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
     join_job(process)
@@ -1596,10 +1657,13 @@ def add_to_project_lock(ctx, spec, name):
         raise Refused(f"the item {name} was delivered but project-add could not add its tests to the project lock")
     path = os.path.join(os.path.dirname(spec), "project", LOCK_NAME)
     lock = os.path.relpath(path, ctx["specs"])
-    run_git(ctx["specs"], "add", "--", lock)
-    unchanged = run_git(ctx["specs"], "diff", "--cached", "--quiet", "--", lock)[0] == 0
+    unchanged = not stage(ctx["specs"], [lock], "the project tests lock")
     if not unchanged and run_git(ctx["specs"], "commit", "-m", f"project tests lock: {name}", "--", lock)[0] != 0:
         raise Refused("cannot commit the project tests lock to the specs repo")
+    committed = run_git(ctx["specs"], "rev-parse", "--verify", "--quiet", f"HEAD:./{lock.replace(os.sep, '/')}")
+    written = run_git(ctx["specs"], "hash-object", "--", lock)
+    if committed[0] != 0 or written[0] != 0 or committed[1] != written[1]:
+        raise Refused("the project tests lock in the specs repo's last commit is not the one project-add wrote")
     record_state(ctx, {LOCK_NAME: [sha256(path)]})  # the lock as the driver last committed it
     mark_lock_update(ctx, None)
     if unchanged:
@@ -1648,16 +1712,10 @@ def deliver(ctx, status, item, result, spec):
     changed = locked_test_changed(ctx, spec, tip, commit)
     if changed:
         return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
-    with tempfile.TemporaryDirectory() as folder:
-        tree = os.path.join(folder, "tree")
-        code, output = run_git(folder, "clone", "--quiet", "--no-checkout", repo, tree)
-        if code != 0:
-            raise Refused(f"cannot make a fresh checkout: {output}")
-        for command in (("fetch", "--quiet", repo, f"+refs/remotes/origin/loop/{name}:refs/remotes/origin/loop/{name}"),
-                        ("checkout", "--quiet", "-B", f"loop/{name}", f"refs/remotes/origin/loop/{name}")):
-            code, output = run_git(tree, *command)
-            if code != 0:
-                raise Refused(f"cannot check out the item tip: {output}")
+    with tempfile.TemporaryDirectory() as folder:  # the commit checked above, never the ref read again
+        tree = suite_checkout(ctx, folder, commit, (
+            ("fetch", "--quiet", repo, f"+{commit}:refs/remotes/origin/loop/{name}"),
+            ("checkout", "--quiet", "-B", f"loop/{name}", commit)))
         prepare_gate(ctx, tree, branch, tip)  # the gate and guard need no test output: they run first
         check_plugin(status, ctx)  # the gate, the guard scan and the lock check below are the plugin's pinned files
         gate = run_command(ctx["gate_check"], tree, {**os.environ, loop_paths.ENV_SPECS: ctx["specs"]}, branch)
@@ -1670,7 +1728,7 @@ def deliver(ctx, status, item, result, spec):
         if refused:
             return "parked", refused
         commands = suite_of(ctx, status)
-        run_git(tree, "remote", "set-url", "origin", repo)  # the item's tests never see the real remote
+        cut_origin(tree)  # the item's tests reach neither the real remote nor the production clone
         failing = run_suite(ctx, tree, commands) if commands else None
         check_orphans(status)
         if failing:
@@ -1964,7 +2022,7 @@ def loop(ctx, status, backlog, preflight=False):
                 raise
             if preflight:
                 preflight = False
-                count_probe(status, run_preflight(ctx))
+                run_preflight(ctx, status=status)
                 save(ctx, status)
             if status["streak"] >= ctx["cfg"]["stop_after"]:
                 raise Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
@@ -2048,7 +2106,8 @@ def start(args):
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
-        pinned = ctx["plugin_sha256"] = project_trust.plugin_digest()  # before the preflight's probe session
+        ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
+        pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
         if os.path.exists(ctx["status"]):
             raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
                           "that was created but not yet pushed)")
@@ -2057,7 +2116,7 @@ def start(args):
         record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
         try:
             approval = check_project(ctx, None)
-            probe = run_preflight(ctx)
+            run_preflight(ctx)  # its probe is counted below, once the status exists, or by the next start
         except Stopped as stop:
             raise Refused(f"{stop.reason}; {stop.needs}")
         branch, repo, default = ctx["cfg"]["branch"], ctx["production"], ctx["cfg"]["default"]
@@ -2077,7 +2136,7 @@ def start(args):
                              "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
                   "incomplete": False, "final_pr": None, "publish_base": start_base,
                   "delivered_tip": start_base, "plugin_sha256": pinned}
-        count_probe(status, probe)
+        count_probes(ctx, status)
         save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
         publish_branch(ctx, status)
         publish(ctx, "project status: started")
@@ -2131,16 +2190,40 @@ def show(args):
 
 
 def accept(args):
-    """Record the hashes of the status files and the project tests lock as they are now: accepting a hand edit."""
+    """Record the hashes of the status files and the project tests lock as they are now: accepting a hand edit.
+
+    It is a person's step: refused in an agent's shell, while a live driver holds the lock, and on a status.json
+    that is not a JSON object. With no plugin pin it pins the plugin files on disk now, which trusts them.
+    """
+    signal = check_backlog.agent_signal()
+    if signal:
+        raise Refused(f"accept is for a person's own terminal; this shell is an agent's ({signal} is set)")
     ctx = context(args)
     if not os.path.exists(ctx["status"]):
         raise Refused(f"no status file at {ctx['status']}; nothing to accept")
-    names = changed_state(ctx)
-    files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
-    status = read_json(ctx["status"])
-    record_state(ctx, files, replace=True,  # an absent lock is recorded as absent
-                 anchor=project_trust.anchor_of(status) if status else None)
-    mark_lock_update(ctx, None)
+    take_lock(ctx)
+    try:
+        status = read_json(ctx["status"])
+        if not isinstance(status, dict):
+            raise Refused(f"{ctx['status']} is not a JSON object; correct it by hand, then accept")
+        if not status.get("plugin_sha256"):  # a person's decision to trust the plugin files on disk now
+            now = ctx["plugin_files"] = project_trust.plugin_hashes()
+            before = (read_json(ctx["state"]) or {}).get("plugin_files") if ctx.get("state") else None
+            status["plugin_sha256"] = project_trust.plugin_digest(hashes=now)
+            write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
+            print(f"pinned the plugin files as they are on disk now ({status['plugin_sha256'][:12]}): you trust them")
+            if isinstance(before, dict):
+                changed = project_trust.plugin_changes(before, now)
+                print(f"changed since the last pin: {', '.join(changed) or 'nothing'}")
+            else:
+                print("no earlier pin's files are recorded, so what changed cannot be shown")
+        names = changed_state(ctx)
+        files = {name: [sha256(path)] for name, path in tracked(ctx) if os.path.exists(path) or name == LOCK_NAME}
+        record_state(ctx, files, replace=True,  # an absent lock is recorded as absent
+                     anchor=project_trust.anchor_of(status))
+        mark_lock_update(ctx, None)
+    finally:
+        drop_lock(ctx)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
     print("next: project_run.py resume --repo <repo>")
@@ -2189,7 +2272,9 @@ def main(argv=None):
         ("start", start, "create the project branch and run every item"),
         ("resume", resume, "carry on from status.json"),
         ("status", show, "print the status"),
-        ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit"),
+        ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
+                           "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
+                           "decision to trust them, and names the files changed since the last pin"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):

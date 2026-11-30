@@ -41,19 +41,46 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   it refuses a git remote command that adds, renames, removes or re-points a remote (add, rename, remove, rm,
   set-url) and a git config write of `remote.*.url`, `remote.*.pushurl`, `url.*.insteadOf`, `url.*.pushInsteadOf`,
   `remote.pushDefault`, `branch.*.remote`, `branch.*.pushRemote`, `include.path`, `includeIf.*.path`,
-  `core.worktree`, a section of these, or `--edit` (also `--global`; a `--file` that is not the repo's own config
-  passes); on another branch a person changes them. It refuses a file-tool or shell write, and an inline
+  `core.worktree`, a section of these, or `--edit`, and of a setting whose value is a command git runs later
+  (`core.sshCommand`, `core.fsmonitor`, `core.pager`, `core.editor`, `core.askPass`, `core.gitProxy`,
+  `sequence.editor`, `diff.external`, `diff.*.textconv`, `diff.*.command`, `merge.*.driver`, `credential.helper`,
+  `credential.*.helper`, `filter.*.clean`, `filter.*.smudge`, `filter.*.process`, `gpg.program`, `gpg.*.program`,
+  `gpg.ssh.defaultKeyCommand`, `core.alternateRefsCommand`, `mergetool.*.cmd`, `difftool.*.cmd`,
+  `sendemail.sendmailcmd`, `browser.*.cmd`, `pager.*`, `remote.*.uploadpack`, `remote.*.receivepack`,
+  `uploadpack.packObjectsHook`, `protocol.*.allow`) (also `--global` and `--system`; git writes the last
+  `--file` or `-f` it is given, and a `--file` that resolves to the global, XDG or system config, `~` read with
+  `HOME`, is read as `--global` or `--system`; any other file passes); on another branch a person changes them. It refuses a file-tool or shell write, and an inline
   program's write (as above), to the repo's `.git/config`, `config.worktree` and `.claude/settings.json` or
   `.claude/settings.local.json` (of a linked worktree's top and of the main top) on every branch, and to a file in its
   hooks folder or the `core.hooksPath` folder where item sessions work; other files under `.git/` and `.claude/`
-  pass; the `core.hooksPath` folder is guarded wherever it points (`~` expanded, a relative path read against the
-  top). The `core.worktree` refusal applies only to a repo saved by its own link, not to one a saved default names.
+  pass; the `core.hooksPath` folder is guarded wherever it points: its value is asked of git (`git config --get
+  --path core.hooksPath`), so a comment, an include or a global setting reads as git reads it, `~` is expanded with
+  `HOME` (then the profile folder on Windows), as git does, and a relative path is read against the top.
+  A file-tool path is read without a Windows device prefix in either slash form (`\\?\`, `//?/`, `\\.\`, `//./`,
+  and `\\?\UNC\` as a share), and a path on another drive or mount is outside the repo; a file-tool call the gate
+  fails on while judging is refused, in any folder. From any folder, known repo or not, a command whose words
+  reach the plugin the gate runs from (its folder with symbolic links resolved: an installed copy under the plugin
+  cache, or a checkout) is refused: a word that resolves to the folder, a path under it or exactly a folder above it
+  counts as a write, for any program that does not only read (the read-only list, `find` without an action that
+  writes or runs, and git's reads are in SECURITY.md), and so do the words of a command piped into `xargs` or
+  `parallel` running a writer. An interpreter or shell reads its script, a copy reads its sources, tar counts the
+  folder it extracts into and the archive it writes, a copy's or move's destination above the folder counts only
+  when what it copies would land on the way (`cp -rT`, `x/.`, a source of that name), and `/` counts only for
+  removers. An inline program's quoted literal that reaches the folder counts beside a write or remove call. A git
+  `checkout`, `restore`, `reset`, `stash`, `clean`, `merge`, `pull` and the like in a repo inside or holding the
+  folder is refused, unless every pathspec lands elsewhere. When the folder is inside the repo the command runs in
+  and that repo is off an item branch, the writes are the plugin's own development and pass. Another folder that is
+  only named `plugins/engineering-loop` is not guarded. Limits: a path built at run time (`$(echo <plugin>)`,
+  `/proc/self/cwd` from inside it), a folder that arrives on stdin (`xargs -I{} env -C {} ...`) and a program's own
+  writes are not seen; the driver's plugin pin is the backstop. The `core.worktree` refusal applies only to a repo saved by its
+  own link, not to one a saved default names.
   Limits: the interpreter check refuses a command whose write goes elsewhere when it also quotes a guarded path
   (split the command); it does not see a path built at run time (`chr()`, implicit string concatenation, `os.chdir`
   then a relative open, `exec` of decoded text) or a launcher it does not read (`npx`, `uv run`, `python3 -m`,
-  `php -r`, `awk`, `tclsh`, `find -exec sh -c`). Settings that run a command (`remote.*.receivepack`,
-  `remote.*.uploadpack`, `*.proxy`, a `credential.helper` of `!...`) are not identity keys and are not refused by
-  this rule.
+  `php -r`, `awk`, `tclsh`, `find -exec sh -c`). `*.proxy` is not in the list of settings that run a command and is
+  not refused by this rule. A fetch, pull, push or ls-remote given `-c` of a setting that reaches the remote
+  through a program (`core.sshCommand`, `core.gitProxy`, `core.askPass`, `remote.*.uploadpack`,
+  `remote.*.receivepack`, `protocol.*.allow`, a credential helper) is refused in a known repo.
   While the saved links (`repos.json`) cannot be read, a write to a file named like the loop's state is refused by its
   name, since the gate cannot tell whose it is.
 - It asks gh about a pull request only by a bare number or a URL of the folder's own origin, and `-R` (or `GH_REPO`, when there is no `-R`) only as
@@ -61,7 +88,12 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   change it names that way is refused as one it cannot tie to a branch. Name the pull request by its number.
 - In a known production repo it refuses to rewrite, move or delete a loop branch (`git branch -f|-m|-M|-d|-D`,
   `checkout -B`, `switch -C`, `symbolic-ref`, `update-ref`, a fetch into it, a push to it from any other branch, a
-  push that deletes it, `git worktree add -b|-B` naming one). A push to the default branch is refused from any
+  push that deletes it, `git worktree add -b|-B` naming one, and a branch `-m` with one name, which renames the
+  branch checked out), and to move the default branch locally (a branch `-f|-m|-M|-c|-C` onto it, also with
+  `--force` beside `--move` or `--copy`, a branch `-d|-D` of it, `checkout -B`, `switch -C` or `worktree add -B`
+  naming it, a `symbolic-ref` of it, an `update-ref` of it, or of `HEAD` while it or a loop branch is checked
+  out). A ref is read as git expands it in a push, fetch and pull: `heads/main` and `refs/heads/main` are `main`.
+  A fetch or pull with `--refmap` is refused, since the map names where fetched branches are written. A push to the default branch is refused from any
   branch, also when it names no refspec: `remote.<name>.push`, a mirror, `push.default=matching` and `-c` or
   environment settings are read, `git send-pack` is judged as a push, and `git config` of `remote.*.push`,
   `remote.*.mirror` and `push.default` is refused. On a loop branch it refuses `git reset`,
@@ -101,19 +133,28 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   backslash-newline is read twice, joined and with the line broken after a `#` that starts a word, and refused if
   either reading is.
 - It does not see: `--exec-path=<folder>` before a push (it needs a planted program), a force configured in a file
-  the command changes before it runs, a `-c remote.<name>.receivepack=`
-  program, a server-side force or delete (`gh api` to `git/refs`, a repository setting), and a push run by a script or
+  the command changes before it runs, a server-side force or delete other than the `gh api` writes named below (a
+  repository setting, a ruleset), and a push run by a script or
   program it cannot read. The wrappers it reads, each with its options read as its own getopt reads them (a bundle,
   an abbreviation, a value attached or apart), are `sudo`, `su`, `env`, `command`, `builtin`, `exec`, `time`,
   `nohup`, `nice`, `ionice`, `setsid`, `stdbuf`, `chrt`, `taskset`, `timeout`, `flock`, `script` and `watch`. A
   command string they run (`su -c` and the words after `su ... --`, `script -c`, `flock -c`, `watch`'s words) is read
   as a whole shell command, like `sh -c`; `env -S` is read as words, as env splits it; `env -C`, `env --chdir`,
-  `sudo -D` and `sudo --chdir` move the folder the command is judged in, and are refused unread when a word after
-  them is not plain literal text. In a known production repo, for any other program (`unshare`, `runuser`, `setpriv`,
-  `prlimit`, `chroot`, `nsenter`, `systemd-run`, `strace` and the like) the words from the first `git` (or a path
-  ending in `/git`) are judged as a git command, aliases and all, and the words from the first shell (`sh`, `bash`,
-  `dash`, `zsh`, `ksh`, `busybox sh`) as a shell command; a word that is not plain literal text (`$(which git)`, a
-  backtick, `$VAR`) followed by `push`, `send-pack` or `http-push` is refused unread (so is `make -j$(nproc) push`). A
+  `sudo -D` and `sudo --chdir` move the folder the command is judged in: the command is read as `cd <folder> && <its
+  words>`, each word quoted again, so a space, a quote or a backslash reads as written; a word that holds `$`, a
+  backtick, a glob or a brace (which the shell expanded before the wrapper ran) is refused unread when the folder the
+  command runs from, or a folder its words name (the wrapper's, a `git -C`, `--git-dir`, `--work-tree` or `cd`), is
+  a known repo. From any folder, for any other program (`unshare`, `runuser`, `setpriv`, `prlimit`, `chroot`,
+  `nsenter`, `systemd-run`, `strace` and the like) the words from the first `git` (or a path ending in `/git`) are
+  judged as a git command, aliases and all, in the folder its own `-C` names (and in the folder `unshare -w|--wd`,
+  `nsenter -w<dir>|--wd=<dir>` or `systemd-run --working-directory` sets; `nsenter -w` alone, the target's own
+  folder, is refused unread where the loop judges), the words from the first wrapper it
+  reads (`env`, `sudo`, `nice`, ...) as a command again, so the folder that wrapper sets is kept through any number
+  of layers (`unshare -r strace -f env -C <repo> git push`), and the words from the first shell
+  (`sh`, `bash`, `dash`, `zsh`, `ksh`, `busybox sh`) as a shell command, so `cd <elsewhere> && unshare git -C <repo> push`
+  is judged in `<repo>`; a word that is not plain literal text (`$(which git)`, a backtick, `$VAR`) followed by
+  `push`, `send-pack` or `http-push` is refused unread where the same folders are known (so is
+  `make -j$(nproc) push`). A
   program that only takes its words as data (`echo`, `printf`, `grep`, `cat` and the like) passes. `parallel`'s
   arguments after `:::` are judged as the shell commands it runs. A shell that runs a script file (`bash file.sh`,
   `sh < file.sh`) is not read beyond what the gate reads of scripts, and a program that runs git another way
@@ -144,7 +185,16 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   whatever folder it runs from, when the loop knows that repo. In a known repo it refuses any GraphQL merge, a
   non-GET `gh api` write to `statuses/`, `check-runs` or `check-suites`, and resolving a review thread. `gh api` paths
   are read after percent-decoding, without a host or trailing slash, GraphQL at `graphql` or `/graphql`, and the last
-  `-X` or `--method` wins.
+  `-X` or `--method` wins. `gh api`'s words are read once, as gh's flag parser reads them (`-X PUT`, `-XPUT`,
+  `-X=PUT`, `--method=PUT`, a bundle such as `-iXPUT`, `-F key=v`, `-Fkey=v`, `--field=key=v`, `--input=file`),
+  and every rule reads that one form; a `-F key=@file` takes the file's text, as gh does, and `{owner}`, `{repo}`
+  and `{branch}` in the endpoint and in `-F` values are filled as gh fills them (from `GH_REPO` or origin, and the
+  branch checked out); one the gate cannot fill counts as a value it cannot read. A GraphQL call, or a write
+  to an endpoint these rules judge, whose `--input` or `@file` the gate cannot read now (stdin, a missing file, or a
+  file named earlier in the same command, which may write it first) is refused unread where the loop judges. In a
+  known repo a `gh api` write that rewrites branches on the remote is refused: a `git/refs` PATCH with `force=true`
+  (any branch), `branches/<b>/rename`, a DELETE of `branches/<b>/protection`, a repo PATCH that sets
+  `default_branch`, and `merge-upstream` into the default branch.
 - The secret-file rule also covers the untracked files a `git add -A`, `--all`, `.` or a folder in the same command
   stages, and runs over every commit being pushed, opened or merged, not only at commit. `verify_record.py ci` runs
   it over the commits the verified head adds.
