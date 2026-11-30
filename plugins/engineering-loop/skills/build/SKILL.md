@@ -61,8 +61,8 @@ progress.md that the baseline was red; verify still needs the suite green.
      Who may approve is set in the rules, rule 1. A wrong entry (build output such as `.pyc`; nothing else) is
      removed only with `... check_tests_locked.py" lock [spec-folder] --task T[nn] --drop [path] --reason [why]
      --approved-by [approver]`, and recorded; a real file is never dropped, and one locked by mistake needs a person. A
-     changed lock makes any verification record stale, and a changed locked test always needs a person at merge (the
-     rules, rule 1).
+     changed lock makes any verification record stale; when a changed locked test needs a person at merge is in the
+     rules, rule 1.
 4. **Code.**
    - Full: start a fresh `engineering-loop:implementer-agent`, and give it the full path of `evidence.md`.
    - Small: continue the same builder agent; it may not touch the committed tests.

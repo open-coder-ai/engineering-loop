@@ -53,7 +53,6 @@ KINDS = ("skeleton", "feature")
 ENFORCEMENTS = ("test", "guardrail", "sensitive path", "check pack", "gate")
 ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d+", "S": r"S\d+"}
 DEFAULT_LIMIT = 6
-AGENT_ENV = ("CLAUDECODE", "AI_AGENT", "CHOCK_AGENT_COMMIT")
 NOT_AN_AGENT = ("", "0", "false", "no", "off")
 EMPTY = ("", "none", "n/a", "-")
 SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env")

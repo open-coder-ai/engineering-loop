@@ -32,6 +32,18 @@ SKIPPED_COUNT = (re.compile(r"\b(\d+)\s+(?:tests?\s+)?(?:skipped|pending|ignored
                  re.compile(r"\bexpected failures\s*=\s*(\d+)\b"))
 RUN_COUNT = (re.compile(r"\btests?\s+run\s*[:=]\s*(\d+)\b"), re.compile(r"\b(\d+)\s+(?:examples?|total)\b"))
 RAN_COUNT = re.compile(r"\bran\s+(\d+)\s+tests?\b")
+UNITTEST = re.compile(r"\bran\s+([0-9]+)\s+tests?(?:\s+in\s+[0-9.]+\s*s)?[\s,.;:-]*\b(ok|failed)\b(?:\s*\(([^()]*)\))?")
+UNITTEST_KINDS = ("failures", "errors", "skipped", "expected failures", "unexpected successes")
+NOT_PASSED = {  # a count outside every recognised summary, by the unittest outcome it is
+    "skipped": (re.compile(r"\b([0-9]+)\s+(?:tests?\s+)?(?:skipped|pending|ignored|todo)\b"),
+                re.compile(r"\b(?:skipped|skips|pending|ignored)\s*[:=]\s*([0-9]+)\b")),
+    "expected failures": (re.compile(r"\b([0-9]+)\s+(?:tests?\s+)?(?:xfailed|xfail|expected failures?)\b"),
+                          re.compile(r"\b(?:expected failures|xfailed|xfail)\s*[:=]\s*([0-9]+)\b")),
+    "unexpected successes": (re.compile(r"\b([0-9]+)\s+unexpected successes\b"),
+                             re.compile(r"\bunexpected successes\s*[:=]\s*([0-9]+)\b")),
+}
+OUTCOME = r"[0-9]+\s+(?:tests?\s+)?[a-z]+(?:\s+[a-z]+)?"
+PASS_CLAUSE = re.compile(rf"(?:{OUTCOME}\s*,\s*)*[0-9]+\s+(?:tests?\s+)?(?:passed|passing|pass)\b(?:\s*,\s*{OUTCOME})*")
 SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
 CASE_START = re.compile(r"(?<!\S)(?=(\S+)(\s+)passed\b)")  # at a word start only, so linear
 GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
@@ -54,6 +66,8 @@ COMMAND = re.compile(r"^`?command:\s*\S")
 COMMIT = re.compile(r"Commit verified:\s*\[?([^\s·\]]+)")
 SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
+TEXT_FORM = "Hashed: text, LF line endings"
+TEXT_MARK = re.compile(r"·\s*Hashed:\s*text, LF line endings\s*(?:·|$)")
 BRANCH_NAME = re.compile(r"loop/(\d+-[a-z0-9]+(?:-[a-z0-9]+)*)")
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
 TEST_FOLDERS = ("test", "tests", "spec", "specs", "__tests__")
@@ -64,6 +78,7 @@ TAIL = "Verified by a fresh agent that took no part in the build"
 MAX_BYTES = 2 * 1024 * 1024
 NET_TIMEOUT = 120
 MAX_ROWS = 500
+READ_AS_WRITTEN = "the verifier's table, read as written; this check runs no tests"
 
 
 class CannotCheck(Exception):
@@ -122,6 +137,23 @@ def sha256(path):
         return None
 
 
+def text_sha256(path):
+    """Return the sha256 of a text file in its canonical form (CRLF read as LF), or None when it is absent.
+
+    So a checkout that writes CRLF line endings (core.autocrlf) stamps and checks the same text as one that writes LF.
+    """
+    try:
+        with open(path, "rb") as handle:
+            return hashlib.sha256(handle.read().replace(b"\r\n", b"\n")).hexdigest()
+    except OSError:
+        return None
+
+
+def same_text(stamped, path, hashed_text):
+    """Say whether a stamped hash names the file: its canonical hash when the record is marked so, else its bytes."""
+    return stamped is not None and stamped == (text_sha256(path) if hashed_text else sha256(path))
+
+
 def head(repo, rev="HEAD"):
     """Return the production repo's current commit, or the commit a revision names."""
     result = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", f"{rev}^{{commit}}"],
@@ -139,8 +171,18 @@ def in_repo(repo):
 
 
 def lock_hash(spec_dir):
-    """Return the sha256 of the spec folder's tests-lock.json, or 'none' when it has none."""
-    return sha256(os.path.join(spec_dir, "tests-lock.json")) or "none"
+    """Return the canonical sha256 of the spec folder's tests-lock.json, or 'none' when it has none."""
+    return text_sha256(os.path.join(spec_dir, "tests-lock.json")) or "none"
+
+
+def text_form(text):
+    """Say whether the record's own stamp line (the first 'Commit verified:' line) says it hashed the files' text."""
+    found = COMMIT.search(text)
+    if found is None:
+        return False
+    start = text.rfind("\n", 0, found.start()) + 1
+    end = text.find("\n", found.end())
+    return bool(TEXT_MARK.search(text[start:end if end >= 0 else len(text)]))
 
 
 def header(text):
@@ -306,6 +348,46 @@ def maven_total(text):
     return total, None if total >= 1 else "no test passed (all were skipped, or none ran)"
 
 
+def unittest_passes(text):
+    """Return (text without its unittest summaries, (passes, kinds stated) for each, why not).
+
+    'Ran N tests ... OK (skipped=s, expected failures=x, unexpected successes=u)' holds at most N - s - x - u ordinary
+    passes; FAILED, or any failure or error, refuses.
+    """
+    parts, last, passes = [], 0, []
+    for found in UNITTEST.finditer(text):
+        counts = {}
+        for item in filter(None, (part.strip() for part in (found.group(3) or "").split(","))):
+            kind, _, value = (piece.strip() for piece in item.partition("="))
+            if kind not in UNITTEST_KINDS or kind in counts or not re.fullmatch(r"[0-9]+", value):
+                return text, [], "its unittest summary names an outcome that cannot be read"
+            counts[kind] = int(value)
+        if found.group(2) == "failed" or counts.get("failures") or counts.get("errors"):
+            return text, [], "it reports a failure or error count"
+        passes.append((int(found.group(1)) - sum(counts.get(kind, 0) for kind in UNITTEST_KINDS[2:]), set(counts)))
+        parts.append(f"{text[last:found.start()]} ")
+        last = found.end()
+    return "".join(parts) + text[last:], passes, None
+
+
+def unittest_total(text, units):
+    """Return (the unittest summaries' ordinary passes, why not), each summary read on its own.
+
+    A skip, expected-failure or unexpected-success count outside every recognised summary (unittest's own parentheses,
+    or a clause that holds a 'N passed' count, as pytest and jest write it) is subtracted, unless the parentheses
+    already gave that kind; a summary, or all of them, left with no ordinary pass refuses.
+    """
+    if not units:
+        return 0, None
+    outside, stated = PASS_CLAUSE.sub(" ", text), set().union(*(kinds for _, kinds in units))
+    off = sum(int(found) for kind, patterns in NOT_PASSED.items() if kind not in stated
+              for pattern in patterns for found in pattern.findall(outside))
+    total = sum(passes for passes, _ in units) - off
+    if total < 1 or any(passes < 1 for passes, _ in units):
+        return 0, "no test passed (all were skipped, expected failures or unexpected successes)"
+    return total, None
+
+
 def numbers(patterns, text):
     """Return every integer the patterns capture from the text."""
     return [int(found) for pattern in patterns for found in pattern.findall(text)]
@@ -332,6 +414,10 @@ def ran_verdict(cell):
         return why
     text = CARGO.sub(" ", text)
     text = MAVEN.sub(" ", text) if maven else text
+    text, units, why = unittest_passes(text)
+    unit_passes, why = unittest_total(text, units) if not why else (0, why)
+    if why:
+        return why
     if NEGATED.search(text):
         return "it says nothing passed or that the run did not pass"
     exits = [int(code) for code in EXIT.findall(text)]
@@ -368,6 +454,7 @@ def ran_verdict(cell):
     for values in (passed, skipped, ran):
         if len(set(values)) > 1:
             return "its summaries disagree"
+    cases += unit_passes
     total = (passed[0] if passed else 0) + cases + (1 if goes and not passed else 0) + cargo + maven
     if ran and not passed and not cases:
         total = ran[0] - (skipped[0] if skipped else 0)
@@ -387,16 +474,19 @@ def ran_and_passed(cell):
 
 def stale(spec_dir, repo, rev="HEAD"):
     """Return why the record is not about the current candidate; nothing when it is. Needs a well-formed header."""
-    commit, spec_hash, lock = header(read(os.path.join(spec_dir, "verify.md")) or "")
+    verify = read(os.path.join(spec_dir, "verify.md")) or ""
+    commit, spec_hash, lock = header(verify)
+    hashed_text = text_form(verify)
     found, now = [], head(repo, rev)
     if commit != now:
         found.append(
             f"verify.md verified commit {str(commit)[:12]}, but the branch is now at {now[:12]}. "
             "Verify again with a fresh verifier agent; evidence does not carry over to a later commit."
         )
-    if spec_hash != sha256(os.path.join(spec_dir, "spec.md")):
+    if not same_text(spec_hash, os.path.join(spec_dir, "spec.md"), hashed_text):
         found.append("spec.md has changed since it was verified. Verify again against the spec as it is now.")
-    if lock != lock_hash(spec_dir):
+    path = os.path.join(spec_dir, "tests-lock.json")
+    if not (lock == "none" and not os.path.exists(path) or lock != "none" and same_text(lock, path, hashed_text)):
         found.append(
             "tests-lock.json is not the one that was verified. Verify again against the tests as they are now."
         )
@@ -432,11 +522,11 @@ def findings(spec_dir, repo, merge=False, pull_request=False):
 
 def stamp_line(spec_dir, repo):
     """Return the header line a record for the current candidate must carry."""
-    spec_hash = sha256(os.path.join(spec_dir, "spec.md"))
+    spec_hash = text_sha256(os.path.join(spec_dir, "spec.md"))
     if spec_hash is None:
         raise CannotCheck(f"{spec_dir} has no spec.md")
     return (f"- Commit verified: {head(repo)} · Spec: sha256 {spec_hash} · "
-            f"Tests lock: sha256 {lock_hash(spec_dir)} · {TAIL}")
+            f"Tests lock: sha256 {lock_hash(spec_dir)} · {TEXT_FORM} · {TAIL}")
 
 
 def clean(text, hidden=()):
@@ -613,7 +703,7 @@ def main(argv=None):
         for finding in found:
             print(f"- {finding}")
         return 1
-    print("verify record: ok" + (" to merge" if args.merge else ""))
+    print("verify record: ok" + (" to merge" if args.merge else "") + f" ({READ_AS_WRITTEN})")
     return 0
 
 

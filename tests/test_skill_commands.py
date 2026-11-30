@@ -302,12 +302,16 @@ class SpecsRepoAndBudget(unittest.TestCase):
             self.assertIn("`begin`", text, stage)
             self.assertIn("Run log; `--stage " + stage, text, stage)
 
-    def test_the_rules_say_once_that_a_changed_locked_test_always_needs_a_person_at_merge(self):
-        rules = self.text("rules")
+    def test_the_rules_say_once_where_a_changed_locked_test_needs_a_person_at_merge(self):
+        rules = " ".join(self.text("rules").split())
         self.assertEqual(rules.count("`verify_record.py ci --merge` refuses any such change"), 1)
-        self.assertEqual(rules.count("always needs a person at merge"), 1)
-        self.assertIn("always needs a person at merge", self.text("build"))
-        self.assertNotIn("always needs a person at merge", self.text("ship"))
+        self.assertEqual(rules.count("A changed locked test needs a person at merge only where "
+                                     "`verify_record.py ci --merge` runs"), 1)
+        build = " ".join(self.text("build").split())
+        self.assertIn("when a changed locked test needs a person at merge is in the rules, rule 1", build)
+        for text in (rules, build, self.text("ship")):
+            self.assertNotIn("always needs a person at merge", text)
+        self.assertNotIn("needs a person at merge", self.text("ship"))
 
     def test_no_skill_rule_or_readme_teaches_a_merge_into_the_default_branch(self):
         shapes = [r"--match-head-commit", r"--squash\s+--delete-branch", r"--auto\b", r"\bmerged? only when\b",

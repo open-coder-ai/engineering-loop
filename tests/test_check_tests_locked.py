@@ -192,6 +192,53 @@ class TestsLockKeptToTheMerge(RepoCase):
         self.assertEqual(saved["tasks"]["T01"]["files"]["tests/test_export.py"], change["to"])
         self.assertEqual(self.verify()[0], 0)
 
+    def test_a_person_approval_is_refused_from_an_agents_shell_and_taken_from_a_persons(self):
+        person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert True\n")
+        later = self.commit("[001] T02 tests: weaker")
+        before = self.saved()
+        for marker, value in (("CLAUDECODE", "1"), ("AI_AGENT", "claude-code_1.0_agent"), ("CHOCK_AGENT_COMMIT", "1")):
+            for name in ("person:owner", " Person:Owner "):
+                code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task",
+                                            "T02", "--commit", later, "--reason", "make green", "--approved-by", name,
+                                            env={**person, marker: value})
+                self.assertEqual(code, 1, out + err)
+                self.assertIn(f"the shell is an agent's ({marker}", out)
+                self.assertEqual(self.saved(), before)
+        self.assertEqual(self.verify()[0], 1)
+        code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task", "T02",
+                                    "--commit", later, "--reason", "R2 changed", "--approved-by", "person:owner",
+                                    env=person)
+        self.assertEqual(code, 0, out + err)
+        self.assertEqual(self.saved()["changes"][0]["approved_by"], "person:owner")
+        self.assertEqual(self.verify()[0], 0)
+
+    def test_the_docs_say_the_person_refusal_checks_the_environment_only(self):
+        plugin = os.path.dirname(SCRIPTS)
+        for name, says in (("README.md", "that checks the environment only, and the record is still a claim that "
+                            "proves nothing. Locally a changed or hand-edited lock that records a reason and an approver "
+                            "passes `verify-lock` and the local merge check; a changed locked test needs a person at merge "
+                            "only where `verify_record.py ci --merge` runs"),
+                           (os.path.join("skills", "rules", "SKILL.md"), "That is a check of the environment only"),
+                           (os.path.join("skills", "rules", "SKILL.md"), "A changed locked test needs a person at merge "
+                            "only where `verify_record.py ci --merge` runs")):
+            with open(os.path.join(plugin, name), encoding="utf-8") as handle:
+                text = " ".join(handle.read().split())
+            self.assertIn(says, text, name)
+            self.assertNotIn("refused from an agent's shell", text, name)
+            self.assertNotIn("always needs a person at merge", text, name)
+            self.assertNotIn("still needs a person at merge", text, name)
+
+    def test_a_reviewing_agent_still_approves_from_an_agents_shell(self):
+        self.lock("--task", "T01", "--commit", self.tests)
+        write(self.repo, "tests/test_export.py", "assert export() == 1\nassert export() != 2\n")
+        later = self.commit("[001] T02 tests: export again")
+        code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--repo", self.repo, "--task", "T02",
+                                    "--commit", later, "--reason", "no negative case", "--approved-by",
+                                    "reviewer-agent", env={"CLAUDECODE": "1", "AI_AGENT": "claude-code_1.0_agent"})
+        self.assertEqual(code, 0, out + err)
+
     def commit_specs(self, message):
         """Commit the specs repo."""
         self.git("add", "-A", repo=self.specs)

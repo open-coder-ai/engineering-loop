@@ -1,6 +1,9 @@
 """Tests for verify_record.py: one schema and one policy for verify.md."""
+import hashlib
 import os
+import subprocess
 import sys
+import tempfile
 
 from helpers import SCRIPTS, RepoCase, run_script, write
 
@@ -317,8 +320,73 @@ class VerifyRecord(RepoCase):
 
     def test_outside_a_repository_it_cannot_check(self):
         self.record()
-        code, out, err = run_script("verify_record.py", "check", self.spec, "--repo", os.path.dirname(self.repo))
+        outside = os.path.dirname(self.repo)
+        code, out, err = run_script("verify_record.py", "check", self.spec, "--repo", outside,
+                                    env={"GIT_CEILING_DIRECTORIES": os.path.dirname(outside)})
         self.assertEqual(code, 2, out + err)
+
+    def test_a_check_that_stands_says_it_read_the_table_and_ran_no_tests(self):
+        self.record()
+        for extra, says in (((), "verify record: ok ("), (("--merge",), "verify record: ok to merge (")):
+            code, out = self.check(*extra)
+            self.assertEqual(code, 0, out)
+            self.assertIn(says + "the verifier's table, read as written; this check runs no tests)", out)
+
+    def crlf(self, name):
+        """Rewrite a spec folder file with CRLF line endings, as a checkout with core.autocrlf writes it."""
+        path = os.path.join(self.spec, name)
+        with open(path, "rb") as handle:
+            raw = handle.read()
+        with open(path, "wb") as handle:
+            handle.write(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+
+    def test_the_stamp_reads_the_spec_and_the_tests_lock_the_same_with_either_line_ending(self):
+        lock = '{\n  "changes": [],\n  "tasks": {}\n}\n'
+        write(self.spec, "tests-lock.json", lock)
+        self.record()
+        for name in ("spec.md", "tests-lock.json"):
+            self.crlf(name)
+            self.assertEqual(self.check("--merge")[0], 0, name)
+        self.assertEqual(self.stamp().split(" · ")[1:3], [
+            f"Spec: sha256 {hashlib.sha256(SPEC.encode()).hexdigest()}",
+            f"Tests lock: sha256 {hashlib.sha256(lock.encode()).hexdigest()}"])
+        write(self.spec, "spec.md", SPEC.replace("CSV", "TSV").replace("\n", "\r\n"))
+        self.refused("spec.md has changed since it was verified")
+
+    def test_a_new_stamp_is_marked_as_hashed_over_the_text_and_only_an_unmarked_one_is_read_as_raw_bytes(self):
+        lf, crlf = hashlib.sha256(SPEC.encode()).hexdigest(), hashlib.sha256(SPEC.replace("\n", "\r\n").encode())
+        crlf = crlf.hexdigest()
+        marked = self.stamp()
+        self.assertIn(" · Hashed: text, LF line endings · Verified by", marked)
+        unmarked = marked.replace(" · Hashed: text, LF line endings", "")
+        self.record(header=unmarked)
+        self.assertEqual(self.check("--merge")[0], 0)
+        self.record(header=unmarked.replace("Spec: sha256 ", "Spec: sha256 [").replace(" · Tests", "] · Tests"))
+        self.assertEqual(self.check("--merge")[0], 0)
+        self.crlf("spec.md")
+        self.record(header=unmarked.replace(lf, crlf))
+        self.assertEqual(self.check("--merge")[0], 0)
+        self.record(header=marked.replace(lf, crlf))
+        self.refused("spec.md has changed since it was verified", "--merge")
+        self.record(header=marked)
+        self.assertEqual(self.check("--merge")[0], 0)
+        lock = '{\n  "changes": [],\n  "tasks": {}\n}\n'
+        write(self.spec, "tests-lock.json", lock.replace("\n", "\r\n"))
+        raw = hashlib.sha256(lock.replace("\n", "\r\n").encode()).hexdigest()
+        old = unmarked.replace(lf, crlf).replace("Tests lock: sha256 none", f"Tests lock: sha256 {raw}")
+        self.record((R1, R2.replace("| pass | |", "| pass | x · Hashed: text, LF line endings · y |")), header=old)
+        self.assertEqual(self.check("--merge")[0], 0)
+        write(self.spec, "tests-lock.json", lock.replace("\n", "\r\r\n"))
+        self.refused("tests-lock.json is not the one that was verified", "--merge")
+        write(self.spec, "tests-lock.json", lock.replace("\n", "\r\n"))
+        raw = hashlib.sha256(lock.replace("\n", "\r\n").encode()).hexdigest()
+        for header in (unmarked.replace(lf, crlf).replace("Tests lock: sha256 none", f"Tests lock: sha256 {raw}"),
+                       self.stamp()):
+            self.record(header=header)
+            self.assertEqual(self.check("--merge")[0], 0, header)
+            write(self.spec, "tests-lock.json", lock.replace("\n", "\r\r\n"))
+            self.refused("tests-lock.json is not the one that was verified", "--merge")
+            write(self.spec, "tests-lock.json", lock.replace("\n", "\r\n"))
 
     def item(self):
         """Make the spec folder an item of a project."""
@@ -362,6 +430,60 @@ class VerifyRecord(RepoCase):
         self.assertEqual(self.check("--merge")[0], 0)
         self.rules("| none | none | none |", "| P1 | tests/test_export.py | 3 passed |")
         self.refused("project rule 'none': the runner's line is no proof")
+
+    def unittest_summary(self, *outcomes):
+        """Run a real unittest module whose methods have these outcomes; return its 'Ran' and status lines, joined."""
+        bodies = {"pass": "    def test_{n}(self):\n        pass\n",
+                  "skip": "    @unittest.skip('offline')\n    def test_{n}(self):\n        pass\n",
+                  "xfail": "    @unittest.expectedFailure\n    def test_{n}(self):\n        self.fail('pending')\n",
+                  "xpass": "    @unittest.expectedFailure\n    def test_{n}(self):\n        pass\n",
+                  "fail": "    def test_{n}(self):\n        self.fail('no')\n"}
+        folder = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, folder)
+        write(folder, "test_case.py", "import unittest\n\n\nclass Case(unittest.TestCase):\n" + "".join(
+            bodies[kind].format(n=n) for n, kind in enumerate(outcomes)))
+        result = subprocess.run([sys.executable, "-m", "unittest", "test_case"], cwd=folder, capture_output=True,
+                                text=True, check=False, timeout=60)
+        lines = [line for line in result.stderr.splitlines() if line.startswith(("Ran ", "OK", "FAILED"))]
+        self.assertEqual(len(lines), 2, result.stderr)
+        return " ".join(lines)
+
+    def test_unittest_outcomes_are_read_one_by_one_and_an_ordinary_pass_is_needed(self):
+        for outcomes in (("skip", "xfail"), ("skip", "xfail", "xfail"), ("skip", "skip", "xfail"), ("skip",),
+                         ("xfail",), ("pass", "fail"), ("pass", "xpass")):
+            line = self.unittest_summary(*outcomes)
+            self.assertIsNotNone(verify_record.ran_verdict(line), line)
+            self.ran(line)
+            self.refused("'Ran and passed' says", "--merge")
+        for outcomes in (("pass",), ("pass", "skip", "xfail"), ("pass", "skip", "xfail", "xfail"),
+                         ("pass", "skip", "skip", "xfail"), ("pass", "pass", "skip")):
+            line = self.unittest_summary(*outcomes)
+            self.assertIsNone(verify_record.ran_verdict(line), line)
+            self.ran(line)
+            self.assertEqual(self.check("--merge")[0], 0, line)
+        for line in ("Ran 2 tests in 0.001s OK (skipped=1, expected failures=1)",
+                     "Ran 3 tests in 0.001s OK (skipped=1, expected failures=2)",
+                     "Ran 1 test in 0.001s OK (unexpected successes=1)", "Ran 2 tests in 0.001s OK (skipped=1, x=1)",
+                     "Ran 2 tests in 0.001s OK (skipped=1, skipped=1)", "Ran 3 tests OK (skipped=\u00b2)",
+                     "Ran 3 tests OK (skipped=\u0661)", "Ran 3 tests OK, 1 passed, 2 passed",
+                     "Ran 2 tests OK [skipped=2]", "Ran 2 tests in 0.002s OK 2 skipped",
+                     "Ran 2 tests in 0.002s OK, 2 skipped", "Ran 2 tests in 0.002s OK - skipped: 2",
+                     "Ran 2 tests in 0.002s OK skipped=2", "Ran 2 tests in 0.002s OK (skipped=2",
+                     "Ran 2 tests in 0.002s OK {skipped=2}", "Ran 2 tests in 0.002s OK 2 tests skipped",
+                     "Ran 2 tests in 0.002s OK [expected failures=2]", "Ran 2 tests in 0.002s OK unexpected successes=2",
+                     "Ran 3 tests in 0.002s OK (skipped=1) [expected failures=2]"):
+            self.assertIsNotNone(verify_record.ran_verdict(line), line)
+        for line in ("Ran 3 tests in 0.001s OK (skipped=1, expected failures=1)",
+                     "Ran 4 tests in 0.001s OK (skipped=1, expected failures=2)",
+                     "Ran 3 tests in 0.01s OK, 3 passed", "Ran 3 tests in 0.01s\n\nOK",
+                     "Ran 3 tests in 0.002s OK [skipped=2]", "Ran 3 tests in 0.002s OK, 1 skipped, expected failures=1",
+                     "Ran 5 tests OK (skipped=2); pytest: 3 passed, 2 skipped",
+                     "unittest Ran 3 (skipped=2); pytest 4 passed, 2 skipped",
+                     "unittest Ran 3 tests in 0.1s OK (skipped=2); pytest 4 passed, 2 skipped",
+                     "Ran 3 tests OK (skipped=2) 2 skipped"):
+            self.assertIsNone(verify_record.ran_verdict(line), line)
+        for line in ("Ran 3 tests OK two skipped", "Ran 3 tests OK 3 deselected", "Ran 3 tests in 0.01s OK, 4 passed"):
+            self.assertIsNone(verify_record.ran_verdict(line), f"a stated limit: {line}")
 
     def test_a_runner_summary_in_the_bun_node_and_jest_forms_is_read(self):
         for line in ("5 pass, 0 fail", "ℹ pass 5\nℹ fail 0", "Tests: 1 todo, 3 passed, 4 total", "3 passed, 1 todo"):

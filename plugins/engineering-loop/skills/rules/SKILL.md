@@ -175,12 +175,18 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    `[spec-folder]/tests-lock.json`, with the fixtures they read and the test runner's configuration. A locked file
    changes only through a recorded correction with a reason and an approver: the reviewer, security reviewer or verifier agent (`reviewer-agent`, `security-reviewer-agent`,
    `verifier-agent`, compared without plugin prefix, case or separators) or a person (`person:<name>`), never the
-   implementer, builder, orchestrator or test author. That
+   implementer, builder, orchestrator or test author. `lock` refuses `--approved-by person:<name>` while an agent
+   marker is set (`CLAUDECODE=1`, a non-empty `AI_AGENT`, or `CHOCK_AGENT_COMMIT`, read as `check_backlog.py approve`
+   reads them). That is a check of the environment only: a shell without the markers, or a hand edit of the lock,
+   still records the claim. That
    record is written by whoever calls `lock`: it records a claim of approval and does not prove one. Once
    a task's lock file exists, which the build skill creates for every task, a commit subject authorises nothing;
    with no lock file the older commit-subject rule applies. The local merge check accepts a locked test changed with
    a recorded reason and approver; `verify_record.py ci --merge` refuses any such change, because CI cannot trust an
-   approval written locally. A changed locked test therefore always needs a person at merge.
+   approval written locally. Locally a changed or hand-edited lock that records a reason and an approver passes
+   `verify-lock` and the local merge check. A changed locked test needs a person at merge only where
+   `verify_record.py ci --merge` runs, and in project mode when the driver parks an item that changed an earlier
+   item's locked test.
 2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs
    repo; the record is committed there before the merge, and the working files, which are never committed, are deleted
    at the end of the run.
