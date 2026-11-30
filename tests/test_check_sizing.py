@@ -62,7 +62,7 @@ class CheckSizing(RepoCase):
         write(self.repo, "src/reports/export.py", "x = 1\n")
         code, out, err = self.sizing("T08")
         self.assertEqual(code, 2, out + err)
-        self.assertIn("'smal', not exactly small or full", err)
+        self.assertIn("'[smal]', not exactly small or full", err)
 
     def test_files_written_to_the_specs_repo_do_not_count(self):
         write(self.repo, "src/reports/export.py", "x = 1\n")

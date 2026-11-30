@@ -8,13 +8,12 @@ import sys
 
 import select_checks
 import verify_record
-from check_sizing import parse_block
+from check_sizing import parse_block, task_id
 from loop_md import console_replace, malformed_ids, read_text, requirement_rows, section, stop, table_rows
 
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
 MAX_RANGE = 500  # a Requirements range wider than this is a finding, not expanded
-TASK_HEADING = re.compile(r"^### (T\d+)\b")
 FILE_PATH = re.compile(r"(?<![\w/.-])(?:[\w.-]+/)*[\w-]+\.[A-Za-z][A-Za-z0-9]{1,7}(?![\w])|(?<![\w.-])[\w.-]+/[\w.-]+")
 
 
@@ -97,6 +96,14 @@ def planned_areas(entry_text):
     return [name.strip().lower() for name in listed((entry_field(entry_text, "Checks") or "").split("<!--")[0])]
 
 
+def known_areas(areas, entry_text):
+    """Return (the planned areas that are check packs, a finding for each name that is not one)."""
+    planned = planned_areas(entry_text)
+    return [name for name in planned if name in areas], [
+        f"Checks names {name}, which is not a check pack (known: {', '.join(sorted(areas))})"
+        for name in planned if name not in areas]
+
+
 def cited_ids(value):
     """Return (the IDs a Requirements cell names, upper-cased, R1-R3 and R3-R1 expanded; the ranges it cannot expand).
 
@@ -123,7 +130,7 @@ def span_finding(span):
 
 def task_findings(plan_text, repo):
     """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks."""
-    ids = [line.group(1) for line in map(TASK_HEADING.match, section(plan_text, "Tasks")) if line]
+    ids = [task for task in map(task_id, section(plan_text, "Tasks")) if task]
     if not ids:
         return ["plan.md has no tasks (### T01: ...)"], []
     areas = select_checks.load_areas(select_checks.AREAS_FILE, select_checks.project_checks(repo, None))
@@ -169,10 +176,8 @@ def task_findings(plan_text, repo):
         elif block["public_interface"] and interfaces.lower().startswith("none"):
             findings.append(f"{task}: public interface is yes, so Interfaces: must name them")
         found = select_checks.areas_of_plan(areas, plan_text, task, sensitive)
-        planned = planned_areas(text)
-        findings += [f"{task}: Checks names {name}, which is not a check pack (known: {', '.join(sorted(areas))})"
-                     for name in planned if name not in areas]
-        planned = [name for name in planned if name in areas]
+        planned, unknown = known_areas(areas, text)
+        findings += [f"{task}: {finding}" for finding in unknown]
         findings += [f"{task}: Checks lacks {name} ({why})" for name, why in sorted(found.items())
                      if name not in planned]
         risk = (re.search(r"Risk:\s*(\w+)", text) or [None, ""])[1].lower()
@@ -215,8 +220,8 @@ def task_entry(plan_text, task):
     """Return the lines of one task's entry under '## Tasks', from its '### T01' heading to the next one."""
     lines, inside = [], False
     for line in section(plan_text, "Tasks"):
-        if re.match(r"^### T\d+\b", line):
-            inside = re.match(rf"^### {re.escape(task)}\b", line) is not None
+        if task_id(line):
+            inside = task_id(line) == task.upper()
         if inside:
             lines.append(line)
     while lines and not lines[-1].strip():
@@ -244,7 +249,7 @@ def show_task(spec_dir, task, repo="."):
     entry = task_entry(plan_text, task)
     if not entry:
         stop(f"plan.md has no task {task} under '## Tasks'")
-    headings = [line for line in entry if re.match(rf"^### {re.escape(task)}\b", line)]
+    headings = [line for line in entry if task_id(line) == task.upper()]
     if len(headings) > 1:
         stop(f"plan.md has {len(headings)} tasks headed ### {task}; give each task its own ID, then run the plan check")
     text = "\n".join(entry)
@@ -267,7 +272,8 @@ def show_task(spec_dir, task, repo="."):
             print("| " + " | ".join(rows[req_id]) + " |")
         else:
             findings.append(f"{req_id} has no coverage row")
-    planned = planned_areas(text)
+    planned, unknown = known_areas(areas, text)
+    findings += unknown
     print("\ncheck packs (as planned): " + (", ".join(pack_file(areas, name) for name in planned) or "none"))
     print(f"security reviewer agent: {'yes' if set(planned) & set(select_checks.OWN_SESSION) else 'no'}")
     for finding in findings:

@@ -61,6 +61,19 @@ class Publish(Case):
         self.assertIn("stopped part way", "".join(str(call) for call in err.write.call_args_list))
         self.assertEqual(os.listdir(out), [import_spec.LOCK])
 
+    def test_a_stale_lock_names_only_the_files_its_import_wrote(self):
+        out = os.path.join(self.tmp, "held")
+        write(out, import_spec.LOCK, "brief.md\nbacklog.md\n")
+        write(out, "brief.md", "a half-written brief\n")
+        message = import_spec.stale_lock(out, os.path.join(out, import_spec.LOCK))
+        self.assertIn("check brief.md, which it may have written", message)
+        for name in check_backlog.FILES[1:]:
+            self.assertNotIn(name, message.split("If none is running")[1])
+        write(out, import_spec.LOCK, "")
+        os.remove(os.path.join(out, "brief.md"))
+        self.assertIn("delete the lock: it wrote none of the six files",
+                      import_spec.stale_lock(out, os.path.join(out, import_spec.LOCK)))
+
     def test_an_import_into_an_existing_folder_writes_the_six_and_leaves_no_lock(self):
         out = os.path.join(self.tmp, "held")
         write(out, "notes.txt", "mine\n")

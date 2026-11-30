@@ -14,9 +14,11 @@ import verify_record
 from loop_md import console_replace, section, table_rows
 
 RECORD = "project-verify.md"
-COMMENT = re.compile(r"<!--(?:.*?-->|.*\Z)", re.S)  # an HTML comment, or one never closed, to the end
-HTML = re.compile(r"<(?:!--|[A-Za-z][A-Za-z0-9-]*(?=[\s/>]|$)|/[A-Za-z]|[!?])")
-CODE_SPAN = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
+CODE_SPAN = r"(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"
+UNESCAPED = r"(?:^|(?<=[^\\]))(?P<even>(?:\\\\)*)"  # an even run of backslashes, so what follows is not escaped
+COMMENT = re.compile(rf"(?P<code>{CODE_SPAN})|{UNESCAPED}<!--(?:.*?-->|.*\Z)", re.S)  # one never closed: to the end
+TAG = r"<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*\s*/?>"
+HTML = re.compile(rf"^ {{0,3}}<(?:[A-Za-z]|/[A-Za-z]|[!?])|{UNESCAPED}(?:<!--|{TAG}|</[A-Za-z][A-Za-z0-9-]*\s*>|<[!?])")
 SECTIONS = ("Commands run (real output)", "Every goal", "Every rule", "Every item", "Human checks still to do", "Scope")
 RESULTS = ("pass", "fail", "cannot tell")
 COUNTED = ("merged", "failed", "parked", "blocked")
@@ -316,7 +318,7 @@ def human_problems(text, inner):
     """Return how the record's human-check table differs from the approved human-checks.md: IDs, text and items."""
     heading, same = "human checks still to do", lambda value: " ".join(value.split())
     wanted = {check: (same(words), same(items)) for check, words, items in humans_of(inner)}
-    shown = COMMENT.sub("", text)  # a commented-out table is not one a person sees
+    shown = COMMENT.sub(lambda found: found.group("code") or found.group("even"), text)  # a row in a comment is unseen
     rows = [cells + [""] * (3 - len(cells)) for cells in rows_of(shown, "Human checks still to do")]
     ids = [cells[0] for cells in rows]
     found = [f"{heading}: {name} is an approved human check but has no row." for name in wanted if name not in ids]
@@ -330,7 +332,7 @@ def human_problems(text, inner):
               ("<details>", any(re.match(r"\s*<details\b", line, re.I) for line in lines)),
               ("<pre>", any(re.match(r"\s*<pre\b", line, re.I) for line in lines)),
               ("lines indented as code", any(line.strip() and re.match(r" {4}", line.expandtabs(4)) for line in lines)),
-              ("HTML (a comment or a tag)", any(HTML.search(CODE_SPAN.sub("", line)) for line in lines))]
+              ("HTML (a comment or a tag)", any(HTML.search(re.sub(CODE_SPAN, "", line)) for line in lines))]
     found += [f"{heading}: the section holds {what}; write the table as a table, so a person sees the checks."
               for what, there in hidden if there]
     return found + [f"{heading}: the row of {cells[0]} differs from human-checks.md ({'; '.join(wanted[cells[0]])})."

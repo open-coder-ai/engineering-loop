@@ -57,3 +57,13 @@ class HiddenByHtml(FinalRepo):
     def test_a_comparison_in_words_passes_silently(self):
         self.approve_humans(HUMAN.replace("Open the export", "Open the export; it loads in < 2 s"))
         self.assert_ok()
+
+    def test_text_that_is_no_tag_passes_silently(self):
+        for words in ("Check a<b holds", "Read \\<b> as text", "Check 2 <3 and 4> 1", "Read the `<!--` marker"):
+            self.approve_humans(HUMAN.replace("Open the export", words))
+            self.assertIn(f"| H1 | {words} | W001 |", self.record())
+            self.assert_ok()
+
+    def test_an_inline_comment_after_the_table_is_refused(self):
+        self.wrapped(f"{TABLE}{ROW}x <!-- y -->\n")
+        self.refused(SAYS)

@@ -44,14 +44,14 @@ COLLAPSED = re.compile(rf"{START}(?:max-)?(?:height|width):{ZERO_UNIT}(?![^;!])"
 OVERFLOW_HIDDEN = re.compile(rf"{START}overflow(?:-[xy])?:(?:hidden|clip)")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
-NEXT_LINE = r"[ \t]*\n(?:[ \t]*>)*[ \t]*"  # one line break, and the next line's quote markers
-TITLE_LINE = r"(?:[^{0}\\\n]|\\.)*"  # any text on one line but the closing mark
-TITLE_TEXT = TITLE_LINE + rf"(?:\n(?![ \t]*\n){TITLE_LINE}){{{{0,{MAX_TITLE_LINES - 1}}}}}"  # never a blank line
+NEXT_LINE = r"[ \t]*\r?\n(?:[ \t]*>)*[ \t]*"  # one line break, and the next line's quote markers
+TITLE_LINE = r"(?:[^{0}\\\r\n]|\\.)*"  # any text on one line but the closing mark
+TITLE_TEXT = TITLE_LINE + rf"(?:\r?\n(?![ \t]*\r?\n){TITLE_LINE}){{{{0,{MAX_TITLE_LINES - 1}}}}}"  # never a blank line
 DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
                         rf"\[(?!\^)((?:[^\]\\\n]|\\.){{1,999}})\]:(?:{NEXT_LINE}|[ \t]*)(?:<[^<>\n]*>|[^\s<]\S*)"
                         rf"(?:(?:{NEXT_LINE}|[ \t]+)(?:\"{TITLE_TEXT.format('"')}\"|'{TITLE_TEXT.format("'")}'"
-                        rf"|\({TITLE_TEXT.format('()')}\)))?[ \t]*(?:\n|\Z)", re.MULTILINE)
-BRACKET = re.compile(r"\\.|\[|\]|\n[ \t]*\n", re.DOTALL)
+                        rf"|\({TITLE_TEXT.format('()')}\)))?[ \t]*\r?(?:\n|\Z)", re.MULTILINE)
+BRACKET = re.compile(r"\\.|\[|\]|\n[ \t]*\r?\n", re.DOTALL)
 ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
 INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"
                         r"|</[A-Za-z][A-Za-z0-9-]*\s*>")
@@ -67,7 +67,8 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
                              r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
 LIST_ITEM = re.compile(r"^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)")
-COMMENT_LINE = re.compile(r"^[ \t]{0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)(?:[ \t]+(?:\([^\n]*\)|\"[^\n]*\"|'[^\n]*'))?[ \t]*$",
+COMMENT_LINE = re.compile(r"^[ \t]{0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)"
+                          r"(?:[ \t]+(?:\([^\r\n]*\)|\"[^\r\n]*\"|'[^\r\n]*'))?[ \t]*(?=\r?$)",
                           re.MULTILINE)
 
 
@@ -417,10 +418,14 @@ def label(text):
 
 
 def bracket_pairs(text):
-    """Return {offset of each unescaped '[': offset of the ']' that closes it}; a blank line closes none."""
-    pairs, open_at = {}, []
+    """Return {offset of each unescaped '[': offset of the ']' that closes it}; a blank line closes none.
+
+    A bracket in code (a code span or block) is text, so it neither opens nor closes."""
+    pairs, open_at, literal = {}, [], markdown_reading(text)[0]
     for match in BRACKET.finditer(text):
         token = match.group()
+        if token in "[]" and inside(literal, match.start()):
+            continue
         if token == "[":
             open_at.append(match.start())
         elif token == "]" and open_at:
@@ -481,7 +486,9 @@ def drop_definitions(text, found_lines):
     parts, last, count = [], 0, 0
     for start, end, name in found_lines:
         if name not in used:
-            parts.append(text[last:start] + ("\n" if text[start:end].endswith("\n") else ""))
+            piece = text[start:end]
+            ending = "\r\n" if piece.endswith("\r\n") else "\n" if piece.endswith("\n") else ""
+            parts.append(text[last:start] + ending)
             last, count = end, count + 1
     return "".join(parts) + text[last:], count
 

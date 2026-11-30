@@ -68,22 +68,19 @@ def write_whole(out, files):
 def write_into(out, data):
     """Write the six files into an existing folder: serialised by a lock, each created only if absent, all or none.
 
-    Recovery: an import that is killed leaves the lock, and the next import refuses until a person has checked the
-    files it names and removed them and the lock.
+    The lock names each file before it is created, so after an import is killed the next one refuses and names the
+    files that import may have written; a person checks them, removes them and the lock.
     """
     lock = os.path.join(out, LOCK)
     try:
         handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
     except FileExistsError:
-        stop(f"{lock} exists: another import is writing to {out}, or one was stopped part way. If none is running, "
-             f"check the files it lists ({', '.join(check_backlog.FILES)}), delete the ones it wrote, then the lock")
+        stop(stale_lock(out, lock))
     created = []
     try:
-        os.write(handle, ("\n".join(check_backlog.FILES) + "\n").encode("utf-8"))
-        os.close(handle)
-        handle = None
         refuse_unsafe(out)  # again, under the lock: a file written since the first check is not written over
         for name in check_backlog.FILES:
+            os.write(handle, (name + "\n").encode("utf-8"))
             with open(os.path.join(out, name), "xb") as target:
                 created.append(name)
                 target.write(data[name])
@@ -93,10 +90,23 @@ def write_into(out, data):
                 os.remove(os.path.join(out, name))
         raise
     finally:
-        if handle is not None:
-            os.close(handle)
+        os.close(handle)
         with contextlib.suppress(OSError):
             os.remove(lock)
+
+
+def stale_lock(out, lock):
+    """Return the refusal for a lock left in out: the files the import that holds it may have written."""
+    try:
+        with open(lock, encoding="utf-8", errors="replace") as handle:
+            listed = [name for name in handle.read().split() if name in check_backlog.FILES]
+    except OSError:
+        listed = []
+    wrote = [name for name in dict.fromkeys(listed) if os.path.exists(os.path.join(out, name))]
+    which = (f"check {', '.join(wrote)}, which it may have written, delete them, then delete the lock" if wrote
+             else "delete the lock: it wrote none of the six files")
+    return (f"{lock} exists: another import is writing to {out}, or one was stopped part way. "
+            f"If none is running, {which}")
 
 
 def run(source, out, kind, architecture):

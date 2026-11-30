@@ -15,16 +15,23 @@ FLAGS = (
     ("data or migration", "data_or_migration"),
     ("config or CI", "config_or_ci"),
 )
-PATHS = ("small", "full")
+PATH = re.compile(r"\s*(?:\[\s*(small|full)\s*\]|(small|full))\s*", re.IGNORECASE)  # one bracket pair at most
+TASK_HEADING = re.compile(r"^ {0,3}###[ \t]+(T\d+)\b", re.IGNORECASE)
 PATTERNS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sizing_patterns.json")
+
+
+def task_id(line):
+    """Return the task ID a '### T01' heading names, upper-cased, in any case and spacing; None for another line."""
+    found = TASK_HEADING.match(line)
+    return found.group(1).upper() if found else None
 
 
 def sizing_line(plan_text, task):
     """Return the task's 'Sizing:' line from plan.md."""
     inside = False
     for line in plan_text.splitlines():
-        if re.match(r"^#{1,3} ", line):
-            inside = bool(re.match(rf"^### {re.escape(task)}\b", line))
+        if re.match(r"^ {0,3}#{1,3}(?:[ \t]|$)", line):
+            inside = task_id(line) == task.upper()
         elif inside and "Sizing:" in line:
             return line.split("Sizing:", 1)[1]
     stop(f"plan.md has no task {task} with a 'Sizing:' line")
@@ -43,9 +50,11 @@ def parse_block(line):
     count = re.match(r"\d+", fields.get("files", ""))
     if missing or not count:
         stop(f"sizing block is incomplete (missing: {', '.join(missing) or 'file count'})")
-    way = path.replace("[", "").replace("]", "").strip()
-    if way not in PATHS:
-        stop(f"sizing block path is {way or 'empty'!r}, not exactly small or full (write → [small] or → [full])")
+    found = PATH.fullmatch(path)
+    if not found:
+        stop(f"sizing block path is {path.strip() or 'empty'!r}, not exactly small or full "
+             "(write → [small] or → [full])")
+    way = (found.group(1) or found.group(2)).lower()
     listed = fields["files"][count.end():].lstrip(": ")
     block = {
         "count": int(count.group()),

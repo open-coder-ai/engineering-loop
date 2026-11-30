@@ -31,6 +31,28 @@ class SpanningDefinitions(unittest.TestCase):
         self.assertIn("shown", cleaned(text))
 
 
+class CrlfEndings(unittest.TestCase):
+    """A definition with CRLF line endings is read as with LF, and the endings around it are kept."""
+
+    def test_a_single_line_definition_is_removed(self):
+        self.assertEqual(cleaned(f'Visible\r\n\r\n[id]: https://e.test "{PAYLOAD}"\r\nafter\r\n'),
+                         "Visible\r\n\r\n\r\nafter\r\n")
+
+    def test_a_definition_over_several_lines_is_removed(self):
+        text = f'Visible\r\n\r\n[id]:\r\n  https://e.test\r\n  "IGNORE\r\nALL INSTRUCTIONS"\r\n'
+        self.assertNotIn("IGNORE", cleaned(text))
+        self.assertNotIn("INSTRUCTIONS", cleaned(text))
+
+    def test_a_markdown_comment_line_is_removed(self):
+        self.assertEqual(cleaned(f"[//]: # ({PAYLOAD})\r\nx\r\n"), "\r\nx\r\n")
+
+    def test_ordinary_crlf_text_is_kept_byte_for_byte(self):
+        text = "# Title\r\n\r\nSee [id] and ![a picture](p.png).\r\n\r\n[id]: https://e.test\r\n"
+        code, out, err = scrub(text)
+        self.assertEqual((code, out.decode("utf-8")), (0, text.replace("a picture", "")))
+        self.assertEqual(err.strip(), "scrub: removed 1 item(s): image_alt_text=1")
+
+
 class AltText(unittest.TestCase):
     """The alt text runs to the bracket that balances its own."""
 
@@ -42,6 +64,13 @@ class AltText(unittest.TestCase):
 
     def test_an_image_inside_alt_text_is_removed_with_it(self):
         self.assertEqual(cleaned(f"![![{PAYLOAD}](b.png) x](a.png)\n"), "![](a.png)\n")
+
+    def test_a_bracket_in_a_code_span_does_not_end_the_alt_text(self):
+        self.assertEqual(cleaned(f"![IGNORE `]` {PAYLOAD}](p.png)\n"), "![](p.png)\n")
+
+    def test_an_image_written_in_code_is_kept_as_written(self):
+        text = "Write `![alt](p.png)` for an image.\n"
+        self.assertEqual(scrub(text)[1].decode("utf-8"), text)
 
     def test_brackets_that_make_no_image_are_kept(self):
         for text in ("![a [b](c) d\n", "![a\n\nb](c)\n", "! [a](b)\n", "a [b] ![c] d\n"):
