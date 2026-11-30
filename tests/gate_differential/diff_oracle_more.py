@@ -22,6 +22,9 @@ RUNS = ("core.sshcommand", "core.fsmonitor", "core.pager", "core.editor", "core.
         "filter.*.process", "gpg.program", "gpg.*.program", "gpg.ssh.defaultkeycommand", "mergetool.*.cmd",
         "difftool.*.cmd", "sendemail.sendmailcmd", "browser.*.cmd", "pager.*", "remote.*.uploadpack",
         "remote.*.receivepack", "uploadpack.packobjectshook", "protocol.*.allow", "protocol.allow")
+# The settings the gate's own rules guard beside the list (gate-layers.md): the hooks folder, and what a push with no
+# refspec sends.
+GUARDED = ("core.hookspath", "remote.*.push", "remote.*.mirror", "push.default")
 # The settings a network command uses to reach the remote by running a program (gate-layers.md): given with -c to
 # a fetch, pull, push or ls-remote in a known repo, the command is refused.
 TRANSPORT = ("core.sshcommand", "core.gitproxy", "core.askpass", "remote.*.uploadpack", "remote.*.receivepack",
@@ -38,7 +41,7 @@ def branch_name(ref):
 
 def judged_key(key):
     """Say whether a setting (as git config --list names it, lower case) is one of the documented keys."""
-    return any(fnmatch.fnmatchcase(key.lower(), pattern) for pattern in IDENTITY + RUNS)
+    return any(fnmatch.fnmatchcase(key.lower(), pattern) for pattern in IDENTITY + RUNS + GUARDED)
 
 
 def judge(word, record, fx, notes):

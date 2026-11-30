@@ -82,8 +82,8 @@ REVIEW2 = [  # confirmation review 2, Grok 1 and Carbon 2: what bash runs that t
 ]
 OPTIONS2 = [  # confirmation review 2, Carbon 1 and 3: bundles, prefixes and git config's subcommands; ordinary forms
     "git checkout -qB main", "git checkout -qBmain", "git switch -qC main", "git switch --force-creat main",
-    "git checkout --force-creat main", "git branch --mov -f loop/001-export main", "git checkout -qb loop/002-o",
-    "git switch --create=loop/002-p", "git branch --list", "git config set core.hooksPath x",
+    "git checkout --force-creat main", "git branch --mov -f loop/001-export main", "git checkout -qb feature-o",
+    "git switch --create=feature-p", "git branch --list", "git config set core.hooksPath x",
     "git config set remote.origin.push +HEAD:main", "git config unset core.hooksPath",
     "git config --add core.hooksPath x",
     "git config --repl remote.origin.push +HEAD:main", "git config --get-all user.name", "git config -l",
