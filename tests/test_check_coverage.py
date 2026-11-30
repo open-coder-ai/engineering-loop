@@ -226,7 +226,9 @@ class RefusalsNotCrashes(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         for name, text in (("spec.md", SPEC), ("plan.md", PLAN), ("verify.md", VERIFY)):
             write(folder.name, name, text)
-        code, out, err = run_script("check_coverage.py", folder.name, "--repo", folder.name, cwd=folder.name)
+        ceiling = {"GIT_CEILING_DIRECTORIES": os.path.dirname(os.path.realpath(folder.name))}
+        code, out, err = run_script("check_coverage.py", folder.name, "--repo", folder.name, cwd=folder.name,
+                                    env=ceiling)
         self.assertEqual(code, 2, out + err)
         self.assertIn("not a git repository", err)
 

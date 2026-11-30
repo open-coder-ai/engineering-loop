@@ -155,8 +155,15 @@ def union(calls):
     return {"packs": packs, "results": results, "unscanned": unscanned}
 
 
-def fields(found, index, digest, count, data):
-    """Return the record fields from a union: packs, counts, error findings, markers, files not scanned."""
+def fields(found, index, digest, count, data, mode="report"):
+    """Return the record fields from a union: packs, counts, error findings, markers, files not scanned.
+
+    In enforce a file a pack must read and could not fails that pack, so the record says fail where the merge parks.
+    """
+    blocking = {pack["id"] for pack in index if pack.get("unscanned", "fail") == "fail"}
+    if mode == "enforce" and found["unscanned"] and blocking:
+        found = {**found, "packs": [{**pack, "outcome": "fail"} if pack["id"] in blocking and pack["outcome"] == "pass"
+                                    else pack for pack in found["packs"]]}
     results, outcomes = found["results"], [pack["outcome"] for pack in found["packs"]]
     outcome = "fail" if "fail" in outcomes else "skipped" if all(word == "skipped" for word in outcomes) else "pass"
     where = [(item, item["locations"][0]["physicalLocation"]) for item in results]
@@ -179,7 +186,7 @@ def fields(found, index, digest, count, data):
             "unscanned_blocks": any(pack.get("unscanned", "fail") == "fail" for pack in index)}
 
 
-def scan(tree, base, head):
+def scan(tree, base, head, mode="report"):
     """Scan every commit of base..head, and the range as a whole, with the plugin's own scan and pack index."""
     try:
         with open(INDEX, "rb") as handle:
@@ -215,6 +222,6 @@ def scan(tree, base, head):
     try:
         if data_digest() != before:
             return not_run("the scan's data files changed during the run")
-        return fields(union(calls), index, digest, len(commits), before)
+        return fields(union(calls), index, digest, len(commits), before, mode)
     except (KeyError, TypeError, IndexError, ValueError, OSError):
         return not_run("the scan printed results the driver cannot read")

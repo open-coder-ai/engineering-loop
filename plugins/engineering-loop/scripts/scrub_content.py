@@ -10,6 +10,9 @@ left in, and so is text hidden only by rendering. Among those left in:
   inset under 50%;
 - a <style> class rule, CSS variables, transform:matrix(...) and a value built with calc(...).
 A hidden <p> or <li> that is never closed also removes the visible text after it.
+A line ends at CRLF, LF or a lone CR, as Markdown reads them.
+An unused link reference definition whose label spans lines, or whose title spans more than MAX_TITLE_LINES lines,
+is left in; so is image alt text that a blank line splits (Markdown does not read that as an image either).
 A scrub reduces the surface; it does not remove prompt injection.
 """
 import argparse
@@ -23,6 +26,7 @@ import unicodedata
 MAX_BYTES = 1 << 20
 MAX_PASSES = 50
 MAX_SECONDS = 5
+MAX_TITLE_LINES = 20  # a link title over more lines is not read as one
 BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
 ZERO_WIDTH = frozenset("­͏ᅟᅠ᠎​‌‍⁠⁡⁢⁣⁤ㅤ﻿ﾠ")
 KEPT_CONTROLS = frozenset("\t\n\r")
@@ -41,9 +45,17 @@ COLLAPSED = re.compile(rf"{START}(?:max-)?(?:height|width):{ZERO_UNIT}(?![^;!])"
 OVERFLOW_HIDDEN = re.compile(rf"{START}overflow(?:-[xy])?:(?:hidden|clip)")
 ATTRIBUTE = re.compile(r"([^\s\"'<>/=]+)(?:\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s\"'=<>`]+))?")
 ENTITY = re.compile(r"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z][A-Za-z0-9]*)(;?)")
-DEFINITION = re.compile(r"^(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
-                        r"\[(?!\^)((?:[^\]\\\n]|\\.){1,999})\]:[ \t]*(?:<[^<>\n]*>|[^\s<]\S*)"
-                        r"(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$\n?", re.MULTILINE)
+BREAK = r"(?:\r\n|\r(?!\n)|\n)"  # a line ending: CRLF, a lone CR or LF, as Markdown reads them
+LINE_START = r"(?:\A|(?<=[\r\n]))"
+NEXT_LINE = rf"[ \t]*{BREAK}(?:[ \t]*>)*[ \t]*"  # one line break, and the next line's quote markers
+TITLE_LINE = r"(?:[^{0}\\\r\n]|\\.)*"  # any text on one line but the closing mark
+# a title over up to MAX_TITLE_LINES lines, never across a blank one
+TITLE_TEXT = TITLE_LINE + rf"(?:{BREAK}(?![ \t]*[\r\n]){TITLE_LINE}){{{{0,{MAX_TITLE_LINES - 1}}}}}"
+DEFINITION = re.compile(LINE_START + r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
+                        rf"\[(?!\^)((?:[^\]\\\r\n]|\\.){{1,999}})\]:(?:{NEXT_LINE}|[ \t]*)(?:<[^<>\r\n]*>|[^\s<]\S*)"
+                        rf"(?:(?:{NEXT_LINE}|[ \t]+)(?:\"{TITLE_TEXT.format('"')}\"|'{TITLE_TEXT.format("'")}'"
+                        rf"|\({TITLE_TEXT.format('()')}\)))?[ \t]*(?:{BREAK}|\Z)")
+BRACKET = re.compile(rf"\\.|\[|\]|{BREAK}[ \t]*[\r\n]", re.DOTALL)
 ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
 INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"
                         r"|</[A-Za-z][A-Za-z0-9-]*\s*>")
@@ -59,7 +71,8 @@ FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
                              r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
 LIST_ITEM = re.compile(r"^[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)")
-COMMENT_LINE = re.compile(r"^[ \t]{0,3}\[[^\]\n]*\]:[ \t]*(?:#|<>)(?:[ \t]+(?:\([^\n]*\)|\"[^\n]*\"|'[^\n]*'))?[ \t]*$",
+COMMENT_LINE = re.compile(LINE_START + r"[ \t]{0,3}\[[^\]\r\n]*\]:[ \t]*(?:#|<>)"
+                          r"(?:[ \t]+(?:\([^\r\n]*\)|\"[^\r\n]*\"|'[^\r\n]*'))?[ \t]*(?=[\r\n]|\Z)",
                           re.MULTILINE)
 
 
@@ -408,24 +421,38 @@ def label(text):
     return " ".join(text.split()).casefold()
 
 
+def bracket_pairs(text):
+    """Return {offset of each unescaped '[': offset of the ']' that closes it}; a blank line closes none.
+
+    A bracket in code (a code span or block) is text, so it neither opens nor closes."""
+    pairs, open_at, literal = {}, [], markdown_reading(text)[0]
+    for match in BRACKET.finditer(text):
+        token = match.group()
+        if token in "[]" and inside(literal, match.start()):
+            continue
+        if token == "[":
+            open_at.append(match.start())
+        elif token == "]" and open_at:
+            pairs[open_at.pop()] = match.start()
+        elif token[0] in "\r\n":
+            open_at = []
+    return pairs
+
+
 def drop_image_alt(text, labels=frozenset()):
-    """Return (text with the alt text of each ![alt](url), ![alt][ref] or defined ![ref] image removed, count)."""
-    out, position, alts, close = [], 0, 0, -1
-    while True:
-        start = text.find("![", position)
-        if start == -1:
-            break
-        if close < start + 2:
-            close = text.find("]", start + 2)
-            if close == -1:
-                break
+    """Return (text with the alt text of each ![alt](url), ![alt][ref] or defined ![ref] image removed, count).
+
+    The alt text ends at the bracket that balances its own, so nested [x] and escaped \\] stay inside it."""
+    out, position, alts, pairs = [], 0, 0, bracket_pairs(text)
+    for found in re.finditer(r"!\[", text):
+        start = found.start()
+        close = pairs.get(start + 1)
+        if start < position or close is None:
+            continue
         if close > start + 2 and (text[close + 1:close + 2] in ("(", "[") or label(text[start + 2:close]) in labels):
             out.append(text[position:start + 2])
             position = close
             alts += 1
-        else:
-            out.append(text[position:start + 2])
-            position = start + 2
     out.append(text[position:])
     return "".join(out), alts
 
@@ -433,14 +460,17 @@ def drop_image_alt(text, labels=frozenset()):
 def definitions(text):
     """Return (start, end, label) of each link reference definition Markdown reads: not in code or HTML, and not a
     paragraph's continuation line."""
-    found, previous, defined = [], None, False
+    found, previous, defined, taken = [], None, False, 0
     for offset, line, kind in block_lines(text):
-        match = DEFINITION.match(line) if kind in ("text", "quote") else None
+        if offset < taken:  # a line of a definition that started above: its destination or title
+            continue
+        match = DEFINITION.match(text, offset) if kind in ("text", "quote") else None
         opens = (previous is None or previous[1] in ("blank", "html", "code") or defined or LIST_ITEM.match(line)
                  or re.match(r"^ {0,3}#{1,6}(?:[ \t]|$)", previous[0]) or kind == "quote" != previous[1])
         defined = bool(match and opens)
         if defined:
-            found.append((offset, offset + len(line), label(match.group(1))))
+            taken = max(match.end(), offset + len(line))
+            found.append((offset, taken, label(match.group(1))))
         previous = (line, kind)
     return found
 
@@ -460,7 +490,9 @@ def drop_definitions(text, found_lines):
     parts, last, count = [], 0, 0
     for start, end, name in found_lines:
         if name not in used:
-            parts.append(text[last:start] + ("\n" if text[start:end].endswith("\n") else ""))
+            piece = text[start:end]
+            ending = next((end for end in ("\r\n", "\r", "\n") if piece.endswith(end)), "")
+            parts.append(text[last:start] + ending)
             last, count = end, count + 1
     return "".join(parts) + text[last:], count
 
