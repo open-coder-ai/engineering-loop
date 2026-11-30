@@ -77,7 +77,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   (`exec >f; ...; bash f`, `echo x > f; sh < f`), unless one `printf` or `echo` of literal words wrote it, which is
   read as that script (`printf 'echo hi' > r.sh && bash r.sh` passes). `xargs` running `sh`, `bash`, `dash`, `zsh`
   or `eval` (also behind `env` or `command`) is refused: its script or words come from input the gate does not read
-  (`git ls-files | xargs wc -l` passes). A shell fed a heredoc, or one file the gate reads (`sh < f`, `cat f | sh`),
+  (an `xargs wc -l` fed by git's `ls-files` passes). A shell fed a heredoc, or one file the gate reads (`sh < f`, `cat f | sh`),
   is read as that script, and is silent when the file does not exist. In an item session all of this holds in every
   folder, a repo the loop does not know included. Not refused: a variable whose value is code a later expansion runs (an arithmetic subscript
   `a[$x]`, `${x@P}`), a script file a shell runs that the command did not write, and any of these in a folder the
