@@ -42,23 +42,44 @@ about a real project's size.
 sub-agents, each in its own fresh session, so no session checks its own work.
 
 There is one orchestrator agent and two levels of loop. The **outer loop** is the `run` skill: it takes the
-orchestrator agent through the stages in order, and, when a requirement fails, back to plan and then build (at most twice). Each stage
+orchestrator agent through the stages in order, and, when a requirement fails, back to plan and then build: at most 2 verify cycles, so a fail returns to plan at most once. Each stage
 is an **inner loop**, run by that stage's own skill: start the stage's agents, check what they return yourself,
 send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
 follows at that point, which is also why a stage can be run on its own.
 
-<p><img src="../../docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve; the folder is hashed and an edit needs a new approval. Preflight runs, then you start the driver, which stops on a reached budget, several failures in a row or your stop. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build, at most twice). An item can end parked or failed and wait for a person. A guard scan and merge check follow, then fast-forward onto the project branch, and the driver takes the next item. With no item left a final record is written and a person opens one pull request; only a person merges it. Nothing reaches the default branch except that pull request. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, and the stop, parked, pull request and merge boxes carry the human badge." width="100%"></p>
+<p><img src="../../docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve; the folder is hashed and an edit needs a new approval. Preflight runs, then you start the driver, which stops on a reached budget, several failed or parked items in a row, a red project branch after a repair run, or your stop. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed and wait for a person. A guard scan and merge check follow, then fast-forward onto the project branch, and the driver takes the next item. With no item left a final record is written and a person opens one pull request; only a person merges it. Nothing reaches the default branch except that pull request. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, and the stop, parked, pull request and merge boxes carry the human badge." width="100%"></p>
 
-| Stage | Command | Agents the orchestrator agent starts | Output |
+The table follows the figure, box by box. Rows 1 to 6 run in your own session, row 9 is a script you start, and rows
+10 to 13 run in one fresh session per item that the driver starts.
+
+| # | Box in the figure | Who does it | Command | Agents started, in order | Output |
+| --- | --- | --- | --- | --- | --- |
+| 1 | You | human | `/engineering-loop:idea-to-pr [idea or documents]` | none | your idea or documents; a Spec Kit, OpenSpec or BMAD source can be drafted into the folder by `import_spec.py` (experimental) |
+| 2 | Requirements | human and agent | same session | none | `brief.md`: goals, users, what is not done; feasibility tests in `preflight.md` |
+| 3 | Design, only when the product has screens | human and agent | same session | none | `design.md` and one static mock per screen in `design/`, which you open in a browser |
+| 4 | Stack and where it runs | human and agent | same session | none | `decisions.md`, each choice with its reason, and its `## Runs on` section |
+| 5 | Rules, backlog, preflight | human and agent | same session; `check_backlog.py check` | explorer agent, first, for a repo that has code | `rules.md`, `human-checks.md`, `backlog.md`, `preflight.md`, in the specs repo |
+| 6 | Challenger attacks the folder | agent | same session | backlog challenger agent; at most 2 fix rounds; it writes nothing | `.intake/findings-backlog.md` |
+| 7 | Approved folder | human and script | `check_backlog.py approve --by [name]`, which you run in your own terminal; then `check_backlog.py verify-approval` | none | `approval.json`: a hash of every file; an edit needs a new approval |
+| 8 | Preflight | script | `preflight.py check [project]`; the driver runs it again at `start`, `resume` and `finish` | none | one `PASS`, `FAIL` or `SKIP` line per check |
+| 9 | Project driver | script | `project_run.py start`, which you run in your own terminal | one fresh session per item; one repair session when the project branch is red | each item judged from git: on a fresh checkout, the gate's merge check, the guard scan and the suite; `status.json`; it stops on the budget, a run of failed or parked items, a red branch after a repair, or your stop |
+| 10 | Spec | agent | `/engineering-loop:run --item W[nnn] --base [project branch] --no-questions`, started by the driver | spec critic agent; at most 2 fix rounds | `spec.md` |
+| 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent (skipped for quick work), planner agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
+| 12 | Build, task by task | agent | same item session; `check_task.py` after each task, the gate before each commit | small task: builder agent (tests, then code), then reviewer agent. Full task: test author agent, implementer agent, then reviewer agent. The security reviewer agent runs at the same time as the reviewer agent, in its own session, when the security or dependencies area is touched. At most 3 fix rounds per task. With two or more tasks, a reviewer agent on the whole branch at the end | one commit per task |
+| 13 | Verify | agent | same item session; `verify_checkout.py`, `verify_record.py` | verifier agent, fresh each cycle; a fail goes back to plan, then build; at most 2 verify cycles | `verify.md`; then the item's ship step pushes the branch and writes `result.json` for the driver |
+| 14 | Project branch | no badge: the driver pushes | none | none | each item by fast-forward, no pull request |
+| 15 | Final record | script | the driver, when no item is left, or `/engineering-loop:idea-to-pr finish` (runs `project_run.py finish`) | none | `project-verify.md`, each merged commit checked against git; it prints the record check and the `gh pr create` command |
+| 16 | One pull request | human | `gh pr create` as printed, which you run; the gate refuses it without a current record | none | one pull request into the default branch |
+| 17 | Default branch | human | you merge | none | the default branch; nothing else reaches it |
+
+What the figure does not draw:
+
+| Step | Command | Agents started | Output |
 | --- | --- | --- | --- |
 | Setup (once per repo) | `/engineering-loop:setup` | none | where the specs go, the settings file, guardrails found or offered once |
-| Spec | `/engineering-loop:spec` | spec critic agent | `spec.md`, in the specs repo |
-| Plan | `/engineering-loop:plan` | explorer agent, planner agent, plan challenger agent | `plan.md` |
-| Build | `/engineering-loop:build` | small task: builder agent, reviewer agent. Full task: test author agent, implementer agent, reviewer agent. Either: security reviewer agent, when the security or dependencies area is touched | one commit per task |
-| Verify | `/engineering-loop:verify` | verifier agent | `verify.md` |
-| Ship | `/engineering-loop:ship` | implementer agent (CI fixes) | an open, verified pull request; a person merges it (see "Merge policy") |
+| A direct run, with no intake | `/engineering-loop:run [idea or #issue]`; each stage also runs on its own (`/engineering-loop:spec`, `plan`, `build`, `verify`) | the agents of rows 10 to 13 | one feature through spec, plan, build and verify, then ship |
+| Ship, for a direct run | `/engineering-loop:ship` | implementer agent for CI fixes, then a fresh verifier agent | an open, verified pull request; a person merges it (see "Merge policy") |
 | Retro | `/engineering-loop:retro` | none | findings per agent across recent runs |
-| Project intake | `/engineering-loop:idea-to-pr` | backlog challenger agent (explorer agent for a repo with code) | a project folder for a person to approve, with a UX design (`design.md` and one static mock per screen) when the project has screens, and the stack and where it runs and how it ships (`## Runs on`) in `decisions.md`; `/engineering-loop:idea-to-pr finish` runs `project_run.py finish`, which writes the final record |
 | Dry run | `/engineering-loop:dry-run` | the same agents, on a built-in use case | a pass or fail report; nothing pushed to a git host, no pull request |
 
 ## Two repos: nothing of the loop goes into the production repo
