@@ -2,27 +2,32 @@
 
 ## The model
 
-The gate stops a cooperating agent from a known wrong action: a force push, `--no-verify`, a push to the default
-branch, a changed locked test, a write to the loop's state files. It reads commands best effort. It is not a sandbox:
-an agent that deliberately hides a command in a shell construct the gate does not read is out of its scope. What
-holds against deliberate evasion, and does not depend on parsing bash, is three layers: the driver's own checks (the
-approval hash, the tests lock, the hash record of the status files, the merge check on a fresh checkout, the guard
-scan and the final gate), strict mode's allow list (Claude Code enforces it; a rule with a `*` inside it, such as
-`Bash(git -C * rev-parse *)`, allows a wide set of commands; the list adds to the person's own Claude Code
-permissions, so a tool another settings source already allows still runs), and the person who merges. A way to evade
-the gate on purpose is recorded below as a limit, not closed shape by shape. A narrow strict allow list, or an OS
-sandbox, is the path to a stronger guarantee; that is a design change, measured by a strict dry run first.
+The gate stops a cooperating agent from a known wrong action: a force push, `--no-verify`, a push to the default branch,
+a changed locked test, a write to the loop's state files. It reads commands best effort. It is not a sandbox: an agent
+that deliberately hides a command in a shell construct the gate does not read is out of its scope. What holds against
+deliberate evasion, and does not depend on parsing bash, in auto mode (the recommended `Permissions:` mode) is two
+layers: the driver's own checks (the approval hash, the tests lock, the hash record of the status files, the merge check
+on a fresh checkout, the guard scan and the final gate) and the person who merges. Strict mode's allow list adds a third
+layer only where it works (Claude Code enforces it; a rule with a `*` inside it, such as `Bash(git -C * rev-parse *)`,
+allows a wide set of commands; the list adds to the person's own Claude Code permissions, so a tool another settings
+source already allows still runs). Strict mode is experimental: in live dry run 8 (2026-12-01, Windows) its allow list
+denied 15 Bash calls and 1 PowerShell call that item sessions needed: no rule allows `status`, `log` or `diff` after
+`git -C`, ordinary shell tools (`cd`, `grep`, `ls`) in compound commands match no rule, and a script path built from a
+shell variable cannot be matched. A way to evade the gate on purpose is recorded below as a limit, not closed shape by
+shape. A narrow strict allow list, or an OS sandbox, is the path to a stronger guarantee; that is a design change,
+measured by a strict dry run first.
 
 ### Limits
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
-- **Code the gate does not read.** An interpreter running a script file, or code piped into an interpreter, a
-  binary or tool that calls git itself, a script file a shell runs. Still holds: the driver's tests lock, merge check
-  on a fresh checkout, guard scan and final gate; strict mode's allow list; the person who merges.
+- **Code the gate does not read.** An interpreter running a script file, or code piped into an interpreter, a binary or
+  tool that calls git itself, a script file a shell runs. Still holds: the driver's tests lock, merge check on a fresh
+  checkout, guard scan and final gate; strict mode's allow list, where it is used and works; the person who merges.
 - **Code built at run time that the reader does not follow.** Code kept in a variable that a later expansion runs (an
   arithmetic subscript, `${x@P}`), shell syntax the reader does not model (zsh-only forms), and any construct in a
-  person's own session outside a known repo. Still holds: the driver's checks; strict mode's allow list; the person.
+  person's own session outside a known repo. Still holds: the driver's checks; strict mode's allow list, where it is
+  used and works; the person.
 - **A write the gate's file matching does not see.** A program other than the six it reads for writes (`find -delete`,
   `xargs`, `unlink`, `tar -x`, `unzip -d`, git's `checkout -- .` or `clean` in the specs repo), an 8.3 short name, an
   alias made by `ln`, a substitution that builds the whole folder. Still holds: the driver's hash record of
@@ -33,8 +38,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **A tool the hook does not see.** A tool the hook matcher does not name (an `mcp__*` tool that writes files), or one
   a person adds to the matcher without a path extractor in the gate: only Write, Edit, MultiEdit and NotebookEdit have
   one (`FILE_TOOLS` in `loop_gate.py`), so any other tool reaches the gate with no path and is passed. Still holds:
-  strict mode, which denies a call that no allow rule covers, but the session's list adds to the person's own Claude
-  Code allow rules and a tool those already allow still runs; the driver's checks; the person.
+  the driver's checks; the person; and in strict mode (experimental) a call that no allow rule covers is denied, but
+  the session's list adds to the person's own Claude Code allow rules and a tool those already allow still runs.
 - **A git option or setting the gate's tables do not know.** An option newer than its tables (refused only for
   `checkout`, `switch`, `restore`, `branch`, `worktree add` and `rebase`), a setting whose value git runs that is not
   on the settings list. Still holds: the driver's merge check and final gate; the person.

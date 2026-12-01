@@ -29,20 +29,23 @@ fixed in a new plugin version and credited to the reporter unless they prefer ot
 
 ## What the gate does not cover
 
-**The model.** The gate stops a cooperating agent from a known wrong action: a force push, `--no-verify`, a push
-to the default branch, a changed locked test, a write to the loop's state files. It reads commands best effort. It is
-not a sandbox: an agent that deliberately hides a command in a shell construct the gate does not read is out of its
-scope. What holds against deliberate evasion, and does not depend on parsing bash, is three layers: the driver's own
-checks (the approval hash, the tests lock, the hash record of the status files, the merge check on a fresh checkout,
-the guard scan and the final gate), strict mode's allow list (Claude Code enforces it; a rule with a `*` inside it
-allows a wide set of commands; the list adds to the person's own Claude Code permissions, so a tool another settings
-source already allows still runs), and the person who merges. A way to evade the gate on purpose is recorded as a
-limit, not closed shape by shape. A narrow strict allow list, or an OS sandbox, is the
-path to a stronger guarantee; that is a design change. Each class of evasion still open, with the layers that hold
-against it, is listed once under "Limits" in
+**The model.** The gate stops a cooperating agent from a known wrong action: a force push, `--no-verify`, a push to the
+default branch, a changed locked test, a write to the loop's state files. It reads commands best effort. It is not a
+sandbox: an agent that deliberately hides a command in a shell construct the gate does not read is out of its scope.
+What holds against deliberate evasion, and does not depend on parsing bash, in auto mode (the recommended `Permissions:`
+mode) is two layers: the driver's own checks (the approval hash, the tests lock, the hash record of the status files,
+the merge check on a fresh checkout, the guard scan and the final gate) and the person who merges. Strict mode's allow
+list adds a third layer only where it works (Claude Code enforces it; a rule with a `*` inside it allows a wide set of
+commands; the list adds to the person's own Claude Code permissions, so a tool another settings source already allows
+still runs). Strict mode is experimental: in live dry run 8 (2026-12-01, Windows) its allow list denied 15 Bash calls
+and 1 PowerShell call that item sessions needed: no rule allows `status`, `log` or `diff` after `git -C`, ordinary shell
+tools (`cd`, `grep`, `ls`) in compound commands match no rule, and a script path built from a shell variable cannot be
+matched. A way to evade the gate on purpose is recorded as a limit, not closed shape by shape. A narrow strict allow
+list, or an OS sandbox, is the path to a stronger guarantee; that is a design change. Each class of evasion still open,
+with the layers that hold against it, is listed once under "Limits" in
 [`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
-![Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a force push or delete, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in strict mode a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply), in auto mode a classifier decides and the gate still applies. The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](docs/assets/guardrails.png)
+![Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a force push or delete, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in auto mode (recommended) a classifier decides and the gate still applies; in strict mode (experimental) a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply). The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](docs/assets/guardrails.png)
 
 The gate (`loop_gate.py`) is a guard against mistakes, not a security boundary. Its limits are properties of the
 design and are written down in

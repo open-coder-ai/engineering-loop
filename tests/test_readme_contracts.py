@@ -92,6 +92,14 @@ class PermissionAndMatcherClaims(unittest.TestCase):
         for path in self.DOCS[:2] + self.DOCS[3:]:
             self.assertIn("path extractor", read(path), path)
 
+    def test_strict_mode_is_experimental_and_auto_recommended(self):
+        template = read(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "templates",
+                                     "project-preflight.md"))
+        for path, text in [(path, read(path)) for path in self.DOCS] + [("template", template)]:
+            self.assertRegex(text, r"[Ss]trict[^.]*experimental", path)
+            self.assertRegex(text, r"[Aa]uto[^.]*recommended", path)
+            self.assertNotIn("is three layers", text, path)
+
 
 if __name__ == "__main__":
     unittest.main()
