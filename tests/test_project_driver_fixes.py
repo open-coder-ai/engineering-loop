@@ -129,7 +129,7 @@ class FinishProbe(test_preflight.Case):
 
     def test_the_probe_is_skipped_with_the_reason_and_no_agent_runs(self):
         log = os.path.join(self.tools, "agent.log")
-        spy = f"{sys.executable} -c \"open({log!r}, 'a').write('ran')\" __PROMPT__"
+        spy = f"{sys.executable} -c \"open({log!r}, 'a').write('ran')\" __PROMPT__ __MODE__"
         with mock.patch.dict(os.environ, {project_run.NO_PROBE: REASON}):
             self.assertEqual(self.status(preflight.check_agent, agent_command=spy), ("SKIP", REASON))
         self.assertFalse(os.path.exists(log))

@@ -414,7 +414,7 @@ class RulesInASettingsFile(unittest.TestCase):
     def test_the_built_in_tools_stay_on_the_command_line_and_a_stand_in_gets_no_settings(self):
         argv, _ = self.argv(SCRIPTS)
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep,Edit,Write,Skill,Agent")
-        stand_in = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __ALLOWED__",
+        stand_in = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __ALLOWED__ __MODE__",
                                             settings=os.path.join(tempfile.mkdtemp(), "x.json"))
         self.assertNotIn("--settings", stand_in)
 
@@ -438,7 +438,8 @@ class SpecsFolder(unittest.TestCase):
         self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"]))
 
     def test_a_stand_in_command_is_not_given_the_flag(self):
-        self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__", None, SPECS))
+        self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __MODE__",
+                                                               None, SPECS))
 
     def test_the_driver_passes_the_specs_repo_when_it_starts_a_session(self):
         ctx = {"agent": "claude", "commands": ["git status"], "agent_command": None, "specs": SPECS,

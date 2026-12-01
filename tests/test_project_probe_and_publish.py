@@ -75,7 +75,7 @@ class ProbeRecord(test_preflight.Case):
         slow = stand_in(self.tools, "slow", "#!{python}\nimport os, time\nopen(%r, 'w').write(str(os.path.exists("
                         "os.environ[%r])))\ntime.sleep(30)\n" % (log, project_run.PROBE_OUT))
         with mock.patch.dict(os.environ, {project_run.PROBE_OUT: out}):
-            status, _ = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__",
+            status, _ = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__ __MODE__",
                                     timeout=2)
         self.assertEqual(status, "FAIL")
         with open(log, encoding="utf-8") as handle:

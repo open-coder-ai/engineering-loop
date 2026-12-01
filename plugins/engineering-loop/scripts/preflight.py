@@ -39,8 +39,15 @@ NEEDED = (("git add",), ("git commit",), ("git checkout", "git switch"), ("git f
           ("git rev-parse",))
 
 
+FLOW_PLAIN = re.compile(r"(?:[^\s,\[\]{}:#'\"]|:(?=[^\s,\[\]{}]))(?:[^,\[\]{}:]|:(?=[^\s,\[\]{}]))*")
+
+
 class CouldNot(Exception):
     """The check could not run at all: exit 2."""
+
+
+class Unreadable(ValueError):
+    """A workflow's events are written in a shape the reader cannot interpret: whether it runs is indeterminate."""
 
 
 def raw(text, label):
@@ -179,29 +186,131 @@ def check_default_branch(ctx):
     return "PASS", f"no setting lets the loop push to {default}; for information: {seen}{ignored}"
 
 
+def flow_scalar(text, at):
+    """Return (a plain or quoted YAML scalar at text[at:], the index after it); raise Unreadable for anything else."""
+    if text.startswith("'", at):
+        end = at + 1
+        while True:
+            end = text.find("'", end)
+            if end < 0:
+                raise Unreadable("an unclosed quote")
+            if not text.startswith("''", end):
+                return text[at + 1:end].replace("''", "'"), end + 1
+            end += 2
+    if text.startswith('"', at):
+        end = text.find('"', at + 1)
+        if end < 0 or "\\" in text[at:end]:
+            raise Unreadable("a double-quoted value with an escape, or unclosed")
+        return text[at + 1:end], end + 1
+    found = FLOW_PLAIN.match(text, at)
+    if not found:
+        raise Unreadable(f"no value at {text[at:at + 20]!r}")
+    word = found.group().rstrip()
+    return (None if word in ("null", "~") else word), at + len(word)
+
+
+def flow_value(text, at=0):
+    """Return (the YAML flow value at text[at:]: a {map}, a [list] or a scalar, the index after it).
+
+    Only plain and simply quoted scalars are read; anything else (an anchor, a tag, a multi-line map, a repeated
+    key) raises Unreadable, so a caller reports the workflow as indeterminate rather than guess.
+    """
+    at = len(text) - len(text[at:].lstrip())
+    if text.startswith(("{", "["), at):
+        close, found = ("}", {}) if text[at] == "{" else ("]", [])
+        at += 1
+        while True:
+            at = len(text) - len(text[at:].lstrip())
+            if text.startswith(close, at):
+                return found, at + 1
+            if isinstance(found, dict):
+                key, at = flow_scalar(text, at)
+                at = len(text) - len(text[at:].lstrip())
+                value = None
+                if text.startswith(":", at):
+                    rest = text[at + 1:].lstrip()
+                    at = len(text) - len(rest)
+                    if not rest.startswith((",", close)):
+                        value, at = flow_value(text, at)
+                if not isinstance(key, str) or key in found:
+                    raise Unreadable(f"a repeated or empty key {key!r}")
+                found[key] = value
+            else:
+                value, at = flow_value(text, at)
+                found.append(value)
+            at = len(text) - len(text[at:].lstrip())
+            if text.startswith(",", at):
+                at += 1
+            elif not text.startswith(close, at):
+                raise Unreadable(f"an unclosed {'map' if close == '}' else 'list'}")
+    if text.startswith(("&", "*", "!", "|", ">", "%", "@", "`"), at):
+        raise Unreadable(f"a YAML feature the reader does not follow: {text[at:at + 20]!r}")
+    return flow_scalar(text, at)
+
+
+def whole_flow(text):
+    """Return the flow value that is the whole of a text; raise Unreadable when anything follows it."""
+    value, end = flow_value(text)
+    if text[end:].strip():
+        raise Unreadable(f"text after the value: {text[end:end + 20]!r}")
+    return value
+
+
+def flow_filters(value, event):
+    """Return the filter lines (key: [a, b]) an inline `on:` value gives an event, None when it names no such event."""
+    if isinstance(value, str):
+        return [] if value == event else None
+    if isinstance(value, list):
+        if not all(isinstance(one, str) for one in value):
+            raise Unreadable("an event list holding something other than names")
+        return [] if event in value else None
+    if not isinstance(value, dict):
+        raise Unreadable("an `on:` value that is not a name, a list or a map")
+    if event not in value:
+        return None
+    inner = value[event]
+    if inner is None:
+        return []
+    if not isinstance(inner, dict):
+        raise Unreadable(f"{event} given something other than a map of filters")
+    lines = []
+    for key, patterns in inner.items():
+        patterns = [patterns] if isinstance(patterns, str) else patterns
+        if not isinstance(patterns, list) or not all(isinstance(one, str) and "," not in one for one in patterns):
+            raise Unreadable(f"{event}'s {key} is not a list of plain patterns")
+        lines.append(f"{key}: [{', '.join(patterns)}]")
+    return lines
+
+
 def event_filters(text, event="pull_request"):
-    """Return the filter lines a workflow gives an event (pull_request by default), or None when it has none."""
+    """Return the filter lines a workflow gives an event (pull_request by default), or None when it has none.
+
+    Raise Unreadable when the events are written inline in a shape the reader cannot interpret.
+    """
     lines = [line.split(" #")[0].rstrip() for line in text.splitlines()]
     start = next((i for i, line in enumerate(lines) if re.match(r"""^["']?on["']?\s*:""", line)), None)
     if start is None:
         return None
     first = re.sub(r"""^["']?on["']?\s*:""", "", lines[start]).strip()
     if first:
-        if not re.search(rf"\b{event}\b(?!_)", first):
-            return None
-        return [f"{key}: {found.group(1)}" for key in ("branches", "types")
-                for found in [re.search(rf"{key}\s*:\s*\[([^\]]*)\]", first)] if found]
+        return flow_filters(whole_flow(first), event)
     block = []
     for line in lines[start + 1:]:
         if line.strip() and not line.startswith((" ", "\t")):
             break
         block.append(line)
-    mine = re.compile(rf"^\s*(?:-\s*)?{event}\s*:?\s*(\[.*\])?$")
+    mine = re.compile(rf"^\s*(?:-\s*)?{event}\s*(?::\s*(.*))?$")
     level = next((len(line) - len(line.lstrip()) for line in block if line.strip()), None)
     own = next((i for i, line in enumerate(block)  # an event key sits at the first level under on:, never deeper
                 if len(line) - len(line.lstrip()) == level and mine.match(line)), None)
     if own is None:
         return None
+    rest = (mine.match(block[own]).group(1) or "").strip()
+    value = whole_flow(rest) if rest else None
+    if isinstance(value, dict) or (rest and value is None):
+        return flow_filters({event: value}, event)  # pull_request: {branches: [main]}, or null
+    if rest and not isinstance(value, list):
+        raise Unreadable(f"{event} given {rest!r}")
     indent = len(block[own]) - len(block[own].lstrip())
     inner = []
     for line in block[own + 1:]:
@@ -221,7 +330,11 @@ def types_problem(text):
     """Return why a workflow's pull_request(_target) types never run on a new or updated pull request, else None."""
     bad = None
     for event in ("pull_request", "pull_request_target"):
-        inner = event_filters(text, event)
+        try:
+            inner = event_filters(text, event)
+        except Unreadable:
+            bad = "unreadable"
+            continue
         types = None if inner is None else listed(inner, "types")
         if inner is None:
             continue
@@ -282,10 +395,15 @@ def check_ci(ctx):
     folder = os.path.join(ctx["root"], ".github", "workflows")
     ci = raw(ctx["pre"], "CI")
     names = [] if unnamed(ci) else [name.strip().lower() for name in plain(ci).split(",")]
-    running = []
+    running, unreadable = [], []
     for file in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
         text = read(os.path.join(folder, file)) or ""
-        if file.endswith((".yml", ".yaml")) and triggers_on_pull_request(text, default):
+        try:
+            runs = file.endswith((".yml", ".yaml")) and triggers_on_pull_request(text, default)
+        except Unreadable:
+            unreadable.append(file)
+            continue
+        if runs:
             title = re.search(r"^name:\s*(.+?)\s*$", text, re.MULTILINE)
             running.append((file, (title.group(1).strip("'\"") if title else file).lower()))
     problems = {file: types_problem(read(os.path.join(folder, file)) or "") for file, _ in running}
@@ -297,6 +415,11 @@ def check_ci(ctx):
         return "FAIL", (f"{file} {why}; a person must add opened, synchronize or reopened to its types, because the "
                         "final pull request needs a CI run")
     running = [(file, name) for file, name in running if not problems[file]]
+    if unreadable and not any(not names or name in names or file.rsplit(".", 1)[0].lower() in names
+                              for file, name in running):
+        return "FAIL", (f"CI readiness could not be established: the events in {', '.join(unreadable)} are written "
+                        "in a shape this check cannot read reliably; a person must check that it runs on pull "
+                        f"requests into {default}")
     if not running:
         return "FAIL", (f"no workflow in .github/workflows runs on pull requests into {default}; a person must add "
                         "one, because the final pull request needs a CI run")
@@ -524,9 +647,7 @@ def probe_limits(ctx, found):
 
     What is left is the project cap, or less when the driver says less is left (it can only narrow, never widen).
     """
-    limits = dict(found["session_limits"])
-    if ctx["agent_command"]:
-        return limits  # an override carries no limit, as for an item session; a limit set here is refused
+    limits = dict(found["session_limits"])  # with --agent-command any limit, the project cap's too, is refused
     left = found.get("usd_cap")
     named = os.environ.get(project_run.PROBE_USD)
     if named is not None:
@@ -688,7 +809,8 @@ def main(argv=None):
     parser.add_argument("--specs", help="use this specs repo instead of the saved one")
     parser.add_argument("--gh", default="gh", help="the gh command line")
     parser.add_argument("--agent", help="the agent tool whose headless command is probed (default: from preflight.md)")
-    parser.add_argument("--agent-command", help="probe with this command line; __PROMPT__ and __ALLOWED__ stand in")
+    parser.add_argument("--agent-command", help="probe with this command line; __PROMPT__, __ALLOWED__ and __MODE__ "
+                                                "stand in (strict needs __MODE__)")
     parser.add_argument("--timeout", type=int, default=project_run.COMMAND_SECONDS,
                         help="seconds a command or the probe session may take")
     args = parser.parse_args(argv)
