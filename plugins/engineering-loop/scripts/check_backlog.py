@@ -55,7 +55,8 @@ ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d
 DEFAULT_LIMIT = 6
 NOT_AN_AGENT = ("", "0", "false", "no", "off")
 EMPTY = ("", "none", "n/a", "-")
-SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env")
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env", "pwsh", "powershell", "cmd")
+LAUNCHER = re.compile(r"\.(?:exe|cmd|bat|com)$", re.IGNORECASE)  # bash.exe, git.cmd: the same program
 BARE = ("git", "gh")
 INTERPRETER = re.compile(r"^python[0-9.]*$")
 OTHER_INTERPRETERS = ("perl", "node", "ruby", "php", "awk", "gawk", "nawk", "lua", "deno", "bun", "tclsh")
@@ -167,7 +168,7 @@ def budget_findings(text):
 def prefix_problem(entry):
     """Return why a command prefix still grants too much (bare git/gh, shell, wrapper, bare interpreter), else None."""
     words_ = entry.split(" ")
-    first = os.path.basename(words_[0]).lower()
+    first = LAUNCHER.sub("", re.split(r"[\\/]", words_[0])[-1]).lower()
     second = words_[1] if len(words_) > 1 else ""
     if first in SHELLS:
         return f"'{first}' starts a shell or changes the environment of any command that follows"

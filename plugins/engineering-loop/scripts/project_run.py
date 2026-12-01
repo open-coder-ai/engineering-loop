@@ -292,6 +292,9 @@ def tool_rules(commands):
         if not PREFIX.match(prefix) or word.startswith("-") or word.lower() in TOOLS or word.startswith("mcp__"):
             raise Refused(f"preflight.md allows {name!r} without a prompt: only a plain command such as `git status` "
                           "(a program name and plain words, no wildcard, no flag first) is accepted")
+        broad = check_backlog.prefix_problem(prefix)  # the approval's lint, again: an edited preflight is read here
+        if broad:
+            raise Refused(f"preflight.md allows {name!r} without a prompt, which is too broad: {broad}")
         rules.append(f"Bash({prefix} *)")
     return rules
 
@@ -346,11 +349,12 @@ def driver_rules(agent):
 
 
 def twinned(rules, entry):
-    """Return the project's command rules with each python one also written with its flag (python -B)."""
-    before, after = entry.get("twin", [None, None])
-    head, flagged = f"Bash({before}", f"Bash({after}"
-    extra = [flagged + rule[len(head):] for rule in rules if before and rule.startswith(head)
-             and not rule.startswith(flagged)]
+    """Return the project's command rules with each python one also written with its flag (python -B, python3 -B)."""
+    extra = []
+    for before, after in entry.get("twin") or []:
+        head, flagged = f"Bash({before}", f"Bash({after}"
+        extra += [flagged + rule[len(head):] for rule in rules
+                  if rule.startswith(head) and not rule.startswith(flagged)]
     return list(dict.fromkeys(rules + extra))
 
 

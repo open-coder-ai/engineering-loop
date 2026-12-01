@@ -1,4 +1,4 @@
-"""Review 3 (Astra) findings 7, 10 and 12: line endings in the approved preflight, inline CI events, the item limit."""
+"""Review 3 findings: Astra 7, 10 and 12 (line endings, inline CI events, the item limit), Carbon 8 and 12 (prefixes)."""
 import hashlib
 import json
 import os
@@ -115,6 +115,35 @@ class ItemHours(unittest.TestCase):
             self.assertEqual(project_run.read_preflight(self.edited(value))["hours"], hours, value)
             self.assertEqual(check_backlog.item_hours(value), hours, value)
         self.assertEqual(project_run.read_preflight(preflight_text())["hours"], 1.0)
+
+
+class ShellPrefixes(unittest.TestCase):
+    """Carbon 8 and 12: a Windows shell or an .exe name is as broad as its plain name, at approval and at launch."""
+
+    BROAD = ("cmd", "cmd /c", "bash.exe", "pwsh", "powershell", "powershell.exe", "python.exe", "git.exe", "Bash.EXE",
+             "git.cmd", "sh.bat", "env.com")
+
+    def test_each_broad_prefix_is_refused_by_the_approval_and_by_the_driver(self):
+        for entry in self.BROAD:
+            self.assertTrue(check_backlog.prefix_problem(entry), entry)
+            self.assertTrue(check_backlog.command_findings(f"- Commands allowed without a prompt: `{entry}`\n"), entry)
+            with self.assertRaises(project_run.Refused, msg=entry) as caught:
+                project_run.tool_rules([entry])
+            self.assertIn("too broad", str(caught.exception), entry)
+
+    def test_ordinary_commands_stay_silent(self):
+        for entry in ("python -m unittest", "python3 -m unittest", "git status", "python.exe -m unittest",
+                      "git.exe status", "python check.py", "npm test"):
+            self.assertIsNone(check_backlog.prefix_problem(entry), entry)
+            self.assertEqual(check_backlog.command_findings(f"- Commands allowed without a prompt: `{entry}`\n"), [])
+            self.assertEqual(project_run.tool_rules([entry]), [f"Bash({entry} *)"])
+
+    def test_python3_rules_get_their_dash_b_twin_as_python_ones_do(self):
+        entry = project_run.headless_entry("claude")
+        rules = project_run.twinned(project_run.tool_rules(["python3 -m unittest", "python -m unittest"]), entry)
+        self.assertIn("Bash(python3 -B -m unittest *)", rules)
+        self.assertIn("Bash(python -B -m unittest *)", rules)
+        self.assertEqual(len(rules), 4)
 
 
 if __name__ == "__main__":
