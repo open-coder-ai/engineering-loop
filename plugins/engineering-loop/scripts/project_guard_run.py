@@ -18,7 +18,7 @@ MAX_COMMITS = 200  # an item with more commits is not scanned one by one: the re
 NET_ONLY = ("supply-chain/lockfile-without-manifest",)  # judged on the whole change: one commit alone may be half of it
 MARKER_RULE = "secrets/fixture-marker-used"
 SUBMODULE_RULE = "scan/submodule-not-scanned"  # content the scan did not read, like a file over the size cap
-LIST_LIMIT = 50
+LIST_LIMIT = 50  # the rows of each list a summary shows; the record keeps every one
 TEXT_LIMIT = 300
 SALT_ENV = "GUARD_SCAN_FINGERPRINT_SALT"
 NOWHERE = os.path.join(os.path.abspath(__file__), "no-bytecode")  # a folder under a file: it can never exist
@@ -156,7 +156,7 @@ def union(calls):
 
 
 def fields(found, index, digest, count, data, mode="report"):
-    """Return the record fields from a union: packs, counts, error findings, markers, files not scanned.
+    """Return the record fields from a union: packs, counts, and every error finding, marker and file not scanned.
 
     In enforce a file a pack must read and could not fails that pack, so the record says fail where the merge parks.
     """
@@ -179,10 +179,10 @@ def fields(found, index, digest, count, data, mode="report"):
             "packs": found["packs"], "counts": {level: sum(item["level"] == level for item in results)
                                                 for level in ("error", "warning", "note")},
             "findings": [{**at, "rule_id": item["ruleId"], "message": item["message"]["text"]}
-                         for (item, _), at in zip(where, place) if item["level"] == "error"][:LIST_LIMIT],
+                         for (item, _), at in zip(where, place) if item["level"] == "error"],
             "fixture_markers": [at for (item, _), at in zip(where, place)
-                                if item["ruleId"] == MARKER_RULE][:LIST_LIMIT],
-            "not_scanned": found["unscanned"][:LIST_LIMIT],
+                                if item["ruleId"] == MARKER_RULE],
+            "not_scanned": list(found["unscanned"]),
             "unscanned_blocks": any(pack.get("unscanned", "fail") == "fail" for pack in index)}
 
 
