@@ -34,11 +34,12 @@ class StrictRules(unittest.TestCase):
         self.assertTrue(headless.allowed(f'python "{self.script}" /specs/.run/verify/x python -m unittest',
                                          self.rules))
 
-    def test_cd_and_env_stay_refused_and_only_the_verify_skill_folder_reaches_the_script(self):
+    def test_cd_and_env_stay_refused_and_no_other_skill_folder_reaches_the_script(self):
         build = f"{headless.ROOT}/skills/build/../../scripts/run_in_checkout.py"
         plain = f"{headless.ROOT}/scripts/run_in_checkout.py"
-        for command in (f'python "{build}" x python -m unittest', f'python "{plain}" x python -m unittest',
-                        f"python {plain} x python -m unittest",
+        for command in (f'python "{plain}" x python -m unittest', f"python {plain} x python -m unittest"):
+            self.assertTrue(headless.allowed(command, self.rules), command)  # dry run 8: the verifier's plain path
+        for command in (f'python "{build}" x python -m unittest',
                         "cd /specs/.run/verify/x", "cd /specs/.run/verify/x && python -m unittest",
                         "env -u PYTHONPATH python -m unittest", "env python -m unittest"):
             self.assertFalse(headless.allowed(command, self.rules), command)

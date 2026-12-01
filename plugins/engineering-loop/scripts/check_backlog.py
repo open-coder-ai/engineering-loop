@@ -55,7 +55,8 @@ ID_FORMS = {"G": r"G\d+", "P": r"P\d+", "D": r"D\d+", "W": r"W\d{3}", "H": r"H\d
 DEFAULT_LIMIT = 6
 NOT_AN_AGENT = ("", "0", "false", "no", "off")
 EMPTY = ("", "none", "n/a", "-")
-SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env")
+SHELLS = ("sh", "bash", "zsh", "dash", "ksh", "fish", "csh", "env", "pwsh", "powershell", "cmd")
+LAUNCHER = re.compile(r"\.(?:exe|cmd|bat|com)$", re.IGNORECASE)  # bash.exe, git.cmd: the same program
 BARE = ("git", "gh")
 INTERPRETER = re.compile(r"^python[0-9.]*$")
 OTHER_INTERPRETERS = ("perl", "node", "ruby", "php", "awk", "gawk", "nawk", "lua", "deno", "bun", "tclsh")
@@ -102,6 +103,18 @@ def preflight_field(text, name):
     return found.group(1).split("<!--")[0].strip() if found else None
 
 
+def item_hours(value):
+    """Return the hours a whole 'Time limit per item' value states ('[n] hours'), else None; both readers use it.
+
+    The value must be that and nothing more, so a sign, a second number or a word around it is refused, never read
+    past; the number must be finite and above zero.
+    """
+    whole = (value or "").split("<!--")[0].strip()
+    found = re.fullmatch(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", whole, re.IGNORECASE)
+    hours = float(found.group(1)) if found else None
+    return hours if hours is not None and math.isfinite(hours) and hours > 0 else None
+
+
 def budget_count(value, unit):
     """Return the number before a unit in a budget line, None for 'none', 'absent' when there is no such number."""
     found = re.search(rf"\[?\s*(\d+(?:\.\d+)?|none)\s*\]?\s*{unit}", value or "", re.IGNORECASE)
@@ -146,8 +159,8 @@ def budget_findings(text):
         if re.search(r"-\s*\d", session) or bad:
             found.append(f"preflight.md: Per session has no positive {'whole ' if unit == 'turns' else ''}number of "
                          f"{unit} or none")
-    limit = re.search(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", preflight_field(text, "Time limit per item") or "")
-    if preflight_field(text, "Time limit per item") is not None and (not limit or float(limit.group(1)) <= 0):
+    limit = preflight_field(text, "Time limit per item")
+    if limit is not None and item_hours(limit) is None:
         found.append("preflight.md: Time limit per item has no positive number of hours")
     return found
 
@@ -155,7 +168,7 @@ def budget_findings(text):
 def prefix_problem(entry):
     """Return why a command prefix still grants too much (bare git/gh, shell, wrapper, bare interpreter), else None."""
     words_ = entry.split(" ")
-    first = os.path.basename(words_[0]).lower()
+    first = LAUNCHER.sub("", re.split(r"[\\/]", words_[0])[-1]).lower()
     second = words_[1] if len(words_) > 1 else ""
     if first in SHELLS:
         return f"'{first}' starts a shell or changes the environment of any command that follows"

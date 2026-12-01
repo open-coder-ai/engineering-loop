@@ -110,7 +110,7 @@ class ProjectDryRun(Sandbox):
         sandbox_preflight = f"{sys.executable} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__"
         done = subprocess.run(
             [sys.executable, os.path.join(SCRIPTS, "project_run.py"), command, "--repo", self.production,
-             "--agent-command", f"{sys.executable} {self.agent} __PROMPT__", "--preflight", sandbox_preflight,
+             "--agent-command", f"{sys.executable} {self.agent} __PROMPT__ __MODE__", "--preflight", sandbox_preflight,
              "--gate-check", f"{sys.executable} -c pass"],
             capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=300)
         return done.returncode, done.stdout + done.stderr

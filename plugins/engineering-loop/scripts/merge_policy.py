@@ -147,6 +147,11 @@ def requires_checks(key, branch):
     return False, f"GitHub requires no status check on {branch}"
 
 
+def as_text(data):
+    """Return a file's bytes with CRLF read as LF, as the approval hashes it, so a Windows checkout compares equal."""
+    return None if data is None else data.replace(b"\r\n", b"\n")
+
+
 def approved_preflight(paths):
     """Return (preflight.md text, None) when approval.json lists the committed preflight.md, else (None, the reason)."""
     folder, path = paths["folder"], os.path.join(paths["folder"], "project", "preflight.md")
@@ -159,10 +164,10 @@ def approved_preflight(paths):
         return None, "approval.json cannot be read as an approval"
     if not isinstance(listed, str):
         return None, "approval.json does not list preflight.md"
-    committed = loop_gate.committed_file(folder, "project/preflight.md")
+    committed = as_text(loop_gate.committed_file(folder, "project/preflight.md"))
     if committed is None:
         return None, "preflight.md is not committed in the specs repo"
-    if loop_gate.working_file(path) != committed:
+    if as_text(loop_gate.working_file(path)) != committed:
         return None, "preflight.md has uncommitted changes"
     if hashlib.sha256(committed).hexdigest() != listed:
         return None, "preflight.md is not the one approval.json lists (it changed after the approval)"

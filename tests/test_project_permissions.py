@@ -57,8 +57,10 @@ class Argv(unittest.TestCase):
 class Line(unittest.TestCase):
     """Permissions: an optional line, `auto` or `strict`."""
 
-    def test_the_default_is_strict_and_both_words_parse(self):
-        self.assertEqual(project_run.read_preflight(preflight())["permissions"], "strict")
+    def test_the_default_is_auto_and_both_words_parse(self):
+        self.assertEqual(project_run.read_preflight(preflight())["permissions"], "auto")  # owner, 2026-12-01
+        self.assertEqual(project_run.permission_mode(None), "auto")
+        self.assertEqual(project_run.read_preflight(preflight(Permissions="strict"))["permissions"], "strict")
         for value, mode in (("auto", "auto"), ("[auto]", "auto"), ("Strict", "strict"), ("`strict`", "strict")):
             self.assertEqual(project_run.read_preflight(preflight(Permissions=value))["permissions"], mode, value)
 
