@@ -16,7 +16,7 @@ path to a stronger guarantee; that is a design change, measured by a strict dry 
 
 Each class of evasion found in the review rounds that is still open, once, with the layers that still hold against it:
 
-- **Code the gate does not read.** An interpreter's script or piped-in code (`python3 x.py`, `cat x | python3 -`), a
+- **Code the gate does not read.** An interpreter running a script file, or code piped into an interpreter, a
   binary or tool that calls git itself, a script file a shell runs. Still holds: the driver's tests lock, merge check
   on a fresh checkout, guard scan and final gate; strict mode's allow list; the person who merges.
 - **Code built at run time that the reader does not follow.** Code kept in a variable that a later expansion runs (an
