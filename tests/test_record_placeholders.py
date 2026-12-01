@@ -87,36 +87,31 @@ def fragments(name):
 
 
 class NoPlaceholder(unittest.TestCase):
-    """Each reason, and every string the driver and the record check hold, is free of a tag GitHub would hide."""
+    """Each reason, and every string the driver and the record check hold, is free of a tag GitHub would hide.
 
-    def test_no_string_the_driver_or_the_record_check_writes_holds_a_tag(self):
+    One method per class: ci.yml's Windows timeout leaves room for few new test cases (tests/test_ci_jobs.py).
+    """
+
+    def test_no_reason_or_string_holds_a_tag_each_names_the_repo_and_the_lock_park_names_unpark(self):
         for name in WRITERS:
             for line, text in fragments(name):
                 if text not in NOT_A_REASON:
                     with self.subTest(module=name, line=line):
                         self.assertEqual(hidden_text.hiding(text, block=False), [], text)
-
-    def test_each_reason_names_the_production_repo_or_says_so_in_words(self):
         with tempfile.TemporaryDirectory() as home:
             production = os.path.join(home, "prod repo")
             found = reasons(production, home)
-            shown = project_run.repo_arg(production)
-            self.assertEqual(shown, f"'{production}'")
-            self.assertEqual(len([one for one in found if f"--repo {shown}" in one]), 9, found)
-            self.assertIn("project_run.py accept --repo PATH (the production repo)", "\n".join(found))
-            for one in found:
-                with self.subTest(reason=one):
-                    self.assertNotIn("<", one)
-                    self.assertEqual(hidden_text.hiding(one), [])
-
-    def test_a_path_that_would_read_as_markup_is_written_in_words(self):
+        shown = project_run.repo_arg(production)
+        self.assertEqual(shown, f"'{production}'")
+        self.assertEqual(len([one for one in found if f"--repo {shown}" in one]), 9, found)
+        self.assertIn("project_run.py accept --repo PATH (the production repo)", "\n".join(found))
+        for one in found:
+            with self.subTest(reason=one):
+                self.assertNotIn("<", one)
+                self.assertEqual(hidden_text.hiding(one), [])
         for path in ("/a/<repo>", "/a/`b`", "/a/b|c", "/a/b\nc"):
             self.assertEqual(project_run.repo_arg(path), "PATH (the production repo)")
-
-    def test_the_tests_lock_park_names_unpark_then_resume_not_a_hand_edit(self):
-        with tempfile.TemporaryDirectory() as home:
-            park = [one for one in reasons(os.path.join(home, "prod"), home) if "a person must look" in one][0]
-        shown = project_run.repo_arg(os.path.join(home, "prod"))
+        park = [one for one in found if "a person must look" in one][0]
         self.assertIn(f"a person runs project_run.py unpark --item W002 --repo {shown}, then project_run.py resume "
                       f"--repo {shown}", park)
         self.assertNotIn("tests_accepted", park)
@@ -126,7 +121,11 @@ class NoPlaceholder(unittest.TestCase):
 class RecordHoldsReasons(FinalRepo):
     """The record holds the item reasons from status.json; with each reason the driver writes, the check passes."""
 
-    def test_a_record_holding_every_park_and_stop_reason_passes_the_html_refusal(self):
+    def test_a_record_holding_every_park_and_stop_reason_passes_and_the_old_placeholder_is_refused(self):
+        self.set_status(R001={"state": "parked", "commit": None,
+                              "reason": "a person must look; run project_run.py accept --repo <repo>, then resume"})
+        self.draft()
+        self.refused(f"{project_verify.RECORD} holds HTML (a tag), {HIDDEN}")  # the check this test relies on
         found = reasons(self.repo, self.home)
         entries = {f"R{number:03d}": {"state": "parked", "commit": None, "reason": one}
                    for number, one in enumerate(found, 1)}
@@ -137,12 +136,6 @@ class RecordHoldsReasons(FinalRepo):
         code, out = self.check()
         self.assertNotIn(HIDDEN, out)
         self.assertEqual((code, out.strip()), (0, "project verify: ok"))  # and nothing else in it is refused
-
-    def test_a_reason_with_the_old_placeholder_is_refused(self):
-        self.set_status(R001={"state": "parked", "commit": None,
-                              "reason": "a person must look; run project_run.py accept --repo <repo>, then resume"})
-        self.draft()
-        self.refused(f"{project_verify.RECORD} holds HTML (a tag), {HIDDEN}")
 
 
 if __name__ == "__main__":
