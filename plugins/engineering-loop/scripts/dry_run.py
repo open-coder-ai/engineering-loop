@@ -15,8 +15,10 @@ import check_tests_locked
 import loop_gate
 import loop_paths
 import project_guard
+import project_run
 import scrub_content
 from collect_run_summary import STAGES
+from guard_checks.report import esc
 from loop_md import command_value, console_replace, shell_command, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,6 +57,8 @@ SETTINGS = """# engineering-loop.md: settings for __NAME__
 
 PROJECT_GITIGNORE = ".run/\n"
 SELF_APPROVED = "dry_run.py, sandbox only"
+PERMISSIONS_LINE = re.compile(r"^- Permissions:.*$", re.MULTILINE)
+SHOWN = 120  # how much of a denied call's command the report shows
 
 
 class Stop(Exception):
@@ -199,6 +203,8 @@ def scrubbed_use_case(case):
 def start(args):
     """Build the sandbox: a local bare origin, the production clone with the fixture, and a local specs repo."""
     case = load_case(args.case)
+    if getattr(args, "permissions", None) and case.get("kind") != "project":
+        raise Stop(f"--permissions sets a project case's item sessions; {case['name']} is not a project case")
     if args.dir:
         sandbox = os.path.realpath(args.dir)
         refuse_location(sandbox)
@@ -242,7 +248,7 @@ def start(args):
     with open(os.path.join(sandbox, "USE-CASE.md"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(scrubbed)
     if case.get("kind") == "project":
-        set_up_project(sandbox, case, paths, production)
+        set_up_project(sandbox, case, paths, production, getattr(args, "permissions", None))
     git(specs, "add", "-A")
     git(specs, "commit", "-q", "-m", f"{case['name']}: settings for the dry run")
     remember(sandbox)
@@ -254,15 +260,19 @@ def start(args):
     print()
     print(scrubbed.rstrip())
     if case.get("kind") == "project":
+        mark = marked(sandbox)
+        how = "set by --permissions" if mark.get("permissions_set") else "the case's own preflight"
         print()
+        print(f"permissions: {mark.get('permissions')} ({how}); every item session runs in this mode")
         print(driver_notice(case, paths, production))
     return 0
 
 
-def set_up_project(sandbox, case, paths, production):
-    """Copy the case's project folder into the specs repo, approve it here (sandbox only), and note main's tip."""
+def set_up_project(sandbox, case, paths, production, permissions=None):
+    """Copy the case's project folder into the specs repo, set its mode, approve it (sandbox only), note main's tip."""
     inner = os.path.join(paths["folder"], "project")
     shutil.copytree(os.path.join(CASES, case["name"], case["project_folder"]), inner, dirs_exist_ok=True)
+    mode = set_permissions(inner, permissions)
     _, found = check_backlog.check_folder(inner, paths["settings"])
     if found:
         raise Stop("the case's project folder fails check_backlog.py: " + "; ".join(found))
@@ -276,8 +286,29 @@ def set_up_project(sandbox, case, paths, production):
         handle.write(PROJECT_GITIGNORE)
     token = marked(sandbox).get("token")
     with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
-        json.dump({"case": case["name"], "base": git(production, "rev-parse", "main"), "token": token}, handle)
+        json.dump({"case": case["name"], "base": git(production, "rev-parse", "main"), "token": token,
+                   "permissions": mode, "permissions_set": bool(permissions)}, handle)
         handle.write("\n")
+
+
+def set_permissions(inner, permissions):
+    """Write the mode into the copied preflight.md before it is approved (None keeps the case's); return the mode."""
+    path = os.path.join(inner, "preflight.md")
+    with open(path, encoding="utf-8", newline="") as handle:
+        text = handle.read()
+    if permissions:
+        line = f"- Permissions: {permissions}"
+        text, count = PERMISSIONS_LINE.subn(line, text, count=1)
+        text = text if count else text.rstrip("\n") + "\n" + line + "\n"
+        with open(path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    try:
+        mode = project_run.read_preflight(text)["permissions"]
+    except project_run.Refused as error:
+        raise Stop(f"the case's preflight.md is refused by project_run.py: {error}") from error
+    if permissions and mode != permissions:
+        raise Stop(f"preflight.md still reads permissions {mode} after setting {permissions}")
+    return mode
 
 
 def driver_notice(case, paths, production):
@@ -551,6 +582,12 @@ def project_checks(sandbox, case):
     tip = probe(origin, "rev-parse", "--verify", "--quiet", f"refs/heads/{case['branch']}")
     add(f"the branch {case['branch']} is in the sandbox's origin", bool(tip), "" if tip else "the driver never made it")
     project_facts(add, sandbox, case, paths, status, tip)
+    mark = marked(sandbox)
+    if mark.get("permissions_set"):
+        modes = [str(mode) for entry in ((status or {}).get("items") or {}).values() if isinstance(entry, dict)
+                 for mode in entry.get("session_modes") or []]
+        add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes)
+            and set(modes) == {mark["permissions"]}, f"modes recorded in status.json: {', '.join(modes) or 'none'}")
     code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
     add("project-verify.md passes project_verify.py check", code == 0,
         said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
@@ -567,12 +604,79 @@ def project_checks(sandbox, case):
     return results
 
 
+def denied_call(denial):
+    """Return a denied call as its tool and the first line of its command (or path or pattern), cut short, escaped.
+
+    The text comes from a session's output, so every control and format character is written as an escape: it
+    cannot move the cursor, erase or reorder a report line on the person's terminal.
+    """
+    denial = denial if isinstance(denial, dict) else {}
+    given = denial.get("tool_input") if isinstance(denial.get("tool_input"), dict) else {}
+    what = next((given[key] for key in ("command", "file_path", "path", "pattern", "url")
+                 if isinstance(given.get(key), str)), None)
+    lines = (json.dumps(given, sort_keys=True) if what is None else what).strip().replace("\r\n", "\n").split("\n")
+    cut = len(lines[0]) > SHOWN or len(lines) > 1
+    return f"{esc(denial.get('tool_name') or 'unknown tool')}: {esc(lines[0][:SHOWN])}{' ...' if cut else ''}"
+
+
+def session_notes(status, outputs):
+    """Return lines with the mode each item's sessions ran in and every call each driver session was denied.
+
+    `outputs` is [(file name, text)] of the driver's session outputs. A session's result is matched to its item by
+    the session_id in it; its denied calls are what the result lists in permission_denials.
+    """
+    owner, lines, total = {}, [], 0
+    for name, entry in ((status or {}).get("items") or {}).items():
+        modes = [str(mode) for mode in (entry.get("session_modes") or [] if isinstance(entry, dict) else [])]
+        lines.append(esc(f"{name}: {len(modes)} session(s), mode {', '.join(modes) or 'none recorded'}"))
+        owner.update(zip(entry.get("session_ids") or [] if isinstance(entry, dict) else [],
+                         ((name, mode) for mode in modes)))
+    for file_name, text in outputs:
+        result = project_run.result_of_output(text) or {}
+        found = result.get("permission_denials")
+        name, mode = owner.get(result.get("session_id"), (None, None))
+        who = esc(f"{name}, {mode} mode") if name else "no item's session_id"
+        file_name = esc(file_name)
+        if not isinstance(found, list):
+            lines.append(f"{file_name} ({who}): denied calls unknown, its output has no permission_denials list")
+            continue
+        total += len(found)
+        lines.append(f"{file_name} ({who}): {len(found)} denied call(s)")
+        lines += [f"  denied {denied_call(one)}" for one in found]
+    lines.append(f"denied calls listed by the driver's {len(outputs)} session output(s): {total}" if outputs
+                 else "no driver session output found: the driver has not run in this sandbox")
+    return lines
+
+
+def driver_sessions(sandbox):
+    """Return the session notes of a project dry run, read from status.json and the driver's session outputs."""
+    production = os.path.join(sandbox, "production")
+    args = argparse.Namespace(repo=production, specs=None, agent="claude", agent_command=None, gh="gh",
+                              backlog_check=None, preflight=None, gate_check=None)
+    try:
+        ctx = project_run.context(args)
+    except project_run.Refused as error:
+        return [f"sessions: cannot find the driver's records ({error})"]
+    try:
+        with open(ctx["status"], encoding="utf-8") as handle:
+            status = json.load(handle)
+    except (OSError, ValueError):
+        status = None
+    folder = ctx["sessions_dir"]
+    names = sorted(name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)) if os.path.isdir(
+        folder) else []
+    return session_notes(status, [(name, project_run.output_of(os.path.join(folder, name))) for name in names])
+
+
 def report(args):
-    """Print the end state of the dry run, one line per check, and its verdict."""
+    """Print the end state of the dry run, one line per check, the driver's sessions, and its verdict."""
     sandbox = sandbox_of(args.dir)
     results = checks(sandbox)
     for what, passed, detail in results:
         print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
+    if marked_case(sandbox).get("kind") == "project":
+        for line in driver_sessions(sandbox):
+            print(f"NOTE  {line}")
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
     print(f"dry run: {'FAIL' if failed else 'PASS'} ({len(results) - len(failed)} of {len(results)} checks passed)")
@@ -615,6 +719,8 @@ def main(argv=None):
     sta.add_argument("--dir", help="where to build the sandbox: a new or empty folder (default: the temp folder)")
     sta.add_argument("--case", default="word-count",
                      help=f"the use case to deliver (default: word-count; one of: {', '.join(case_names())})")
+    sta.add_argument("--permissions", choices=project_run.PERMISSIONS,
+                     help="a project case only: the mode its item sessions run in (default: the case's own)")
     sta.set_defaults(run=start)
     rep = commands.add_parser("report", help="check the end state of the dry run")
     rep.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
