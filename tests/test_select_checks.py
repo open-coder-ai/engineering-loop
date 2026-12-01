@@ -1,5 +1,6 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
+import unittest
 
 from helpers import SYMLINKS, RepoCase, run_script, write
 
