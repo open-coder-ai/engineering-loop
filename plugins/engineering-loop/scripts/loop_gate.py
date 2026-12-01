@@ -18,7 +18,10 @@ import urllib.parse
 import check_backlog
 import check_tests_locked
 import gate_address
+import gate_commands
+import gate_config
 import gate_folders
+import gate_gitargs
 import gate_lines
 import gate_options
 import gate_readings
@@ -42,6 +45,7 @@ REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
 GRAPHQL_REVIEW = re.compile(r"\b(?:addPullRequestReview|submitPullRequestReview)\b")
 BUILT = "<built-script>"
 ENV_SET = "<git-env>"
+COMMAND_ENV = "<command-env>"  # a variable that names a command git or a program runs (gate_commands)
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
@@ -123,7 +127,6 @@ EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
                           r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
-CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--get-urlmatch", "-l", "--list")
 OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at the changes writes none."
 EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
@@ -1354,10 +1357,14 @@ def programs(command, cwd, variables=None):
             found.append(([UNPARSED, text], cwd, text))
         setting = assigned(raw)
         if setting:
+            found += [([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
+                      if gate_commands.env_refusal(name, value)]
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
             continue
         env = {}
         tokens = settled(raw, variables, env)
+        found += [([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
+                  if gate_commands.env_refusal(name, value)]
         target = cd_target(tokens) if tokens[:1] in (["cd"], ["pushd"]) else None
         if target is not None:
             built = "$(" in target or "`" in target
@@ -1366,8 +1373,9 @@ def programs(command, cwd, variables=None):
             cwd = cwd if target == "-" or built else moved_to(cwd, target)
         elif tokens:
             if program_name(tokens[0]) == "git":
-                if any(name not in PLAIN_ENV for name in env) or any(
-                        name.startswith("GIT_") and name not in PLAIN_ENV for name in variables):
+                if any(name not in PLAIN_ENV and not gate_commands.quiet(name, value) for name, value in env.items()) \
+                        or any(name.startswith("GIT_") and name not in PLAIN_ENV
+                               and not gate_commands.quiet(name, value) for name, value in variables.items()):
                     found.append(([ENV_SET], cwd, text))
                 tokens = with_git_env(tokens, env, variables)
             elif program_name(tokens[0]) == "gh" and gh_repo(tokens) is None:
@@ -1581,20 +1589,17 @@ def rewritten_ref(word, args, repo):
     """Return the loop branch a git command rewrites, moves or deletes (branch -f, checkout -B, ...), else None."""
     given = letters(args)
     if word == "branch":
-        named = operands(args, "u", ("--set-upstream-to", "--contains", "--no-contains", "--merged", "--no-merged",
-                                     "--points-at", "--sort", "--format", "--column", "--abbrev"))
-        flags = set(args)
-        moving, copying = given & set("mM") or "--move" in flags, given & set("cC") or "--copy" in flags
-        picked = named if moving or given & set("dD") or "--delete" in flags else []
+        named = gate_gitargs.operands(word, args)
+        moving, copying = gate_gitargs.given(word, args, "move", "M"), gate_gitargs.given(word, args, "copy", "C")
+        picked = named if moving or gate_gitargs.given(word, args, "delete", "D") else []
         if moving and len(named) == 1:  # git branch -m <new> renames the branch checked out
             picked = [(git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip(), *named]
-        onto = named[-1:] if moving or copying else named[:1] if "f" in given or "--force" in flags else []
+        onto = named[-1:] if moving or copying else named[:1] if gate_gitargs.given(word, args, "force") else []
         defaults = default_names(repo) if picked or onto else ()
         return next((name for name in picked + onto if LOOP_PREFIX.match(name)), None) or next(
             (name for name in onto + picked if HEADS.sub("", name) in defaults), None)
     if word in ("checkout", "switch"):
-        names = flag_values(args, "B", "force-create") if word == "checkout" else (
-            flag_values(args, "C", "force-create"))
+        names = gate_gitargs.values(word, args, "B", "force-create")
         existing, defaults = loop_refs(repo), default_names(repo) if names else ()
         return next((name for name in names if LOOP_PREFIX.match(name) and HEADS.sub("", name) in existing
                      or HEADS.sub("", name) in defaults), None)
@@ -1616,12 +1621,12 @@ def rewritten_ref(word, args, repo):
         branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
         return named[0] if branch and (LOOP_PREFIX.match(branch) or branch in default_names(repo)) else None
     if word == "worktree" and args[:1] == ["add"]:
-        reset = flag_values(args, "B", "branch")
+        reset = gate_gitargs.values(word, args, "B")
         defaults = default_names(repo) if reset else ()
-        return next((name for name in flag_values(args, "b", "branch") + reset if LOOP_PREFIX.match(name)), None) \
+        return next((name for name in gate_gitargs.values(word, args, "b") + reset if LOOP_PREFIX.match(name)), None) \
             or next((name for name in reset if HEADS.sub("", name) in defaults), None)
     if word == "push":
-        deleting = "d" in letters(args) or "--delete" in args
+        deleting = any(name == "delete" for name, _ in gate_options.read("push", args)[0])
         for spec in push_operands(args):
             source, colon, destination = spec.lstrip("+").partition(":")
             target = (destination if colon else source) if deleting or colon and not source else None
@@ -1641,21 +1646,19 @@ def branch_switch(word, args, repo):
     A path restore is no switch: checkout -- <paths>, <tree> -- <paths>, <tree> <paths>, a path no commit is named.
     """
     if word == "switch":
-        made = flag_values(args, "c", "create") + flag_values(args, "C", "force-create") + flag_values(
-            args, "c", "orphan")
-        given = operands(args, "cC", ("--create", "--force-create", "--conflict", "--orphan"))
+        made = gate_gitargs.values(word, args, "create", "force-create", "orphan")
+        given = gate_gitargs.operands(word, args)
         return made[0] if made else local_branch(repo, given[0] if given else "")
-    if word != "checkout" or {"p", "h"} & letters(args) or {"--patch", "--help"} & set(args):
+    if word != "checkout" or gate_gitargs.given(word, args, "patch") or {"-h", "--help"} & set(args):
         return None
-    made = flag_values(args, "b", "orphan") + flag_values(args, "B", "orphan")
+    made = gate_gitargs.values(word, args, "b", "B", "orphan")
     if made:
         return made[0]
-    if "--detach" in args or "d" in letters(args, "bB"):
+    if gate_gitargs.given(word, args, "detach"):
         return ""
-    if "--" in args and args[args.index("--") + 1:]:
+    if gate_gitargs.read(word, args).paths:
         return None
-    given = operands(args[:args.index("--")] if "--" in args else args, "bB",
-                     ("--conflict", "--pathspec-from-file", "--orphan"))
+    given = gate_gitargs.operands(word, args)
     if not given or given[0] in ("HEAD", "@"):
         return None
     if len(given) > 1 and "--" not in args:
@@ -1663,22 +1666,18 @@ def branch_switch(word, args, repo):
     if not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{given[0]}^{{commit}}") and os.path.exists(
             os.path.join(repo, given[0])):
         return None
-    if {"t", "--track"} & (letters(args) | set(args)) and "/" in given[0]:
+    if gate_gitargs.given(word, args, "track") and "/" in given[0]:
         return given[0].partition("/")[2]
     return local_branch(repo, given[0])
 
 
 def creates_from(word, args):
     """Say whether a checkout or switch creates a branch from a start point or with --track: it gets an upstream."""
-    if word == "switch":
-        made = flag_values(args, "c", "create") + flag_values(args, "C", "force-create")
-        given = operands(args, "cC", ("--create", "--force-create", "--conflict", "--orphan"))
-    elif word == "checkout":
-        made = flag_values(args, "b", "orphan") + flag_values(args, "B", "orphan")
-        given = operands(args, "bB", ("--conflict", "--pathspec-from-file", "--orphan"))
-    else:
+    if word not in ("switch", "checkout"):
         return False
-    return bool(made and (given or {"t", "--track"} & (letters(args) | set(args))))
+    made = gate_gitargs.values(word, args, "create", "force-create", "b", "B", "orphan")
+    given = gate_gitargs.operands(word, args)
+    return bool(made and (given or gate_gitargs.given(word, args, "track")))
 
 
 def local_branch(repo, name):
@@ -1705,15 +1704,13 @@ def foreign_tree(word, args, repo):
             if not (path and "--" not in args and os.path.exists(os.path.join(repo, given[0]))):
                 revs.append(given[0])
     elif word == "restore":
-        revs += flag_values(args, "s", "source")
+        revs += gate_gitargs.values(word, args, "source")
     elif word == "checkout":
-        letter = letters(args, "bB")
+        given = gate_gitargs.operands(word, args)
         if "--" in args:
-            given = operands(args[:args.index("--")], "bB", ("--orphan", "--conflict"))
             revs += given[:1]
-        elif not letter & set("bB") and "--orphan" not in args:
-            given = operands(args, "bB", ("--conflict", "--pathspec-from-file"))
-            if len(given) >= 2 or given and ("p" in letter or "--patch" in args):
+        elif not gate_gitargs.given(word, args, "b", "B", "orphan"):
+            if len(given) >= 2 or given and gate_gitargs.given(word, args, "patch"):
                 revs.append(given[0])
     for rev in revs:
         if not subprocess_ok(repo, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"):
@@ -1747,49 +1744,35 @@ def commit_event(word, args):
 
 
 def config_pairs(args):
-    """Return the non-option words of a git config command, an option's own value left out."""
-    found, index = [], 0
-    while index < len(args):
-        token = args[index]
-        index += 2 if token in ("-f", "--file", "--blob", "--type", "--default", "--comment") else 1
-        if not token.startswith("-"):
-            found.append(token)
-    return found
+    """Return the key and values a git config command names, its subcommand and options left out (gate_config)."""
+    return gate_config.parse(args).names
 
 
 def config_alias(args):
     """Return (name, expansion) when a git config command defines an alias, else None."""
-    given = config_pairs(args)
+    parsed = gate_config.parse(args)
+    given = parsed.names if parsed.action in (None, "set") else []
     found = re.fullmatch(r"alias\.(.+)", given[0], re.IGNORECASE) if len(given) >= 2 else None
     return (found.group(1).lower(), given[1]) if found else None
 
 
 def sets_hooks_path(args):
     """Say whether a git config command writes core.hooksPath: sets, adds, replaces or unsets it."""
-    keys = config_pairs(args)
-    if not keys or keys[0].lower() != "core.hookspath":
-        return False
-    if any(token in ("--unset", "--unset-all", "--replace-all", "--add", "-e", "--edit") for token in args):
-        return True
-    return len(keys) >= 2 and not any(token in ("--get", "--get-all", "--get-regexp", "-l", "--list") for token in args)
+    parsed = gate_config.parse(args)
+    return gate_config.key(parsed).lower() == "core.hookspath" and gate_config.writes(parsed)
 
 
 def writes_config(args):
     """Say whether a git config command writes: a key and a value, or an unset, add, replace, edit or section change."""
-    if any(token in CONFIG_READS for token in args):
-        return False
-    if any(token in ("--unset", "--unset-all", "--replace-all", "--add", "-e", "--edit", "--rename-section",
-                     "--remove-section") for token in args):
-        return True
-    return len(config_pairs(args)) >= 2
+    return gate_config.writes(gate_config.parse(args))
 
 
 def widens_config(args):
     """Say whether a git config command writes the person's global or system settings, or an include path."""
-    if not writes_config(args):
+    parsed = gate_config.parse(args)
+    if not gate_config.writes(parsed):
         return False
-    keys = config_pairs(args)
-    return bool({"--global", "--system"} & set(args)) or bool(keys and INCLUDE_KEY.match(keys[0]))
+    return bool({"global", "system"} & set(parsed.scopes)) or bool(INCLUDE_KEY.match(gate_config.key(parsed)))
 
 
 def edits_in_place(program, args):
@@ -2024,6 +2007,17 @@ def known(folder):
 def judges(folder):
     """Say whether the gate refuses what it cannot read here: an item session, a known repo or a dry run."""
     return gate_unread.item_session() or known(folder) or dry_run_sandbox(folder) is not None
+
+
+def judges_config(folder, rule=None):
+    """Say whether a config rule or a git -c setting is judged in this folder: any folder in an item session, else
+    where the rule's own test holds (a known repo by default). The one switch every config rule goes through."""
+    return gate_unread.item_session() or (rule or known)(folder)
+
+
+def item_branch_known(folder):
+    """Say whether a folder is a known repo on a branch item sessions work on (loop, project, detached HEAD)."""
+    return gate_trust.item_branch(folder) and known(folder)
 
 
 def refusable(folder):
@@ -2325,9 +2319,10 @@ def current_branch_pushes(command):
 
 def sweep(args, where):
     """Return the untracked secret-named files a git add would stage: those -A or --all, a folder or a glob picks up."""
-    specs = operands(args, "", ("--pathspec-from-file", "--chmod"))
-    everything = bool({"-A", "--all"} & set(args) or "A" in letters(args))
-    if {"-u", "--update"} & set(args) and not everything:
+    read = gate_gitargs.read("add", args)
+    specs = read.operands + read.paths
+    everything = gate_gitargs.given("add", args, "all")
+    if gate_gitargs.given("add", args, "update") and not everything:
         return []
     listed = []
     if specs:
@@ -2488,6 +2483,9 @@ class Judge:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
+            elif tokens[0] == COMMAND_ENV:
+                found += [gate_commands.env_refusal(tokens[1], tokens[2])] \
+                    if judges_config(folder, item_branch_known) else []
             elif tokens[0] == WRAPPED:
                 word = tokens[2] if len(tokens) > 2 else ""
                 found += [WRAPPER_REFUSAL.format(word=word, wrapper=tokens[1])] if self.watched(tokens, folder) else []
@@ -2654,18 +2652,24 @@ class Judge:
                     for flag, setting in option_pairs(rest[:index]))
         hidden = [gate_push.UNREADABLE_OPTIONS] if not trail and (risky or word in gate_push.PUSHES
                                                                     or word not in builtins()) \
-            and known(target if resolved else folder) and gate_push.options_unreadable(text, rest[:index], word) else []
+            and judges_config(target if resolved else folder) \
+            and gate_push.options_unreadable(text, rest[:index], word) else []
         where = target if resolved else folder
         strange = gate_options.global_unknown(rest[:index])
         if strange and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.GLOBAL_REFUSAL.format(flags=" ".join(strange)))
         transport = [setting.partition("=")[0] for flag, setting in option_pairs(rest[:index])
                      if flag == "-c" and gate_trust.TRANSPORT_KEY.match(setting.partition("=")[0])]
-        if transport and word in NETWORK_WORDS and (known(where) or dry_run_sandbox(where) is not None):
+        if transport and word in NETWORK_WORDS and (judges_config(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_trust.TRANSPORT_REFUSAL.format(word=word, key=transport[0]))
         unread = gate_options.read(word, rest[index + 1:])[2] if word in NETWORK_WORDS else []
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
+        hidden += gate_commands.setting_refusals(option_pairs(rest[:index])) \
+            if judges_config(where, item_branch_known) else []
+        unread = gate_gitargs.unreadable(word, rest[index + 1:])
+        if unread and (known(where) or dry_run_sandbox(where) is not None):
+            hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
         hidden += gate_trust.plugin_tree(word, rest[index + 1:], target, folder) if resolved else []
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
@@ -2683,24 +2687,30 @@ class Judge:
         word = "push" if sent else word
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
-        if word in ("config", "remote") and gate_trust.item_branch(target if resolved else folder) \
-                and known(target if resolved else folder):
-            found = gate_trust.config_refusal(args, writes_config(args), config_pairs(args),
-                                              target if resolved else folder) if word == "config" \
+        if word in ("config", "remote") and judges_config(target if resolved else folder, item_branch_known):
+            found = gate_trust.config_refusal(args, target if resolved else folder) if word == "config" \
                 else gate_trust.remote_refusal(args)
             if found:
                 return found
         if word == "config":
             keys = config_pairs(args)
-            if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) and known(target if resolved else folder):
+            if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
+                    and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
             defined = config_alias(args)
             if defined:
                 self.git_aliases[defined[0]] = defined[1]
-            if sets_hooks_path(args) and refusable(target if resolved else folder):
+            if sets_hooks_path(args) and judges_config(target if resolved else folder, refusable):
                 return [HOOKS_REFUSAL + "."]
-            if widens_config(args) and refusable(target if resolved else folder):
+            if widens_config(args) and judges_config(target if resolved else folder, refusable):
                 return [SETTINGS_REFUSAL + "."]
+            if judges_config(target if resolved else folder, item_branch_known):  # as the settings list
+                parsed = gate_config.parse(args)
+                if parsed.action in (None, "set") and len(parsed.names) >= 2 \
+                        and not gate_trust.other_file(parsed, target if resolved else folder):
+                    refused = gate_commands.key_refusal(parsed.names[0], parsed.names[1])
+                    if refused:
+                        return [refused]
         alias = alias_of(target, options, word, self.git_aliases) if resolved and word not in trail else None
         if alias is not None:
             if hops >= ALIAS_DEPTH:
@@ -2728,6 +2738,8 @@ class Judge:
             found += fetched_onto(word, args, where) if word in ("fetch", "pull") else []
             found += self.git_runs(options, word, args, where, depth, hops)
             found += self.after_switch(word, args, where, folder)
+        elif judges_config(where):  # an item session: the commands git -c runs are judged in every repo
+            found += self.git_runs(options, word, args, where, depth, hops)
         if (event or word == "push") and (refusable(target if resolved else folder) or gate_unread.item_session()):
             hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
                              for flag, value in option_pairs(options))
@@ -2756,23 +2768,29 @@ class Judge:
     def item_rules(word, args, event, where):
         """Return what an item session may not do in any repo: switch onto the default branch, or commit on it.
 
-        Off a known repo's loop branch a commit is not judged by the loop's rules, so its secret files are.
+        Off a known repo's loop branch a commit is not judged by the loop's rules, so its secret files are. difftool,
+        mergetool and filter-branch run commands from options and settings the gate does not read, so none runs.
         """
-        if not event and word not in ("checkout", "switch", "branch", "update-ref", "push"):
+        if gate_gitargs.item_refusal(word):
+            return [gate_gitargs.item_refusal(word)]
+        if not event and word not in ("checkout", "switch", "branch", "update-ref", "push", "worktree"):
             return []
         words = args[:args.index("--")] if "--" in args and word == "checkout" else args
-        moving = word != "branch" or bool(letters(args) & set("fMC")) or {"--force", "--move", "--copy"} & set(args)
+        moving = word != "branch" or gate_gitargs.given(word, args, "force", "move", "M", "copy", "C")
         if moving and any(EXPANSION.search(token) or UNREAD_REF.search(token) for token in words):
             return [f"{UNREADABLE} (in an item session git {word} names a ref the gate cannot read)."]
         if word == "push":
             return []
         found, defaults = [], default_names(where)
+        made = gate_gitargs.values(word, args, "b", "B") + gate_gitargs.operands(word, args)[1:2] \
+            if word == "worktree" else []
+        found += [f"default-merge: an item session does not make a worktree on the default branch ({name}): only a "
+                  "person commits there." for name in made if DEFAULT_REF.sub("", name) in defaults][:1]
         rewritten = rewritten_ref(word, args, where) if word in ("branch", "update-ref") and not known(where) else None
         found += [f"default-merge: git {word} moves {rewritten}: in an item session the default branch moves only by "
                   "a person's merge."] if rewritten else []
         moved = branch_switch(word, args, where) if word in ("checkout", "switch") else None
-        named = [DEFAULT_REF.sub("", value) for value in operands(
-            args, "bBcC", ("--conflict", "--pathspec-from-file", "--orphan"))[:1]] if moved == "" else []
+        named = [DEFAULT_REF.sub("", value) for value in gate_gitargs.operands(word, args)[:1]] if moved == "" else []
         if moved is not None and (DEFAULT_REF.sub("", moved) in defaults or set(named) & defaults):
             found.append(f"default-merge: an item session does not switch or check out onto the default branch "
                          f"({moved or named[0]}): only a person commits there. Stay on the item's loop branch.")
@@ -2823,10 +2841,10 @@ class Judge:
             if kind == "foreach":
                 rest = [token for token in args[at + 1:] if token not in ("--recursive", "-q", "--quiet")]
                 commands.append(" ".join(rest))
-        if word in ("difftool", "mergetool"):
-            commands += flag_values(args, "x", "extcmd")
+        if word in ("difftool", "mergetool"):  # mergetool has no -x; read as difftool's, so none slips past
+            commands += gate_gitargs.values("difftool", args, "extcmd")
         if word == "rebase":
-            commands += flag_values(args, "x", "exec")
+            commands += gate_gitargs.values(word, args, "exec")
         if word == "filter-branch":
             commands += [value for name in FILTERS for value in flag_values(args, "\0", name)]
         found = gate_push.program_settings(setting for flag, setting in option_pairs(options) if flag == "-c")
@@ -2840,7 +2858,7 @@ class Judge:
                 found += self.run(command, where, depth, hops + 1)
         hooks_path = any(flag == "-c" and value.partition("=")[0].lower() == "core.hookspath"
                          for flag, value in option_pairs(options))
-        if hooks_path and word not in ("commit", "push", "merge", "am") and refusable(where):
+        if hooks_path and word not in ("commit", "push", "merge", "am") and judges_config(where, refusable):
             found.append(HOOKS_REFUSAL + ".")
         return found
 
@@ -2906,16 +2924,15 @@ class Judge:
             if action in ("add", "set-url", "rename"):
                 found.append(f"git remote {action}: a dry run keeps its one remote, the sandbox's own origin.")
         else:
-            keys = config_pairs(args)
-            reading = any(token in CONFIG_READS for token in args)
-            if keys and (re.match(r"^engineeringloop\b", keys[0], re.IGNORECASE) or BOUNDARY_KEY.match(keys[0])) \
-                    and not reading:
-                found.append(f"git config {keys[0]}: a dry run's mark, remotes and network settings are not changed.")
-            if writes_config(args) and {"--global", "--system"} & set(args):
+            parsed = gate_config.parse(args)
+            key = gate_config.key(parsed)
+            if key and (re.match(r"^engineeringloop\b", key, re.IGNORECASE) or BOUNDARY_KEY.match(key)) \
+                    and parsed.action not in ("get", "list"):
+                found.append(f"git config {key}: a dry run's mark, remotes and network settings are not changed.")
+            if gate_config.writes(parsed) and {"global", "system"} & set(parsed.scopes):
                 found.append("git config --global or --system: a dry run does not write the person's own settings.")
-            for token in ("--remove-section", "--rename-section"):
-                if token in args:
-                    found.append(f"git config {token}: a dry run's mark and its remote are not changed.")
+            if parsed.action in ("remove-section", "rename-section", "edit"):
+                found.append(f"git config {parsed.action}: a dry run's mark and its remote are not changed.")
         return [DryRun(item) for item in found]
 
     def contain_gh(self, rest, folder):
@@ -3054,7 +3071,7 @@ class Judge:
             chosen = [os.path.join(top, name) for name in listed]
         else:
             paths = operands(args, "", ("--pathspec-from-file", "--chmod"))
-            if word == "add" and not paths and set(args) & {"-A", "--all", "-u", "--update"}:
+            if word == "add" and not paths and gate_gitargs.given(word, args, "all", "update"):
                 paths = [top]
             chosen = []
         for token in paths:
@@ -3755,6 +3772,28 @@ def judged(command, repo):
 FILE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 
 
+def path_key(key):
+    """Return how a file-tool input key names paths: "many" for one ending in paths, "one" for one ending in path or
+    file, or target (any case), else ""."""
+    name = key.lower() if isinstance(key, str) else ""
+    return "many" if name.endswith("paths") else "one" if name.endswith(("path", "file")) or name == "target" else ""
+
+
+def path_values(found, kind=""):
+    """Return the value of every path key a file-tool input carries (path, file_path, paths, target, ...), nested
+    ones too, and each item of a paths list; a value that is not text (a list under a one-path key) comes back as it
+    is, so the caller refuses it."""
+    if kind == "many" and isinstance(found, list):
+        return [value for item in found for value in path_values(item, "one")]
+    if kind:
+        return [found]
+    if isinstance(found, list):
+        return [value for item in found for value in path_values(item)]
+    if isinstance(found, dict):
+        return [value for key, item in found.items() if item is not None for value in path_values(item, path_key(key))]
+    return []
+
+
 def file_judged(tool, path, repo):
     """Return the hook's refusal for a file-tool call on one of the loop's own state files, else nothing.
 
@@ -3794,8 +3833,9 @@ def hook_judged():
         tool = payload.get("tool_name")
         repo = payload.get("cwd") or "."
         command = payload["tool_input"]["command"] if tool in (None, "Bash", "PowerShell") else ""
-        targets = [payload["tool_input"][key] for key in ("file_path", "notebook_path")
-                   if tool in FILE_TOOLS and payload["tool_input"].get(key) is not None]
+        if tool in FILE_TOOLS and not isinstance(payload["tool_input"], dict):
+            raise TypeError("the tool input is not an object")
+        targets = path_values(payload["tool_input"]) if tool in FILE_TOOLS else []
         if not isinstance(command, str) or not isinstance(repo, str) \
                 or not all(isinstance(item, str) and "\0" not in item for item in targets):
             raise TypeError("the command or folder is not text")
