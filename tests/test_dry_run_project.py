@@ -48,6 +48,10 @@ git("commit", "-q", "-m", "reserve " + item, "--", spec, repo=world["specs"])
 branch = "loop/" + os.path.basename(spec)
 git("fetch", "-q", "origin")
 git("checkout", "-q", "-B", branch, "origin/" + base)
+hook = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": world["prod"],
+        "tool_input": {"command": "git status"}}
+subprocess.run([sys.executable, world["gate"], "hook"], input=json.dumps(hook), text=True, capture_output=True,
+               check=True, cwd=world["prod"])  # as a real session's hook would, in the session's environment
 if how == "fail":
     json.dump({"item": item, "state": "failed", "commit": None, "reason": "stand-in fail"},
               open(os.path.join(spec, "result.json"), "w"))
@@ -94,7 +98,8 @@ class ProjectDryRun(Sandbox):
         self.inner = os.path.join(self.folder, "project")
         self.env["WORLD"] = write(self.sandbox, "world.json", json.dumps({
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
-            "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
+            "locker": os.path.join(SCRIPTS, "check_tests_locked.py"),
+            "gate": os.path.join(SCRIPTS, "loop_gate.py")}))
 
     def driver(self, plan=None, command="start"):
         """Run the project driver in the sandbox with the stand-in session; return (exit code, output)."""

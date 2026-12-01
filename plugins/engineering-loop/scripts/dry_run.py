@@ -588,6 +588,7 @@ def project_checks(sandbox, case):
                  for mode in entry.get("session_modes") or []]
         add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes)
             and set(modes) == {mark["permissions"]}, f"modes recorded in status.json: {', '.join(modes) or 'none'}")
+    hook_marks(add, production)
     code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
     add("project-verify.md passes project_verify.py check", code == 0,
         said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
@@ -602,6 +603,35 @@ def project_checks(sandbox, case):
     pending = git(specs, "status", "--porcelain")
     add("the specs repo is committed", not pending, pending.replace("\n", "; "))
     return results
+
+
+def hook_counts(entry, name):
+    """Return the yes and no counts of one of the hook's notes (item_session, specs), or None when it has none."""
+    try:
+        counts = {answer: int(entry[name][answer]) for answer in ("yes", "no")}
+    except (KeyError, ValueError, TypeError):
+        return None
+    return counts if min(counts.values()) >= 0 else None
+
+
+def hook_marks(add, production):
+    """Add the check that the gate's hook, in every call it made in the production repo on a loop branch, saw the
+    driver's item-session mark, and print with it how often it saw the specs repo (loop_gate.mark_hook_seen)."""
+    try:
+        with open(os.path.join(loop_paths.home(), "hook-seen.json"), encoding="utf-8") as handle:
+            entry = json.load(handle)["repos"][loop_paths.production_root(production)]
+    except (OSError, ValueError, KeyError, TypeError):
+        entry = None
+    entry = entry if isinstance(entry, dict) else None
+    mark, specs = (hook_counts(entry, name) for name in ("item_session", "specs"))
+    if entry is None:
+        detail = "the hook noted no call in the production repo on a loop branch"
+    else:
+        shown = [f"{label}: " + ("not noted" if counts is None else f"yes {counts['yes']}, no {counts['no']}")
+                 for label, counts in (("item-session mark", mark), ("specs repo", specs))]
+        detail = esc(f"{entry.get('calls', 'unknown')} hook call(s); " + "; ".join(shown))
+    add("every hook call in the production repo saw the driver's item-session mark",
+        mark is not None and mark["yes"] > 0 and mark["no"] == 0, detail)
 
 
 def denied_call(denial):
