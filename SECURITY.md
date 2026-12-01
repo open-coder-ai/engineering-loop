@@ -77,7 +77,8 @@ which is the list to read before you decide a refusal that did not happen is a v
   repo: a push that forces, mirrors, prunes or deletes, `--no-verify` or `core.hooksPath` on a commit or push, and a
   commit of a secret-named file are refused; switching or checking out onto the default branch (by any spelling git
   expands to it), moving it with `git branch -f|-M|-C` or `git update-ref`, a push whose destination is it, and a
-  commit while HEAD is it are refused, as is a ref word the gate cannot read in a checkout, switch, branch move,
+  commit while HEAD is it are refused (except in the session's own specs repo, which the skills commit and push on
+  its default branch: the one `ENGINEERING_LOOP_SPECS` or the person's saved link names), as is a ref word the gate cannot read in a checkout, switch, branch move,
   `update-ref` or push. `git worktree add` with `-b` or `-B` onto the default branch, or with it as the commit to
   check out, is refused. `git difftool`, `mergetool` and `filter-branch` are refused in any repo, since they run
   commands from options and settings the gate does not read. Every config rule and every `git -c` rule below (the

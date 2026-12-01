@@ -25,6 +25,7 @@ import gate_gitargs
 import gate_lines
 import gate_options
 import gate_readings
+import gate_session
 import gate_push
 import gate_trust
 import gate_unread
@@ -2783,12 +2784,14 @@ class Judge:
             return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
         if event and (refusable(target) or gate_unread.item_session()):
             found += secret_refusal(self.swept.get(target, []), "would be staged by the git add in this command")
-        found += self.item_rules(word, args, event, where) if gate_unread.item_session() and resolved else []
+        found += self.item_rules(word, args, event, where, self.start) if gate_unread.item_session() and resolved \
+            else []
         return found + (self.verdict("commit", target, text) if event else [])
 
     @staticmethod
-    def item_rules(word, args, event, where):
-        """Return what an item session may not do in any repo: switch onto the default branch, or commit on it.
+    def item_rules(word, args, event, where, start=None):
+        """Return what an item session may not do in any repo: switch onto the default branch, or commit on it (except
+        in its own specs repo, which the skills commit on its default branch: gate_session).
 
         Off a known repo's loop branch a commit is not judged by the loop's rules, so its secret files are. difftool,
         mergetool and filter-branch run commands from options and settings the gate does not read, so none runs.
@@ -2817,7 +2820,7 @@ class Judge:
             found.append(f"default-merge: an item session does not switch or check out onto the default branch "
                          f"({moved or named[0]}): only a person commits there. Stay on the item's loop branch.")
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
-        if event and current in defaults:
+        if event and current in defaults and not gate_session.is_own_specs(where, start):
             found.append(f"default-merge: an item session does not commit on the default branch {current}. Only a "
                          "person commits there.")
         if event and not refusable(where):
@@ -2984,7 +2987,8 @@ class Judge:
                 return []
             current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
             configured = [] if push_operands(args) else bare_specs(args, options, where, current)
-            onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)]
+            onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)
+                    and not gate_session.is_own_specs(where, self.start)]
             return gate_push.refusal(args, configured) + [
                 f"default-merge: git push sends onto the default branch {onto[0]}: in an item session only a "
                 "person's merge moves it, in any repo."] if onto else gate_push.refusal(args, configured)

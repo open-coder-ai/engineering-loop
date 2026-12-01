@@ -139,7 +139,10 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   destination is the default branch (`HEAD:main`, `work:heads/main`, `x:refs/heads/main`); a checkout, switch,
   `branch -f|-M|-C`, `update-ref` or push whose ref word the gate cannot read (`$B`, a glob, a brace list) is refused
   unread (a path after `checkout --` is no ref). Not refused: a commit on
-  a detached HEAD at another commit. A person's own session has no mark and is unchanged. Whether Claude Code
+  a detached HEAD at another commit, and a commit on, or a push to, the default branch of the session's own specs
+  repo (the one `ENGINEERING_LOOP_SPECS` names, or the person's saved link for the production repo the session works
+  in; never a repo a file in the checkout names), which the skills commit and push directly; every other rule still
+  holds there. A person's own session has no mark and is unchanged. Whether Claude Code
   passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
 - Git's options are read once, as git's parse-options reads them (`gate_gitargs.py`, from the option lists of
   git 2.46): a bundle of short flags (`-qB main`, `-yx cmd`, `-fqm`), a value attached or apart, and a long
