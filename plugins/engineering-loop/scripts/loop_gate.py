@@ -2158,6 +2158,43 @@ def operands(args, short_values="", long_values=()):
     return found
 
 
+def amends(args):
+    """Say whether git commit's arguments ask for --amend (or a prefix git takes for it), read up to --."""
+    index = 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            return False
+        if token.startswith("--"):
+            flag = token.partition("=")[0]
+            if len(flag) >= 4 and "--amend".startswith(flag):
+                return True
+            index += 1 if token in COMMIT_LONG_VALUES else 0
+        elif token.startswith("-") and len(token) > 1:
+            letters = token[1:]
+            taken = next((at for at, letter in enumerate(letters) if letter in COMMIT_VALUES), None)
+            index += 1 if taken is not None and taken == len(letters) - 1 else 0
+    return False
+
+
+def moves_head(args, where):
+    """Say whether git reset's arguments move HEAD: no path is named and the target is a commit other than HEAD.
+
+    A target the gate cannot resolve is read as git reads it: a path, so HEAD stays.
+    """
+    if "--" in args or any(token.startswith("--pathspec-from-file") for token in args):
+        return False
+    named = [token for token in args if not token.startswith("-")]
+    if len(named) != 1:  # none: HEAD itself; two or more: a commit and paths
+        return False
+    if EXPANSION.search(named[0]) or UNREAD_REF.search(named[0]):
+        return True
+    target = (git(where, "rev-parse", "--verify", "--quiet", f"{named[0]}^{{commit}}", check=False) or "").strip()
+    head = (git(where, "rev-parse", "--verify", "--quiet", "HEAD", check=False) or "").strip()
+    return bool(target) and target != head
+
+
 def short_flags(args):
     """Return the letters of the short options in the arguments, each bundle read up to a letter with a value."""
     found = set()
@@ -2800,6 +2837,15 @@ class Judge:
         """
         if gate_gitargs.item_refusal(word):
             return [gate_gitargs.item_refusal(word)]
+        guarded = word in ("commit", "reset", "rebase") and (loop_branch(where) is not None
+                                                             or gate_session.is_own_specs(where, start))
+        if guarded and word == "commit" and amends(args):
+            return ["git commit --amend in an item session replaces a commit in the specs repo or on a loop branch, "
+                    "which could drop a locked test or a record the driver reads. Make a new commit instead."]
+        if guarded and (word == "rebase" and event or word == "reset" and moves_head(args, where)):
+            return [f"git {word} in an item session moves HEAD off the commits already made in the specs repo or on "
+                    "a loop branch, which could drop a locked test or a record the driver reads. Make a new commit "
+                    "instead; `git reset -- <path>` and `git restore --staged <path>` unstage a file."]
         if not event and word not in ("checkout", "switch", "branch", "update-ref", "push", "worktree"):
             return []
         words = args[:args.index("--")] if "--" in args and word == "checkout" else args

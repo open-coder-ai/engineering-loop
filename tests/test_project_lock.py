@@ -311,6 +311,38 @@ class MergedItemsAreInTheProjectLock(ProjectCase):
         code, out, _ = self.verify(fourth)
         self.assertEqual(code, 0, out)
 
+    def entry(self, state, base, spec="001-a"):
+        """Write status.json with W001 in a state, started at base, as the driver records it."""
+        write(self.project_dir, "status.json", json.dumps({"items": {"W001": {"state": state, "spec": spec,
+                                                                              "base": base}}}))
+
+    def test_a_parked_item_whose_lock_holds_an_unchanged_existing_test_is_silent(self):
+        self.entry("parked", self.tests)  # dry run 8: TEST_A was on the branch before W001 started
+        code, out, err = self.verify(self.second)
+        self.assertEqual(code, 0, out + err)
+
+    def test_a_merged_item_whose_lock_holds_an_unchanged_existing_test_is_still_refused(self):
+        self.entry("merged", self.tests)
+        code, out, _ = self.verify(self.second)
+        self.assertEqual(code, 1, out)
+        self.assertIn("W001 (001-a) is merged but its tests are not in the project lock", out)
+
+    def test_a_parked_item_whose_new_test_reached_the_head_is_refused(self):
+        self.entry("parked", self.tests)
+        self.edit(TEST_A, "assert a() == 3\n")
+        os.remove(os.path.join(self.first, "tests-lock.json"))
+        self.assertEqual(run_script(SCRIPT, "lock", self.first, "--task", "T01", "--also", TEST_A,
+                                    "--repo", self.repo)[0], 0)
+        self.save("W001 locks its new test")
+        code, out, _ = self.verify(self.second)
+        self.assertEqual(code, 1, out)
+        self.assertIn("W001 (001-a) is merged but its tests are not in the project lock", out)
+
+    def test_a_merged_status_for_another_spec_folder_does_not_count(self):
+        self.entry("merged", self.tests, spec="009-z")
+        code, out, err = self.verify(self.second)
+        self.assertEqual(code, 0, out + err)
+
     def test_an_item_with_no_committed_lock_is_silent(self):
         self.git("rm", "-q", "-r", "--cached", "001-a", repo=self.project)
         self.git("commit", "-q", "-m", "drop", repo=self.specs)

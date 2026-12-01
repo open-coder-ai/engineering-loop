@@ -26,12 +26,23 @@ def shell_of(approver):
 class DeliverCase(ItemRepo):
     """An item built and verified as a run builds it, handed to deliver() with the gate the driver really runs."""
 
+    locks_tests = True  # the build skill locks the tests commit's files; False builds an item that never did
+
+    def lock_tests(self):
+        """Lock the files of the item's tests commit, as the build skill does, then verify again."""
+        code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--task", "T01", "--commit",
+                                    self.git("rev-parse", "HEAD~1"), "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.verify_again()
+
     def setUp(self):
         """Build a verified item on its branch and the context the driver would hold."""
         super().setUp()
         self.link()
         self.spec = self.item()
         self.build(self.spec, "export")
+        if self.locks_tests:
+            self.lock_tests()
         self.patch = mock.patch.dict(os.environ, self.env)
         self.patch.start()
         self.addCleanup(self.patch.stop)
@@ -53,7 +64,7 @@ class DeliverCase(ItemRepo):
     def commit_specs(self):
         """Commit the spec folder in the specs repo."""
         self.git("add", "-A", repo=self.specs)
-        self.git("commit", "-q", "-m", "change", repo=self.specs)
+        self.git("commit", "-q", "--allow-empty", "-m", "change", repo=self.specs)  # a lock again may change nothing
 
     def verify_again(self):
         """Stamp and write verify.md for the current head, push the branch, commit the record, as a run does."""
