@@ -133,7 +133,8 @@ which is the list to read before you decide a refusal that did not happen is a v
   (`xargs -I{} env -C {} ...`), and a program that writes by its own code; the driver's plugin pin, which stops a
   project when the plugin's files change, is the backstop for whatever the gate does not read.
 - **Git's options and git config are read once, as git reads them.** One reader (`gate_gitargs.py`, from git
-  2.46's option lists, hidden ones included) reads bundled short flags (`-qB main`, `-yx cmd`) and a long option abbreviated to a prefix only
+  2.46's and 2.56.1's option lists, hidden ones included; an abbreviation only 2.56's `--delete-merged` makes
+  ambiguous, `--del`, is read as an older git reads it) reads bundled short flags (`-qB main`, `-yx cmd`) and a long option abbreviated to a prefix only
   it has (`--force-creat`, `--exe=`) for `checkout`, `switch`, `restore`, `branch`, `worktree add`, `rebase`,
   `difftool`, `mergetool` and `add`, and every rule that reads their flags, values or operands uses it; in a known
   repo an option of the first six that git does not have, or an ambiguous prefix, is refused unread. `git commit`'s

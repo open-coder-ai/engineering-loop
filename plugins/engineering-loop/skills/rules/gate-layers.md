@@ -145,14 +145,15 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   holds there. A person's own session has no mark and is unchanged. Whether Claude Code
   passes its launch environment on to the hook is unmeasured; if it does not, an item session reads as a person's.
 - Git's options are read once, as git's parse-options reads them (`gate_gitargs.py`, from the option lists of
-  git 2.46): a bundle of short flags (`-qB main`, `-yx cmd`, `-fqm`), a value attached or apart, and a long
+  git 2.46 and 2.56.1): a bundle of short flags (`-qB main`, `-yx cmd`, `-fqm`), a value attached or apart, and a long
   option abbreviated to a prefix only it has (`--force-creat`, `--exe=`, `--del`, `--mov`), for `checkout`, `switch`,
   `restore`, `branch`, `worktree add`, `rebase`, `difftool` (and `mergetool`, read with difftool's options) and `add`.
   Every rule that reads one of their flags, values or operands reads it this way: a reset or move of a loop branch or
   the default branch, a switch, a branch made from a start point, a restore's `--source`, the command of
   `difftool -x|--extcmd` and `rebase -x|--exec`, and what git add's `-A`, `--all` or `-u` stages. In a known production repo or
   a dry run, an option of `checkout`, `switch`, `restore`, `branch`, `worktree add` or `rebase` that the command does
-  not have, or that abbreviates more than one, is refused unread (git refuses it too); `difftool` hands the options
+  not have, or that abbreviates more than one, is refused unread (git refuses it too), except that an abbreviation
+  only a newer git's option makes ambiguous (`--del` beside 2.56's `--delete-merged`) is read as an older git reads it; `difftool` hands the options
   it does not know to `git diff`, so those pass, and its `--extcm=` is read as `--extcmd`, as an older git would.
   `git commit`'s options are not read by this table: `--no-verify` and its prefixes, `-n` in a bundle, `-a`, `-i`
   and its paths are read as before. `filter-branch` reads its `--*-filter` options exactly, as its own shell script
