@@ -150,12 +150,17 @@ def alive(pid):
     """Say whether a process with this id exists."""
     if not isinstance(pid, int) or pid <= 0:
         return False
-    if os.name == "nt":
-        import ctypes
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-        if handle:
-            ctypes.windll.kernel32.CloseHandle(handle)
-        return bool(handle)
+    if os.name == "nt":  # a handle still open (a parent's Popen) keeps an exited process openable: ask its exit code
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        try:
+            known = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        finally:
+            kernel.CloseHandle(handle)
+        return not known or code.value == 259  # STILL_ACTIVE; an unreadable code is counted as running
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -603,12 +608,17 @@ def read_into(pipe, sink):
 
 
 def texts_of(process, chunks):
-    """Return (stdout, stderr) from the bytes read from each pipe, decoded as the pipe would; None for no pipe."""
+    """Return (stdout, stderr) from the bytes read from each pipe, decoded as the pipe would; None for no pipe.
+
+    A text pipe's line endings become \\n, as Popen's text mode reads them (a Windows child writes \\r\\n).
+    """
     texts = []
     for pipe in (process.stdout, process.stderr):
         raw = b"".join(list(chunks.get(pipe, [])))
-        texts.append(None if pipe is None else raw.decode(pipe.encoding, pipe.errors or "strict")
-                     if hasattr(pipe, "encoding") else raw)
+        if pipe is None or not hasattr(pipe, "encoding"):
+            texts.append(None if pipe is None else raw)
+            continue
+        texts.append(raw.decode(pipe.encoding, pipe.errors or "strict").replace("\r\n", "\n").replace("\r", "\n"))
     return tuple(texts)
 
 
