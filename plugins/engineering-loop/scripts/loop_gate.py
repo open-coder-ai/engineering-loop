@@ -25,6 +25,7 @@ import gate_gitargs
 import gate_lines
 import gate_options
 import gate_readings
+import gate_session
 import gate_push
 import gate_trust
 import gate_unread
@@ -158,6 +159,7 @@ COMMIT_LONG_VALUES = ("--message", "--file", "--author", "--date", "--template",
 EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
 SPECS_FILES = ("engineering-loop.md", ".production-key")
 STATE_FILES = ("status.json", "status.md", "approval.json", "tests-lock.json")
+SPEC_STATE_FILES = ("item.json", "tests-lock.json")  # a spec folder's own state: reserve and the lock script write it
 STATE_REFUSAL = ("specs repo: {name} is the loop's own state: the driver and the loop's scripts write it, an agent "
                  "never does ({how}).")
 PYTHON_WRITE = re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][^'"]*['"]"""
@@ -626,7 +628,8 @@ def write_json_atomically(path, data):
 
 
 def mark_hook_seen(repo):
-    """Note in the person's own folder that the gate ran as a hook for this production repo; never under .run/."""
+    """Note in the person's own folder that the gate ran as a hook for this production repo, and how often its
+    environment had the item-session mark and the specs repo (hook_environment); never under .run/."""
     try:
         root = loop_paths.production_root(repo)
         if root is None or loop_branch(repo) is None:
@@ -642,10 +645,29 @@ def mark_hook_seen(repo):
         except (KeyError, ValueError, TypeError):
             calls = 0
         now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        repos[root] = {"seen": now, "calls": calls + 1}
+        entry = {"seen": now, "calls": calls + 1}
+        for name, value in hook_environment(root).items():
+            try:
+                counts = {answer: int(repos[root][name][answer]) for answer in ("yes", "no")}
+            except (KeyError, ValueError, TypeError):
+                counts = {"yes": 0, "no": 0}
+            counts[value] += 1
+            entry[name] = counts
+        repos[root] = entry
         write_json_atomically(path, {"repos": repos})
     except OSError:
         return
+
+
+def hook_environment(root):
+    """Return, as yes or no and never a path, whether this hook call has the driver's item-session mark, and whether
+    ENGINEERING_LOOP_SPECS names a specs repo whose folder for this production root exists and is this root's."""
+    try:
+        specs = os.environ.get(loop_paths.ENV_SPECS)
+        found = os.path.isdir(loop_paths.locate(root, specs=specs, owners=True)["folder"]) if specs else False
+    except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
+        found = False
+    return {"item_session": "yes" if gate_unread.item_session() else "no", "specs": "yes" if found else "no"}
 
 
 def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
@@ -1589,6 +1611,8 @@ def rewritten_ref(word, args, repo):
     """Return the loop branch a git command rewrites, moves or deletes (branch -f, checkout -B, ...), else None."""
     given = letters(args)
     if word == "branch":
+        if gate_gitargs.given(word, args, "delete-merged"):  # git 2.56: deletes the branches a pattern matches
+            return "the branches --delete-merged matches"
         named = gate_gitargs.operands(word, args)
         moving, copying = gate_gitargs.given(word, args, "move", "M"), gate_gitargs.given(word, args, "copy", "C")
         picked = named if moving or gate_gitargs.given(word, args, "delete", "D") else []
@@ -2360,13 +2384,14 @@ def outside_run(path, specs, project, run):
 
 
 def state_file(path, project, name=None):
-    """Say whether a path is one of the loop's own state files of a project: the status and approval files of its
-    project/ folder, or the item.json and .run/run-log.jsonl of one of its spec folders (names compare casefolded)."""
+    """Say whether a path is one of the loop's own state files of a project: the status, approval and tests lock files
+    of its project/ folder, or the item.json, tests-lock.json and .run/run-log.jsonl of one of its spec folders (names
+    compare casefolded)."""
     name = (name or os.path.basename(path)).casefold()
     folder = os.path.dirname(path)
-    if name in STATE_FILES:
-        return folder.casefold() == os.path.join(project, "project").casefold()
-    if name == "item.json":
+    if name in STATE_FILES and folder.casefold() == os.path.join(project, "project").casefold():
+        return True
+    if name in SPEC_STATE_FILES:
         return os.path.dirname(folder) == project and os.path.basename(folder).casefold() != "project"
     spec = os.path.dirname(folder)
     return (name == "run-log.jsonl" and os.path.basename(folder).casefold() == ".run"
@@ -2761,12 +2786,14 @@ class Judge:
             return found + self.unreadable(folder, "git -C, --git-dir or --work-tree names a folder built at run time")
         if event and (refusable(target) or gate_unread.item_session()):
             found += secret_refusal(self.swept.get(target, []), "would be staged by the git add in this command")
-        found += self.item_rules(word, args, event, where) if gate_unread.item_session() and resolved else []
+        found += self.item_rules(word, args, event, where, self.start) if gate_unread.item_session() and resolved \
+            else []
         return found + (self.verdict("commit", target, text) if event else [])
 
     @staticmethod
-    def item_rules(word, args, event, where):
-        """Return what an item session may not do in any repo: switch onto the default branch, or commit on it.
+    def item_rules(word, args, event, where, start=None):
+        """Return what an item session may not do in any repo: switch onto the default branch, or commit on it (except
+        in its own specs repo, which the skills commit on its default branch: gate_session).
 
         Off a known repo's loop branch a commit is not judged by the loop's rules, so its secret files are. difftool,
         mergetool and filter-branch run commands from options and settings the gate does not read, so none runs.
@@ -2795,7 +2822,7 @@ class Judge:
             found.append(f"default-merge: an item session does not switch or check out onto the default branch "
                          f"({moved or named[0]}): only a person commits there. Stay on the item's loop branch.")
         current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
-        if event and current in defaults:
+        if event and current in defaults and not gate_session.is_own_specs(where, start):
             found.append(f"default-merge: an item session does not commit on the default branch {current}. Only a "
                          "person commits there.")
         if event and not refusable(where):
@@ -2868,7 +2895,8 @@ class Judge:
         Removing, moving or chmod -x, a copy, link, install, tee, truncate, dd of=, rsync or an in-place sed or perl
         onto it, a directory copy into the git folder that brings its own hooks folder, or a redirection into it. A
         run's engineering-loop.md and .production-key in the specs repo are not written either, nor the project's
-        status.json, status.md, approval.json and tests-lock.json, a spec folder's item.json and .run/run-log.jsonl.
+        status.json, status.md, approval.json and tests-lock.json, a spec folder's item.json, tests-lock.json and
+        .run/run-log.jsonl.
         """
         if program == "chmod" and not removes_exec(args):
             return []
@@ -2961,7 +2989,8 @@ class Judge:
                 return []
             current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
             configured = [] if push_operands(args) else bare_specs(args, options, where, current)
-            onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)]
+            onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)
+                    and not gate_session.is_own_specs(where, self.start)]
             return gate_push.refusal(args, configured) + [
                 f"default-merge: git push sends onto the default branch {onto[0]}: in an item session only a "
                 "person's merge moves it, in any repo."] if onto else gate_push.refusal(args, configured)
@@ -3106,8 +3135,8 @@ class Judge:
             names += [os.path.join(specs, os.path.basename(project), name) for name in SPECS_FILES]
             try:
                 for entry in os.listdir(project):
-                    names += [os.path.join(project, entry, "item.json"),
-                              os.path.join(project, entry, ".run", "run-log.jsonl")]
+                    names += [os.path.join(project, entry, name) for name in SPEC_STATE_FILES]
+                    names.append(os.path.join(project, entry, ".run", "run-log.jsonl"))
             except OSError:
                 pass
             for name in names:

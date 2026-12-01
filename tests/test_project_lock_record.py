@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS
+from helpers import GIT_IDENTITY, SCRIPTS
 from test_project_lock import TEST_B, ProjectCase
 
 sys.path.insert(0, SCRIPTS)
@@ -19,6 +19,9 @@ class LockRecord(ProjectCase):
     def setUp(self):
         """Commit W001's lock in the specs repo and make a driver context with a state record outside it."""
         super().setUp()
+        identity = mock.patch.dict(os.environ, GIT_IDENTITY)  # the driver commits as the person; a runner has no one
+        identity.start()
+        self.addCleanup(identity.stop)
         self.save("locks")
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)

@@ -48,6 +48,11 @@ git("commit", "-q", "-m", "reserve " + item, "--", spec, repo=world["specs"])
 branch = "loop/" + os.path.basename(spec)
 git("fetch", "-q", "origin")
 git("checkout", "-q", "-B", branch, "origin/" + base)
+hook = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": world["prod"],
+        "tool_input": {"command": "git status"}}
+gate = os.path.join(os.path.dirname(world["locker"]), "loop_gate.py")
+subprocess.run([sys.executable, gate, "hook"], input=json.dumps(hook), text=True, capture_output=True, check=True,
+               cwd=world["prod"])  # as a real session's hook would, in the session's environment
 if how == "fail":
     json.dump({"item": item, "state": "failed", "commit": None, "reason": "stand-in fail"},
               open(os.path.join(spec, "result.json"), "w"))

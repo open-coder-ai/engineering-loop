@@ -52,7 +52,7 @@ class FileToolGate(StateGateBase):
         shapes = []
         for tool, key in KEYS.items():
             paths = [os.path.join(self.repo, "src", "app.py"), os.path.join(self.repo, "README.md"), notebook,
-                     os.path.join(self.spec, "spec.md"), os.path.join(self.spec, "tests-lock.json"),
+                     os.path.join(self.spec, "spec.md"), os.path.join(self.spec, "plan.md"),
                      os.path.join(self.inner, "notes.md"), os.path.join(self.spec, ".run", "progress.md"),
                      os.path.join(self.repo, "project", "status.json"), os.path.join(self.repo, "src", "item.json"),
                      "src/app.py", "analysis.ipynb", os.devnull]

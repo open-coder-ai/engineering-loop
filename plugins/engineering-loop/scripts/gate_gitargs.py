@@ -17,20 +17,22 @@ CHECKOUT_LONG = {"guess": "", "overlay": "", "quiet": "", "recurse-submodules": 
                  "conflict": "=", "detach": "", "track": "?", "force": "", "orphan": "=", "overwrite-ignore": "",
                  "ignore-other-worktrees": ""}
 PATHSPEC = {"pathspec-from-file": "=", "pathspec-file-nul": ""}
+UNIFIED = {"U": ("unified", "=")}  # git 2.56: hunk context for --patch (OPT_DIFF_UNIFIED)
+PATCH_CONTEXT = {"unified": "=", "inter-hunk-context": "="}
 TABLES = {
     "checkout": ({"b": ("b", "="), "B": ("B", "="), "l": ("l", ""), "q": ("quiet", ""), "m": ("merge", ""),
                   "d": ("detach", ""), "f": ("force", ""), "2": ("ours", ""), "3": ("theirs", ""),
-                  "p": ("patch", ""), **TRACK},
-                 {**CHECKOUT_LONG, **PATHSPEC, "ours": "", "theirs": "", "patch": "",
-                  "ignore-skip-worktree-bits": ""}),
+                  "p": ("patch", ""), **UNIFIED, **TRACK},
+                 {**CHECKOUT_LONG, **PATHSPEC, **PATCH_CONTEXT, "ours": "", "theirs": "", "patch": "",
+                  "ignore-skip-worktree-bits": "", "auto-advance": ""}),
     "switch": ({"c": ("create", "="), "C": ("force-create", "="), "q": ("quiet", ""), "m": ("merge", ""),
                 "d": ("detach", ""), "f": ("force", ""), **TRACK},
                {**CHECKOUT_LONG, "create": "=", "force-create": "=", "discard-changes": ""}),
     "restore": ({"s": ("source", "="), "S": ("staged", ""), "W": ("worktree", ""), "q": ("quiet", ""),
-                 "m": ("merge", ""), "2": ("ours", ""), "3": ("theirs", ""), "p": ("patch", "")},
+                 "m": ("merge", ""), "2": ("ours", ""), "3": ("theirs", ""), "p": ("patch", ""), **UNIFIED},
                 {"source": "=", "staged": "", "worktree": "", "ignore-unmerged": "", "overlay": "", "quiet": "",
                  "recurse-submodules": "?", "progress": "", "merge": "", "conflict": "=", "ours": "", "theirs": "",
-                 "patch": "", "ignore-skip-worktree-bits": "", **PATHSPEC}),
+                 "patch": "", "ignore-skip-worktree-bits": "", **PATCH_CONTEXT, **PATHSPEC}),
     "branch": ({"v": ("verbose", ""), "q": ("quiet", ""), "u": ("set-upstream-to", "="), "r": ("remotes", ""),
                 "a": ("all", ""), "d": ("delete", ""), "D": ("D", ""), "m": ("move", ""), "M": ("M", ""),
                 "c": ("copy", ""), "C": ("C", ""), "l": ("list", ""), "f": ("force", ""), "i": ("ignore-case", ""),
@@ -40,7 +42,7 @@ TABLES = {
                 "move": "", "omit-empty": "", "copy": "", "list": "", "show-current": "", "create-reflog": "",
                 "edit-description": "", "force": "", "merged": "=", "no-merged": "=", "column": "?", "sort": "=",
                 "points-at": "=", "ignore-case": "", "recurse-submodules": "", "format": "=", "with": "=",
-                "without": "=", "set-upstream": ""}),
+                "without": "=", "set-upstream": "", "delete-merged": "=", "dry-run": "", "forked": "="}),
     "worktree add": ({"f": ("force", ""), "b": ("b", "="), "B": ("B", "="), "d": ("detach", ""),
                       "q": ("quiet", "")},
                      {"force": "", "orphan": "", "detach": "", "checkout": "", "lock": "", "reason": "=", "quiet": "",
@@ -64,13 +66,18 @@ TABLES = {
                  {"gui": "", "dir-diff": "", "no-prompt": "", "prompt": "", "symlinks": "", "tool": "=",
                   "tool-help": "", "trust-exit-code": "", "extcmd": "=", "no-index": "", "index": ""}),
     "add": ({"n": ("dry-run", ""), "v": ("verbose", ""), "i": ("interactive", ""), "p": ("patch", ""),
-             "e": ("edit", ""), "f": ("force", ""), "u": ("update", ""), "N": ("intent-to-add", ""), "A": ("all", "")},
+             "e": ("edit", ""), "f": ("force", ""), "u": ("update", ""), "N": ("intent-to-add", ""), "A": ("all", ""),
+             **UNIFIED},
             {"dry-run": "", "verbose": "", "interactive": "", "patch": "", "edit": "", "force": "", "update": "",
              "renormalize": "", "intent-to-add": "", "all": "", "ignore-removal": "", "refresh": "",
              "ignore-errors": "", "ignore-missing": "", "sparse": "", "chmod": "=", "warn-embedded-repo": "",
-             **PATHSPEC}),
+             "auto-advance": "", "resolved": "", **PATCH_CONTEXT, **PATHSPEC}),
 }
-NEWER = {"rebase": ("trailer",), "worktree add": ("relative-paths",)}  # git 2.46 and later
+NEWER = {"rebase": ("trailer",), "worktree add": ("relative-paths",),  # git 2.46 and later
+         # git 2.56.1, read from its builtin/checkout.c, branch.c and add.c against 2.43.0's
+         "checkout": ("unified", "inter-hunk-context", "auto-advance"), "restore": ("unified", "inter-hunk-context"),
+         "branch": ("delete-merged", "dry-run", "forked"),
+         "add": ("unified", "inter-hunk-context", "auto-advance", "resolved")}
 KEEPS_UNKNOWN = ("difftool",)
 # The commands whose rules read their operands: an option the reader does not know might take the next word, so in a
 # repo the loop judges it is refused, not guessed (git itself refuses an option it does not have).
@@ -82,6 +89,12 @@ ITEM_REFUSAL = ("git {word} runs commands or rewrites history from options and s
                 "item session does not run it. Use git diff, or ask a person.")
 
 Read = collections.namedtuple("Read", "options operands paths unreadable")
+
+
+def older(key):
+    """Return the long options of a table that a git older than its NEWER names has: an abbreviation ambiguous only
+    because of a newer option is read as the older one, as that git reads it."""
+    return {name: kind for name, kind in TABLES[key][1].items() if name not in NEWER.get(key, ())}
 
 
 def table_word(word, args):
@@ -111,7 +124,7 @@ def read(word, args):
             options.append(("help", None))
         elif token.startswith("--"):
             flag, equals, value = token.partition("=")
-            name = resolve(flag, names)
+            name = resolve(flag, names) or resolve(flag, older(key))  # git 2.56 refuses what is ambiguous only there
             kind = names.get(name, "")
             if name is None or equals and (name.startswith("no-") and name not in names or kind == ""):
                 unreadable.append(token)
