@@ -336,9 +336,7 @@ def driver_rules(agent):
                         rule = rule.replace(token, value or "")
                     rules.append(rule)
     for where in roots:
-        for name in entry.get("scripts", []):
-            if name in entry.get("script_skills", {}):
-                continue  # no plain-path form: the one skill that runs it writes its skill-folder path
+        for name in entry.get("scripts", []):  # every script, a one-skill script too: an agent may write either path
             for sub in entry.get("script_subs", {}).get(name) or [None]:
                 for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
                     for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):

@@ -395,9 +395,11 @@ class RulesInASettingsFile(unittest.TestCase):
             self.assertEqual(list(saved), ["permissions"])
             self.assertEqual(list(saved["permissions"]), ["allow"])
             self.assertGreater(len(saved["permissions"]["allow"]), 90)
-            # 44,497 bytes measured at the widest fixed root on Linux (posixpath). This does not measure Windows: the
-            # Windows rule form waits for the owner's Windows dry run.
-            self.assertLess(os.path.getsize(path), 45000, here)
+            # 45,085 bytes measured at the widest fixed root on Linux (posixpath), after run_in_checkout.py gained its
+            # plain-path rules (dry run 8, strict); 44,497 before. A regression tripwire: the settings travel as a
+            # file path, so no command-line limit applies. This does not measure Windows: the Windows rule form waits
+            # for the owner's Windows dry run.
+            self.assertLess(os.path.getsize(path), 45500, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

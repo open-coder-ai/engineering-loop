@@ -168,6 +168,27 @@ class Saved(unittest.TestCase):
             project_run.load_status(self.fresh())
 
 
+class PlainScriptPaths(unittest.TestCase):
+    """Dry run 8 (strict): every script an item skill runs is allowed by its plain scripts/ path as well."""
+
+    def test_each_script_the_item_skills_run_has_its_plain_path_rules(self):
+        import re
+        import test_headless_rules as headless
+        rules = project_run.driver_rules("claude")
+        root = os.path.dirname(SCRIPTS).replace("\\", "/")
+        checked = set()
+        for _, command in headless.skill_commands():
+            found = re.search(r'"?([^" ]*/skills/[^/ ]+/\.\./\.\./scripts/([A-Za-z0-9_]+)\.py)"?', command)
+            if not found or not headless.allowed(command, rules):
+                continue  # a person's command (project_run.py start) is no item session's to run
+            for plain in (f'"{root}/scripts/{found.group(2)}.py"', f"{root}/scripts/{found.group(2)}.py"):
+                replayed = command.replace(found.group(0), plain)
+                self.assertTrue(headless.allowed(replayed, rules), replayed)
+            checked.add(found.group(2))
+        self.assertIn("run_in_checkout", checked)
+        self.assertGreater(len(checked), 10)
+
+
 class LockPromotion(unittest.TestCase):
     """Finding 5: promotion reads only the item lock the delivery checks verified."""
 
