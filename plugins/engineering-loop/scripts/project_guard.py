@@ -5,7 +5,7 @@ import subprocess
 
 import check_backlog
 from project_guard_run import clean, scan
-from project_guard_text import HEADING, INTRO, code, expected, finding_text, lines, section_lines  # noqa: F401
+from project_guard_text import HEADING, INTRO, code, expected, finding_text, intro, lines, section_lines  # noqa: F401
 
 MODES = ("report", "enforce", "off")
 FIELD = r"(?:^\s*-\s*|·\s*){}:\s*([^·\n]*)"
@@ -82,7 +82,7 @@ def split_blocks(text, pattern=BLOCK):
 def summary_block(record):
     """Return the lines of the driver's block in an item's run summary: the intro, then the record's lines."""
     first, *rest = lines(record)
-    return [INTRO, f"- {first}", *rest]
+    return [intro([record]), f"- {first}", *rest]
 
 
 def read_text(path):
