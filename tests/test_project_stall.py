@@ -197,7 +197,7 @@ class Command(unittest.TestCase):
         self.assertNotIn("--session-id", project_run.session_argv("claude", "p", ["git status"]))
 
     def test_an_agent_command_override_gets_no_session_id(self):
-        argv = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__", session_id=SID)
+        argv = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __MODE__", session_id=SID)
         self.assertNotIn("--session-id", argv)
 
 
@@ -272,7 +272,7 @@ class Watchdog(Layout):
 
     def test_a_session_that_writes_nothing_is_stopped_and_marked_stalled(self):
         finished, entry, status, seconds = self.session(
-            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 30 __PROMPT__")
+            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 30 __PROMPT__ __MODE__")
         self.assertFalse(finished)
         self.assertEqual(entry["stalled"], 1)
         self.assertLess(seconds, 10)
@@ -282,7 +282,7 @@ class Watchdog(Layout):
     def test_a_session_that_keeps_writing_is_not_stopped(self):
         main = self.main_path()
         finished, entry, _, seconds = self.session(
-            f"{shlex.quote(sys.executable)} {shlex.quote(self.writer)} {shlex.quote(main)} 2.5 {SID} __PROMPT__")
+            f"{shlex.quote(sys.executable)} {shlex.quote(self.writer)} {shlex.quote(main)} 2.5 {SID} __PROMPT__ __MODE__")
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
         self.assertGreater(seconds, 2.0)  # it ran 5 times the stall window
@@ -290,7 +290,7 @@ class Watchdog(Layout):
     def test_a_session_that_grows_a_sub_agent_transcript_is_not_stopped_either(self):
         finished, entry, _, _ = self.session(
             f"{shlex.quote(sys.executable)} {shlex.quote(self.writer)} "
-            f"{shlex.quote(self.agent_path('a1'))} 2.0 {SID} __PROMPT__")
+            f"{shlex.quote(self.agent_path('a1'))} 2.0 {SID} __PROMPT__ __MODE__")
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
 
@@ -306,7 +306,7 @@ class Watchdog(Layout):
 
     def test_none_turns_the_watchdog_off(self):
         finished, entry, _, seconds = self.session(
-            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 2.0 __PROMPT__", stall=None)
+            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 2.0 __PROMPT__ __MODE__", stall=None)
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
         self.assertGreater(seconds, 1.5)
@@ -319,7 +319,7 @@ class Watchdog(Layout):
         put_rows(self.main_path(), [assistant("msg_1"), row("cost-state", totalCostUSD=0.75)])
         put_rows(self.agent_path("a1"), [assistant("msg_2")])
         finished, entry, status, _ = self.session(
-            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 30 __PROMPT__")
+            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 30 __PROMPT__ __MODE__")
         self.assertEqual(entry["stalled"], 1)
         totals = status["totals"]
         self.assertEqual((totals["tokens"], totals["usd"], totals["sessions_measured"], totals["sessions_costed"]),
@@ -327,12 +327,12 @@ class Watchdog(Layout):
 
     def test_a_session_that_ends_without_output_is_counted_from_its_transcripts(self):
         put_rows(self.main_path(), [assistant("msg_1")])
-        finished, _, status, _ = self.session(f"{shlex.quote(sys.executable)} -c pass __PROMPT__", stall=None)
+        finished, _, status, _ = self.session(f"{shlex.quote(sys.executable)} -c pass __PROMPT__ __MODE__", stall=None)
         self.assertTrue(finished)
         self.assertEqual((status["totals"]["tokens"], status["totals"].get("sessions_costed", 0)), (1132, 0))
 
     def test_a_session_with_no_readable_transcript_stays_unmeasured(self):
-        _, _, status, _ = self.session(f"{shlex.quote(sys.executable)} -c pass __PROMPT__", stall=None)
+        _, _, status, _ = self.session(f"{shlex.quote(sys.executable)} -c pass __PROMPT__ __MODE__", stall=None)
         self.assertEqual((status["totals"]["tokens"], status["totals"]["sessions_measured"]), (None, 0))
 
 
