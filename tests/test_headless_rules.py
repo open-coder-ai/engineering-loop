@@ -395,9 +395,11 @@ class RulesInASettingsFile(unittest.TestCase):
             self.assertEqual(list(saved), ["permissions"])
             self.assertEqual(list(saved["permissions"]), ["allow"])
             self.assertGreater(len(saved["permissions"]["allow"]), 90)
-            # 44,497 bytes measured at the widest fixed root on Linux (posixpath). This does not measure Windows: the
-            # Windows rule form waits for the owner's Windows dry run.
-            self.assertLess(os.path.getsize(path), 45000, here)
+            # 45,085 bytes measured at the widest fixed root on Linux (posixpath), after run_in_checkout.py gained its
+            # plain-path rules (dry run 8, strict); 44,497 before. A regression tripwire: the settings travel as a
+            # file path, so no command-line limit applies. This does not measure Windows: the Windows rule form waits
+            # for the owner's Windows dry run.
+            self.assertLess(os.path.getsize(path), 45500, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):
@@ -414,7 +416,7 @@ class RulesInASettingsFile(unittest.TestCase):
     def test_the_built_in_tools_stay_on_the_command_line_and_a_stand_in_gets_no_settings(self):
         argv, _ = self.argv(SCRIPTS)
         self.assertEqual(argv[argv.index("--allowedTools") + 1], "Read,Glob,Grep,Edit,Write,Skill,Agent")
-        stand_in = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __ALLOWED__",
+        stand_in = project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __ALLOWED__ __MODE__",
                                             settings=os.path.join(tempfile.mkdtemp(), "x.json"))
         self.assertNotIn("--settings", stand_in)
 
@@ -438,7 +440,8 @@ class SpecsFolder(unittest.TestCase):
         self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"]))
 
     def test_a_stand_in_command_is_not_given_the_flag(self):
-        self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__", None, SPECS))
+        self.assertNotIn("--add-dir", project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __MODE__",
+                                                               None, SPECS))
 
     def test_the_driver_passes_the_specs_repo_when_it_starts_a_session(self):
         ctx = {"agent": "claude", "commands": ["git status"], "agent_command": None, "specs": SPECS,

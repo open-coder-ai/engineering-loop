@@ -114,8 +114,14 @@
       "Bash(python __ROOT__/scripts/__NAME__.py __SUB__ *)"
     ],
     "twin": [
-      "python ",
-      "python -B "
+      [
+        "python ",
+        "python -B "
+      ],
+      [
+        "python3 ",
+        "python3 -B "
+      ]
     ]
   }
 }
