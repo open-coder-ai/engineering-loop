@@ -834,9 +834,34 @@ def reached(repo, head, files):
     return False
 
 
+def driver_entries(project_dir):
+    """Return {item: entry} from the project's status.json as the driver wrote it, {} when it has none or is not one."""
+    path = os.path.join(project_dir, STATUS)
+    try:
+        items = json.loads(read_text(path)).get("items") if os.path.exists(path) else None
+    except (OSError, ValueError, AttributeError, UnicodeDecodeError):
+        return {}
+    return {name: entry for name, entry in items.items() if isinstance(entry, dict)} if isinstance(items, dict) else {}
+
+
+def item_merged(repo, head, entry, name, files):
+    """Say whether an earlier item is merged into head: status.json says merged, or a test it locked reached head.
+
+    A locked hash the file already had at the commit the driver recorded as the item's start (its base) was there
+    before the item, so reaching head says nothing about the item: only the hashes new since then count.
+    """
+    if entry.get("state") == "merged" and entry.get("spec") == name:
+        return True
+    base = entry.get("base")
+    if isinstance(base, str) and re.fullmatch(r"[0-9a-f]{40}", base):
+        files = {path: value for path, value in files.items() if digest_at(repo, base, path) != value}
+    return bool(files) and reached(repo, head, files)
+
+
 def unlocked_merged_items(repo, project_dir, head, before):
-    """Return finding lines for earlier items whose locked tests reached head but are not in the project lock."""
+    """Return finding lines for earlier items that are merged into head but whose tests are not in the project lock."""
     folder, data, found = os.path.dirname(os.path.abspath(project_dir)), project_lock(project_dir)[0], []
+    entries = driver_entries(project_dir)
     for number, name in loop_paths.numbered(folder):
         spec = os.path.join(folder, name)
         item = loop_paths.read_item(spec) if number < before and os.path.exists(os.path.join(spec, ITEM)) else None
@@ -846,7 +871,8 @@ def unlocked_merged_items(repo, project_dir, head, before):
             found.append(f"{item['item']} ({name}) has a committed tests lock that cannot be read, so whether its "
                          "tests reached this head cannot be told; a person restores it")
             continue
-        if not kept or not reached(repo, head, locked_files(kept)):
+        if not kept or not item_merged(repo, head, entries.get(item["item"]) or {}, name,
+                                       locked_files(kept)):
             continue
         for task, body in sorted(kept["tasks"].items()):
             held = data["tasks"].get(f"{item['item']}:{task}", {}).get("files", {}) if data else {}
