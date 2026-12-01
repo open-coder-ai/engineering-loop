@@ -83,6 +83,25 @@ class Deliver(LockedItem):
         reason = self.parked("not the first one the driver recorded", TEST, "a person must look")
         self.assertIn(f"tests_accepted to {self.lock_digest()}", reason)
 
+    def test_a_rewritten_lock_history_parks_the_item_with_no_driver_record(self):
+        self.loosen()  # the strong test stays in the item's commits; the lock is rewritten to the weak one
+        with open(self.lock_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["tasks"]["T01"]["files"][TEST] = check_tests_locked.digest(self.repo, TEST)
+        write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")  # a hand edit
+        self.git("add", "--", self.lock_path(), repo=self.specs)
+        self.git("commit", "-q", "--amend", "--no-edit", repo=self.specs)
+        self.verify_again()
+        self.parked("not the file as the item first committed it (tests/test_export.py)")
+
+    def test_the_committed_lock_is_judged_not_the_copy_in_the_folder(self):
+        with open(self.lock_path(), "rb") as handle:
+            clean = handle.read()
+        self.approve_change("reviewer-agent")  # committed with its change record
+        with open(self.lock_path(), "wb") as handle:
+            handle.write(clean)  # the folder copy shows no change, uncommitted
+        self.parked("records 1 change(s) to a locked test")
+
     def test_a_change_approved_by_reviewer_agent_parks_the_item(self):
         self.approve_change("reviewer-agent")
         self.parked("records 1 change(s) to a locked test", "approved by reviewer-agent", "a person must look")
@@ -117,7 +136,7 @@ class Deliver(LockedItem):
         os.remove(self.lock_path())
         self.commit_specs()
         self.verify_again()
-        self.parked("no longer in the lock", "the item has no tests lock")
+        self.parked("no longer in the lock", "the item has no committed tests lock")
 
 
 class Unlocked(LockedItem):
@@ -148,7 +167,8 @@ class NeverLocked(LockedItem):
 
     def test_an_item_with_no_tests_lock_that_adds_a_test_parks(self):
         self.assertFalse(os.path.exists(self.lock_path()))
-        self.parked("adds or changes test files no tests lock holds (tests/test_export.py)", "has no tests lock")
+        self.parked("adds or changes test files no tests lock holds (tests/test_export.py)",
+                    "has no committed tests lock")
 
 
 class Record(LockedItem):

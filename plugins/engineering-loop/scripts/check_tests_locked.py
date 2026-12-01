@@ -800,11 +800,8 @@ class UnreadableLock(Exception):
     """A tests lock is committed but is not one 'lock' writes."""
 
 
-def committed_lock(folder, spec, strict=False):
-    """Return the tests lock of a spec folder as committed in the specs repo's HEAD, None when there is none.
-
-    With strict, a committed lock that does not parse raises UnreadableLock instead of reading as none.
-    """
+def committed_lock_bytes(folder, spec):
+    """Return the bytes of a spec folder's tests lock as committed in the specs repo's HEAD, None when there is none."""
     top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                          encoding="utf-8", errors="replace",
                          check=False, timeout=GIT_TIMEOUT)
@@ -814,8 +811,17 @@ def committed_lock(folder, spec, strict=False):
     relative = os.path.relpath(os.path.join(os.path.realpath(folder), spec, LOCK), root).replace(os.sep, "/")
     shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{relative}"], capture_output=True, check=False,
                            timeout=GIT_TIMEOUT)
+    return shown.stdout if shown.returncode == 0 else None
+
+
+def committed_lock(folder, spec, strict=False):
+    """Return the tests lock of a spec folder as committed in the specs repo's HEAD, None when there is none.
+
+    With strict, a committed lock that does not parse raises UnreadableLock instead of reading as none.
+    """
+    content = committed_lock_bytes(folder, spec)
     try:
-        return parse_lock(shown.stdout) if shown.returncode == 0 else None
+        return parse_lock(content) if content is not None else None
     except InvalidLock as error:
         if strict:
             raise UnreadableLock(str(error)) from error

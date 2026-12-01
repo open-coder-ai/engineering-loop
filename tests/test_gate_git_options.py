@@ -258,7 +258,7 @@ COMMANDS = ("git -c diff.external='sh x' diff HEAD", "git -c core.fsmonitor=./x 
             "GIT_EDITOR='sh x' git commit --amend", "env GIT_SSH_COMMAND=x git fetch origin",
             "export GIT_PAGER=less", "EDITOR='sh x' git commit", "export PAGER=less; git log -1",
             "VISUAL=x python3 -c 1", "GIT_EXTERNAL_DIFF=x git diff")
-QUIET = ("git -c core.editor=true rebase --continue", "GIT_EDITOR=true git commit --no-edit",
+QUIET = ("git -c core.editor=true commit --no-edit", "GIT_EDITOR=true git commit --no-edit",
          "git -c core.pager=cat log -1", "GIT_PAGER=cat git log -1", "git -c core.editor=: status",
          "git config core.editor", "git config --get core.pager", "git -c color.ui=never log -1",
          "git config alias.st status", "PAGER= git log -1", "git config --file a.cfg core.editor 'sh x'",
@@ -285,7 +285,8 @@ class CommandSettings(ItemBase):
             self.assertIsNone(self.hook(command, env=self.person), ("K", command))
             self.assertIsNone(self.hook(command), ("item", command))
 
-    def test_an_editor_that_runs_nothing_on_an_amend_is_silent_for_a_person_and_the_amend_refused_in_an_item(self):
-        command = "GIT_EDITOR=true git commit --amend --no-edit"
-        self.assertIsNone(self.hook(command, env=self.person), ("K", command))
-        self.assertIn("git commit --amend in an item session", self.hook(command) or "", ("item", command))
+    def test_an_editor_that_runs_nothing_on_an_amend_or_rebase_is_silent_for_a_person_and_refused_in_an_item(self):
+        for command, refusal in (("GIT_EDITOR=true git commit --amend --no-edit", "git commit --amend in an item"),
+                                 ("git -c core.editor=true rebase --continue", "git rebase in an item session")):
+            self.assertIsNone(self.hook(command, env=self.person), ("K", command))
+            self.assertIn(refusal, self.hook(command) or "", ("item", command))

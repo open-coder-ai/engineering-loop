@@ -2178,6 +2178,23 @@ def amends(args):
     return False
 
 
+def moves_head(args, where):
+    """Say whether git reset's arguments move HEAD: no path is named and the target is a commit other than HEAD.
+
+    A target the gate cannot resolve is read as git reads it: a path, so HEAD stays.
+    """
+    if "--" in args or any(token.startswith("--pathspec-from-file") for token in args):
+        return False
+    named = [token for token in args if not token.startswith("-")]
+    if len(named) != 1:  # none: HEAD itself; two or more: a commit and paths
+        return False
+    if EXPANSION.search(named[0]) or UNREAD_REF.search(named[0]):
+        return True
+    target = (git(where, "rev-parse", "--verify", "--quiet", f"{named[0]}^{{commit}}", check=False) or "").strip()
+    head = (git(where, "rev-parse", "--verify", "--quiet", "HEAD", check=False) or "").strip()
+    return bool(target) and target != head
+
+
 def short_flags(args):
     """Return the letters of the short options in the arguments, each bundle read up to a letter with a value."""
     found = set()
@@ -2820,10 +2837,15 @@ class Judge:
         """
         if gate_gitargs.item_refusal(word):
             return [gate_gitargs.item_refusal(word)]
-        if word == "commit" and amends(args) and (loop_branch(where) is not None
-                                                  or gate_session.is_own_specs(where, start)):
+        guarded = word in ("commit", "reset", "rebase") and (loop_branch(where) is not None
+                                                             or gate_session.is_own_specs(where, start))
+        if guarded and word == "commit" and amends(args):
             return ["git commit --amend in an item session replaces a commit in the specs repo or on a loop branch, "
                     "which could drop a locked test or a record the driver reads. Make a new commit instead."]
+        if guarded and (word == "rebase" and event or word == "reset" and moves_head(args, where)):
+            return [f"git {word} in an item session moves HEAD off the commits already made in the specs repo or on "
+                    "a loop branch, which could drop a locked test or a record the driver reads. Make a new commit "
+                    "instead; `git reset -- <path>` and `git restore --staged <path>` unstage a file."]
         if not event and word not in ("checkout", "switch", "branch", "update-ref", "push", "worktree"):
             return []
         words = args[:args.index("--")] if "--" in args and word == "checkout" else args

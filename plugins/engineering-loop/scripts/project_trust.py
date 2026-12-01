@@ -212,14 +212,14 @@ def first_lock_hashes(kept, spec, locks):
     return kept
 
 
-def lock_park(first, lock, accepted, digest, unlocked=()):
+def lock_park(first, lock, accepted, digest, unlocked=(), rewritten=()):
     """Return why an item parks over its own tests lock, else None: a person must look before it is delivered.
 
     first is {file: the first hash the driver recorded}, lock the item lock as committed (None for none), accepted
     the lock hash a person accepted in status.json and digest the committed lock's hash. A change the lock records
     (whatever its approver), a hash other than the first one recorded, or a recorded file the lock no longer holds
-    parks the item, and so does a test file the item adds or changes that no lock holds (unlocked), unless a person
-    accepted exactly this lock.
+    parks the item, and so does a test file the item adds or changes that no lock holds (unlocked) or a locked hash
+    that is not the file as the item first committed it (rewritten), unless a person accepted exactly this lock.
     """
     if accepted and accepted == digest:
         return None
@@ -238,6 +238,8 @@ def lock_park(first, lock, accepted, digest, unlocked=()):
         found.append(f"a locked test's hash is not the first one the driver recorded ({', '.join(moved)})")
     if gone:
         found.append(f"a test the driver recorded as locked is no longer in the lock ({', '.join(gone)})")
+    if rewritten:
+        found.append(f"a locked test's hash is not the file as the item first committed it ({', '.join(rewritten)})")
     if unlocked:
         found.append(f"it adds or changes test files no tests lock holds ({', '.join(sorted(unlocked))})")
     return "; ".join(found) or None
