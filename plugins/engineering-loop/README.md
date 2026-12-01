@@ -525,8 +525,8 @@ A person runs it in their own terminal: `start`, `resume`, `status`, `stop`, `fi
 backlog item. It never opens or merges a pull request, never pushes to the default branch, and in the project folder it edits only `status.json` and `status.md`, commits
 the project's `tests-lock.json` as items merge, and writes the final record `project-verify.md` at `finish`.
 
-- **Permission mode.** Preflight's `Permissions:` line: `auto` is the recommended mode; `strict` (the default when the
-  line is left out) is experimental. In live dry run 8 strict mode's allow list did not carry an item session to
+- **Permission mode.** Preflight's `Permissions:` line: `auto` is the recommended mode and the one used when the line
+  is left out; `strict` is experimental. In live dry run 8 strict mode's allow list did not carry an item session to
   completion: it denied 15 Bash calls and 1 PowerShell call (no rule allows `status`, `log` or `diff` after `git -C`,
   ordinary shell tools in compound commands, script paths built from a shell variable).
 - **What it trusts.** The unit-test commands, the budget, the time limit and the project branch come only from

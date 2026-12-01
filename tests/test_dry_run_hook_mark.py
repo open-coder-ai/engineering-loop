@@ -1,5 +1,5 @@
 """Tests for G3 part 2: a project dry run's report prints what the gate's hook saw of the driver's environment, and
-checks that every hook call in the production repo saw the item-session mark."""
+checks that every hook call the gate counted in the production repo saw the item-session mark."""
 import json
 import os
 import sys
@@ -14,7 +14,7 @@ sys.path.insert(0, SCRIPTS)
 import dry_run  # noqa: E402
 import loop_paths  # noqa: E402
 
-CHECK = "every hook call in the production repo saw the driver's item-session mark"
+CHECK = "every hook call the gate counted in the production repo on a loop branch saw the driver's item-session mark"
 
 
 class HookMarkReport(Sandbox):

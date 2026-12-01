@@ -144,5 +144,17 @@ class PlatformSupport(unittest.TestCase):
             self.assertRegex(text, r"Windows is not supported yet[^.]*test suite and strict mode are not green", name)
 
 
+class DriverModeDocs(unittest.TestCase):
+    """RB: a preflight with no Permissions line runs in auto, and a custom agent command takes __MODE__."""
+
+    def test_the_template_and_the_reference_say_what_the_driver_does(self):
+        template = read(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "templates",
+                                     "project-preflight.md"))
+        self.assertIn("Leave the line out for auto.", template)
+        self.assertNotIn("Leave the line out for strict", template)
+        reference = re.sub(r"\s+", " ", read(os.path.join(ROOT, "docs", "reference.md")))
+        self.assertIn("a strict run with this override is refused unless the command contains `__MODE__`", reference)
+
+
 if __name__ == "__main__":
     unittest.main()
