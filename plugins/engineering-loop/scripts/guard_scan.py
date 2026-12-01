@@ -11,8 +11,8 @@ import traceback
 from guard_checks import report
 from guard_checks.base import DATA, GUARDRAILS, ChangedFile, Finding, compiled, data  # noqa: F401
 from guard_checks.gitchange import changed_files
-from guard_checks.secrets import fixture_marker_used, secret_file_name, secret_pattern
-from guard_checks.supply_chain import install_script, lockfile_without_manifest, unpinned_action
+from guard_checks.secrets import COVERED, fixture_marker_used, secret_file_name, secret_pattern
+from guard_checks.supply_chain import install_script, lockfile_without_manifest, unparsable_manifest, unpinned_action
 from guard_checks.text_checks import invisible_char, unconditional_test_skip
 from loop_md import console_replace, stop
 
@@ -52,6 +52,13 @@ def added_findings(check, change, before):
         else:
             new.append(item)
     return new
+
+
+def disclosed(items):
+    """Drop a covered-line marker finding in a file whose marker line is itself new: that one shows the whole file."""
+    whole = {item.file for item in items if item.check == "secrets/fixture-marker-used"
+             and not item.key.startswith(COVERED)}
+    return [item for item in items if not (item.key.startswith(COVERED) and item.file in whole)]
 
 
 def load_index(path):
@@ -96,15 +103,16 @@ def scan(change, pack):
     found = {}
     for check in pack["checks"]:
         for view in views(change) if data("checks.json").get(check, {}).get("all_readings") else [change]:
-            for item in added_findings(REGISTRY[check], view, baseline(view)):
+            for item in disclosed(added_findings(REGISTRY[check], view, baseline(view))):
                 found.setdefault((item.check, item.file, item.line), item)
     refuse = pack["mode"] == "enforce" and pack.get("unscanned", "fail") == "fail"
     skipped = [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
                        "blocker" if refuse else "warning", file.skipped)
                for file in change if file.skipped in ("too-large", "unreadable")]
-    skipped += [Finding("scan/file-not-scanned", item.file, 0, "the file was not scanned (package.json does not parse)",
-                        "blocker" if refuse else "warning", "unparsable")
-                for item in found.values() if item.check == "supply-chain/install-script" and item.key == "unparsable"]
+    if "supply-chain/install-script" in pack["checks"]:  # a changed manifest that does not parse, whatever its base
+        skipped += [Finding("scan/file-not-scanned", file.path, 0, "the file was not scanned (package.json does not "
+                            "parse)", "blocker" if refuse else "warning", "unparsable")
+                    for file in change if file.new != file.old and unparsable_manifest(file)]
     skipped += [Finding("scan/submodule-not-scanned", file.path, 0, "a submodule is not scanned", "minor", "submodule")
                 for file in change if file.skipped == "submodule"]
     return list(found.values()) + skipped

@@ -6,7 +6,9 @@ import re
 import loop_gate
 from loop_md import stop
 
-from guard_checks.base import compiled, data, finding, lines_of
+from guard_checks.base import Finding, compiled, data, finding, lines_of
+
+COVERED = "covered: "  # the key prefix of a secret-shaped line a file marker covers
 
 
 def is_test_file(path):
@@ -38,35 +40,48 @@ def marked_lines(file):
     return set(used), used
 
 
+def secret_lines(file):
+    """Return the (number, line) pairs of a file's new text that hold a secret-shaped value, marked or not."""
+    pattern, rules = compiled("secret_patterns.json"), data("secret_patterns.json")
+    limit, quick, memo, found = rules["max_line"], re.compile(rules["prefilter"]), {}, []
+    for number, line in lines_of(file.new) if file.new is not None else []:
+        if not quick.search(line):
+            continue
+        if line not in memo:
+            memo[line] = any(pattern.search(line[start:start + limit]) for start in range(0, len(line), limit - 256))
+        if memo[line]:
+            found.append((number, line))
+    return found
+
+
 def secret_pattern(change):
     """Report a secret-shaped value on a line, unless a fixture marker in a test file covers the line."""
-    pattern, rules = compiled("secret_patterns.json"), data("secret_patterns.json")
-    limit, quick, found = rules["max_line"], re.compile(rules["prefilter"]), []
+    found = []
     for file in change:
-        if file.new is None:
-            continue
-        covered, _ = marked_lines(file)
-        memo = {}
-        for number, line in lines_of(file.new):
-            if number in covered or not quick.search(line):
-                continue
-            if line not in memo:
-                memo[line] = any(pattern.search(line[start:start + limit])
-                                 for start in range(0, len(line), limit - 256))
-            if memo[line]:
-                found.append(finding("secrets/credential-pattern", file, number,
-                                     "a secret-shaped value is added", line))
+        covered = marked_lines(file)[0]
+        found += [finding("secrets/credential-pattern", file, number, "a secret-shaped value is added", line)
+                  for number, line in secret_lines(file) if number not in covered]
     return found
 
 
 def fixture_marker_used(change):
-    """Report, as a note, each line that marks a made-up value as a test fixture, so a reviewer sees the claim."""
+    """Report, as a warning, each line that marks a made-up value as a test fixture, so a reviewer sees the claim.
+
+    A file marker covers lines added after it too, so each secret-shaped line it covers is also reported on its own
+    line: a secret added later under an old marker is a new finding, not hidden behind the marker's old one. The
+    scan drops these where the marker line itself is new, since that finding already shows the whole file.
+    """
     found = []
     for file in change:
         numbered = dict(lines_of(file.new)) if file.new is not None else {}
+        covered, used = marked_lines(file)
         found += [finding("secrets/fixture-marker-used", file, number,
                           "this line is marked as a test fixture and is not scanned for secrets", numbered[number],
-                          "warning") for number in marked_lines(file)[1]]
+                          "warning") for number in used]
+        found += [Finding("secrets/fixture-marker-used", file.path, number,
+                          "a secret-shaped value on this line is not reported: the file's fixture marker covers it",
+                          "warning", COVERED + line.strip())
+                  for number, line in secret_lines(file) if number in covered and number not in used]
     return found
 
 
