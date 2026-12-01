@@ -1,7 +1,7 @@
 ---
 name: dry-run
 description: Try the engineering loop end to end on a built-in use case, in a throwaway sandbox on this machine or cloud session, without pushing to a git host or opening a pull request. Use when the user says "dry run", wants to see the loop work before using it on a real repo, or wants to check that the loop works in this agent.
-argument-hint: "[--keep] [--case name]"
+argument-hint: "[--keep] [--case name] [--permissions strict|auto]"
 ---
 
 # Engineering loop: dry run
@@ -47,7 +47,8 @@ sandbox's only remote is a bare repository on this disk.
   A first run on a real repo is still the next step after a dry run passes.
 
 Flags: `--keep` leaves the sandbox in place after a passing run. `--case [name]` picks the built-in use case; without
-it the dry run uses `word-count`.
+it the dry run uses `word-count`. `--permissions strict|auto` (a project case only) is passed to `start`, which writes
+that mode into the sandbox's preflight before approving it; without it the case's own mode holds.
 
 | Case | What it shows |
 | --- | --- |
@@ -63,7 +64,8 @@ it the dry run uses `word-count`.
 This case is not a run of one spec. The sandbox holds a tiny project whose project folder (brief, rules, decisions,
 a backlog of three items where W002 comes after W001, preflight, human checks) is already approved, and the thing
 under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 above for it.
-1. Build the sandbox with `dry_run.py start --case project-three-items`. **Say on screen, in your own words, what
+1. Build the sandbox with `dry_run.py start --case project-three-items` (add `--permissions strict` to run the item
+   sessions under the strict allow list; the case's own preflight says auto). **Say on screen, in your own words, what
    `start` prints about the approval:** the script approved the project folder for this sandbox only; a real project
    is approved by a person in their own terminal, never by a script or an agent.
 2. `start` prints the driver command, with a sandbox preflight in place of the real one (the real one asks GitHub and
@@ -84,5 +86,10 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    - nothing was pushed to the default branch (it is where the sandbox started, in origin and here);
    - the project lock holds each item's tests and every locked test is unchanged on the project branch;
    - `project-verify.md` passes `project_verify.py check`, so a stale or unjudged record fails;
-   - the approved project folder is unchanged.
+   - the approved project folder is unchanged;
+   - with `--permissions`, every item session ran in that mode.
+
+   After the checks, `NOTE` lines give each item's session count and mode, and every call each driver session was
+   denied (from its JSON result's `permission_denials`): the tool and the start of its command. A session whose
+   output has no such list is named as unknown, never counted as zero.
 4. Tell the person the verdict and where the sandbox is; clean up as in step 7.
