@@ -124,7 +124,7 @@ class Case(RepoCase):
 
     def agent_command(self):
         """Return the command line that probes with the stand-in agent."""
-        return f"{sys.executable} {self.agent} __PROMPT__"
+        return f"{sys.executable} {self.agent} __PROMPT__ __MODE__"
 
     def status(self, check, **changes):
         """Run one check by its function and return (status, message)."""
@@ -638,7 +638,7 @@ class Agent(Case):
 
     def test_fails_when_the_session_runs_too_long(self):
         slow = stand_in(self.tools, "slow", "#!{python}\nimport time\ntime.sleep(30)\n")
-        status, message = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__",
+        status, message = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__ __MODE__",
                                       timeout=1)
         self.assertEqual((status, "did not finish" in message), ("FAIL", True))
 
@@ -667,7 +667,7 @@ class Agent(Case):
         self.assertEqual((status, "no agent tool on PATH" in message), ("SKIP", True))
 
     def test_skips_a_named_command_that_does_not_exist(self):
-        status, message = self.status(preflight.check_agent, agent_command="no-such-agent-tool -p __PROMPT__")
+        status, message = self.status(preflight.check_agent, agent_command="no-such-agent-tool -p __PROMPT__ __MODE__")
         self.assertEqual(status, "SKIP")
 
     def test_the_default_command_is_the_headless_entry_for_claude(self):

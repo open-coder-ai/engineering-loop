@@ -66,6 +66,9 @@ git("add", "-A")
 git("commit", "-q", "-m", "tests " + item)
 run(world["prod"], sys.executable, world["locker"], "lock", spec, "--task", "T01", "--commit", git("rev-parse", "HEAD"),
     "--repo", world["prod"])
+lock = os.path.join(spec, "tests-lock.json")
+git("add", "--", lock, repo=world["specs"])  # the build stage commits the lock it wrote
+git("commit", "-q", "-m", "build T01 tests lock " + item, "--", lock, repo=world["specs"])
 write("tally/%s.py" % module, '"""One piece of tally."""\\n\\n\\ndef %s():\\n    """Return true."""\\n    return True\\n' % function)
 git("add", "-A")
 git("commit", "-q", "-m", item)
@@ -107,7 +110,7 @@ class ProjectDryRun(Sandbox):
         sandbox_preflight = f"{sys.executable} {os.path.join(SCRIPTS, 'dry_run.py')} preflight __FOLDER__"
         done = subprocess.run(
             [sys.executable, os.path.join(SCRIPTS, "project_run.py"), command, "--repo", self.production,
-             "--agent-command", f"{sys.executable} {self.agent} __PROMPT__", "--preflight", sandbox_preflight,
+             "--agent-command", f"{sys.executable} {self.agent} __PROMPT__ __MODE__", "--preflight", sandbox_preflight,
              "--gate-check", f"{sys.executable} -c pass"],
             capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=300)
         return done.returncode, done.stdout + done.stderr

@@ -36,6 +36,7 @@ import time
 import uuid
 
 import check_backlog
+import check_sizing
 import check_tests_locked
 import gate_unread
 import loop_paths
@@ -210,9 +211,9 @@ def read_preflight(text):
     default = (field(text, "Default branch") or "main").strip("[]` ")
     if not BRANCH.match(default):
         raise Refused(f"preflight.md names the default branch {default!r}, which is not a plain branch name")
-    hours = re.search(r"\[?\s*(\d+(?:\.\d+)?)\s*\]?\s*hours?", field(text, "Time limit per item") or "")
-    if not hours or float(hours.group(1)) <= 0:
-        raise Refused("preflight.md has no 'Time limit per item: [n] hours' line")
+    hours = check_backlog.item_hours(field(text, "Time limit per item"))
+    if hours is None:
+        raise Refused("preflight.md has no 'Time limit per item: [n] hours' line with a positive number of hours")
     budget = setting(text, "Budget")
     limits = {unit: count(budget, unit) for unit in ("sessions", "tokens", "hours")}
     if budget is None or "missing" in limits.values():
@@ -240,7 +241,7 @@ def read_preflight(text):
         (later if LATER in value.lower() else suite).extend(
             [] if value.strip("[]` .").lower() in ("", "none") else [
                 command.strip() for command in re.findall(r"`([^`]+)`", value)])
-    return {"branch": branch, "default": default, "hours": float(hours.group(1)), "limits": limits,
+    return {"branch": branch, "default": default, "hours": hours, "limits": limits,
             "session_limits": session_limits, "usd_cap": usd_cap,
             "stop_after": int(after.group()) if after else 3, "stall_minutes": stall, "permissions": permissions,
             "guard_scan": guard_scan, "guard_scan_required": guard_scan_required, "suite": suite, "later": later}
@@ -261,13 +262,16 @@ def stall_minutes(value):
 
 
 def permission_mode(value):
-    """Return the permission mode a session runs in: strict when the line is absent; Refused for any other value."""
+    """Return the permission mode a session runs in: auto when the line is absent (strict is experimental).
+
+    Raise Refused for any value but strict or auto.
+    """
     if value is None:
-        return "strict"
+        return "auto"
     word = value.strip("[]` ").lower()
     if word not in PERMISSIONS:
         raise Refused(f"preflight.md has 'Permissions: {value}', which is not one of: {', '.join(PERMISSIONS)} "
-                      "(leave the line out for strict)")
+                      "(leave the line out for auto)")
     return word
 
 
@@ -293,6 +297,9 @@ def tool_rules(commands):
         if not PREFIX.match(prefix) or word.startswith("-") or word.lower() in TOOLS or word.startswith("mcp__"):
             raise Refused(f"preflight.md allows {name!r} without a prompt: only a plain command such as `git status` "
                           "(a program name and plain words, no wildcard, no flag first) is accepted")
+        broad = check_backlog.prefix_problem(prefix)  # the approval's lint, again: an edited preflight is read here
+        if broad:
+            raise Refused(f"preflight.md allows {name!r} without a prompt, which is too broad: {broad}")
         rules.append(f"Bash({prefix} *)")
     return rules
 
@@ -337,9 +344,7 @@ def driver_rules(agent):
                         rule = rule.replace(token, value or "")
                     rules.append(rule)
     for where in roots:
-        for name in entry.get("scripts", []):
-            if name in entry.get("script_skills", {}):
-                continue  # no plain-path form: the one skill that runs it writes its skill-folder path
+        for name in entry.get("scripts", []):  # every script, a one-skill script too: an agent may write either path
             for sub in entry.get("script_subs", {}).get(name) or [None]:
                 for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
                     for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
@@ -349,11 +354,12 @@ def driver_rules(agent):
 
 
 def twinned(rules, entry):
-    """Return the project's command rules with each python one also written with its flag (python -B)."""
-    before, after = entry.get("twin", [None, None])
-    head, flagged = f"Bash({before}", f"Bash({after}"
-    extra = [flagged + rule[len(head):] for rule in rules if before and rule.startswith(head)
-             and not rule.startswith(flagged)]
+    """Return the project's command rules with each python one also written with its flag (python -B, python3 -B)."""
+    extra = []
+    for before, after in entry.get("twin") or []:
+        head, flagged = f"Bash({before}", f"Bash({after}"
+        extra += [flagged + rule[len(head):] for rule in rules
+                  if rule.startswith(head) and not rule.startswith(flagged)]
     return list(dict.fromkeys(rules + extra))
 
 
@@ -365,6 +371,9 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
+    if override:
+        launch_mode(agent, override, permissions)  # refused: a strict claim the command cannot carry
+        entry["permission_modes"] = vendor_modes(agent)  # __MODE__ in a custom command gets the agent's word
     rules = twinned(tool_rules(commands), entry) + driver_rules(agent)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
@@ -384,14 +393,43 @@ def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=No
     for unit, value in (limits or {}).items():
         flag = entry.get("limits", {}).get(unit)
         if value is not None and override:
-            raise Refused("--agent-command cannot carry the preflight's per-session limits; set 'Per session: none "
-                          "turns \u00b7 none usd' or drop the override")
+            raise Refused("--agent-command cannot carry the preflight's per-session limits or what is left of the "
+                          "project's usd cap; set 'Per session: none turns \u00b7 none usd', leave the usd cap off "
+                          "the Budget line, or drop the override")
         if value is not None:
             if not flag:
                 raise Refused(f"the agent {agent!r} has no known flag for a per-session {unit} limit; "
                               "set 'Per session' to none")
             argv += [word.replace("__LIMIT__", exact(unit, value)) for word in flag]
     return argv
+
+
+UNSET = "unset"  # recorded for a session whose custom command takes no mode word: the driver did not set its mode
+
+
+def vendor_modes(agent):
+    """Return the agent's permission mode words from headless.json, {} when it has none."""
+    entry = (read_json(HEADLESS) or {}).get(agent)
+    modes = entry.get("permission_modes") if isinstance(entry, dict) else None
+    return modes if isinstance(modes, dict) else {}
+
+
+def launch_mode(agent, override, permissions):
+    """Return the mode a session is recorded in: the one asked for, or UNSET for a custom command with no __MODE__.
+
+    Raise Refused when strict is asked of a custom command that takes no mode word, or of an agent with no word for
+    it: the driver could not set the mode, so the record would claim what it never set.
+    """
+    if not override:
+        return permissions
+    carries = any("__MODE__" in word for word in split_command(override))
+    if carries and permissions in vendor_modes(agent):
+        return permissions
+    if permissions == "strict":
+        raise Refused(f"--agent-command cannot run 'Permissions: strict' unless it takes __MODE__, and the agent "
+                      f"{agent!r} has a word for strict: the driver could not set the mode it would record; add "
+                      "__MODE__ to the command, or drop the override")
+    return UNSET
 
 
 def result_of_output(output):
@@ -1044,11 +1082,12 @@ def mark_lock_update(ctx, name):
     write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
 
-def record_state(ctx, files, replace=False, anchor=None):
+def record_state(ctx, files, replace=False, anchor=None, pending=None):
     """Save, outside the specs repo, the hashes accepted for the named files, the last session and the anchor.
 
     Files not named keep their record, unless replace: then only the named files are recorded. What this process
-    wrote is also kept in memory, so the next check does not depend on the file.
+    wrote is also kept in memory, so the next check does not depend on the file. A pending save (the status hashes
+    about to be written, with their anchor) is journalled until an anchor is recorded.
     """
     if not ctx.get("state"):
         return
@@ -1060,6 +1099,9 @@ def record_state(ctx, files, replace=False, anchor=None):
     ctx["written"] = dict(state["files"])
     if anchor is not None:
         state["anchor"] = ctx["anchor"] = anchor
+        state.pop("pending", None)
+    if pending is not None:
+        state["pending"] = pending
     if ctx.get("last_session"):
         state["last_session"] = ctx["last_session"]
     if ctx.get("plugin_files"):
@@ -1088,10 +1130,30 @@ def save(ctx, status, force=False):
     texts = {"status.json": json.dumps(status, indent=2) + "\n", "status.md": render(status)}
     hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in texts.items()}
     before = (read_json(ctx["state"]) or {}).get("files") or {} if ctx.get("state") else {}
-    record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts})
+    anchor = project_trust.anchor_of(status)
+    record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts},
+                 pending={**hashes, "anchor": anchor})  # a save cut off from here on is completed by resume
     write_atomic(ctx["status"], texts["status.json"])
     write_atomic(ctx["status_md"], texts["status.md"])
-    record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=project_trust.anchor_of(status))
+    record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=anchor)
+
+
+def finish_save(ctx, status, record):
+    """Return the anchor for a status read back: the journalled one when a save was cut off after writing it.
+
+    That save is completed here (status.md rewritten from status.json, both hashes and the anchor recorded), so the
+    driver's own interrupted write never reads as a hand edit. Any other status keeps the recorded anchor.
+    """
+    pending = record.get("pending")
+    if not isinstance(pending, dict) or ctx.get("written") is not None or \
+            pending.get("status.json") != sha256(ctx["status"]):
+        return ctx.get("anchor") or record.get("anchor")
+    text = render(status)
+    if hashlib.sha256(text.encode("utf-8")).hexdigest() != pending.get("status.md"):
+        return record.get("anchor")  # not the status that save wrote: judged against the recorded anchor
+    write_atomic(ctx["status_md"], text)
+    record_state(ctx, {name: [pending[name]] for name in ("status.json", "status.md")}, anchor=pending.get("anchor"))
+    return pending.get("anchor")
 
 
 def stage(repo, names, what):
@@ -1130,7 +1192,7 @@ def load_status(ctx, guard=True):
                            "project_run.py accept --repo <repo>, which pins it as it is now, and resume")
     if guard and ctx.get("state"):
         record = read_json(ctx["state"]) or {}
-        problem = project_trust.anchor_problem(status, ctx.get("anchor") or record.get("anchor"))
+        problem = project_trust.anchor_problem(status, finish_save(ctx, status, record))
         if problem:
             raise StateChanged(f"status.json does not match the driver's record: {problem}",
                                "a person to read status.json; then run project_run.py accept --repo <repo> to accept "
@@ -1217,7 +1279,7 @@ def run_preflight(ctx, reason=None, status=None):
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     probe = os.path.join(ctx["sessions_dir"], PROBE_GLOB.replace("*", uuid.uuid4().hex))
     env = {k: v for k, v in os.environ.items() if k not in (NO_PROBE, PROBE_USD)}
-    capped = (ctx.get("cfg") or {}).get("usd_cap") is not None and not ctx.get("agent_command")
+    capped = (ctx.get("cfg") or {}).get("usd_cap") is not None
     usd = session_usd(ctx, {"totals": probe_totals(ctx, status)}) if capped else None
     env.update({PROBE_OUT: probe, **({NO_PROBE: reason} if reason else {}),
                 **({PROBE_USD: exact("usd", usd)} if usd is not None else {}),
@@ -1233,17 +1295,31 @@ def probe_totals(ctx, status):
     """Return the totals with every probe record not yet counted added, renaming nothing: what the cap must see."""
     totals = {"sessions": 0, "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0, "tokens": None,
               **json.loads(json.dumps((status or {}).get("totals") or {}))}
+    counted = set((status or {}).get("probes_counted") or [])
     for path in sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB))):
-        totals["sessions"] += 1
-        add_usage(totals, output_of(path))
+        if os.path.basename(path) not in counted:
+            totals["sessions"] += 1
+            add_usage(totals, output_of(path))
     return totals
 
 
 def count_probes(ctx, status):
-    """Count each probe session the preflight recorded, in the totals like any other session, once each."""
-    for path in sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB))):
+    """Count each probe session the preflight recorded, in the totals like any other session, once each.
+
+    A record's name is kept in status["probes_counted"] with its debit, and the status holding both is saved before
+    the record is renamed: a crash at any point leaves a record that is counted on resume, or one the saved status
+    already names, which is then only renamed. Nothing is counted twice and nothing is lost.
+    """
+    counted = status.setdefault("probes_counted", [])
+    found = sorted(glob.glob(os.path.join(glob.escape(ctx["sessions_dir"]), PROBE_GLOB)))
+    fresh = [path for path in found if os.path.basename(path) not in counted]
+    for path in fresh:
         status["totals"]["sessions"] += 1
         add_usage(status["totals"], output_of(path))  # an empty record: no report, so the totals are a lower bound
+        counted.append(os.path.basename(path))
+    if fresh and ctx.get("status"):
+        save(ctx, status)  # the debit and the record's name together, before the record is renamed
+    for path in found:
         os.replace(path, path[:-len(".out")] + ".counted")
 
 
@@ -1490,12 +1566,11 @@ def run_session(ctx, status, prompt, entry=None):
     session_id = str(uuid.uuid4())
     held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
     ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
-    mode = ctx["cfg"].get("permissions", "strict")
-    limits = ctx["cfg"]["session_limits"]
-    if not ctx["agent_command"]:  # an override cannot carry a limit; the preflight refuses a limit with one
-        limits = {**limits, "usd": session_usd(ctx, status)}
+    asked = ctx["cfg"].get("permissions", "auto")
+    limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused any limit
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
-                        ctx["specs"], stem + ".settings.json", session_id, permissions=mode)
+                        ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
+    mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
     os.makedirs(ctx["sessions_dir"], exist_ok=True)
     totals["sessions"] += 1
     totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
@@ -1656,8 +1731,119 @@ def locked_test_changed(ctx, spec, tip, commit):
     return None if changed and project_unpark.accepted(spec, commit, ctx.get("state")) else changed
 
 
-def add_to_project_lock(ctx, spec, name):
-    """Copy the delivered item's lock entries into the project lock and commit that file in the specs repo."""
+ITEM_LOCKS = "item_locks"  # in the driver's hash record: each item's locked files and the first hash recorded
+
+
+def kept_item_locks(ctx):
+    """Return the first locked hashes the driver recorded, by spec folder; raise Refused when the record was changed.
+
+    Within a run the record is held in memory too, so a record rewritten under the driver stops it.
+    """
+    on_disk = (read_json(ctx["state"]) or {}).get(ITEM_LOCKS) if ctx.get("state") else None
+    on_disk = on_disk if isinstance(on_disk, dict) else {}
+    held = ctx.get(ITEM_LOCKS)
+    if held is None:
+        return json.loads(json.dumps(on_disk))
+    if ctx.get("state") and on_disk != held:
+        raise Refused(f"the locked test hashes in {RECORD} were changed outside the driver")
+    return json.loads(json.dumps(held))
+
+
+def record_item_lock(ctx, spec):
+    """At the end of an item session, record in the driver's own record the first hash of each file its lock holds.
+
+    The committed lock and the one in the folder are both read; a hash already recorded is never replaced.
+    """
+    if not spec:
+        return
+    name, locks = os.path.basename(spec), []
+    with contextlib.suppress(check_tests_locked.UnreadableLock):
+        locks.append(check_tests_locked.committed_lock(os.path.dirname(spec), name, strict=True))
+    with contextlib.suppress(OSError, ValueError, check_tests_locked.InvalidLock):
+        with open(check_tests_locked.lock_path(spec), "rb") as handle:
+            locks.append(check_tests_locked.parse_lock(handle.read()))
+    kept = project_trust.first_lock_hashes(kept_item_locks(ctx), name, [lock for lock in locks if lock])
+    if not kept[name]:
+        kept.pop(name)
+    ctx[ITEM_LOCKS] = kept
+    if ctx.get("state"):
+        state = read_json(ctx["state"]) or {}
+        state[ITEM_LOCKS] = kept
+        os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+        write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+
+
+def unlocked_tests(ctx, spec, lock, tip, commit):
+    """Return the test files (check_sizing's patterns) the item's range adds or changes that no tests lock holds."""
+    code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "--diff-filter=AMT", "-z",
+                           f"{tip}..{commit}")
+    if code != 0:
+        raise Refused(f"cannot list the files the item changes: {output}")
+    project, bad = check_tests_locked.project_lock(os.path.join(os.path.dirname(spec), "project"))
+    if bad:
+        raise Refused(bad)
+    held = {**check_tests_locked.locked_files(project), **check_tests_locked.locked_files(lock or {"tasks": {}})}
+    return [name for name in output.split("\0") if name and check_sizing.is_test(name) and name not in held]
+
+
+def first_committed(ctx, lock, tip, commit):
+    """Return the locked files whose lock hash is not the file's content at the first commit of tip..commit that adds
+    or changes it: a lock rewritten after the test was committed, whatever the specs history shows."""
+    found = []
+    for name, value in sorted(check_tests_locked.locked_files(lock or {"tasks": {}}).items()):
+        code, output = run_git(ctx["production"], "log", "--reverse", "--format=%H", f"{tip}..{commit}", "--", name)
+        if code != 0:
+            raise Refused(f"cannot read the item's commits of {name}: {output}")
+        seen = (check_tests_locked.digest_at(ctx["production"], one, name) for one in output.split())
+        first = next((digest for digest in seen if digest), None)  # a commit that deletes it holds no content
+        if first and first != value:
+            found.append(name)
+    return found
+
+
+def tests_lock_park(ctx, item, entry, spec, tip, commit):
+    """Return why the item parks over its own tests lock: a recorded change (the rule ci --merge applies), a hash
+    other than the driver's first one or the one first committed, or a test file no lock holds.
+
+    The lock judged is the one committed in the specs repo, which a person and the merge check read. A person accepts
+    it by setting the item's tests_accepted to its hash in status.json.
+    """
+    content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    digest = hashlib.sha256(content).hexdigest() if content is not None else None
+    try:
+        lock = check_tests_locked.parse_lock(content) if content is not None else None
+    except (check_tests_locked.InvalidLock, UnicodeDecodeError):
+        return "its committed tests lock is not a lock 'lock' writes; a person must look"
+    first = kept_item_locks(ctx).get(os.path.basename(spec)) or {}
+    found = project_trust.lock_park(first, lock, entry.get("tests_accepted"), digest,
+                                    unlocked_tests(ctx, spec, lock, tip, commit),
+                                    first_committed(ctx, lock, tip, commit))
+    if not found:
+        return None
+    accept_it = (f"to accept this lock, set items.{item}.tests_accepted to {digest} and its state to running in "
+                 "status.json, run project_run.py accept --repo <repo>, then resume") if digest else \
+        "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
+        "person delivers it"
+    return f"{found}: a person must look; {accept_it}"
+
+
+ABSENT = "absent"  # an item's verified tests lock: the item locked none
+
+
+def spec_lock(spec):
+    """Return the sha256 of an item's tests-lock.json, or ABSENT when it has none: what its delivery checks read."""
+    return sha256(os.path.join(spec, "tests-lock.json")) or ABSENT
+
+
+def add_to_project_lock(ctx, spec, name, verified=None):
+    """Copy the delivered item's lock entries into the project lock and commit that file in the specs repo.
+
+    verified is the item lock its delivery checks read (spec_lock), recorded with the delivery: only that lock is
+    promoted, so one that changed or vanished after the checks stops here instead of being added or skipped.
+    """
+    if verified is not None and spec_lock(spec) != verified:
+        raise Refused(f"the item {name}'s tests-lock.json is not the one its delivery checks read (it changed or "
+                      "was removed after them); a person restores it from the specs repo, then resume")
     if not os.path.exists(os.path.join(spec, "tests-lock.json")):
         return
     check_pin(ctx)  # project-add is the plugin's script
@@ -1717,12 +1903,16 @@ def deliver(ctx, status, item, result, spec):
     start = status["items"][item].get("base")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
         return "parked", "project branch moved"
+    verified = spec_lock(spec)  # the item lock the checks below read; only this one is promoted
     broken = lock_refusal(ctx, spec, commit)
     if broken:
         return "failed", f"the project tests lock refuses the item tip: {broken}"
     changed = locked_test_changed(ctx, spec, tip, commit)
     if changed:
         return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
+    held = tests_lock_park(ctx, item, status["items"][item], spec, tip, commit)
+    if held:
+        return "parked", held
     with tempfile.TemporaryDirectory() as folder:  # the commit checked above, never the ref read again
         tree = suite_checkout(ctx, folder, commit, (
             ("fetch", "--quiet", repo, f"+{commit}:refs/remotes/origin/loop/{name}"),
@@ -1744,8 +1934,10 @@ def deliver(ctx, status, item, result, spec):
         check_orphans(status)
         if failing:
             return "failed", f"the suite fails on the item tip: {failing}"
+    if spec_lock(spec) != verified:
+        return "parked", "the item's tests-lock.json changed while its delivery checks ran; a person must check it"
     entry = status["items"][item]
-    entry.update(delivering=commit, spec=name)  # saved before the branch moves: resume reconciles
+    entry.update(delivering=commit, spec=name, spec_lock=verified)  # saved before the branch moves: resume reconciles
     if ctx.get("status"):
         save(ctx, status)
     if run_git(repo, "remote", "get-url", "origin")[0] == 0:
@@ -1758,8 +1950,9 @@ def deliver(ctx, status, item, result, spec):
     status["delivered_tip"] = commit  # the next delivery and the final record compare the branch with this
     ctx["suite_green"] = (commit, tuple(suite_of(ctx, status)))  # the suite, the gate and the push passed on commit
     entry["lock_pending"] = True  # the branch has moved; merged once its lock is in
-    add_to_project_lock(ctx, spec, name)
+    add_to_project_lock(ctx, spec, name, verified)
     entry.pop("lock_pending")
+    entry.pop("spec_lock")
     return None
 
 
@@ -1819,8 +2012,9 @@ def retry_locks(ctx, status):
                           "missing, so its tests lock update cannot be retried: restore the folder from the specs "
                           f"repo, or, if the item locked no tests, delete `lock_pending` from items.{item} in "
                           "status.json, run `accept`, then `resume`")
-        add_to_project_lock(ctx, spec, entry["spec"])
+        add_to_project_lock(ctx, spec, entry["spec"], entry.get("spec_lock"))  # none recorded before this field
         entry.pop("lock_pending")
+        entry.pop("spec_lock", None)
         entry["reason"] = None
         print(f"{item}: the project tests lock update that was pending is done")
     if pending:
@@ -1886,6 +2080,7 @@ def drive_item(ctx, status, item, prompt):
         print(f"{item}: starting a session (attempt {entry['attempts']})")
         run_session(ctx, status, prompt, entry)
         spec = spec_for(ctx, item, entry["floor"])
+        record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
         stalled = entry.pop("stalled", None)
         if stalled:
             entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes; raise `Stall after:` in "
@@ -2245,8 +2440,8 @@ def unpark(args):
     """Accept, as a person, a parked item's approved tests lock, so resume delivers the item; every check runs again.
 
     It is a person's step, as accept is: refused in an agent's shell and while a live driver holds the lock. The
-    acceptance (the item's commit and the lock's blob) is kept in the driver's record outside the specs repo, and
-    holds only while both are unchanged.
+    acceptance is the item's tests_accepted (the committed lock's sha256), saved through the driver so its hash
+    record holds it; it holds only while the lock and the item's commit are unchanged.
     """
     signal = check_backlog.agent_signal()
     if signal:
@@ -2264,22 +2459,18 @@ def unpark(args):
             raise Refused(f"{args.item} has no spec folder or full commit recorded, so there is nothing to deliver")
         print(f"{args.item} was parked: {entry.get('reason')}")
         try:
-            blob, approved = project_unpark.approved_lock(spec, args.item)
+            digest, approved = project_unpark.approved_lock(spec, args.item)
         except ValueError as error:
             raise Refused(str(error))
         for one in approved:
             print(f"- {one['file']}: {one['from'][:12]} -> {one['to'][:12]}, approved by {one['approved_by']}: "
                   f"{one['reason']}")
-        record = read_json(ctx["state"]) or {}
-        record.setdefault("unparked", {})[entry["spec"]] = {"item": args.item, "commit": commit, "lock": blob,
-                                                            "at": now()}
-        write_atomic(ctx["state"], json.dumps(record, indent=2) + "\n")
-        entry.update(state="waiting", reason=None)
+        entry.update(tests_accepted=digest, state="running", reason=None)  # the acceptance tests_lock_park reads
         save(ctx, status)
         publish(ctx, f"project status: {args.item} unparked by a person")
     finally:
         drop_lock(ctx)
-    print(f"accepted {args.item}'s tests lock (blob {blob[:12]}) for commit {commit[:12]}")
+    print(f"accepted {args.item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
     print("next: project_run.py resume --repo <repo>; the item's checks all run again before it is delivered")
     return 0
 
@@ -2329,7 +2520,8 @@ def main(argv=None):
         ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
                            "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
                            "decision to trust them, and names the files changed since the last pin"),
-        ("unpark", unpark, "accept a parked item's approved tests lock as a person, so resume delivers it"),
+        ("unpark", unpark, "accept a parked item's committed tests lock as a person (its tests_accepted in "
+                           "status.json), so resume delivers it after every check runs again"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
@@ -2338,7 +2530,8 @@ def main(argv=None):
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
         sub.add_argument("--agent", default="claude", help="the agent tool whose headless command starts sessions")
         sub.add_argument("--agent-command", help="start sessions with this command line; __PROMPT__ and __ALLOWED__ "
-                                                 "stand for the prompt and the allowed tools")
+                                                 "stand for the prompt and the allowed tools, __MODE__ for the "
+                                                 "agent's permission mode word (strict needs it)")
         sub.add_argument("--gh", default="gh", help="the gh command line")
         sub.add_argument("--backlog-check", help="command line of the approval check; __FOLDER__ is the project folder")
         sub.add_argument("--preflight", help="command line of the preflight check; __FOLDER__ is the project folder; "

@@ -1,18 +1,17 @@
-"""A person's acceptance of a parked item's approved tests lock (`project_run.py unpark`), read by the driver and gate.
+"""A person's acceptance of a parked item's tests lock (`project_run.py unpark`), read by the driver and the gate.
 
-The acceptance names the item's spec folder, its commit and the blob of its tests lock. It is kept in the driver's
-hash record, outside the specs repo, and holds only while the commit and the committed lock are those the person saw.
+The acceptance is the item's `tests_accepted` in status.json (the sha256 of its committed tests lock), written through
+the driver's save, so the driver's hash record outside the specs repo holds that status.json. It counts only while
+status.json is the one the record holds, the lock is the one accepted and the commit is the item's.
 """
 import hashlib
 import json
 import os
-import subprocess
 
 import check_tests_locked
 import loop_paths
 
 LOCK_NAME = "tests-lock.json"
-GIT_TIMEOUT = 120
 
 
 def state_path(folder):
@@ -21,24 +20,16 @@ def state_path(folder):
     return os.path.join(loop_paths.home(), "project-run", f"{os.path.basename(folder)}-{tag}.state.json")
 
 
-def git(folder, *args):
-    """Return git's stripped output in a folder, or None when it fails."""
+def lock_digest(spec):
+    """Return the sha256 of the spec folder's tests lock as committed in the specs repo, when the file on disk is it."""
+    content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
     try:
-        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.SubprocessError):
+        with open(os.path.join(spec, LOCK_NAME), "rb") as handle:
+            disk = handle.read()
+    except OSError:
         return None
-    return done.stdout.strip() if done.returncode == 0 else None
-
-
-def lock_blob(spec):
-    """Return the blob of the spec folder's tests lock when it is committed in the specs repo as it is on disk."""
-    path = os.path.join(spec, LOCK_NAME)
-    if not os.path.isfile(path):
-        return None
-    kept = git(spec, "rev-parse", "--verify", "--quiet", f"HEAD:./{LOCK_NAME}")
-    disk = git(spec, "hash-object", "--", LOCK_NAME)
-    return kept if kept and kept == disk else None
+    same = content is not None and content.replace(b"\r\n", b"\n") == disk.replace(b"\r\n", b"\n")
+    return hashlib.sha256(content).hexdigest() if same else None  # line endings as a checkout writes them
 
 
 def read_record(path):
@@ -52,22 +43,37 @@ def read_record(path):
 
 
 def accepted(spec, commit, record=None):
-    """Say whether a person unparked this spec folder's commit with its tests lock exactly as committed now."""
-    record = read_record(record or state_path(os.path.dirname(spec)))
-    entry = (record.get("unparked") or {}).get(os.path.basename(spec)) if isinstance(record.get("unparked"),
-                                                                                   dict) else None
-    if not (isinstance(entry, dict) and commit and entry.get("commit") == commit.lower() and entry.get("lock")):
+    """Say whether a person accepted this spec folder's committed tests lock for this commit, through the driver.
+
+    status.json must be one the driver's record holds (a hand edit the driver did not write counts for nothing), and
+    its item for this folder must name the commit and hold the committed lock's sha256 as tests_accepted.
+    """
+    folder = os.path.dirname(spec)
+    try:
+        with open(os.path.join(folder, "project", "status.json"), "rb") as handle:
+            raw = handle.read()
+        status = json.loads(raw)
+    except (OSError, ValueError):
         return False
-    return entry["lock"] == lock_blob(spec)
+    kept = (read_record(record or state_path(folder)).get("files") or {})
+    kept = kept.get("status.json") if isinstance(kept, dict) else None
+    if not (isinstance(kept, list) and hashlib.sha256(raw).hexdigest() in kept and isinstance(status, dict)):
+        return False
+    items = status.get("items") if isinstance(status.get("items"), dict) else {}
+    entry = next((one for one in items.values() if isinstance(one, dict) and one.get("spec") == os.path.basename(spec)),
+                 None)
+    digest = lock_digest(spec)
+    return bool(entry and commit and digest and str(entry.get("commit") or "").lower() == commit.lower()
+                and entry.get("tests_accepted") == digest)
 
 
 def approved_lock(spec, name):
-    """Return (the blob of the item's tests lock, its approved changes); raise ValueError when there is none to accept.
+    """Return (the sha256 of the item's committed tests lock, its approved changes); raise ValueError when none.
 
     The lock must be committed in the specs repo as it is on disk, read as a lock, and record an approved change.
     """
-    blob = lock_blob(spec)
-    if not blob:
+    digest = lock_digest(spec)
+    if not digest:
         raise ValueError(f"{name}'s tests lock is not committed in the specs repo as it is on disk; commit it, then "
                          "unpark")
     try:
@@ -80,4 +86,4 @@ def approved_lock(spec, name):
     if not approved:
         raise ValueError(f"{name}'s tests lock records no approved change to a locked test, so there is nothing to "
                          "accept")
-    return blob, approved
+    return digest, approved

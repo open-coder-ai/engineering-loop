@@ -319,10 +319,11 @@ class Unit(unittest.TestCase):
 
     def test_an_agent_command_override_cannot_carry_a_limit(self):
         with self.assertRaises(project_run.Refused) as caught:
-            project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__", {"turns": 3.0, "usd": None})
+            project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __MODE__",
+                                     {"turns": 3.0, "usd": None})
         self.assertIn("--agent-command", str(caught.exception))
-        self.assertEqual(project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__",
-                                                  {"turns": None, "usd": None}), ["echo", "p"])
+        self.assertEqual(project_run.session_argv("claude", "p", ["git status"], "echo __PROMPT__ __MODE__",
+                                                  {"turns": None, "usd": None}), ["echo", "p", "dontAsk"])
 
     def test_limits_are_written_exactly_never_rounded_up(self):
         found = project_run.read_preflight(preflight(**{"Per session": "1234567 turns · 2.1234567 usd"}))
@@ -344,7 +345,7 @@ class Unit(unittest.TestCase):
     def test_a_running_session_writes_a_heartbeat_into_the_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp, "specs": tmp,
-                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(1.2)' __PROMPT__",
+                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(1.2)' __PROMPT__ __MODE__",
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                            "session_limits": {"turns": None, "usd": None}}}
@@ -597,7 +598,7 @@ class Unit(unittest.TestCase):
     def test_an_interrupted_session_ends_its_process_group_and_clears_the_status(self):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"agent": "claude", "commands": ["git status"], "production": tmp, "sessions_dir": tmp, "specs": tmp,
-                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(60)' __PROMPT__",
+                   "agent_command": f"{sys.executable} -c 'import time; time.sleep(60)' __PROMPT__ __MODE__",
                    "status": os.path.join(tmp, "status.json"), "status_md": os.path.join(tmp, "status.md"),
                    "cfg": {"hours": 1.0, "limits": {"sessions": None, "tokens": None, "hours": None},
                            "session_limits": {"turns": None, "usd": None}}}
@@ -827,7 +828,7 @@ class DriverFixes(unittest.TestCase):
     def session(self, hours, spent_hours, item_before=0.0):
         """Run run_session() against a stand-in that waits for the deadline; return the seconds it waited."""
         started = (datetime.datetime.now().astimezone() - datetime.timedelta(hours=spent_hours)).isoformat()
-        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": "x", "specs": "x", "sessions_dir": tempfile.mkdtemp(),
+        ctx = {"agent": "claude", "commands": ["git status"], "agent_command": "x __MODE__", "specs": "x", "sessions_dir": tempfile.mkdtemp(),
                "production": os.getcwd(), "cfg": {"hours": 1.0, "session_limits": {"turns": None, "usd": None},
                                                   "limits": {"hours": hours, "sessions": None, "tokens": None}}}
         status = {"totals": {"sessions": 0, "tokens": None, "started_at": started, "sessions_measured": 0},
@@ -933,7 +934,7 @@ class ProjectHarness(unittest.TestCase):
         agent = write(self.tmp, "agent.py", AGENT)
         self.gh = stand_in(self.tmp, "gh", GH)
         self.rc_script = write(self.tmp, "rc.py", RC)
-        self.agent_command = f"{sys.executable} {agent} __PROMPT__"
+        self.agent_command = f"{sys.executable} {agent} __PROMPT__ __MODE__"
         self.write_project()
 
     def set_identity(self, repo):

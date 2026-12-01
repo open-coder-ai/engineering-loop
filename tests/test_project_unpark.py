@@ -15,6 +15,7 @@ from test_project_deliver import shell_of
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
 import project_run  # noqa: E402
+import project_unpark  # noqa: E402
 import project_trust  # noqa: E402
 
 PERSON = shell_of("person:alice")
@@ -84,7 +85,7 @@ class Unpark(test_project_deliver.ProjectLock):
         self.ctx = self.driver_ctx()
         self.status = project_run.load_status(self.ctx)
         project_run.settle(self.status, BACKLOG)
-        if self.status["items"]["W002"]["state"] == "ready":
+        if self.status["items"]["W002"]["state"] in ("ready", "running"):
             self.drive()
             project_run.settle(self.status, BACKLOG)
 
@@ -94,7 +95,8 @@ class Unpark(test_project_deliver.ProjectLock):
         self.assertIn("tests/test_export.py", out)
         self.assertIn("approved by person:alice: W002 adds a case", out)
         self.resume()
-        self.assertEqual(self.states(), {"W001": "merged", "W002": "merged", "W003": "ready"}, self.status["items"]["W002"]["reason"])
+        self.assertEqual(self.states(), {"W001": "merged", "W002": "merged", "W003": "ready"},
+                         self.status["items"]["W002"]["reason"])
         self.assertEqual(self.project_head(), self.tip)
         self.assertIn("W002:T01", self.lock_file()["tasks"])
 
@@ -138,6 +140,34 @@ class Unpark(test_project_deliver.ProjectLock):
         write(self.repo, "src/later.py", "x = 1\n")
         self.commit(f"[{self.number}] T01: a commit after the person looked")
         self.assertTrue(edits(True), "another head commit is not the one accepted")
+
+    def hand_accept(self):
+        """Set W002's tests_accepted and state in status.json by hand, as an agent would, without the driver."""
+        path = os.path.join(self.folder, "project", "status.json")
+        with open(path, encoding="utf-8") as handle:
+            status = json.load(handle)
+        status["items"]["W002"].update(tests_accepted=project_unpark.lock_digest(self.second_spec), state="running")
+        write(self.folder, "project/status.json", json.dumps(status, indent=2) + "\n")
+
+    def test_a_hand_edited_acceptance_unparks_nothing_in_the_driver_or_the_gate(self):
+        self.hand_accept()
+        self.assertFalse(project_unpark.accepted(self.second_spec, self.tip, self.ctx["state"]))
+        found = loop_gate.rule_project_lock(self.repo, self.second_spec, int(self.number), ["tests/test_export.py"],
+                                            None, unparked=True)
+        self.assertTrue([line for line in found if "this change edits it" in line])
+        with self.assertRaises(project_run.StateChanged):
+            self.resume()
+        self.assertEqual(self.project_head(), self.first_tip)
+
+    def test_an_acceptance_counts_only_while_the_record_holds_that_status(self):
+        self.assertEqual(self.unpark(PERSON)[0], 0)
+        self.assertTrue(project_unpark.accepted(self.second_spec, self.tip, self.ctx["state"]))
+        with open(self.ctx["state"], encoding="utf-8") as handle:
+            record = json.load(handle)
+        record["files"]["status.json"] = ["0" * 64]
+        write(os.path.dirname(self.ctx["state"]), os.path.basename(self.ctx["state"]), json.dumps(record))
+        self.assertFalse(project_unpark.accepted(self.second_spec, self.tip, self.ctx["state"]))
+        self.assertFalse(project_unpark.accepted(self.second_spec, self.first_tip, None), "another commit")
 
     def test_only_a_parked_item_with_a_committed_lock_is_unparked(self):
         out = io.StringIO()

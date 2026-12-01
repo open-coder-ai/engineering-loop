@@ -586,8 +586,12 @@ def project_checks(sandbox, case):
     if mark.get("permissions_set"):
         modes = [str(mode) for entry in ((status or {}).get("items") or {}).values() if isinstance(entry, dict)
                  for mode in entry.get("session_modes") or []]
-        add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes)
-            and set(modes) == {mark["permissions"]}, f"modes recorded in status.json: {', '.join(modes) or 'none'}")
+        set_by_driver = [mode for mode in modes if mode in project_run.PERMISSIONS]  # unset: a command took none
+        unset = len(modes) - len(set_by_driver)
+        detail = f"modes recorded in status.json: {', '.join(modes) or 'none'}" + (
+            f"; {unset} session(s) in a mode the driver did not set" if unset else "")
+        add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes) and not unset
+            and set(set_by_driver) == {mark["permissions"]}, detail)
     hook_marks(add, production)
     code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
     add("project-verify.md passes project_verify.py check", code == 0,
