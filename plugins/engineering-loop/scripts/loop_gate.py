@@ -2158,6 +2158,26 @@ def operands(args, short_values="", long_values=()):
     return found
 
 
+def amends(args):
+    """Say whether git commit's arguments ask for --amend (or a prefix git takes for it), read up to --."""
+    index = 0
+    while index < len(args):
+        token = args[index]
+        index += 1
+        if token == "--":
+            return False
+        if token.startswith("--"):
+            flag = token.partition("=")[0]
+            if len(flag) >= 4 and "--amend".startswith(flag):
+                return True
+            index += 1 if token in COMMIT_LONG_VALUES else 0
+        elif token.startswith("-") and len(token) > 1:
+            letters = token[1:]
+            taken = next((at for at, letter in enumerate(letters) if letter in COMMIT_VALUES), None)
+            index += 1 if taken is not None and taken == len(letters) - 1 else 0
+    return False
+
+
 def short_flags(args):
     """Return the letters of the short options in the arguments, each bundle read up to a letter with a value."""
     found = set()
@@ -2800,6 +2820,10 @@ class Judge:
         """
         if gate_gitargs.item_refusal(word):
             return [gate_gitargs.item_refusal(word)]
+        if word == "commit" and amends(args) and (loop_branch(where) is not None
+                                                  or gate_session.is_own_specs(where, start)):
+            return ["git commit --amend in an item session replaces a commit in the specs repo or on a loop branch, "
+                    "which could drop a locked test or a record the driver reads. Make a new commit instead."]
         if not event and word not in ("checkout", "switch", "branch", "update-ref", "push", "worktree"):
             return []
         words = args[:args.index("--")] if "--" in args and word == "checkout" else args

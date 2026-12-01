@@ -92,6 +92,23 @@ which is the list to read before you decide a refusal that did not happen is a v
   it delivered (`delivered_tip`). An item whose own commit is already on `project/[slug]` is parked; any other range it
   did not deliver (an item session's push, or a commit of yours) is kept in `status.json` under `outside`, and the final
   record names it until a person has read it and removed it. The run goes on, so a red branch still gets its repair item.
+- **An item's own tests lock is checked by the driver, not only by the gate.** When an item session ends, the driver
+  records, in its hash record in the loop home (outside the specs repo), the hash of every file the item's tests lock
+  holds, committed or in the folder; the first hash recorded for a file is never replaced. `deliver` parks the item,
+  whatever the approver, when the lock in the item's spec folder (the one the merge check and `project-add` read)
+  records any change to a locked test (`--approved-by reviewer-agent` and `person:` names alike, the rule
+  `verify_record.py ci --merge` applies), when a locked file's hash is not the
+  first one recorded (an amended or rewritten lock commit leaves the specs history with one hash; the record keeps the
+  first), or when a recorded file is no longer in the lock. Within one run the record is also held in memory, so a
+  record rewritten under the driver stops it. A person accepts that lock by setting the item's
+  `tests_accepted` to the hash the park reason names and its state to `running` in `status.json`, then running
+  `project_run.py accept --repo <repo>` and `resume`. Limits: the driver records at the end of a session, so a lock
+  rewritten and amended within the session that first locked it is caught only by the gate, which refuses
+  `git commit --amend` in an item session in the specs repo and on a loop branch; a program that rewrites the record
+  in the loop home between two runs is not caught, as for the status files. The gate does not judge `git reset` to an
+  ancestor on a loop branch, or `git reset` and `git rebase` in the specs repo: the driver's checks catch a dropped
+  lock commit (the lock check fails, and a recorded file missing from the lock parks the item) and a moved pushed
+  branch (a force push is refused, and `deliver` requires the pushed branch to be the result's commit).
 - **A process an item leaves behind is ended on Linux, best effort on Windows, and not on macOS.** On Linux the driver is
   the child subreaper: once a session or check ends it kills every process under it and every process group one of
   them was in, reaps, and repeats until nothing has lived for half a second; after 10 seconds it stops for a person. A process is read from `/proc` as bytes, so a name holding any byte is still seen. An entry that cannot be read or parsed, anywhere on the machine, is never killed but holds the sweep for up to 10 seconds and then stops the run; one that vanished while it was read is gone, not unreadable.

@@ -199,6 +199,47 @@ def anchor_problem(status, anchor):
     return None
 
 
+def first_lock_hashes(kept, spec, locks):
+    """Add to kept[spec] each locked file's hash from the given item locks, oldest first, unless one is kept already.
+
+    The first hash seen for a file is never replaced: it is what the item locked, whatever the specs repo shows later.
+    """
+    held = kept.setdefault(spec, {})
+    for lock in locks:
+        for task in lock["tasks"].values():
+            for name, value in task["files"].items():
+                held.setdefault(name, value)
+    return kept
+
+
+def lock_park(first, lock, accepted, digest):
+    """Return why an item parks over its own tests lock, else None: a person must look before it is delivered.
+
+    first is {file: the first hash the driver recorded}, lock the item lock as committed (None for none), accepted
+    the lock hash a person accepted in status.json and digest the committed lock's hash. A change the lock records
+    (whatever its approver), a hash other than the first one recorded, or a recorded file the lock no longer holds
+    parks the item, unless a person accepted exactly this lock.
+    """
+    if accepted and accepted == digest:
+        return None
+    found = []
+    changes = (lock or {}).get("changes") or []
+    if changes:
+        who = sorted({change.get("approved_by") or "nobody" for change in changes})
+        found.append(f"its tests lock records {len(changes)} change(s) to a locked test "
+                     f"({', '.join(sorted({change['file'] for change in changes}))}; approved by {', '.join(who)})")
+    held = {}
+    for task in (lock or {}).get("tasks", {}).values():
+        held.update(task["files"])
+    moved = sorted(name for name, value in first.items() if name in held and held[name] != value)
+    gone = sorted(name for name in first if name not in held)
+    if moved:
+        found.append(f"a locked test's hash is not the first one the driver recorded ({', '.join(moved)})")
+    if gone:
+        found.append(f"a test the driver recorded as locked is no longer in the lock ({', '.join(gone)})")
+    return "; ".join(found) or None
+
+
 def adopt_orphans():
     """On Linux, become the child subreaper, so a process that leaves its session's group stays the driver's own."""
     if not sys.platform.startswith("linux"):
