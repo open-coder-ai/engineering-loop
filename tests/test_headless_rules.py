@@ -395,9 +395,10 @@ class RulesInASettingsFile(unittest.TestCase):
             self.assertEqual(list(saved), ["permissions"])
             self.assertEqual(list(saved["permissions"]), ["allow"])
             self.assertGreater(len(saved["permissions"]["allow"]), 90)
-            # 44,497 bytes measured at the widest fixed root on Linux (posixpath). This does not measure Windows: the
-            # Windows rule form waits for the owner's Windows dry run.
-            self.assertLess(os.path.getsize(path), 45000, here)
+            # 44,497 bytes measured at the widest fixed root on Linux (posixpath). On Windows driver_rules writes each
+            # root in both slash forms: 62,416 bytes measured on the hosted Windows job 142341625256 (main 7240ef4).
+            # That Claude Code accepts the Windows form is for the owner's strict dry run to confirm.
+            self.assertLess(os.path.getsize(path), 63000 if os.name == "nt" else 45000, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):

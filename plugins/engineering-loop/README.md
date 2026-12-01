@@ -322,6 +322,11 @@ Windows with PowerShell 5.1 ran the hook in the six live project dry runs listed
 [docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md), and the hook ran and
 the gate refused commands in those runs; what it was seen doing is listed under "What the gate was seen doing" on that page.
 
+Known display limit: a script prints in the console's code page, and a character it cannot encode is printed as `?`,
+so on a Windows code page without them `·` and other non-ASCII characters in a script's output (a stamp line
+included) may show as `?`. Two tests are skipped on Windows because what they build cannot exist there: a file name
+with a tab, a double quote or a backslash, and a folder without its read bit.
+
 Everything else, general safety such as secrets and destructive commands, is Chock's, and optional.
 
 ## Merge policy
