@@ -18,7 +18,7 @@ Found by running Chock 1.2.0 from an agent's shell:
 | Command | From an agent | Used by the loop |
 | --- | --- | --- |
 | `chock status`, `chock check`, `chock doctor`, `chock sync --check` | allowed | every run, and in verify |
-| `chock sync --committed` | allowed when config, lock and policies match HEAD | arms a fresh clone at the start of a run |
+| `chock sync --committed` | a person's: they run it in their own terminal; no skill or item session runs it | to arm a fresh clone before a run or a project; the loop only checks the result and prints the command |
 | `chock init`, `add`, `remove`, `enable`, `disable`, plain `sync` | **refused**: "only a person changes what chock enforces" | never; the setup skill prints one paste block instead |
 
 ## Two levels, chosen by the person
@@ -40,10 +40,11 @@ Chock is offered at two levels, as two separate choices. The loop never assumes 
 
 A repo gets repo-level guardrails in one of two ways:
 1. **A template repo with Chock committed.** `/engineering-loop:setup --new <name> --template <owner/template>`
-   creates the project and arms it with `chock sync --committed`. No manual step. Build the template once by running
-   `guardrails/setup_guardrails.py` in an empty repo and marking it as a template on GitHub.
+   creates the project with Chock committed. A person then arms the clone with `chock sync --committed` in their own
+   terminal. Build the template once by running `guardrails/setup_guardrails.py` in an empty repo and marking it as a
+   template on GitHub.
 2. **An existing repo.** A person runs `guardrails/setup_guardrails.py` once in their own terminal and merges the
-   result. After that every clone and every run arms itself.
+   result. After that a person arms each fresh clone with `chock sync --committed`; the loop checks it and never syncs.
 
 ## Loop rule → Chock policy
 | What the loop needs | Chock policy | Where it fires | Catalog status |
@@ -66,8 +67,8 @@ A repo gets repo-level guardrails in one of two ways:
 "Draft" policies work but are still being hardened in the catalog; `chock status` shows the state in each repo.
 
 ## How the loop behaves under Chock
-- **Start of run:** find Chock at each level; at the repo level arm (`chock sync --committed`), `chock doctor`,
-  `chock status`; record the policies or plugins by level.
+- **Start of run:** find Chock at each level; at the repo level run `chock doctor` and `chock status`, never a sync
+  (the person arms the clone before a project); record the policies or plugins by level.
 - **Plan:** the planner agent forecasts which tasks will meet a guardrail. Anything only a person can clear (a new
   dependency on an allowlisted repo, a CI workflow change, a removed test) is asked once at the plan stage.
 - **Build:** a refusal names its fix, so its text goes back to the same agent as a fix round. A refusal that needs a

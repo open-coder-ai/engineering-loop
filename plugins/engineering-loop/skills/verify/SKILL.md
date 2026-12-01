@@ -55,6 +55,11 @@ Verification is about one commit. It is run on the final candidate, and run agai
    that is listed), never `python` and the path of the package's main file, and never a command the preflight does not
    list; otherwise it relies on the tests' own runs. A scratch copy (to break a behaviour and see its test go red) is a file the Write tool makes
    under `build/scratch/` in the checkout folder; it is never removed, `status` lists it as build output, and `clean` removes it with the checkout.
+   Its tests run through the same script with a command that names the copy, which runs only when the preflight
+   allows a command it starts with; for Python: `python "${CLAUDE_SKILL_DIR}/../../scripts/run_in_checkout.py"
+   [checkout folder] python -m unittest discover -s build/scratch/tests -t build/scratch`. A fixed suite command
+   (npm's test script, an exact entry point) cannot be pointed at the copy: the verifier records that limit for the
+   requirement instead of running `cd` or the command directly.
    When it returns, run `python "${CLAUDE_SKILL_DIR}/../../scripts/verify_checkout.py" status [checkout folder]`. A
    non-zero status discards the result ("setup or tests changed candidate files; verify again"): nothing is stamped,
    and the checkout is kept as evidence. A zero status still lists the build output it allowed (`build/`, `dist/`,
