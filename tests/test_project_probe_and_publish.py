@@ -74,6 +74,7 @@ class ProbeRecord(test_preflight.Case):
         log = os.path.join(self.tools, "saw")
         slow = stand_in(self.tools, "slow", "#!{python}\nimport os, time\nopen(%r, 'w').write(str(os.path.exists("
                         "os.environ[%r])))\ntime.sleep(30)\n" % (log, project_run.PROBE_OUT))
+        slow = os.path.join(self.tools, "slow")  # the script itself on Windows too, not its .cmd launcher
         with mock.patch.dict(os.environ, {project_run.PROBE_OUT: out}):
             status, _ = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__",
                                     timeout=2)

@@ -170,7 +170,7 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
         for rule in rules:
             found = re.fullmatch(r'Bash\(python (?:-B )?"(.*)/skills/([a-z-]+)/\.\./\.\./scripts/([a-z_]+)\.py" (?:[a-z-]+ )?\*\)', rule)
             self.assertTrue(found, rule)
-            self.assertEqual(found.group(1), ROOT)
+            self.assertIn(found.group(1), {ROOT, ROOT.replace(os.sep, "/")})  # driver_rules' roots: both on Windows
             self.assertIn(found.group(2), real)
             self.assertNotIn(found.group(3) + ".py", PERSON_SCRIPTS)
             self.assertNotIn("*", rule[:rule.rindex(" *")])
@@ -425,7 +425,7 @@ class RulesInASettingsFile(unittest.TestCase):
                 mock.patch.object(project_run, "budget_stop"):
             with self.assertRaises(RuntimeError):
                 project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
-        self.assertEqual(built.call_args[0][-2], "/sessions/session-0007.settings.json")
+        self.assertEqual(built.call_args[0][-2], os.path.join("/sessions", "session-0007.settings.json"))
         self.assertRegex(built.call_args[0][-1], r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 

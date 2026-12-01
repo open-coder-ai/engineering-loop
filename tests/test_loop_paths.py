@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, slash, write
 
 
 class LoopPaths(RepoCase):
@@ -88,7 +88,9 @@ class LoopPaths(RepoCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         global_path = os.path.join(home.name, "gitconfig")
-        write(home.name, "gitconfig", global_config.replace("__REPO__", self.repo).replace("__SPECS__", self.specs))
+        # a git config file reads a backslash as an escape: its paths are written with forward slashes, as on Windows
+        write(home.name, "gitconfig", global_config.replace("__REPO__", slash(self.repo)).replace("__SPECS__",
+                                                                                                slash(self.specs)))
         for folder, keys in ((self.repo, production or {}), (self.specs, specs or {})):
             for key, value in keys.items():
                 subprocess.run(["git", "-C", folder, "config", key, value], check=True)
@@ -119,7 +121,7 @@ class LoopPaths(RepoCase):
 
     def test_identity_accepts_one_set_by_an_includeif_for_each_clone(self):
         write(os.path.dirname(self.repo), "included-config", "[user]\n\tname = I\n\temail = i@example.com\n")
-        include = os.path.join(os.path.dirname(self.repo), "included-config")
+        include = slash(os.path.join(os.path.dirname(self.repo), "included-config"))
         config = "".join(f'[includeIf "gitdir:__{name}__/"]\n\tpath = {include}\n' for name in ("REPO", "SPECS"))
         code, out, _ = self.check_identity(global_config=config)
         self.assertEqual(code, 0, out)

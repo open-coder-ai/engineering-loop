@@ -27,6 +27,11 @@ def refuse_read_only(real):
     return unlink, refused
 
 
+
+# A folder without its read bit, refused when shutil.rmtree opens it: Windows has no such bit (chmod sets only the
+# read-only flag) and its rmtree never opens a folder, so the refusal these tests stand in for cannot happen there.
+POSIX_FOLDERS = unittest.skipIf(os.name == "nt", "Windows folders have no read bit and rmtree does not open them")
+
 class GitOutput(unittest.TestCase):
     """git() decodes its output as UTF-8 with replacement, never by the locale and never with a crash."""
 
@@ -63,6 +68,7 @@ class ReadOnlyRebuild(unittest.TestCase):
                 packaging.remove_tree(tree)
             self.assertEqual((len(refused), os.path.exists(tree)), (1, False))
 
+    @POSIX_FOLDERS
     def test_a_folder_that_cannot_be_opened_is_opened_up_and_removed_not_a_type_error(self):
         with tempfile.TemporaryDirectory() as folder:
             tree = os.path.join(folder, "tree")
@@ -86,6 +92,7 @@ class ReadOnlyRebuild(unittest.TestCase):
                 packaging.remove_tree(tree)
             self.assertEqual((len(refused) >= 2, os.path.exists(tree)), (True, False))
 
+    @POSIX_FOLDERS
     def test_a_folder_that_stays_unreadable_is_an_error_not_a_loop(self):
         with tempfile.TemporaryDirectory() as folder:
             tree = os.path.join(folder, "tree")

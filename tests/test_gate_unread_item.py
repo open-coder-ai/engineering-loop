@@ -9,7 +9,7 @@ from unittest import mock
 
 import test_command_census as census
 import test_loop_gate_blind_spots as base
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, slash, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -179,9 +179,9 @@ class ItemSession(base.Blind):
         write(self.plain, "a.txt", "a\n")
         for command in ("git status", "git log -1", "git checkout -b loop/002-next", "git switch loop/001-export",
                         "git checkout -- README.md", "git checkout -b loop/002-next main", "git switch -c x main",
-                        f"git -C {self.plain} status", f"git -C {self.plain} add a.txt",
-                        f"git -C {self.plain} commit -m add", f"git -C {self.plain} push origin work",
-                        f"git -C {self.plain} checkout -b other", "git fetch origin", "git rev-parse HEAD"):
+                        f"git -C {slash(self.plain)} status", f"git -C {slash(self.plain)} add a.txt",
+                        f"git -C {slash(self.plain)} commit -m add", f"git -C {slash(self.plain)} push origin work",
+                        f"git -C {slash(self.plain)} checkout -b other", "git fetch origin", "git rev-parse HEAD"):
             self.assertIsNone(self.hook(command), command)
 
 

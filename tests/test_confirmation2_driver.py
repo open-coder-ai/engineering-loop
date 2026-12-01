@@ -93,7 +93,7 @@ class InheritedGitDir(RepoCase):
         tree = suite_clone.checkout(self.repo, self.outside, self.base)
         suite_clone.cut(tree)
         seen = os.path.join(self.outside, "seen.txt")
-        command = f"git remote get-url origin > {seen}"
+        command = f"git remote get-url origin > {seen.replace(os.sep, '/')}"  # bash reads a backslash as an escape
         with mock.patch.dict(os.environ, {"GIT_DIR": os.path.join(self.victim, ".git"), "GIT_WORK_TREE": self.victim}):
             self.assertIsNone(project_run.run_suite({"cfg": {"suite": [command], "hours": 1}}, tree))
         with open(seen, encoding="utf-8") as handle:

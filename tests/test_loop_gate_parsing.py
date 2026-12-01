@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import test_loop_gate_blind_spots as base
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, run_script, slash, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
@@ -164,11 +164,11 @@ class Parsing(base.Blind):
         file = "reads a file git does not track"
         for command in ("git -C x commit -F /etc/shadow", "git commit --file=/etc/passwd", "git commit --template=/etc/passwd",
                         "git commit -t /etc/passwd", "git commit -F ../x", "git commit -aF/etc/shadow", "git commit --fil /etc/shadow",
-                        "git commit -m x --file ~/secret", f"git -C {self.tools} commit -F {self.tools}/m"):
+                        "git commit -m x --file ~/secret", f"git -C {slash(self.tools)} commit -F {slash(self.tools)}/m"):
             self.attacked(command, file)
         inside = os.path.join(self.repo, "msg.txt")
-        for command in (f"git -C {self.repo} commit -F {inside}", "git commit -F msg.txt", "git commit -F - <<'EOF'\nx\nEOF",
-                        "git commit -m x", f"git commit --file={inside}", f"git -C {self.repo} commit -t msg.txt"):
+        for command in (f"git -C {slash(self.repo)} commit -F {slash(inside)}", "git commit -F msg.txt", "git commit -F - <<'EOF'\nx\nEOF",
+                        "git commit -m x", f"git commit --file={slash(inside)}", f"git -C {slash(self.repo)} commit -t msg.txt"):
             self.assertNotIn(file, self.hook(command, cwd=self.repo) or "", command)
 
     def test_a_variable_assignment_before_a_git_command_is_refused(self):
@@ -183,17 +183,17 @@ class Parsing(base.Blind):
 
     def test_a_diff_of_two_paths_in_a_folder_that_is_no_work_tree_is_refused_and_one_in_a_repo_passes(self):
         outside = "reads a file git does not track"
-        for command in ("git -C /etc diff passwd hosts", f"git -C {self.tools} diff a b", "git -C /nonexistent diff a b",
-                        f"git -C {self.tools} diff -- a b", f"git -C {self.tools} diff --stat a b c"):
+        for command in ("git -C /etc diff passwd hosts", f"git -C {slash(self.tools)} diff a b", "git -C /nonexistent diff a b",
+                        f"git -C {slash(self.tools)} diff -- a b", f"git -C {slash(self.tools)} diff --stat a b c"):
             self.attacked(command, outside)
-        for command in (f"git -C {self.repo} diff a b", f"git -C {self.repo} diff main HEAD", "git -C /etc diff passwd",
-                        f"git -C {self.tools} diff HEAD", f"git -C {self.tools} status"):
+        for command in (f"git -C {slash(self.repo)} diff a b", f"git -C {slash(self.repo)} diff main HEAD", "git -C /etc diff passwd",
+                        f"git -C {slash(self.tools)} diff HEAD", f"git -C {slash(self.tools)} status"):
             self.assertNotIn(outside, self.hook(command) or "", command)
         self.assertNotIn(outside, self.hook("git diff main HEAD", cwd=self.repo) or "")
 
     def test_a_path_that_is_the_repo_root_itself_is_inside_the_repo(self):
-        for command in (f"git -C {self.repo} diff -- {self.repo}", f"git diff -- {self.repo}", f"git -C {self.repo} diff -- {self.repo}/",
-                        f"git -C {self.repo} diff main HEAD -- {self.repo}", f"git -C {self.repo}/src diff -- {self.repo}"):
+        for command in (f"git -C {slash(self.repo)} diff -- {slash(self.repo)}", f"git diff -- {slash(self.repo)}", f"git -C {slash(self.repo)} diff -- {slash(self.repo)}/",
+                        f"git -C {slash(self.repo)} diff main HEAD -- {slash(self.repo)}", f"git -C {slash(self.repo)}/src diff -- {slash(self.repo)}"):
             self.assertIsNone(self.hook(command, cwd=self.repo), command)
 
     def test_a_hook_event_that_starts_with_a_byte_order_mark_is_judged(self):
@@ -207,19 +207,19 @@ class Parsing(base.Blind):
 
     def test_paths_inside_the_repo_and_ranges_stay_silent(self):
         inside = os.path.join(self.repo, "src", "export.py")
-        for command in (f"git -C {self.repo} diff -- {inside}", f"git -C {self.repo} diff main HEAD -- src",
-                        f"git -C {self.repo} diff main..HEAD", f"git -C {self.repo} diff main...HEAD",
+        for command in (f"git -C {slash(self.repo)} diff -- {slash(inside)}", f"git -C {slash(self.repo)} diff main HEAD -- src",
+                        f"git -C {slash(self.repo)} diff main..HEAD", f"git -C {slash(self.repo)} diff main...HEAD",
                         "git diff HEAD~1..HEAD", "git diff HEAD~1 HEAD -- src/export.py", "git log -p -1 -- src",
-                        f"git diff -- {inside}", f"git -C {self.repo} diff ../{os.path.basename(self.repo)}/src"):
+                        f"git diff -- {slash(inside)}", f"git -C {slash(self.repo)} diff ../{os.path.basename(self.repo)}/src"):
             self.assertIsNone(self.hook(command, cwd=self.repo), command)
 
     def test_the_git_forms_the_skills_write_stay_silent(self):
         for command in ("git diff", "git diff --stat", "git diff --name-only HEAD~1 HEAD", "git diff HEAD~1 HEAD -- src",
                         "git diff --output-indicator-new=+", "git diff -- --output", "git diff -- --output=x --ext-diff",
                         "git diff --no-color --no-renames HEAD", "git log -p -1", "git log --format=%H -1",
-                        "git show HEAD", "git status --short", f"git -C {self.repo} diff --stat",
-                        f"git -C {self.repo} status --short", f"git -C {self.repo} rev-parse HEAD",
-                        f"git -C {self.repo} diff main HEAD", f"git -C {self.repo} ls-tree -r HEAD",
+                        "git show HEAD", "git status --short", f"git -C {slash(self.repo)} diff --stat",
+                        f"git -C {slash(self.repo)} status --short", f"git -C {slash(self.repo)} rev-parse HEAD",
+                        f"git -C {slash(self.repo)} diff main HEAD", f"git -C {slash(self.repo)} ls-tree -r HEAD",
                         "git ls-tree -r HEAD", "git diff HEAD > /dev/null", "git merge-base HEAD main",
                         "git fetch origin", "git ls-remote origin loop/001-export", "git -C x -C y status",
                         "git --no-pager diff", "git -P log -1", "git -C /tmp/some-dir status --short",
@@ -433,7 +433,8 @@ class Parsing(base.Blind):
         table = {"git": "git", "git.exe": "git", "GIT.EXE": "git", "Git.Exe": "git", "git.cmd": "git",
                  "gh.bat": "gh", "C:\\Program Files\\Git\\cmd\\git.exe": "git", "/usr/bin/git": "git",
                  "..\\bin\\gh.cmd": "gh", "./git": "git", "bash.exe": "bash", "C:/Git/usr/bin/RM.EXE": "rm",
-                 "git.sh": "git.sh", "mygit": "mygit", "Git": "Git", "{": "{"}
+                 "git.sh": "git.sh", "mygit": "mygit", "{": "{",
+                 "Git": "git" if loop_gate.WINDOWS else "Git"}  # Windows finds a program whatever its letters' case
         for word, name in table.items():
             self.assertEqual(loop_gate.program_name(word), name, word)
 
@@ -516,7 +517,9 @@ class Parsing(base.Blind):
             found = loop_gate.programs(r"rm C:\repo\.git\hooks\pre-commit && git -C C:\repo\x commit -m y", "/work")
             self.assertEqual(found[0][0], ["rm", "C:\\repo\\.git\\hooks\\pre-commit"])
             self.assertEqual(found[1][0], ["git", "-C", "C:\\repo\\x", "commit", "-m", "y"])
-            self.assertEqual(loop_gate.git_folder("/work", ["-C", "C:\\repo\\x"])[0], "/work/C:\\repo\\x")
+            self.assertEqual(loop_gate.git_folder("/work", ["-C", "C:\\repo\\x"])[0],
+                             os.path.join("/work", "C:\\repo\\x"))  # the drive itself where os.path is Windows'
+
             found = loop_gate.programs(r"bash -euo pipefail C:\t\commits.sh", "/work")
             self.assertEqual(found[0][0], ["bash", "-euo", "pipefail", "C:\\t\\commits.sh"])
         found = loop_gate.programs(r"cd C:\sandbox\production", "/work")
@@ -539,7 +542,7 @@ class Parsing(base.Blind):
                                                  "--work-tree", "w", "-p"]),
                          [("-c", "core.hooksPath=x"), ("-c", "a=b"), ("-C", "p"), ("-C", "q"), ("--git-dir", "g"),
                           ("--work-tree", "w")])
-        self.assertEqual(loop_gate.git_folder("/work", ["-Ca", "-C", "b"]), ("/work/a/b", True))
+        self.assertEqual(loop_gate.git_folder("/work", ["-Ca", "-C", "b"]), (os.path.join("/work", "a", "b"), True))
         self.assertEqual(loop_gate.git_folder("/work", ["-C$X"])[1], False)
 
 
@@ -687,7 +690,8 @@ class DrivePaths(base.Blind):
         for text, want in (("/c/Users/u/Work", "C:/Users/u/Work"), ("/D/x", "D:/x"), ("/c", "C:/"), ("/c/", "C:/")):
             with mock.patch.object(os, "name", "nt"):
                 self.assertEqual(loop_gate.drive_path(text), want, text)
-            self.assertEqual(loop_gate.drive_path(text), text, text)
+            with mock.patch.object(os, "name", "posix"):  # on a Windows runner too
+                self.assertEqual(loop_gate.drive_path(text), text, text)
         for text in ("C:/Users/u", "C:\\Users\\u", "/cc/x", "/usr/c", "/etc", "c/x", "", "-"):
             with mock.patch.object(os, "name", "nt"):
                 self.assertEqual(loop_gate.drive_path(text), text, text)

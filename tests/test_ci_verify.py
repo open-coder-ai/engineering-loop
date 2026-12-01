@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import pathlib
 import re
 import subprocess
 import tempfile
@@ -208,7 +209,7 @@ class CiVerify(RepoCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         clone = os.path.join(folder.name, "clone")
-        self.git("clone", "-q", "--depth", "1", f"file://{self.specs}", clone, repo=self.specs)
+        self.git("clone", "-q", "--depth", "1", pathlib.Path(self.specs).as_uri(), clone, repo=self.specs)
         code, lines = self.ci(specs=clone)
         self.assertEqual(code, 0)
         self.assertEqual(lines[-1], f"engineering-loop: verified ({NOTE})")

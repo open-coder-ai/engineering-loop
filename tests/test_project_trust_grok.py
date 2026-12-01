@@ -92,7 +92,7 @@ class Anchor(unittest.TestCase):
             status = json.load(handle)
         change(status)
         text = json.dumps(status, indent=2) + "\n"
-        with open(self.ctx["status"], "w", encoding="utf-8") as handle:
+        with open(self.ctx["status"], "w", encoding="utf-8", newline="\n") as handle:  # the bytes the hash is of
             handle.write(text)
         with open(self.ctx["state"], encoding="utf-8") as handle:
             record = json.load(handle)

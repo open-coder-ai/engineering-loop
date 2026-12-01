@@ -100,8 +100,8 @@ class WindowsPaths(unittest.TestCase):
                              ("//./C:/s/a", "C:/s/a"), ("\\\\?\\UNC\\host\\share\\a", "\\\\host\\share\\a"),
                              ("//?/unc/host/share/a", "\\\\host/share/a")):
             self.assertEqual(gate_trust.local_path(given, True), plain, given)
-            with mock.patch.object(loop_gate, "WINDOWS", True):
-                self.assertEqual(loop_gate.plain_name(given), plain, given)
+            with mock.patch.object(loop_gate, "WINDOWS", True):  # its last part rejoined with os.path's separator
+                self.assertEqual(loop_gate.plain_name(given), os.path.join(*os.path.split(plain)), given)
         self.assertEqual(gate_trust.local_path("//?/srv/x", False), "//?/srv/x")
 
     def test_a_path_on_another_drive_or_mount_is_outside_not_an_error(self):

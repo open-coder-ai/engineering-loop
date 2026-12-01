@@ -507,6 +507,7 @@ class Unit(unittest.TestCase):
                     f"open({marker!r}, 'w').write(str(child.pid))\nprint('done')\n")
             process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        text=True, start_new_session=True)
+            project_run.join_job(process)  # as run_command does; on Windows the job is what holds the grandchild
             self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
             child = int(open(marker, encoding="utf-8").read())
             self.assertTrue(project_run.alive(child))
@@ -545,6 +546,7 @@ class Unit(unittest.TestCase):
                     f"open({marker!r}, 'w').write(str(child.pid))\n")
             with mock.patch.object(project_run, "can_wait_unreaped", return_value=False):
                 process = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+                project_run.join_job(process)  # as run_command does; on Windows the job is what holds the grandchild
                 project_run.wait_leader(process, 30)
                 self.assertIsNotNone(process.returncode)
                 child = int(open(marker, encoding="utf-8").read())
@@ -567,7 +569,9 @@ class Unit(unittest.TestCase):
         process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    start_new_session=True)
         self.addCleanup(project_run.end_group, process)
-        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt):
+        # the wait is os.waitid's poll, or Popen.wait without it (Windows, macOS): interrupt whichever runs
+        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt), \
+                mock.patch.object(process, "wait", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 project_run.communicate(process, 30)
         self.assertTrue(process.stdout.closed and process.stderr.closed)

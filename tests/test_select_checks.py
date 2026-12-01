@@ -156,6 +156,7 @@ class SelectChecks(RepoCase):
         _, out, _ = self.diff()
         self.assertIn("- security: src/reports/query.sql removes: verify_password(user)", out)
 
+    @unittest.skipIf(os.name == "nt", "a Windows file name cannot hold a tab, a double quote or a backslash")
     def test_N3_a_file_name_that_git_quotes_for_a_tab_or_a_quote_keeps_its_removed_lines(self):
         for name in ("src/reports/ta\tb.py", 'src/reports/qu"ote.py', "src/reports/back\\slash.py"):
             write(self.repo, name, "def r():\n    verify_password(1)\n")
