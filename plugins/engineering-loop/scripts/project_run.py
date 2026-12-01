@@ -36,6 +36,7 @@ import time
 import uuid
 
 import check_backlog
+import check_sizing
 import check_tests_locked
 import gate_unread
 import loop_paths
@@ -1728,6 +1729,102 @@ def locked_test_changed(ctx, spec, tip, commit):
     return next((name for name in sorted(output.split("\0")) if name in held), None)
 
 
+ITEM_LOCKS = "item_locks"  # in the driver's hash record: each item's locked files and the first hash recorded
+
+
+def kept_item_locks(ctx):
+    """Return the first locked hashes the driver recorded, by spec folder; raise Refused when the record was changed.
+
+    Within a run the record is held in memory too, so a record rewritten under the driver stops it.
+    """
+    on_disk = (read_json(ctx["state"]) or {}).get(ITEM_LOCKS) if ctx.get("state") else None
+    on_disk = on_disk if isinstance(on_disk, dict) else {}
+    held = ctx.get(ITEM_LOCKS)
+    if held is None:
+        return json.loads(json.dumps(on_disk))
+    if ctx.get("state") and on_disk != held:
+        raise Refused(f"the locked test hashes in {RECORD} were changed outside the driver")
+    return json.loads(json.dumps(held))
+
+
+def record_item_lock(ctx, spec):
+    """At the end of an item session, record in the driver's own record the first hash of each file its lock holds.
+
+    The committed lock and the one in the folder are both read; a hash already recorded is never replaced.
+    """
+    if not spec:
+        return
+    name, locks = os.path.basename(spec), []
+    with contextlib.suppress(check_tests_locked.UnreadableLock):
+        locks.append(check_tests_locked.committed_lock(os.path.dirname(spec), name, strict=True))
+    with contextlib.suppress(OSError, ValueError, check_tests_locked.InvalidLock):
+        with open(check_tests_locked.lock_path(spec), "rb") as handle:
+            locks.append(check_tests_locked.parse_lock(handle.read()))
+    kept = project_trust.first_lock_hashes(kept_item_locks(ctx), name, [lock for lock in locks if lock])
+    if not kept[name]:
+        kept.pop(name)
+    ctx[ITEM_LOCKS] = kept
+    if ctx.get("state"):
+        state = read_json(ctx["state"]) or {}
+        state[ITEM_LOCKS] = kept
+        os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+        write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+
+
+def unlocked_tests(ctx, spec, lock, tip, commit):
+    """Return the test files (check_sizing's patterns) the item's range adds or changes that no tests lock holds."""
+    code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "--diff-filter=AMT", "-z",
+                           f"{tip}..{commit}")
+    if code != 0:
+        raise Refused(f"cannot list the files the item changes: {output}")
+    project, bad = check_tests_locked.project_lock(os.path.join(os.path.dirname(spec), "project"))
+    if bad:
+        raise Refused(bad)
+    held = {**check_tests_locked.locked_files(project), **check_tests_locked.locked_files(lock or {"tasks": {}})}
+    return [name for name in output.split("\0") if name and check_sizing.is_test(name) and name not in held]
+
+
+def first_committed(ctx, lock, tip, commit):
+    """Return the locked files whose lock hash is not the file's content at the first commit of tip..commit that adds
+    or changes it: a lock rewritten after the test was committed, whatever the specs history shows."""
+    found = []
+    for name, value in sorted(check_tests_locked.locked_files(lock or {"tasks": {}}).items()):
+        code, output = run_git(ctx["production"], "log", "--reverse", "--format=%H", f"{tip}..{commit}", "--", name)
+        if code != 0:
+            raise Refused(f"cannot read the item's commits of {name}: {output}")
+        seen = (check_tests_locked.digest_at(ctx["production"], one, name) for one in output.split())
+        first = next((digest for digest in seen if digest), None)  # a commit that deletes it holds no content
+        if first and first != value:
+            found.append(name)
+    return found
+
+
+def tests_lock_park(ctx, item, entry, spec, tip, commit):
+    """Return why the item parks over its own tests lock: a recorded change (the rule ci --merge applies), a hash
+    other than the driver's first one or the one first committed, or a test file no lock holds.
+
+    The lock judged is the one committed in the specs repo, which a person and the merge check read. A person accepts
+    it by setting the item's tests_accepted to its hash in status.json.
+    """
+    content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    digest = hashlib.sha256(content).hexdigest() if content is not None else None
+    try:
+        lock = check_tests_locked.parse_lock(content) if content is not None else None
+    except (check_tests_locked.InvalidLock, UnicodeDecodeError):
+        return "its committed tests lock is not a lock 'lock' writes; a person must look"
+    first = kept_item_locks(ctx).get(os.path.basename(spec)) or {}
+    found = project_trust.lock_park(first, lock, entry.get("tests_accepted"), digest,
+                                    unlocked_tests(ctx, spec, lock, tip, commit),
+                                    first_committed(ctx, lock, tip, commit))
+    if not found:
+        return None
+    accept_it = (f"to accept this lock, set items.{item}.tests_accepted to {digest} and its state to running in "
+                 "status.json, run project_run.py accept --repo <repo>, then resume") if digest else \
+        "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
+        "person delivers it"
+    return f"{found}: a person must look; {accept_it}"
+
+
 ABSENT = "absent"  # an item's verified tests lock: the item locked none
 
 
@@ -1811,6 +1908,9 @@ def deliver(ctx, status, item, result, spec):
     changed = locked_test_changed(ctx, spec, tip, commit)
     if changed:
         return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
+    held = tests_lock_park(ctx, item, status["items"][item], spec, tip, commit)
+    if held:
+        return "parked", held
     with tempfile.TemporaryDirectory() as folder:  # the commit checked above, never the ref read again
         tree = suite_checkout(ctx, folder, commit, (
             ("fetch", "--quiet", repo, f"+{commit}:refs/remotes/origin/loop/{name}"),
@@ -1978,6 +2078,7 @@ def drive_item(ctx, status, item, prompt):
         print(f"{item}: starting a session (attempt {entry['attempts']})")
         run_session(ctx, status, prompt, entry)
         spec = spec_for(ctx, item, entry["floor"])
+        record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
         stalled = entry.pop("stalled", None)
         if stalled:
             entry.update(state="failed", reason=f"stalled: no progress for {stalled} minutes; raise `Stall after:` in "

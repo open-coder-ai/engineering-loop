@@ -96,6 +96,24 @@ which is the list to read before you decide a refusal that did not happen is a v
   it delivered (`delivered_tip`). An item whose own commit is already on `project/[slug]` is parked; any other range it
   did not deliver (an item session's push, or a commit of yours) is kept in `status.json` under `outside`, and the final
   record names it until a person has read it and removed it. The run goes on, so a red branch still gets its repair item.
+- **An item's own tests lock is checked by the driver, not only by the gate.** When an item session ends, the driver
+  records, in its hash record in the loop home (outside the specs repo), the hash of every file the item's tests lock
+  holds; the first hash recorded for a file is never replaced. `deliver` judges the lock as committed in the specs
+  repo, which a person and the merge check read, and parks the item, whatever the approver, when that lock records any
+  change to a locked test (`--approved-by reviewer-agent` and `person:` names alike, the rule `verify_record.py ci
+  --merge` applies); when a locked file's hash is not the first one the driver recorded, or not the file's content at
+  the first commit of the item's range that adds or changes it (either holds when the specs history shows one hash);
+  when a recorded file is no longer in the lock; or when the item's commits add or change a test file (a file in a
+  `tests`, `test` or `__tests__` folder, or named like a test, as `check_sizing.py` reads one) that neither its lock
+  nor the project lock holds, an item with no committed lock included. Within one run the record is also held in
+  memory, so a record rewritten under the driver stops it. A person accepts that lock by setting the item's
+  `tests_accepted` to the hash the park reason names and its state to `running` in `status.json`, then running
+  `project_run.py accept --repo <repo>` and `resume`. In an item session the gate refuses what rewrites history in the
+  specs repo and on a loop branch: `git commit --amend`, `git reset` to another commit (a path reset stays silent) and
+  `git rebase`; moving the branch with `git update-ref` or `git branch -f` was already refused. Limits: rewriting that
+  history by evading the gate, together with a lock rewritten within the session that first locked it and a production
+  history that no longer holds the first commit of the test, is not caught; nor is a program that rewrites the record
+  in the loop home between two runs, as for the status files.
 - **A process an item leaves behind is ended on Linux, best effort on Windows, and not on macOS.** On Linux the driver is
   the child subreaper: once a session or check ends it kills every process under it and every process group one of
   them was in, reaps, and repeats until nothing has lived for half a second; after 10 seconds it stops for a person. A process is read from `/proc` as bytes, so a name holding any byte is still seen. An entry that cannot be read or parsed, anywhere on the machine, is never killed but holds the sweep for up to 10 seconds and then stops the run; one that vanished while it was read is gone, not unreadable.
