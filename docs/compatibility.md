@@ -43,6 +43,10 @@ Two parts are Claude Code only today:
 
 ## Operating systems
 
+The first release supports Linux and macOS; Windows is not supported yet, because its test suite and strict mode are not
+green there. The Windows notes and code paths below stay; Windows is unsupported for now. The tiers below are
+the evidence, not the support decision: macOS has no recorded check yet.
+
 | System | Tier | Evidence |
 | --- | --- | --- |
 | Windows, PowerShell 5.1 | Witnessed, with Claude Code | The six project dry runs ran on Windows with PowerShell 5.1 and Python 3.14.3. Only Claude Code on Windows PowerShell 5.1 was witnessed in live dry runs |

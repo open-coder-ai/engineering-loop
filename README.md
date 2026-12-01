@@ -105,6 +105,9 @@ ai, docs), not by a role given to the agent; see "Check packs" in the plugin REA
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
+The first release supports Linux and macOS; Windows is not supported yet, because its test suite and strict mode are not
+green there.
+
 ## Two ways to start
 
 `/engineering-loop:run` takes one idea or issue to a verified pull request with no intake. `/engineering-loop:idea-to-pr`

@@ -1,6 +1,7 @@
 # Getting started
 
-Three routes, from safest to most work. Install first: [Installation](installation.md).
+Three routes, from safest to most work. Install first: [Installation](installation.md). The first release supports Linux
+and macOS; Windows is not supported yet, because its test suite and strict mode are not green there.
 
 | Route | Command | Touches your repo |
 | --- | --- | --- |

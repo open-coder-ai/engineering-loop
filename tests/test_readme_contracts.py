@@ -132,5 +132,16 @@ class CarbonReview3(unittest.TestCase):
         self.assertEqual(sorted(listed), packs)
 
 
+class PlatformSupport(unittest.TestCase):
+    """Owner decision 2026-12-01: the first release supports Linux and macOS, and not yet Windows."""
+
+    def test_each_page_that_states_platform_support_says_windows_is_not_supported_yet(self):
+        for name in ("README.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
+                     "docs/installation.md", "docs/getting-started.md"):
+            text = re.sub(r"\s+", " ", read(os.path.join(ROOT, *name.split("/"))))
+            self.assertRegex(text, r"Linux (and|or) macOS", name)
+            self.assertRegex(text, r"Windows is not supported yet[^.]*test suite and strict mode are not green", name)
+
+
 if __name__ == "__main__":
     unittest.main()

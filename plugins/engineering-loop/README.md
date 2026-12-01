@@ -313,6 +313,8 @@ tool call, with a 60 second timeout:
   worktree, whose `.git` is a file, is read only through git.)
 
 ### Windows
+The first release supports Linux and macOS; Windows is not supported yet, because its test suite and strict mode are not
+green there. The notes below stay, for now unsupported.
 The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
 and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up
 removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs.
