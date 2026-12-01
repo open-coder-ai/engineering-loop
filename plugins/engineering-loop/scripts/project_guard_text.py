@@ -1,13 +1,15 @@
 """The guard scan's words for status.md, the run summary and the project record: one source, escaped as code."""
 import re
 
-from project_guard_run import clean
+from project_guard_run import LIST_LIMIT, clean
 
 HEADING = "Guard scan at merge (written by the driver)"
-INTRO = ("The driver ran the guard scan on every commit of each item before it merged the item. status.json is the "
-         "hash-protected source of truth: this section and each item's run-summary block must equal the lines the "
-         "driver writes from it, and the person who merges this pull request reads them. Findings and file names "
-         "are shown as code, with ` < > [ ] written as \\x escapes.")
+ALL_SCANNED = "The driver ran the guard scan on every commit of each item before it merged the item."
+SOURCE = ("status.json is the hash-protected source of truth: this section and each item's run-summary block must "
+          "equal the lines the driver writes from it, and the person who merges this pull request reads them. Findings "
+          "and file names are shown as code, with ` < > [ ] written as \\x escapes.")
+INTRO = f"{ALL_SCANNED} {SOURCE}"
+SCANNED = ("pass", "fail")  # the outcomes of a scan that ran on every commit of the item
 ESCAPES = {"`": "\\x60", "<": "\\x3c", ">": "\\x3e", "[": "\\x5b", "]": "\\x5d"}
 
 
@@ -21,10 +23,32 @@ def rule_of(item):
     return re.sub(r"[^A-Za-z0-9/_-]", "?", str(item["rule_id"]))[:80]
 
 
+def place_text(item):
+    """Return a finding's or a marker's file and line as code, and the commit that added it."""
+    commit = f" (commit {re.sub('[^0-9a-f]', '?', str(item['commit']))[:40]})" if item.get("commit") else ""
+    return code(f"{item['file']}:{item['line']}") + commit
+
+
 def finding_text(item):
     """Return a finding as one line: the rule, the file and line as code, the commit that added it, the message."""
-    commit = f" (commit {re.sub('[^0-9a-f]', '?', str(item['commit']))[:40]})" if item.get("commit") else ""
-    return f"[{rule_of(item)}] {code(f'{item['file']}:{item['line']}')}{commit}: {code(item['message'])}"
+    return f"[{rule_of(item)}] {place_text(item)}: {code(item['message'])}"
+
+
+def intro(records):
+    """Return the section's first paragraph, its claim about what was scanned taken from the records' outcomes."""
+    scanned = sum(record["outcome"] in SCANNED for record in records)
+    if scanned == len(records):
+        return INTRO
+    return (f"This is the driver's guard scan record of each item: the scan ran on every commit of {scanned} of the "
+            f"{len(records)} item(s) here before the merge; for the others it did not (off, not run or skipped), as "
+            f"their rows say. {SOURCE}")
+
+
+def listed(rows, what):
+    """Return the first LIST_LIMIT rows, then one line saying how many more the record holds, when it holds more."""
+    more = len(rows) - LIST_LIMIT
+    return rows[:LIST_LIMIT] + ([f"- {more} more {what} not listed here; status.json holds every one"]
+                                if more > 0 else [])
 
 
 def lines(record):
@@ -43,23 +67,26 @@ def lines(record):
            f"{record['data_sha256'][:12]}; findings {count['error']} error, {count['warning']} warning, "
            f"{count['note']} note; files not scanned {len(record['not_scanned'])}"]
     label = "blocking" if record["mode"] == "enforce" else "would block in enforce mode"
-    out += [f"- {label}: {finding_text(item)}" for item in record["findings"]]
-    out += [f"- fixture marker used: {marker_text(item)}" for item in record["fixture_markers"]]
-    return out + [f"- not scanned: {code(name)}" for name in record["not_scanned"]]
+    out += listed([f"- {label}: {finding_text(item)}" for item in record["findings"]], "error finding(s)")
+    out += listed([f"- fixture marker used: {marker_text(item)}" for item in record["fixture_markers"]],
+                  "fixture marker(s), each in the merge's approval list,")
+    return out + listed([f"- not scanned: {code(name)}" for name in record["not_scanned"]], "file(s) not scanned")
 
 
 def marker_text(item):
     """Return a fixture marker's place as code, the commit that added it, and who approves it."""
-    commit = f" (commit {re.sub('[^0-9a-f]', '?', str(item['commit']))[:40]})" if item.get("commit") else ""
-    return f"{code(f'{item['file']}:{item['line']}')}{commit} (the merge is its approval)"
+    return f"{place_text(item)} (the merge is its approval)"
 
 
 def section_lines(status):
-    """Return the `## Guard scan` section for status.md and the project record; nothing when no item was scanned."""
+    """Return the `## Guard scan` section for status.md and the project record; nothing when no item was scanned.
+
+    The approval list at the end names every fixture marker, however many there are: the merge approves each one.
+    """
     items = [(name, item["guard_scan"]) for name, item in status["items"].items() if item.get("guard_scan")]
     if not items:
         return []
-    out = ["", "## Guard scan", INTRO]
+    out = ["", "## Guard scan", intro([record for _, record in items])]
     for name, record in items:
         first, *rest = lines(record)
         out += [f"- {name}: {first}", *(f"  {line}" for line in rest)]

@@ -30,7 +30,8 @@ def openspec_requirements(folder, draft):
                 scenarios = []
                 for scenario, lines_ in sections("\n".join(body), 4):
                     steps = [clean(line) for line in bullets(lines_, top=False)]
-                    scenarios.append(f"{clean(re.sub(r'^Scenario:\s*', '', scenario))}: " + ", ".join(steps))
+                    title = clean(re.sub(r"^Scenario:\s*", "", scenario))
+                    scenarios.append(f"{title}: " + ", ".join(steps))
                 found.append((domain, name, paragraph(body), scenarios))
     return found
 
