@@ -101,5 +101,36 @@ class PermissionAndMatcherClaims(unittest.TestCase):
             self.assertNotIn("is three layers", text, path)
 
 
+class CarbonReview3(unittest.TestCase):
+    """Carbon review 3, findings 9, 10 and 14: the chock page, the verifier's mutation command and the plan areas."""
+
+    SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
+
+    def test_the_chock_page_says_a_person_arms_a_clone_and_the_loop_never_syncs(self):
+        text = read(os.path.join(ROOT, "docs", "chock-integration.md"))
+        for stale in ("arms a fresh clone at the start of a run", "arms itself", "arm (`chock sync --committed`)",
+                      "arms it with `chock sync --committed`. No manual step"):
+            self.assertNotIn(stale, text)
+        self.assertIn("the loop checks it and never syncs", text)
+
+    def test_the_verifier_is_given_a_runnable_mutation_command_and_the_fixed_command_limit(self):
+        for path in (os.path.join(self.SKILLS, "verify", "SKILL.md"),
+                     os.path.join(self.SKILLS, "verify", "agents", "verifier-agent.md")):
+            text = re.sub(r"\s+", " ", read(path))
+            command = "[checkout folder] python -m unittest discover -s build/scratch/tests -t build/scratch"
+            self.assertIn(command, text, path)
+            self.assertIn("(npm's test script, an exact entry point)", text, path)
+
+    def test_the_plan_template_lists_the_same_areas_as_the_planner(self):
+        template = read(os.path.join(self.SKILLS, "rules", "templates", "plan.md"))
+        planner = read(os.path.join(self.SKILLS, "plan", "agents", "planner-agent.md"))
+        listed = re.search(r"<!-- areas: ([a-z, ]+)\.", template).group(1).split(", ")
+        named = re.search(r"area a task can touch: ([a-z, ]+)\)", planner).group(1).split(", ")
+        checks = os.path.join(self.SKILLS, "rules", "checks")
+        packs = sorted(name[:-3] for name in os.listdir(checks) if name.endswith(".md"))
+        self.assertEqual(sorted(listed), sorted(named))
+        self.assertEqual(sorted(listed), packs)
+
+
 if __name__ == "__main__":
     unittest.main()
