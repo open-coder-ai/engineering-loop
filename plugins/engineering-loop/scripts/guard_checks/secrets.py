@@ -24,6 +24,13 @@ def is_test_file(path):
         fnmatch.fnmatchcase(parts[-1], glob) for glob in rules["name_globs"])
 
 
+def file_marked(file):
+    """Say whether a test file's new text holds the file marker in its first lines (it then covers every line)."""
+    marks = data("fixtures.json")
+    return file.new is not None and is_test_file(file.path) and any(
+        number <= marks["file_marker_lines"] and marks["file_marker"] in line for number, line in lines_of(file.new))
+
+
 def marked_lines(file):
     """Return (the line numbers a fixture marker covers, the marker lines) for a test file, else two empty lists."""
     marks = data("fixtures.json")
@@ -38,35 +45,48 @@ def marked_lines(file):
     return set(used), used
 
 
+def secret_lines(file):
+    """Return the (number, line) pairs of a file's new text that hold a secret-shaped value, marked or not."""
+    pattern, rules = compiled("secret_patterns.json"), data("secret_patterns.json")
+    limit, quick, memo, found = rules["max_line"], re.compile(rules["prefilter"]), {}, []
+    for number, line in lines_of(file.new) if file.new is not None else []:
+        if not quick.search(line):
+            continue
+        if line not in memo:
+            memo[line] = any(pattern.search(line[start:start + limit]) for start in range(0, len(line), limit - 256))
+        if memo[line]:
+            found.append((number, line))
+    return found
+
+
 def secret_pattern(change):
     """Report a secret-shaped value on a line, unless a fixture marker in a test file covers the line."""
-    pattern, rules = compiled("secret_patterns.json"), data("secret_patterns.json")
-    limit, quick, found = rules["max_line"], re.compile(rules["prefilter"]), []
+    found = []
     for file in change:
-        if file.new is None:
-            continue
-        covered, _ = marked_lines(file)
-        memo = {}
-        for number, line in lines_of(file.new):
-            if number in covered or not quick.search(line):
-                continue
-            if line not in memo:
-                memo[line] = any(pattern.search(line[start:start + limit])
-                                 for start in range(0, len(line), limit - 256))
-            if memo[line]:
-                found.append(finding("secrets/credential-pattern", file, number,
-                                     "a secret-shaped value is added", line))
+        covered = marked_lines(file)[0]
+        found += [finding("secrets/credential-pattern", file, number, "a secret-shaped value is added", line)
+                  for number, line in secret_lines(file) if number not in covered]
     return found
 
 
 def fixture_marker_used(change):
-    """Report, as a note, each line that marks a made-up value as a test fixture, so a reviewer sees the claim."""
+    """Report, as a warning, each line that marks a made-up value as a test fixture, so a reviewer sees the claim.
+
+    A file marker covers lines added after it too: where the file already held one before, each secret-shaped line it
+    covers is also reported on its own line, so a secret added later under an old marker is a new finding. Where the
+    marker is new, its own finding already shows the whole file.
+    """
     found = []
     for file in change:
         numbered = dict(lines_of(file.new)) if file.new is not None else {}
+        covered, used = marked_lines(file)
         found += [finding("secrets/fixture-marker-used", file, number,
                           "this line is marked as a test fixture and is not scanned for secrets", numbered[number],
-                          "warning") for number in marked_lines(file)[1]]
+                          "warning") for number in used]
+        if file_marked(file._replace(new=file.old)):
+            found += [finding("secrets/fixture-marker-used", file, number, "a secret-shaped value on this line is "
+                              "not reported: the file's fixture marker covers it", line, "warning")
+                      for number, line in secret_lines(file) if number in covered and number not in used]
     return found
 
 

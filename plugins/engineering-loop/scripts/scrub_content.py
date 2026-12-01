@@ -51,10 +51,11 @@ NEXT_LINE = rf"[ \t]*{BREAK}(?:[ \t]*>)*[ \t]*"  # one line break, and the next 
 TITLE_LINE = r"(?:[^{0}\\\r\n]|\\.)*"  # any text on one line but the closing mark
 # a title over up to MAX_TITLE_LINES lines, never across a blank one
 TITLE_TEXT = TITLE_LINE + rf"(?:{BREAK}(?![ \t]*[\r\n]){TITLE_LINE}){{{{0,{MAX_TITLE_LINES - 1}}}}}"
+TITLES = (TITLE_TEXT.format('"'), TITLE_TEXT.format("'"), TITLE_TEXT.format("()"))  # in ", ' and ( ) marks
 DEFINITION = re.compile(LINE_START + r"(?:[ \t]*(?:>|[-+*]|\d{1,9}[.)]))*[ \t]*"  # quote and list markers, one reading
                         rf"\[(?!\^)((?:[^\]\\\r\n]|\\.){{1,999}})\]:(?:{NEXT_LINE}|[ \t]*)(?:<[^<>\r\n]*>|[^\s<]\S*)"
-                        rf"(?:(?:{NEXT_LINE}|[ \t]+)(?:\"{TITLE_TEXT.format('"')}\"|'{TITLE_TEXT.format("'")}'"
-                        rf"|\({TITLE_TEXT.format('()')}\)))?[ \t]*(?:{BREAK}|\Z)")
+                        rf"(?:(?:{NEXT_LINE}|[ \t]+)(?:\"{TITLES[0]}\"|'{TITLES[1]}'"
+                        rf"|\({TITLES[2]}\)))?[ \t]*(?:{BREAK}|\Z)")
 BRACKET = re.compile(rf"\\.|\[|\]|{BREAK}[ \t]*[\r\n]", re.DOTALL)
 ATTR_NAME, ATTR_VALUE = r"[A-Za-z_:][A-Za-z0-9_.:-]*", r"(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\")"
 INLINE_TAG = re.compile(rf"<[A-Za-z][A-Za-z0-9-]*(?:\s+{ATTR_NAME}(?:\s*=\s*{ATTR_VALUE})?)*\s*/?>"

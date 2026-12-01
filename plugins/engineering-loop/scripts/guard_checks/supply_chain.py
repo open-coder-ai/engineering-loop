@@ -60,6 +60,16 @@ def unpinned_action(change):
     return found
 
 
+def unparsable_manifest(file):
+    """Say whether a file is a package.json (by name) whose new text does not parse as a JSON object."""
+    if file.new is None or os.path.basename(file.path) not in data("install_scripts.json")["manifest_names"]:
+        return False
+    try:
+        return not isinstance(json.loads(file.new.lstrip("\ufeff")), dict)
+    except ValueError:
+        return True
+
+
 def install_script(change):
     """Report an npm install-time script in a package.json, and a package.json that does not parse (not read)."""
     rules, found = data("install_scripts.json"), []
