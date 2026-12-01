@@ -42,6 +42,7 @@ import gate_unread
 import loop_paths
 import project_guard
 import project_trust
+import project_unpark
 import project_verify
 import run_in_checkout
 import suite_clone
@@ -1726,7 +1727,8 @@ def locked_test_changed(ctx, spec, tip, commit):
     if code != 0:
         raise Refused(f"cannot list the files the item changes: {output}")
     held = check_tests_locked.locked_files(lock)
-    return next((name for name in sorted(output.split("\0")) if name in held), None)
+    changed = next((name for name in sorted(output.split("\0")) if name in held), None)
+    return None if changed and project_unpark.accepted(spec, commit, ctx.get("state")) else changed
 
 
 ITEM_LOCKS = "item_locks"  # in the driver's hash record: each item's locked files and the first hash recorded
@@ -2434,6 +2436,45 @@ def accept(args):
     return 0
 
 
+def unpark(args):
+    """Accept, as a person, a parked item's approved tests lock, so resume delivers the item; every check runs again.
+
+    It is a person's step, as accept is: refused in an agent's shell and while a live driver holds the lock. The
+    acceptance is the item's tests_accepted (the committed lock's sha256), saved through the driver so its hash
+    record holds it; it holds only while the lock and the item's commit are unchanged.
+    """
+    signal = check_backlog.agent_signal()
+    if signal:
+        raise Refused(f"unpark is for a person's own terminal; this shell is an agent's ({signal} is set)")
+    ctx = context(args)
+    take_lock(ctx)
+    try:
+        status = load_status(ctx)
+        entry = status["items"].get(args.item)
+        if not isinstance(entry, dict) or entry.get("state") != "parked":
+            raise Refused(f"{args.item} is not a parked item of this project ({(entry or {}).get('state')})")
+        spec = os.path.join(ctx["folder"], entry["spec"]) if entry.get("spec") else ""
+        commit = str(entry.get("commit") or "").lower()
+        if not (os.path.isdir(spec) and FULL.match(commit)):
+            raise Refused(f"{args.item} has no spec folder or full commit recorded, so there is nothing to deliver")
+        print(f"{args.item} was parked: {entry.get('reason')}")
+        try:
+            digest, approved = project_unpark.approved_lock(spec, args.item)
+        except ValueError as error:
+            raise Refused(str(error))
+        for one in approved:
+            print(f"- {one['file']}: {one['from'][:12]} -> {one['to'][:12]}, approved by {one['approved_by']}: "
+                  f"{one['reason']}")
+        entry.update(tests_accepted=digest, state="running", reason=None)  # the acceptance tests_lock_park reads
+        save(ctx, status)
+        publish(ctx, f"project status: {args.item} unparked by a person")
+    finally:
+        drop_lock(ctx)
+    print(f"accepted {args.item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
+    print("next: project_run.py resume --repo <repo>; the item's checks all run again before it is delivered")
+    return 0
+
+
 def stop(args):
     """Leave a stop request for a running driver."""
     ctx = context(args)
@@ -2479,6 +2520,8 @@ def main(argv=None):
         ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
                            "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
                            "decision to trust them, and names the files changed since the last pin"),
+        ("unpark", unpark, "accept a parked item's committed tests lock as a person (its tests_accepted in "
+                           "status.json), so resume delivers it after every check runs again"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
@@ -2496,6 +2539,8 @@ def main(argv=None):
         sub.add_argument("--gate-check", help="command line of the merge check run on an item's tip; __FOLDER__ is "
                                               "the fresh checkout, __BASE__ the project branch; "
                                               "test and sandbox only; skips the real check")
+        if name == "unpark":
+            sub.add_argument("--item", required=True, help="the parked item, as status.json names it (W001, R001)")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
     adopted = args.command in ("start", "resume", "finish") and project_trust.adopt_orphans()

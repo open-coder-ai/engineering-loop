@@ -4,6 +4,7 @@ import re
 import subprocess
 
 import check_backlog
+import hidden_text
 from project_guard_run import clean, scan
 from project_guard_text import HEADING, INTRO, code, expected, finding_text, intro, lines, section_lines  # noqa: F401
 
@@ -124,7 +125,7 @@ def forged(lines_):
 def record_problems(text, status):
     """Return what differs between the project record's Guard scan section and the lines status.json makes."""
     want = expected(status)
-    outside, blocks = split_blocks(text, RECORD_BLOCK)
+    outside, blocks = split_blocks(hidden_text.mask(text), RECORD_BLOCK)  # a section in a comment or fence is unseen
     body = [line.strip() for line in blocks[0] if line.strip()] if len(blocks) == 1 else None
     if (want and (body != want or forged(outside))) or (not want and (blocks or forged(outside))):
         return ["the Guard scan section is not the lines the driver wrote from status.json (status.json is the "
@@ -139,12 +140,16 @@ def summary_problems(folder, status):
         if not (item.get("guard_scan") and item.get("spec")):
             continue
         text = read_text(os.path.join(folder, item["spec"], "run-summary.md"))
-        outside, blocks = split_blocks(text or "")
+        outside, blocks = split_blocks(hidden_text.mask(text or ""))  # a block in a comment or a fence is unseen
         want = summary_block(item["guard_scan"])
-        if text is None or len(blocks) != 1 or [line.strip() for line in blocks[0] if line.strip()] != want or forged(
+        if text is None or len(blocks) != 1 or [line.rstrip() for line in blocks[0] if line.strip()] != want or forged(
                 outside):
             found.append(f"{name}: its run-summary.md must hold the driver's one Guard scan block, as status.json "
-                         "makes it, and no other line speaking for the guard scan")
+                         "makes it, unindented, and no other line speaking for the guard scan")
+        hides = hidden_text.hiding(text or "", block=False)
+        if hides:
+            found.append(f"{name}: its run-summary.md holds {' and '.join(hides)}, which GitHub does not show as "
+                         "written and can hide the driver's Guard scan block; write it as plain Markdown")
     return found
 
 

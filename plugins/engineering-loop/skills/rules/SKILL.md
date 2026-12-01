@@ -187,7 +187,9 @@ Five rules exist only because of the loop, so the plugin enforces them itself, o
    `verify-lock` and the local merge check. A changed locked test needs a person at merge only where
    `verify_record.py ci --merge` runs, and in project mode, where the driver parks any lock change, any unlocked
    test and any hash that differs from the one it recorded or the one first committed, and only a person's
-   acceptance moves the item on.
+   acceptance moves the item on: a person who has read the item's committed lock runs `project_run.py unpark --item
+   [W00N] --repo [repo]` in their own terminal, which records it as `tests_accepted` in `status.json` through the
+   driver, and `resume` delivers the item after every check runs again; a change to the lock parks it again.
 2. **Loop files never enter the production repo.** Specs, plans, settings and working files live in the specs
    repo; the record is committed there before the merge, and the working files, which are never committed, are deleted
    at the end of the run.

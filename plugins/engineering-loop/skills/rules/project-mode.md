@@ -102,6 +102,12 @@ What these do and do not prove, plainly:
 - `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
 - The final record is `project-verify.md` in the project folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` prints its header, `check [project folder]` refuses it when stale or unequal to `status.json`.
+  `finish` writes its header lines; the record sits beside `project/`, so the approval hash never sees it. `check`
+  vouches for the head, the approval and lock hashes, the item table against the approved backlog and `status.json`,
+  the merged commits on the branch and the human-check table against the approved `human-checks.md`; the command, goal
+  and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the item rows and the
+  human-check rows exactly. It is the pull request body, read on GitHub, so it holds no HTML comment or tag, code fence
+  or indented code anywhere (`check` refuses each): write a tag or a marker as a `code span`.
   For the gate's final pull request rule (`project_verify.findings`) the project branch head is origin's: it fetches
   `+refs/heads/<project branch>:refs/remotes/origin/<project branch>` from origin and refuses (CannotCheck) when it
   cannot.

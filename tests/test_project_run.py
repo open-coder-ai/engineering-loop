@@ -1154,7 +1154,7 @@ class Projects(ProjectHarness):
         self.approve_backlog()
         self.assertEqual(self.driver("start")[0], 0)
         with open(self.record_path(), "a", encoding="utf-8") as handle:
-            handle.write("<!-- filled in by the verifier -->\n")
+            handle.write("Note: filled in by the verifier\n")  # visible: the record holds no HTML comment
         code, out, err = self.driver("finish")
         self.assertEqual(code, 0, out + err)
         self.assertIn("filled in by the verifier", open(self.record_path(), encoding="utf-8").read())
