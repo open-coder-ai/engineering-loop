@@ -1611,6 +1611,8 @@ def rewritten_ref(word, args, repo):
     """Return the loop branch a git command rewrites, moves or deletes (branch -f, checkout -B, ...), else None."""
     given = letters(args)
     if word == "branch":
+        if gate_gitargs.given(word, args, "delete-merged"):  # git 2.56: deletes the branches a pattern matches
+            return "the branches --delete-merged matches"
         named = gate_gitargs.operands(word, args)
         moving, copying = gate_gitargs.given(word, args, "move", "M"), gate_gitargs.given(word, args, "copy", "C")
         picked = named if moving or gate_gitargs.given(word, args, "delete", "D") else []

@@ -3,6 +3,7 @@ that only git 2.56 finds ambiguous is read as the option an older git takes it f
 import sys
 import unittest
 
+import test_loop_gate_blind_spots as base
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
@@ -40,6 +41,26 @@ class NewerGitOptions(unittest.TestCase):
         self.assertEqual((found.unreadable, found.operands), ([], ["loop/002-next"]))
         self.assertIn(("delete", None), found.options)
         self.assertEqual(self.read("branch", "--delete-m", "origin/*").options, [("delete-merged", "origin/*")])
+
+
+class DeleteMerged(base.Blind):
+    """git 2.56's branch --delete-merged deletes the branches a pattern matches, so it is refused as a branch delete."""
+
+    COMMANDS = ("git branch --delete-merged 'origin/*'", "git branch --delete-merged='origin/*'",
+                "git branch --delete-m=origin/main", "git branch --delete-merged origin/main --dry-run")
+
+    def test_G3_delete_merged_is_refused_in_a_known_repo_and_in_an_item_sessions_other_repos(self):
+        for command in self.COMMANDS:
+            self.assertIn("a loop branch and the default branch move only", self.hook(command) or "", command)
+        item = {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}
+        for command in self.COMMANDS:
+            command = command.replace("git branch", f"git -C {self.plain} branch")
+            self.assertIn("--delete-merged", self.hook(command, env=item) or "", command)
+
+    def test_G3_the_read_only_branch_filters_stay_silent(self):
+        for command in ("git branch --forked=origin/main", "git branch --forked origin/main", "git branch --dry-run",
+                        "git branch --list --forked='origin/*'"):
+            self.assertIsNone(self.hook(command), command)
 
 
 if __name__ == "__main__":
