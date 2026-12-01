@@ -97,6 +97,22 @@ def tip(repo, branch):
     raise CannotCheck(f"cannot find the project branch {branch} in {repo}; fetch it")
 
 
+def remote_tip(repo, branch):
+    """Fetch the project branch from origin and return the commit it is at there: the head a pull request shows.
+
+    Raise CannotCheck when it cannot be fetched, so a record is never judged against a stale copy of the branch.
+    """
+    if run_git(repo, "check-ref-format", f"refs/heads/{branch}")[0] != 0:
+        raise CannotCheck(f"{branch!r} is not a branch name git accepts")
+    code, _ = run_git(repo, "fetch", "--quiet", "--no-tags", "origin",
+                      f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+    found = run_git(repo, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}^{{commit}}")
+    if code != 0 or found[0] != 0 or not found[1]:
+        raise CannotCheck(f"cannot fetch the project branch {branch} from origin in {repo}, so the head the pull "
+                          "request shows is unknown; check that origin is reachable and holds the branch")
+    return found[1]
+
+
 def lock_hash(inner):
     """Return the sha256 of the project's tests-lock.json, or 'none' when it has none."""
     return sha256(os.path.join(inner, "tests-lock.json")) or "none"
@@ -218,16 +234,15 @@ def is_committed(folder, relative):
     return kept == git_out(folder, "hash-object", "--path", relative, "--", relative)
 
 
-def header_problems(text, status, repo, inner):
-    """Return what is wrong with the stamp and the counts against the branch, the approval and the lock."""
-    found = []
+def header_problems(text, status, repo, inner, head=None):
+    """Return what is wrong with the stamp and the counts against the branch (at head), the approval and the lock."""
+    found, head = [], head or tip(repo, status["branch"])
     commit, approval, lock = (pattern.search(text) for pattern in (COMMIT, APPROVAL, LOCK))
     commit, approval, lock = (match.group(1).lower() if match else None for match in (commit, approval, lock))
     if not (commit and FULL.match(commit)):
         found.append("'Commit verified:' must be followed by the full 40-character hash of the project branch head.")
-    elif commit != tip(repo, status["branch"]):
-        found.append(f"the record verified {commit[:12]}, but {status['branch']} is now at "
-                     f"{tip(repo, status['branch'])[:12]}. Verify again.")
+    elif commit != head:
+        found.append(f"the record verified {commit[:12]}, but {status['branch']} is now at {head[:12]}. Verify again.")
     if not (approval and HASH.match(approval)):
         found.append("'Approval: sha256' must be followed by the 64-character hash of approval.json.")
     elif approval != sha256(os.path.join(inner, "approval.json")) or approval != status.get("approval"):
@@ -287,9 +302,9 @@ def line_problems(kept, order, repo, branch):
             if run_git(repo, "merge-base", "--is-ancestor", kept[one], kept[other])[0] != 0]
 
 
-def delivery_problems(status, repo):
-    """Return what is wrong with the merged commits: on the branch, one per item, in the line the driver pushed."""
-    found, tip_, kept = [], tip(repo, status["branch"]), {}
+def delivery_problems(status, repo, head=None):
+    """Return what is wrong with the merged commits: on the branch (at head), one per item, in the line it pushed."""
+    found, tip_, kept = [], head or tip(repo, status["branch"]), {}
     on_branch = branch_order(repo, tip_)
     for name, item in status["items"].items():
         commit = str(item.get("commit") or "")
@@ -410,8 +425,12 @@ def judged_problems(text, inner, status):
     return found
 
 
-def findings(path, repo, saved=True, stubs=True):
-    """Return every reason the record does not stand; saved: status.json and the record committed; stubs: judged."""
+def findings(path, repo, saved=True, stubs=True, remote=None):
+    """Return every reason the record does not stand; saved: status.json, the record and run summaries committed.
+
+    stubs: every row judged. remote (saved when not given): the branch head is fetched from origin, the head the pull
+    request shows, and CannotCheck is raised when it cannot be.
+    """
     folder, inner = folders(path)
     status, record = read_status(folder), os.path.join(folder, RECORD)
     try:
@@ -423,7 +442,9 @@ def findings(path, repo, saved=True, stubs=True):
         return [f"{record} is missing. Run 'project_run.py finish', then have the final session fill it."]
     found = []
     if saved:
-        for name, relative in (("status.json", "project/status.json"), (RECORD, RECORD)):
+        summaries = [(f"{name}'s run-summary.md", f"{item['spec']}/run-summary.md")
+                     for name, item in status["items"].items() if item.get("guard_scan") and item.get("spec")]
+        for name, relative in (("status.json", "project/status.json"), (RECORD, RECORD), *summaries):
             if not is_committed(folder, relative):
                 found.append(f"{name} is not committed in the specs repo as it is on disk; commit it, then check "
                              "again.")
@@ -432,7 +453,9 @@ def findings(path, repo, saved=True, stubs=True):
     except (ValueError, SystemExit) as error:
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
-    found += header_problems(text, status, repo, inner) + item_problems(text, status) + delivery_problems(status, repo)
+    head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
+    found += header_problems(text, status, repo, inner, head) + item_problems(text, status)
+    found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(text, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
     return found + (stub_problems(text) if stubs else [])
