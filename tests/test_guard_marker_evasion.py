@@ -60,6 +60,11 @@ class Evasion(GitCase):
         self.assertIsNone(why)
         self.assertEqual(self.markers(record), [("tests/fixtures.py", 3)])
 
+    def test_carbon_3_a_secret_added_to_a_file_that_held_only_the_marker_is_listed(self):
+        why, record = self.merge({"tests/fixtures.py": MARKED}, {"tests/fixtures.py": MARKED + SECRET})
+        self.assertIsNone(why)
+        self.assertEqual(self.markers(record), [("tests/fixtures.py", 2)])
+
     def test_carbon_3_a_secret_added_under_an_existing_marker_in_utf16_is_listed(self):
         before = (MARKED + "DUMMY = 'x'\n").encode("utf-16-le")
         why, record = self.merge({"tests/fixtures.py": before},

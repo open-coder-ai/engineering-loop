@@ -4,9 +4,6 @@
     "cwe": "CWE-798",
     "all_readings": true
   },
-  "secrets/fixture-marker-used": {
-    "all_readings": true
-  },
   "supply-chain/unpinned-action": {
     "cwe": "CWE-829"
   }

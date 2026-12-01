@@ -11,7 +11,7 @@ import traceback
 from guard_checks import report
 from guard_checks.base import DATA, GUARDRAILS, ChangedFile, Finding, compiled, data  # noqa: F401
 from guard_checks.gitchange import changed_files
-from guard_checks.secrets import COVERED, fixture_marker_used, secret_file_name, secret_pattern
+from guard_checks.secrets import fixture_marker_used, secret_file_name, secret_pattern
 from guard_checks.supply_chain import install_script, lockfile_without_manifest, unparsable_manifest, unpinned_action
 from guard_checks.text_checks import invisible_char, unconditional_test_skip
 from loop_md import console_replace, stop
@@ -54,13 +54,6 @@ def added_findings(check, change, before):
     return new
 
 
-def disclosed(items):
-    """Drop a covered-line marker finding in a file whose marker line is itself new: that one shows the whole file."""
-    whole = {item.file for item in items if item.check == "secrets/fixture-marker-used"
-             and not item.key.startswith(COVERED)}
-    return [item for item in items if not (item.key.startswith(COVERED) and item.file in whole)]
-
-
 def load_index(path):
     """Return the packs of an index file by id, or stop when it is not a valid index."""
     try:
@@ -98,12 +91,20 @@ def views(change):
              else file._replace(extra=()) for file in change] for i in range(count + 1)]
 
 
+def every_reading(check):
+    """Say whether a check runs on every reading; the marker check does wherever the secret check does, so a marker
+    that hides a secret in some reading is listed in that reading."""
+    if check == "secrets/fixture-marker-used":
+        check = "secrets/credential-pattern"
+    return bool(data("checks.json").get(check, {}).get("all_readings"))
+
+
 def scan(change, pack):
     """Return what a pack's checks add under every reading of the files (any one counts), then the files not scanned."""
     found = {}
     for check in pack["checks"]:
-        for view in views(change) if data("checks.json").get(check, {}).get("all_readings") else [change]:
-            for item in disclosed(added_findings(REGISTRY[check], view, baseline(view))):
+        for view in views(change) if every_reading(check) else [change]:
+            for item in added_findings(REGISTRY[check], view, baseline(view)):
                 found.setdefault((item.check, item.file, item.line), item)
     refuse = pack["mode"] == "enforce" and pack.get("unscanned", "fail") == "fail"
     skipped = [Finding("scan/file-not-scanned", file.path, 0, f"the file was not scanned ({file.skipped})",
