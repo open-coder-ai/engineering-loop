@@ -36,6 +36,7 @@ import time
 import uuid
 
 import check_backlog
+import check_sizing
 import check_tests_locked
 import gate_unread
 import loop_paths
@@ -1696,8 +1697,22 @@ def record_item_lock(ctx, spec):
         write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
 
-def tests_lock_park(ctx, item, entry, spec):
-    """Return why the item parks over its own tests lock (the rule ci --merge applies, and the driver's first hashes).
+def unlocked_tests(ctx, spec, lock, tip, commit):
+    """Return the test files (check_sizing's patterns) the item's range adds or changes that no tests lock holds."""
+    code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "--diff-filter=AMT", "-z",
+                           f"{tip}..{commit}")
+    if code != 0:
+        raise Refused(f"cannot list the files the item changes: {output}")
+    project, bad = check_tests_locked.project_lock(os.path.join(os.path.dirname(spec), "project"))
+    if bad:
+        raise Refused(bad)
+    held = {**check_tests_locked.locked_files(project), **check_tests_locked.locked_files(lock or {"tasks": {}})}
+    return [name for name in output.split("\0") if name and check_sizing.is_test(name) and name not in held]
+
+
+def tests_lock_park(ctx, item, entry, spec, tip, commit):
+    """Return why the item parks over its own tests lock (the rule ci --merge applies, the driver's first hashes, and
+    a test file no lock holds).
 
     The lock read is the one in the spec folder, which the merge check and project-add read. A person accepts it by
     setting the item's tests_accepted to its hash in status.json.
@@ -1715,12 +1730,13 @@ def tests_lock_park(ctx, item, entry, spec):
     except (check_tests_locked.InvalidLock, UnicodeDecodeError):
         return "its tests lock is not a lock 'lock' writes; a person must look"
     first = kept_item_locks(ctx).get(os.path.basename(spec)) or {}
-    found = project_trust.lock_park(first, lock, entry.get("tests_accepted"), digest)
+    found = project_trust.lock_park(first, lock, entry.get("tests_accepted"), digest,
+                                    unlocked_tests(ctx, spec, lock, tip, commit))
     if not found:
         return None
     accept_it = (f"to accept this lock, set items.{item}.tests_accepted to {digest} and its state to running in "
                  "status.json, run project_run.py accept --repo <repo>, then resume") if digest else \
-        "restore the item's tests lock in the specs repo"
+        "the item has no tests lock: a session locks its tests (check_tests_locked.py lock), or a person delivers it"
     return f"{found}: a person must look; {accept_it}"
 
 
@@ -1791,7 +1807,7 @@ def deliver(ctx, status, item, result, spec):
     changed = locked_test_changed(ctx, spec, tip, commit)
     if changed:
         return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
-    held = tests_lock_park(ctx, item, status["items"][item], spec)
+    held = tests_lock_park(ctx, item, status["items"][item], spec, tip, commit)
     if held:
         return "parked", held
     with tempfile.TemporaryDirectory() as folder:  # the commit checked above, never the ref read again

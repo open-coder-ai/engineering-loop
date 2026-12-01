@@ -18,13 +18,7 @@ TEST = "tests/test_export.py"
 
 
 class LockedItem(DeliverCase):
-    """W001 built, its test locked and committed in the specs repo, verified; the driver's record is in memory."""
-
-    def setUp(self):
-        """Lock the item's test, verify again, and commit both."""
-        super().setUp()
-        self.lock("T01")
-        self.verify_again()  # one specs commit holds the lock and the record, as a run's last commit may
+    """W001 built, its test locked (DeliverCase) in the specs repo's last commit; the driver's record is in memory."""
 
     def lock(self, task, *extra, env=None):
         """Run check_tests_locked.py lock for the item's test, as the build skill does."""
@@ -123,7 +117,38 @@ class Deliver(LockedItem):
         os.remove(self.lock_path())
         self.commit_specs()
         self.verify_again()
-        self.parked("no longer in the lock", "restore the item's tests lock")
+        self.parked("no longer in the lock", "the item has no tests lock")
+
+
+class Unlocked(LockedItem):
+    """deliver() with a test file no tests lock holds (locking is an instruction to the session)."""
+
+    def test_an_item_that_adds_an_unlocked_test_beside_its_locked_one_parks(self):
+        write(self.repo, "tests/test_more.py", "assert True  # never locked\n")
+        self.commit(f"[{self.number}] T01: more")
+        self.verify_again()
+        reason = self.parked("no tests lock holds (tests/test_more.py)")
+        self.assertNotIn("test_export.py", reason)
+
+    def test_an_item_that_locks_every_test_it_adds_merges(self):
+        write(self.repo, "tests/test_more.py", "assert True  # locked\n")
+        self.commit(f"[{self.number}] T02 tests: more")
+        code, out, err = run_script("check_tests_locked.py", "lock", self.spec, "--task", "T02", "--also",
+                                    "tests/test_more.py", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        self.assertEqual(self.project_head(), self.tip)
+
+
+class NeverLocked(LockedItem):
+    """An item whose session never locked its tests: no tests-lock.json at all."""
+
+    locks_tests = False
+
+    def test_an_item_with_no_tests_lock_that_adds_a_test_parks(self):
+        self.assertFalse(os.path.exists(self.lock_path()))
+        self.parked("adds or changes test files no tests lock holds (tests/test_export.py)", "has no tests lock")
 
 
 class Record(LockedItem):
