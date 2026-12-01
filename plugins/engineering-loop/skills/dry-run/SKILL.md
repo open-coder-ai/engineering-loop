@@ -87,7 +87,10 @@ under test is the project driver, `project_run.py`. Do not follow steps 2 to 4 a
    - the project lock holds each item's tests and every locked test is unchanged on the project branch;
    - `project-verify.md` passes `project_verify.py check`, so a stale or unjudged record fails;
    - the approved project folder is unchanged;
-   - with `--permissions`, every item session ran in that mode.
+   - with `--permissions`, every item session ran in that mode;
+   - every hook call in the production repo on a loop branch saw the driver's item-session mark (the line also prints
+     how often the hook saw the specs repo). The sandbox is for the dry run only: a person's own session working on a
+     loop branch there fails this check.
 
    After the checks, `NOTE` lines give each item's session count and mode, and every call each driver session was
    denied (from its JSON result's `permission_denials`): the tool and the start of its command. A session whose
