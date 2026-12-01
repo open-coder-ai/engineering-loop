@@ -1,7 +1,6 @@
 """Tests for project_run.py: a stopped session's spend read from its transcripts, and the stall watchdog."""
 import json
 import os
-import shlex
 import shutil
 import sys
 import tempfile
@@ -12,6 +11,7 @@ from unittest import mock
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
+import loop_md  # noqa: E402
 import project_run  # noqa: E402
 
 SID = "6c10ec8f-4129-47da-a649-f3909c399a4a"
@@ -235,6 +235,13 @@ while time.time() < end:
         handle.write('{"type": "attachment", "sessionId": "%s"}\\n' % sys.argv[3])
     time.sleep(0.1)
 """
+
+
+def quote(word):
+    """Quote one word of an agent command the way the driver reads it back here: POSIX, or the Windows form."""
+    return loop_md.command_value([word])
+
+
 QUIET = "import time; time.sleep(float(__import__('sys').argv[1]))"
 
 
@@ -272,7 +279,7 @@ class Watchdog(Layout):
 
     def test_a_session_that_writes_nothing_is_stopped_and_marked_stalled(self):
         finished, entry, status, seconds = self.session(
-            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 30 __PROMPT__")
+            f"{quote(sys.executable)} -c {quote(QUIET)} 30 __PROMPT__")
         self.assertFalse(finished)
         self.assertEqual(entry["stalled"], 1)
         self.assertLess(seconds, 10)
@@ -282,15 +289,15 @@ class Watchdog(Layout):
     def test_a_session_that_keeps_writing_is_not_stopped(self):
         main = self.main_path()
         finished, entry, _, seconds = self.session(
-            f"{shlex.quote(sys.executable)} {shlex.quote(self.writer)} {shlex.quote(main)} 2.5 {SID} __PROMPT__")
+            f"{quote(sys.executable)} {quote(self.writer)} {quote(main)} 2.5 {SID} __PROMPT__")
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
         self.assertGreater(seconds, 2.0)  # it ran 5 times the stall window
 
     def test_a_session_that_grows_a_sub_agent_transcript_is_not_stopped_either(self):
         finished, entry, _, _ = self.session(
-            f"{shlex.quote(sys.executable)} {shlex.quote(self.writer)} "
-            f"{shlex.quote(self.agent_path('a1'))} 2.0 {SID} __PROMPT__")
+            f"{quote(sys.executable)} {quote(self.writer)} "
+            f"{quote(self.agent_path('a1'))} 2.0 {SID} __PROMPT__")
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
 
@@ -306,7 +313,7 @@ class Watchdog(Layout):
 
     def test_none_turns_the_watchdog_off(self):
         finished, entry, _, seconds = self.session(
-            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 2.0 __PROMPT__", stall=None)
+            f"{quote(sys.executable)} -c {quote(QUIET)} 2.0 __PROMPT__", stall=None)
         self.assertTrue(finished)
         self.assertNotIn("stalled", entry)
         self.assertGreater(seconds, 1.5)
@@ -319,7 +326,7 @@ class Watchdog(Layout):
         put_rows(self.main_path(), [assistant("msg_1"), row("cost-state", totalCostUSD=0.75)])
         put_rows(self.agent_path("a1"), [assistant("msg_2")])
         finished, entry, status, _ = self.session(
-            f"{shlex.quote(sys.executable)} -c {shlex.quote(QUIET)} 30 __PROMPT__")
+            f"{quote(sys.executable)} -c {quote(QUIET)} 30 __PROMPT__")
         self.assertEqual(entry["stalled"], 1)
         totals = status["totals"]
         self.assertEqual((totals["tokens"], totals["usd"], totals["sessions_measured"], totals["sessions_costed"]),
@@ -327,12 +334,12 @@ class Watchdog(Layout):
 
     def test_a_session_that_ends_without_output_is_counted_from_its_transcripts(self):
         put_rows(self.main_path(), [assistant("msg_1")])
-        finished, _, status, _ = self.session(f"{shlex.quote(sys.executable)} -c pass __PROMPT__", stall=None)
+        finished, _, status, _ = self.session(f"{quote(sys.executable)} -c pass __PROMPT__", stall=None)
         self.assertTrue(finished)
         self.assertEqual((status["totals"]["tokens"], status["totals"].get("sessions_costed", 0)), (1132, 0))
 
     def test_a_session_with_no_readable_transcript_stays_unmeasured(self):
-        _, _, status, _ = self.session(f"{shlex.quote(sys.executable)} -c pass __PROMPT__", stall=None)
+        _, _, status, _ = self.session(f"{quote(sys.executable)} -c pass __PROMPT__", stall=None)
         self.assertEqual((status["totals"]["tokens"], status["totals"]["sessions_measured"]), (None, 0))
 
 

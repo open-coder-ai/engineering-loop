@@ -244,6 +244,9 @@ def preflight(allowed="`git status`, `python3 -m unittest`", **changes):
     return f"# Preflight: demo\n{body}- Agent tool: claude · Commands allowed without a prompt: {allowed}\n"
 
 
+WINPID = "cat /proc/$!/winpid 2>/dev/null || echo $!"  # the last background job's pid as the OS knows it
+
+
 class Unit(unittest.TestCase):
     """The settings, the backlog, the allowed commands and the command line, read without running anything."""
 
@@ -433,7 +436,8 @@ class Unit(unittest.TestCase):
 
     def test_run_suite_ends_the_whole_group_on_a_timeout_and_on_an_interrupt(self):
         with tempfile.TemporaryDirectory() as tmp:
-            ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; wait"], "hours": 2 / 3600}}
+            # Git Bash's $! is an MSYS pid; /proc/<pid>/winpid holds the Windows one alive() reads (no such file on Linux)
+            ctx = {"cfg": {"suite": [f"sleep 777 & sleep 778 & {WINPID} > pids; wait"], "hours": 2 / 3600}}
             self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
             with open(os.path.join(tmp, "pids"), encoding="utf-8") as handle:
                 pid = int(handle.read())
@@ -442,7 +446,7 @@ class Unit(unittest.TestCase):
                     break
                 time.sleep(0.1)
             self.assertFalse(project_run.alive(pid))
-            ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; wait"], "hours": 1}
+            ctx["cfg"] = {"suite": [f"sleep 779 & {WINPID} > pids2; wait"], "hours": 1}
             def interrupt(*_args, **_kwargs):
                 """Wait for the suite to start its child, then interrupt."""
                 for _ in range(100):
@@ -507,6 +511,7 @@ class Unit(unittest.TestCase):
                     f"open({marker!r}, 'w').write(str(child.pid))\nprint('done')\n")
             process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        text=True, start_new_session=True)
+            project_run.join_job(process)  # as run_command does; on Windows the job is what holds the grandchild
             self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
             child = int(open(marker, encoding="utf-8").read())
             self.assertTrue(project_run.alive(child))
@@ -545,6 +550,7 @@ class Unit(unittest.TestCase):
                     f"open({marker!r}, 'w').write(str(child.pid))\n")
             with mock.patch.object(project_run, "can_wait_unreaped", return_value=False):
                 process = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
+                project_run.join_job(process)  # as run_command does; on Windows the job is what holds the grandchild
                 project_run.wait_leader(process, 30)
                 self.assertIsNotNone(process.returncode)
                 child = int(open(marker, encoding="utf-8").read())
@@ -567,7 +573,9 @@ class Unit(unittest.TestCase):
         process = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                    start_new_session=True)
         self.addCleanup(project_run.end_group, process)
-        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt):
+        # the wait is os.waitid's poll, or Popen.wait without it (Windows, macOS): interrupt whichever runs
+        with mock.patch.object(project_run, "exited_unreaped", side_effect=KeyboardInterrupt), \
+                mock.patch.object(process, "wait", side_effect=KeyboardInterrupt):
             with self.assertRaises(KeyboardInterrupt):
                 project_run.communicate(process, 30)
         self.assertTrue(process.stdout.closed and process.stderr.closed)

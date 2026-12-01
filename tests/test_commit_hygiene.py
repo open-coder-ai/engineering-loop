@@ -1,9 +1,10 @@
 """The commit-hygiene step, run as Actions runs it: a failed commit listing fails the job."""
 import os
-import shutil
 import subprocess
 import tempfile
 import unittest
+
+from helpers import bash
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "commit-hygiene.yml")
@@ -24,7 +25,7 @@ def step_script():
     return "\n".join(body) + "\n"
 
 
-@unittest.skipUnless(shutil.which("bash"), "the step runs in bash")
+@unittest.skipUnless(bash(), "the step runs in bash")
 class CommitHygiene(unittest.TestCase):
     """Run the step in a scratch repo with the shell Actions gives a bash step."""
 
@@ -51,7 +52,7 @@ class CommitHygiene(unittest.TestCase):
         with open(script, "w", encoding="utf-8", newline="\n") as handle:
             handle.write(step_script())
         env = {**os.environ, "BASE_SHA": base, "HEAD_SHA": head, "ACTOR": "someone"}
-        done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", ".step.sh"], cwd=self.repo, env=env,
+        done = subprocess.run([bash(), "--noprofile", "--norc", "-eo", "pipefail", ".step.sh"], cwd=self.repo, env=env,
                               capture_output=True, text=True, check=False)
         return done.returncode, done.stdout + done.stderr
 

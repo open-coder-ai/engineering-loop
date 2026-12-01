@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 import unittest
 
+from helpers import bash
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISSUE_FORMS = ("bug-report.yml", "i-ran-the-loop.yml")
 FILES = (".github/CODEOWNERS", ".github/pull_request_template.md", ".github/dependabot.yml",
@@ -99,7 +101,7 @@ class RepoConfig(unittest.TestCase):
 
     def run_dco_hook(self, message):
         """Run the DCO hook twice on a message file and return its final text."""
-        if not shutil.which("bash") or not shutil.which("git"):
+        if not bash() or not shutil.which("git"):
             self.skipTest("bash and git are needed")
         script = os.path.join(ROOT, ".pre-commit-hooks", "dco-signoff.sh")
         with tempfile.TemporaryDirectory() as folder:
@@ -110,7 +112,7 @@ class RepoConfig(unittest.TestCase):
                    "GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "user.name", "GIT_CONFIG_VALUE_0": "A B",
                    "GIT_CONFIG_KEY_1": "user.email", "GIT_CONFIG_VALUE_1": "a@users.noreply.github.com"}
             for _ in range(2):
-                subprocess.run(["bash", script, msg], check=True, env=env, cwd=folder)
+                subprocess.run([bash(), script, msg], check=True, env=env, cwd=folder)
             with open(msg, encoding="utf-8") as handle:
                 return handle.read()
 

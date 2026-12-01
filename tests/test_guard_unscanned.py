@@ -25,7 +25,8 @@ class Unscanned(GitCase):
 
     def test_a_bad_byte_a_nul_and_utf_16_with_or_without_a_bom_are_scanned_and_counted(self):
         base = self.git("rev-parse", "HEAD")
-        files = {"bad_byte.py": b"\xff\n" + SECRET.encode(), "nul.py": b"\0" * 10 + SECRET.encode() + b"\0",
+        # not nul.py: NUL is a device name on Windows, where no file can have it as its name
+        files = {"bad_byte.py": b"\xff\n" + SECRET.encode(), "nul_bytes.py": b"\0" * 10 + SECRET.encode() + b"\0",
                  "bom16.py": b"\xff\xfe" + SECRET.encode("utf-16-le"), "plain16.py": SECRET.encode("utf-16-le")}
         head = self.commit(files)
         report = self.found(base, head)

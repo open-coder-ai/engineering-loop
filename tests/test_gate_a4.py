@@ -137,7 +137,7 @@ class WindowsReadings(StateGateBase):
 
     def test_a_backslash_git_bash_drops_does_not_hide_a_refused_command(self):
         status = os.path.relpath(os.path.join(self.inner, "status.json"), self.repo)
-        head, _ = status.rsplit("status", 1)
+        head, _ = status.replace(os.sep, "/").rsplit("status", 1)  # only the backslashes the commands name
         for command, says in ((r"rm .git/hoo\ks/pre-commit", "git hooks"),
                               (r"git -c core.hooks\Path=/dev/null commit -m x", "skips git hooks"),
                               (f"echo x > {head}sta\\tus.json", MARKER),

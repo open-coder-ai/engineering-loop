@@ -5,7 +5,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, slash, write
 from test_gate_trust import TrustBase
 
 sys.path.insert(0, SCRIPTS)
@@ -20,17 +20,17 @@ class FolderFlags(TrustBase):
     def test_the_folder_each_sets_is_judged(self):
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
-        cwd = os.path.realpath(outside.name)
-        plain = self.refusals(f"cd {self.repo} && git push origin HEAD:main", cwd)
-        for program in (f"unshare -w {self.repo}", f"unshare -w{self.repo}", f"unshare --wd={self.repo}",
-                        f"unshare --wd {self.repo}", f"nsenter -t 1 -w{self.repo}", f"nsenter -t 1 --wd={self.repo}",
-                        f"systemd-run --working-directory={self.repo}", f"systemd-run --working-directory {self.repo}",
-                        f"strace -f unshare -w {self.repo}"):
+        cwd, repo = os.path.realpath(outside.name), slash(self.repo)  # Git Bash reads a backslash as an escape
+        plain = self.refusals(f"cd {repo} && git push origin HEAD:main", cwd)
+        for program in (f"unshare -w {repo}", f"unshare -w{repo}", f"unshare --wd={repo}",
+                        f"unshare --wd {repo}", f"nsenter -t 1 -w{repo}", f"nsenter -t 1 --wd={repo}",
+                        f"systemd-run --working-directory={repo}", f"systemd-run --working-directory {repo}",
+                        f"strace -f unshare -w {repo}"):
             self.assertEqual(self.refusals(f"{program} git push origin HEAD:main", cwd), plain, program)
         self.assertTrue(any("cannot read" in item for item in self.refusals("nsenter -t 1 -w git push origin HEAD:main",
                                                                            cwd)))
-        for command in (f"unshare -w {self.repo} git status", f"systemd-run -d git push origin HEAD:main",
-                        f"unshare -w {cwd} git push -f origin HEAD"):
+        for command in (f"unshare -w {repo} git status", f"systemd-run -d git push origin HEAD:main",
+                        f"unshare -w {slash(cwd)} git push -f origin HEAD"):
             self.assertEqual(self.refusals(command, cwd), [], command)
 
 

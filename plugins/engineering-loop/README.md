@@ -315,12 +315,17 @@ tool call, with a 60 second timeout:
 ### Windows
 The scripts and the gate are written for Windows: backslash paths stay whole, `git.exe` and `gh.exe` count as `git`
 and `gh`, the tests lock hashes a file as git stores it so CRLF line endings do not break a lock, and a clean-up
-removes read-only files (git writes its objects read-only). **Written and tested on Linux with Windows-shaped inputs.
-A Windows CI job (`windows-2025`) is defined, but it was skipped on every CI run checked on 2026-11-28, so no run of
-the suite on Windows is recorded.** The hook file's shell command needs a POSIX shell. Claude Code on
+removes read-only files (git writes its objects read-only). The suite runs on a hosted Windows job (`windows-2025`)
+on each push to main and when started by hand; the first hosted run (2026-12-01) found 110 failing tests, which pull
+request 131 fixed or skipped with a reason. The hook file's shell command needs a POSIX shell. Claude Code on
 Windows with PowerShell 5.1 ran the hook in the six live project dry runs listed in
 [docs/dry-runs.md](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/dry-runs.md), and the hook ran and
 the gate refused commands in those runs; what it was seen doing is listed under "What the gate was seen doing" on that page.
+
+Known display limit: a script prints in the console's code page, and a character it cannot encode is printed as `?`,
+so on a Windows code page without them `·` and other non-ASCII characters in a script's output (a stamp line
+included) may show as `?`. Two tests are skipped on Windows because what they build cannot exist there: a file name
+with a tab, a double quote or a backslash, and a folder without its read bit.
 
 Everything else, general safety such as secrets and destructive commands, is Chock's, and optional.
 

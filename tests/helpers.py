@@ -11,11 +11,15 @@ SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 
 def run_script(name, *args, cwd=None, env=None, stdin=None):
-    """Run a script as the orchestrator agent would and return (exit code, stdout, stderr)."""
+    """Run a script as the orchestrator agent would and return (exit code, stdout, stderr).
+
+    The output is read as UTF-8, so the script is asked to write UTF-8 (PYTHONIOENCODING), as a Linux runner's
+    locale gives; on Windows a pipe otherwise gets the ANSI code page. A test of another encoding passes its own.
+    """
     result = subprocess.run(
         [sys.executable, os.path.join(SCRIPTS, name), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
         cwd=cwd, check=False,
-        env={**os.environ, **(env or {})}, input=stdin,
+        env={**os.environ, "PYTHONIOENCODING": "utf-8", **(env or {})}, input=stdin,
     )
     return result.returncode, result.stdout, result.stderr
 
@@ -48,6 +52,21 @@ def can_symlink():
 
 
 SYMLINKS = unittest.skipUnless(can_symlink(), "this process cannot create symbolic links")
+
+
+def slash(path):
+    """Return a path with forward slashes, as a command typed in Git Bash names it on Windows (a backslash there is
+    an escape); unchanged elsewhere."""
+    return path.replace(os.sep, "/")
+
+
+def bash():
+    """Return the bash a test runs a shell script with: the driver's own choice (Git Bash beside git on Windows, never
+    the WSL launcher in System32 that a bare "bash" finds first there), or None when there is none."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import suite_clone  # pylint: disable=import-outside-toplevel
+    return suite_clone.shell()
 
 
 def stand_in(folder, name, text):

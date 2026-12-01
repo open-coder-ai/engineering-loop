@@ -61,9 +61,11 @@ class Wrappers(unittest.TestCase):
             self.assertIn(GIT, [tokens for tokens, _, _ in loop_gate.programs(text, "/")], text)
 
     def test_a_folder_given_to_env_or_sudo_is_where_the_command_runs(self):
-        for text in ("env -C /r git push -f", "env --chdir=/r git push -f", "sudo -D /r git push -f",
-                     "sudo --chdir /r git push -f"):
-            self.assertIn((GIT, "/r"), [(tokens, folder) for tokens, folder, _ in loop_gate.programs(text, "/")], text)
+        # /run, not /r: on Windows Git Bash's /r is drive R:, and the gate reads it so
+        for text in ("env -C /run git push -f", "env --chdir=/run git push -f", "sudo -D /run git push -f",
+                     "sudo --chdir /run git push -f"):
+            self.assertIn((GIT, "/run"), [(tokens, folder) for tokens, folder, _ in loop_gate.programs(text, "/")],
+                          text)
         self.assertEqual(loop_gate.unwrapped(loop_gate.words("sudo -C 3 git push -f")), GIT)  # -C is close-from
         self.assertEqual(loop_gate.unwrapped(loop_gate.words('env -C /r git push "$B"'))[:2],
                          [loop_gate.WRAPPED, "env"])

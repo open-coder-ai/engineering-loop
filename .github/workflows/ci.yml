@@ -1,18 +1,13 @@
 name: CI
 
-# Linux on every pull request and push to main. Windows on every push to main, on a pull request only when the
-# scripts, the hook, the tests, the tools, the guardrails or this workflow change (Windows minutes bill double), and
-# when started by hand.
+# Linux on every pull request and push to main. Windows (a hosted run took 186 to 288 minutes and Windows minutes
+# bill double) only on a push to main, on a pull request from the windows-ci-green branch, and when started by hand
+# (owner decision, 2026-12-01).
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
-    inputs:
-      windows:
-        description: "Also run the script tests on Windows"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -56,25 +51,19 @@ jobs:
     outputs:
       windows: ${{ steps.paths.outputs.windows }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Is this a push to main, or did code, tests or this workflow change
+      - name: Is this a push to main, a pull request from windows-ci-green, or a run started by hand
         id: paths
         env:
           EVENT: ${{ github.event_name }}
-          INPUT: ${{ inputs.windows }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          REF: ${{ github.ref }}
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           windows=false
-          if [ "$EVENT" = workflow_dispatch ] && [ "$INPUT" = true ]; then
+          if [ "$EVENT" = workflow_dispatch ]; then
             windows=true
-          elif [ "$EVENT" = push ]; then
+          elif [ "$EVENT" = push ] && [ "$REF" = refs/heads/main ]; then
             windows=true
-          elif [ "$EVENT" = pull_request ] && git diff --name-only "$BASE...$HEAD" |
-              grep -qE '^(plugins/engineering-loop/(scripts|hooks|guardrails)/|tests/|tools/|guardrails/|\.github/workflows/ci\.yml$)'; then
+          elif [ "$EVENT" = pull_request ] && [ "$HEAD_REF" = windows-ci-green ]; then
             windows=true
           fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
@@ -83,10 +72,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2025
-    # Unverified: no hosted Windows run has been timed. Carbon's outside confirmation review reported about 530
-    # tests in 50 minutes on Windows (not a timed hosted run); at that rate the 2179 tests take about 206 minutes,
-    # and 300 leaves about 46% over it, under GitHub's 360-minute job limit.
-    # tests/test_ci_jobs.py keeps this above that rate times the suite's test count.
+    # Hosted runs on windows-2025: 2479 tests in 11178 s (job 142341625256) and 2505 tests in 17243 s (job
+    # 142504177237, the slowest, 288 minutes for the whole job); 300 is under GitHub's 360-minute job limit.
+    # tests/test_ci_jobs.py keeps this above the slowest rate times the suite's test count.
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

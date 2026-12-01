@@ -121,8 +121,26 @@ def refuse_escaping_links(target, links):
         if os.path.isabs(os.readlink(link)):
             stop(f"{path} is an absolute symbolic link: its target is outside the checkout")
         real = os.path.realpath(link)
-        if not inside(real, root):
+        if not inside(real, root) or not inside(posix_target(link), root):
             stop(f"{path} is a symbolic link that leaves the checkout")
+
+
+def posix_target(link, depth=0):
+    """Return where a link leads read as POSIX reads it: each link on the way followed before a .. after it.
+
+    Windows resolves a .. in a link's target by its text (dot/.. is the link's own folder there, even when dot is a
+    link to .), so realpath alone would pass a link that leaves the checkout wherever the commit is read as POSIX.
+    """
+    current = os.path.realpath(os.path.dirname(link))
+    for part in re.split(r"[/\\]", os.readlink(link)):
+        if part in ("", "."):
+            continue
+        current = os.path.dirname(current) if part == ".." else os.path.join(current, part)
+        if part != ".." and os.path.islink(current):
+            if depth > 40 or os.path.isabs(os.readlink(current)):
+                return os.sep + "unresolved"  # outside every checkout: a loop, or an absolute link on the way
+            current = posix_target(current, depth + 1)
+    return current
 
 
 def default_parent(repo):

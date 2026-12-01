@@ -448,7 +448,8 @@ def plugin_words(program, args, folder):
         if in_plugin(path):
             hits += [] if copies and not last else [path]
         elif in_plugin(path, above=True):
-            if path == os.sep and program not in ROOT_REMOVERS or copies and not last:
+            # / is a file system root: on Windows it resolves to the drive root there (C:\), not to os.sep
+            if os.path.dirname(path) == path and program not in ROOT_REMOVERS or copies and not last:
                 continue
             below = os.path.relpath(PLUGIN_ROOT, path).split(os.sep)[0]
             if not (transfer and last) or contents or any(

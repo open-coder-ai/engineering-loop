@@ -170,7 +170,7 @@ class EveryCommandTheSkillsGive(unittest.TestCase):
         for rule in rules:
             found = re.fullmatch(r'Bash\(python (?:-B )?"(.*)/skills/([a-z-]+)/\.\./\.\./scripts/([a-z_]+)\.py" (?:[a-z-]+ )?\*\)', rule)
             self.assertTrue(found, rule)
-            self.assertEqual(found.group(1), ROOT)
+            self.assertIn(found.group(1), {ROOT, ROOT.replace(os.sep, "/")})  # driver_rules' roots: both on Windows
             self.assertIn(found.group(2), real)
             self.assertNotIn(found.group(3) + ".py", PERSON_SCRIPTS)
             self.assertNotIn("*", rule[:rule.rindex(" *")])
@@ -395,9 +395,10 @@ class RulesInASettingsFile(unittest.TestCase):
             self.assertEqual(list(saved), ["permissions"])
             self.assertEqual(list(saved["permissions"]), ["allow"])
             self.assertGreater(len(saved["permissions"]["allow"]), 90)
-            # 44,497 bytes measured at the widest fixed root on Linux (posixpath). This does not measure Windows: the
-            # Windows rule form waits for the owner's Windows dry run.
-            self.assertLess(os.path.getsize(path), 45000, here)
+            # 44,497 bytes measured at the widest fixed root on Linux (posixpath). On Windows driver_rules writes each
+            # root in both slash forms: 62,416 bytes measured on the hosted Windows job 142341625256 (main 7240ef4).
+            # That Claude Code accepts the Windows form is for the owner's strict dry run to confirm.
+            self.assertLess(os.path.getsize(path), 63000 if os.name == "nt" else 45000, here)
             self.assertEqual(argv[argv.index("--settings") + 1], path)
 
     def test_the_settings_file_is_written_fresh_for_each_session(self):
@@ -425,7 +426,7 @@ class RulesInASettingsFile(unittest.TestCase):
                 mock.patch.object(project_run, "budget_stop"):
             with self.assertRaises(RuntimeError):
                 project_run.run_session(ctx, {"totals": {"sessions": 6}}, "p")
-        self.assertEqual(built.call_args[0][-2], "/sessions/session-0007.settings.json")
+        self.assertEqual(built.call_args[0][-2], os.path.join("/sessions", "session-0007.settings.json"))
         self.assertRegex(built.call_args[0][-1], r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 
 

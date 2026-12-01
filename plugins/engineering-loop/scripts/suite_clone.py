@@ -23,6 +23,9 @@ LOCATIONS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_D
              "GIT_DISCOVERY_ACROSS_FILESYSTEM", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
              "GIT_CONFIG_NOSYSTEM")
 PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:,+@=-]+")  # a word that means the same to bash and as a program argument
+# On Windows a backslash is a path separator (C:\Python\python.exe), the gate reads it as one, and bash would drop it
+# as an escape: a word with one runs as a program argument with no shell.
+PLAIN_WINDOWS_WORD = re.compile(r"[A-Za-z0-9_./:,+@=\\-]+")
 
 
 class Failed(Exception):
@@ -161,14 +164,16 @@ def shell(env=None):
 def command_argv(command, env=None):
     """Return the argv an approved command runs as, read the way the gate judged it; raise NoShell when none can.
 
-    A program on PATH with plain arguments (letters, digits and _ . / : , + @ = - only) runs as those words with no
-    shell. Anything else (a builtin, an assignment, quoting, an operator, a .bat or .cmd program on Windows) runs as
-    `<bash> -c <command>` with shell(), as the gate reads it; with no bash only the plain commands run.
+    A program on PATH with plain arguments (letters, digits and _ . / : , + @ = - only, and on Windows \\) runs as
+    those words with no shell. Anything else (a builtin, an assignment, quoting, an operator, a .bat or .cmd program
+    on Windows) runs as `<bash> -c <command>` with shell(), as the gate reads it; with no bash only the plain commands
+    run.
     cmd.exe and PowerShell are never chosen, though a .bat or .cmd program bash starts runs in cmd.exe.
     """
     words = command.split()
     program = shutil.which(words[0], path=(os.environ if env is None else env).get("PATH")) if words else None
-    if program and all(PLAIN_WORD.fullmatch(word) for word in words) and not (
+    plain = PLAIN_WINDOWS_WORD if os.name == "nt" else PLAIN_WORD
+    if program and all(plain.fullmatch(word) for word in words) and not (
             os.name == "nt" and program.lower().endswith((".bat", ".cmd"))):
         return words
     found = shell(env)

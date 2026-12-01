@@ -123,8 +123,8 @@ class Case(RepoCase):
         return found
 
     def agent_command(self):
-        """Return the command line that probes with the stand-in agent."""
-        return f"{sys.executable} {self.agent} __PROMPT__"
+        """Return the command line that probes with the stand-in agent: python runs the script, not its .cmd launcher."""
+        return f"{sys.executable} {os.path.join(self.tools, 'agent')} __PROMPT__"
 
     def status(self, check, **changes):
         """Run one check by its function and return (status, message)."""
@@ -637,7 +637,8 @@ class Agent(Case):
         self.assertIn("exit 3", message)
 
     def test_fails_when_the_session_runs_too_long(self):
-        slow = stand_in(self.tools, "slow", "#!{python}\nimport time\ntime.sleep(30)\n")
+        stand_in(self.tools, "slow", "#!{python}\nimport time\ntime.sleep(30)\n")
+        slow = os.path.join(self.tools, "slow")  # the script itself on Windows too, not its .cmd launcher
         status, message = self.status(preflight.check_agent, agent_command=f"{sys.executable} {slow} __PROMPT__",
                                       timeout=1)
         self.assertEqual((status, "did not finish" in message), ("FAIL", True))

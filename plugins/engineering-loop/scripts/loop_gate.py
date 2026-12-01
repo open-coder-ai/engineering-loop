@@ -1020,10 +1020,16 @@ def without_heredocs(command):
     return split_heredocs(command)[0]
 
 
+def environment_value(name):
+    """Return an environment variable as bash names it, by its exact case: Windows' os.environ ignores case, so there
+    $tmp would read TMP, which bash leaves empty."""
+    return dict(os.environ).get(name) if os.name == "nt" else os.environ.get(name)
+
+
 def expand(word, variables, home=False):
     """Return the word with $NAME and ${NAME} filled from the command's own assignments and the environment."""
     def fill(found):
-        value = variables.get(found.group(1) or found.group(2), os.environ.get(found.group(1) or found.group(2)))
+        value = variables.get(found.group(1) or found.group(2), environment_value(found.group(1) or found.group(2)))
         return found.group(0) if value is None else value
     word = VARIABLE.sub(fill, word)
     return os.path.expanduser(word) if home else word
