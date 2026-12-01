@@ -31,6 +31,7 @@ import gate_trust
 import gate_unread
 import gate_wrappers
 import loop_paths
+import project_unpark
 import project_verify
 import verify_record
 from loop_md import console_replace, stdin_text
@@ -685,11 +686,13 @@ def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
     ]
 
 
-def rule_project_lock(repo, folder, number, changed, head=None):
+def rule_project_lock(repo, folder, number, changed, head=None, unparked=False):
     """Rule 1 over the project lock: earlier items' locked tests are as locked, and this change does not edit one.
 
     A correction recorded in a spec folder's lock is never accepted here, whoever it names as approver: the driver
-    parks any change to a project-locked test, so the gate agrees and a person corrects it outside an item run.
+    parks any change to a project-locked test, so the gate agrees and a person corrects it outside an item run. The one
+    exception, with unparked (a merge, push or pull request check, never a commit): a person ran
+    `project_run.py unpark` for this item's head commit and its tests lock as committed now.
     """
     project_dir = check_tests_locked.project_dir_of(folder)
     try:
@@ -700,10 +703,14 @@ def rule_project_lock(repo, folder, number, changed, head=None):
     except (OSError, subprocess.SubprocessError, SystemExit) as error:
         raise CannotCheck("the project tests lock could not be checked") from error
     held = check_tests_locked.locked_files(data)
+    edits = [name for name in sorted(changed) if name in held]
+    if edits and unparked and project_unpark.accepted(folder, (git(repo, "rev-parse", head or "HEAD", check=False)
+                                                               or "").strip()):
+        edits = []  # found above still holds every locked file to the hashes approved corrections lead to
     return [f"tests locked: {line}." for line in found] + [
         f"tests locked: {name} is a test an earlier item locked in the project lock, and this change edits it. "
         "Restore it; a person corrects it outside an item run, and the item is parked."
-        for name in sorted(changed) if name in held]
+        for name in edits]
 
 
 def project_branch(repo, branch=None):
@@ -777,7 +784,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += rule_no_secret_files(repo, base, head)
     findings += rule_spec_first(folder, number, changed)
     if item:
-        findings += rule_project_lock(repo, folder, int(number), changed, head)
+        findings += rule_project_lock(repo, folder, int(number), changed, head, unparked=True)
     if event == "push":
         return findings
     if event == "merge" and not item:

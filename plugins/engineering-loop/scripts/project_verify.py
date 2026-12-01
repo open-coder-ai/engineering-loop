@@ -8,17 +8,14 @@ import subprocess
 import sys
 
 import check_backlog
+import hidden_text
 import project_guard
 import project_trust
 import verify_record
+from hidden_text import CODE_SPAN, COMMENT, HTML, TAG, UNESCAPED  # noqa: F401 (the names this module had)
 from loop_md import console_replace, section, table_rows
 
 RECORD = "project-verify.md"
-UNESCAPED = r"(?:^|(?<=[^\\]))(?P<even>(?:\\\\)*)"  # an even run of backslashes, so what follows is not escaped
-CODE_SPAN = r"(?:^|(?<=[^\\]))(?:\\\\)*(?<!`)(?P<ticks>`+)(?!`).*?(?<!`)(?P=ticks)(?!`)"  # \` opens none
-COMMENT = re.compile(rf"(?P<code>{CODE_SPAN})|{UNESCAPED}<!--(?:.*?-->|.*\Z)", re.S)  # one never closed: to the end
-TAG = r"<[A-Za-z][A-Za-z0-9-]*(?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:[^\s\"'=<>`]+|'[^']*'|\"[^\"]*\"))?)*\s*/?>"
-HTML = re.compile(rf"^ {{0,3}}<(?:[A-Za-z]|/[A-Za-z]|[!?])|{UNESCAPED}(?:<!--|{TAG}|</[A-Za-z][A-Za-z0-9-]*\s*>|<[!?])")
 SECTIONS = ("Commands run (real output)", "Every goal", "Every rule", "Every item", "Human checks still to do", "Scope")
 RESULTS = ("pass", "fail", "cannot tell")
 COUNTED = ("merged", "failed", "parked", "blocked")
@@ -440,7 +437,10 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     text = read(record)
     if text is None:
         return [f"{record} is missing. Run 'project_run.py finish', then have the final session fill it."]
-    found = []
+    found = [f"{RECORD} holds {what}, which GitHub does not show as written; the person who merges reads this "
+             "record there, so write it as plain Markdown (a tag or a marker in a `code span`)"
+             for what in hidden_text.hiding(text)]
+    raw, text = text, hidden_text.mask(text)  # sections are read as GitHub shows them: no comment, no fenced line
     if saved:
         summaries = [(f"{name}'s run-summary.md", f"{item['spec']}/run-summary.md")
                      for name, item in status["items"].items() if item.get("guard_scan") and item.get("spec")]
@@ -456,7 +456,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
     found += header_problems(text, status, repo, inner, head) + item_problems(text, status)
     found += delivery_problems(status, repo, head)
-    found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(text, inner)
+    found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
     return found + (stub_problems(text) if stubs else [])
 
