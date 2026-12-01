@@ -183,7 +183,9 @@ which is the list to read before you decide a refusal that did not happen is a v
   the clone runs without an inherited `GIT_*` variable, and the cut changes nothing unless the git folder and the
   common git folder git resolves both lie inside the clone. Check 6 and the driver's suites run a command as bash
   reads it (`bash -c`: bash on `PATH`, else `/bin/bash` or `/usr/bin/bash`; on Windows Git Bash beside `git`, never
-  cmd.exe or PowerShell), or as an argument list with no shell when it is one program with plain arguments. `/bin/sh`
+  cmd.exe or PowerShell), or as an argument list with no shell when it is one program with plain arguments (on
+  Windows a backslash counts as plain, so `C:\Python\python.exe -m unittest` runs as the gate read it; bash would
+  drop the backslashes). `/bin/sh`
   is never used (dash exits 0 for `false &> x`, so a failing suite would read as passing): with no bash, a command
   that needs a shell could not run, which stops the driver (or fails check 6) and is not recorded as a failing suite.
   `run_in_checkout.py` always runs an argument list. The commands get the driver's (or the session's) environment

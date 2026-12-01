@@ -30,7 +30,18 @@ class RunAsJudged(unittest.TestCase):
         for command in ('FOO=1 python3 -m unittest', "python3 -m unittest | tee x", 'python3 -c "print(1)"',
                         "cd tests && python3 -m unittest", "exit 0"):
             argv = self.popen_argv(command)
-            self.assertEqual((os.path.basename(argv[0]), argv[1:]), ("bash", ["-c", command]), command)
+            name = os.path.splitext(os.path.basename(argv[0]))[0]  # bash.exe on Windows
+            self.assertEqual((name, argv[1:]), ("bash", ["-c", command]), command)
+
+    def test_on_windows_a_backslash_path_runs_as_an_argv_as_the_gate_read_it_not_through_bash(self):
+        command = r"C:\Python\python.exe -m unittest discover -s tests\unit"
+        with mock.patch.object(suite_clone.os, "name", "nt"), \
+                mock.patch.object(suite_clone.shutil, "which", return_value=r"C:\Python\python.exe"):
+            self.assertEqual(suite_clone.command_argv(command), command.split())
+        with mock.patch.object(suite_clone.os, "name", "posix"), \
+                mock.patch.object(suite_clone.shutil, "which", return_value="/usr/bin/python3"), \
+                mock.patch.object(suite_clone, "shell", return_value="/bin/bash"):
+            self.assertEqual(suite_clone.command_argv(command), ["/bin/bash", "-c", command])
 
     def test_a_bash_only_command_and_a_normal_command_pass_in_the_suite(self):
         tree = tempfile.mkdtemp()
@@ -82,10 +93,12 @@ class RunAsJudged(unittest.TestCase):
 
     def test_on_windows_bash_is_git_bash_beside_git_never_wsl(self):
         found = {"git": "/Git/cmd/git.exe", "bash": "/Windows/System32/bash.exe"}
+        bash = os.path.join("/Git", "bin", "bash.exe")  # /Git\bin\bash.exe on Windows
         with mock.patch.object(suite_clone.os, "name", "nt"), \
                 mock.patch.object(suite_clone.shutil, "which", side_effect=lambda name, path=None: found[name]), \
-                mock.patch.object(suite_clone.os.path, "isfile", side_effect=lambda p: p == "/Git/bin/bash.exe"):
-            self.assertEqual(suite_clone.shell({"PATH": "x"}), "/Git/bin/bash.exe")
+                mock.patch.object(suite_clone.os.path, "realpath", side_effect=lambda p: p), \
+                mock.patch.object(suite_clone.os.path, "isfile", side_effect=lambda p: p == bash):
+            self.assertEqual(suite_clone.shell({"PATH": "x"}), bash)
 
     def test_check_six_runs_the_command_as_judged(self):
         with mock.patch.object(preflight, "run", return_value=(0, "")) as ran, \
