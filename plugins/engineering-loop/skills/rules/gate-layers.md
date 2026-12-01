@@ -154,8 +154,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   a dry run, an option of `checkout`, `switch`, `restore`, `branch`, `worktree add` or `rebase` that the command does
   not have, or that abbreviates more than one, is refused unread (git refuses it too), except that an abbreviation
   only a newer git's option makes ambiguous (`--del` beside 2.56's `--delete-merged`) is read as an older git reads it,
-  and `git branch --delete-merged` (git 2.56, which deletes the branches a pattern matches, `--dry-run` or not) is
-  refused wherever a loop branch's delete is, since the gate cannot tell which branches go; `difftool` hands the options
+  and git branch's `--delete-merged` option (git 2.56, which deletes the branches a pattern matches, `--dry-run` or
+  not) is refused wherever a loop branch's delete is, since the gate cannot tell which branches go; `difftool` hands the options
   it does not know to `git diff`, so those pass, and its `--extcm=` is read as `--extcmd`, as an older git would.
   `git commit`'s options are not read by this table: `--no-verify` and its prefixes, `-n` in a bundle, `-a`, `-i`
   and its paths are read as before. `filter-branch` reads its `--*-filter` options exactly, as its own shell script
