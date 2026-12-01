@@ -627,7 +627,8 @@ def write_json_atomically(path, data):
 
 
 def mark_hook_seen(repo):
-    """Note in the person's own folder that the gate ran as a hook for this production repo; never under .run/."""
+    """Note in the person's own folder that the gate ran as a hook for this production repo, and how often its
+    environment had the item-session mark and the specs repo (hook_environment); never under .run/."""
     try:
         root = loop_paths.production_root(repo)
         if root is None or loop_branch(repo) is None:
@@ -643,10 +644,29 @@ def mark_hook_seen(repo):
         except (KeyError, ValueError, TypeError):
             calls = 0
         now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        repos[root] = {"seen": now, "calls": calls + 1}
+        entry = {"seen": now, "calls": calls + 1}
+        for name, value in hook_environment(root).items():
+            try:
+                counts = {answer: int(repos[root][name][answer]) for answer in ("yes", "no")}
+            except (KeyError, ValueError, TypeError):
+                counts = {"yes": 0, "no": 0}
+            counts[value] += 1
+            entry[name] = counts
+        repos[root] = entry
         write_json_atomically(path, {"repos": repos})
     except OSError:
         return
+
+
+def hook_environment(root):
+    """Return, as yes or no and never a path, whether this hook call has the driver's item-session mark, and whether
+    ENGINEERING_LOOP_SPECS names a specs repo whose folder for this production root exists and is this root's."""
+    try:
+        specs = os.environ.get(loop_paths.ENV_SPECS)
+        found = os.path.isdir(loop_paths.locate(root, specs=specs, owners=True)["folder"]) if specs else False
+    except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
+        found = False
+    return {"item_session": "yes" if gate_unread.item_session() else "no", "specs": "yes" if found else "no"}
 
 
 def rule_lock_kept(folder, history=None, unreadable=True, repo=None):
