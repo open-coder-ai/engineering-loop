@@ -260,13 +260,16 @@ def stall_minutes(value):
 
 
 def permission_mode(value):
-    """Return the permission mode a session runs in: strict when the line is absent; Refused for any other value."""
+    """Return the permission mode a session runs in: auto when the line is absent (strict is experimental).
+
+    Raise Refused for any value but strict or auto.
+    """
     if value is None:
-        return "strict"
+        return "auto"
     word = value.strip("[]` ").lower()
     if word not in PERMISSIONS:
         raise Refused(f"preflight.md has 'Permissions: {value}', which is not one of: {', '.join(PERMISSIONS)} "
-                      "(leave the line out for strict)")
+                      "(leave the line out for auto)")
     return word
 
 
@@ -1561,7 +1564,7 @@ def run_session(ctx, status, prompt, entry=None):
     session_id = str(uuid.uuid4())
     held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
     ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
-    asked = ctx["cfg"].get("permissions", "strict")
+    asked = ctx["cfg"].get("permissions", "auto")
     limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused any limit
     argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
                         ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
