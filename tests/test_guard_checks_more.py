@@ -65,7 +65,10 @@ class Manifests(unittest.TestCase):
             found = [(item.check, item.severity) for item in scan([added("package.json", "{")], pack)]
             self.assertIn(("scan/file-not-scanned", level), found, mode)
         pack = {"checks": ["supply-chain/install-script"], "mode": "enforce", "unscanned": "fail"}
-        self.assertEqual(scan([edited("package.json", "{", "{ ")], pack), [])
+        self.assertEqual([(item.check, item.severity) for item in scan([edited("package.json", "{", "{ ")], pack)],
+                         [("scan/file-not-scanned", "blocker")])  # changed and unparsable, whatever its base
+        self.assertEqual(scan([edited("package.json", "{", "{")._replace(kind="renamed", old_path="a/package.json")],
+                              pack), [])  # moved without a change: nothing new to read
         self.assertEqual(scan([added("package.json", '{"scripts": {}}')], pack), [])
 
     def test_the_scripts_npm_runs_on_install_are_listed_and_only_the_install_only_ones_block(self):
