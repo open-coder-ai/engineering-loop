@@ -102,3 +102,6 @@ What these do and do not prove, plainly:
 - `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
 - The final record is `project-verify.md` in the project folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` prints its header, `check [project folder]` refuses it when stale or unequal to `status.json`.
+  For the gate's final pull request rule (`project_verify.findings`) the project branch head is origin's: it fetches
+  `+refs/heads/<project branch>:refs/remotes/origin/<project branch>` from origin and refuses (CannotCheck) when it
+  cannot.
