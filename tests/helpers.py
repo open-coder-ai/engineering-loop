@@ -33,6 +33,10 @@ print(os.environ["FAKE_GH_HEAD"])
 """
 
 
+GIT_IDENTITY = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
+                for what, value in (("NAME", "Test"), ("EMAIL", "test@example.com"))}  # a runner may have none set
+
+
 def can_symlink():
     """Return whether this process can create a symbolic link (on Windows that needs a privilege)."""
     with tempfile.TemporaryDirectory() as folder:

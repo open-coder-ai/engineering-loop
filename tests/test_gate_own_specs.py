@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, run_script, write
+from helpers import GIT_IDENTITY, SCRIPTS, run_script, write
 from test_state_integrity import StateGateBase
 
 LOCK_SCRIPT = os.path.join(SCRIPTS, "check_tests_locked.py")
@@ -42,10 +42,8 @@ class OwnSpecsRepo(StateGateBase):
     def silent_and_run(self, command):
         """Require the hook to stay silent on a command, then run it as the session would."""
         self.assertIsNone(self.hook(command), command)
-        identity = {f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER")
-                    for what, value in (("NAME", "Test"), ("EMAIL", "test@example.com"))}
         done = subprocess.run(command.replace("python ", f"{sys.executable} ", 1), shell=True, cwd=self.repo,
-                              env={**os.environ, **self.item_env, **identity}, capture_output=True, text=True,
+                              env={**os.environ, **self.item_env, **GIT_IDENTITY}, capture_output=True, text=True,
                               check=False)  # the identity only lets git commit on a machine with none set
         self.assertEqual(done.returncode, 0, (command, done.stdout, done.stderr))
 
