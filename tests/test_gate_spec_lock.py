@@ -1,9 +1,11 @@
 """Tests for G3 part 1: a spec folder's tests-lock.json is guarded from agent writes the way the project's is."""
+import json
 import os
+import subprocess
 import sys
 import unittest
 
-from helpers import SCRIPTS, write
+from helpers import SCRIPTS, run_script, write
 from test_state_integrity import MARKER, StateGateBase
 
 sys.path.insert(0, SCRIPTS)
@@ -65,6 +67,32 @@ class SpecLockGate(StateGateBase):
         for path in (os.path.join(self.spec, "plan.md"), os.path.join(self.repo, "tests-lock.json"),
                      os.path.join(self.specs, "other", "tests-lock.json")):
             self.assertIsNone(self.file_tool("Write", path), path)
+
+    def test_G3_the_build_stages_lock_step_stays_silent_in_an_item_session_and_writes_the_lock(self):
+        """Lock a tests commit and stage the lock in the specs repo, each command as the skills spell it, judged by
+        the hook with the driver's mark and then run; then commit it."""
+        env = {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}
+        self.git("rm", "-q", "--", os.path.join(self.spec, "item.json"), repo=self.specs)  # one item, no project run
+        self.git("commit", "-q", "-m", "one item", repo=self.specs)
+        write(self.repo, "tests/test_export.py", "import unittest\n")
+        self.commit("[001] T01 tests: export")
+        tests = self.git("rev-parse", "HEAD").strip()
+        lock = os.path.join(self.spec, "tests-lock.json")
+        steps = [f'python "{LOCK_SCRIPT}" lock {self.spec} --task T01 --commit {tests}',
+                 f"git -C {self.specs} add -- {os.path.join(self.spec, 'spec.md')} {lock}"]
+        for command in steps:
+            payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.repo,
+                       "tool_input": {"command": command}}
+            code, out, err = run_script("loop_gate.py", "hook", env=env, stdin=json.dumps(payload))
+            self.assertEqual((code, out.strip()), (0, ""), (command, out, err))
+            done = subprocess.run(command.replace("python ", f"{sys.executable} ", 1), shell=True, cwd=self.repo,
+                                  env={**os.environ, **env}, capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, (command, done.stdout, done.stderr))
+        with open(lock, encoding="utf-8") as handle:
+            self.assertIn("tests/test_export.py", json.dumps(json.load(handle)))
+        self.git("commit", "-q", "-m", "export 001: build T01 tests lock", repo=self.specs)
+        shown = self.git("show", "--name-only", "--format=%s", "HEAD", repo=self.specs)
+        self.assertIn("001-export/tests-lock.json", shown)
 
     def test_G3_state_file_names_a_spec_folders_tests_lock_only(self):
         project = self.folder
