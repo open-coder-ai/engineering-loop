@@ -37,8 +37,9 @@ Run from the production repo, in your own terminal.
 | `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
 
 Common flags: `--repo`, `--specs`, `--agent` (default `claude`), `--agent-command` (use your own headless command;
-`__PROMPT__` and `__ALLOWED__` stand for the prompt and the allowed tools), `--gh`. `--preflight`, `--gate-check`
-and `--backlog-check` replace the real checks and exist for tests and the sandbox only.
+`__PROMPT__` and `__ALLOWED__` stand for the prompt and the allowed tools, and `__MODE__` receives the agent's
+permission mode word; a strict run with this override is refused unless the command contains `__MODE__`), `--gh`.
+`--preflight`, `--gate-check` and `--backlog-check` replace the real checks and exist for tests and the sandbox only.
 
 ### `check_backlog.py`: the project folder
 

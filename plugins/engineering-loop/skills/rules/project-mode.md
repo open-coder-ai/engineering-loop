@@ -108,3 +108,6 @@ What these do and do not prove, plainly:
   and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the item rows and the
   human-check rows exactly. It is the pull request body, read on GitHub, so it holds no HTML comment or tag, code fence
   or indented code anywhere (`check` refuses each): write a tag or a marker as a `code span`.
+  For the gate's final pull request rule (`project_verify.findings`) the project branch head is origin's: it fetches
+  `+refs/heads/<project branch>:refs/remotes/origin/<project branch>` from origin and refuses (CannotCheck) when it
+  cannot.

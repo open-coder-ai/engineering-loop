@@ -44,7 +44,11 @@ line naming the commit, the spec and the tests lock you are verifying. You may a
 4. Do what the **Verify** section of each check pack says, for real, and record the command and what it showed.
 5. A test proves a requirement only if it can fail: where the branch history does not show the test failing
    before its code existed, break the behaviour yourself in a scratch copy under `build/scratch/` in the checkout folder (never on the
-   branch), confirm the test goes red, and leave the copy there (no `rm`; the checkout's `clean` removes it). A test that stays green is a "fail" for its requirement. Skip this only for a
+   branch), confirm the test goes red, and leave the copy there (no `rm`; the checkout's `clean` removes it). Run the
+   copy's tests through `run_in_checkout.py` with a command that names the copy; for Python: `run_in_checkout.py
+   [checkout folder] python -m unittest discover -s build/scratch/tests -t build/scratch`. Where the only allowed suite
+   command is fixed (npm's test script, an exact entry point) and cannot target the copy, record that limit in the
+   requirement's row; never `cd` or run the command directly. A test that stays green is a "fail" for its requirement. Skip this only for a
    requirement whose proving test has a recorded red run (`run-log.md`, Red record) whose line names that test and
    whose test file is a key under `tasks` in the spec folder's `tests-lock.json` (and `check_tests_locked.py
    verify-lock [spec-folder]` prints ok); otherwise do it.

@@ -7,6 +7,7 @@ import unittest
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
+import loop_gate  # noqa: E402
 import merge_policy  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,6 +68,92 @@ class MergePolicySection(unittest.TestCase):
         rules = [{"type": "merge_queue", "ruleset_id": 1}, {"type": "required_status_checks", "parameters": {
             "required_status_checks": [{"context": "ci", "integration_id": 5}]}}]
         self.assertEqual(merge_policy.required_by_rules(rules), [[("ci", 5)]])
+
+
+class PermissionAndMatcherClaims(unittest.TestCase):
+    """Review 3, findings 3 and 9: the docs claim no more for strict mode and the hook matcher than the vendor notes
+    and the gate support."""
+
+    DOCS = [os.path.join(ROOT, "SECURITY.md"), os.path.join(ROOT, "docs", "STANDARDS.md"), READMES[1],
+            os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "gate-layers.md")]
+
+    def test_strict_mode_is_not_described_as_the_only_grant(self):
+        basis = read(os.path.join(SCRIPTS, "headless.json"))
+        self.assertIn("'tools pre-approved via /permissions or permissions.allow rules' still run", basis)
+        for path in self.DOCS:
+            text = read(path)
+            for stale in ("a tool not on it is denied", "only the listed tools and commands run",
+                          "may run only the listed tools", "a call off the allow list is denied"):
+                self.assertNotIn(stale, text, path)
+            self.assertIn("the person's own Claude Code", text, path)
+
+    def test_a_tool_added_to_the_matcher_is_said_to_need_a_path_extractor(self):
+        self.assertEqual(loop_gate.FILE_TOOLS, ("Write", "Edit", "MultiEdit", "NotebookEdit"))
+        for path in self.DOCS[:2] + self.DOCS[3:]:
+            self.assertIn("path extractor", read(path), path)
+
+    def test_strict_mode_is_experimental_and_auto_recommended(self):
+        template = read(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "templates",
+                                     "project-preflight.md"))
+        for path, text in [(path, read(path)) for path in self.DOCS] + [("template", template)]:
+            self.assertRegex(text, r"[Ss]trict[^.]*experimental", path)
+            self.assertRegex(text, r"[Aa]uto[^.]*recommended", path)
+            self.assertNotIn("is three layers", text, path)
+
+
+class CarbonReview3(unittest.TestCase):
+    """Carbon review 3, findings 9, 10 and 14: the chock page, the verifier's mutation command and the plan areas."""
+
+    SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
+
+    def test_the_chock_page_says_a_person_arms_a_clone_and_the_loop_never_syncs(self):
+        text = read(os.path.join(ROOT, "docs", "chock-integration.md"))
+        for stale in ("arms a fresh clone at the start of a run", "arms itself", "arm (`chock sync --committed`)",
+                      "arms it with `chock sync --committed`. No manual step"):
+            self.assertNotIn(stale, text)
+        self.assertIn("the loop checks it and never syncs", text)
+
+    def test_the_verifier_is_given_a_runnable_mutation_command_and_the_fixed_command_limit(self):
+        for path in (os.path.join(self.SKILLS, "verify", "SKILL.md"),
+                     os.path.join(self.SKILLS, "verify", "agents", "verifier-agent.md")):
+            text = re.sub(r"\s+", " ", read(path))
+            command = "[checkout folder] python -m unittest discover -s build/scratch/tests -t build/scratch"
+            self.assertIn(command, text, path)
+            self.assertIn("(npm's test script, an exact entry point)", text, path)
+
+    def test_the_plan_template_lists_the_same_areas_as_the_planner(self):
+        template = read(os.path.join(self.SKILLS, "rules", "templates", "plan.md"))
+        planner = read(os.path.join(self.SKILLS, "plan", "agents", "planner-agent.md"))
+        listed = re.search(r"<!-- areas: ([a-z, ]+)\.", template).group(1).split(", ")
+        named = re.search(r"area a task can touch: ([a-z, ]+)\)", planner).group(1).split(", ")
+        checks = os.path.join(self.SKILLS, "rules", "checks")
+        packs = sorted(name[:-3] for name in os.listdir(checks) if name.endswith(".md"))
+        self.assertEqual(sorted(listed), sorted(named))
+        self.assertEqual(sorted(listed), packs)
+
+
+class PlatformSupport(unittest.TestCase):
+    """Owner decision 2026-12-01: Linux is supported, macOS is untested, and Windows is not supported yet."""
+
+    def test_each_page_that_states_platform_support_says_windows_is_not_supported_yet(self):
+        for name in ("README.md", "plugins/engineering-loop/README.md", "docs/compatibility.md",
+                     "docs/installation.md", "docs/getting-started.md"):
+            text = re.sub(r"\s+", " ", read(os.path.join(ROOT, *name.split("/"))))
+            self.assertRegex(text, r"Linux( is supported)?[.;] macOS is untested", name)
+            self.assertNotRegex(text, r"Linux (and|or) macOS", name)
+            self.assertRegex(text, r"Windows is not supported yet[^.]*test suite and strict mode are not green", name)
+
+
+class DriverModeDocs(unittest.TestCase):
+    """RB: a preflight with no Permissions line runs in auto, and a custom agent command takes __MODE__."""
+
+    def test_the_template_and_the_reference_say_what_the_driver_does(self):
+        template = read(os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "templates",
+                                     "project-preflight.md"))
+        self.assertIn("Leave the line out for auto.", template)
+        self.assertNotIn("Leave the line out for strict", template)
+        reference = re.sub(r"\s+", " ", read(os.path.join(ROOT, "docs", "reference.md")))
+        self.assertIn("a strict run with this override is refused unless the command contains `__MODE__`", reference)
 
 
 if __name__ == "__main__":
