@@ -26,7 +26,7 @@
 - Stall after: [20] minutes
   Optional: a positive whole number, or none. The driver ends a session whose transcripts and run log have not
   grown for this long, and the item fails as stalled. Leave the line out for 20.
-- Permissions: [strict]
+- Permissions: [auto]
   Optional: `auto` (recommended) or `strict` (experimental). Auto starts each item session with
   `--permission-mode auto`; the allow rules and the gate are the same in both. Strict starts it with
   `--permission-mode dontAsk`: a call no allow rule covers is denied, but the rules add to your own Claude Code

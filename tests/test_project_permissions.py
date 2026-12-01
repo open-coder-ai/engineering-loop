@@ -72,7 +72,8 @@ class Line(unittest.TestCase):
         with open(TEMPLATE, encoding="utf-8") as handle:
             text = handle.read()
         self.assertEqual(text.count("- Permissions:"), 1)
-        self.assertEqual(project_run.permission_mode(project_run.field(text, "Permissions")), "strict")
+        # Owner decision 2026-12-01: auto is the recommended mode, so the template offers it; strict is experimental.
+        self.assertEqual(project_run.permission_mode(project_run.field(text, "Permissions")), "auto")
 
 
 class Shown(unittest.TestCase):

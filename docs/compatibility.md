@@ -43,9 +43,9 @@ Two parts are Claude Code only today:
 
 ## Operating systems
 
-The first release supports Linux and macOS; Windows is not supported yet, because its test suite and strict mode are not
-green there. The Windows notes and code paths below stay; Windows is unsupported for now. The tiers below are
-the evidence, not the support decision: macOS has no recorded check yet.
+Linux is supported; macOS is untested; Windows is not supported yet (after the repo goes public), because its test
+suite and strict mode are not green there. The Windows notes and code paths below stay; Windows is unsupported for now.
+The tiers below are the evidence, not the support decision.
 
 | System | Tier | Evidence |
 | --- | --- | --- |

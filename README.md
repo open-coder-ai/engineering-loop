@@ -105,8 +105,8 @@ ai, docs), not by a role given to the agent; see "Check packs" in the plugin REA
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
-The first release supports Linux and macOS; Windows is not supported yet, because its test suite and strict mode are not
-green there.
+Linux is supported; macOS is untested; Windows is not supported yet (after the repo goes public), because its test
+suite and strict mode are not green there.
 
 ## Two ways to start
 
