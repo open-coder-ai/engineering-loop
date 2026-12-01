@@ -996,6 +996,20 @@ def tracked(ctx):
 RECORD = "the driver's hash record"
 
 
+def repo_arg(path):
+    """Return the production repo as a --repo value a person can paste; plain words when it cannot be shown so.
+
+    A status file or a record is Markdown, so the value never holds an angle bracket, a backtick or a line break.
+    """
+    shown = shlex.quote(os.path.abspath(path)) if path else ""
+    return shown if shown and not set("<>`|\r\n") & set(shown) else "PATH (the production repo)"
+
+
+def accept_command(ctx):
+    """Return the accept command for the context's production repo, as a person runs it."""
+    return f"project_run.py accept --repo {repo_arg((ctx or {}).get('production'))}"
+
+
 def changed_state(ctx):
     """Return the names of the recorded files the driver did not write; a file is judged once a hash is recorded.
 
@@ -1027,7 +1041,7 @@ def state_stop(ctx, names, kept):
     pending = (read_json(ctx["state"]) or {}).get("lock_update") if ctx.get("state") else None
     if pending and names == [LOCK_NAME]:
         return StateChanged(f"the driver stopped while adding {pending}'s tests to the project {LOCK_NAME}",
-                            f"a person to check {LOCK_NAME}, then run project_run.py accept --repo <repo> and "
+                            f"a person to check {LOCK_NAME}, then run {accept_command(ctx)} and "
                             f"resume; {kept}")
     reason = f"{' and '.join(names)} changed outside the driver"
     if RECORD in names:
@@ -1052,7 +1066,7 @@ def check_state(ctx, keep=True):
     names = changed_state(ctx)
     if names:
         raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
-                         "then run project_run.py accept --repo <repo> to accept the files as they are, and resume")
+                         f"then run {accept_command(ctx)} to accept the files as they are, and resume")
 
 
 def lock_path(ctx):
@@ -1189,13 +1203,13 @@ def load_status(ctx, guard=True):
     if guard and not status.get("plugin_sha256"):
         raise StateChanged("status.json holds no plugin pin, so the plugin the driver runs cannot be checked",
                            "a person to check the plugin folder; after updating the plugin on purpose, run "
-                           "project_run.py accept --repo <repo>, which pins it as it is now, and resume")
+                           f"{accept_command(ctx)}, which pins it as it is now, and resume")
     if guard and ctx.get("state"):
         record = read_json(ctx["state"]) or {}
         problem = project_trust.anchor_problem(status, finish_save(ctx, status, record))
         if problem:
             raise StateChanged(f"status.json does not match the driver's record: {problem}",
-                               "a person to read status.json; then run project_run.py accept --repo <repo> to accept "
+                               f"a person to read status.json; then run {accept_command(ctx)} to accept "
                                "it as it is, and resume")
         if isinstance(record.get("files"), dict) and ctx.get("written") is None:
             ctx["written"], ctx["anchor"] = dict(record["files"]), record.get("anchor")
@@ -1358,7 +1372,7 @@ def check_plugin(status, ctx=None):
         ctx["plugin_sha256"] = status["plugin_sha256"]
     if problem:
         raise Stopped(problem, "a person to check the plugin folder; after updating the plugin on purpose, "
-                               "remove \"plugin_sha256\" from status.json, run project_run.py accept --repo <repo>, "
+                               f"remove \"plugin_sha256\" from status.json, run {accept_command(ctx)}, "
                                "then resume")
 
 
@@ -1820,8 +1834,9 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
                                     first_committed(ctx, lock, tip, commit))
     if not found:
         return None
-    accept_it = (f"to accept this lock, set items.{item}.tests_accepted to {digest} and its state to running in "
-                 "status.json, run project_run.py accept --repo <repo>, then resume") if digest else \
+    repo = repo_arg(ctx.get("production"))
+    accept_it = (f"once its change is approved, a person runs project_run.py unpark --item {item} --repo {repo}, "
+                 f"then project_run.py resume --repo {repo} (the committed lock's sha256 is {digest})") if digest else \
         "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
         "person delivers it"
     return f"{found}: a person must look; {accept_it}"
@@ -2363,7 +2378,7 @@ def resume(args):
         if project_trust.same_process(session.get("pid"), session.get("start"), alive):
             raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
                           "process is not a session of this project (the id was reused), set \"session\" in "
-                          "status.json to null, run project_run.py accept --repo <repo>, then resume")
+                          f"status.json to null, run {accept_command(ctx)}, then resume")
         status["session"] = None
         unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
         if unknown:
@@ -2432,7 +2447,7 @@ def accept(args):
         drop_lock(ctx)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
-    print("next: project_run.py resume --repo <repo>")
+    print(f"next: project_run.py resume --repo {repo_arg(ctx.get('production'))}")
     return 0
 
 
@@ -2471,7 +2486,8 @@ def unpark(args):
     finally:
         drop_lock(ctx)
     print(f"accepted {args.item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
-    print("next: project_run.py resume --repo <repo>; the item's checks all run again before it is delivered")
+    print(f"next: project_run.py resume --repo {repo_arg(ctx.get('production'))}; the item's checks all run again "
+          "before it is delivered")
     return 0
 
 

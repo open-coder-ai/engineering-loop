@@ -301,7 +301,9 @@ def line_problems(kept, order, repo, branch):
 
 def delivery_problems(status, repo, head=None):
     """Return what is wrong with the merged commits: on the branch (at head), one per item, in the line it pushed."""
+    import project_run
     found, tip_, kept = [], head or tip(repo, status["branch"]), {}
+    accept = project_run.accept_command({"production": repo})
     on_branch = branch_order(repo, tip_)
     for name, item in status["items"].items():
         commit = str(item.get("commit") or "")
@@ -319,11 +321,11 @@ def delivery_problems(status, repo, head=None):
     moved = project_trust.tip_problem(status, tip_)
     if moved:
         found.append(f"{moved}: a commit no item delivered is on the branch. A person reads it, then sets "
-                     f"\"delivered_tip\" in status.json to {tip_} and runs project_run.py accept --repo <repo>.")
-    return found + project_trust.outside_problems(status) + [
+                     f"\"delivered_tip\" in status.json to {tip_} and runs {accept}.")
+    return found + project_trust.outside_problems(status, accept) + [
         f"processes kept starting under the driver after a step ({one.get('at')}: {one.get('what')}); a person checks "
-        "they are gone, then removes the entry from \"orphans\" in status.json and runs project_run.py accept --repo "
-        "<repo>." for one in status.get("orphans") or []]
+        f"they are gone, then removes the entry from \"orphans\" in status.json and runs {accept}." for one in
+        status.get("orphans") or []]
 
 
 def human_problems(text, inner):
