@@ -7,6 +7,7 @@ import unittest
 from helpers import SCRIPTS
 
 sys.path.insert(0, SCRIPTS)
+import loop_gate  # noqa: E402
 import merge_policy  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -67,6 +68,29 @@ class MergePolicySection(unittest.TestCase):
         rules = [{"type": "merge_queue", "ruleset_id": 1}, {"type": "required_status_checks", "parameters": {
             "required_status_checks": [{"context": "ci", "integration_id": 5}]}}]
         self.assertEqual(merge_policy.required_by_rules(rules), [[("ci", 5)]])
+
+
+class PermissionAndMatcherClaims(unittest.TestCase):
+    """Review 3, findings 3 and 9: the docs claim no more for strict mode and the hook matcher than the vendor notes
+    and the gate support."""
+
+    DOCS = [os.path.join(ROOT, "SECURITY.md"), os.path.join(ROOT, "docs", "STANDARDS.md"), READMES[1],
+            os.path.join(ROOT, "plugins", "engineering-loop", "skills", "rules", "gate-layers.md")]
+
+    def test_strict_mode_is_not_described_as_the_only_grant(self):
+        basis = read(os.path.join(SCRIPTS, "headless.json"))
+        self.assertIn("'tools pre-approved via /permissions or permissions.allow rules' still run", basis)
+        for path in self.DOCS:
+            text = read(path)
+            for stale in ("a tool not on it is denied", "only the listed tools and commands run",
+                          "may run only the listed tools", "a call off the allow list is denied"):
+                self.assertNotIn(stale, text, path)
+            self.assertIn("the person's own Claude Code", text, path)
+
+    def test_a_tool_added_to_the_matcher_is_said_to_need_a_path_extractor(self):
+        self.assertEqual(loop_gate.FILE_TOOLS, ("Write", "Edit", "MultiEdit", "NotebookEdit"))
+        for path in self.DOCS[:2] + self.DOCS[3:]:
+            self.assertIn("path extractor", read(path), path)
 
 
 if __name__ == "__main__":

@@ -629,32 +629,68 @@ def write_json_atomically(path, data):
 
 def mark_hook_seen(repo):
     """Note in the person's own folder that the gate ran as a hook for this production repo, and how often its
-    environment had the item-session mark and the specs repo (hook_environment); never under .run/."""
+    environment had the item-session mark and the specs repo (hook_environment); never under .run/.
+
+    hook_judged calls it once for every tool call the hook matcher sends whose input it can read, before the call is
+    judged. Each count is read and rewritten under hook-seen.json.lock, so calls made at the same time each count
+    once. A lock older than 30 seconds is taken over; a call that cannot take the lock within 10 seconds, or within
+    the hook's time, is not counted.
+    """
     try:
         root = loop_paths.production_root(repo)
         if root is None or loop_branch(repo) is None:
             return
+        seen_now = hook_environment(root)
         path = os.path.join(loop_paths.home(), "hook-seen.json")
-        try:
-            seen = json.loads(read(path) or "{}")
-            repos = dict(seen["repos"])
-        except (ValueError, KeyError, TypeError):
-            repos = {}
-        try:
-            calls = int(repos[root]["calls"])
-        except (KeyError, ValueError, TypeError):
-            calls = 0
-        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        entry = {"seen": now, "calls": calls + 1}
-        for name, value in hook_environment(root).items():
+        lock, owner = path + ".lock", os.urandom(16).hex()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        give_up = min(time.monotonic() + 10, CLOCK["deadline"] or float("inf"))
+        while True:
             try:
-                counts = {answer: int(repos[root][name][answer]) for answer in ("yes", "no")}
+                handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                break
+            except OSError as error:
+                if not loop_paths.lock_busy(error) or time.monotonic() > give_up:
+                    return
+            try:
+                if time.time() - os.path.getmtime(lock) > 30:
+                    os.remove(lock)
+            except OSError:
+                pass
+            time.sleep(0.02)
+        try:
+            os.write(handle, owner.encode("ascii"))
+        finally:
+            os.close(handle)
+        try:
+            try:
+                seen = json.loads(read(path) or "{}")
+                repos = dict(seen["repos"])
+            except (ValueError, KeyError, TypeError):
+                repos = {}
+            try:
+                calls = int(repos[root]["calls"])
             except (KeyError, ValueError, TypeError):
-                counts = {"yes": 0, "no": 0}
-            counts[value] += 1
-            entry[name] = counts
-        repos[root] = entry
-        write_json_atomically(path, {"repos": repos})
+                calls = 0
+            now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            entry = {"seen": now, "calls": calls + 1}
+            for name, value in seen_now.items():
+                try:
+                    counts = {answer: int(repos[root][name][answer]) for answer in ("yes", "no")}
+                except (KeyError, ValueError, TypeError):
+                    counts = {"yes": 0, "no": 0}
+                counts[value] += 1
+                entry[name] = counts
+            repos[root] = entry
+            write_json_atomically(path, {"repos": repos})
+        finally:
+            try:
+                with open(lock, encoding="ascii") as held:
+                    mine = held.read() == owner
+                if mine:
+                    os.remove(lock)
+            except (OSError, ValueError):
+                pass
     except OSError:
         return
 
@@ -3787,7 +3823,6 @@ def watching_command(command, repo):
 
 def judged(command, repo):
     """Return the hook's findings for a command: dry-run refusals first, then the loop's own."""
-    mark_hook_seen(repo)
     findings = list(dict.fromkeys(judge(command, repo)))
     if CLOCK["expired"]:
         raise OutOfTime("the hook's time is used up")
@@ -3875,6 +3910,7 @@ def hook_judged():
     try:
         with within(HOOK_BUDGET):
             gate_trust.CACHE = {}
+            mark_hook_seen(repo)
             moved = gate_trust.moved_top(repo, known)
             if moved:
                 deny(moved)

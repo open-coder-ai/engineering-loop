@@ -67,11 +67,13 @@ def heads(repo):
 def prepare(fx, scratch):
     """Copy the fixture's repo and HOME under scratch; return (copy, home, system config path).
 
-    Other workers' gate calls write hook-seen.json in the fixture HOME through a *.tmp file and os.replace, so a
-    *.tmp file listed by the copy can be gone before it is read: the copy leaves them out."""
+    Other workers' gate calls write hook-seen.json in the fixture HOME through a *.tmp file and os.replace, under a
+    hook-seen.json.lock file, so a *.tmp or *.lock file listed by the copy can be gone before it is read: the copy
+    leaves them out."""
     copy, home, system = (os.path.join(scratch, name) for name in ("prod", "home", "system.cfg"))
     shutil.copytree(fx["prod"], copy, symlinks=True)
-    shutil.copytree(os.path.join(fx["root"], "home"), home, symlinks=True, ignore=shutil.ignore_patterns("*.tmp"))
+    shutil.copytree(os.path.join(fx["root"], "home"), home, symlinks=True,
+                    ignore=shutil.ignore_patterns("*.tmp", "*.lock"))
     return copy, home, system
 
 
