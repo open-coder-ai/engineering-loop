@@ -35,6 +35,7 @@ class StateGateBase(RepoCase):
         for name in ("status.json", "status.md", "approval.json", "tests-lock.json"):
             write(self.inner, name, "{}\n")
         write(self.spec, "item.json", "{}\n")
+        write(self.spec, "tests-lock.json", "{}\n")
         write(self.spec, ".run/run-log.jsonl", "{}\n")
         write(self.spec, "spec.md", "spec\n")
         write(self.folder, "engineering-loop.md", "settings\n")
@@ -59,7 +60,8 @@ class StateGateBase(RepoCase):
         """Return the state files the gate protects, as absolute paths."""
         names = ("status.json", "status.md", "approval.json", "tests-lock.json")
         return [os.path.join(self.inner, name) for name in names] + [
-            os.path.join(self.spec, "item.json"), os.path.join(self.spec, ".run", "run-log.jsonl")]
+            os.path.join(self.spec, "item.json"), os.path.join(self.spec, "tests-lock.json"),
+            os.path.join(self.spec, ".run", "run-log.jsonl")]
 
     def file_tool(self, tool, path, key="file_path"):
         """Send a pre-tool hook event shaped as Claude Code sends it and return the parsed answer, or None when silent."""
@@ -104,7 +106,7 @@ class StateGate(StateGateBase):
                             f"python3 -c \"print(open('{target}', 'r').read())\"", f"ls {target}", f"grep x {target}"):
                 with self.subTest(command=command):
                     self.assertFalse(self.state_refused(command), self.refusals(command))
-        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "tests-lock.json", "notes.json"):
+        for name in ("spec.md", "plan.md", "verify.md", "run-summary.md", "notes.json"):
             for command in (f"echo x > {os.path.join(self.spec, name)}", f"sed -i s/a/b/ {os.path.join(self.spec, name)}"):
                 with self.subTest(command=command):
                     self.assertFalse(self.state_refused(command), self.refusals(command))
@@ -163,7 +165,7 @@ class StateGate(StateGateBase):
 
     def test_C2_a_write_and_an_edit_are_silent_on_an_item_sessions_ordinary_files(self):
         spec_files = [os.path.join(self.spec, name) for name in ("spec.md", "plan.md", "verify.md", "run-summary.md",
-                                                                "notes.json", "tests-lock.json")]
+                                                                "notes.json")]
         other = [os.path.join(self.repo, "src", "app.py"), os.path.join(self.repo, "README.md"),
                  os.path.join(self.folder, "README.md"), os.path.join(self.inner, "notes.md"),
                  os.path.join(self.spec, ".run", "progress.md"), os.path.join(self.specs, "other", "spec.md")]

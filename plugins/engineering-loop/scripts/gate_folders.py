@@ -107,15 +107,17 @@ def glob_start(word, folder, pattern=GLOB):
 
 
 def run_files(project, run):
-    """Return the loop's own files a project folder holds: project/ state files, each spec folder's item.json and
-    .run/run-log.jsonl, and during a run its engineering-loop.md and .production-key, looked at directly."""
+    """Return the loop's own files a project folder holds: project/ state files, each spec folder's item.json,
+    tests-lock.json and .run/run-log.jsonl, and during a run its engineering-loop.md and .production-key, looked at
+    directly."""
     files = [os.path.join(project, "project", name) for name in STATE_NAMES]
     try:
         specs = [name for name in os.listdir(project) if re.match(r"\d+-", name)]
     except OSError:
         specs = []
     for name in specs:
-        files += [os.path.join(project, name, "item.json"), os.path.join(project, name, ".run", "run-log.jsonl")]
+        files += [os.path.join(project, name, "item.json"), os.path.join(project, name, "tests-lock.json"),
+                  os.path.join(project, name, ".run", "run-log.jsonl")]
     files += [os.path.join(project, name) for name in SETTINGS_NAMES] if run else []
     return [os.path.normcase(os.path.realpath(path)) for path in files if os.path.lexists(path)]
 

@@ -158,6 +158,7 @@ COMMIT_LONG_VALUES = ("--message", "--file", "--author", "--date", "--template",
 EXCLUDING = re.compile(r"^:(?:[!^]|\(exclude\))")
 SPECS_FILES = ("engineering-loop.md", ".production-key")
 STATE_FILES = ("status.json", "status.md", "approval.json", "tests-lock.json")
+SPEC_STATE_FILES = ("item.json", "tests-lock.json")  # a spec folder's own state: reserve and the lock script write it
 STATE_REFUSAL = ("specs repo: {name} is the loop's own state: the driver and the loop's scripts write it, an agent "
                  "never does ({how}).")
 PYTHON_WRITE = re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+][^'"]*['"]"""
@@ -2360,13 +2361,14 @@ def outside_run(path, specs, project, run):
 
 
 def state_file(path, project, name=None):
-    """Say whether a path is one of the loop's own state files of a project: the status and approval files of its
-    project/ folder, or the item.json and .run/run-log.jsonl of one of its spec folders (names compare casefolded)."""
+    """Say whether a path is one of the loop's own state files of a project: the status, approval and tests lock files
+    of its project/ folder, or the item.json, tests-lock.json and .run/run-log.jsonl of one of its spec folders (names
+    compare casefolded)."""
     name = (name or os.path.basename(path)).casefold()
     folder = os.path.dirname(path)
-    if name in STATE_FILES:
-        return folder.casefold() == os.path.join(project, "project").casefold()
-    if name == "item.json":
+    if name in STATE_FILES and folder.casefold() == os.path.join(project, "project").casefold():
+        return True
+    if name in SPEC_STATE_FILES:
         return os.path.dirname(folder) == project and os.path.basename(folder).casefold() != "project"
     spec = os.path.dirname(folder)
     return (name == "run-log.jsonl" and os.path.basename(folder).casefold() == ".run"
@@ -2868,7 +2870,8 @@ class Judge:
         Removing, moving or chmod -x, a copy, link, install, tee, truncate, dd of=, rsync or an in-place sed or perl
         onto it, a directory copy into the git folder that brings its own hooks folder, or a redirection into it. A
         run's engineering-loop.md and .production-key in the specs repo are not written either, nor the project's
-        status.json, status.md, approval.json and tests-lock.json, a spec folder's item.json and .run/run-log.jsonl.
+        status.json, status.md, approval.json and tests-lock.json, a spec folder's item.json, tests-lock.json and
+        .run/run-log.jsonl.
         """
         if program == "chmod" and not removes_exec(args):
             return []
@@ -3106,8 +3109,8 @@ class Judge:
             names += [os.path.join(specs, os.path.basename(project), name) for name in SPECS_FILES]
             try:
                 for entry in os.listdir(project):
-                    names += [os.path.join(project, entry, "item.json"),
-                              os.path.join(project, entry, ".run", "run-log.jsonl")]
+                    names += [os.path.join(project, entry, name) for name in SPEC_STATE_FILES]
+                    names.append(os.path.join(project, entry, ".run", "run-log.jsonl"))
             except OSError:
                 pass
             for name in names:
