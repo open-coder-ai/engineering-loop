@@ -1923,9 +1923,11 @@ def deliver(ctx, status, item, result, spec):
     if broken:
         return "failed", f"the project tests lock refuses the item tip: {broken}"
     changed = locked_test_changed(ctx, spec, tip, commit)
+    held = tests_lock_park(ctx, item, status["items"][item], spec, tip, commit) if not changed else None
+    if changed or held:
+        ctx["lock_park"] = item  # a park unpark is for: the loop's stop names it
     if changed:
         return "parked", f"changes an earlier item's locked test {changed}; a person must approve the correction"
-    held = tests_lock_park(ctx, item, status["items"][item], spec, tip, commit)
     if held:
         return "parked", held
     with tempfile.TemporaryDirectory() as folder:  # the commit checked above, never the ref read again
@@ -2116,6 +2118,38 @@ def drive_item(ctx, status, item, prompt):
     end_item(ctx, status, item, entry, spec)
 
 
+def unpark_accepts(ctx, item, entry):
+    """Say whether `unpark` is for this park: a tests-lock park, a spec folder, a full commit, an approved lock."""
+    if ctx.pop("lock_park", None) != item:
+        return False
+    spec = os.path.join(ctx["folder"], entry["spec"]) if entry.get("spec") else ""
+    if not (os.path.isdir(spec) and FULL.match(str(entry.get("commit") or "").lower())):
+        return False
+    try:
+        project_unpark.approved_lock(spec, item)
+    except ValueError:
+        return False
+    return True
+
+
+def stop_at_park(ctx, status, item):
+    """Raise Stopped when the item just ended parked, whatever `Stop after` says; a failed item goes on (the streak).
+
+    The project branch then stays where the park left it, so after unpark and resume the item's checks see the same
+    tip and the later items run after it.
+    """
+    entry = status["items"][item]
+    if entry["state"] != "parked":
+        ctx.pop("lock_park", None)
+        return
+    needs = "a person to read the reason"
+    if unpark_accepts(ctx, item, entry):
+        repo = repo_arg(ctx.get("production"))
+        needs += (f"; once its change is approved, a person runs project_run.py unpark --item {item} --repo {repo}, "
+                  f"then project_run.py resume --repo {repo}")
+    raise Stopped(f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}", needs)
+
+
 def next_repair(status):
     """Return the next repair item's id."""
     return f"R{sum(1 for name in status['items'] if name.startswith('R')) + 1:03d}"
@@ -2250,6 +2284,7 @@ def loop(ctx, status, backlog, preflight=False):
             repair = status.get("repair")
             if repair and status["items"][repair["item"]]["state"] == "running":
                 drive_item(ctx, status, repair["item"], repair["prompt"])
+                stop_at_park(ctx, status, repair["item"])
                 continue
             check_orphans(status)
             tip = project_tip(ctx, status)
@@ -2268,6 +2303,7 @@ def loop(ctx, status, backlog, preflight=False):
                     f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
                     f"--base {status['branch']} --no-questions")}
                 drive_item(ctx, status, name, status["repair"]["prompt"])
+                stop_at_park(ctx, status, name)
                 continue
             settle(status, backlog)
             ready = next((item for item in backlog if status["items"][item["id"]]["state"] in ("running", "ready")),
@@ -2277,6 +2313,7 @@ def loop(ctx, status, backlog, preflight=False):
                 return finish(ctx, status, checked=True)
             prompt = f"/engineering-loop:run --item {ready['id']} --base {status['branch']} --no-questions"
             drive_item(ctx, status, ready["id"], prompt)
+            stop_at_park(ctx, status, ready["id"])
         except Stopped as stop:
             status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
             save(ctx, status, force=True)
