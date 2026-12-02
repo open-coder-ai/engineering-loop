@@ -157,11 +157,11 @@ def note_outside(status, tip):
     return problem
 
 
-def outside_problems(status):
-    """Return the final record's finding for each project branch range that no item delivered."""
+def outside_problems(status, accept="project_run.py accept --repo PATH (the production repo)"):
+    """Return the final record's finding for each project branch range that no item delivered; accept: the command."""
     return [f"{status.get('branch')} holds commits no item delivered ({one.get('from', '')[:12]}.."
             f"{one.get('to', '')[:12]}): none of the driver's checks ran on them. A person reads them, then removes "
-            "the range from \"outside\" in status.json and runs project_run.py accept --repo <repo>."
+            f"the range from \"outside\" in status.json and runs {accept}."
             for one in status.get("outside") or []]
 
 

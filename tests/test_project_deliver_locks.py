@@ -81,7 +81,10 @@ class Deliver(LockedItem):
         self.verify_again()
         self.assertEqual(check_tests_locked.changed_in_history(self.spec), [])  # the specs history shows one hash
         reason = self.parked("not the first one the driver recorded", TEST, "a person must look")
-        self.assertIn(f"tests_accepted to {self.lock_digest()}", reason)
+        repo = project_run.repo_arg(self.ctx["production"])
+        self.assertIn(f"a person runs project_run.py unpark --item W001 --repo {repo}, then project_run.py resume "
+                      f"--repo {repo} (the committed lock's sha256 is {self.lock_digest()})", reason)
+        self.assertNotIn("<", reason)
 
     def test_a_rewritten_lock_history_parks_the_item_with_no_driver_record(self):
         self.loosen()  # the strong test stays in the item's commits; the lock is rewritten to the weak one
