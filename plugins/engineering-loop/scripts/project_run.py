@@ -2147,7 +2147,10 @@ def stop_at_park(ctx, status, item):
         repo = repo_arg(ctx.get("production"))
         needs += (f"; once its change is approved, a person runs project_run.py unpark --item {item} --repo {repo}, "
                   f"then project_run.py resume --repo {repo}")
-    raise Stopped(f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}", needs)
+    reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
+    if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
+        reason += f"; {status['streak']} items in a row are failed or parked"
+    raise Stopped(reason, needs)
 
 
 def next_repair(status):
