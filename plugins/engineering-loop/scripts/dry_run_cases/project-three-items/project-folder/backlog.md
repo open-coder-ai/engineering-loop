@@ -23,7 +23,7 @@
   - `python -m tally notes.txt --words` prints `lines: N` and then `words: M`.
   - Without `--words` the output is exactly what W001 made.
 - Not doing: any other option.
-- Goals: G1 · Rules: none · Decisions: D1
+- Goals: G1 · Rules: none · Decisions: D1, D3
 - Areas: none
 - Human checks: H1
 - Size: about 2 tasks

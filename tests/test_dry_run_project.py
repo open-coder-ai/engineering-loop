@@ -172,6 +172,15 @@ class ProjectDryRun(Sandbox):
         self.assertIn("`--version` is an option, not a file name", text)
         self.assertIn("does not count a file named `--version`", text)
 
+    def test_the_case_decides_that_words_is_an_option_and_w002_names_the_decision(self):
+        with open(os.path.join(self.inner, "decisions.md"), encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        self.assertIn("| D3 | `--words` is an option, not a file name", text)
+        self.assertIn("does not count a file named `--words`", text)
+        with open(os.path.join(self.inner, "backlog.md"), encoding="utf-8") as handle:
+            w002 = handle.read().split("### W002")[1].split("### W003")[0]
+        self.assertIn("Decisions: D1, D3", w002)
+
     def test_the_case_has_three_items_and_one_depends_on_another(self):
         with open(os.path.join(self.inner, "backlog.md"), encoding="utf-8") as handle:
             backlog = handle.read()
