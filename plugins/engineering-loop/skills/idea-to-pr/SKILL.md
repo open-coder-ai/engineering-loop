@@ -89,7 +89,8 @@ what is marked, so that `check` and the challenger judge the finished folder.
    - the budget: agent runs per item, sessions for the whole project (its "Budget" line);
    - the time limit per item ("Time limit per item");
    - the stop conditions: a parked item (the driver stops at it, so a person reads it, and for an approved tests
-     lock change runs `unpark`, then `resume`; any other park, such as a decision the folder lacks, has no command
+     lock change runs `unpark`, then `resume` (a test change a reviewing agent approved does not park: it is listed
+     for review at merge, rules rule 1); any other park, such as a decision the folder lacks, has no command
      of its own: `resume` runs only the items it does not block and `finish` records the project incomplete, and
      an edited folder stops `resume` because its approval no longer matches, so the person re-approves the folder
      and runs `start` again, which refuses while its `status.json` or the project branch exists), the project

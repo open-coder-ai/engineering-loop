@@ -99,16 +99,25 @@ which is the list to read before you decide a refusal that did not happen is a v
 - **An item's own tests lock is checked by the driver, not only by the gate.** When an item session ends, the driver
   records, in its hash record in the loop home (outside the specs repo), the hash of every file the item's tests lock
   holds; the first hash recorded for a file is never replaced. `deliver` judges the lock as committed in the specs
-  repo, which a person and the merge check read, and parks the item, whatever the approver, when that lock records any
-  change to a locked test (`--approved-by reviewer-agent` and `person:` names alike, the rule `verify_record.py ci
-  --merge` applies); when a locked file's hash is not the first one the driver recorded, or not the file's content at
-  the first commit of the item's range that adds or changes it (either holds when the specs history shows one hash);
-  when a recorded file is no longer in the lock; or when the item's commits add or change a test file (a file in a
+  repo, which a person and the merge check read, and parks the item when that lock records a change to a locked test
+  that a person or no one approved, or a dropped test, whatever the approver (the rule `verify_record.py ci --merge`
+  applies to every change); when a locked file's hash is not the first one the driver recorded, or not the file's
+  content at the first commit of the item's range that adds or changes it (either holds when the specs history shows
+  one hash), and no change below explains it; when a recorded file is no longer in the lock; or when the item's commits add or change a test file (a file in a
   `tests`, `test` or `__tests__` folder, or named like a test, as `check_sizing.py` reads one) that neither its lock
   nor the project lock holds, an item with no committed lock included. Within one run the record is also held in
   memory, so a record rewritten under the driver stops it. A person accepts that lock by setting the item's
   `tests_accepted` to the hash the park reason names and its state to `running` in `status.json`, then running
-  `project_run.py accept --repo <repo>` and `resume`. In an item session the gate refuses what rewrites history in the
+  `project_run.py accept --repo <repo>` and `resume`.
+  **A test change a reviewing agent approved is reviewed at merge, not parked** (the owner's choice on 2026-12-03,
+  reversing the park review 3 (Grok 2) added for agent approvals): when every change the lock records keeps its test,
+  has a reason and names `reviewer-agent`, `security-reviewer-agent` or `verifier-agent` (as `check_tests_locked.py`
+  reads an approver), and each file's changes chain through the hash the driver first recorded (and the content the
+  item first committed) to the hash the lock holds now, the item is delivered. Each such change (item, file, reason,
+  approver, from and to hashes) is kept in `status.json` under the item's `test_changes`, printed by `finish`, and
+  written to a `Test changes an agent approved` section of `project-verify.md`, which `project_verify.py check` holds
+  to `status.json`: the person who merges the project branch reviews each change there. A change the listing would
+  not hold still parks. In an item session the gate refuses what rewrites history in the
   specs repo and on a loop branch: `git commit --amend`, `git reset` to another commit (a path reset stays silent) and
   `git rebase`; moving the branch with `git update-ref` or `git branch -f` was already refused. Limits: rewriting that
   history by evading the gate, together with a lock rewritten within the session that first locked it and a production

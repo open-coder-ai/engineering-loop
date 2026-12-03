@@ -188,6 +188,43 @@ def item_rows(status):
             for name, item in status["items"].items()]
 
 
+TEST_CHANGES = "Test changes an agent approved"
+TEST_CHANGES_INTRO = ("A locked test an item changed with a reviewing agent's approval, delivered without a park: the "
+                      "person who merges reviews each change here (owner decision 2026-12-03).")
+
+
+def test_change_rows(status):
+    """Return the rows of every agent-approved test change status.json records: item, file, reason, approver, hashes."""
+    return [[name, change.get("file"), change.get("reason"), change.get("approved_by"), change.get("from"),
+             change.get("to")] for name, item in status["items"].items() for change in item.get("test_changes") or []]
+
+
+def plain(value):
+    """Return text a table cell shows as written on GitHub: a backslash and a '<' are escaped, so no tag is read."""
+    return str(value or "").replace("\\", "\\\\").replace("<", "\\<")
+
+
+def test_change_lines(status):
+    """Return the record's section listing the agent-approved test changes, or nothing when there are none."""
+    rows = test_change_rows(status)
+    if not rows:
+        return []
+    return ["", f"## {TEST_CHANGES}", "", TEST_CHANGES_INTRO, "",
+            *table(("Item", "File", "Reason", "Approved by", "From (sha256)", "To (sha256)"),
+                   [[plain(value) for value in row] for row in rows])]
+
+
+def test_change_problems(text, status):
+    """Return what differs between the record's agent-approved test changes and the ones status.json records."""
+    want = [[cell(plain(value)) for value in row] for row in test_change_rows(status)]
+    have = [[value.replace("\\|", "|") for value in cells] for cells in rows_of(text, TEST_CHANGES)]
+    want = [[value.replace("\\|", "|") for value in row] for row in want]
+    if want != have:
+        return [f"the section '## {TEST_CHANGES}' is not the rows status.json records ({len(want)} change(s)); the "
+                "person who merges reviews each one there: copy the driver's rows exactly, once"]
+    return []
+
+
 def build(path, repo, commands):
     """Return a record for the project branch as it is now: what the driver knows filled in, the rest 'cannot tell'.
 
@@ -207,7 +244,7 @@ def build(path, repo, commands):
                                          [(p, text, test, "", "cannot tell") for p, text, test in rules_of(inner)]),
              "", "## Every item", *table(("ID", "State", "Commit verified", "Reason"), item_rows(status)),
              "", "## Human checks still to do", *table(("ID", "Check", "Items"), humans_of(inner)),
-             *project_guard.section_lines(status),
+             *project_guard.section_lines(status), *test_change_lines(status),
              "", "## Scope",
              "- Built but in no item: not yet checked \u00b7 In \"Not doing\" but built: not yet checked", ""]
     return "\n".join(lines)
@@ -460,6 +497,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)
     found += project_guard.record_problems(text, status) + project_guard.summary_problems(folder, status)
+    found += test_change_problems(text, status)
     return found + (stub_problems(text) if stubs else [])
 
 

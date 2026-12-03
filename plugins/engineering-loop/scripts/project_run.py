@@ -1801,9 +1801,10 @@ def unlocked_tests(ctx, spec, lock, tip, commit):
 
 
 def first_committed(ctx, lock, tip, commit):
-    """Return the locked files whose lock hash is not the file's content at the first commit of tip..commit that adds
-    or changes it: a lock rewritten after the test was committed, whatever the specs history shows."""
-    found = []
+    """Return {locked file: its first content} for each locked file whose lock hash is not its content at the first
+    commit of tip..commit that adds or changes it: a lock rewritten after the test was committed, unless a recorded
+    change explains it (project_trust.lock_park)."""
+    found = {}
     for name, value in sorted(check_tests_locked.locked_files(lock or {"tasks": {}}).items()):
         code, output = run_git(ctx["production"], "log", "--reverse", "--format=%H", f"{tip}..{commit}", "--", name)
         if code != 0:
@@ -1811,7 +1812,7 @@ def first_committed(ctx, lock, tip, commit):
         seen = (check_tests_locked.digest_at(ctx["production"], one, name) for one in output.split())
         first = next((digest for digest in seen if digest), None)  # a commit that deletes it holds no content
         if first and first != value:
-            found.append(name)
+            found[name] = first
     return found
 
 
@@ -1820,7 +1821,8 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
     other than the driver's first one or the one first committed, or a test file no lock holds.
 
     The lock judged is the one committed in the specs repo, which a person and the merge check read. A person accepts
-    it by setting the item's tests_accepted to its hash in status.json.
+    it by setting the item's tests_accepted to its hash in status.json. A change an agent approved whose chain
+    explains every hash does not park: it is listed for the person who merges (test_changes, finish, the record).
     """
     content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
     digest = hashlib.sha256(content).hexdigest() if content is not None else None
@@ -1829,10 +1831,12 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
     except (check_tests_locked.InvalidLock, UnicodeDecodeError):
         return "its committed tests lock is not a lock 'lock' writes; a person must look"
     first = kept_item_locks(ctx).get(os.path.basename(spec)) or {}
+    committed = first_committed(ctx, lock, tip, commit)
     found = project_trust.lock_park(first, lock, entry.get("tests_accepted"), digest,
-                                    unlocked_tests(ctx, spec, lock, tip, commit),
-                                    first_committed(ctx, lock, tip, commit))
+                                    unlocked_tests(ctx, spec, lock, tip, commit), committed)
     if not found:
+        listed = project_trust.reviewed_at_merge(first, lock, committed if isinstance(committed, dict) else {})
+        ctx["test_changes"] = (item, listed or [])  # deliver records them once the branch has moved
         return None
     repo = repo_arg(ctx.get("production"))
     accept_it = (f"once its change is approved, a person runs project_run.py unpark --item {item} --repo {repo}, "
@@ -1843,6 +1847,7 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
 
 
 ABSENT = "absent"  # an item's verified tests lock: the item locked none
+TEST_CHANGE = ("file", "reason", "approved_by", "from", "to")  # an agent-approved test change, as status.json keeps it
 
 
 def spec_lock(spec):
@@ -1918,6 +1923,7 @@ def deliver(ctx, status, item, result, spec):
     start = status["items"][item].get("base")
     if (start and not is_ancestor(repo, start, commit)) or not is_ancestor(repo, tip, commit):
         return "parked", "project branch moved"
+    ctx.pop("test_changes", None)  # set by tests_lock_park below for this delivery only
     verified = spec_lock(spec)  # the item lock the checks below read; only this one is promoted
     broken = lock_refusal(ctx, spec, commit)
     if broken:
@@ -1965,6 +1971,10 @@ def deliver(ctx, status, item, result, spec):
     if code != 0:
         return "failed", f"the fast-forward of {branch} was refused: {output.splitlines()[-1] if output else ''}"
     status["delivered_tip"] = commit  # the next delivery and the final record compare the branch with this
+    listed = ctx.pop("test_changes", None)
+    entry.pop("test_changes", None)
+    if listed and listed[0] == item and listed[1]:
+        entry["test_changes"] = [{key: change[key] for key in TEST_CHANGE} for change in listed[1]]
     ctx["suite_green"] = (commit, tuple(suite_of(ctx, status)))  # the suite, the gate and the push passed on commit
     entry["lock_pending"] = True  # the branch has moved; merged once its lock is in
     add_to_project_lock(ctx, spec, name, verified)
@@ -2207,12 +2217,24 @@ def finish(ctx, status, checked=False):
                              "needs": "a person to read the status and the record before opening the pull request"}
     status["verify_checkouts_left"] = verify_sweep.run(ctx)
     save(ctx, status)
+    say_test_changes(status)
     if status["incomplete"] and (failing or not commands):
         print(f"finish: incomplete: {item_states(status)}")
     publish(ctx, "project status: final record", (record,) if failing is None and commands else ())
     if failing is None and commands:
         say_next(ctx, status, record)
     return 1 if status["stopped"] else 0
+
+
+def say_test_changes(status):
+    """Print each locked test change an agent approved that was delivered without a park: the person reviews it."""
+    rows = project_verify.test_change_rows(status)
+    if not rows:
+        return
+    print(f"finish: {len(rows)} locked test change(s) approved by a reviewing agent were delivered without a park; "
+          f"the person who merges reviews each one (the record's '{project_verify.TEST_CHANGES}' section):")
+    for item, name, reason, who, old, new in rows:
+        print(f"  {item} {name}: {reason} (approved by {who}; sha256 {old} -> {new})")
 
 
 def record_stands(ctx, status):
