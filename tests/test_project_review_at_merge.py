@@ -1,0 +1,189 @@
+"""Tests for B1 (owner decision 2026-12-03): an item whose tests lock records only changes a reviewing agent approved,
+each explained by its change chain, is delivered without a park, and each change is listed where the person who
+merges reads (status.json, the finish output, project-verify.md); every other lock problem still parks. Run against
+the real deliver(), gate and tests lock script."""
+import contextlib
+import io
+import json
+import os
+import sys
+import unittest
+
+from helpers import SCRIPTS, write
+from test_project_deliver_locks import TEST, LockedItem
+
+sys.path.insert(0, SCRIPTS)
+import check_tests_locked  # noqa: E402
+import project_run  # noqa: E402
+import project_trust  # noqa: E402
+import project_verify  # noqa: E402
+
+REASON = "the test asserted only the prefix; the plan asks for the full message"
+
+
+class ReviewAtMerge(LockedItem):
+    """deliver() with a change to the item's own locked test that a reviewing agent approved."""
+
+    def held(self):
+        """Return the hash the item's lock holds for the test now."""
+        return check_tests_locked.locked_files(check_tests_locked.load_lock(self.spec))[TEST]
+
+    def hand_lock(self, changes, held=None):
+        """Write the item lock by hand: the test held at held (its current content), with these change entries."""
+        with open(self.lock_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["tasks"]["T01"]["files"][TEST] = held or check_tests_locked.digest(self.repo, TEST)
+        data["changes"] = changes
+        write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
+        self.commit_specs()
+        self.verify_again()
+
+    def change(self, old, new, approver="reviewer-agent", reason=REASON):
+        """Return one change entry as 'lock' writes it."""
+        return {"task": "T01", "file": TEST, "from": old, "to": new, "reason": reason, "approved_by": approver}
+
+    def test_an_agent_approved_change_from_the_first_hash_is_delivered_and_listed(self):
+        self.session_ended()
+        first = self.held()
+        self.loosen()
+        self.lock("T01", "--reason", REASON, "--approved-by", "reviewer-agent")
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        self.assertEqual(self.project_head(), self.tip)
+        listed = self.status["items"]["W001"]["test_changes"]
+        self.assertEqual(listed, [{"file": TEST, "reason": REASON, "approved_by": "reviewer-agent", "from": first,
+                                   "to": self.held()}])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            project_run.say_test_changes(self.status)
+        self.assertIn(f"W001 {TEST}: {REASON} (approved by reviewer-agent; sha256 {first} -> {self.held()})",
+                      out.getvalue())
+        self.assertIn("the person who merges reviews each one", out.getvalue())
+
+    def test_two_agent_approved_changes_in_a_chain_are_delivered_and_both_listed(self):
+        self.session_ended()
+        first = self.held()
+        self.loosen()
+        self.lock("T01", "--reason", "first fix", "--approved-by", "verifier-agent")
+        write(self.repo, TEST, "assert True  # second\n")
+        self.commit(f"[{self.number}] T01 tests: second")
+        self.lock("T01", "--reason", "second fix", "--approved-by", "security-reviewer-agent")
+        self.verify_again()
+        self.assertIsNone(self.deliver())
+        listed = self.status["items"]["W001"]["test_changes"]
+        self.assertEqual([(one["from"] == first, one["approved_by"]) for one in listed],
+                         [(True, "verifier-agent"), (False, "security-reviewer-agent")])
+        self.assertEqual(listed[1]["to"], self.held())
+
+    def test_a_change_with_no_driver_record_of_the_first_hash_parks(self):
+        self.loosen()  # no session ended: the driver never recorded the test's first hash
+        self.lock("T01", "--reason", REASON, "--approved-by", "reviewer-agent")
+        self.verify_again()
+        self.parked("records 1 change(s) to a locked test", "approved by reviewer-agent", "a person must look")
+        self.assertNotIn("test_changes", self.status["items"]["W001"])
+
+    def test_a_dropped_test_parks_whoever_approved_it(self):
+        self.session_ended()
+        first = self.held()
+        drop = {"task": "T01", "file": TEST, "from": first, "dropped": True, "reason": "build output",
+                "approved_by": "reviewer-agent"}
+        with open(self.lock_path(), encoding="utf-8") as handle:
+            data = json.load(handle)
+        data["tasks"]["T01"]["files"].pop(TEST)
+        data["changes"] = [drop]
+        write(self.spec, "tests-lock.json", json.dumps(data, indent=2, sort_keys=True) + "\n")
+        self.commit_specs()
+        self.verify_again()
+        self.parked("records 1 change(s) to a locked test", "no longer in the lock")
+
+    def test_a_change_with_no_approver_or_a_code_writer_as_approver_parks(self):
+        self.session_ended()
+        first = self.held()
+        self.loosen()
+        self.hand_lock([self.change(first, check_tests_locked.digest(self.repo, TEST), "")])
+        self.parked("records 1 change(s) to a locked test", "approved by nobody")
+        first = {TEST: "a" * 64}
+        lock = {"tasks": {"T01": {"files": {TEST: "b" * 64}}}, "changes": [self.change("a" * 64, "b" * 64, "")]}
+        for approver in ("", "implementer-agent", "person:owner", "builder"):
+            lock["changes"][0]["approved_by"] = approver
+            self.assertIsNone(project_trust.reviewed_at_merge(first, lock), approver)
+            self.assertIn("records 1 change(s)", project_trust.lock_park(first, lock, None, "d" * 64))
+        lock["changes"][0]["approved_by"] = "reviewer-agent"
+        self.assertIsNotNone(project_trust.reviewed_at_merge(first, lock))
+        lock["changes"][0]["reason"] = "  "
+        self.assertIsNone(project_trust.reviewed_at_merge(first, lock))
+
+    def test_a_person_approved_change_beside_an_agent_approved_one_parks(self):
+        self.session_ended()
+        first = self.held()
+        self.loosen()
+        middle = check_tests_locked.digest(self.repo, TEST)
+        write(self.repo, TEST, "assert True  # again\n")
+        self.commit(f"[{self.number}] T01 tests: again")
+        last = check_tests_locked.digest(self.repo, TEST)
+        self.hand_lock([self.change(first, middle), self.change(middle, last, "person:owner")])
+        self.parked("records 2 change(s) to a locked test", "approved by person:owner, reviewer-agent")
+
+    def test_a_chain_that_does_not_start_at_the_driver_first_hash_parks_as_moved(self):
+        self.session_ended()
+        self.loosen()
+        self.hand_lock([self.change("e" * 64, check_tests_locked.digest(self.repo, TEST))])
+        self.parked("records 1 change(s)", "not the first one the driver recorded (tests/test_export.py)")
+
+    def test_a_committed_first_content_the_chain_does_not_explain_parks_as_rewritten(self):
+        first = {TEST: "a" * 64}
+        lock = {"tasks": {"T01": {"files": {TEST: "b" * 64}}}, "changes": [self.change("a" * 64, "b" * 64)]}
+        self.assertIsNone(project_trust.lock_park(first, lock, None, "d" * 64, rewritten={TEST: "a" * 64}))
+        found = project_trust.lock_park(first, lock, None, "d" * 64, rewritten={TEST: "c" * 64})
+        self.assertIn("records 1 change(s)", found)
+        self.assertIn("not the file as the item first committed it (tests/test_export.py)", found)
+        found = project_trust.lock_park(first, lock, None, "d" * 64, rewritten=[TEST])  # no hash: not explained
+        self.assertIn("not the file as the item first committed it", found)
+
+    def test_a_recorded_file_gone_from_the_lock_or_an_unlocked_test_still_parks(self):
+        first = {TEST: "a" * 64, "tests/test_gone.py": "f" * 64}
+        lock = {"tasks": {"T01": {"files": {TEST: "b" * 64}}}, "changes": [self.change("a" * 64, "b" * 64)]}
+        self.assertIn("no longer in the lock (tests/test_gone.py)", project_trust.lock_park(first, lock, None, "d"))
+        first.pop("tests/test_gone.py")
+        self.assertIn("no tests lock holds (tests/test_new.py)",
+                      project_trust.lock_park(first, lock, None, "d", unlocked=["tests/test_new.py"]))
+
+    def test_a_committed_lock_that_does_not_parse_parks(self):
+        self.session_ended()
+        write(self.spec, "tests-lock.json", "{not json\n")
+        self.commit_specs()
+        self.verify_again()
+        self.parked("its committed tests lock is not a lock 'lock' writes")
+
+
+class Record(unittest.TestCase):
+    """project-verify.md lists each agent-approved test change status.json records; the check holds it to them."""
+
+    STATUS = {"items": {"W001": {"state": "merged", "test_changes": [
+        {"file": TEST, "reason": "a | b <b>bold</b>", "approved_by": "reviewer-agent", "from": "a" * 64,
+         "to": "b" * 64}]}, "W002": {"state": "merged"}}}
+
+    def test_the_driver_section_is_written_and_passes_the_check(self):
+        text = "\n".join(project_verify.test_change_lines(self.STATUS))
+        self.assertIn(f"## {project_verify.TEST_CHANGES}", text)
+        self.assertIn("a" * 64, text)
+        self.assertEqual(project_verify.hidden_text.hiding(text), [])
+        self.assertEqual(project_verify.test_change_problems(text, self.STATUS), [])
+
+    def test_a_record_that_leaves_out_or_alters_a_change_is_refused(self):
+        text = "\n".join(project_verify.test_change_lines(self.STATUS))
+        for bad in ("", text.replace("b" * 64, "c" * 64), text + "\n| W009 | x | y | reviewer-agent | a | b |"):
+            self.assertEqual(len(project_verify.test_change_problems(bad, self.STATUS)), 1, bad)
+
+    def test_no_change_means_no_section_and_no_finding(self):
+        status = {"items": {"W001": {"state": "merged"}}}
+        self.assertEqual(project_verify.test_change_lines(status), [])
+        self.assertEqual(project_verify.test_change_problems("# record\n", status), [])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            project_run.say_test_changes(status)
+        self.assertEqual(out.getvalue(), "")
+
+
+if __name__ == "__main__":
+    unittest.main()

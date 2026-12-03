@@ -123,7 +123,7 @@ class Deliver(LockedItem):
 
     def test_an_acceptance_of_another_lock_still_parks(self):
         self.session_ended()
-        self.approve_change("reviewer-agent")
+        self.approve_change("person:owner")  # an agent's approval no longer parks (B1); a person's still does
         self.status["items"]["W001"]["tests_accepted"] = "0" * 64
         self.parked("records 1 change(s)")
 
@@ -204,7 +204,7 @@ class Record(LockedItem):
     def test_a_new_driver_reads_the_record_from_disk(self):
         self.session_ended()
         self.ctx.pop(project_run.ITEM_LOCKS)  # as after a resume
-        self.approve_change("reviewer-agent")
+        self.approve_change("person:owner")  # no agent-approved chain explains the hash (B1)
         self.parked("not the first one the driver recorded")
 
 
