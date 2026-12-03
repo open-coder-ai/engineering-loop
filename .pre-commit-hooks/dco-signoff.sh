@@ -5,24 +5,19 @@
 set -euo pipefail
 
 msg_file="$1"
-name="$(git config user.name || true)"
-email="$(git config user.email || true)"
 
-if [ -z "$name" ] || [ -z "$email" ]; then
+if grep -q "^Signed-off-by: .\+<.\+@.\+>" "$msg_file"; then
+  # A trailer already exists (this identity's, or another's, e.g. a co-author amend): don't duplicate.
+  exit 0
+fi
+
+# The committer identity as `git commit -s` takes it: GIT_COMMITTER_NAME and _EMAIL first, then git config.
+ident="$(git -c user.useConfigOnly=true var GIT_COMMITTER_IDENT 2>/dev/null || true)"
+ident="${ident% * *}"  # drop the timestamp and the time zone
+if ! printf '%s' "$ident" | grep -q "^.\+ <.\+@.\+>$"; then
   echo "dco-signoff: set 'git config user.name' and 'user.email' first" >&2
   exit 1
 fi
 
-trailer="Signed-off-by: $name <$email>"
-
-if grep -qF "$trailer" "$msg_file"; then
-  exit 0
-fi
-
-if grep -q "^Signed-off-by: .\+<.\+@.\+>" "$msg_file"; then
-  # A trailer already exists (different identity, e.g. a co-author amend): don't duplicate.
-  exit 0
-fi
-
 # interpret-trailers places the trailer above the comment block, so `git commit -v` keeps it.
-git interpret-trailers --in-place --if-exists addIfDifferent --trailer "$trailer" "$msg_file"
+git interpret-trailers --in-place --if-exists addIfDifferent --trailer "Signed-off-by: $ident" "$msg_file"

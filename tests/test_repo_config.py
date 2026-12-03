@@ -114,6 +114,23 @@ class RepoConfig(unittest.TestCase):
             with open(msg, encoding="utf-8") as handle:
                 return handle.read()
 
+    def test_dco_hook_keeps_a_trailer_whatever_the_identity_source(self):
+        """A message that already signs off passes with the identity in the environment only (Carbon 15)."""
+        if not shutil.which("bash") or not shutil.which("git"):
+            self.skipTest("bash and git are needed")
+        script = os.path.join(ROOT, ".pre-commit-hooks", "dco-signoff.sh")
+        with tempfile.TemporaryDirectory() as folder:
+            msg = os.path.join(folder, "MSG")
+            with open(msg, "w", encoding="utf-8") as handle:
+                handle.write("subject\n\nSigned-off-by: C D <c@users.noreply.github.com>\n")
+            env = {**os.environ, "GIT_CONFIG_GLOBAL": os.path.join(folder, "gitconfig"), "GIT_CONFIG_SYSTEM": os.devnull,
+                   "GIT_COMMITTER_NAME": "C D", "GIT_COMMITTER_EMAIL": "c@users.noreply.github.com",
+                   "GIT_CEILING_DIRECTORIES": os.path.dirname(folder)}
+            done = subprocess.run(["bash", script, msg], env=env, cwd=folder, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            with open(msg, encoding="utf-8") as handle:
+                self.assertEqual(handle.read().count("Signed-off-by:"), 1)
+
     def test_dco_hook_is_executable_and_appends_one_trailer(self):
         script = os.path.join(ROOT, ".pre-commit-hooks", "dco-signoff.sh")
         self.assertTrue(os.access(script, os.X_OK))
