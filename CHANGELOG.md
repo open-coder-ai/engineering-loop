@@ -59,6 +59,9 @@ Version 0.1.0.
   and `project_run.py unpark` run only after the person allows that exact call at the app's permission prompt. The
   plugin's hook answers `ask` (deny where no prompt is assured, never `allow`) and records a one-use, ten-minute grant
   for the command line, which no session may write (`person_step.py`; limits in `SECURITY.md`).
+- A project runs from the app: the idea-to-pr session runs `approve` (the person allows it at the prompt), commits
+  the approval and the settings file, then runs the driver's `start` and `resume` as background commands and
+  `finish`; when a background command ends before the driver, `status` then `resume` delivers the remaining items.
 
 ### Fixed
 - Gate: in a known production repo, a git command it cannot fully read is refused on every branch and a detached HEAD (an unknown git global option, an unknown or ambiguous push, fetch, pull or ls-remote option, a `timeout`, `taskset` or `chrt` word it cannot read, PowerShell, a heredoc, a failure while judging); bundles, abbreviations and a repository beside `--repo` are read as git reads them; a repo stays known when its project folder or saved links cannot be read; state files, `repos.json` and spec numbers are protected off a loop branch; hard-link ids come from `os.stat`; `gh` is found with `shutil.which`.

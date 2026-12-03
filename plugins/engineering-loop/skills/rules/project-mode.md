@@ -14,8 +14,9 @@ fast-forward after its own checks. As its last act, in every outcome, an item ru
 (`reason` is one line when the state is not merged; `commit` is null when nothing was pushed). Anything
 that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
-A person starts a project from the production repo, in their own terminal, with
-`python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start`. The driver starts one fresh session per backlog
+A project starts from the production repo with `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start`,
+which the idea-to-pr session runs as a background command after the approval (its step 11), or a person runs in their
+own terminal; when a background command ends before the driver, `status` then `resume` carries on. The driver starts one fresh session per backlog
 item and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`. The driver
 takes its commands, budget, time limit and project branch only from the approved `preflight.md`, never from the
 settings file, and judges an item only by the one spec folder made during its session, confirmed with git and `result.json`; the driver asks GitHub nothing about an item.
