@@ -40,6 +40,7 @@ import check_sizing
 import check_tests_locked
 import gate_unread
 import loop_paths
+import person_step
 import project_guard
 import project_trust
 import project_unpark
@@ -2472,15 +2473,24 @@ def show(args):
     return 0
 
 
+def person_check(word, args):
+    """Refuse a person's step in an agent's shell unless the person allowed this command line at the app's permission
+    prompt (person_step); in a person's own terminal it runs as it always has."""
+    signal = check_backlog.agent_signal()
+    if signal:
+        why = person_step.use_grant("project_run.py", getattr(args, "words", None) or [word])
+        if why:
+            raise Refused(person_step.refusal(word, signal, why))
+
+
 def accept(args):
     """Record the hashes of the status files and the project tests lock as they are now: accepting a hand edit.
 
-    It is a person's step: refused in an agent's shell, while a live driver holds the lock, and on a status.json
-    that is not a JSON object. With no plugin pin it pins the plugin files on disk now, which trusts them.
+    It is a person's step: refused in an agent's shell without the person's Allow at the app's prompt, while a live
+    driver holds the lock, and on a status.json that is not a JSON object. With no plugin pin it pins the plugin files
+    on disk now, which trusts them.
     """
-    signal = check_backlog.agent_signal()
-    if signal:
-        raise Refused(f"accept is for a person's own terminal; this shell is an agent's ({signal} is set)")
+    person_check("accept", args)
     ctx = context(args)
     if not os.path.exists(ctx["status"]):
         raise Refused(f"no status file at {ctx['status']}; nothing to accept")
@@ -2516,13 +2526,12 @@ def accept(args):
 def unpark(args):
     """Accept, as a person, a parked item's approved tests lock, so resume delivers the item; every check runs again.
 
-    It is a person's step, as accept is: refused in an agent's shell and while a live driver holds the lock. The
-    acceptance is the item's tests_accepted (the committed lock's sha256), saved through the driver so its hash
-    record holds it; it holds only while the lock and the item's commit are unchanged.
+    It is a person's step, as accept is: refused in an agent's shell without the person's Allow at the app's prompt,
+    and while a live driver holds the lock. The acceptance is the item's tests_accepted (the committed lock's
+    sha256), saved through the driver so its hash record holds it; it holds only while the lock and the item's commit
+    are unchanged.
     """
-    signal = check_backlog.agent_signal()
-    if signal:
-        raise Refused(f"unpark is for a person's own terminal; this shell is an agent's ({signal} is set)")
+    person_check("unpark", args)
     ctx = context(args)
     take_lock(ctx)
     try:
@@ -2621,6 +2630,7 @@ def main(argv=None):
             sub.add_argument("--item", required=True, help="the parked item, as status.json names it (W001, R001)")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
+    args.words = list(sys.argv[1:] if argv is None else argv)  # the command line a person's grant names
     adopted = args.command in ("start", "resume", "finish") and project_trust.adopt_orphans()
     try:
         return args.run(args)

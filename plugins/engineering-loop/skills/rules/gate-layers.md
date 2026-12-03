@@ -52,6 +52,13 @@ Each class of evasion found in the review rounds that is still open, once, with 
   (under a lock; a call that cannot take it within 10 seconds is not counted), and `dry_run.py report` checks it.
   Still holds: the driver's checks; the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
+- **A person's step taken without the person.** `check_backlog.py approve`, `project_run.py accept` and `unpark` run
+  in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
+  permission prompt (`person_step.py`). An agent that writes the grant file another way (a write the gate does not
+  see, or `ENGINEERING_LOOP_HOME` pointed at a folder of its own), runs the step where the hook does not see it within
+  ten minutes of a prompt the person denied, or unsets `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT`, takes the
+  step without the person; so does a person's own allow rule that Claude Code applies over the hook's `ask`
+  (undocumented). Still holds: the person's review of the project branch at merge.
 
 ## The three layers
 

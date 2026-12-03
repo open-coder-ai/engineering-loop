@@ -13,6 +13,7 @@ from html.parser import HTMLParser
 import backlog_design
 import backlog_runs_on
 import loop_paths
+import person_step
 from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -842,13 +843,18 @@ def settings_text(settings, lines):
     return text
 
 
-def approve(path, who):
-    """Run the check, then write approval.json with the hash of each file; return the exit code."""
+def approve(path, who, words=None):
+    """Run the check, then write approval.json with the hash of each file; return the exit code.
+
+    In an agent's shell it runs only on the grant the person gave at the app's permission prompt for this command
+    line (words, as typed after the script; person_step).
+    """
     signal = agent_signal()
     if signal:
-        print(f"REFUSED: approve is for a person's own terminal; this shell is an agent's ({signal} is set). "
-              "Run it yourself; the folder is yours to approve.")
-        return 1
+        why = person_step.use_grant("check_backlog.py", words or ["approve", path, "--by", who])
+        if why:
+            print(f"REFUSED: {person_step.refusal('approve', signal, why)}. The folder is yours to approve.")
+            return 1
     code, folder = run_check(path)
     if code:
         return code
@@ -939,7 +945,7 @@ def main(argv=None):
     if args.command == "check":
         return run_check(args.project)[0]
     if args.command == "approve":
-        return approve(args.project, args.by)
+        return approve(args.project, args.by, list(sys.argv[1:] if argv is None else argv))
     return verify(args.project)
 
 
