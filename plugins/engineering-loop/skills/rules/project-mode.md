@@ -86,13 +86,15 @@ request to the default branch, merged by a person, stays the control.
 
 ## Project folder (in progress)
 A project folder is checked with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]`. A person
-approves it in their own terminal with `approve --by [name]`, which writes `approval.json`; `verify-approval [project]`
-refuses a folder edited after that. An agent never runs `approve` and never edits an approved folder.
+approves it in their own terminal with `approve --by [name]`, or allows the agent's call to it at the app's
+permission prompt (`SECURITY.md`, "A person's step from inside the agent app"), which writes `approval.json`;
+`verify-approval [project]` refuses a folder edited after that. An agent runs `approve` only when the person allows
+that call at the prompt, and never edits an approved folder.
 
 What these do and do not prove, plainly:
-- `approve` refuses when `CLAUDECODE`, `AI_AGENT` or `CHOCK_AGENT_COMMIT` is set. That is a speed bump against an agent
-  running `approve` by mistake, not a lock: an agent that wants to can unset the variables, and only a person's
-  protection of the specs repo stops it.
+- `approve` refuses when `CLAUDECODE`, `AI_AGENT` or `CHOCK_AGENT_COMMIT` is set, unless the person allowed that
+  exact call at the app's permission prompt. That is a speed bump against an agent running `approve` by mistake, not
+  a lock: an agent that wants to can unset the variables, and only a person's protection of the specs repo stops it.
 - `verify-approval` proves the folder matches `approval.json`, not that a person wrote `approval.json`. An agent with
   write access to the specs repo can rewrite both. The gate's rule 5 (wave 2) adds the history check; the control is
   the final pull request to the default branch, opened and merged by a person.

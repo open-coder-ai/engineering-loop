@@ -55,6 +55,10 @@ Version 0.1.0.
 - Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
   architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus
   the community files (contributing, governance, security, support, code of conduct, citation).
+- A person's step from inside the agent app: in an agent's shell, `check_backlog.py approve`, `project_run.py accept`
+  and `project_run.py unpark` run only after the person allows that exact call at the app's permission prompt. The
+  plugin's hook answers `ask` (deny where no prompt is assured, never `allow`) and records a one-use, ten-minute grant
+  for the command line, which no session may write (`person_step.py`; limits in `SECURITY.md`).
 
 ### Fixed
 - Gate: in a known production repo, a git command it cannot fully read is refused on every branch and a detached HEAD (an unknown git global option, an unknown or ambiguous push, fetch, pull or ls-remote option, a `timeout`, `taskset` or `chrt` word it cannot read, PowerShell, a heredoc, a failure while judging); bundles, abbreviations and a repository beside `--repo` are read as git reads them; a repo stays known when its project folder or saved links cannot be read; state files, `repos.json` and spec numbers are protected off a loop branch; hard-link ids come from `os.stat`; `gh` is found with `shutil.which`.

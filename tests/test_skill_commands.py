@@ -15,7 +15,7 @@ SKILLS = os.path.join(PLUGIN, "skills")
 HELPERS = {
     "loop_md.py", "gate_lines.py", "gate_push.py", "gate_options.py", "gate_wrappers.py", "gate_address.py", "gate_trust.py", "gate_unread.py", "gate_reads.py", "gate_readings.py", "gate_folders.py", "gate_gitargs.py", "gate_config.py", "gate_commands.py", "gate_session.py", "backlog_design.py", "backlog_runs_on.py", "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
-    "hidden_text.py", "project_unpark.py",
+    "hidden_text.py", "project_unpark.py", "person_step.py",
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

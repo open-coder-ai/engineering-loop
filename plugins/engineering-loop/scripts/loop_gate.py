@@ -31,6 +31,7 @@ import gate_trust
 import gate_unread
 import gate_wrappers
 import loop_paths
+import person_step
 import project_unpark
 import project_verify
 import verify_record
@@ -2557,6 +2558,7 @@ class Judge:
         self.addressed = False
         self.source, self.unseen_files, self.feeds = None, [], False
         self.shadowed = False  # the outer command shadows a name: no substitution in a script it runs is read
+        self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2717,6 +2719,9 @@ class Judge:
 
     def simple_rules(self, tokens, folder, text, depth, hops, source):
         """Return the findings of the loop's rules for one simple command."""
+        step = person_step.step_of(tokens)
+        if step:
+            self.steps.append((*step, folder))
         program = program_name(tokens[0])
         if program.startswith("git-") and len(program) > 4:
             return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())
@@ -3241,11 +3246,12 @@ class Judge:
                     found.add((stat.st_dev, stat.st_ino))
         except OSError:
             pass
-        try:
-            stat = os.stat(os.path.join(loop_paths.home(), "repos.json"))
-            found.add((stat.st_dev, stat.st_ino))
-        except OSError:
-            pass
+        for name in ("repos.json", *person_step.GRANT_NAMES):
+            try:
+                stat = os.stat(os.path.join(loop_paths.home(), name))
+                found.add((stat.st_dev, stat.st_ino))
+            except OSError:
+                pass
         return found
 
     def specs_files(self, paths, folder, how="a shell write"):
@@ -3268,6 +3274,10 @@ class Judge:
                 elif name == "repos.json" and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: repos.json holds the person's links from production repos to specs "
                                  f"repos; loop_paths.py set writes it, an agent never does ({how}).")
+                elif name in person_step.GRANT_NAMES \
+                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} is the grant a person gives at the app's permission prompt "
+                                 f"for their own step; only the plugin's hook writes it, no session does ({how}).")
                 elif name.endswith(".state.json"):
                     if os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), "project-run")):
                         refusal = STATE_REFUSAL.format(name=name, how=how)
@@ -3982,11 +3992,50 @@ def hook_judged():
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
                           "it refuses; run it again, or ask a person.")
+            if not reason and tool in (None, "Bash"):
+                reason = person_step_answer(payload, command, repo)
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:
         deny(reason)
     return 0
+
+
+def person_steps(command, repo):
+    """Return (script, words, folder) for each person's step a command runs, read as the gate reads it, wrappers and
+    the scripts it runs included."""
+    judge_ = Judge()
+    judge_.run(command, repo)
+    return list(dict.fromkeys((script, tuple(words), folder) for script, words, folder in judge_.steps))
+
+
+def person_step_answer(payload, command, repo):
+    """Send a person's step to the person's permission prompt with a one-use grant; return a refusal, or "" when it
+    is no step or the prompt was asked for (the hook never answers allow)."""
+    try:
+        steps = person_steps(command, repo)
+    except Exception as error:  # noqa: BLE001 - a step the gate cannot read is not sent to the prompt
+        return ("Engineering loop: refused. The gate could not read whether this command runs a person's step "
+                f"({type(error).__name__}: {error}).") if re.search(r"check_backlog|project_run", command) else ""
+    if not steps:
+        return ""
+    if len(steps) > 1:
+        return "Engineering loop: refused. Run one person's step per command, so the prompt names what you allow."
+    script, words, folder = steps[0]
+    refused = person_step.mode_refusal(payload.get("permission_mode"))
+    if refused:
+        return refused
+    if person_step.LIVE.search(command) or any(person_step.LIVE.search(word) for word in words):
+        return ("Engineering loop: refused. A person's step is allowed at the prompt only when its words are "
+                "written out, with no $ or ` the shell would still change: the prompt must show what runs.")
+    words = [os.path.expanduser(word) if word == "~" or word.startswith("~/") else word for word in words]
+    try:
+        person_step.write_grant(script, words, folder, command, payload.get("tool_use_id"), payload.get("session_id"))
+    except OSError as error:
+        return f"Engineering loop: refused. The grant for this person's step could not be written ({error})."
+    decision = {"permissionDecision": "ask", "permissionDecisionReason": person_step.ask_reason(script, words)}
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", **decision}, **decision}))
+    return ""
 
 
 HOOK_SCRIPT = """#!/bin/sh

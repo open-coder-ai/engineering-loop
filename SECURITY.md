@@ -45,6 +45,19 @@ list, or an OS sandbox, is the path to a stronger guarantee; that is a design ch
 with the layers that hold against it, is listed once under "Limits" in
 [`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
+**A person's step from inside the agent app.** `check_backlog.py approve`, `project_run.py accept` and
+`project_run.py unpark` are a person's steps. In a person's own terminal (no agent marker set) they run as before. In
+an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person
+allowed that exact call at the app's own permission prompt: the plugin's `PreToolUse` hook answers `ask` for the call,
+with what the step does and for which item, and records a one-use grant (the command line's sha256, the tool call and
+session ids, the time) in `person-step-grant.json` in the loop home, which the gate refuses any session's write to. The
+step runs only on a grant for its own command line, under 10 minutes old and unused, and marks it used first. The
+person's Allow is the step; Deny means it never runs. In `bypassPermissions`, `dontAsk` or an unknown mode, where no
+prompt is assured, the hook denies the call; it never answers `allow`. This guards a cooperating agent, as the gate
+does: an agent that writes the grant file another way, or a person's own allow rule over the hook's `ask`, defeats
+it, as unsetting the agent markers (`env -u`) does; a grant the person denied stays on disk until it expires or the
+next prompt replaces it. The limit is listed once in `gate-layers.md`.
+
 ![Where the loop's guardrails connect, and what each one protects. In an item session, the agent's calls (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry) pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a push to the default branch, a force push or delete, a pull request not into the project branch, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The driver sets the session's permission mode and limits, which Claude Code enforces: in auto mode (recommended) a classifier decides and the gate still applies; in strict mode (experimental) a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply). The driver itself checks the approval hash, the tests lock, a hash record of the status files, a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. People approve, accept a status change, see fixture markers and merge. Each driver check protects one thing: the approved plan, the tests, the loop's records, the project branch, secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](docs/assets/guardrails.png)
 
 The gate (`loop_gate.py`) is a guard against mistakes, not a security boundary. Its limits are properties of the
