@@ -1,6 +1,7 @@
 """Tests that an item session's allowed-tools list covers every command the skills tell it to run."""
 import glob
 import json
+import ntpath
 import os
 import re
 import sys
@@ -370,6 +371,37 @@ class Matcher(unittest.TestCase):
                 names = project_run.allowed_commands(handle.read().replace("[and the project's own prefixes, "
                                                                            "comma-separated]", "`./run.sh`"))
             self.assertFalse([name for name in names if re.fullmatch(r"python[0-9.]*", name)], path)
+
+
+class WindowsPlainPaths(unittest.TestCase):
+    """Dry run 12 (native Windows): the judge was denied loop_git.py by the path the OS gives, backslashes throughout."""
+
+    HERE = "C:\\Users\\owner\\.claude\\plugins\\cache\\engineering-loop\\engineering-loop\\0.1.0\\scripts"
+
+    def rules(self, here):
+        """Return the driver's rules built as if the plugin's scripts were at here."""
+        with mock.patch.object(project_run, "HERE", here), \
+                mock.patch.object(project_run.os.path, "isdir", return_value=True), \
+                mock.patch.object(project_run.os.path, "dirname", ntpath.dirname), \
+                mock.patch.object(project_run.os.path, "realpath", side_effect=lambda value: value):
+            return project_run.driver_rules("claude")
+
+    def test_a_plugin_script_by_its_windows_path_is_allowed_quoted_and_unquoted(self):
+        rules, root = self.rules(self.HERE), ntpath.dirname(self.HERE)
+        script = f"{root}\\scripts\\loop_git.py"
+        for command in (f'python "{script}" diff-stat D:\\work\\specs 0123abc HEAD',
+                        f'python "{script}" status D:\\work\\specs', f"python {script} status D:\\work\\specs",
+                        f'python "{root}\\scripts\\check_backlog.py" check D:\\work\\specs\\proj'):
+            self.assertTrue(allowed(command, rules), command)
+        for command in (f'python "{root}\\scripts\\..\\..\\evil\\scripts\\loop_git.py" status x',
+                        f'python "{root}\\scripts\\check_backlog.py" approve D:\\work\\specs\\proj --by me',
+                        f'python "{root}\\scripts\\project_run.py" start', f'python "{script}" status x; rm x'):
+            self.assertFalse(allowed(command, rules), command)
+        self.assertFalse([rule for rule in rules if "\\" in rule and "*" in rule[:rule.index(".py")]])
+
+    def test_a_posix_plugin_path_gets_no_backslash_rule(self):
+        rules = self.rules("/home/owner/.claude/plugins/cache/engineering-loop/engineering-loop/0.1.0/scripts")
+        self.assertFalse([rule for rule in rules if "\\" in rule])
 
 
 class RulesInASettingsFile(unittest.TestCase):
