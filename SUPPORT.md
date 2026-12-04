@@ -10,5 +10,5 @@
   never a public issue. Details in [SECURITY.md](SECURITY.md).
 - **Docs** → start at the [README](README.md) and the [plugin README](plugins/engineering-loop/README.md).
 
-There is no paid support or SLA; this is an open-source project. The maintainer aims to give first feedback on
-issues and pull requests within a few days.
+There is no paid support or SLA; this is an open-source project. Answers to issues and pull requests are best effort, no
+fixed response time.
