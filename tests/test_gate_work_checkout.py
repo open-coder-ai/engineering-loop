@@ -26,6 +26,9 @@ sys.path.insert(0, SCRIPTS)
 import gate_unread  # noqa: E402
 
 WORKERS = 8
+# A command that names a path beside the checkout is a path in the loop's home there, which git is refused in: the work
+# checkout is stricter, never looser. Each is listed with the refusal it gets.
+STRICTER = {"git worktree add -B feature ../wf": "git worktree in the loop's home"}
 
 
 class Fixtures(unittest.TestCase):
@@ -75,7 +78,8 @@ class DifferentialCorpus(Fixtures):
         with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
             results = list(pool.map(both, rows))
         wrong = [f"{row['cmd']!r}: main clone {main[0]} ({main[1][:100]!r}), work checkout {work[0]} "
-                 f"({work[1][:100]!r})" for row, main, work in results if main[0] != work[0]]
+                 f"({work[1][:100]!r})" for row, main, work in results
+                 if main[0] != work[0] and not (row["cmd"] in STRICTER and work[0] and STRICTER[row["cmd"]] in work[1])]
         self.assertEqual(wrong, [], f"{len(wrong)} of {len(rows)}:\n" + "\n".join(wrong[:40]))
 
 

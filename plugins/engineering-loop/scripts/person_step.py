@@ -8,6 +8,7 @@ Allow is the step. A grant names one command line (the script, its words and the
 GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR (one live grant per session, valid only for the
 session that asked). It guards a cooperating agent only (SECURITY.md).
 """
+import contextlib
 import hashlib
 import json
 import os
@@ -27,6 +28,8 @@ GRANT_DIR = "person-step-grants"  # one file per command line: <GRANT_DIR>/<line
 LINE_GRANTS = True  # one file per line in GRANT_DIR, which the gate protects; False reads only the old global file
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"  # measured: a Bash child sees the id the hook payload's session_id carries
 GRANT_SECONDS = 600
+LOCK_NAME = ".lock"  # in GRANT_DIR: held while a session's grants are deleted and one is written
+LOCK_TRIES, LOCK_WAIT, LOCK_STALE = 100, 0.05, 30  # tries, seconds between them, seconds before a lock is stale
 ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a call that asks reaches a person
 PYTHON = re.compile(r"python[\d.]*w?|py|pypy[\d.]*")
 PYTHON_VALUE_FLAGS = ("-W", "-X", "--check-hash-based-pycs")
@@ -199,6 +202,36 @@ def drop_session_grants(session_id, keep):
                 pass
 
 
+@contextlib.contextmanager
+def grants_locked():
+    """Hold the grant folder's lock, so two hook calls of one session cannot delete and write at once (GrantError when
+    it is held past the tries; a lock older than LOCK_STALE seconds is taken over)."""
+    os.makedirs(line_dir(), exist_ok=True)
+    path = os.path.join(line_dir(), LOCK_NAME)
+    for _ in range(LOCK_TRIES):
+        try:
+            handle = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            try:
+                if time.time() - os.path.getmtime(path) > LOCK_STALE:
+                    os.remove(path)
+                    continue
+            except OSError:
+                pass
+            time.sleep(LOCK_WAIT)
+    else:
+        raise GrantError("another grant is being written")
+    try:
+        yield
+    finally:
+        os.close(handle)
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 def write_grant(script, words, folder, command, tool_use_id, session_id, line=None):
     """Record a one-use grant for this step's command line.
 
@@ -217,8 +250,9 @@ def write_grant(script, words, folder, command, tool_use_id, session_id, line=No
     if not record["session_id"]:
         raise GrantError("the hook payload names no session, so the grant could not be bound to one")
     path = line_path(digest)
-    drop_session_grants(record["session_id"], path)
-    write_file(path, record, GRANT_NAME)
+    with grants_locked():
+        drop_session_grants(record["session_id"], path)
+        write_file(path, record, GRANT_NAME)
     return record
 
 

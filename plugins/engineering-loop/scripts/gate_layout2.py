@@ -274,11 +274,17 @@ def project_files(project):
 
 
 def split_records(project, home):
-    """Return the paths of each split's hash record and driver lock in the loop's home (loop_paths.run_key's names)."""
+    """Return the paths of each split's hash record and driver lock in the loop's home, filed as loop_paths.run_key
+    names them (the key the driver uses); a folder that is no valid split name is keyed the same way by hand."""
     found = []
     for split in split_names(project):
-        tag = hashlib.sha256(os.path.join(project, split).encode("utf-8")).hexdigest()[:10]
-        start = os.path.join(home, "project-run", f"{os.path.basename(project)}-{split}-{tag}")
+        paths = {"folder": project, "project": os.path.basename(project)}
+        try:
+            key = loop_paths.run_key(paths, split)
+        except loop_paths.NotSet:
+            tag = hashlib.sha256(os.path.join(project, split).encode("utf-8")).hexdigest()[:10]
+            key = f"{paths['project']}-{split}-{tag}"
+        start = os.path.join(home, "project-run", key)
         found += [start + ".state.json", start + ".lock"]
     return found
 
@@ -329,7 +335,8 @@ def lock_untouched(split, specs):
         return False
     done = subprocess.run(["git", "-C", specs, "log", "-1", "--all", "--format=%H", "--",
                            os.path.relpath(os.path.join(split, "tests-lock.json"), specs)],
-                          capture_output=True, text=True, check=False, timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                          timeout=60)
     if done.returncode != 0 or done.stdout.strip():
         return False
     try:

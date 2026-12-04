@@ -648,5 +648,38 @@ class ProjectMode(Layout2Base):
                          f"{self.name}-{self.SPLIT}-{tag}")
 
 
+class SplitRecords(Layout2Base):
+    """The driver's state, lock, stop request and session marks of a layout-2 split are the driver's alone."""
+
+    def setUp(self):
+        """Write the files the driver keeps for the split, under the names loop_paths.run_key gives."""
+        super().setUp()
+        key = loop_paths.run_key({"folder": self.folder, "project": self.name}, self.SPLIT)
+        run = os.path.join(self.home, "project-run")
+        self.state, self.lock = (os.path.join(run, key + suffix) for suffix in (".state.json", ".lock"))
+        self.stop = os.path.join(run, key + ".stop")
+        self.mark = os.path.join(run, key + "-sessions", f"{self.MINE}.session.json")
+        for path in (self.state, self.lock, self.stop, self.mark):
+            write(os.path.dirname(path), os.path.basename(path), "{}\n")
+
+    def test_the_gate_finds_the_state_and_the_lock_of_a_split_by_the_drivers_key(self):
+        found = loop_gate.gate_layout2.split_records(self.folder, self.home)
+        self.assertEqual(found, [self.state, self.lock])
+
+    def test_a_session_does_not_write_delete_or_move_them(self):
+        for target in (self.state, self.stop, self.mark):  # the lock is not guarded in layout 1 either (test_state_integrity)
+            for command in (f"echo x > {target}", f"rm {target}", f"mv {target} other", f"cp other {target}",
+                            f"truncate -s 0 {target}", f"python3 -c \"open('{target}', 'w').write('x')\""):
+                for session in (self.mine, None):
+                    with self.subTest(command=command, session=session):
+                        self.assertTrue(self.refusals(command, self.repo, session), command)
+        for command in (f"rm -rf {os.path.dirname(self.state)}", f"rm -rf {os.path.dirname(self.mark)}"):
+            self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+
+    def test_reading_them_passes(self):
+        for target in (self.state, self.stop, self.mark):
+            self.assertEqual(self.refusals(f"cat {target}", self.repo, self.mine), [], target)
+
+
 if __name__ == "__main__":
     unittest.main()

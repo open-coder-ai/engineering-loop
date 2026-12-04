@@ -386,6 +386,38 @@ class LineGrants(unittest.TestCase):
             self.assertIn(needle, self.use())
             self.assertTrue(os.path.exists(path))
 
+    def test_a_grant_is_not_written_while_the_folder_is_locked_and_a_stale_lock_is_taken_over(self):
+        folder = os.path.join(self.home, person_step.GRANT_DIR)
+        os.makedirs(folder)
+        lock = os.path.join(folder, person_step.LOCK_NAME)
+        with open(lock, "w", encoding="utf-8"):
+            pass
+        with mock.patch.object(person_step, "LOCK_TRIES", 3), mock.patch.object(person_step, "LOCK_WAIT", 0):
+            with self.assertRaises(person_step.GrantError):
+                self.give()
+            self.assertEqual(self.files(), [person_step.LOCK_NAME])
+            old = time.time() - person_step.LOCK_STALE - 5
+            os.utime(lock, (old, old))
+            record = self.give()
+        self.assertEqual(self.files(), [record["line_sha256"][:32] + ".json"])  # the lock is gone with the write
+
+    def test_grants_asked_at_once_by_one_session_leave_one(self):
+        import threading
+        errors = []
+
+        def ask(index):
+            try:
+                self.give(f"W{index:03d}", "s-1")
+            except OSError as error:  # a call that waited too long fails closed
+                errors.append(error)
+        threads = [threading.Thread(target=ask, args=(index,)) for index in range(12)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(self.files()), 1)
+
     def test_the_global_grant_stays_readable_and_is_bound_where_both_ids_are_known(self):
         person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", "s-1", line=False)
         self.assertEqual(os.listdir(self.home), [person_step.GRANT_NAME])

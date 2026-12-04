@@ -98,8 +98,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
-- **A person's step taken without the person.** `check_backlog.py approve`, `loop_features.py ship`,
-  `project_step.py reopen`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`, run in
+- **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of
+  `loop_features.py`, the `reopen` step of `project_step.py`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`, run in
   an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's permission
   prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop home, one
   live grant for each session (a session's earlier unused grant is deleted when it asks again), and valid only for the
@@ -121,9 +121,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   repo outside its own feature folder (another feature's `plan.md`, `result.json`, `verify.md`, `spec.md`,
   `feature.md`, `claim`, a split's documents), the state files at `[split]/` and `[split]/[feature]/`, a second
   folder with a feature or split name in use, and in the specs repo a `git commit` that names no file, `commit -a`,
-  `-i` or `--amend`, a `git stash`, and a `git reset` that is not `reset -- <files of its own folder>`; a commit that
+  `-i` or `--amend`, a stash, and a reset that is not a reset of files of its own folder; a commit that
   names its own files leaves what another session staged staged. Best effort: a path or an alias built at run time
-  (`git -c alias`, `GIT_INDEX_FILE`), a file the Read tool opens, and a program the gate does not read are not seen;
+  (a git alias, the index file named in the environment), a file the Read tool opens, and a program the gate does not read are not seen;
   the main clone is no work checkout, so a feature session that names it is judged as it was. A run's tests lock
   (`[split]/tests-lock.json`, keyed by feature) is judged only for a split that never had a lock and has no feature
   merged; any other is refused until `check_tests_locked` reads one, and so is a final pull request of a split until
