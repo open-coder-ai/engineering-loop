@@ -166,6 +166,28 @@ class LoopPaths(RepoCase):
         self.assertIn("outside the production repo", err)
         self.assertEqual(self.paths("show", "--specs", inside)[0], 2)
 
+    def test_the_loops_own_folder_and_its_record_folder_are_refused_as_a_specs_repo(self):
+        """A repo with no project has no folder claim to stop it, and a specs repo there would hold the records."""
+        home = os.path.realpath(self.env["ENGINEERING_LOOP_HOME"])
+        records = os.path.join(home, "project-run")
+        os.makedirs(os.path.join(records, "old"))
+        for folder in (home, records, os.path.join(records, "old")):
+            self.git("init", "-q", folder)
+            code, _, err = self.paths("set", "--specs", folder)
+            self.assertEqual(code, 2, folder)
+            self.assertIn("loop's own folder", err)
+            self.assertFalse(os.path.exists(os.path.join(home, "repos.json")), "nothing was saved")
+            code, _, err = self.paths("show", "--specs", folder)
+            self.assertEqual(code, 2, folder)
+            self.assertIn("driver records", err)
+            self.assertEqual(self.paths("show", env={"ENGINEERING_LOOP_SPECS": folder})[0], 2)
+
+    def test_a_folder_beside_the_records_is_still_a_specs_repo(self):
+        home = os.path.realpath(self.env["ENGINEERING_LOOP_HOME"])
+        beside = os.path.join(home, "specs")
+        self.git("init", "-q", beside)
+        self.assertEqual(self.paths("set", "--specs", beside)[0], 0)
+
     def test_a_folder_that_is_not_a_repository_is_refused_unless_init_is_asked(self):
         folder = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "specs")
         self.assertEqual(self.paths("set", "--specs", folder)[0], 2)
