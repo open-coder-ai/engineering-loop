@@ -119,8 +119,31 @@ class ProjectFigure(unittest.TestCase):
     def test_it_names_the_idea_to_pr_skill_and_the_project_scripts(self):
         self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md")))
         scripts = {check["script"] for card in self.cards for check in card.get("checks", [])}
-        self.assertLessEqual({"check_backlog.py", "preflight.py", "project_run.py", "project_verify.py", "loop_gate.py"},
-                             scripts)
+        self.assertLessEqual({"check_backlog.py", "preflight.py", "project_step.py", "project_run.py",
+                              "project_verify.py", "loop_gate.py"}, scripts)
+
+    def test_the_lead_agent_calls_the_step_script_and_the_gate_stands_beside_it(self):
+        lead = next(card for card in self.cards if card["id"] == "lead")
+        self.assertEqual([check["script"] for check in lead["checks"]], ["project_step.py", "loop_gate.py"])
+        for command in ("start", "run --item", "tip", "resume", "finish"):
+            self.assertIn(command, lead["checks"][0]["label"])
+        self.assertNotIn("driver", [card["id"] for card in self.cards])
+
+    def test_each_item_is_one_run_step_from_its_checks_to_its_delivery(self):
+        self.assertEqual(self.figure["band"]["skill"], "project_step.py run --item")
+        self.assertEqual((self.figure["band"]["from"], self.figure["band"]["to"]), ("step", "delivery"))
+        rows = {card["id"]: card["row"] for card in self.cards}
+        self.assertLess(rows["step"], rows["item"])
+        self.assertLess(rows["item"], rows["gate"])
+        self.assertLess(rows["gate"], rows["delivery"])
+        self.assertIn({"from": "delivery", "to": "lead"},
+                      [{"from": arrow["from"], "to": arrow["to"]} for arrow in self.figure["arrows"]])
+
+    def test_the_persons_three_steps_are_drawn(self):
+        text = {card["id"]: card["line"] for card in self.cards}
+        self.assertIn("Your first step", text["folder"])
+        self.assertIn("Your second step", text["parked"])
+        self.assertIn("Your third step", text["merge"])
 
     def test_the_single_run_figure_points_to_this_one_and_no_longer_draws_project_only_parts(self):
         single = load(ASSETS, "engineering-loop.json")
@@ -180,6 +203,15 @@ class OverviewFigure(unittest.TestCase):
         for label in loops:
             self.assertRegex(label, r"at most")
 
+    def test_the_lead_agent_and_the_run_step_are_drawn_each_with_its_actor(self):
+        boxes = {box["id"]: box for box in self.figure["boxes"]}
+        self.assertEqual(boxes["lead"]["actor"], ["AGENT"])
+        self.assertEqual(boxes["step"]["actor"], ["SCRIPT"])
+        self.assertIn("project_step.py run", boxes["step"]["line"])
+        self.assertNotIn("driver", boxes)
+        joined = {(arrow["from"], arrow["to"]) for arrow in self.figure["arrows"]}
+        self.assertLessEqual({("lead", "step"), ("step", "lead"), ("step", "pbranch"), ("step", "spec")}, joined)
+
     def test_the_root_readme_shows_the_overview_then_the_guardrails(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
@@ -214,6 +246,13 @@ class GuardrailsFigure(unittest.TestCase):
         hook_line = next(box["line"] for box in self.figure["boxes"] if box["id"] == "hook")
         for tool in hooks.split("|"):
             self.assertIn(tool, hook_line)
+
+    def test_the_run_step_and_the_persons_three_steps_are_drawn(self):
+        names = {box["id"]: box["name"] for box in self.figure["boxes"]}
+        self.assertEqual([names[one][0] for one in ("approve", "unpark", "merge")], ["1", "2", "3"])
+        self.assertIn("project_step.py run", next(box["line"] for box in self.figure["boxes"] if box["id"] == "driver"))
+        gate = next(box for box in self.figure["boxes"] if box["id"] == "gate")
+        self.assertIn("the project branch moved by an agent's call", [chip["label"] for chip in gate["chips"]])
 
     def test_the_plugin_readme_shows_the_overview_and_the_guardrails(self):
         with open(os.path.join(PLUGIN, "README.md"), encoding="utf-8") as handle:

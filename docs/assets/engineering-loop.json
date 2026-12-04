@@ -107,5 +107,5 @@
   "rules": ["tests locked once committed", "no loop files in the production repo", "no code without a spec", "the commit merged is the one verified", "no secret-named files"],
   "optional": {"label": "+ Chock, optional", "line": "general safety"},
   "footer": "No session checks its own work, and the orchestrator agent never accepts a report: it runs the tests itself.",
-  "project_note": "In project mode a driver runs this loop once for each item of an approved backlog, with no pull request: each item is delivered to a project branch by fast-forward. The whole flow, from idea to one pull request, is the project figure, project-loop.png."
+  "project_note": "In project mode a lead agent in your session has a step script, project_step.py run, start this loop once for each item of an approved backlog, each in its own fresh session, with no pull request: the step checks each item and alone delivers it to a project branch by fast-forward. The whole flow, from idea to one pull request, is the project figure, project-loop.png."
 }
