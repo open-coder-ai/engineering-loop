@@ -111,6 +111,14 @@ def run_files(project, run):
     tests-lock.json and .run/run-log.jsonl, and during a run its engineering-loop.md and .production-key, looked at
     directly."""
     files = [os.path.join(project, "project", name) for name in STATE_NAMES]
+    try:  # layout 2: the same files in each split folder, and each feature folder's own
+        for _, folder in loop_paths.split_dirs({"folder": project}).items():
+            files += [os.path.join(folder, name) for name in STATE_NAMES]
+        for _, _, folder in loop_paths.feature_dirs({"folder": project}):
+            files += [os.path.join(folder, "item.json"), os.path.join(folder, "tests-lock.json"),
+                      os.path.join(folder, ".run", "run-log.jsonl")]
+    except OSError:
+        pass
     try:
         specs = [name for name in os.listdir(project) if re.match(r"\d+-", name)]
     except OSError:

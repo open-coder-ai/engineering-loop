@@ -644,6 +644,10 @@ def recover_command(args):
 def main(argv=None):
     """Run a features command; exit 0 when done, 2 when it was refused or could not be done."""
     console_replace()
+    given = sys.argv[1:] if argv is None else list(argv)
+    if given[:1] == ["migrate"]:
+        import loop_migrate
+        return loop_migrate.main(given[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--repo", default=".", help="the production repo (default: current directory)")

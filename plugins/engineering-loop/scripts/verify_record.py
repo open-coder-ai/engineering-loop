@@ -68,7 +68,7 @@ SPEC = re.compile(r"Spec:\s*sha256\s*\[?([^\s·\]]+)")
 LOCK = re.compile(r"Tests lock:\s*sha256\s*\[?([^\s·\]]+)")
 TEXT_FORM = "Hashed: text, LF line endings"
 TEXT_MARK = re.compile(r"·\s*Hashed:\s*text, LF line endings\s*(?:·|$)")
-BRANCH_NAME = re.compile(r"loop/(\d+-[a-z0-9]+(?:-[a-z0-9]+)*)")
+BRANCH_NAME = loop_paths.FEATURE_BRANCH
 FULL_COMMIT = re.compile(r"[0-9a-fA-F]{40}")
 TEST_FOLDERS = ("test", "tests", "spec", "specs", "__tests__")
 SUMMARY_LIMIT = 140
@@ -562,7 +562,9 @@ def ci_spec_folder(args, specs):
         raise CannotJudge("spec folder not found")
     named = BRANCH_NAME.fullmatch(args.branch)
     if named is None:
-        raise CannotJudge("the branch is not loop/NNN-slug")
+        under = ": it is under loop/ but not a valid name, so nothing is judged"
+        why = under if args.branch[:5] == "loop/" else ""
+        raise CannotJudge("the branch is not loop/[feature] or loop/NNN-slug" + why)
     key = args.production_key.strip().lower()
     projects = []
     for name in sorted(os.listdir(specs)):
@@ -575,6 +577,11 @@ def ci_spec_folder(args, specs):
     if len(projects) != 1:
         raise CannotJudge(f"{len(projects)} project folders hold the production key, not one")
     found = os.path.join(projects[0], named.group(1))
+    if not os.path.isdir(found):  # not a layout-1 spec folder: a layout-2 feature folder inside a split
+        try:
+            found = loop_paths.feature_dir({"folder": projects[0]}, named.group(1)) or found
+        except loop_paths.NotSet as error:
+            raise CannotJudge(str(error)) from error
     if not os.path.isdir(found) or os.path.islink(found):
         raise CannotJudge("no spec folder is named by the branch")
     return found
@@ -681,7 +688,8 @@ def main(argv=None):
     cis.add_argument("--production", required=True, help="a clone of the production repo that has the commit")
     cis.add_argument("--head", required=True, help="the full 40-character commit the pull request points at")
     cis.add_argument("--spec-folder", help="the spec folder, relative to --specs")
-    cis.add_argument("--branch", help="instead of --spec-folder: the pull request branch, loop/NNN-slug")
+    cis.add_argument("--branch",
+                     help="instead of --spec-folder: the pull request branch, loop/[feature] or loop/NNN-slug")
     cis.add_argument("--production-key", help="with --branch: the key a project folder's .production-key holds")
     cis.add_argument("--merge", action="store_true", help="also require every requirement to be a pass")
     cis.set_defaults(run=ci)

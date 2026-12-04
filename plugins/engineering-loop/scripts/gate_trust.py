@@ -216,12 +216,14 @@ def item_branch(folder):
     """Say whether a repo is where an item session works: a loop or project branch, or a detached HEAD."""
     def compute():
         try:
-            done = loop_paths.asked_git(folder, "symbolic-ref", "--quiet", "--short", "HEAD")
+            done = loop_paths.asked_git(folder, "symbolic-ref", "--quiet", "HEAD")
         except (OSError, subprocess.SubprocessError):
             return True
         if done.returncode != 0:
             return os.path.isdir(folder)
-        return bool(re.match(r"^(?:loop/\d+-|project/)", done.stdout.strip()))
+        name = done.stdout.strip()
+        name = name[len("refs/heads/"):] if name.startswith("refs/heads/") else name  # the full ref, not --short
+        return name.startswith(("loop/", "project/"))  # any name under loop/, not only a valid feature name
     return cached(("branch", folder), compute)
 
 
