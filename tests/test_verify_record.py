@@ -193,6 +193,15 @@ class VerifyRecord(RepoCase):
         self.assertIn("says '" + "x" * 60 + "...'", out)
         self.assertNotIn("x" * 61, out)
 
+    def test_a_long_result_cell_is_quoted_to_60_characters_like_the_ran_cell(self):
+        """CodeQL 3 and 4: the finding echoed an agent-written result cell whole."""
+        self.record((R1, R2.replace("| pass |", f"| {'y' * 90} |")))
+        code, out = self.check()
+        self.assertIn("result is '" + "y" * 60 + "...'; it must be exactly pass, fail or cannot tell", out)
+        self.assertNotIn("y" * 61, out)
+        self.record((R1, R2.replace("| pass |", "| PASSED |")))
+        self.refused("result is 'PASSED'; it must be exactly")
+
     def test_a_tests_cell_may_name_the_test_inside_the_file_or_a_class_whose_file_exists(self):
         write(self.repo, "src/test/java/com/acme/LoginTest.java", "class LoginTest {}\n")
         self.commit("java test")

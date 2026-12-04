@@ -18,7 +18,7 @@ ENV_HOME = "ENGINEERING_LOOP_HOME"
 ENV_SPECS = "ENGINEERING_LOOP_SPECS"
 SETTINGS = "engineering-loop.md"
 SPEC_FOLDER = re.compile(r"^(\d+)-")
-SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+SLUG = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*\Z")
 OWNER = re.compile(r"^\s*-\s*Production repo:\s*(.+?)\s*$", re.MULTILINE)
 LOCK = ".reserve.lock"
 RECORD_LOCK = ".record.lock"
@@ -26,9 +26,10 @@ RECORD_LOCK_TRIES = 1200
 CLAIM = ".production-key"
 RESERVATION = "claim"
 ITEM = "item.json"
-ITEM_ID = re.compile(r"^[WR]\d+$")
-PROJECT_BRANCH = re.compile(r"^project/[a-z0-9]+(-[a-z0-9]+)*$")
-APPROVAL = re.compile(r"^[0-9a-f]{64}$")
+# \Z, not $: "$" also matches before a trailing newline, so "W1\n" would pass these three
+ITEM_ID = re.compile(r"^[WR]\d+\Z")
+PROJECT_BRANCH = re.compile(r"^project/[a-z0-9]+(-[a-z0-9]+)*\Z")
+APPROVAL = re.compile(r"^[0-9a-f]{64}\Z")
 IGNORE = ".gitignore"
 WORKING = ".run/"
 RETRIES, RETRY_WAIT = 4, 0.3
@@ -108,6 +109,13 @@ def rmtree(path, ignore_errors=False):
 def home():
     """Return the folder that holds the person's own loop settings, outside every repo."""
     return os.environ.get(ENV_HOME) or os.path.join(os.path.expanduser("~"), ".engineering-loop")
+
+
+def is_home_or_records(path):
+    """Say whether a real path is the loop's home, or its project-run folder (the driver's records) or inside that."""
+    top = os.path.normcase(os.path.realpath(home()))
+    run, path = os.path.join(top, "project-run"), os.path.normcase(path)
+    return path == top or path == run or path.startswith(run + os.sep)
 
 
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
@@ -288,6 +296,9 @@ def locate(repo, specs=None, owners=True):
     path = os.path.realpath(os.path.expanduser(path))
     if path == root or path.startswith(root + os.sep):
         raise NotSet(f"the specs repo {path} is inside the production repo {root}; specs live outside it")
+    if is_home_or_records(path):
+        raise NotSet(f"the specs repo {path} is the loop's own folder or its driver records ({home()}); "
+                     "choose another folder")
     name = entry.get("name") or os.path.basename(key)
     folder = os.path.join(path, name)
     settings = os.path.join(folder, SETTINGS)
@@ -533,6 +544,10 @@ def save(args):
     path = os.path.realpath(os.path.expanduser(args.specs))
     if path == root or path.startswith(root + os.sep):
         print("error: the specs repo must be outside the production repo", file=sys.stderr)
+        return 2
+    if is_home_or_records(path):
+        print(f"error: the specs repo cannot be the loop's own folder {home()} or its project-run records folder",
+              file=sys.stderr)
         return 2
     if args.init and not os.path.isdir(os.path.join(path, ".git")):
         os.makedirs(path, exist_ok=True)

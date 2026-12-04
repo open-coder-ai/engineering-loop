@@ -12,16 +12,17 @@ ones they hand to you. Every script exits 0 when its check passes, 1 when it fai
 | `/engineering-loop:run <idea \| #issue> [flags]` | The whole loop to an open pull request |
 | `/engineering-loop:spec`, `plan`, `build`, `verify`, `ship` | One stage. `spec` takes an idea or `#issue`; the others a spec number |
 | `/engineering-loop:idea-to-pr [idea \| path \| finish]` | Project intake, or the final record |
+| `/engineering-loop:project-lead [project folder] [--repo production repo]` | The lead agent: runs an approved project through `project_step.py` |
 | `/engineering-loop:dry-run [--keep] [--case <name>]` | The loop in a sandbox |
 | `/engineering-loop:retro [n]` | Findings per agent across the last n runs (default 10) |
 
 Flags of `run`: `--specs <folder>`, `--no-questions`, `--pr-only`, `--item W<nnn> --base <project branch>` (used by
-the driver), `--model-explore`, `--model-write`, `--model-review`, `--model-agents <model>`.
+the run step), `--model-explore`, `--model-write`, `--model-review`, `--model-agents <model>`.
 
 ## Scripts you run yourself
 
 The skills also call some of these (`loop_paths.py`, `loop_gate.py check`, `check_backlog.py check`). The
-idea-to-pr session runs the approval and the driver for you; three steps are a person's (below), and you can run any of
+idea-to-pr session runs the approval for you and the lead agent runs the project's steps; three steps are a person's (below), and you can run any of
 these in your own terminal.
 
 ### A person's step at the app's permission prompt
@@ -32,20 +33,39 @@ the app's permission prompt, in the default, acceptEdits, auto and plan modes, a
 Allow: the hook records a one-use grant for that exact command line, good for ten minutes. Deny means it never runs.
 In bypassPermissions, dontAsk or a mode it does not know the hook denies the call; it never allows one. The limits are in [SECURITY.md](../SECURITY.md).
 
-### `project_run.py`: the project driver
+### `project_step.py`: the project's steps
 
-Run from the production repo. The idea-to-pr session runs `start` and `resume` as background commands, and `status`,
-`unpark` and `finish`; you can run each in your own terminal instead. When a background command ends before the
-driver, `status` shows an item cut off mid-run as `running`, and `resume` delivers the remaining items.
+Run from the production repo, by the lead agent: the `project-lead` skill runs each step in your session, `run` as a
+background command, one item at a time. You can run a step in your own terminal instead. Every step ends with exit 0
+(done), 1 (a stop, which it names), 2 (refused, or an internal error) or 130 (interrupted), and refuses where a check
+fails or the steps come out of order.
 
 | Command | Does |
 | --- | --- |
-| `start` | Cut the project branch and run every item. If the first push of the branch is refused, the status is already saved: fix the cause and `resume` retries the push |
-| `resume` | Carry on from `status.json`; it first retries a pending branch push and any pending project tests lock update |
+| `start` | Cut the project branch and write the status; runs no item. If the first push of the branch is refused, the status is already saved: fix the cause and run `resume` |
+| `tip` | Run the approved suite on the project branch tip; a red tip registers one repair item. `run` starts an item only on a tip a step has checked green |
+| `run --item W<nnn>` | Run one item: the approval, tests lock and dependency checks, the item's own fresh session (with its dollar and turn caps, time limit and stall stop), the checks on its result, and its delivery by fast-forward into the project branch. An item that is parked, failed or stopped says so in its output |
+| `resume` | After a stop or a crash: carry on from `status.json`; it first retries a pending branch push and any pending project tests lock update, and refuses while an earlier item session still runs |
+| `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
+
+Flags: `--repo` and `--specs` (and `--item` for `run`). A stop a person made is lifted by the person first (below).
+
+### `project_run.py`: a person's steps, and the older driver
+
+`project_run.py start` is the driver's own loop, the older way and not the default (described in the plugin README,
+[Project steps](../plugins/engineering-loop/README.md#project-steps-project_steppy)). Its other commands are the person's steps and the status and stop requests the lead agent's session also uses, all run from
+the production repo. The `project-lead` skill runs the person's steps itself, written out in full, so you allow them at
+the permission prompt; you can run each in your own terminal instead.
+
+| Command | Does |
+| --- | --- |
+| `start` | The older way: cut the project branch and run every item in one process. If the first push of the branch is refused, the status is already saved: fix the cause and `resume` retries the push |
+| `resume` | The older way's carry-on from `status.json`. `resume --lift-stop` lifts a stop a person made, and runs no item; the steps refuse until a person has run it |
 | `status` | Print the status: items, spend, last progress |
-| `accept` | Accept `status.json`, `status.md` and the project `tests-lock.json` as they are after a hand edit; without it the driver stops on a change it did not make. A person's step |
-| `unpark --item W<nnn>` | Accept a parked item's committed tests lock as a person, so `resume` delivers it after every check runs again. A person's step |
-| `stop` | Ask the running driver to stop after the current item. A convenience, not a control; end the process to be sure |
+| `accept` | Accept `status.json`, `status.md` and the project `tests-lock.json` as they are after a hand edit; without it a step (or the driver) stops on a change it did not make. A person's step |
+| `unpark --item W<nnn>` | Accept a parked item's committed tests lock as a person, so the item is delivered after every check runs again. A person's step |
+| `clear-session --item W<nnn>` | Close the session launch a killed `run` left on record, once that run and its session have ended. A person's step |
+| `stop` | Ask the project to stop after the current item. A convenience, not a control; end the process to be sure |
 | `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
 
 Common flags: `--repo`, `--specs`, `--agent` (default `claude`), `--agent-command` (use your own headless command;
@@ -111,7 +131,7 @@ A hook that is not the loop's is never replaced, and `core.hooksPath` is never c
 | `packs` | List the pack index |
 | `scan --repo <r> --base <sha> --head <sha> --packs <ids> [--format findings\|json] [--no-header] [--index <file>] [--expect-index-sha256 <hex>]` | Report what the change adds. Exit 1 only for a blocker in an `enforce` pack, 2 when it could not run. The one pack, `loop-basics`, is report-only, so it reports and blocks nothing |
 
-### Guard scan at merge (project driver)
+### Guard scan at merge (the run step)
 
 Two optional lines of the approved `preflight.md`, separate from the older `Guardrails: repo | agent | none` line:
 
@@ -120,10 +140,10 @@ Two optional lines of the approved `preflight.md`, separate from the older `Guar
 | `Guard scan:` | `report` (default), `enforce`, `off` | `report` records findings and refuses nothing. `enforce` parks the item on a blocking finding, on a file or submodule the scan did not read, and whenever the scan did not run. `off` runs no scan. Any other value is a preflight error |
 | `Guard scan required:` | `no` (default), `yes` | In `report`, `yes` parks an item whose scan did not run; `no` merges it and the records say `guard scan: not run`. In `enforce` the item is parked either way. `yes` with `Guard scan: off` is a preflight error |
 
-The driver scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
+The run step scans each commit of the item and the range as a whole, at most 200 commits and 300 seconds for the pass;
 beyond either the result is `not run`. A line that names the guard scan in any other form than `- Guard scan: ...` or
 `- Guard scan required: ...` (no dash, other case or spacing) is refused by `check_backlog.py check` before approval and by
-the driver, never read as the default. On `resume` the driver rewrites an item's missing run-summary block from
+the steps, never read as the default. On `resume` the step rewrites an item's missing run-summary block from
 status.json. status.json keeps the result under each item as `guard_scan`
 (`mode`, `required`, `range`, `outcome`, `packs`, `commits`, `plugin_version`, `index_sha256`, `data_sha256`, `counts`,
 `findings`, `fixture_markers`, `not_scanned`). Limits: the scan's data files are hashed before and after a run, which
@@ -143,9 +163,9 @@ an agent can still commit a secret shape they do not match.
 
 The project's settings file is `engineering-loop.md` in its folder in the specs repo. Lines a person sets include
 `Merge policy` (`pr-only` by default), `Sensitive paths`, `Budget per run` (default 80 agent runs, no token limit)
-and `Models` (`inherit` for each of three groups). The driver's budget, time limit, stall limit, stop rule and
+and `Models` (`inherit` for each of three groups). The steps' budget, time limit, stall limit, stop rule and
 permission mode (`strict` or `auto`) and guard scan mode come from the approved `preflight.md` instead. Every setting is described in
-the plugin README under "Settings" and "Project driver".
+the plugin README under "Settings" and "Project steps".
 
 ## Tests
 

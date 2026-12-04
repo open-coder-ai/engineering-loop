@@ -1,7 +1,7 @@
 {
   "name": "engineering-loop",
   "version": "0.1.0",
-  "description": "Agentic engineering loop: autonomous on a feature branch, from idea to a verified pull request; a person merges.",
+  "description": "From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.",
   "author": {
     "name": "Jothi Mani Rajendran"
   },

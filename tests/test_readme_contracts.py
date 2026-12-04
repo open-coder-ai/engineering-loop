@@ -34,7 +34,7 @@ class StageTables(unittest.TestCase):
             agents = row.split("|")[5]
             self.assertNotEqual(agents.strip(), "none", path)
             for needle in ("probe agent (check 11)", "paid and counted like an item session", "skipped at `finish`",
-                           "no agent tool is on PATH", "#project-driver-project_runpy"):
+                           "no agent tool is on PATH", "#project-steps-project_steppy"):
                 self.assertIn(needle, agents, path)
 
 

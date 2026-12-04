@@ -84,7 +84,11 @@ def start_time(pid):
 
 
 def same_process(pid, recorded, alive):
-    """Say whether pid is still the process that was recorded: alive, and the same start time when both are known."""
+    """Say whether pid is still the process that was recorded: alive, and the same start time when both are known.
+
+    Best-effort: when either start time is unknown (a platform with no /proc, ps or Windows reading, or a record made
+    without one) a live pid is taken to be the recorded process, so a reused pid can pass for it.
+    """
     if not alive(pid):
         return False
     seen = start_time(pid)
@@ -290,7 +294,11 @@ def lock_park(first, lock, accepted, digest, unlocked=(), rewritten=()):
 
 
 def adopt_orphans():
-    """On Linux, become the child subreaper, so a process that leaves its session's group stays the driver's own."""
+    """On Linux, become the child subreaper, so a process that leaves its session's group stays the driver's own.
+
+    Best-effort and Linux only: elsewhere this does nothing and returns False, so the sweep that ends what an item
+    left running does not run (Windows ends the step's processes with a job object; on macOS they survive).
+    """
     if not sys.platform.startswith("linux"):
         return False
     try:
