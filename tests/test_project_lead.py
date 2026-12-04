@@ -1,11 +1,15 @@
 """Tests that the project-lead skill leads every item through project_step.py and never does an item's or a person's step."""
 import os
 import re
+import subprocess
+import sys
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SKILL = os.path.join(PLUGIN, "skills", "project-lead", "SKILL.md")
+sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
+import person_step  # noqa: E402
 STEP = 'project_step.py" '
 
 
@@ -32,10 +36,42 @@ class ProjectLead(unittest.TestCase):
 
     def test_it_checks_then_starts_then_runs_each_item_then_finishes(self):
         order = ['check_backlog.py" verify-approval [project]', 'preflight.py" check [project]', STEP + "start",
-                 STEP + "run --item [W00N]", STEP + "tip", STEP + "resume", STEP + "finish",
+                 STEP + "tip", STEP + "run --item [W00N]", STEP + "resume", STEP + "finish",
                  'project_verify.py" check [project folder]']
         places = [self.text.index(step) for step in order]
         self.assertEqual(places, sorted(places))
+
+    def test_the_tip_is_checked_before_the_first_item_after_each_delivery_and_after_a_resume(self):
+        first_run = self.text.index(STEP + "run --item [W00N]")
+        self.assertLess(self.text.index(STEP + "tip` before the first item, and again after every `resume`"), first_run)
+        self.assertIn("exit 0: delivered. Run `python \"${CLAUDE_SKILL_DIR}/../../scripts/project_step.py\" tip`",
+                      self.text)
+        self.assertIn("Then run `tip` and carry on at step 2", self.text)
+
+    def test_every_step_named_is_a_command_of_the_step_script(self):
+        script = os.path.join(PLUGIN, "scripts", "project_step.py")
+        named = set(re.findall(r'project_step\.py" (\w+)', self.text))
+        self.assertEqual(named, {"start", "tip", "run", "resume", "finish"})
+        for command in sorted(named):
+            done = subprocess.run([sys.executable, script, command, "-h"], capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("130 interrupted", done.stdout)
+        self.assertNotIn('project_run.py" finish', self.text)
+
+    def test_the_exit_codes_are_the_step_scripts_four(self):
+        self.assertIn("0 done, 1 a stop (its output names it), 2 refused (or an internal error, which it says), "
+                      "130 interrupted", self.text)
+        self.assertIn("exit 130: interrupted", self.text)
+
+    def test_a_persons_stop_and_a_stuck_launch_are_the_persons_to_clear(self):
+        self.assertIn("project_run.py resume --lift-stop --repo [production repo]", self.text)
+        self.assertIn("is lifted only by the person", self.text)
+        self.assertIn("project_run.py clear-session --item [W00N] --repo [production repo]", self.text)
+        self.assertIn("only the person clears it", self.text)
+        self.assertIn("never delete a file in the loop's home", self.text)
+        for words in (["unpark", "--item", "W001"], ["clear-session", "--item", "W001"], ["resume", "--lift-stop"]):
+            self.assertIsNotNone(person_step.step_of(["python", "project_run.py", *words]), words)
+        self.assertIsNone(person_step.step_of(["python", "project_run.py", "resume"]))
 
     def test_each_item_runs_as_a_background_step_not_as_a_sub_agent(self):
         self.assertIn("as a background command with the longest timeout your tool allows", self.text)
