@@ -1,5 +1,6 @@
 {
  "core": ["test_ci_and_docs_drift", "test_ci_jobs", "test_commit_hygiene", "test_community_files", "test_frontmatter", "test_headless_rules", "test_line_length", "test_manifest_strict", "test_manifests", "test_models", "test_python_version", "test_readme_contracts", "test_select_tests", "test_standards_page", "test_version_check", "test_windows_audit", "test_windows_portability", "test_workflows"],
+ "whole": ["tools/test_shards.py", "tools/select_tests.py", "tools/test_map.json", "tools/test_times.json", ".github/workflows/ci.yml"],
  "docs": {
   "paths": ["docs/**", "*.md", "plugins/engineering-loop/README.md"],
   "modules": ["test_check_packs", "test_ci_and_docs_drift", "test_community_files", "test_figure", "test_python_version", "test_readme_contracts", "test_skill_commands", "test_standards_page"]
@@ -84,11 +85,6 @@
   "tools/build_packaging.py": ["test_build_packaging_io", "test_ci_and_docs_drift", "test_community_files", "test_manifests", "test_repo_config", "test_version_check", "test_windows_audit"],
   "tools/gate_project_options.py": ["test_gate_project_options"],
   "tools/release_phase.json": ["test_version_check"],
-  "tools/select_tests.py": ["test_ci_jobs", "test_select_tests"],
-  "tools/test_map.json": ["test_select_tests"],
-  "tools/test_shards.py": ["test_ci_jobs", "test_select_tests"],
-  "tools/test_times.json": ["test_ci_jobs"],
-  ".github/workflows/ci.yml": ["test_check_sizing", "test_ci_and_docs_drift", "test_ci_jobs", "test_guard_checks", "test_guard_checks_more", "test_guard_scan", "test_preflight", "test_project_guard_merges", "test_record_placeholders", "test_review3_checks", "test_workflows"],
   ".github/workflows/codeql.yml": ["test_workflows"],
   ".github/workflows/commit-hygiene.yml": ["test_commit_hygiene"],
   ".github/workflows/release.yml": ["test_workflows"],

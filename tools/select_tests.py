@@ -17,7 +17,7 @@ MAPPED_ROOTS = ("plugins/engineering-loop/scripts", "tools", ".github/workflows"
 
 
 def load_map(path=MAP):
-    """Return the committed mapping: {"core": [...], "docs": {"paths": [...], "modules": [...]}, "paths": {...}}."""
+    """Return the committed mapping: {"core", "whole", "docs": {"paths", "modules"}, "paths": {glob: [modules]}}."""
     with open(path, encoding="utf-8") as handle:
         return json.load(handle)
 
@@ -51,6 +51,9 @@ def plan(event, draft, changed, mapping, everything, times=None):
         return {**whole, "reason": "main, a run by hand and a pull request ready for review run the whole suite"}
     if changed is None:
         return {**whole, "reason": "the changed files could not be listed"}
+    for path in changed:
+        if any(matches(glob, path) for glob in mapping["whole"]):
+            return {**whole, "reason": f"{quote(path)} decides which tests run, so every test runs"}
     docs, selected = mapping["docs"], set()
     rest = [path for path in changed if not any(matches(glob, path) for glob in docs["paths"])]
     if changed and not rest:
@@ -110,7 +113,7 @@ def render(mapping):
     paths = [f"  {json.dumps(key)}: {json.dumps(mapping['paths'][key])}" for key in mapping["paths"]]
     docs = mapping["docs"]
     return "\n".join([
-        "{", f' "core": {json.dumps(mapping["core"])},', ' "docs": {',
+        "{", f' "core": {json.dumps(mapping["core"])},', f' "whole": {json.dumps(mapping["whole"])},', ' "docs": {',
         f'  "paths": {json.dumps(docs["paths"])},', f'  "modules": {json.dumps(docs["modules"])}', " },",
         ' "paths": {', ",\n".join(paths), " }", "}", ""])
 
@@ -119,7 +122,7 @@ def updated(mapping, derived):
     """Return the mapping with every module that names a file added to that file's entry (none is removed)."""
     paths = dict(mapping["paths"])
     for key, names in derived.items():
-        if names:
+        if names and not any(matches(glob, key) for glob in mapping["whole"]):
             paths[key] = sorted(set(paths.get(key, [])) | set(names))
     return {**mapping, "paths": dict(sorted(paths.items(), key=lambda item: (item[0].startswith("."), item[0])))}
 

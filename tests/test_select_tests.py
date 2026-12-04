@@ -18,7 +18,8 @@ import test_shards  # noqa: E402
 MAPPING = select_tests.load_map()
 EVERYTHING = test_shards.modules()
 TIMES = test_shards.load_times()
-DERIVED = select_tests.derive()
+DERIVED = {path: modules for path, modules in select_tests.derive().items()
+           if not any(select_tests.matches(glob, path) for glob in MAPPING["whole"])}
 SCRIPT = "plugins/engineering-loop/scripts/check_task.py"
 
 
@@ -59,6 +60,14 @@ class TierFromTheEvent(unittest.TestCase):
     def test_one_unmapped_path_among_mapped_ones_selects_the_whole_suite(self):
         self.assertWhole(plan(changed=[SCRIPT, "something/new.txt"]))
 
+    def test_a_change_to_what_decides_which_tests_run_selects_the_whole_suite(self):
+        for path in (".github/workflows/ci.yml", "tools/select_tests.py", "tools/test_map.json", "tools/test_shards.py",
+                     "tools/test_times.json"):
+            result = plan(changed=[SCRIPT, path])
+            self.assertWhole(result)
+            self.assertIn("decides which tests run", result["reason"])
+            self.assertNotIn(path, MAPPING["paths"])
+
     def test_a_mapping_that_names_a_missing_module_selects_the_whole_suite(self):
         broken = {**MAPPING, "paths": {SCRIPT: ["test_does_not_exist"]}}
         self.assertWhole(plan(changed=[SCRIPT], mapping=broken))
@@ -86,7 +95,7 @@ class DraftTier(unittest.TestCase):
         self.assertEqual((result["tier"], result["modules"]), ("draft", sorted(MAPPING["core"])))
 
     def test_the_modules_are_sorted_once_each_and_part_of_the_suite(self):
-        result = plan(changed=[SCRIPT, "tools/test_shards.py"])
+        result = plan(changed=[SCRIPT, "tools/build_packaging.py"])
         self.assertEqual(result["modules"], sorted(set(result["modules"])))
         self.assertLessEqual(set(result["modules"]), set(EVERYTHING))
 
