@@ -39,7 +39,8 @@ def options(text):
 
 def help_text(command):
     """Return git's --help-all text of a command (git prints it on stdout or stderr)."""
-    done = subprocess.run(["git", *command.split(), "--help-all"], capture_output=True, text=True, check=False)
+    done = subprocess.run(["git", *command.split(), "--help-all"], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", check=False)
     return done.stdout + "\n" + done.stderr
 
 
@@ -58,7 +59,8 @@ def table(command):
 
 def main():
     """Print the tables as JSON."""
-    version = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True).stdout.split()[-1]
+    version = subprocess.run(["git", "--version"], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", check=True).stdout.split()[-1]
     data = {"comment": COMMENT.format(version=version), "git": version,
             "commands": {command: table(command) for command in COMMANDS}}
     sys.stdout.write(json.dumps(data, indent=1, sort_keys=True) + "\n")
