@@ -1,12 +1,14 @@
 """Tests that project_step.py start writes the driver's hash record in the loop's home before the project branch
 exists, so the gate's project branch rule stays on for a project a step started once its specs files are removed."""
+import glob
 import json
 import os
+import signal
 import sys
 import unittest
 
 from helpers import SCRIPTS, run_script
-from test_project_step import StepHarness
+from test_project_step import AGENT_SHELL, PERSON, ReviewHarness, RoundThree, StepHarness
 
 sys.path.insert(0, SCRIPTS)
 import gate_records  # noqa: E402
@@ -88,6 +90,58 @@ class TipAfterStart(StepHarness):
         self.assertEqual(states, {"W001": "ready", "W002": "waiting", "W003": "ready"})
         self.ok("run", "--item", "W001")
         self.assertIn("items ready: W002, W003", self.ok("tip"))
+
+
+@unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+class LeadKilledDuringARun(ReviewHarness):
+    """The live dry run's stop: the lead session was ended while W002 ran, and its run step and W002's session were
+    killed with it. The status says running, the session's marker is left, and no process of the run is alive."""
+
+    shell = RoundThree.shell
+
+    def test_resume_recovers_alone_and_the_item_runs_again(self):
+        self.ok("run", "--item", "W001")
+        self.ok("tip")
+        self.set_plan({"W002": "slow"})
+        run = self.background("W002")
+        session = self.session_of("W002")
+        self.addCleanup(lambda: self.gone(session) or os.killpg(session, signal.SIGKILL))
+        run.kill()  # SIGKILL, as the lead's end did to its background command: the step cleans up nothing
+        run.communicate()
+        os.killpg(session, signal.SIGKILL)
+        self.assertTrue(self.gone(session))
+        self.set_plan({})
+        marks = glob.glob(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run", "*", "W002.session.json"))
+        self.assertEqual(len(marks), 1)  # left behind, as in the live run
+        status = self.status()
+        self.assertEqual((self.states()["W002"], status["session"]["pid"]), ("running", session))
+        code, out = self.shell(AGENT_SHELL, "clear-session", "--item", "W002")
+        self.assertEqual(code, 2, out)  # a person's step stays a person's
+        self.assertIn("resumed:", self.ok("resume"))  # no record edited by hand, no person needed
+        self.assertEqual(self.states()["W002"], "running")  # still the item's state: a run may start it again
+        self.assertIn("items ready: W002, W003", self.ok("tip"))
+        self.ok("run", "--item", "W002")
+        self.assertEqual(self.states()["W002"], "merged")
+        self.assertFalse(os.path.exists(marks[0]))  # the dead launch's marker went with the item's next session
+        self.assertEqual(self.events_seen().count("session W002"), 2)
+        self.assertEqual(self.status()["totals"]["sessions"], 3)  # the cut-off session stays counted
+
+    def test_a_person_may_also_clear_the_dead_launch_first(self):
+        self.set_plan({"W001": "slow"})
+        run = self.background("W001")
+        session = self.session_of("W001")
+        self.addCleanup(lambda: self.gone(session) or os.killpg(session, signal.SIGKILL))
+        run.kill()
+        run.communicate()
+        os.killpg(session, signal.SIGKILL)
+        self.assertTrue(self.gone(session))
+        self.set_plan({})
+        code, out = self.shell(PERSON, "clear-session", "--item", "W001")
+        self.assertEqual(code, 0, out)
+        self.ok("resume")
+        self.ok("tip")
+        self.ok("run", "--item", "W001")
+        self.assertEqual(self.states()["W001"], "merged")
 
 
 if __name__ == "__main__":
