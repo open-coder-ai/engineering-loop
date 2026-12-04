@@ -90,6 +90,15 @@ class Sweep(RepoCase):
         self.assertEqual([row["path"] for row in rows], [stuck])
         self.assertIn(f"verify checkout NOT removed: {stuck}", out.getvalue())
 
+    def test_an_unreadable_checkout_record_keeps_every_checkout_and_is_reported_not_an_exit(self):
+        """C7: read_record ends with stop() (SystemExit); finish must reach its save, so the sweep reports instead."""
+        kept = self.checkout()
+        write(loop_paths.home(), verify_checkout.RECORD, "not json")
+        left = self.sweep()
+        self.assertEqual([path for path, _ in left], [self.parent])
+        self.assertIn("unreadable", left[0][1])
+        self.assertTrue(os.path.isdir(kept))
+
     def test_a_folder_that_is_no_checkout_the_loop_prepared_is_reported_not_removed(self):
         alien = os.path.join(self.parent, "engineering-loop-verify-abcd1234")
         write(alien, "keep.txt", "k")

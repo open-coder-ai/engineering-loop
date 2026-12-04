@@ -2,6 +2,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -113,6 +114,17 @@ class Helper(RepoCase):
         code, err = self.run_it(self.checkout, sys.executable, "-c", "1")
         self.assertEqual(code, 2)
         self.assertIn("prepare recorded", err)
+
+    def test_a_checkout_whose_head_moved_from_the_recorded_commit_runs_nothing(self):
+        """C8: the commit prepare recorded was read and dropped, so a moved HEAD was never noticed."""
+        write(self.checkout, "b.txt", "b\n")
+        for words in (("add", "b.txt"), ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m",
+                                         "moved")):
+            subprocess.run(["git", "-C", self.checkout, *words], check=True, capture_output=True)
+        code, err = self.run_it(self.checkout, sys.executable, "-c", "open('ran', 'w').close()")
+        self.assertEqual(code, 2)
+        self.assertIn("not at the commit prepare recorded", err)
+        self.assertFalse(os.path.exists(os.path.join(self.checkout, "ran")))
 
     def test_outside_an_item_session_nothing_runs(self):
         code, err = self.run_it(self.checkout, sys.executable, "-c", "1", **{run_in_checkout.ALLOWED: ""})

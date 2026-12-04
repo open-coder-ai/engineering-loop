@@ -218,3 +218,17 @@ class ProjectLock(DeliverCase):
         self.assertIsNone(self.finish(self.second_spec))
         self.assertEqual(sorted(self.lock_file()["tasks"]), ["W001:T01", "W002:T01"])
         self.assertEqual(self.git("status", "--porcelain", "--", "project/tests-lock.json", repo=self.folder), "")
+
+
+class EarlierItemLeftOutOfTheProjectLock(DeliverCase):
+    """C1: an earlier merged item that the project lock never received."""
+
+    def test_the_drivers_own_lock_check_names_it(self):
+        """The driver's check passed no spec number, so only the gate saw an item left out."""
+        ProjectLock.lock(self, self.spec, "T01", "tests/test_export.py")
+        self.verify_again()
+        with mock.patch.object(project_run, "add_to_project_lock"):
+            self.assertIsNone(self.deliver())
+        second = ProjectLock.start(self, "W002", "more")
+        found = project_run.lock_refusal(self.ctx, second, self.git("rev-parse", "HEAD"))
+        self.assertIn("W001 (001-export) is merged but its tests are not in the project lock", found or "")

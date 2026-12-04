@@ -143,3 +143,22 @@ class FinishProbe(test_preflight.Case):
                 project_run.run_preflight(ctx)
         self.assertEqual(seen[0][project_run.NO_PROBE], REASON)
         self.assertNotIn(project_run.NO_PROBE, seen[1])
+
+
+class PreflightRepo(test_preflight.Case):
+    """C2: the preflight starts in the production repo, because its --repo defaults to the folder it starts in."""
+
+    def test_the_preflight_command_starts_in_the_production_repo(self):
+        repo, elsewhere = (os.path.realpath(tempfile.mkdtemp()) for _ in range(2))
+        seen = os.path.join(self.tools, "cwd")
+        code = f"import os; open({seen!r}, 'w').write(os.getcwd())"
+        ctx = {"sessions_dir": self.tools, "preflight": [sys.executable, "-c", code], "cfg": {"suite": []},
+               "folder": elsewhere, "production": repo}
+        start = os.getcwd()
+        os.chdir(elsewhere)
+        try:
+            project_run.run_preflight(ctx)
+        finally:
+            os.chdir(start)
+        with open(seen, encoding="utf-8") as handle:
+            self.assertEqual(os.path.realpath(handle.read()), repo)

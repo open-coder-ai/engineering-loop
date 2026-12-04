@@ -87,12 +87,14 @@ def matches(path, patterns):
     return False
 
 
+TEST_NAME = re.compile(
+    r"^(test_.*|.*_test\..*|.*_spec\..*|.*\.(test|spec)\..*|[A-Z]\w*Tests?\.(java|kt|scala|cs|swift))$")
+
+
 def is_test(path):
-    """Say whether a path is a test file: in a tests folder, or named like a test."""
+    """Say whether a path is a test file: in a tests folder (tests, test, __tests__, spec), or named like a test."""
     parts = path.split("/")
-    name = parts[-1]
-    return bool({"tests", "test", "__tests__"} & set(parts[:-1])) or bool(
-        re.match(r"^(test_.*|.*_test\..*|.*\.(test|spec)\..*)$", name))
+    return bool({"tests", "test", "__tests__", "spec"} & set(parts[:-1])) or bool(TEST_NAME.match(parts[-1]))
 
 
 def outside_module(repo, block, files):

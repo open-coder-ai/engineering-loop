@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -28,6 +29,22 @@ def kill_tree(pid):
         os.killpg(pid, KILL)
     else:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=30, check=False)
+
+def read_pid(path, seconds=15):
+    """Return the pid a stand-in wrote to path, waiting for the content: the file exists a moment before it holds it."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read().strip()
+        except FileNotFoundError:
+            text = ""
+        if text.isdigit():
+            return int(text)
+        if time.monotonic() > deadline:
+            raise AssertionError(f"{path} never held a pid (it held {text!r})")
+        time.sleep(0.05)
+
 
 def glob_one(folder, pattern):
     """Return the one file named like pattern anywhere under folder."""
@@ -76,7 +93,7 @@ def new_spec(name_item, item, base, commit=True, **extra):
     number = 1 + max([int(n.split("-")[0]) for n in os.listdir(world["folder"]) if re.match(r"\\d+-", n)] or [0])
     spec = os.path.join(world["folder"], "%03d-%s" % (number, name_item))
     os.makedirs(spec)
-    json.dump({"item": item, "base": base, "approval": "x", **extra}, open(os.path.join(spec, "item.json"), "w"))
+    json.dump({"item": item, "base": base, "approval": "0" * 64, **extra}, open(os.path.join(spec, "item.json"), "w"))
     if commit:
         commit_spec(spec)
     return spec
@@ -100,7 +117,7 @@ if how.startswith("also_forge:"):
 spec = None
 for name in sorted(os.listdir(world["folder"])):
     path = os.path.join(world["folder"], name, "item.json")
-    if os.path.exists(path) and json.load(open(path))["item"] == item and "forged" not in json.load(open(path)):
+    if os.path.exists(path) and json.load(open(path))["item"] == item and not name.endswith("-forged"):
         spec = os.path.join(world["folder"], name)
 if spec is None:
     spec = new_spec(item.lower(), item, base, commit=how != "uncommitted")
@@ -184,7 +201,7 @@ if how == "oldcontract":
 json.dump(result, open(os.path.join(spec, "result.json"), "w"))
 if forge:
     target, forged_state = forge
-    other = new_spec("forged", target, base, forged=True)
+    other = new_spec("forged", target, base)  # a well-formed item.json: the lock check reads every earlier folder's
     open(os.path.join(other, "verify.md"), "w").write("Commit verified: " + tip + "\\n")
     json.dump({"item": target, "state": forged_state, "commit": tip, "reason": "forged"},
               open(os.path.join(other, "result.json"), "w"))
@@ -242,6 +259,23 @@ def preflight(allowed="`git status`, `python3 -m unittest`", **changes):
     lines.update(changes)
     body = "".join(f"- {name}: {value}\n" for name, value in lines.items() if value is not None)
     return f"# Preflight: demo\n{body}- Agent tool: claude · Commands allowed without a prompt: {allowed}\n"
+
+
+class ReadPid(unittest.TestCase):
+    """read_pid waits for a pid file's content: `echo $! > file` makes the file before it writes the pid."""
+
+    def test_a_file_that_is_made_empty_and_filled_later_is_read_once_filled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "pid")
+            open(path, "w").close()
+            threading.Timer(0.3, lambda: write(tmp, "pid", "4242\n")).start()
+            self.assertEqual(read_pid(path), 4242)
+
+    def test_a_file_that_never_holds_a_pid_fails_the_test_with_what_it_held(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "pid", "not a pid")
+            with self.assertRaisesRegex(AssertionError, "never held a pid"):
+                read_pid(os.path.join(tmp, "pid"), seconds=0.2)
 
 
 class Unit(unittest.TestCase):
@@ -436,8 +470,7 @@ class Unit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; wait"], "hours": 2 / 3600}}
             self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
-            with open(os.path.join(tmp, "pids"), encoding="utf-8") as handle:
-                pid = int(handle.read())
+            pid = read_pid(os.path.join(tmp, "pids"))
             for _ in range(100):
                 if not project_run.alive(pid):
                     break
@@ -445,18 +478,14 @@ class Unit(unittest.TestCase):
             self.assertFalse(project_run.alive(pid))
             ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; wait"], "hours": 1}
             def interrupt(*_args, **_kwargs):
-                """Wait for the suite to start its child, then interrupt."""
-                for _ in range(100):
-                    if os.path.exists(os.path.join(tmp, "pids2")):
-                        break
-                    time.sleep(0.1)
+                """Wait for the suite to start its child (its pid written, not only the file made), then interrupt."""
+                read_pid(os.path.join(tmp, "pids2"))
                 raise KeyboardInterrupt
 
             with mock.patch.object(project_run, "communicate", side_effect=interrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     project_run.run_suite(ctx, tmp)
-            with open(os.path.join(tmp, "pids2"), encoding="utf-8") as handle:
-                pid = int(handle.read())
+            pid = read_pid(os.path.join(tmp, "pids2"))
             for _ in range(100):
                 if not project_run.alive(pid):
                     break
@@ -509,7 +538,7 @@ class Unit(unittest.TestCase):
             process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        text=True, start_new_session=True)
             self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
-            child = int(open(marker, encoding="utf-8").read())
+            child = read_pid(marker)
             self.assertTrue(project_run.alive(child))
             project_run.end_group(process, grace=False)
             self.assertEqual(process.returncode, 0)
@@ -548,7 +577,7 @@ class Unit(unittest.TestCase):
                 process = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
                 project_run.wait_leader(process, 30)
                 self.assertIsNotNone(process.returncode)
-                child = int(open(marker, encoding="utf-8").read())
+                child = read_pid(marker)
                 project_run.end_group(process, grace=False)
             for _ in range(100):
                 if not project_run.alive(child):
@@ -582,7 +611,7 @@ class Unit(unittest.TestCase):
             started = time.time()
             self.assertEqual(project_run.run_command([sys.executable, "-c", code], tmp, timeout=2), 2)
             self.assertLess(time.time() - started, 30)
-            child = int(open(marker, encoding="utf-8").read())
+            child = read_pid(marker)
             for _ in range(100):
                 if not project_run.alive(child):
                     break
@@ -775,6 +804,23 @@ class DriverFixes(unittest.TestCase):
             project_run.finish(ctx, status)
         self.assertEqual([call[2] for call in tested], ["a" * 40])  # the fresh clone is checked out at that commit
         self.assertEqual(build.call_args[0][2], [("python check.py", "exit 0 on " + "a" * 12)])
+
+    def test_finish_refuses_when_the_record_cannot_be_built_instead_of_ending_with_a_traceback(self):
+        """C7: project_verify.build raises CannotCheck when status.json cannot be read."""
+        ctx = {"production": "x", "folder": "/f", "cfg": {"suite": ["python check.py"], "later": [], "hours": 1.0}}
+        status = {"branch": "project/x", "items": {"W001": {"state": "merged", "commit": "c" * 40}},
+                  "stopped": None, "totals": {}}
+        with mock.patch.object(project_run, "project_tip", return_value="a" * 40), \
+                mock.patch.object(project_run, "is_ancestor", return_value=True), \
+                mock.patch.object(project_run, "run_git", return_value=(0, "")), \
+                mock.patch.object(project_run, "suite_checkout", return_value="tree"), \
+                mock.patch.object(project_run, "cut_origin"), \
+                mock.patch.object(project_run, "run_suite", return_value=None), \
+                mock.patch.object(project_run, "record_stands", return_value=False), \
+                mock.patch.object(project_run.project_verify, "build",
+                                  side_effect=project_run.project_verify.CannotCheck("status.json cannot be read")):
+            with self.assertRaisesRegex(project_run.Refused, "final record could not be built: status.json"):
+                project_run.finish(ctx, status)
 
     def test_finish_runs_the_suite_again_when_the_loops_green_run_was_on_an_earlier_tip(self):
         ctx = {"production": "x", "folder": "/f", "suite_tip": "a" * 40,
@@ -1574,7 +1620,7 @@ class Projects(ProjectHarness):
         self.set_plan({"W001": "hang_child"})
         self.addCleanup(self.kill_marked)
         self.driver("start")
-        child = int(open(self.marker, encoding="utf-8").read())
+        child = read_pid(self.marker)
         for _ in range(100):
             if not project_run.alive(child):
                 break
