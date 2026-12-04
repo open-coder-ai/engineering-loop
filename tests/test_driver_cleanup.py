@@ -5,9 +5,8 @@ import os
 import subprocess
 import sys
 import tempfile
-import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from helpers import SCRIPTS, RepoCase, write
 
@@ -102,7 +101,7 @@ class CommittedLockRead(RepoCase):
         self.assertIn("git could not read its committed tests lock", found)
 
 
-class BestEffortLabels(unittest.TestCase):
+class BestEffortLabels(TestCase):
     """C12: two checks that guess or do nothing on some systems say so where they are written."""
 
     def test_a_live_pid_with_an_unknown_start_time_is_taken_for_the_recorded_process(self):
@@ -120,7 +119,7 @@ class BestEffortLabels(unittest.TestCase):
             self.assertIn("Best-effort", function.__doc__, function.__name__)
 
 
-class PinUnreadable(unittest.TestCase):
+class PinUnreadable(TestCase):
     """C13: a plugin file that cannot be read when the plugin is pinned is a refusal, not a traceback."""
 
     def test_start_and_accept_refuse(self):
@@ -139,7 +138,7 @@ class PinUnreadable(unittest.TestCase):
                 project_run.accept(args)
 
 
-class ItemFieldsNoNewline(unittest.TestCase):
+class ItemFieldsNoNewline(TestCase):
     """C15: item.json fields are matched whole: a trailing newline is not part of an item, a branch or a hash."""
 
     GOOD = {"item": "W001", "base": "project/demo", "approval": "a" * 64}
@@ -158,4 +157,4 @@ class ItemFieldsNoNewline(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

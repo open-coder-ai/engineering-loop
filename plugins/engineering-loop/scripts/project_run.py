@@ -1371,7 +1371,7 @@ def run_preflight(ctx, reason=None, status=None):
                 **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
     try:
         # preflight.py's --repo defaults to "." so it starts in the production repo, not where the driver was started
-        check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env, cwd=ctx.get("production"))
+        check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env, ctx.get("production"))
     finally:
         if status is not None:
             count_probes(ctx, status)
