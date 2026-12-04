@@ -42,41 +42,62 @@ def quote(text, limit=80):
 
 
 def node_of(path):
-    """Return the import-graph node a path belongs to: a script or tool file, or the package folder holding it."""
+    """Return the node of a path in the dependency graph: a script, tool or data file, or the folder holding it."""
     for top in MAPPED_ROOTS[:2]:
-        if path.startswith(top + "/") and (path.endswith(".py") or path.count("/") > top.count("/") + 1):
-            part = path[len(top) + 1:].split("/")[0]
-            return f"{top}/{part[:-3] if part.endswith('.py') else part}"
+        if path.startswith(top + "/"):
+            parts = path[len(top) + 1:].split("/")
+            return f"{top}/{parts[0][:-3] if parts[0].endswith('.py') and len(parts) == 1 else parts[0]}"
     return None
 
 
-def importers(root=ROOT):
-    """Return {node: nodes that import it}, from the import statements of the scripts and tools.
+def strings(tree):
+    """Return the string constants of a parsed file that are not docstrings (a comment or a docstring names nothing)."""
+    skip = {id(item.body[0].value) for item in ast.walk(tree)
+            if isinstance(item, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and item.body and isinstance(item.body[0], ast.Expr) and isinstance(item.body[0].value, ast.Constant)}
+    return [item.value for item in ast.walk(tree)
+            if isinstance(item, ast.Constant) and isinstance(item.value, str) and id(item) not in skip]
 
-    A name that is not a file or folder beside the importer is not a node. Raises SyntaxError when a file cannot be
-    parsed, and the caller then runs the whole suite.
+
+def importers(root=ROOT):
+    """Return {node: nodes that depend on it}: those that import it and those whose source text names it.
+
+    A script or tool depends on another file of scripts/ or tools/ (any extension, or a folder) when it imports it or
+    a string in its code holds the file's name (a script's name without `.py`), which also covers a data file it
+    reads and a script it runs as a subprocess. Raises SyntaxError, OSError or ValueError when a file cannot be read
+    or parsed, and the caller then runs the whole suite.
     """
-    nodes, imports = {}, {}
+    nodes = {}
     for top in MAPPED_ROOTS[:2]:
         for name in sorted(os.listdir(os.path.join(root, top))):
-            if name.endswith(".py") or os.path.isdir(os.path.join(root, top, name)) and name != "__pycache__":
+            if name != "__pycache__":
                 nodes[f"{top}/{name[:-3] if name.endswith('.py') else name}"] = (top, name)
+    sources, graph = {}, {}
     for node, (top, name) in nodes.items():
-        files = [name] if name.endswith(".py") else [
-            os.path.relpath(os.path.join(base, file), os.path.join(root, top, name))
-            for base, _, found in os.walk(os.path.join(root, top, name)) for file in found if file.endswith(".py")]
-        for file in files:
-            path = os.path.join(root, top, file if name.endswith(".py") else os.path.join(name, file))
-            with open(path, encoding="utf-8") as handle:
-                tree = ast.parse(handle.read(), path)
+        folder = os.path.isdir(os.path.join(root, top, name))
+        files = [os.path.join(top, name)] if name.endswith(".py") else [
+            os.path.join(base, file) for base, _, found in os.walk(os.path.join(root, top, name))
+            for file in found if file.endswith(".py")] if folder else []
+        texts = []
+        for file in sorted(files):
+            with open(file if os.path.isabs(file) else os.path.join(root, file), encoding="utf-8") as handle:
+                tree = ast.parse(handle.read(), file)
+            texts += strings(tree)
             for item in ast.walk(tree):
                 names = [alias.name for alias in item.names] if isinstance(item, ast.Import) else (
                     [item.module or ""] if isinstance(item, ast.ImportFrom) and not item.level else [])
                 for dotted in names:
                     target = f"{top}/{dotted.split('.')[0]}"
                     if target in nodes and target != node:
-                        imports.setdefault(target, set()).add(node)
-    return imports
+                        graph.setdefault(target, set()).add(node)
+        text = "\n".join(texts)
+        sources[node] = (text, set(re.findall(r"\w+", text)))
+    for node, (text, words) in sources.items():
+        for target, (_, name) in nodes.items():
+            word = target.rsplit("/", 1)[1] if name.endswith(".py") else name
+            if target != node and (word in words if word.isidentifier() else word in text):
+                graph.setdefault(target, set()).add(node)
+    return graph
 
 
 def reaching(node, graph):
@@ -95,9 +116,9 @@ def plan(event, draft, changed, mapping, everything, times=None, graph=None):
 
     Only a push to a pull request that is still a draft runs less than everything; `changed` is the list of changed
     paths, or None when they could not be found. A path with no mapping selects the whole suite. `graph` is
-    importers(): a change to a script also selects the modules mapped to every script that imports it, and when
-    that reaches more than half the suite the whole suite runs; None skips this, False (a file did not parse) runs
-    the whole suite for any script or tool.
+    importers(): a change to a script or data file also selects the modules mapped to everything that imports it or
+    names it, and when that reaches more than half the suite the whole suite runs; a data file nothing names runs the
+    whole suite; None skips this, False (a file did not parse) runs the whole suite for any script or tool.
     """
     whole = {"tier": "full", "modules": None, "count": FULL_SHARDS, "reason": ""}
     if event != "pull_request" or not draft:
@@ -119,20 +140,25 @@ def plan(event, draft, changed, mapping, everything, times=None, graph=None):
             selected.add(test_module(path))
             continue
         hits = [mapping["paths"][glob] for glob in mapping["paths"] if mapping["paths"][glob] and matches(glob, path)]
-        if not hits:
+        node = node_of(path)
+        if node and graph is False:
+            return {**whole, "reason": "a script or tool could not be parsed for its dependencies"}
+        known = isinstance(graph, dict)
+        reach = reaching(node, graph) if node and known else set()
+        if known and node and len(reach) == 1 and "." in node.rsplit("/", 1)[1]:
+            return {**whole, "reason": f"{quote(path)} is a data file that no script or tool names"}
+        if not hits and len(reach) <= 1:
             return {**whole, "reason": f"{quote(path)} has no mapping to test modules"}
         for modules in hits:
             selected |= set(modules)
-        if node_of(path) and graph is False:
-            return {**whole, "reason": "a script or tool could not be parsed for its imports"}
-        for user in reaching(node_of(path), graph) if node_of(path) and graph else ():
+        for user in reach:
             for glob, modules in mapping["paths"].items():
-                if matches(glob, user + ".py") or matches(glob, user + "/_"):
+                if any(matches(glob, option) for option in (user + ".py", user, user + "/_")):
                     selected |= set(modules)
     selected |= set(mapping["core"])
     if len(selected) * 2 > len(everything):
         return {**whole, "reason": f"the changes reach {len(selected)} of {len(everything)} test modules, "
-                                   "more than half, through the files and their importers"}
+                                   "more than half, through the files and what depends on them"}
     return sized({"tier": "draft", "modules": selected, "reason": f"{len(changed)} changed files and the core set"},
                  everything, times)
 
@@ -219,7 +245,7 @@ def main(argv):
     mapping = updated(load_map(), derive())  # a test module added since the file was written still counts
     try:
         graph = importers()
-    except (SyntaxError, ValueError, UnicodeDecodeError):
+    except (SyntaxError, ValueError, OSError):
         graph = False
     result = plan(args.event, args.draft == "true", changed, mapping, everything, test_shards.load_times(), graph)
     names = result["modules"]

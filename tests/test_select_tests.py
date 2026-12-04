@@ -1,11 +1,14 @@
 """tools/select_tests.py: which tier a run is, which modules a draft runs, and that the committed mapping is sound."""
 import importlib.util
+import contextlib
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, "tools")
@@ -190,10 +193,75 @@ class FollowsImports(unittest.TestCase):
             with self.assertRaises(SyntaxError):
                 select_tests.importers(folder)
 
+    def test_a_data_file_selects_the_modules_of_the_script_that_reads_it(self):
+        data = f"{SCRIPTS}/areas.json"
+        graph = {node("areas.json"): {node("reader")}}
+        mapping = self.mapping(**{"areas.json": ["test_m0"], "reader": ["test_m1"]})
+        result = select_tests.plan("pull_request", True, [data], mapping, self.SUITE, {}, graph)
+        self.assertEqual(result["modules"], ["test_m0", "test_m1", "test_m9"])
+
+    def test_a_data_file_that_no_script_or_tool_names_runs_the_whole_suite(self):
+        mapping = self.mapping(**{"areas.json": ["test_m0"]})
+        for graph in ({}, {node("other.json"): {node("reader")}}):
+            result = select_tests.plan("pull_request", True, [f"{SCRIPTS}/areas.json"], mapping, self.SUITE, {}, graph)
+            self.assertEqual(result["tier"], "full")
+        self.assertIn("data file", result["reason"])
+
+    def test_a_script_that_runs_another_or_reads_a_data_file_depends_on_it_but_a_comment_does_not(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for top in select_tests.MAPPED_ROOTS:
+                os.makedirs(os.path.join(folder, top))
+            scripts = os.path.join(folder, SCRIPTS)
+            files = {"worker.py": "X = 1\n", "areas.json": "{}\n", "other.json": "{}\n", "quiet.py": "Y = 1\n",
+                     "caller.py": '"""Runs quiet.py and reads other.json."""\n# worker.py areas.json\n'
+                                  'import subprocess\nsubprocess.run(["python3", "worker.py"])\nREAD = "areas.json"\n'}
+            for name, text in files.items():
+                with open(os.path.join(scripts, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            graph = select_tests.importers(folder)
+        self.assertEqual(graph[node("worker")], {node("caller")})
+        self.assertEqual(graph[node("areas.json")], {node("caller")})
+        self.assertNotIn(node("quiet"), graph)
+        self.assertNotIn(node("other.json"), graph)
+
+    def test_in_this_repository_the_data_files_and_subprocess_scripts_reach_their_readers_tests(self):
+        graph = select_tests.importers()
+        mapping = select_tests.updated(MAPPING, DERIVED)
+        cases = {"check_areas.json": ("test_select_checks", "test_check_task", "test_e2e_run"),
+                 "secret_files.json": ("test_guard_checks_more", "test_guard_safety", "test_loop_gate"),
+                 "headless.json": ("test_confirmation2_driver", "test_dry_run_project"),
+                 "gate_project_options.json": ("test_gate_project_options",),
+                 "guard_scan.py": ("test_project_trust_more",),
+                 "select_checks.py": ("test_dry_run", "test_dry_run_clean_guard"),
+                 "check_coverage.py": ("test_dry_run",)}
+        edges = {"check_areas.json": "select_checks", "secret_files.json": "loop_gate", "headless.json": "project_run",
+                 "gate_project_options.json": "gate_project_read", "guard_scan.py": "project_guard_run",
+                 "select_checks.py": "dry_run", "check_coverage.py": "dry_run"}
+        for name, reader in edges.items():
+            target = node(name[:-3] if name.endswith(".py") else name)
+            self.assertIn(node(reader), graph[target], name)
+        for name, wanted in cases.items():
+            result = select_tests.plan("pull_request", True, [f"{SCRIPTS}/{name}"], mapping, EVERYTHING, TIMES, graph)
+            self.assertTrue(result["modules"] is None or set(wanted) <= set(result["modules"]), name)
+
+    def test_when_the_graph_cannot_be_built_the_whole_suite_runs(self):
+        for error in (SyntaxError("bad"), OSError("gone"), ValueError("odd")):
+            with tempfile.TemporaryDirectory() as folder, mock.patch.object(select_tests, "importers", side_effect=error):
+                changed = os.path.join(folder, "changed")
+                with open(changed, "wb") as handle:
+                    handle.write(f"{SCRIPT}\0".encode())
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(select_tests.main(["--event", "pull_request", "--draft", "true",
+                                                        "--changed", changed]), 0)
+            values = dict(line.split("=", 1) for line in out.getvalue().splitlines())
+            self.assertEqual((values["tier"], values["modules"], values["count"]), ("full", "", "16"), error)
+            self.assertIn("could not be parsed", values["summary"])
+
     def test_a_package_file_counts_as_its_package(self):
         self.assertEqual(select_tests.node_of(f"{SCRIPTS}/guard_checks/secrets.py"), node("guard_checks"))
         self.assertEqual(select_tests.node_of(f"{SCRIPTS}/loop_gate.py"), node("loop_gate"))
-        self.assertIsNone(select_tests.node_of(f"{SCRIPTS}/headless.json"))
+        self.assertEqual(select_tests.node_of(f"{SCRIPTS}/headless.json"), node("headless.json"))
         self.assertIsNone(select_tests.node_of("docs/a.md"))
 
     def test_in_this_repository_a_change_to_gate_seen_reaches_loop_gates_tests(self):
