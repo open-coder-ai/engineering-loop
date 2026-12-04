@@ -77,12 +77,18 @@ Project mode is the loop's main use: one approval, then an unattended run throug
    requirements first, the design second (when there are screens) and the stack and where it runs after that.
    `check_backlog.py check` refuses a folder with any fault, and a backlog challenger
    agent attacks it in a fresh session, at most two rounds.
-2. **Approve once, yourself.** Read the folder. In your own terminal run `check_backlog.py approve <project folder> --by <name>`; the
-   skill prints the command with the plugin's script path. The approval records the sha256 of every file you
-   reviewed, so any later edit needs a new approval. Commit `approval.json` and the settings file yourself.
-3. **Preflight.** The skill runs `check_backlog.py verify-approval` and `preflight.py check`, and prints
-   the driver command once every check passes. Preflight does not fix anything; each `FAIL` says what you must do.
-4. **Run the driver, in your own terminal, from the production repo:**
+2. **Approve once, yourself.** Read the folder. The session then runs
+   `check_backlog.py approve <project folder> --by <name>`, and the app asks you at its permission prompt: your Allow
+   is your approval, Deny stops it. The plugin's hook asks for that one call (in the default, acceptEdits, auto and
+   plan modes; it denies the call in a mode with no prompt) and the script runs only after your Allow. The approval
+   records the sha256 of every file you reviewed, so any later edit needs a new approval. The session commits
+   `approval.json` and the settings file, by file. You can instead run the same command in your own terminal and
+   tell the session.
+3. **Preflight.** The session runs `check_backlog.py verify-approval` and `preflight.py check`, and reports each
+   `FAIL`; it starts nothing until every check passes. Preflight does not fix anything; each `FAIL` says what you
+   must do.
+4. **The driver.** The session runs it from the production repo as a background command, with the longest time
+   limit its tool allows:
 
    ```
    python <plugin>/scripts/project_run.py start
@@ -90,13 +96,27 @@ Project mode is the loop's main use: one approval, then an unattended run throug
 
    It cuts `project/<slug>` from your default branch and starts one fresh headless session per backlog item. Each
    item runs the single-feature loop on its own `loop/` branch. A passing item is delivered to the project branch
-   by fast-forward, with no pull request and no change to your default branch.
-5. **Watch or stop.** `project_run.py status`, `stop` (after the current item) and `resume`. The driver stops by
+   by fast-forward, with no pull request and no change to your default branch. If the background command ends
+   before the driver does, the session runs `project_run.py status`, then `resume`, which carries on from
+   `status.json` and delivers the remaining items. You can also run `start`, `resume` and `finish` in your own
+   terminal.
+5. **Stops.** `project_run.py status`, `stop` (after the current item) and `resume`. The driver stops by
    itself at the project budget, after a set number of failed or parked items in a row, when the branch is red
-   after one repair run, and on a stall.
-6. **Finish.** `project_run.py finish` writes `project-verify.md` and prints the `gh pr create` command. It opens
-   and merges nothing. You read the record, fill it in, and open and merge the one pull request. The gate refuses
-   that pull request without a current record.
+   after one repair run, and on a stall. The session tells you which stop it was. An item parked on a change to its
+   locked tests needs you: the session runs `project_run.py unpark --item <W00N>` and you approve it at the
+   prompt, which accepts that item's committed tests lock; then the session runs `resume`. Any other stop the
+   session reports to you to settle, and it runs `finish` only when you say so.
+6. **Finish.** `project_run.py finish`, run by the session, writes `project-verify.md` and prints the
+   `gh pr create` command. It opens and merges nothing. You read the record, fill it in, and open and merge the one
+   pull request. The gate refuses that pull request without a current record.
+
+Your steps are three: approve the folder at the prompt, lift a park on a tests lock at the prompt, and open and merge
+the final pull request.
+
+A new project first needs a one-time setup by you, before those steps: the production repo on its remote with the
+default branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the
+default branch, and the commands in `preflight.md` passing on the checked-out commit (a command marked to wait for the
+skeleton item is not run yet). `preflight.py check` checks each and says what is missing; it fixes nothing.
 
 An item that needs a person (an ambiguous requirement, a guardrail refusal only you can clear) is parked, not
 guessed. An item that depends on a failed item is blocked.

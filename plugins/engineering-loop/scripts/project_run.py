@@ -348,9 +348,11 @@ def driver_rules(agent):
         for name in entry.get("scripts", []):  # every script, a one-skill script too: an agent may write either path
             for sub in entry.get("script_subs", {}).get(name) or [None]:
                 for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
-                    for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
-                        rule = rule.replace(token, value)
-                    rules.append(rule)
+                    for sep in ["/", "\\"] if "\\" in where else ["/"]:  # and as Windows gives it (dry run 12)
+                        made = rule.replace("__ROOT__/scripts/__NAME__", f"__ROOT__{sep}scripts{sep}__NAME__")
+                        for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
+                            made = made.replace(token, value)
+                        rules.append(made)
     return list(dict.fromkeys(rules + list(entry.get("git_rules", [])) + list(entry.get("chock_rules", []))))
 
 

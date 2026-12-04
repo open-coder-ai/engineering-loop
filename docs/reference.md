@@ -20,19 +20,31 @@ the driver), `--model-explore`, `--model-write`, `--model-review`, `--model-agen
 
 ## Scripts you run yourself
 
-The skills also call some of these (`loop_paths.py`, `loop_gate.py check`, `check_backlog.py check`); the driver and
-the approval are yours.
+The skills also call some of these (`loop_paths.py`, `loop_gate.py check`, `check_backlog.py check`). The
+idea-to-pr session runs the approval and the driver for you; three steps are a person's (below), and you can run any of
+these in your own terminal.
+
+### A person's step at the app's permission prompt
+
+`check_backlog.py approve`, `project_run.py accept` and `project_run.py unpark` are a person's. In your own terminal
+they run as written. In an agent's shell (a cloud session, a desktop app session) the plugin's hook sends the call to
+the app's permission prompt, in the default, acceptEdits, auto and plan modes, and the command runs only after your
+Allow: the hook records a one-use grant for that exact command line, good for ten minutes. Deny means it never runs.
+In bypassPermissions, dontAsk or a mode it does not know the hook denies the call; it never allows one. The limits are in [SECURITY.md](../SECURITY.md).
 
 ### `project_run.py`: the project driver
 
-Run from the production repo, in your own terminal.
+Run from the production repo. The idea-to-pr session runs `start` and `resume` as background commands, and `status`,
+`unpark` and `finish`; you can run each in your own terminal instead. When a background command ends before the
+driver, `status` shows an item cut off mid-run as `running`, and `resume` delivers the remaining items.
 
 | Command | Does |
 | --- | --- |
 | `start` | Cut the project branch and run every item. If the first push of the branch is refused, the status is already saved: fix the cause and `resume` retries the push |
 | `resume` | Carry on from `status.json`; it first retries a pending branch push and any pending project tests lock update |
 | `status` | Print the status: items, spend, last progress |
-| `accept` | Accept `status.json`, `status.md` and the project `tests-lock.json` as they are after a hand edit; without it the driver stops on a change it did not make |
+| `accept` | Accept `status.json`, `status.md` and the project `tests-lock.json` as they are after a hand edit; without it the driver stops on a change it did not make. A person's step |
+| `unpark --item W<nnn>` | Accept a parked item's committed tests lock as a person, so `resume` delivers it after every check runs again. A person's step |
 | `stop` | Ask the running driver to stop after the current item. A convenience, not a control; end the process to be sure |
 | `finish` | Write `project-verify.md`, print the record check and the `gh pr create` command. Starts no session |
 
@@ -46,7 +58,7 @@ permission mode word; a strict run with this override is refused unless the comm
 | Command | Does |
 | --- | --- |
 | `check <project>` | Refuse a folder with any fault, naming each |
-| `approve --by <name> <project>` | Check, then write `approval.json`. Run by a person, never an agent |
+| `approve --by <name> <project>` | Check, then write `approval.json`. A person's step: in your own terminal, or allowed at the app's prompt |
 | `verify-approval <project>` | Refuse a folder edited after approval |
 | `design <project> --item W<nnn>` | Read-only. Print an item's screens from `design.md`: their sections, the components they use, the visual language and the mock paths. Exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 when there is no `design.md`, a file is unreadable or the item is not in the backlog. Item sessions run it before the spec |
 
