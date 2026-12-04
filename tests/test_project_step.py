@@ -378,5 +378,95 @@ class Refresh(unittest.TestCase):
             project_sync.refresh(self.ctx, None)
 
 
+LOCKING = """import hashlib, json, os, re, subprocess, sys
+world = json.load(open(os.environ["WORLD"]))
+item, base = re.search(r"--item (\\S+) --base (\\S+)", sys.argv[1]).groups()
+open(world["events"], "a").write("session " + item + "\\n")
+print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))
+ID = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
+git = lambda *a: subprocess.run(["git", *ID, *a], cwd=world["prod"], check=True, capture_output=True,
+                                text=True).stdout.strip()
+specs = lambda *a: subprocess.run(["git", "-C", world["specs"], *ID, *a], check=True, capture_output=True)
+spec = next((os.path.join(world["folder"], n) for n in sorted(os.listdir(world["folder"]))
+             if os.path.exists(os.path.join(world["folder"], n, "item.json"))
+             and json.load(open(os.path.join(world["folder"], n, "item.json")))["item"] == item), None)
+if spec is None:
+    number = 1 + max([int(n.split("-")[0]) for n in os.listdir(world["folder"]) if re.match(r"\\d+-", n)] or [0])
+    spec = os.path.join(world["folder"], "%03d-%s" % (number, item.lower()))
+    os.makedirs(spec)
+    approval = hashlib.sha256(open(os.path.join(world["folder"], "project", "approval.json"), "rb").read())
+    json.dump({"item": item, "base": base, "approval": approval.hexdigest()}, open(os.path.join(spec, "item.json"), "w"))
+    specs("add", "--", spec)
+    specs("commit", "-q", "-m", "reserve", "--", spec)
+branch = "loop/" + os.path.basename(spec)
+git("fetch", "-q", "origin")
+git("checkout", "-q", "-B", branch, "origin/" + base)
+os.makedirs(os.path.join(world["prod"], "tests"), exist_ok=True)
+lock = [sys.executable, os.path.join(world["scripts"], "check_tests_locked.py"), "lock", spec, "--task", "T01",
+        "--also", "tests/test_w1.py", "--repo", world["prod"]]
+env = dict(os.environ)
+if item == "W001":
+    open(os.path.join(world["prod"], "tests", "test_w1.py"), "w").write("assert True\\n")
+elif item == "W002":  # adds a case to W001's locked test, the change approved by a person
+    open(os.path.join(world["prod"], "tests", "test_w1.py"), "a").write("assert 2 == 2  # W002's case\\n")
+    lock += ["--reason", "W002 adds a case", "--approved-by", "person:alice"]
+    env.update(CLAUDECODE="", AI_AGENT="", CHOCK_AGENT_COMMIT="", ENGINEERING_LOOP_ITEM_SESSION="")
+else:
+    open(os.path.join(world["prod"], item + ".txt"), "w").write(item)
+git("add", "-A")
+git("commit", "-q", "-m", item)
+if item in ("W001", "W002"):
+    done = subprocess.run(lock, capture_output=True, text=True, env=env)
+    if done.returncode:
+        sys.exit("lock: " + done.stdout + done.stderr)
+tip = git("rev-parse", "HEAD")
+git("push", "-q", "origin", branch + ":refs/heads/" + branch)
+open(os.path.join(spec, "verify.md"), "w").write("Commit verified: " + tip + "\\n")
+specs("add", "-A", "--", spec)
+specs("commit", "-q", "-m", "record " + item)
+json.dump({"item": item, "state": "merged", "commit": tip, "reason": None}, open(os.path.join(spec, "result.json"), "w"))
+"""
+
+
+class ParkAndUnpark(StepHarness):
+    """The lead's sequence after a park: the person unparks, the lead resumes and runs the item again."""
+
+    def setUp(self):
+        """Use a stand-in agent whose W002 changes W001's locked test with a person's approval."""
+        super().setUp()
+        with open(os.path.join(self.tmp, "world.json"), encoding="utf-8") as handle:
+            world = json.load(handle)
+        write(self.tmp, "world.json", json.dumps({**world, "scripts": SCRIPTS}))
+        agent = write(self.tmp, "locking.py", LOCKING)
+        with open(os.path.join(self.tmp, "overrides.json"), encoding="utf-8") as handle:
+            over = json.load(handle)
+        write(self.tmp, "overrides.json", json.dumps({**over, "agent_command": f"{sys.executable} {agent} __PROMPT__"
+                                                                             " __MODE__"}))
+        self.ok("start")
+        self.ok("tip")
+
+    def person(self, *argv):
+        """Run a project_run.py person's step in a person's own terminal; return (exit code, output)."""
+        person = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}
+        done = subprocess.run(self.command(*argv), capture_output=True, text=True, check=False,
+                              env={**os.environ, **self.env, **person}, timeout=300)
+        return done.returncode, done.stdout + done.stderr
+
+    def test_unpark_resume_and_run_deliver_the_parked_item_and_without_unpark_run_is_refused(self):
+        self.ok("run", "--item", "W001")
+        out = self.ok("run", "--item", "W002", code=1)
+        self.assertIn("W002 is parked: changes an earlier item's locked test tests/test_w1.py", out)
+        self.assertIn("project_run.py unpark --item W002", out)
+        self.assertIn("the project is stopped", self.ok("run", "--item", "W002", code=2))
+        self.ok("resume")
+        self.assertIn("W002 cannot run now (parked)", self.ok("run", "--item", "W002", code=2))
+        code, out = self.person("unpark", "--item", "W002")
+        self.assertEqual(code, 0, out)
+        self.ok("resume")
+        self.ok("run", "--item", "W002")
+        self.assertEqual(self.states()["W002"], "merged")
+        self.assertEqual(self.head(), self.status()["items"]["W002"]["commit"])
+
+
 if __name__ == "__main__":
     unittest.main()
