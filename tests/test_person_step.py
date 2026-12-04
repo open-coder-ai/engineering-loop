@@ -23,6 +23,7 @@ import person_step  # noqa: E402
 MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
 AGENT = test_project_unpark.AGENT
+SESSION = os.environ.get("CLAUDE_CODE_SESSION_ID", "s-1")  # the id a step's own shell reads; the grant's must match
 
 
 class Hook(unittest.TestCase):
@@ -133,7 +134,7 @@ class Unpark(test_project_unpark.Unpark):
         """Record a grant as the hook does, for these words (default: this test's unpark), granted age seconds ago."""
         with mock.patch.dict(os.environ, AGENT):
             person_step.write_grant("project_run.py", words or [*self.WORDS, self.repo], os.getcwd(),
-                                    "python3 project_run.py unpark", "toolu_1", "s-1")
+                                    "python3 project_run.py unpark", "toolu_1", SESSION)
             path = person_step.grant_path()
             with open(path, encoding="utf-8") as handle:
                 record = json.load(handle)
@@ -199,7 +200,8 @@ class Approve(test_check_backlog.Approval):
         self.assertEqual(code, 1, out)
         self.assertIn("no grant from the app's permission prompt is waiting", out)
         with mock.patch.dict(os.environ, env):
-            person_step.write_grant("check_backlog.py", ["approve", folder, "--by", "Dev"], os.getcwd(), "x", "t", "s")
+            person_step.write_grant("check_backlog.py", ["approve", folder, "--by", "Dev"], os.getcwd(), "x", "t",
+                                    SESSION)
         code, out = self.approve(folder, env=env)
         self.assertEqual(code, 0, out)
         self.assertTrue(os.path.exists(os.path.join(folder, "approval.json")))
@@ -224,10 +226,126 @@ class Accept(unittest.TestCase):
         self.assertIn("Choose Allow".lower(), out.getvalue().lower())
 
 
+class LineGrants(unittest.TestCase):
+    """P3a: one grant file per command line, one live grant per session, valid only for the session that asked."""
+
+    WORDS = ["unpark", "--item", "W002", "--repo", "."]
+
+    def setUp(self):
+        """Give each test its own loop folder and turn per-line grants on."""
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = home.name
+        self.work = os.path.realpath(home.name)
+        for patch in (mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home}),
+                      mock.patch.object(person_step, "LINE_GRANTS", True, create=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def give(self, item="W002", session="s-1", script="project_run.py"):
+        """Record a grant as the hook does, for unpark of this item, asked by this session."""
+        words = ["unpark", "--item", item, "--repo", "."]
+        return person_step.write_grant(script, words, self.work, "x", "toolu_" + item, session)
+
+    def use(self, item="W002", session="s-1", script="project_run.py"):
+        """Use the grant from a shell whose session id is this one (None: a shell that cannot read its own)."""
+        words = ["unpark", "--item", item, "--repo", "."]
+        env = {} if session is None else {person_step.SESSION_ENV: session}
+        return person_step.use_grant(script, words, self.work, environ=env)
+
+    def files(self):
+        """Return the names in the per-line folder."""
+        return sorted(os.listdir(os.path.join(self.home, person_step.GRANT_DIR)))
+
+    def test_two_sessions_each_hold_a_grant_at_once(self):
+        self.give("W002", "s-1")
+        self.give("W003", "s-2")
+        self.assertEqual(len(self.files()), 2)
+        self.assertIsNone(self.use("W003", "s-2"))
+        self.assertIsNone(self.use("W002", "s-1"))
+
+    def test_a_grant_is_one_file_named_by_its_line_and_used_once(self):
+        record = self.give()
+        self.assertEqual(self.files(), [record["line_sha256"][:32] + ".json"])
+        self.assertFalse(os.path.exists(os.path.join(self.home, person_step.GRANT_NAME)))
+        self.assertIsNone(self.use())
+        self.assertEqual(self.files(), [record["line_sha256"][:32] + ".used.json"])
+        self.assertIn("no grant from the app's permission prompt is waiting", self.use())
+
+    def test_a_session_asking_again_deletes_its_earlier_unused_grant_and_no_one_elses(self):
+        self.give("W002", "s-1")
+        self.give("W003", "s-2")
+        self.give("W004", "s-1")
+        self.assertIn("no grant from the app's permission prompt is waiting", self.use("W002", "s-1"))
+        self.assertIsNone(self.use("W003", "s-2"))
+        self.assertIsNone(self.use("W004", "s-1"))
+
+    def test_asking_again_for_the_same_line_keeps_one_file(self):
+        self.give("W002", "s-1")
+        self.give("W002", "s-1")
+        self.assertEqual(len(self.files()), 1)
+
+    def test_a_used_grant_is_not_deleted_by_the_next_ask(self):
+        self.give("W002", "s-1")
+        self.assertIsNone(self.use("W002", "s-1"))
+        self.give("W003", "s-1")
+        self.assertEqual(len(self.files()), 2)
+
+    def test_another_sessions_grant_is_refused_and_stays(self):
+        self.give("W002", "s-1")
+        self.assertIn("another session", self.use("W002", "s-2"))
+        self.assertEqual(len(self.files()), 1)
+        self.assertIsNone(self.use("W002", "s-1"))
+
+    def test_a_shell_that_cannot_name_its_session_is_refused(self):
+        self.give()
+        self.assertIn("another session", self.use(session=None))
+        self.assertEqual(len(self.files()), 1)
+
+    def test_a_grant_for_a_session_the_hook_could_not_name_is_not_written(self):
+        for session in ("", None):
+            with self.assertRaises(OSError):
+                person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", session)
+        self.assertFalse(os.path.exists(os.path.join(self.home, person_step.GRANT_DIR)))
+
+    def test_a_stale_or_forged_line_file_is_refused(self):
+        record = self.give()
+        path = os.path.join(self.home, person_step.GRANT_DIR, record["line_sha256"][:32] + ".json")
+        for change, needle in (({"granted_at": time.time() - person_step.GRANT_SECONDS - 1}, "not from the last"),
+                               ({"line_sha256": "0" * 64}, "another command line")):
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({**record, **change}, handle)
+            self.assertIn(needle, self.use())
+            self.assertTrue(os.path.exists(path))
+
+    def test_the_global_grant_stays_readable_and_is_bound_where_both_ids_are_known(self):
+        person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", "s-1", line=False)
+        self.assertEqual(os.listdir(self.home), [person_step.GRANT_NAME])
+        self.assertIn("another session", self.use(session="s-2"))
+        self.assertIsNone(self.use(session=None))  # best-effort for the old file: the shell's id is unknown
+
+    def test_the_global_grant_is_read_when_no_line_grant_is_waiting(self):
+        person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", "s-1", line=False)
+        self.assertIsNone(self.use(session="s-1"))
+        self.assertTrue(os.path.exists(os.path.join(self.home, person_step.USED_NAME)))
+
+    def test_the_folder_is_not_written_or_read_until_the_gate_protects_it(self):
+        with mock.patch.object(person_step, "LINE_GRANTS", False):
+            person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", "s-1")
+            self.assertEqual(os.listdir(self.home), [person_step.GRANT_NAME])
+        self.give("W005", "s-1")  # a file in the folder, as a session could plant one
+        with mock.patch.object(person_step, "LINE_GRANTS", False):
+            why = self.use("W005", "s-1")
+        self.assertIn("another command line", why)  # only the global grant is read, and it is for another line
+        os.remove(os.path.join(self.home, person_step.GRANT_NAME))
+        with mock.patch.object(person_step, "LINE_GRANTS", False):
+            self.assertIn("no grant from the app's permission prompt is waiting", self.use("W005", "s-1"))
+
+
 def load_tests(loader, tests, pattern):
     """Run only the tests these classes define: the fixtures' own tests run in their own modules."""
     suite = unittest.TestSuite()
-    for case in (Hook, Unpark, Approve, Accept):
+    for case in (Hook, Unpark, Approve, Accept, LineGrants):
         suite.addTests(case(name) for name in sorted(vars(case)) if name.startswith("test"))
     return suite
 
