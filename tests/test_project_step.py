@@ -1,4 +1,5 @@
 """Tests for project_step.py: the driver's own steps, one per call, run beside each other against the stand-ins."""
+import glob
 import json
 import os
 import shutil
@@ -8,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, write
 from test_project_run import ProjectHarness
@@ -15,6 +17,7 @@ from test_project_run import ProjectHarness
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
 import project_sync  # noqa: E402
+import project_trust  # noqa: E402
 
 BACKLOG = """# Backlog: demo
 
@@ -223,8 +226,8 @@ class BesideEachOther(StepHarness):
         self.assertEqual(status.get("runs"), {})
 
 
-class Review(StepHarness):
-    """The orchestrator's review of 61424aa: each blocking finding as it was reproduced."""
+class ReviewHarness(StepHarness):
+    """A started project with its tip checked, and a run in the background to act beside."""
 
     def setUp(self):
         """Start the project and check its tip."""
@@ -257,6 +260,10 @@ class Review(StepHarness):
                 return True
             time.sleep(0.05)
         return False
+
+
+class Review(ReviewHarness):
+    """The orchestrator's review of 61424aa: each blocking finding as it was reproduced."""
 
     @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
     def test_a_status_edited_during_a_run_is_never_adopted(self):
@@ -320,6 +327,209 @@ class Review(StepHarness):
         self.assertTrue(any("the project budget of 1 sessions is reached" in out for out, _ in outs), outs)
 
 
+STUBBORN = """import json, os, signal, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a session that does not end when asked: only the kill ends it
+world = json.load(open(os.environ["WORLD"]))
+open(world["events"], "a").write("session stubborn\\n")
+open(world["marker"], "w").write("x")
+time.sleep(120)
+"""
+
+
+class RoundTwo(ReviewHarness):
+    """The orchestrator's second review, of 6c9288e: one test per finding, each as it was reproduced."""
+
+    def patched(self, code):
+        """Run the next steps with `code` run first: a fault put exactly where the review found the window."""
+        with open(self.wrapper, encoding="utf-8") as handle:
+            text = handle.read()
+        last = "sys.exit(project_step.main())"
+        plain, self.wrapper = self.wrapper, write(self.tmp, "patched.py", text.replace(last, code + "\n" + last))
+        return plain
+
+    def restart(self, **changes):
+        """Start the project again from nothing, with these preflight lines."""
+        os.remove(os.path.join(self.project, "status.json"))
+        self.run_git(self.prod, "push", "-q", "origin", ":project/demo")
+        self.run_git(self.prod, "branch", "-q", "-D", "project/demo")
+        self.write_project(**changes)
+        self.ok("start")
+        self.ok("tip")
+
+    def end(self, process):
+        """End a background run and wait for it."""
+        process.send_signal(signal.SIGINT)
+        process.communicate(timeout=120)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_the_driver_neither_resumes_nor_finishes_beside_a_live_run(self):
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")
+        self.ok("run", "--item", "W003")  # it ends while W001 runs on: the one session slot is empty again
+        self.assertIsNone(self.status()["session"])
+        for command in ("resume", "finish"):
+            code, out, err = self.driver(command)
+            self.assertEqual(code, 2, out + err)
+            self.assertIn("items are still running (W001)", err)
+        self.assertIn("items are still running (W001)", self.ok("resume", code=2))
+        self.assertIn("items are still running (W001)", self.ok("finish", code=2))
+        self.assertEqual(self.events_seen().count("session W001"), 1)
+        self.end(first)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_run_killed_before_it_recorded_its_session_leaves_no_room_for_a_second_one(self):
+        self.set_plan({"W001": "slow"})
+        plain = self.patched(  # SIGKILL right after the session's launch, before the status names the session
+            "import os, signal\nreal_join = project_run.join_job\n"
+            "def join_job(process):\n"
+            "    if 'agent.py' in str(process.args):\n"
+            "        os.kill(os.getpid(), signal.SIGKILL)\n"
+            "    return real_join(process)\n"
+            "project_run.join_job = join_job")
+        self.assertEqual(self.step("run", "--item", "W001")[0], -signal.SIGKILL)
+        self.wrapper = plain
+        marks = glob.glob(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run", "*", "W001.session.json"))
+        self.assertEqual(len(marks), 1)
+        with open(marks[0], encoding="utf-8") as handle:
+            session = json.load(handle)["session"]["pid"]
+        self.addCleanup(lambda: self.gone(session) or os.killpg(session, signal.SIGKILL))
+        self.assertIsNone(self.session_of("W001"))  # the record is missing, as in the review
+        self.assertEqual(self.status()["totals"]["sessions"], 1)  # and the session is counted all the same
+        self.assertIn("W001 is already running", self.ok("run", "--item", "W001", code=2))
+        self.assertIn("items are still running (W001)", self.ok("resume", code=2))
+        self.assertIn("items are still running (W001)", self.ok("finish", code=2))
+        self.assertEqual(self.driver("resume")[0], 2)
+        self.assertEqual(self.events_seen().count("session W001"), 1)
+        os.killpg(session, signal.SIGKILL)  # the orphan ended: the item runs again, and no person is needed
+        self.assertTrue(self.gone(session))
+        self.set_plan({})
+        self.ok("resume")
+        self.ok("tip")
+        self.ok("run", "--item", "W001")
+        self.assertEqual(self.states()["W001"], "merged")
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_two_runs_inside_a_token_budget_both_proceed(self):
+        self.restart(Budget="per item [80] agent runs · project [80] sessions · [1000] tokens · [none] hours")
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")  # its session has reported nothing yet
+        self.ok("run", "--item", "W004")  # write_project restored the five-item backlog
+        self.assertEqual(self.states()["W004"], "merged")
+        self.assertIsNone(self.status()["stopped"])
+        self.end(first)
+
+    def test_tip_records_the_commit_the_suite_ran_on(self):
+        tested = self.head()
+        self.run_git(self.prod, "checkout", "-q", "-B", "outside", "origin/project/demo")
+        write(self.prod, "OUTSIDE.txt", "x")
+        self.run_git(self.prod, "add", "-A")
+        self.run_git(self.prod, "commit", "-q", "-m", "outside change")
+        push = ["git", "-C", self.prod, "push", "-q", "origin", "outside:refs/heads/project/demo"]
+        plain = self.patched(  # the branch moves after the suite ran and before the tip is recorded
+            "import subprocess\nreal_suite = project_run.suite_state\n"
+            "def suite_state(ctx, status, tip=None):\n"
+            "    failing = real_suite(ctx, status, tip)\n"
+            f"    subprocess.run({push!r}, check=True)\n"
+            "    return failing\n"
+            "project_run.suite_state = suite_state")
+        self.ok("tip")
+        self.wrapper = plain
+        self.assertNotEqual(self.head(), tested)
+        self.assertEqual(self.status()["tip_green"][0], tested)
+        self.assertIn("has not been checked green since it moved", self.ok("run", "--item", "W001", code=2))
+        self.assertNotIn("session W001", self.events_seen())
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_second_sigterm_does_not_abort_the_kill(self):
+        agent = write(self.tmp, "stubborn.py", STUBBORN)
+        with open(os.path.join(self.tmp, "overrides.json"), encoding="utf-8") as handle:
+            over = json.load(handle)
+        write(self.tmp, "overrides.json", json.dumps({**over, "agent_command": f"{sys.executable} {agent} __PROMPT__"
+                                                                             " __MODE__"}))
+        first = self.background("W001")
+        session = self.session_of("W001")
+        self.addCleanup(lambda: self.gone(session) or os.killpg(session, signal.SIGKILL))
+        first.send_signal(signal.SIGTERM)
+        time.sleep(1)  # inside the grace the session is given before it is killed
+        first.send_signal(signal.SIGTERM)
+        first.communicate(timeout=120)
+        self.assertEqual(first.returncode, 130)
+        self.assertTrue(self.gone(session), "the item session outlived its run")
+        self.assertEqual(self.status().get("runs"), {})
+
+    def test_an_internal_error_exits_2_says_so_and_stops_the_project(self):
+        plain = self.patched("def broken(status, item):\n    raise RuntimeError('boom')\n"
+                             "project_run.item_prompt = broken")
+        code, out, err = self.step("run", "--item", "W001")
+        self.wrapper = plain
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("error: internal error (RuntimeError: boom)", err)
+        self.assertEqual(self.status()["stopped"]["reason"], "internal error: RuntimeError: boom")
+        self.assertIn("the project is stopped (internal error: RuntimeError: boom)",
+                      self.ok("run", "--item", "W003", code=2))
+        self.assertEqual(self.events_seen(), [])
+
+
+class Budget(unittest.TestCase):
+    """budget_stop and session_usd with sessions that run now: reserved under the lock, the cap exact."""
+
+    def ctx(self, cap, per_session):
+        """Return a context with a project usd cap and a per-session one (either None)."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        return {"cfg": {"limits": {"sessions": None, "tokens": None, "hours": None}, "usd_cap": cap,
+                        "session_limits": {"turns": None, "usd": per_session}}, "sessions_dir": folder}
+
+    def status(self, pid, flying, usd=0.0):
+        """Return a status with one session launched and not yet reported, its run the process `pid`."""
+        return {"totals": {"sessions": 1, "sessions_measured": 0, "sessions_costed": 0, "usd": usd, "tokens": None},
+                "runs": {"W001": {"pid": pid, "start": project_run.start_time(pid), "flying": flying}}}
+
+    def test_a_live_session_holds_exactly_what_it_was_given(self):
+        ctx, status = self.ctx(3.0, 2.0), self.status(os.getpid(), 2.0)
+        project_run.budget_stop(ctx, status)  # 1 usd is left beside it: a second run proceeds
+        self.assertEqual(project_run.session_usd(ctx, status), 1.0)  # and is given that, not the per-session 2
+        with self.assertRaises(project_run.NotNow):  # nothing is left beside it: refused, the project not stopped
+            project_run.budget_stop(self.ctx(2.0, 2.0), status)
+
+    def test_with_no_per_session_cap_the_live_session_holds_all_that_is_left(self):
+        with self.assertRaises(project_run.NotNow):
+            project_run.budget_stop(self.ctx(10.0, None), self.status(os.getpid(), 10.0))
+
+    def test_a_session_whose_run_is_gone_is_unreported_as_before(self):
+        with self.assertRaises(project_run.Stopped) as stop:
+            project_run.budget_stop(self.ctx(10.0, None), self.status(999999999, 10.0))
+        self.assertIn("did not report its cost", stop.exception.reason)
+        ctx = self.ctx(None, None)
+        ctx["cfg"]["limits"]["tokens"] = 1000.0
+        with self.assertRaises(project_run.Stopped) as stop:
+            project_run.budget_stop(ctx, self.status(999999999, 0.0))
+        self.assertIn("did not report its tokens", stop.exception.reason)
+        project_run.budget_stop(ctx, self.status(os.getpid(), 0.0))  # a live one reports when it ends
+
+
+class Markers(unittest.TestCase):
+    """The per-item session marker: what a next step finds when the status holds no record."""
+
+    def test_a_launch_that_never_finished_blocks_the_item_until_a_person_removes_the_marker(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        ctx = {"sessions_dir": folder}
+        project_run.session_mark(ctx, "W001", launching=True)  # the run was killed here: a session may have started
+        self.assertEqual(project_run.live_runs({}, ctx), ["W001"])
+        with self.assertRaises(project_run.Refused) as refusal:
+            project_run.refuse_live(ctx, {}, "resume")
+        self.assertIn("W001.session.json"[4:], str(refusal.exception))
+        os.remove(os.path.join(folder, "W001.session.json"))
+        self.assertEqual(project_run.live_runs({}, ctx), [])
+
+    def test_a_marker_of_a_session_that_ended_blocks_nothing(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        write(folder, "W001.session.json", json.dumps({"run": {"pid": 999999999}, "session": {"pid": 999999999}}))
+        self.assertEqual(project_run.live_runs({}, {"sessions_dir": folder}), [])
+
+
 class Locks(unittest.TestCase):
     """The project lock: never two holders, even when a stale lock is broken under contention."""
 
@@ -360,7 +570,8 @@ class Refresh(unittest.TestCase):
         self.disk = {"items": {"W001": {"state": "running"}}, "totals": {"sessions": 3}}
         write(folder, "status.json", json.dumps(self.disk))
         files = {"status.json": [project_run.sha256(self.ctx["status"])]}
-        write(folder, "state.json", json.dumps({"files": files, "by": self.ctx["writer"]}))
+        write(folder, "state.json", json.dumps({"files": files, "by": self.ctx["writer"],
+                                                "anchor": project_trust.anchor_of(self.disk)}))  # as save leaves it
         self.ctx["written"] = files
 
     def test_a_failed_write_never_adds_a_counter_twice(self):
@@ -376,6 +587,68 @@ class Refresh(unittest.TestCase):
               json.dumps({"files": {"status.json": ["0" * 64]}, "by": self.ctx["writer"]}))
         with self.assertRaises(project_run.StateChanged):
             project_sync.refresh(self.ctx, None)
+
+
+class RecordChain(unittest.TestCase):
+    """The record as steps write it: a count and the hash of the record replaced, checked at every write."""
+
+    def setUp(self):
+        """A status saved by one step, and a second step beside it."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.folder = folder
+        self.status = {"items": {"W001": {"state": "running", "agent_runs": 0}}, "approval": "a",
+                       "totals": {"sessions": 1, "started_at": "t"}}
+        self.one, self.two = self.step(), self.step()
+        patch = mock.patch.object(project_run, "render", lambda status: "status\n")  # status.md is not under test
+        patch.start()
+        self.addCleanup(patch.stop)
+        project_run.save(self.one, self.status)
+
+    def step(self):
+        """Return the context of one step process."""
+        ctx = {name: os.path.join(self.folder, name) for name in ("status", "state", "status_md", "lock")}
+        ctx.update(specs=self.folder, folder=self.folder, project_dir=self.folder)
+        project_sync.install(ctx, own=["W001"])
+        return ctx
+
+    def record(self, **changes):
+        """Edit the record in place, as someone outside the steps would."""
+        with open(self.one["state"], encoding="utf-8") as handle:
+            state = json.load(handle)
+        write(self.folder, "state", json.dumps({**state, **changes}))
+
+    def test_a_record_whose_by_was_altered_stops_the_next_write(self):
+        self.record(by={"pid": 1, "start": "other"})
+        with self.assertRaises(project_run.StateChanged) as stop:
+            project_run.save(self.one, self.status)
+        self.status["stopped"] = {"reason": stop.exception.reason, "needs": stop.exception.needs}
+        project_run.save(self.one, self.status, force=True)  # as a step records its stop
+        self.assertIn("changed outside the steps", project_run.read_json(self.one["status"])["stopped"]["reason"])
+
+    def test_a_record_another_step_wrote_after_this_one_is_taken(self):
+        other = json.loads(json.dumps(self.status))
+        self.two["sync_base"] = json.loads(json.dumps(other))
+        project_run.save(self.two, other)
+        project_run.save(self.one, self.status)  # a later write, following this step's own: no stop
+        seq = project_run.read_json(self.one["state"])["seq"]
+        self.record(seq=seq + 1, by={"pid": 1, "start": "other"})  # the count moved on by hand: it follows no write
+        with self.assertRaises(project_run.StateChanged):
+            project_run.save(self.one, self.status)
+
+    def test_a_record_made_to_fit_an_edited_status_fails_the_anchor_at_the_next_write(self):
+        edited = json.loads(json.dumps(self.status))
+        edited["items"]["W002"] = {"state": "merged", "agent_runs": 0}
+        write(self.folder, "status", json.dumps(edited, indent=2) + "\n")
+        with open(self.one["state"], encoding="utf-8") as handle:
+            state = json.load(handle)
+        state["files"]["status.json"] = [project_run.sha256(self.one["status"])]  # the hash forged, not the anchor
+        other = self.step()  # a step that never wrote: it reads the record as it finds it
+        other["sync_base"] = json.loads(json.dumps(self.status))
+        write(self.folder, "state", json.dumps(state))
+        with self.assertRaises(project_run.StateChanged) as stop:
+            project_sync.refresh(other, json.loads(json.dumps(self.status)))
+        self.assertIn("does not match the driver's record", stop.exception.reason)
 
 
 LOCKING = """import hashlib, json, os, re, subprocess, sys

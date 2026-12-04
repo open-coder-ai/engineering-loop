@@ -5,6 +5,7 @@ import os
 import time
 
 import project_run as run
+import project_trust
 
 WAIT = 0.2  # seconds between two tries for the project lock
 LIMIT = 4 * 3600  # a delivery holds the lock while its suite runs; a step waits this long, then refuses
@@ -58,9 +59,13 @@ def refresh(ctx, status):
     outside the steps; nothing of it is merged, and save's own check stops the project on it.
     """
     state = (run.read_json(ctx["state"]) or {}) if ctx.get("state") else {}
-    if ctx.get("written") is not None and state.get("by") == ctx["writer"] and state.get("files") != ctx["written"]:
-        raise run.StateChanged(f"{run.RECORD} was changed outside the steps since this step last wrote it",
-                               "a person to read what changed, then project_run.py accept and project_step.py resume")
+    count, mine = ctx.get("record_at") or (None, None)  # this step's own last write of the record: count and hash
+    seq = state.get("seq") if isinstance(state.get("seq"), int) else -1
+    if not ctx.get("sync_stop") and (
+            ctx.get("written") is not None and state.get("by") == ctx["writer"] and state.get("files") != ctx["written"]
+            or mine and run.sha256(ctx["state"]) != mine and (seq <= count or seq == count + 1
+                                                              and state.get("prev") != mine)):
+        raise changed(ctx, f"{run.RECORD} was changed outside the steps since this step last wrote it")
     ctx["written"] = None  # changed_state and record_state read the record on disk, not this process's copy
     ctx.pop("anchor", None)
     ctx.pop(run.ITEM_LOCKS, None)
@@ -70,6 +75,13 @@ def refresh(ctx, status):
     recorded = (state.get("files") or {}).get("status.json")
     if not isinstance(recorded, list) or run.sha256(ctx["status"]) not in recorded:
         return  # not a status a step wrote: adopt none of it, not even its counters
+    pending = state.get("pending") if isinstance(state.get("pending"), dict) else {}  # a save cut off after the status
+    problem = project_trust.anchor_problem(disk, pending.get("anchor") if pending.get("status.json") == run.sha256(
+        ctx["status"]) else state.get("anchor"))
+    if problem and ctx.get("sync_stop"):
+        return  # the stop is being written: nothing of that status is merged into it
+    if problem:  # the anchor is checked at every write, as resume checks it: a record made to fit an edit stops here
+        raise changed(ctx, f"status.json does not match the driver's record: {problem}")
     merged = merge(ctx["sync_base"], status, disk, ctx["sync_own"])
     ctx["sync_base"] = copy.deepcopy(disk)  # what is merged now is on disk: a failed write never adds it twice
     for key in ("items", "totals", RUNS):  # in place: drive_item and run_session hold these very dicts
@@ -79,6 +91,13 @@ def refresh(ctx, status):
     for key in [key for key in status if key not in merged and key not in ("items", "totals", RUNS)]:
         status.pop(key)
     status.update(merged)
+
+
+def changed(ctx, reason):
+    """Return the stop for a record or status changed outside the steps; the write that records it is let through."""
+    ctx["sync_stop"] = True
+    return run.StateChanged(reason, "a person to read what changed, then project_run.py accept and project_step.py "
+                                    "resume")
 
 
 def merge(base, mine, disk, own):
@@ -129,11 +148,6 @@ def merge_totals(base, mine, disk):
         else:
             out[key] = value
     return out
-
-
-def live_runs(status):
-    """Return the items whose project_step run, or the item session it started, is still alive."""
-    return run.live_runs(status)
 
 
 def claim(status, item):

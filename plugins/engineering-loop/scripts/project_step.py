@@ -19,6 +19,7 @@ import argparse
 import contextlib
 import copy
 import signal
+import traceback
 
 import project_run as run
 import project_sync as sync
@@ -26,9 +27,8 @@ import project_trust
 from loop_md import console_replace
 
 
-class NotNow(run.Refused):
-    """A step the project is not ready for: refused, and the project is not marked stopped."""
-
+NotNow = run.NotNow  # a step the project is not ready for: refused, and the project is not marked stopped
+SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]
 
 def guarded(ctx, status, step):
     """Run a step as the driver's loop runs an item: a stop is recorded and published, a refusal recorded too."""
@@ -44,9 +44,12 @@ def guarded(ctx, status, step):
             run.publish(ctx, f"project status: stopped, {reason}")
         print(f"stopped: {reason}; needed: {needs}")
         return 1
-    except run.Refused as error:
-        status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the step"}
-        run.save(ctx, status, force=True)
+    except Exception as error:  # a refusal, or an internal error: either is recorded as the stop, then raised
+        internal = not isinstance(error, run.Refused)
+        status["stopped"] = {"reason": f"internal error: {type(error).__name__}: {error}" if internal else str(error),
+                             "needs": "a person to fix what stopped the step"}
+        with contextlib.suppress(Exception) if internal else contextlib.nullcontext():
+            run.save(ctx, status, force=True)
         raise
 
 
@@ -71,10 +74,7 @@ def start(ctx, backlog, args):
 def resume(ctx, backlog, args):
     """Carry on after a stop or a crash, as the driver's resume does before its loop: clear the stop, check again."""
     with run.synced(ctx):
-        status = run.reopen_project(ctx, backlog)  # the driver's check of one live session, kept
-        live = sync.live_runs(status)
-        if live:
-            raise run.Refused(f"items are still running ({', '.join(live)}): resume once their runs have ended")
+        status = run.reopen_project(ctx, backlog)  # refuses while any session or run of the project lives
         status["stopped"] = None
         return guarded(ctx, status, lambda: resumed(ctx, status))
 
@@ -94,10 +94,7 @@ def resumed(ctx, status):
 def finish(ctx, backlog, args):
     """Write the final record as project_run.py finish does, once no item runs; it starts no session."""
     with run.synced(ctx):
-        live = sync.live_runs(run.read_json(ctx["status"]) or {})
-        if live:
-            raise run.Refused(f"items are still running ({', '.join(live)}): finish once their runs have ended")
-        return run.close_project(ctx)
+        return run.close_project(ctx)  # refuses while any run or session of the project lives
 
 
 def tip(ctx, backlog, args):
@@ -119,7 +116,7 @@ def tipped(ctx, status):
         run.save(ctx, status)
         print(f"tip: red; repair item {name} registered; next: project_step.py run --item {name}")
         return 1
-    status["tip_green"] = [run.project_tip(ctx, status), run.suite_of(ctx, status)]
+    status["tip_green"] = [ctx["tip_checked"], run.suite_of(ctx, status)]  # the commit the suite ran on
     run.save(ctx, status)
     print(f"tip: green at {status['tip_green'][0][:12]}; items ready: {', '.join(ready(status)) or 'none'}")
     return 0
@@ -145,6 +142,7 @@ def run_item(ctx, backlog, args):
     try:
         return guarded(ctx, status, lambda: drive(ctx, status, item))
     finally:
+        listen()  # the session's kill is over: a signal ends the wait for the lock below
         with run.synced(ctx, status):
             (status.get(sync.RUNS) or {}).pop(item, None)
             run.save(ctx, status)
@@ -156,7 +154,7 @@ def claimed(ctx, status, backlog, item):
         with contextlib.suppress(OSError):
             os.remove(ctx["stop_file"])
         raise run.Stopped("a stop request was left", "a person to resume")
-    if item in sync.live_runs(status):
+    if item in run.live_runs(status, ctx):
         raise NotNow(f"{item} is already running in another project_step.py run")
     run.check_project(ctx, status["approval"])
     run.reconcile_delivery(ctx, status)
@@ -189,13 +187,21 @@ def drive(ctx, status, item):
     return 0 if entry["state"] == "merged" else 1
 
 
+def listen(handler=None):
+    """Make a termination signal end the step as Ctrl-C does (interrupted), or set another handler for them all."""
+    for number in SIGNALS:
+        signal.signal(number, handler or interrupted)
+
+
 def interrupted(number, frame):
-    """Turn a termination signal into KeyboardInterrupt, which run_session meets by ending the session's group."""
+    """Turn a signal into KeyboardInterrupt (run_session then ends the session's group); until ctx["killed"] listens
+    again, further signals are ignored, so a second one never aborts that kill."""
+    listen(signal.SIG_IGN)
     raise KeyboardInterrupt
 
 
 def main(argv=None):
-    """Run a step; exit 0 when it is done, 1 when a stop condition holds (named), 2 when it is refused."""
+    """Run a step; exit 0 when done, 1 on a stop (named), 2 when refused or on an internal error (said)."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -214,13 +220,12 @@ def main(argv=None):
         sub.set_defaults(step=function, agent="claude", agent_command=None, gh="gh", backlog_check=None,
                          preflight=None, gate_check=None)  # the checks are the real ones: no override here
     args = parser.parse_args(argv)
-    for name in ("SIGTERM", "SIGHUP"):  # ended from outside: the item session's group ends too, as on Ctrl-C
-        if hasattr(signal, name):
-            signal.signal(getattr(signal, name), interrupted)
+    listen()  # ended from outside: the item session's group ends too, as on Ctrl-C
     adopted = project_trust.adopt_orphans()
     try:
         ctx, backlog = run.prepare(args)
         sync.install(ctx)
+        ctx["killed"] = listen
         return args.step(ctx, backlog, args)
     except run.Stopped as halt:
         print(f"stopped: {halt.reason}; needed: {halt.needs}")
@@ -231,6 +236,10 @@ def main(argv=None):
     except KeyboardInterrupt:
         print("interrupted: the step and its item session were ended", file=sys.stderr)
         return 130
+    except Exception as error:  # neither a stop nor a refusal: said apart; guarded() recorded it where it could
+        traceback.print_exc()
+        print(f"error: internal error ({type(error).__name__}: {error})", file=sys.stderr)
+        return 2
     finally:
         if adopted:
             project_trust.release_orphans()
