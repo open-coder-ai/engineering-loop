@@ -116,14 +116,10 @@ class ShellPatterns(unittest.TestCase):
         return {"claude-hooks.json": [p for command in commands for p in case_patterns(command)],
                 "git hook template": case_patterns(loop_gate.HOOK_SCRIPT)}
 
-    def test_each_pattern_is_found(self):
-        """Both files hold a case pattern, so the checks below cannot pass by finding nothing."""
+    def test_each_accepts_every_feature_name_and_legacy_name(self):
+        """loop/csv-export and loop/003-csv-export are loop branches to the shell too; both files hold a pattern."""
         for where, found in self.patterns().items():
             self.assertTrue(found, where)
-
-    def test_each_accepts_every_feature_name_and_legacy_name(self):
-        """loop/csv-export and loop/003-csv-export are loop branches to the shell too."""
-        for where, found in self.patterns().items():
             for pattern in found:
                 for name in VALID + LEGACY:
                     self.assertTrue(shell_accepts(pattern, f"loop/{name}"), f"{where}: {pattern} refuses loop/{name}")
