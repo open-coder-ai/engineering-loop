@@ -307,7 +307,8 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     for cells in table:
         req_id, tests, result, reason = cells[0], cells[2], cells[5].lower(), cells[6]
         if result not in RESULTS:
-            found.append(f"verify.md: {req_id} result is '{cells[5]}'; it must be exactly pass, fail or cannot tell.")
+            found.append(f"verify.md: {req_id} result is '{quoted(cells[5])}'; "
+                         "it must be exactly pass, fail or cannot tell.")
         elif result == "pass" and not names_evidence(tests, repo, rev, index, locked):
             found.append(
                 f"verify.md: {req_id} is a pass but 'Tests that prove it' names no file"
@@ -316,9 +317,8 @@ def problems(spec_dir, repo=None, rev="HEAD"):
                 "With a tests lock, the file must be a locked one or a test file."
             )
         elif result == "pass" and ran_verdict(cells[3]):
-            quote = " ".join(cells[3].split())
-            quote = quote if len(quote) <= QUOTE_LIMIT else quote[:QUOTE_LIMIT] + "..."
-            found.append(f"verify.md: {req_id} is a pass but 'Ran and passed' says '{quote}'; {ran_verdict(cells[3])}.")
+            found.append(f"verify.md: {req_id} is a pass but 'Ran and passed' says '{quoted(cells[3])}'; "
+                         f"{ran_verdict(cells[3])}.")
         elif result != "pass" and not reason:
             found.append(f"verify.md: {req_id} is '{result}' with no reason.")
     if os.path.exists(os.path.join(spec_dir, loop_paths.ITEM)):
@@ -527,6 +527,12 @@ def stamp_line(spec_dir, repo):
         raise CannotCheck(f"{spec_dir} has no spec.md")
     return (f"- Commit verified: {head(repo)} · Spec: sha256 {spec_hash} · "
             f"Tests lock: sha256 {lock_hash(spec_dir)} · {TEXT_FORM} · {TAIL}")
+
+
+def quoted(cell):
+    """Return an agent-written cell as one line of at most QUOTE_LIMIT characters, cut with '...', for a finding."""
+    quote = " ".join(cell.split())
+    return quote if len(quote) <= QUOTE_LIMIT else quote[:QUOTE_LIMIT] + "..."
 
 
 def clean(text, hidden=()):
