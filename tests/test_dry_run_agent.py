@@ -100,7 +100,7 @@ class AgentLed(Sandbox):
     def test_start_prints_the_lead_command_and_leaves_the_project_branch_to_the_lead(self):
         self.assertIn("dry_run.py lead", self.started)
         self.assertIn("project-lead skill", " ".join(self.started.split()))
-        self.assertIn("only through project_step.py steps (start, run, tip, finish)", " ".join(self.started.split()))
+        self.assertIn("only through project_step.py steps (start, run, resume, tip, finish)", " ".join(self.started.split()))
         self.assertNotIn("project_run.py start", self.started)
         self.assertIn("every item session runs in this mode", self.started)
         self.assertEqual(self.git(self.production, "branch", "--list", project.BRANCH), "")
@@ -122,7 +122,7 @@ class AgentLed(Sandbox):
             seen = json.load(handle)
         prompt = seen["prompt"]
         self.assertTrue(prompt.startswith("/engineering-loop:project-lead "), prompt)
-        for part in ("project_step.py start", "project_step.py run --item", "project_step.py tip",
+        for part in ("project_step.py start", "project_step.py run --item", "project_step.py tip", "project_step.py resume",
                      "project_step.py finish", "dry_run.py", "preflight", self.folder, "no pull request"):
             self.assertIn(part, prompt)
         self.assertEqual((seen["mode"], seen["item_mark"]), ("auto", None))
