@@ -25,11 +25,11 @@
      "line": "Before the first item: git and gh work, CI is in place, the commands pass, the keys are present, a test session starts with the gate refusing its probe command, and more: the specs repo, guardrails, hooks and budget.",
      "checks": [{"label": "preflight check", "script": "preflight.py"}]},
     {"id": "lead", "col": 1, "row": 7, "fill": "orchestrator", "name": "Lead agent, in your own session",
-     "line": "It orchestrates and you watch it work. It runs start, which cuts the project branch from the default branch, decides which item runs next (one item at a time), starts its run step as a background command and reads its exit: 0 delivered, 1 a stop, 2 refused. After a delivery it runs tip (the suite on the branch tip; one repair item on a red). After a crash or in a new session it runs resume and carries on from status.json. It writes no item's work, and it cannot move the project branch.",
+     "line": "It orchestrates and you watch it work. It runs start, which cuts the project branch from the default branch, decides which item runs next (one item at a time), starts its run step as a background command and reads its exit: 0 delivered, 1 a stop, 2 refused. After a delivery it runs tip (the suite on the branch tip; one repair item on a red). After a crash or in a new session it runs resume and carries on from status.json. It writes no item's work, and the gate refuses its own move of the project branch.",
      "checks": [{"label": "project step: start, run --item, tip, resume, finish", "script": "project_step.py"},
-                {"label": "gate: every move of project/[x] by an agent's call is refused", "script": "loop_gate.py", "gate": true}]},
+                {"label": "gate: refuses an agent's move of project/[x] it reads", "script": "loop_gate.py", "gate": true}]},
     {"id": "stops", "col": 2, "row": 7, "fill": "ship", "name": "Stops and waits for you",
-     "line": "Among others: the project budget is reached. Several items in a row are failed or parked. The branch is still red after one repair item. You asked for a stop. A status file changed between steps or outside them (agents cannot write the loop's state files; you run accept). The step exits 1 and names the stop; the lead starts no new item and tells you."},
+     "line": "Among others: the project budget is reached. Several items in a row are failed or parked. The branch is still red after one repair item. You asked for a stop. A status file changed between steps or outside them (the gate refuses an agent's write to the loop's state files that it reads; you run accept). The step exits 1 and names the stop; the lead starts no new item and tells you."},
     {"id": "step", "col": 1, "row": 8, "fill": "plan", "name": "Run step, before the item: checks, then launches",
      "line": "One call, one item. It checks the approval, that the items it depends on are merged, a stop request, the Stop-after streak, the budget and the retry count. Then it starts the item as its own fresh session with its limits: a deadline and a stall stop, a turn and cost cap if the preflight sets them, the allow list, the permission mode and the fixed item prompt.",
      "checks": [{"label": "the per-item checks, launch and delivery that run calls", "script": "project_run.py"}]},
@@ -83,5 +83,5 @@
     "production": "production repo: code and tests, and the project branch",
     "specs": "specs repo: the project folder and every record"
   },
-  "footer": "Nothing reaches the default branch except the one pull request that a person merges."
+  "footer": "The gate refuses a push to the default branch: it is reached by the one pull request that a person merges."
 }

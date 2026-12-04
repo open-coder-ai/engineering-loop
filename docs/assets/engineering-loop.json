@@ -45,7 +45,7 @@
     },
     {
       "id": "build", "loop": "per task: start, check it yourself, send fixes back: at most 3 rounds", "name": "3 Build, task by task",
-      "line": "Tests first, then code, then review. The agent that writes code cannot change the tests. At most three fix rounds.",
+      "line": "Tests first, then code, then review. The gate refuses a change to the locked tests that it reads. At most three fix rounds.",
       "groups": [
         {"caption": "full task", "agents": [
           {"label": "test author agent", "file": "skills/build/agents/test-author-agent.md"},

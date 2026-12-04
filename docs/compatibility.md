@@ -38,8 +38,9 @@ Two parts are Claude Code only today:
 
 - **The gate as a hook.** The hook is wired for Claude Code. In every other agent the rules are checked only when the
   orchestrator runs `loop_gate.py`, as the skills tell it to. That is an instruction, not enforcement.
-- **The project driver.** `headless.json` holds a headless command for `claude` only. Another agent needs
-  `--agent-command`, which has not been tried.
+- **The project steps.** The lead agent is a Claude Code skill, and `headless.json` holds a headless command for
+  `claude` only, which `project_step.py run` uses for each item. Another agent would need the older driver's
+  `project_run.py --agent-command`, which has not been tried.
 
 ## Operating systems
 
@@ -52,7 +53,7 @@ The tiers below are the evidence, not the support decision.
 | Windows, PowerShell 5.1 | Witnessed, with Claude Code | The six project dry runs ran on Windows with PowerShell 5.1 and Python 3.14.3. Only Claude Code on Windows PowerShell 5.1 was witnessed in live dry runs |
 | Windows, other shells | Tested, on Linux only | Tests cover Windows-shaped paths, console encoding, read-only checkout removal and Git Bash drive paths such as `/c/...`, run on Linux. A CI job on `windows-2025` runs only when started by hand (owner decision, 2026-12-01). Its first hosted runs (2026-12-01) were not green: main's had 94 failures and 16 errors of 2,479 tests; the fixes wait in draft pull request 131. No live run used another shell |
 | Linux | Tested | The suite runs on `ubuntu-24.04` in CI. No live run on Linux is recorded here |
-| macOS | None | No check and no recorded run. The driver has a code path for a platform without `os.waitid`, which its comments name as macOS |
+| macOS | None | No check and no recorded run. The project steps (and the older driver) have a code path for a platform without `os.waitid`, which its comments name as macOS |
 
 When python runs the gate, it refuses a PowerShell tool call unread on every branch of a production repo the loop
 knows and in a dry run, because it reads POSIX shell only; elsewhere it lets one through. With no python, the hook

@@ -1,7 +1,7 @@
 # Live project dry runs
 
 Six runs of the built-in `project-three-items` case, 2026-11-24 to 2026-11-26. The maintainer ran them on their own
-machine. The raw records are not published, so these figures are as the maintainer recorded them from the driver,
+machine. The raw records are not published, so these figures are as the maintainer recorded them from the driver (the long-running loop that then ran every project; a lead agent leads one now),
 the sessions' own output and `dry_run.py report`; you cannot re-derive them from this repository.
 
 Each run used a sandbox, not a real repository, and the case is small. Treat the table as a history of what ran,
@@ -19,7 +19,7 @@ Python 3.14.3; run 1 used Claude Code 2.1.331 and the others 2.1.332. Chock was 
 
 Notes:
 
-- Run 2's tokens exclude the session stopped at its time limit, which reported nothing. The driver now recovers
+- Run 2's tokens exclude the session stopped at its time limit, which reported nothing. The project steps now recover
   such spend from transcripts.
 - Strict mode denied item sessions 45 commands in run 4. Auto mode denied 1 in run 5 and 0 in run 6.
 - Run 4's failed check was the judging script's record format. Run 5 parked one item because its session ran an
