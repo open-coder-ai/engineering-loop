@@ -6,8 +6,12 @@ one-use grants (person_step.GRANT_DIR): no command or file tool reads or writes 
 (gate-layers.md): a path built at run time, or a file read by the Read tool, is not seen.
 """
 import glob
+import hashlib
+import json
 import os
 import re
+import subprocess
+import tempfile
 
 import gate_trust
 import loop_paths
@@ -241,3 +245,96 @@ def state_names(project):
     except OSError:
         pass
     return found
+
+
+def split_names(project):
+    """Return the names of the folders in a layout-2 project folder that a split may be: every folder not hidden, so a
+    split the gate has not read (no split.md yet) still says the project has a run. Empty for another layout."""
+    if not is_layout2(project):
+        return []
+    try:
+        return sorted(name for name in os.listdir(project)
+                      if not name.startswith(".") and os.path.isdir(os.path.join(project, name)))
+    except OSError:
+        return []
+
+
+def project_files(project):
+    """Return the approval.json and status.json of each split of a layout-2 project folder: they say a repo has a
+    project, as project/approval.json and project/status.json do in layout 1."""
+    return [os.path.join(project, split, name) for split in split_names(project)
+            for name in ("approval.json", "status.json")]
+
+
+def split_records(project, home):
+    """Return the paths of each split's hash record and driver lock in the loop's home (loop_paths.run_key's names)."""
+    found = []
+    for split in split_names(project):
+        tag = hashlib.sha256(os.path.join(project, split).encode("utf-8")).hexdigest()[:10]
+        start = os.path.join(home, "project-run", f"{os.path.basename(project)}-{split}-{tag}")
+        found += [start + ".state.json", start + ".lock"]
+    return found
+
+
+ITEM_KEYS = {"feature", "base", "split_content", "feature_content"}
+
+
+def parse_item(text, label, folder):
+    """Return a layout-2 item.json as a dict; raise loop_paths.NotSet when it is not one for the feature folder.
+
+    Exactly feature, base, split_content and feature_content, each a string: the feature is the folder's own name, the
+    base is project/[split] of the split the folder sits in, and both contents are sha256 hashes.
+    """
+    try:
+        item = json.loads(text)
+    except ValueError as error:
+        raise loop_paths.NotSet(f"cannot read {label}: {error}") from error
+    if not isinstance(item, dict) or set(item) != ITEM_KEYS or not all(isinstance(value, str) for value in item.values()):
+        raise loop_paths.NotSet(f"{label} must hold exactly feature, base, split_content and feature_content, "
+                                "each a string")
+    folder = os.path.abspath(folder)
+    if item["feature"] != os.path.basename(folder) \
+            or item["base"] != "project/" + os.path.basename(os.path.dirname(folder)) \
+            or not loop_paths.PROJECT_BRANCH.match(item["base"]) \
+            or not all(loop_paths.APPROVAL.match(item[key]) for key in ("split_content", "feature_content")):
+        raise loop_paths.NotSet(f"{label} must name its own feature folder ({os.path.basename(folder)}), the base "
+                                f"project/{os.path.basename(os.path.dirname(folder))} of its split, and sha256 hashes")
+    return item
+
+
+def content_of(raw):
+    """Return the approved content (loop_paths.approved_content) of an approval.json given as bytes, else None."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "approval.json")
+        with open(path, "wb") as handle:
+            handle.write(raw)
+        try:
+            return loop_paths.approved_content(path)
+        except loop_paths.NotSet:
+            return None
+
+
+def lock_untouched(split, specs):
+    """Say whether a split has never had a tests lock and has no feature merged: then the project lock rule has
+    nothing to judge. A lock that was committed once, or a status.json that cannot be read, says no."""
+    if os.path.lexists(os.path.join(split, "tests-lock.json")):
+        return False
+    done = subprocess.run(["git", "-C", specs, "log", "-1", "--all", "--format=%H", "--",
+                           os.path.relpath(os.path.join(split, "tests-lock.json"), specs)],
+                          capture_output=True, text=True, check=False, timeout=60)
+    if done.returncode != 0 or done.stdout.strip():
+        return False
+    try:
+        with open(os.path.join(split, "status.json"), encoding="utf-8") as handle:
+            items = json.load(handle).get("items", {})
+        return not any(isinstance(item, dict) and item.get("state") == "merged" for item in items.values())
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def loop_names(paths):
+    """Return (the project's folder name, its split names, its feature names) of a layout-2 project, for loop_file."""
+    features, splits = names_of_project(paths["folder"])
+    return (paths["project"],), tuple(sorted(splits)), tuple(sorted(features))

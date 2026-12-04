@@ -9,6 +9,7 @@ own command nor one the rule reads runs a program called git-<name> from PATH, w
 import os
 import re
 
+import gate_layout2
 import gate_project
 import gate_project_gh
 import gate_project_read
@@ -42,6 +43,7 @@ def project_mode(where, git):
     try:
         base = loop_paths.locate(where, owners=False)["folder"]
         files = [os.path.join(base, "project", name) for name in ("approval.json", "status.json")]
+        files += gate_layout2.project_files(base) + gate_layout2.split_records(base, loop_paths.home())
         return any(gate_records.present(path) for path in files + gate_records.project_records(base, loop_paths.home()))
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
@@ -66,6 +68,7 @@ def linked(root):
         for name in dict.fromkeys(str(name) for name in names if name):
             base = os.path.join(path, name)
             files = [os.path.join(base, "project", name) for name in ("approval.json", "status.json")]
+            files += gate_layout2.project_files(base) + gate_layout2.split_records(base, home)
             if any(gate_records.present(file) for file in files + gate_records.project_records(base, home)):
                 return True
     return False

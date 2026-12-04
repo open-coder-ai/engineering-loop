@@ -4,6 +4,7 @@ files at [split]/ and [split]/[feature]/, one name for one folder, and the commi
 Every fixture is a main clone, two work checkouts of one origin (the way the driver makes them), and a specs repo in
 layout 2 with a project split holding two features.
 """
+import hashlib
 import json
 import os
 import subprocess
@@ -15,9 +16,13 @@ from unittest import mock
 from helpers import GIT_IDENTITY, SCRIPTS, RepoCase, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
+import check_backlog  # noqa: E402
+import gate_folders  # noqa: E402
+import gate_project_wire  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 import person_step  # noqa: E402
+import project_verify  # noqa: E402
 
 STATE = ("status.json", "status.md", "approval.json", "tests-lock.json")
 OWN_STATE = "is the loop's own state"
@@ -37,7 +42,7 @@ class Layout2Base(RepoCase):
         self.addCleanup(home.cleanup)
         self.addCleanup(origin.cleanup)
         self.home, self.origin = os.path.realpath(home.name), os.path.realpath(origin.name)
-        self.git("init", "-q", "--bare", repo=self.origin)
+        self.git("init", "-q", "--bare", "-b", "main", repo=self.origin)
         self.git("remote", "add", "origin", self.origin)
         self.git("push", "-q", "origin", "main")
         self.specs, self.folder = self.specs_repo()
@@ -51,7 +56,7 @@ class Layout2Base(RepoCase):
         write(self.split, "split.md", "kind: project\n")
         write(self.split, "brief.md", "brief\n")
         write(self.split, "engineering-loop.md", "budget\n")
-        for name in STATE:
+        for name in STATE[:3]:  # no tests lock: a split has one only once a feature has merged
             write(self.split, name, "{}\n")
         for feature in (self.MINE, self.THEIRS):
             self.make_feature(self.split, feature)
@@ -69,8 +74,7 @@ class Layout2Base(RepoCase):
     def make_feature(split, name, extra=()):
         """Write a feature folder: its document, its spec and plan, its state files and its working file."""
         folder = os.path.join(split, name)
-        for file in ("feature.md", "spec.md", "plan.md", "verify.md", "result.json", "claim", "approval.json",
-                     "item.json", "tests-lock.json", ".run/run-log.jsonl", *extra):
+        for file in ("feature.md", "spec.md", "plan.md", "verify.md", "result.json", "claim", "approval.json", *extra):
             write(folder, file, "{}\n" if file.endswith(".json") or file.endswith(".jsonl") else "x\n")
         return folder
 
@@ -427,6 +431,216 @@ class SharedIndex(Layout2Base):
         self.assertEqual(self.git_in_specs("commit -m x", session=self.repo), [])
         self.assertEqual(self.git_in_specs("stash", session=self.repo), [])
         self.assertEqual(self.refusals("git stash list", self.mine, self.mine), [])
+
+
+class ItemRun(Layout2Base):
+    """A feature run of a project split: item.json and the split's and feature's approvals, each as committed."""
+
+    def setUp(self):
+        """Approve the split and the first feature as the person's step does, commit item.json as the driver does."""
+        super().setUp()
+        self.approve_split()
+        self.approve_feature()
+        write(self.mine_folder, "item.json", json.dumps(self.item(), indent=2, sort_keys=True) + "\n")
+        self.commit_specs("item")
+        self.git("push", "-q", "origin", "main:refs/heads/project/release-1")
+        self.git("fetch", "-q", "origin", repo=self.mine)
+
+    def approve_split(self, by="Dev"):
+        """Write the split's approval.json for its documents as they are, and return its approved content."""
+        files, _ = check_backlog.tracked_files(self.split)
+        write(self.split, "approval.json", json.dumps({"files": files, "approved_by": by, "approved_at": "t"}) + "\n")
+        return loop_paths.approved_content(os.path.join(self.split, "approval.json"))
+
+    def approve_feature(self, folder=None):
+        """Write a feature's approval.json for its files as they are, tied to the split's approved content."""
+        folder = folder or self.mine_folder
+        files, _ = check_backlog.feature_files(folder)
+        content = loop_paths.approved_content(os.path.join(self.split, "approval.json"))
+        write(folder, "approval.json", json.dumps({"feature": os.path.basename(folder), "files": files,
+                                                   "split_content": content, "by": "Dev", "at": "t"}) + "\n")
+
+    def item(self):
+        """Return the item.json the driver writes at run start."""
+        return {"feature": self.MINE, "base": f"project/{self.SPLIT}",
+                "split_content": loop_paths.approved_content(os.path.join(self.split, "approval.json")),
+                "feature_content": loop_paths.approved_content(os.path.join(self.mine_folder, "approval.json"))}
+
+    def check(self, event="commit", **kwargs):
+        """Return the gate's findings for an event of the first feature's checkout, or the CannotCheck's text."""
+        loop_gate.known.cache_clear()
+        try:
+            with mock.patch.dict(os.environ, {**self.env, "CLAUDE_PROJECT_DIR": self.mine}):
+                return loop_gate.check(self.mine, event, **kwargs)
+        except loop_gate.CannotCheck as error:
+            return [f"cannot check: {error}"]
+
+    def said(self, needle, **kwargs):
+        """Say whether a check names the needle."""
+        return any(needle in line for line in self.check(**kwargs))
+
+    def test_a_run_whose_item_and_approvals_stand_is_judged_and_passes(self):
+        self.assertEqual(self.check(), [])
+
+    def test_item_json_changed_after_it_was_committed_is_refused(self):
+        item = self.item()
+        item["feature_content"] = "0" * 64
+        write(self.mine_folder, "item.json", json.dumps(item) + "\n")
+        self.assertTrue(self.said("item.json may not change after reserve"), self.check())
+        os.remove(os.path.join(self.mine_folder, "item.json"))
+        self.assertTrue(self.said("is gone"), self.check())
+
+    def test_a_malformed_or_foreign_item_json_cannot_be_checked(self):
+        for item in ({"item": "W001", "base": "project/release-1", "approval": "0" * 64},
+                     {**self.item(), "feature": self.THEIRS}, {**self.item(), "base": "project/other"},
+                     {**self.item(), "split_content": "zz"}):
+            write(self.mine_folder, "item.json", json.dumps(item) + "\n")
+            self.assertTrue(self.said("cannot check"), (item, self.check()))
+
+    def test_a_split_document_edited_after_the_approval_is_refused(self):
+        write(self.split, "brief.md", "changed\n")
+        self.assertTrue(self.said("split approval"), self.check())
+        self.assertTrue(self.said("brief.md was changed after approval"), self.check())
+
+    def test_a_feature_file_edited_after_the_approval_is_refused(self):
+        write(self.mine_folder, "feature.md", "changed\n")
+        self.assertTrue(self.said("feature approval"), self.check())
+        self.assertFalse(self.said("split approval"), self.check())
+
+    def test_a_split_approved_again_with_other_content_voids_the_item(self):
+        write(self.split, "brief.md", "a new brief\n")
+        self.approve_split()
+        self.commit_specs("approve again")
+        self.assertTrue(self.said("item.json's split_content is not the approved content"), self.check())
+
+    def test_a_split_approved_again_for_the_same_documents_changes_nothing(self):
+        self.approve_split(by="Someone Else")
+        self.commit_specs("approve again")
+        self.assertEqual(self.check(), [])
+
+    def test_an_approval_that_is_not_committed_or_was_edited_is_refused(self):
+        write(self.split, "approval.json", json.dumps({"files": {}}) + "\n")
+        self.assertTrue(self.said("has uncommitted changes"), self.check())
+        self.git("rm", "-q", "--cached", "-f", os.path.join(self.mine_folder, "approval.json"), repo=self.specs)
+        self.git("commit", "-q", "-m", "drop", repo=self.specs)
+        self.assertTrue(self.said("approval.json is not committed"), self.check())
+
+    def test_a_feature_of_a_project_split_with_no_item_json_is_a_finding_and_a_single_split_is_not(self):
+        loop_gate.known.cache_clear()
+        with mock.patch.dict(os.environ, {**self.env, "CLAUDE_PROJECT_DIR": self.theirs}):
+            found = loop_gate.check(self.theirs, "commit")
+        self.assertTrue(any("has no committed item.json" in line for line in found), found)
+        os.remove(os.path.join(self.split, "approval.json"))  # a single split: it never has an approval
+        self.git("rm", "-q", "-f", os.path.join(self.split, "approval.json"), repo=self.specs)
+        self.git("commit", "-q", "-m", "single", repo=self.specs)
+        with mock.patch.dict(os.environ, {**self.env, "CLAUDE_PROJECT_DIR": self.theirs}):
+            self.assertFalse(any("item.json" in line for line in loop_gate.check(self.theirs, "commit")))
+
+    def test_an_item_merges_only_into_its_splits_branch(self):
+        item = loop_gate.read_item2(self.mine_folder)
+        self.assertEqual(loop_gate.rule_item_base(item, f"project/{self.SPLIT}", "pr"), [])
+        self.assertTrue(loop_gate.rule_item_base(item, "main", "pr"))
+        self.assertTrue(loop_gate.rule_item_base(item, "project/release-2", "merge"))
+        self.assertTrue(loop_gate.rule_base_change(item, "main", "main"))
+        self.assertEqual(loop_gate.rule_base_change(item, f"project/{self.SPLIT}", "main"), [])
+
+    def test_the_lock_rule_is_judged_when_the_split_never_had_a_lock_and_refused_otherwise(self):
+        self.assertEqual(self.check(), [])  # nothing locked, nothing merged: the project lock has nothing to judge
+        write(self.split, "status.json", json.dumps({"items": {self.THEIRS: {"state": "merged"}}}))
+        self.assertTrue(self.said("cannot check"), self.check())
+        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
+        write(self.split, "status.json", "{}\n")
+        self.assertEqual(self.check(), [])
+        write(self.split, "tests-lock.json", json.dumps({"tasks": {}, "changes": []}) + "\n")
+        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
+
+    def test_a_lock_committed_once_and_then_removed_is_not_untouched(self):
+        write(self.split, "tests-lock.json", json.dumps({"tasks": {}, "changes": []}) + "\n")
+        self.commit_specs("lock")
+        self.git("rm", "-q", "-f", os.path.join(self.split, "tests-lock.json"), repo=self.specs)
+        self.git("commit", "-q", "-m", "gone", repo=self.specs)
+        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
+
+    def test_an_unreadable_status_file_cannot_be_judged(self):
+        write(self.split, "status.json", "{not json")
+        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
+
+    def test_a_final_pull_request_of_a_split_is_judged_by_its_record_or_refused(self):
+        loop_gate.known.cache_clear()
+        with mock.patch.dict(os.environ, self.env):
+            with self.assertRaises(loop_gate.CannotCheck):
+                loop_gate.rule_final_pr(self.mine, f"project/{self.SPLIT}", "main")
+            with mock.patch.object(project_verify, "split_findings", create=True,
+                                   return_value=["the record is old"]) as judge:
+                found = loop_gate.rule_final_pr(self.mine, f"project/{self.SPLIT}", "main")
+            self.assertEqual(found, ["final pull request: the record is old"])
+            self.assertEqual(judge.call_args[0][0], self.split)
+            self.assertTrue(loop_gate.rule_final_pr(self.mine, "project/nothing", "main"))
+            self.assertEqual(loop_gate.rule_final_pr(self.mine, f"project/{self.SPLIT}", "project/other"), [])
+
+
+class LoopFiles(Layout2Base):
+    """Loop files stay out of the production repo in layout 2, and real repo files of the same names do not."""
+
+    def names(self):
+        """Return (project, splits, features) as the gate reads them for this project."""
+        loop_gate.known.cache_clear()
+        with mock.patch.dict(os.environ, self.env):
+            return loop_gate.gate_layout2.loop_names(loop_paths.resolve(self.repo))
+
+    def test_the_files_of_a_split_and_a_feature_are_loop_files(self):
+        names = self.names()
+        for name in ("release-1/status.json", "release-1/approval.json", "release-1/brief.md",
+                     "release-1/csv-export/spec.md", "release-1/login/item.json", "release-1/csv-export/.run/x.md",
+                     f"{self.name}/release-1/status.json", f"specs/{self.name}/release-1/csv-export/plan.md",
+                     "specs/release-1/csv-export/feature.md", "RELEASE-1/STATUS.JSON", "release-1/status.json.",
+                     "specs/deep/er/release-1/tests-lock.json"):
+            self.assertTrue(gate_folders.loop_file(name, *names), name)
+
+    def test_real_repo_files_of_those_names_are_not(self):
+        names = self.names()
+        for name in ("specs/api/status.json", "api/status.json", "docs/status.json", "src/release-1/status.json",
+                     "release-2/status.json", "release-1/other-feature/spec.md", "release-1/csv-export/main.py",
+                     "release-1/notes.txt", "status.json.bak", "specs/api/csv-export/spec.md"):
+            self.assertFalse(gate_folders.loop_file(name, *names), name)
+
+    def test_without_the_names_nothing_of_layout_2_is_a_loop_file(self):
+        self.assertFalse(gate_folders.loop_file("release-1/status.json"))
+        self.assertFalse(gate_folders.loop_file("release-1/status.json", (), (), ()))
+
+    def test_a_commit_that_adds_one_is_refused_and_a_real_file_is_not(self):
+        write(self.mine, "release-1/csv-export/spec.md", "x\n")
+        write(self.mine, "specs/api/status.json", "{}\n")
+        loop_gate.known.cache_clear()
+        with mock.patch.dict(os.environ, {**self.env, "CLAUDE_PROJECT_DIR": self.mine}):
+            paths = loop_paths.resolve(self.mine)
+            found = loop_gate.rule_no_loop_files(["release-1/csv-export/spec.md", "specs/api/status.json"], paths)
+        self.assertEqual(len(found), 1, found)
+        self.assertIn("release-1/csv-export/spec.md", found[0])
+        self.assertNotIn("specs/api/status.json", found[0])
+
+
+class ProjectMode(Layout2Base):
+    """A repo has a project when any split holds an approval or status, or the home holds a split's record."""
+
+    def mode(self):
+        """Return whether the gate reads the main clone's project as there, and the linked answer."""
+        loop_gate.known.cache_clear()
+        with mock.patch.dict(os.environ, self.env):
+            return gate_project_wire.project_mode(self.repo, loop_gate.git), gate_project_wire.linked(self.repo)
+
+    def test_a_split_with_a_status_or_an_approval_is_a_project(self):
+        self.assertEqual(self.mode(), (True, True))
+
+    def test_a_driver_record_of_a_split_is_one_when_the_files_are_gone(self):
+        for name in STATE[:3]:
+            os.remove(os.path.join(self.split, name))
+        self.assertEqual(self.mode()[0], False)
+        tag = hashlib.sha256(self.split.encode()).hexdigest()[:10]
+        write(os.path.join(self.home, "project-run"), f"{self.name}-{self.SPLIT}-{tag}.state.json", "{}\n")
+        self.assertEqual(self.mode(), (True, True))
+        self.assertEqual(loop_paths.run_key({"folder": self.folder, "project": self.name}, self.SPLIT),
+                         f"{self.name}-{self.SPLIT}-{tag}")
 
 
 if __name__ == "__main__":

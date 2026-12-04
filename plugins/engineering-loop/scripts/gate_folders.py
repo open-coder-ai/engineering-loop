@@ -21,10 +21,36 @@ LOOP_FILE = re.compile(
     r"|specs/\d+-[^/]+/.*", re.IGNORECASE)
 
 
-def loop_file(name):
-    """Say whether a repo path is one of the loop's own files, by case and with trailing dots and spaces dropped."""
+SPLIT_FILE = (r"(?:approval\.json|status\.json|status\.md|tests-lock\.json|project-verify\.md|split\.md|"
+              r"engineering-loop\.md|brief\.md|rules\.md|decisions\.md|preflight\.md|human-checks\.md|design\.md)")
+FEATURE_FILE = (r"(?:feature\.md|approval\.json|item\.json|spec\.md|plan\.md|verify\.md|run-summary\.md|"
+                r"tests-lock\.json|result\.json|claim|\.run/.*)")
+
+
+def layout2_pattern(projects, splits, features):
+    """Return the pattern of a layout-2 project's own files, from its real folder names, else None: [project/][split]/
+    a split file, or [split]/[feature]/a feature file, at the repo root or under a specs folder (UNDER). The layout has
+    no marker in a path, so a name no split or feature of this project has (specs/api/status.json) is not a loop file."""
+    if not splits:
+        return None
+    def group(names):
+        """Return an alternation of the names, escaped."""
+        return "(?:" + "|".join(re.escape(name) for name in names) + ")"
+    head = rf"{UNDER}(?:{group(projects)}/)?{group(splits)}/" if projects else rf"{UNDER}{group(splits)}/"
+    tail = rf"(?:{SPLIT_FILE}" + (rf"|{group(features)}/{FEATURE_FILE})$" if features else ")$")
+    return re.compile(head + tail, re.IGNORECASE)
+
+
+def loop_file(name, projects=(), splits=(), features=()):
+    """Say whether a repo path is one of the loop's own files, by case and with trailing dots and spaces dropped.
+
+    With the names of a layout-2 project (its folder, its splits, its features) the files at [split]/ and
+    [split]/[feature]/ count too."""
     plain = "/".join(part.rstrip(" .") or part for part in name.replace("\\", "/").split("/"))
-    return LOOP_FILE.fullmatch(plain) is not None
+    if LOOP_FILE.fullmatch(plain) is not None:
+        return True
+    pattern = layout2_pattern(projects, splits, features)
+    return pattern is not None and pattern.fullmatch(plain) is not None
 
 
 def sequence(inner):

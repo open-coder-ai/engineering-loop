@@ -409,6 +409,83 @@ def rule_project_approved(paths):
             for line in found]
 
 
+def approval_of(folder, label):
+    """Return (the committed approval.json's bytes, its approved content, findings) for a layout-2 split or feature."""
+    path = os.path.join(folder, "approval.json")
+    committed, working = committed_file(folder, "approval.json"), working_file(path)
+    if committed is None:
+        return None, None, [f"item approval: {label}'s approval.json is not committed in the specs repo; a person "
+                            "approves and commits it."]
+    found = [f"item approval: {path} has uncommitted changes. Restore it from the specs repo."] \
+        if working != committed else []
+    return committed, gate_layout2.content_of(committed), found
+
+
+def rule_item_approval2(folder, item):
+    """Rule 5 for layout 2: item.json's split_content and feature_content are the approved content of the committed
+    split and feature approval.json (what was approved, not who or when)."""
+    found = []
+    for scope, where, key in (("the split", os.path.dirname(folder), "split_content"), ("the feature", folder,
+                                                                                         "feature_content")):
+        _, content, more = approval_of(where, scope)
+        found += more
+        if content is not None and content != item[key]:
+            found.append(f"item approval: item.json's {key} is not the approved content of {scope}'s committed "
+                         "approval.json. It was approved again with other content, or item.json was changed; "
+                         "park the feature.")
+        elif content is None and not more:
+            found.append(f"item approval: {scope}'s committed approval.json holds no files map. Park the feature.")
+    return found
+
+
+def rule_project_approved2(folder):
+    """Rule 5 for layout 2: the split's documents and the feature's files are as they were approved."""
+    found = []
+    try:
+        found += [f"split approval: {os.path.basename(os.path.dirname(folder))}/{line}. A person approves and commits "
+                  "the split; park the feature." for line in check_backlog.approval_findings(os.path.dirname(folder))]
+        found += [f"feature approval: {os.path.basename(folder)}/{line}. A person approves and commits the feature; "
+                  "park it." for line in check_backlog.feature_approval_findings(folder)]
+    except ValueError as error:
+        return [f"project approval: {error}."]
+    except SystemExit:
+        return ["project approval: the split or feature folder or its approval.json cannot be read. Park the feature."]
+    return found
+
+
+def rule_project_lock2(paths, folder):
+    """The project tests lock of a layout-2 split is keyed by feature (check_tests_locked, a later piece reads it): a
+    split that never had a lock and has no feature merged has nothing to judge, and any other is not judged yet."""
+    split = os.path.dirname(folder)
+    try:
+        untouched = gate_layout2.lock_untouched(split, paths["specs"])
+    except (OSError, subprocess.SubprocessError) as error:
+        raise CannotCheck("the split's tests lock could not be looked up") from error
+    if not untouched:
+        raise CannotCheck(f"the split {os.path.basename(split)} has a project tests lock or a merged feature: its "
+                          "lock is judged once check_tests_locked reads one keyed by feature")
+    return []
+
+
+def read_item2(folder):
+    """Return the layout-2 feature folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
+    path = os.path.join(folder, loop_paths.ITEM)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return gate_layout2.parse_item(handle.read(), path, folder)
+    except (OSError, ValueError) as error:
+        raise loop_paths.NotSet(f"cannot read {path}: {error}") from error
+
+
+def project_split(folder):
+    """Say whether the split a feature folder sits in is a project split: it holds an approval.json, as committed or
+    in the working tree (a single split never has one)."""
+    split = os.path.dirname(folder)
+    return os.path.exists(os.path.join(split, "approval.json")) or committed_file(split, "approval.json") is not None
+
+
 def item_of(folder, paths, history=None):
     """Return (item, findings): item mode is decided by the specs repo's history, never by the working file.
 
@@ -417,14 +494,23 @@ def item_of(folder, paths, history=None):
     """
     if folder is None:
         return None, []
+    layout2 = paths.get("layout") == 2
     try:
-        working = loop_paths.read_item(folder)
+        if layout2:
+            working = read_item2(folder)
+        else:
+            working = loop_paths.read_item(folder)
         versions = history.items_of(folder) if history is not None else []
         if not versions:
+            if layout2 and project_split(folder):
+                return None, [f"{FIXED}: {os.path.basename(folder)} has no committed {loop_paths.ITEM}, and its split "
+                              "is a project split: the driver writes and commits it before the session starts."]
             if working is None:
                 return None, []
             return None, [f"{FIXED}: {os.path.join(folder, loop_paths.ITEM)} was never committed by reserve."]
-        first = loop_paths.parse_item(versions[0].decode("utf-8", "replace"), f"the first committed {loop_paths.ITEM}")
+        text = versions[0].decode("utf-8", "replace")
+        first = gate_layout2.parse_item(text, f"the first committed {loop_paths.ITEM}", folder) if layout2 \
+            else loop_paths.parse_item(text, f"the first committed {loop_paths.ITEM}")
     except loop_paths.NotSet as error:
         raise CannotCheck(str(error)) from error
     path, found = os.path.join(folder, loop_paths.ITEM), []
@@ -435,7 +521,7 @@ def item_of(folder, paths, history=None):
         found.append(f"{FIXED}: {path} is gone. Restore it from the specs repo.")
     elif now != versions[0]:
         found.append(f"{FIXED}: {path} differs from the first committed version. Restore it from the specs repo.")
-    return first, found + rule_item_approval(paths, first)
+    return first, found + (rule_item_approval2(folder, first) if layout2 else rule_item_approval(paths, first))
 
 
 def base_commit(repo, paths, head="HEAD", item=None):
@@ -552,9 +638,13 @@ def rule_no_secret_files(repo, base=None, head="HEAD"):
     return secret_refusal(secret_paths(sorted(added)), "would be added by this commit")
 
 
-def rule_no_loop_files(changed):
-    """Loop files never enter the production repo: specs, plans, settings and working files live in the specs repo."""
-    found = sorted(name for name in changed if gate_folders.loop_file(name))
+def rule_no_loop_files(changed, paths=None):
+    """Loop files never enter the production repo: specs, plans, settings and working files live in the specs repo.
+
+    In layout 2 a path is also a loop file when it is a file of a split or a feature of this project, named as the
+    project's own split and feature folders are (gate_folders.loop_file with names)."""
+    names = gate_layout2.loop_names(paths) if paths and paths.get("layout") == 2 else ((), (), ())
+    found = sorted(name for name in changed if gate_folders.loop_file(name, *names))
     if found:
         return [
             f"loop files: {', '.join(found)} must not be in the production repo. "
@@ -868,11 +958,31 @@ def project_branch(repo, branch=None):
     return current if loop_paths.PROJECT_BRANCH.match(current or "") else None
 
 
+def rule_final_pr2(repo, paths, branch):
+    """Rule 7 for layout 2: a pull request from project/[split] needs a current [split]/project-verify.md.
+
+    project_verify reads the record (split_findings, written with the driver's per-split records); until it has one the
+    gate cannot judge it, and refuses."""
+    split = os.path.join(paths["folder"], branch.split("/", 1)[1])
+    if not os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)):
+        return [f"final pull request: {branch} is the branch of no split of this project ({split} has no split.md)."]
+    judge = getattr(project_verify, "split_findings", None)
+    if judge is None:
+        raise CannotCheck(f"the record {os.path.join(split, 'project-verify.md')} is judged by project_verify once it "
+                          "reads a split; until then a final pull request of a split is refused")
+    try:
+        return [f"final pull request: {line}" for line in judge(split, repo)]
+    except project_verify.CannotCheck as error:
+        raise CannotCheck(str(error)) from error
+
+
 def rule_final_pr(repo, branch, target):
     """Rule 7: a pull request from a project/ branch into the default branch needs a current project-verify.md."""
     bases = named_bases(target)
     if bases and all(base not in default_names(repo) for base in bases):
         return []
+    if specs_paths(repo).get("layout") == 2:
+        return rule_final_pr2(repo, specs_paths(repo), branch)
     try:
         found = project_verify.findings(specs_paths(repo)["folder"], repo)
         wrong = project_verify.read_status(specs_paths(repo)["folder"])["branch"] != branch
@@ -909,8 +1019,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     except check_tests_locked.HistoryUnreadable as error:
         raise CannotCheck(str(error)) from error
     item, fixed = item_of(folder, paths, history)
+    layout2 = paths.get("layout") == 2
     if item:
-        fixed += rule_project_approved(paths)
+        fixed += rule_project_approved2(folder) if layout2 else rule_project_approved(paths)
     if event == "base":
         ref = default_remote_ref(repo, paths)
         return fixed + rule_base_change(item, target, ref.split("/", 1)[1] if ref else None)
@@ -918,11 +1029,12 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = fixed + rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
+        findings = fixed + rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending)
         findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
-            findings += rule_project_lock(repo, folder, item_number(name), pending)
+            findings += rule_project_lock2(paths, folder) if layout2 else rule_project_lock(
+                repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
@@ -932,11 +1044,12 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings = fixed + rule_lock_kept(folder, history, repo=repo)
     findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
                  else rule_tests_locked(repo, base, True, head))
-    findings += rule_no_loop_files(changed)
+    findings += rule_no_loop_files(changed, paths)
     findings += rule_no_secret_files(repo, base, head)
     findings += rule_spec_first(folder, number, changed)
     if item:
-        findings += rule_project_lock(repo, folder, item_number(name), changed, head, unparked=True)
+        findings += rule_project_lock2(paths, folder) if layout2 else rule_project_lock(
+            repo, folder, item_number(name), changed, head, unparked=True)
     if event == "push":
         return findings
     if event == "merge" and not item:
