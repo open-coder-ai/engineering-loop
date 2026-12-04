@@ -15,9 +15,10 @@ COMMANDS = ("branch", "checkout", "switch", "push", "fetch", "pull", "merge", "r
 COMMENT = ("Generated from git {version} `git <command> --help-all` by tools/gate_project_options.py: the options "
            "of each git command that writes a ref.")
 # An option line: four spaces, then -x, --[no-]name, -x alone or --[no-]name alone; what follows the name says
-# whether it takes a value: [ an optional one (attached), = or a space and <, ( or [( a required one, else none.
+# whether it takes a value: [ an optional one (attached), = or a space and <, (, [( or ... a required one (git
+# writes ... for an option that names no value, as am --resolvemsg), else none.
 OPTION = re.compile(r"^ {4}(?:-(?P<s>[\w#])(?:, (?=--)|(?!\S)))?(?:--(?P<neg>\[no-\])?(?P<l>[\w-]+))?")
-REQUIRED = re.compile(r"^(?:=| [<(]| \[\()")
+REQUIRED = re.compile(r"^(?:=| [<(]| \[\(| \.\.\.(?: |$))")
 
 
 def kind_of(rest):

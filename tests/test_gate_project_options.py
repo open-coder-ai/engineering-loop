@@ -3,6 +3,12 @@
 Checked both ways over the whole table, with a reading of the help text independent of the generator's: an option
 whose help shows a value is never recorded as a flag (its value would read as an operand), and an option recorded as
 taking a value shows one (else it would swallow the next word). Options a newer git renamed are skipped.
+
+The generator reads what follows an option's name by its first characters (=, <, (, [, ...). This reading goes by
+git's layout instead: an option's help starts at one fixed column of its line, or on the next line when the
+spelling is too long, so whatever stands between the name and that column is a value, however git writes it. (Until
+round 4 this test listed the same first characters as the generator did, so `am --resolvemsg ...`, which neither
+listed, passed as a flag in both.)
 """
 import json
 import os
@@ -20,10 +26,37 @@ import gate_project_options  # noqa: E402
 
 with open(os.path.join(SCRIPTS, "gate_project_options.json"), encoding="utf-8") as handle:
     DATA = json.load(handle)
-# Independent of the generator: a long option followed by =, [=, [, or one space and <, ( or [( takes a value.
-LONG_VALUE = re.compile(r"^ {4}(?:-[\w#], )?--(?:\[no-\])?([\w-]+)(?:\[?=|\[| <| \(| \[\()")
-LONG_ANY = re.compile(r"^ {4}(?:-[\w#], )?--(?:\[no-\])?([\w-]+)")
-SHORT_VALUE = re.compile(r"^ {4}-([\w#])(?: <|\[)")
+SPELLING = re.compile(r"^ {4}(?:-(?P<s>[^-\s])(?:, |(?=\s|$)))?(?:--(?:\[no-\])?(?P<l>[\w-]+))?(?P<rest>.*)$")
+GAP = re.compile(r"\S {2,}(?=\S)")
+
+
+def help_column(text):
+    """Return the column where git starts an option's help on the option's own line: the commonest one."""
+    starts = [GAP.search(line, 4).end() for line in text.splitlines() if SPELLING.match(line) and GAP.search(line, 4)]
+    return max(set(starts), key=starts.count) if starts else 0
+
+
+def shown(line, column):
+    """Return (letter, name, kind) of an option line read by its columns, kind "" (a flag), "=" (a value) or "?" (a
+    value only attached), or None for any other line.
+
+    The spelling ends one space before the help column; a spelling that reaches past it has its help on the next
+    line (a single word past the column is the end of such a spelling, never a help text).
+    """
+    spelling = line.rstrip()
+    helped = len(spelling) > column and spelling[column - 1] == " " and (
+        spelling[column - 2] == " " or " " in spelling[column:])
+    found = SPELLING.match(spelling[:column - 1].rstrip() if column and helped else spelling)
+    if not found or not (found.group("s") or found.group("l")):
+        return None
+    rest = found.group("rest")
+    return found.group("s"), found.group("l"), "?" if rest.startswith("[") else "=" if rest else ""
+
+
+def options_shown(text):
+    """Return every (letter, name, kind) git's help text shows."""
+    column = help_column(text)
+    return [found for found in (shown(line, column) for line in text.splitlines()) if found]
 
 
 def help_texts():
@@ -50,23 +83,62 @@ class Options(unittest.TestCase):
         wrong = []
         for command, text in self.texts.items():
             table = DATA["commands"][command]
-            for line in text.splitlines():
-                found = LONG_VALUE.match(line)
-                if found and table["long"].get(found.group(1)) == "":
-                    wrong.append(f"{command} --{found.group(1)}")
-                found = SHORT_VALUE.match(line)
-                if found and table["short"].get(found.group(1), [None, None])[1] == "":
-                    wrong.append(f"{command} -{found.group(1)}")
+            for letter, name, kind in options_shown(text):
+                if kind and name and table["long"].get(name) == "":
+                    wrong.append(f"{command} --{name}")
+                if kind and letter and table["short"].get(letter, [None, None])[1] == "":
+                    wrong.append(f"{command} -{letter}")
         self.assertEqual(wrong, [])
 
     def test_no_option_recorded_with_a_value_shows_none(self):
         wrong = []
         for command, text in self.texts.items():
-            shown = {LONG_ANY.match(line).group(1): bool(LONG_VALUE.match(line)) for line in text.splitlines()
-                     if LONG_ANY.match(line)}
-            wrong += [f"{command} --{name}" for name, kind in DATA["commands"][command]["long"].items()
-                      if kind and name in shown and not shown[name]]
+            table = DATA["commands"][command]
+            for letter, name, kind in options_shown(text):
+                if not kind and name and table["long"].get(name):
+                    wrong.append(f"{command} --{name}")
+                if not kind and letter and table["short"].get(letter, [None, ""])[1]:
+                    wrong.append(f"{command} -{letter}")
         self.assertEqual(wrong, [])
+
+    def test_the_table_has_every_option_git_shows_with_its_kind_under_the_same_git(self):
+        version = subprocess.run(["git", "--version"], capture_output=True, text=True, check=True).stdout.split()[-1]
+        if version != DATA["git"]:
+            self.skipTest(f"git {version} here; the file is from git {DATA['git']}")
+        wrong = []
+        for command, text in self.texts.items():
+            table = DATA["commands"][command]
+            for letter, name, kind in options_shown(text):
+                if name and table["long"].get(name) != kind:
+                    wrong.append(f"{command} --{name}: {table['long'].get(name)!r}, git shows {kind!r}")
+                if letter and table["short"].get(letter) != [name or letter, kind]:
+                    wrong.append(f"{command} -{letter}: {table['short'].get(letter)!r}, git shows {kind!r}")
+        self.assertEqual(wrong, [])
+
+    def test_a_help_line_is_read_by_its_columns(self):
+        for line, expected in (
+                ("    --[no-]resolvemsg ... override error message when patch failure occurs",
+                 (None, "resolvemsg", "=")),
+                ("    --[no-]unset-upstream unset the upstream info", (None, "unset-upstream", "")),
+                ("    -j, --[no-]jobs[=<n>] number of submodules pulled in parallel", ("j", "jobs", "?")),
+                ("    --[no-]exclude <path> pass it through git-apply", (None, "exclude", "=")),
+                ("    -X, --[no-]strategy-option <option=value>", ("X", "strategy-option", "=")),
+                ("    --[no-]fixup [(amend|reword):]commit", (None, "fixup", "=")),
+                ("    -q, --[no-]quiet      be quiet", ("q", "quiet", "")),
+                ("    --rebasing            (internal use for git-rebase)", (None, "rebasing", "")),
+                ("    --[no-]allow-unrelated-histories", (None, "allow-unrelated-histories", "")),
+                ("    -2, --ours            checkout our version for unmerged files", ("2", "ours", "")),
+                ("    --[no-]xxxxxxxxxxxxxx <value>", (None, "xxxxxxxxxxxxxx", "=")),
+                ("                          the help of the option above", None),
+                ("usage: git am [<options>] [(<mbox> | <Maildir>)...]", None)):
+            with self.subTest(line=line):
+                self.assertEqual(shown(line, 26), expected)
+        self.assertEqual(help_column("    -q, --[no-]quiet      be quiet\n    --[no-]exclude <path> pass it\n"), 26)
+
+    def test_am_resolvemsg_takes_a_value(self):
+        self.assertEqual(DATA["commands"]["am"]["long"]["resolvemsg"], "=")
+        self.assertEqual(gate_project_options.kind_of(" ... override error message"), "=")
+        self.assertEqual(gate_project_options.kind_of(" ...and then some help"), "")
 
     def test_the_four_value_forms_the_round_3_review_found(self):
         commands = DATA["commands"]

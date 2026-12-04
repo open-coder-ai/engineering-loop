@@ -55,7 +55,7 @@
     "reject": "",
     "rerere-autoupdate": "",
     "resolved": "",
-    "resolvemsg": "",
+    "resolvemsg": "=",
     "scissors": "",
     "show-current-patch": "?",
     "signoff": "",
