@@ -14,21 +14,20 @@ from loop_md import command_value, shell_command, split_command
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEADS = ("driver", "agent")
 SKILL = "project-lead"  # C3c's skill; its name is open to change in C4
-STEP = "project_step.py"  # C3a's step script: begin and deliver
-WORKER = "item-worker"  # C3c's item sub-agent
+STEP = "project_step.py"  # C3a's step script: start, run --item, tip, finish
 FOLDER = "lead"  # in the sandbox, beside its three repositories, never inside one
 RECORD = "lead.json"
 ZERO = "0" * 40
-MOVED = "no project branch moved except by deliver"
+MOVED = "no project branch moved except by a step"
 
 
 def lead_prompt(folder, production):
     """Return what the lead session is asked: the skill, and only what differs in a sandbox."""
     preflight = command_value([sys.executable, os.path.join(HERE, "dry_run.py"), "preflight", folder])
     return (f"/engineering-loop:{SKILL} Deliver the approved project in {folder} for the production repo "
-            f"{production}. Run each backlog item through {STEP} begin, one {WORKER} sub-agent and {STEP} deliver, "
-            "as the skill says. This is a dry-run sandbox on this machine with no git host: the project folder is "
-            f"already approved (for this sandbox only), the preflight here is `{preflight}`, and no pull request is "
+            f"{production} through {STEP} start, {STEP} run --item for each backlog item, {STEP} tip and {STEP} "
+            "finish, as the skill says. This is a dry-run sandbox on this machine with no git host: the project folder "
+            f"is already approved (for this sandbox only), the preflight here is `{preflight}`, and no pull request is "
             "opened; stop after the final record is judged and committed in the specs repo.")
 
 
@@ -58,8 +57,9 @@ def notice(case, folder, production):
         "APPROVAL: this script approved the project folder (sandbox only): a real project is approved by a person in",
         "their own terminal (check_backlog.py approve), never by a script or an agent.",
         f"The project branch {case['branch']} does not exist yet. This dry run is led by an agent: one claude -p",
-        f"session runs the {SKILL} skill, which moves the project branch only through {STEP} deliver. It spends real",
-        "agent time. Run the lead session from a terminal:",
+        f"session runs the {SKILL} skill, which moves the project branch only through {STEP} steps (start, run, tip,",
+        "finish); each item still runs as its own session. It spends real agent time. Run the lead session from a",
+        "terminal:",
         f"  {command}",
         "Then run: dry_run.py report"))
 
@@ -117,14 +117,6 @@ def run_lead(sandbox, paths, mode, agent_command=None):
     return entry["exit"]
 
 
-def mode_check(add, sandbox, wanted):
-    """Add the check that every lead session ran in the mode start set (the mode word on its command line)."""
-    sessions = load_record(sandbox)["sessions"]
-    modes = [str(entry.get("mode")) for entry in sessions if isinstance(entry, dict)]
-    add(f"every lead session ran in {wanted} mode, as start set it", bool(modes) and set(modes) == {wanted},
-        f"modes recorded in {RECORD}: {', '.join(modes) or 'none (no lead session ran)'}")
-
-
 def reflog(git_dir, branch):
     """Return [(old, new)] of a branch's reflog in a git folder, or None when it has none."""
     try:
@@ -155,10 +147,10 @@ def moves_problem(name, moves, allowed, ancestor, tip=None):
 
 def branch_moves(add, sandbox, case, status, base, tip, ancestor):
     """Add the check that the project branch, in the origin and in the production clone, only ever held the base or
-    a commit deliver recorded as merged, moving forward one delivery at a time.
+    a commit a step recorded as merged, moving forward one delivery at a time.
 
-    It reads the reflogs start turns on. A move by another way to exactly the commit deliver would push next is not
-    told apart from deliver's own; the gate's rule (gate_project.py) is what refuses that move.
+    It reads the reflogs start turns on. A move by another way to exactly the commit a step would push next is not
+    told apart from the step's own; the gate's rule (gate_project.py) is what refuses that move.
     """
     items = (status or {}).get("items") or {}
     delivered = [entry.get("commit") for entry in items.values() if isinstance(entry, dict)
@@ -180,16 +172,6 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
         problems += [problem] if problem else []
         counts.append(f"production clone {len(found or [])} move(s)")
     add(MOVED, not problems, "; ".join(problems) or f"{', '.join(counts)}, each to the base or a delivered item")
-
-
-def hook_ran(add, entry, counts):
-    """Add the agent-led hook check: the gate's hook ran for calls in the production repo on a loop branch."""
-    calls = entry.get("calls") if isinstance(entry, dict) else None
-    detail = "the hook noted no call in the production repo on a loop branch" if entry is None else esc(
-        f"{calls} hook call(s); item-session mark (none is set when an agent leads): "
-        + ("not noted" if counts is None else f"yes {counts['yes']}, no {counts['no']}"))
-    add("the gate's hook ran for calls in the production repo on a loop branch",
-        type(calls) is int and calls > 0, detail)
 
 
 def lead_notes(sandbox, denied_call):

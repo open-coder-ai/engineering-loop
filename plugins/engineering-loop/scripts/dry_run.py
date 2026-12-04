@@ -268,8 +268,7 @@ def start(args):
         mark = marked(sandbox)
         how = "set by --permissions" if mark.get("permissions_set") else "the case's own preflight"
         print()
-        who = "the lead session" if lead == "agent" else "every item session"
-        print(f"permissions: {mark.get('permissions')} ({how}); {who} runs in this mode")
+        print(f"permissions: {mark.get('permissions')} ({how}); every item session runs in this mode")
         print(dry_run_agent.notice(case, paths["folder"], production) if lead == "agent"
               else driver_notice(case, paths, production))
     return 0
@@ -590,13 +589,10 @@ def project_checks(sandbox, case):
     add(f"the branch {case['branch']} is in the sandbox's origin", bool(tip), "" if tip else "the driver never made it")
     project_facts(add, sandbox, case, paths, status, tip)
     mark = marked(sandbox)
-    agent = mark.get("lead") == "agent"
-    if agent:
+    if mark.get("lead") == "agent":
         dry_run_agent.branch_moves(add, sandbox, case, status, mark.get("base"), tip,
                                    lambda older, newer: is_ancestor(origin, older, newer))
-    if agent and mark.get("permissions_set"):
-        dry_run_agent.mode_check(add, sandbox, mark["permissions"])
-    elif mark.get("permissions_set"):
+    if mark.get("permissions_set"):
         modes = [str(mode) for entry in ((status or {}).get("items") or {}).values() if isinstance(entry, dict)
                  for mode in entry.get("session_modes") or []]
         set_by_driver = [mode for mode in modes if mode in project_run.PERMISSIONS]  # unset: a command took none
@@ -605,7 +601,7 @@ def project_checks(sandbox, case):
             f"; {unset} session(s) in a mode the driver did not set" if unset else "")
         add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes) and not unset
             and set(set_by_driver) == {mark["permissions"]}, detail)
-    hook_marks(add, production, agent)
+    hook_marks(add, production)
     code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
     add("project-verify.md passes project_verify.py check", code == 0,
         said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
@@ -631,7 +627,7 @@ def hook_counts(entry, name):
     return counts if min(counts.values()) >= 0 else None
 
 
-def hook_marks(add, production, agent=False):
+def hook_marks(add, production):
     """Add the check that every hook call the gate counted in the production repo on a loop branch saw the driver's
     item-session mark, and print with it how often it saw the specs repo (loop_gate.mark_hook_seen counts each call
     the matcher sends whose input it can read, once it holds the note's lock; one that waits 10 s is not counted)."""
@@ -642,8 +638,6 @@ def hook_marks(add, production, agent=False):
         entry = None
     entry = entry if isinstance(entry, dict) else None
     mark, specs = (hook_counts(entry, name) for name in ("item_session", "specs"))
-    if agent:
-        return dry_run_agent.hook_ran(add, entry, mark)
     if entry is None:
         detail = "the hook noted no call in the production repo on a loop branch"
     else:
@@ -741,7 +735,7 @@ def report(args):
         print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
     if marked_case(sandbox).get("kind") == "project":
         agent = marked(sandbox).get("lead") == "agent"
-        for line in dry_run_agent.lead_notes(sandbox, denied_call) if agent else driver_sessions(sandbox):
+        for line in (dry_run_agent.lead_notes(sandbox, denied_call) if agent else []) + driver_sessions(sandbox):
             print(f"NOTE  {line}")
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")

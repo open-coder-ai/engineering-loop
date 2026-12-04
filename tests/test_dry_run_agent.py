@@ -1,7 +1,8 @@
 """Tests for the project dry run led by an agent: start --lead agent, the lead session, and its report.
 
 The stand-in lead plays the project-lead session. Until project_step.py lands (C3a), it reaches the delivered end
-state through the driver's own path, which deliver also takes (C4 swaps the stand-in for begin and deliver)."""
+state through the driver's own path, which project_step.py run reuses per item (drive_item); C4 swaps the stand-in
+for start, run --item, tip and finish."""
 import json
 import os
 import sys
@@ -99,9 +100,9 @@ class AgentLed(Sandbox):
     def test_start_prints_the_lead_command_and_leaves_the_project_branch_to_the_lead(self):
         self.assertIn("dry_run.py lead", self.started)
         self.assertIn("project-lead skill", " ".join(self.started.split()))
-        self.assertIn("only through project_step.py deliver", " ".join(self.started.split()))
+        self.assertIn("only through project_step.py steps (start, run, tip, finish)", " ".join(self.started.split()))
         self.assertNotIn("project_run.py start", self.started)
-        self.assertIn("the lead session runs in this mode", self.started)
+        self.assertIn("every item session runs in this mode", self.started)
         self.assertEqual(self.git(self.production, "branch", "--list", project.BRANCH), "")
         origin = os.path.join(self.sandbox, "origin.git")
         self.assertEqual(self.git(origin, "config", "core.logAllRefUpdates"), "always")
@@ -121,8 +122,8 @@ class AgentLed(Sandbox):
             seen = json.load(handle)
         prompt = seen["prompt"]
         self.assertTrue(prompt.startswith("/engineering-loop:project-lead "), prompt)
-        for part in ("project_step.py begin", "project_step.py deliver", "item-worker", "dry_run.py",
-                     "preflight", self.folder, "no pull request"):
+        for part in ("project_step.py start", "project_step.py run --item", "project_step.py tip",
+                     "project_step.py finish", "dry_run.py", "preflight", self.folder, "no pull request"):
             self.assertIn(part, prompt)
         self.assertEqual((seen["mode"], seen["item_mark"]), ("auto", None))
         self.assertEqual(os.path.realpath(seen["cwd"]), os.path.realpath(self.production))
@@ -137,8 +138,9 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 0, report)
         self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
         self.assertIn(f"PASS  {MOVED}: origin 4 move(s), production clone 2 move(s)", report)
-        self.assertIn("PASS  every lead session ran in auto mode, as start set it", report)
-        self.assertIn("PASS  the gate's hook ran for calls in the production repo on a loop branch: 3 hook", report)
+        self.assertIn("PASS  every item session ran in auto mode, as start set it", report)
+        self.assertIn("PASS  every hook call the gate counted in the production repo on a loop branch saw the driver's "
+                      "item-session mark: 3 hook call(s); item-session mark: yes 3, no 0", report)
         self.assertIn("NOTE  lead session 1: auto mode, exit 0, usd 0.5000", report)
         self.assertIn("NOTE  denied calls listed by 1 lead session(s): 0; a sub-agent's: unmeasured", report)
 
@@ -156,11 +158,11 @@ class AgentLed(Sandbox):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: production clone: move 3 lands on")
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", out)
 
-    def test_a_lead_command_that_takes_no_mode_fails_the_mode_check(self):
+    def test_a_lead_command_that_takes_no_mode_is_noted_as_unset(self):
         code, out = self.lead(mode="")
         self.assertEqual(code, 0, out)
-        project.ProjectDryRun.fails(self, f"every lead session ran in auto mode, as start set it: modes recorded in "
-                                          f"{dry_run_agent.RECORD}: unset")
+        _, report = self.report()
+        self.assertIn("NOTE  lead session 1: unset mode, exit 0", report)
 
     def test_a_denied_call_of_the_lead_is_listed_in_the_notes(self):
         self.lead("denied")
@@ -170,11 +172,10 @@ class AgentLed(Sandbox):
 
     def test_report_before_the_lead_ran_fails_and_names_what_is_missing(self):
         out = project.ProjectDryRun.fails(self, f"{MOVED}: origin: has no reflog of the project branch")
-        self.assertIn("FAIL  every lead session ran in auto mode, as start set it: modes recorded in lead.json: "
-                      "none (no lead session ran)", out)
-        self.assertIn("FAIL  the gate's hook ran for calls in the production repo on a loop branch: the hook noted no "
-                      "call", out)
+        self.assertIn("FAIL  every item session ran in auto mode, as start set it", out)
+        self.assertIn("the hook noted no call in the production repo on a loop branch", out)
         self.assertIn("NOTE  no lead session has run in this sandbox", out)
+        self.assertIn("NOTE  no driver session output found", out)
 
     def test_lead_is_refused_on_a_driver_led_sandbox(self):
         other = os.path.join(os.path.dirname(self.sandbox), "driver")
