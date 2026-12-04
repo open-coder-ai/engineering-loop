@@ -122,8 +122,31 @@ class ProjectFigure(unittest.TestCase):
     def test_it_names_the_idea_to_pr_skill_and_the_project_scripts(self):
         self.assertTrue(os.path.exists(os.path.join(PLUGIN, "skills", "idea-to-pr", "SKILL.md")))
         scripts = {check["script"] for card in self.cards for check in card.get("checks", [])}
-        self.assertLessEqual({"check_backlog.py", "preflight.py", "project_run.py", "project_verify.py", "loop_gate.py"},
-                             scripts)
+        self.assertLessEqual({"check_backlog.py", "preflight.py", "project_step.py", "project_run.py",
+                              "project_verify.py", "loop_gate.py"}, scripts)
+
+    def test_the_lead_agent_calls_the_step_script_and_the_gate_stands_beside_it(self):
+        lead = next(card for card in self.cards if card["id"] == "lead")
+        self.assertEqual([check["script"] for check in lead["checks"]], ["project_step.py", "loop_gate.py"])
+        for command in ("start", "run --item", "tip", "resume", "finish"):
+            self.assertIn(command, lead["checks"][0]["label"])
+        self.assertNotIn("driver", [card["id"] for card in self.cards])
+
+    def test_each_item_is_one_run_step_from_its_checks_to_its_delivery(self):
+        self.assertEqual(self.figure["band"]["skill"], "project_step.py run --item")
+        self.assertEqual((self.figure["band"]["from"], self.figure["band"]["to"]), ("step", "delivery"))
+        rows = {card["id"]: card["row"] for card in self.cards}
+        self.assertLess(rows["step"], rows["item"])
+        self.assertLess(rows["item"], rows["gate"])
+        self.assertLess(rows["gate"], rows["delivery"])
+        self.assertIn({"from": "delivery", "to": "lead"},
+                      [{"from": arrow["from"], "to": arrow["to"]} for arrow in self.figure["arrows"]])
+
+    def test_the_persons_three_steps_are_drawn(self):
+        text = {card["id"]: card["line"] for card in self.cards}
+        self.assertIn("Your first step", text["folder"])
+        self.assertIn("Your second step", text["parked"])
+        self.assertIn("Your third step", text["merge"])
 
     def test_the_single_run_figure_points_to_this_one_and_no_longer_draws_project_only_parts(self):
         single = load(ASSETS, "engineering-loop.json")
@@ -183,12 +206,21 @@ class OverviewFigure(unittest.TestCase):
         for label in loops:
             self.assertRegex(label, r"at most")
 
+    def test_the_lead_agent_and_the_run_step_are_drawn_each_with_its_actor(self):
+        boxes = {box["id"]: box for box in self.figure["boxes"]}
+        self.assertEqual(boxes["lead"]["actor"], ["AGENT"])
+        self.assertEqual(boxes["step"]["actor"], ["SCRIPT"])
+        self.assertIn("project_step.py run", boxes["step"]["line"])
+        self.assertNotIn("driver", boxes)
+        joined = {(arrow["from"], arrow["to"]) for arrow in self.figure["arrows"]}
+        self.assertLessEqual({("lead", "step"), ("step", "lead"), ("step", "pbranch"), ("step", "spec")}, joined)
+
     def test_the_root_readme_shows_the_overview_then_the_guardrails(self):
         self.assertTrue(os.path.exists(os.path.join(ASSETS, "overview.png")))
         with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
             text = handle.read()
         self.assertEqual(re.findall(r'<img src="([^"]+)"', text),
-                         ["docs/assets/overview.png", "docs/assets/guardrails.png"])
+                         ["docs/assets/hero.png", "docs/assets/overview.png", "docs/assets/guardrails.png"])
 
 
 class GuardrailsFigure(unittest.TestCase):
@@ -218,6 +250,13 @@ class GuardrailsFigure(unittest.TestCase):
         for tool in hooks.split("|"):
             self.assertIn(tool, hook_line)
 
+    def test_the_run_step_and_the_persons_three_steps_are_drawn(self):
+        names = {box["id"]: box["name"] for box in self.figure["boxes"]}
+        self.assertEqual([names[one][0] for one in ("approve", "unpark", "merge")], ["1", "2", "3"])
+        self.assertIn("project_step.py run", next(box["line"] for box in self.figure["boxes"] if box["id"] == "driver"))
+        gate = next(box for box in self.figure["boxes"] if box["id"] == "gate")
+        self.assertIn("the project branch moved by an agent's call", [chip["label"] for chip in gate["chips"]])
+
     def test_the_plugin_readme_shows_the_overview_and_the_guardrails(self):
         with open(os.path.join(PLUGIN, "README.md"), encoding="utf-8") as handle:
             text = handle.read()
@@ -229,3 +268,115 @@ class GuardrailsFigure(unittest.TestCase):
         for parts in (("README.md",), ("SECURITY.md",), ("docs", "architecture.md")):
             with open(os.path.join(ROOT, *parts), encoding="utf-8") as handle:
                 self.assertIn("guardrails.png", handle.read(), parts)
+
+
+def words(lines):
+    """Return the text of a banner's lines of spans, one string a line."""
+    return ["".join(span["t"] for span in line) for line in lines]
+
+
+class HeroFigure(unittest.TestCase):
+    """docs/assets/hero.json: the banner at the top of the root README."""
+
+    def setUp(self):
+        """Read the banner's text."""
+        self.figure = load(ASSETS, "hero.json")
+
+    def test_the_headline_is_the_decided_tagline_with_one_accent_word(self):
+        self.assertEqual(" ".join(words(self.figure["headline"])), "From idea to one governed pull request")
+        accents = [span["t"] for line in self.figure["headline"] for span in line if span.get("accent")]
+        self.assertEqual(accents, ["governed"])
+        with open(os.path.join(ROOT, "docs", "decisions.md"), encoding="utf-8") as handle:
+            self.assertIn("From idea to one governed pull request", handle.read())
+
+    def test_the_path_starts_at_the_idea_ends_with_the_persons_merge_and_marks_the_persons_steps_in_words(self):
+        steps = self.figure["steps"]
+        self.assertEqual((steps[0]["t"], steps[-1]["t"]), ("idea", "you merge"))
+        for step in steps:
+            self.assertEqual(bool(step.get("you")), step["t"].startswith("you "), step["t"])
+        self.assertIn("three", self.figure["aside"])
+
+    def test_the_ring_is_what_one_run_step_does_in_the_order_of_the_project_figure(self):
+        ring = self.figure["ring"]
+        self.assertEqual(ring["word"], "RUN")
+        self.assertEqual(ring["nodes"], ["checks", "item session", "merge check", "guard scan", "deliver"])
+        rows = {card["id"]: card["row"] for card in load(ASSETS, "project-loop.json")["cards"]}
+        self.assertEqual(sorted(("step", "item", "gate", "delivery"), key=rows.get), ["step", "item", "gate", "delivery"])
+        self.assertTrue(0 < ring["lit"] <= len(ring["nodes"]))
+
+    def test_it_loads_nothing_from_outside(self):
+        with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:
+            code = handle.read()
+        banner = code[code.index("const heroBanner"):code.index("const { HTML, DRAW } = F.layout")]
+        self.assertNotIn("http://", banner.replace("http://www.w3.org/2000/svg", ""))
+        self.assertNotIn("https://", banner)
+        self.assertNotIn("<link", banner)
+        self.assertNotIn("<image", banner)
+        self.assertNotRegex(json.dumps(self.figure), r"https?://")
+
+    def test_the_root_readme_shows_it_first_with_an_alt_text(self):
+        self.assertTrue(os.path.exists(os.path.join(ASSETS, "hero.png")))
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as handle:
+            found = re.search(r'<img src="docs/assets/hero.png" alt="([^"]+)"', handle.read())
+        self.assertTrue(found)
+        for text in words(self.figure["headline"]) + self.figure["ring"]["nodes"] + [s["t"] for s in self.figure["steps"]]:
+            self.assertIn(text.strip().lower(), found.group(1).lower())
+
+
+def luminance(colour):
+    """Return the relative luminance of a #RRGGBB colour (WCAG 2)."""
+    parts = [int(colour[at:at + 2], 16) / 255 for at in (1, 3, 5)]
+    red, green, blue = [part / 12.92 if part <= 0.04045 else ((part + 0.055) / 1.055) ** 2.4 for part in parts]
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(text, fill):
+    """Return the contrast ratio of a text colour on a fill (WCAG 2)."""
+    high, low = sorted((luminance(text), luminance(fill)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
+
+
+def text_pairs(palette):
+    """Return (text, fill, what) for every text colour the renderer draws on every fill."""
+    pairs = [(palette[text], fill, f"{text} on fill {name}") for name, fill in palette["fill"].items()
+             for text in ("ink", "soft")]
+    pairs += [(palette[text], palette["paper"], f"{text} on paper")
+              for text in ("ink", "soft", "muted", "accent", "highlight", "warm")]
+    pairs += [(palette[text], palette["deep"], f"{text} on a chip") for text in ("ink", "muted", "accent", "soft", "warm")]
+    pairs += [(palette[text], palette["raised"], f"{text} on the banner's lightest corner")
+              for text in ("ink", "soft", "muted", "highlight")]
+    pairs += [(palette["soft"], palette["band"], "soft on a band")]
+    pairs += [(palette["on_accent"], palette[fill], f"icon glyph on {fill}") for fill in ("accent", "ok")]
+    return pairs
+
+
+class Palette(unittest.TestCase):
+    """docs/assets/palette.json: the one palette of every figure, and the contrast of its text."""
+
+    def setUp(self):
+        """Read the palette."""
+        self.palette = load(ASSETS, "palette.json")
+
+    def test_it_is_chocks_palette(self):
+        chock = {"paper": "#0B1B33", "deep": "#081326", "raised": "#10254A", "panel": "#16284A", "line": "#2A3D63",
+                 "ink": "#FFFFFF", "soft": "#C7D2E3", "muted": "#94A3B8", "accent": "#38BDF8", "accent2": "#0EA5E9",
+                 "highlight": "#7DD3FC", "ok": "#5EEAD4", "warm": "#E8C77A", "warm2": "#F4A261", "on_accent": "#06182F"}
+        self.assertEqual({name: self.palette[name] for name in chock}, chock)
+
+    def test_every_text_colour_reads_on_every_fill_it_is_drawn_on(self):
+        for text, fill, what in text_pairs(self.palette):
+            self.assertGreaterEqual(contrast(text, fill), 4.5, what)
+
+    def test_the_renderer_has_no_colour_of_its_own(self):
+        with open(os.path.join(ASSETS, "engineering-loop.mjs"), encoding="utf-8") as handle:
+            code = handle.read()
+        self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b|#[0-9A-Fa-f]{3}\b|rgba?\(", code), [])
+        for name in ("overview", "project-loop", "guardrails", "engineering-loop", "hero"):
+            self.assertEqual(re.findall(r"#[0-9A-Fa-f]{6}\b", json.dumps(load(ASSETS, name + ".json"))), [], name)
+
+    def test_every_fill_a_figure_names_is_in_the_palette(self):
+        named = {card["fill"] for card in load(ASSETS, "project-loop.json")["cards"]}
+        for name in ("overview", "guardrails"):
+            named |= {box["fill"] for box in load(ASSETS, name + ".json")["boxes"]}
+        named |= {stage["id"] for stage in load(ASSETS, "engineering-loop.json")["stages"]} | {"you", "orchestrator"}
+        self.assertLessEqual(named, set(self.palette["fill"]))
