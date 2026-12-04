@@ -8,7 +8,7 @@
 | `git` | Any recent version |
 | GitHub CLI (`gh`) | Signed in. Setup tests it with a real call to your repo |
 | Python | 3.9 or later, as the plugin README states. The scripts use the standard library only; nothing is installed with `pip`. The live runs used Python 3.14.3 |
-| An operating system | Linux. macOS is untested. Windows is not supported yet (after the repo goes public), because its test suite and strict mode are not green there |
+| An operating system | Linux. macOS is untested. Windows is not supported yet, because its test suite and strict mode are not green there |
 | Your project's own toolchain | Whatever runs its tests |
 
 Chock is optional. See [Chock integration](chock-integration.md).

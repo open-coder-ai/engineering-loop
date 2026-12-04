@@ -1,0 +1,1554 @@
+{
+ "commands": {
+  "am": {
+   "long": {
+    "3way": "",
+    "abort": "",
+    "allow-empty": "",
+    "binary": "",
+    "committer-date-is-author-date": "",
+    "continue": "",
+    "directory": "=",
+    "empty": "=",
+    "exclude": "=",
+    "gpg-sign": "?",
+    "ignore-date": "",
+    "ignore-space-change": "",
+    "ignore-whitespace": "",
+    "include": "=",
+    "interactive": "",
+    "keep": "",
+    "keep-cr": "",
+    "keep-non-patch": "",
+    "message-id": "",
+    "no-3way": "",
+    "no-binary": "",
+    "no-committer-date-is-author-date": "",
+    "no-directory": "",
+    "no-exclude": "",
+    "no-gpg-sign": "",
+    "no-ignore-date": "",
+    "no-ignore-space-change": "",
+    "no-ignore-whitespace": "",
+    "no-include": "",
+    "no-interactive": "",
+    "no-keep": "",
+    "no-keep-cr": "",
+    "no-keep-non-patch": "",
+    "no-message-id": "",
+    "no-patch-format": "",
+    "no-quiet": "",
+    "no-rebasing": "",
+    "no-reject": "",
+    "no-rerere-autoupdate": "",
+    "no-resolvemsg": "",
+    "no-scissors": "",
+    "no-signoff": "",
+    "no-utf8": "",
+    "no-verify": "",
+    "no-whitespace": "",
+    "patch-format": "=",
+    "quiet": "",
+    "quit": "",
+    "quoted-cr": "=",
+    "rebasing": "",
+    "reject": "",
+    "rerere-autoupdate": "",
+    "resolved": "",
+    "resolvemsg": "=",
+    "scissors": "",
+    "show-current-patch": "?",
+    "signoff": "",
+    "skip": "",
+    "utf8": "",
+    "verify": "",
+    "whitespace": "="
+   },
+   "short": {
+    "3": [
+     "3way",
+     ""
+    ],
+    "C": [
+     "C",
+     "="
+    ],
+    "S": [
+     "gpg-sign",
+     "?"
+    ],
+    "b": [
+     "binary",
+     ""
+    ],
+    "c": [
+     "scissors",
+     ""
+    ],
+    "i": [
+     "interactive",
+     ""
+    ],
+    "k": [
+     "keep",
+     ""
+    ],
+    "m": [
+     "message-id",
+     ""
+    ],
+    "n": [
+     "no-verify",
+     ""
+    ],
+    "p": [
+     "p",
+     "="
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "r": [
+     "resolved",
+     ""
+    ],
+    "s": [
+     "signoff",
+     ""
+    ],
+    "u": [
+     "utf8",
+     ""
+    ]
+   }
+  },
+  "branch": {
+   "long": {
+    "abbrev": "?",
+    "all": "",
+    "color": "?",
+    "column": "?",
+    "contains": "=",
+    "copy": "",
+    "create-reflog": "",
+    "delete": "",
+    "edit-description": "",
+    "force": "",
+    "format": "=",
+    "ignore-case": "",
+    "list": "",
+    "merged": "=",
+    "move": "",
+    "no-abbrev": "",
+    "no-color": "",
+    "no-column": "",
+    "no-contains": "=",
+    "no-copy": "",
+    "no-create-reflog": "",
+    "no-delete": "",
+    "no-edit-description": "",
+    "no-force": "",
+    "no-format": "",
+    "no-ignore-case": "",
+    "no-list": "",
+    "no-merged": "=",
+    "no-move": "",
+    "no-omit-empty": "",
+    "no-points-at": "",
+    "no-quiet": "",
+    "no-recurse-submodules": "",
+    "no-set-upstream": "",
+    "no-set-upstream-to": "",
+    "no-show-current": "",
+    "no-sort": "",
+    "no-track": "",
+    "no-unset-upstream": "",
+    "no-verbose": "",
+    "omit-empty": "",
+    "points-at": "=",
+    "quiet": "",
+    "recurse-submodules": "",
+    "remotes": "",
+    "set-upstream": "",
+    "set-upstream-to": "=",
+    "show-current": "",
+    "sort": "=",
+    "track": "?",
+    "unset-upstream": "",
+    "verbose": "",
+    "with": "=",
+    "without": "="
+   },
+   "short": {
+    "C": [
+     "C",
+     ""
+    ],
+    "D": [
+     "D",
+     ""
+    ],
+    "M": [
+     "M",
+     ""
+    ],
+    "a": [
+     "all",
+     ""
+    ],
+    "c": [
+     "copy",
+     ""
+    ],
+    "d": [
+     "delete",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "i": [
+     "ignore-case",
+     ""
+    ],
+    "l": [
+     "list",
+     ""
+    ],
+    "m": [
+     "move",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "r": [
+     "remotes",
+     ""
+    ],
+    "t": [
+     "track",
+     "?"
+    ],
+    "u": [
+     "set-upstream-to",
+     "="
+    ],
+    "v": [
+     "verbose",
+     ""
+    ]
+   }
+  },
+  "checkout": {
+   "long": {
+    "conflict": "=",
+    "detach": "",
+    "force": "",
+    "guess": "",
+    "ignore-other-worktrees": "",
+    "ignore-skip-worktree-bits": "",
+    "merge": "",
+    "no-conflict": "",
+    "no-detach": "",
+    "no-force": "",
+    "no-guess": "",
+    "no-ignore-other-worktrees": "",
+    "no-ignore-skip-worktree-bits": "",
+    "no-merge": "",
+    "no-orphan": "",
+    "no-overlay": "",
+    "no-overwrite-ignore": "",
+    "no-patch": "",
+    "no-pathspec-file-nul": "",
+    "no-pathspec-from-file": "",
+    "no-progress": "",
+    "no-quiet": "",
+    "no-recurse-submodules": "",
+    "no-track": "",
+    "orphan": "=",
+    "ours": "",
+    "overlay": "",
+    "overwrite-ignore": "",
+    "patch": "",
+    "pathspec-file-nul": "",
+    "pathspec-from-file": "=",
+    "progress": "",
+    "quiet": "",
+    "recurse-submodules": "?",
+    "theirs": "",
+    "track": "?"
+   },
+   "short": {
+    "2": [
+     "ours",
+     ""
+    ],
+    "3": [
+     "theirs",
+     ""
+    ],
+    "B": [
+     "B",
+     "="
+    ],
+    "b": [
+     "b",
+     "="
+    ],
+    "d": [
+     "detach",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "l": [
+     "l",
+     ""
+    ],
+    "m": [
+     "merge",
+     ""
+    ],
+    "p": [
+     "patch",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "t": [
+     "track",
+     "?"
+    ]
+   }
+  },
+  "cherry-pick": {
+   "long": {
+    "abort": "",
+    "allow-empty": "",
+    "allow-empty-message": "",
+    "cleanup": "=",
+    "commit": "",
+    "continue": "",
+    "edit": "",
+    "ff": "",
+    "gpg-sign": "?",
+    "keep-redundant-commits": "",
+    "mainline": "=",
+    "no-allow-empty": "",
+    "no-allow-empty-message": "",
+    "no-cleanup": "",
+    "no-commit": "",
+    "no-edit": "",
+    "no-ff": "",
+    "no-gpg-sign": "",
+    "no-keep-redundant-commits": "",
+    "no-mainline": "",
+    "no-rerere-autoupdate": "",
+    "no-signoff": "",
+    "no-strategy": "",
+    "no-strategy-option": "",
+    "quit": "",
+    "rerere-autoupdate": "",
+    "signoff": "",
+    "skip": "",
+    "strategy": "=",
+    "strategy-option": "="
+   },
+   "short": {
+    "S": [
+     "gpg-sign",
+     "?"
+    ],
+    "X": [
+     "strategy-option",
+     "="
+    ],
+    "e": [
+     "edit",
+     ""
+    ],
+    "m": [
+     "mainline",
+     "="
+    ],
+    "n": [
+     "no-commit",
+     ""
+    ],
+    "r": [
+     "r",
+     ""
+    ],
+    "s": [
+     "signoff",
+     ""
+    ],
+    "x": [
+     "x",
+     ""
+    ]
+   }
+  },
+  "commit": {
+   "long": {
+    "ahead-behind": "",
+    "all": "",
+    "allow-empty": "",
+    "allow-empty-message": "",
+    "amend": "",
+    "author": "=",
+    "branch": "",
+    "cleanup": "=",
+    "date": "=",
+    "dry-run": "",
+    "edit": "",
+    "file": "=",
+    "fixup": "=",
+    "gpg-sign": "?",
+    "include": "",
+    "interactive": "",
+    "long": "",
+    "message": "=",
+    "no-ahead-behind": "",
+    "no-all": "",
+    "no-allow-empty": "",
+    "no-allow-empty-message": "",
+    "no-amend": "",
+    "no-author": "",
+    "no-branch": "",
+    "no-cleanup": "",
+    "no-date": "",
+    "no-dry-run": "",
+    "no-edit": "",
+    "no-file": "",
+    "no-fixup": "",
+    "no-gpg-sign": "",
+    "no-include": "",
+    "no-interactive": "",
+    "no-long": "",
+    "no-message": "",
+    "no-null": "",
+    "no-only": "",
+    "no-patch": "",
+    "no-pathspec-file-nul": "",
+    "no-pathspec-from-file": "",
+    "no-porcelain": "",
+    "no-post-rewrite": "",
+    "no-quiet": "",
+    "no-reedit-message": "",
+    "no-reset-author": "",
+    "no-reuse-message": "",
+    "no-short": "",
+    "no-signoff": "",
+    "no-squash": "",
+    "no-status": "",
+    "no-template": "",
+    "no-untracked-files": "",
+    "no-verbose": "",
+    "no-verify": "",
+    "null": "",
+    "only": "",
+    "patch": "",
+    "pathspec-file-nul": "",
+    "pathspec-from-file": "=",
+    "porcelain": "",
+    "post-rewrite": "",
+    "quiet": "",
+    "reedit-message": "=",
+    "reset-author": "",
+    "reuse-message": "=",
+    "short": "",
+    "signoff": "",
+    "squash": "=",
+    "status": "",
+    "template": "=",
+    "trailer": "=",
+    "untracked-files": "?",
+    "verbose": "",
+    "verify": ""
+   },
+   "short": {
+    "C": [
+     "reuse-message",
+     "="
+    ],
+    "F": [
+     "file",
+     "="
+    ],
+    "S": [
+     "gpg-sign",
+     "?"
+    ],
+    "a": [
+     "all",
+     ""
+    ],
+    "c": [
+     "reedit-message",
+     "="
+    ],
+    "e": [
+     "edit",
+     ""
+    ],
+    "i": [
+     "include",
+     ""
+    ],
+    "m": [
+     "message",
+     "="
+    ],
+    "n": [
+     "no-verify",
+     ""
+    ],
+    "o": [
+     "only",
+     ""
+    ],
+    "p": [
+     "patch",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "s": [
+     "signoff",
+     ""
+    ],
+    "t": [
+     "template",
+     "="
+    ],
+    "u": [
+     "untracked-files",
+     "?"
+    ],
+    "v": [
+     "verbose",
+     ""
+    ],
+    "z": [
+     "null",
+     ""
+    ]
+   }
+  },
+  "fetch": {
+   "long": {
+    "all": "",
+    "append": "",
+    "atomic": "",
+    "auto-gc": "",
+    "auto-maintenance": "",
+    "deepen": "=",
+    "depth": "=",
+    "dry-run": "",
+    "filter": "=",
+    "force": "",
+    "ipv4": "",
+    "ipv6": "",
+    "jobs": "=",
+    "keep": "",
+    "multiple": "",
+    "negotiate-only": "",
+    "negotiation-tip": "=",
+    "no-all": "",
+    "no-append": "",
+    "no-atomic": "",
+    "no-auto-gc": "",
+    "no-auto-maintenance": "",
+    "no-deepen": "",
+    "no-depth": "",
+    "no-dry-run": "",
+    "no-filter": "",
+    "no-force": "",
+    "no-jobs": "",
+    "no-keep": "",
+    "no-multiple": "",
+    "no-negotiate-only": "",
+    "no-negotiation-tip": "",
+    "no-porcelain": "",
+    "no-prefetch": "",
+    "no-progress": "",
+    "no-prune": "",
+    "no-prune-tags": "",
+    "no-quiet": "",
+    "no-recurse-submodules": "",
+    "no-recurse-submodules-default": "",
+    "no-server-option": "",
+    "no-set-upstream": "",
+    "no-shallow-exclude": "",
+    "no-shallow-since": "",
+    "no-show-forced-updates": "",
+    "no-stdin": "",
+    "no-submodule-prefix": "",
+    "no-tags": "",
+    "no-update-head-ok": "",
+    "no-update-shallow": "",
+    "no-upload-pack": "",
+    "no-verbose": "",
+    "no-write-commit-graph": "",
+    "no-write-fetch-head": "",
+    "porcelain": "",
+    "prefetch": "",
+    "progress": "",
+    "prune": "",
+    "prune-tags": "",
+    "quiet": "",
+    "recurse-submodules": "?",
+    "recurse-submodules-default": "=",
+    "refetch": "",
+    "refmap": "=",
+    "server-option": "=",
+    "set-upstream": "",
+    "shallow-exclude": "=",
+    "shallow-since": "=",
+    "show-forced-updates": "",
+    "stdin": "",
+    "submodule-prefix": "=",
+    "tags": "",
+    "unshallow": "",
+    "update-head-ok": "",
+    "update-shallow": "",
+    "upload-pack": "=",
+    "verbose": "",
+    "write-commit-graph": "",
+    "write-fetch-head": ""
+   },
+   "short": {
+    "4": [
+     "ipv4",
+     ""
+    ],
+    "6": [
+     "ipv6",
+     ""
+    ],
+    "P": [
+     "prune-tags",
+     ""
+    ],
+    "a": [
+     "append",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "j": [
+     "jobs",
+     "="
+    ],
+    "k": [
+     "keep",
+     ""
+    ],
+    "m": [
+     "multiple",
+     ""
+    ],
+    "n": [
+     "n",
+     ""
+    ],
+    "o": [
+     "server-option",
+     "="
+    ],
+    "p": [
+     "prune",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "t": [
+     "tags",
+     ""
+    ],
+    "u": [
+     "update-head-ok",
+     ""
+    ],
+    "v": [
+     "verbose",
+     ""
+    ]
+   }
+  },
+  "init": {
+   "long": {
+    "bare": "",
+    "initial-branch": "=",
+    "no-bare": "",
+    "no-initial-branch": "",
+    "no-object-format": "",
+    "no-quiet": "",
+    "no-separate-git-dir": "",
+    "no-template": "",
+    "object-format": "=",
+    "quiet": "",
+    "separate-git-dir": "=",
+    "shared": "?",
+    "template": "="
+   },
+   "short": {
+    "b": [
+     "initial-branch",
+     "="
+    ],
+    "q": [
+     "quiet",
+     ""
+    ]
+   }
+  },
+  "merge": {
+   "long": {
+    "abort": "",
+    "allow-unrelated-histories": "",
+    "autostash": "",
+    "cleanup": "=",
+    "commit": "",
+    "continue": "",
+    "edit": "",
+    "ff": "",
+    "ff-only": "",
+    "file": "=",
+    "gpg-sign": "?",
+    "into-name": "=",
+    "log": "?",
+    "message": "=",
+    "no-abort": "",
+    "no-allow-unrelated-histories": "",
+    "no-autostash": "",
+    "no-cleanup": "",
+    "no-commit": "",
+    "no-continue": "",
+    "no-edit": "",
+    "no-ff": "",
+    "no-gpg-sign": "",
+    "no-into-name": "",
+    "no-log": "",
+    "no-message": "",
+    "no-overwrite-ignore": "",
+    "no-progress": "",
+    "no-quiet": "",
+    "no-quit": "",
+    "no-rerere-autoupdate": "",
+    "no-signoff": "",
+    "no-squash": "",
+    "no-stat": "",
+    "no-strategy": "",
+    "no-strategy-option": "",
+    "no-summary": "",
+    "no-verbose": "",
+    "no-verify": "",
+    "no-verify-signatures": "",
+    "overwrite-ignore": "",
+    "progress": "",
+    "quiet": "",
+    "quit": "",
+    "rerere-autoupdate": "",
+    "signoff": "",
+    "squash": "",
+    "stat": "",
+    "strategy": "=",
+    "strategy-option": "=",
+    "summary": "",
+    "verbose": "",
+    "verify": "",
+    "verify-signatures": ""
+   },
+   "short": {
+    "F": [
+     "file",
+     "="
+    ],
+    "S": [
+     "gpg-sign",
+     "?"
+    ],
+    "X": [
+     "strategy-option",
+     "="
+    ],
+    "e": [
+     "edit",
+     ""
+    ],
+    "m": [
+     "message",
+     "="
+    ],
+    "n": [
+     "n",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "s": [
+     "strategy",
+     "="
+    ],
+    "v": [
+     "verbose",
+     ""
+    ]
+   }
+  },
+  "pull": {
+   "long": {
+    "all": "",
+    "allow-unrelated-histories": "",
+    "append": "",
+    "autostash": "",
+    "cleanup": "=",
+    "commit": "",
+    "deepen": "=",
+    "depth": "=",
+    "dry-run": "",
+    "edit": "",
+    "ff": "",
+    "ff-only": "",
+    "force": "",
+    "gpg-sign": "?",
+    "ipv4": "",
+    "ipv6": "",
+    "jobs": "?",
+    "keep": "",
+    "log": "?",
+    "negotiation-tip": "=",
+    "no-all": "",
+    "no-allow-unrelated-histories": "",
+    "no-append": "",
+    "no-autostash": "",
+    "no-cleanup": "",
+    "no-commit": "",
+    "no-deepen": "",
+    "no-depth": "",
+    "no-dry-run": "",
+    "no-edit": "",
+    "no-ff": "",
+    "no-force": "",
+    "no-gpg-sign": "",
+    "no-ipv4": "",
+    "no-ipv6": "",
+    "no-jobs": "",
+    "no-keep": "",
+    "no-log": "",
+    "no-negotiation-tip": "",
+    "no-progress": "",
+    "no-prune": "",
+    "no-quiet": "",
+    "no-rebase": "",
+    "no-recurse-submodules": "",
+    "no-server-option": "",
+    "no-set-upstream": "",
+    "no-shallow-exclude": "",
+    "no-shallow-since": "",
+    "no-show-forced-updates": "",
+    "no-signoff": "",
+    "no-squash": "",
+    "no-stat": "",
+    "no-strategy": "",
+    "no-strategy-option": "",
+    "no-summary": "",
+    "no-tags": "",
+    "no-update-shallow": "",
+    "no-upload-pack": "",
+    "no-verbose": "",
+    "no-verify": "",
+    "no-verify-signatures": "",
+    "progress": "",
+    "prune": "",
+    "quiet": "",
+    "rebase": "?",
+    "recurse-submodules": "?",
+    "refmap": "=",
+    "server-option": "=",
+    "set-upstream": "",
+    "shallow-exclude": "=",
+    "shallow-since": "=",
+    "show-forced-updates": "",
+    "signoff": "?",
+    "squash": "",
+    "stat": "",
+    "strategy": "=",
+    "strategy-option": "=",
+    "summary": "",
+    "tags": "",
+    "unshallow": "",
+    "update-shallow": "",
+    "upload-pack": "=",
+    "verbose": "",
+    "verify": "",
+    "verify-signatures": ""
+   },
+   "short": {
+    "4": [
+     "ipv4",
+     ""
+    ],
+    "6": [
+     "ipv6",
+     ""
+    ],
+    "S": [
+     "gpg-sign",
+     "?"
+    ],
+    "X": [
+     "strategy-option",
+     "="
+    ],
+    "a": [
+     "append",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "j": [
+     "jobs",
+     "?"
+    ],
+    "k": [
+     "keep",
+     ""
+    ],
+    "n": [
+     "n",
+     ""
+    ],
+    "o": [
+     "server-option",
+     "="
+    ],
+    "p": [
+     "prune",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "r": [
+     "rebase",
+     "?"
+    ],
+    "s": [
+     "strategy",
+     "="
+    ],
+    "t": [
+     "tags",
+     ""
+    ],
+    "v": [
+     "verbose",
+     ""
+    ]
+   }
+  },
+  "push": {
+   "long": {
+    "all": "",
+    "atomic": "",
+    "branches": "",
+    "delete": "",
+    "dry-run": "",
+    "exec": "=",
+    "follow-tags": "",
+    "force": "",
+    "force-if-includes": "",
+    "force-with-lease": "?",
+    "ipv4": "",
+    "ipv6": "",
+    "mirror": "",
+    "no-all": "",
+    "no-atomic": "",
+    "no-branches": "",
+    "no-delete": "",
+    "no-dry-run": "",
+    "no-exec": "",
+    "no-follow-tags": "",
+    "no-force": "",
+    "no-force-if-includes": "",
+    "no-force-with-lease": "",
+    "no-mirror": "",
+    "no-porcelain": "",
+    "no-progress": "",
+    "no-prune": "",
+    "no-push-option": "",
+    "no-quiet": "",
+    "no-receive-pack": "",
+    "no-recurse-submodules": "",
+    "no-repo": "",
+    "no-set-upstream": "",
+    "no-signed": "",
+    "no-tags": "",
+    "no-thin": "",
+    "no-verbose": "",
+    "no-verify": "",
+    "porcelain": "",
+    "progress": "",
+    "prune": "",
+    "push-option": "=",
+    "quiet": "",
+    "receive-pack": "=",
+    "recurse-submodules": "=",
+    "repo": "=",
+    "set-upstream": "",
+    "signed": "?",
+    "tags": "",
+    "thin": "",
+    "verbose": "",
+    "verify": ""
+   },
+   "short": {
+    "4": [
+     "ipv4",
+     ""
+    ],
+    "6": [
+     "ipv6",
+     ""
+    ],
+    "d": [
+     "delete",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "n": [
+     "dry-run",
+     ""
+    ],
+    "o": [
+     "push-option",
+     "="
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "u": [
+     "set-upstream",
+     ""
+    ],
+    "v": [
+     "verbose",
+     ""
+    ]
+   }
+  },
+  "rebase": {
+   "long": {
+    "abort": "",
+    "allow-empty-message": "",
+    "apply": "",
+    "autosquash": "",
+    "autostash": "",
+    "committer-date-is-author-date": "",
+    "continue": "",
+    "edit-todo": "",
+    "empty": "=",
+    "exec": "=",
+    "ff": "",
+    "force-rebase": "",
+    "fork-point": "",
+    "gpg-sign": "?",
+    "ignore-date": "",
+    "ignore-whitespace": "",
+    "interactive": "",
+    "keep-base": "",
+    "keep-empty": "",
+    "merge": "",
+    "no-allow-empty-message": "",
+    "no-autosquash": "",
+    "no-autostash": "",
+    "no-committer-date-is-author-date": "",
+    "no-exec": "",
+    "no-ff": "",
+    "no-force-rebase": "",
+    "no-fork-point": "",
+    "no-gpg-sign": "",
+    "no-ignore-date": "",
+    "no-ignore-whitespace": "",
+    "no-keep-base": "",
+    "no-keep-empty": "",
+    "no-onto": "",
+    "no-preserve-merges": "",
+    "no-quiet": "",
+    "no-reapply-cherry-picks": "",
+    "no-rebase-merges": "",
+    "no-rerere-autoupdate": "",
+    "no-reschedule-failed-exec": "",
+    "no-reset-author-date": "",
+    "no-root": "",
+    "no-signoff": "",
+    "no-stat": "",
+    "no-strategy": "",
+    "no-strategy-option": "",
+    "no-update-refs": "",
+    "no-verbose": "",
+    "no-verify": "",
+    "no-whitespace": "",
+    "onto": "=",
+    "preserve-merges": "",
+    "quiet": "",
+    "quit": "",
+    "reapply-cherry-picks": "",
+    "rebase-merges": "?",
+    "rerere-autoupdate": "",
+    "reschedule-failed-exec": "",
+    "reset-author-date": "",
+    "root": "",
+    "show-current-patch": "",
+    "signoff": "",
+    "skip": "",
+    "stat": "",
+    "strategy": "=",
+    "strategy-option": "=",
+    "update-refs": "",
+    "verbose": "",
+    "verify": "",
+    "whitespace": "="
+   },
+   "short": {
+    "C": [
+     "C",
+     "="
+    ],
+    "S": [
+     "gpg-sign",
+     "?"
+    ],
+    "X": [
+     "strategy-option",
+     "="
+    ],
+    "f": [
+     "force-rebase",
+     ""
+    ],
+    "i": [
+     "interactive",
+     ""
+    ],
+    "k": [
+     "keep-empty",
+     ""
+    ],
+    "m": [
+     "merge",
+     ""
+    ],
+    "n": [
+     "no-stat",
+     ""
+    ],
+    "p": [
+     "preserve-merges",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "r": [
+     "rebase-merges",
+     "?"
+    ],
+    "s": [
+     "strategy",
+     "="
+    ],
+    "v": [
+     "verbose",
+     ""
+    ],
+    "x": [
+     "exec",
+     "="
+    ]
+   }
+  },
+  "remote add": {
+   "long": {
+    "fetch": "",
+    "master": "=",
+    "mirror": "?",
+    "no-fetch": "",
+    "no-master": "",
+    "no-mirror": "",
+    "no-tags": "",
+    "no-track": "",
+    "tags": "",
+    "track": "="
+   },
+   "short": {
+    "f": [
+     "fetch",
+     ""
+    ],
+    "m": [
+     "master",
+     "="
+    ],
+    "t": [
+     "track",
+     "="
+    ]
+   }
+  },
+  "remote prune": {
+   "long": {
+    "dry-run": "",
+    "no-dry-run": ""
+   },
+   "short": {
+    "n": [
+     "dry-run",
+     ""
+    ]
+   }
+  },
+  "remote rename": {
+   "long": {
+    "no-progress": "",
+    "progress": ""
+   },
+   "short": {}
+  },
+  "remote update": {
+   "long": {
+    "no-prune": "",
+    "prune": ""
+   },
+   "short": {
+    "p": [
+     "prune",
+     ""
+    ]
+   }
+  },
+  "replace": {
+   "long": {
+    "convert-graft-file": "",
+    "delete": "",
+    "edit": "",
+    "force": "",
+    "format": "=",
+    "graft": "",
+    "list": "",
+    "no-force": "",
+    "no-format": "",
+    "no-raw": "",
+    "raw": ""
+   },
+   "short": {
+    "d": [
+     "delete",
+     ""
+    ],
+    "e": [
+     "edit",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "g": [
+     "graft",
+     ""
+    ],
+    "l": [
+     "list",
+     ""
+    ]
+   }
+  },
+  "reset": {
+   "long": {
+    "hard": "",
+    "intent-to-add": "",
+    "keep": "",
+    "merge": "",
+    "mixed": "",
+    "no-intent-to-add": "",
+    "no-patch": "",
+    "no-pathspec-file-nul": "",
+    "no-pathspec-from-file": "",
+    "no-quiet": "",
+    "no-recurse-submodules": "",
+    "no-refresh": "",
+    "patch": "",
+    "pathspec-file-nul": "",
+    "pathspec-from-file": "=",
+    "quiet": "",
+    "recurse-submodules": "?",
+    "refresh": "",
+    "soft": ""
+   },
+   "short": {
+    "N": [
+     "intent-to-add",
+     ""
+    ],
+    "p": [
+     "patch",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ]
+   }
+  },
+  "revert": {
+   "long": {
+    "abort": "",
+    "cleanup": "=",
+    "commit": "",
+    "continue": "",
+    "edit": "",
+    "gpg-sign": "?",
+    "mainline": "=",
+    "no-cleanup": "",
+    "no-commit": "",
+    "no-edit": "",
+    "no-gpg-sign": "",
+    "no-mainline": "",
+    "no-reference": "",
+    "no-rerere-autoupdate": "",
+    "no-signoff": "",
+    "no-strategy": "",
+    "no-strategy-option": "",
+    "quit": "",
+    "reference": "",
+    "rerere-autoupdate": "",
+    "signoff": "",
+    "skip": "",
+    "strategy": "=",
+    "strategy-option": "="
+   },
+   "short": {
+    "S": [
+     "gpg-sign",
+     "?"
+    ],
+    "X": [
+     "strategy-option",
+     "="
+    ],
+    "e": [
+     "edit",
+     ""
+    ],
+    "m": [
+     "mainline",
+     "="
+    ],
+    "n": [
+     "no-commit",
+     ""
+    ],
+    "r": [
+     "r",
+     ""
+    ],
+    "s": [
+     "signoff",
+     ""
+    ]
+   }
+  },
+  "stash branch": {
+   "long": {},
+   "short": {}
+  },
+  "switch": {
+   "long": {
+    "conflict": "=",
+    "create": "=",
+    "detach": "",
+    "discard-changes": "",
+    "force": "",
+    "force-create": "=",
+    "guess": "",
+    "ignore-other-worktrees": "",
+    "merge": "",
+    "no-conflict": "",
+    "no-create": "",
+    "no-detach": "",
+    "no-discard-changes": "",
+    "no-force": "",
+    "no-force-create": "",
+    "no-guess": "",
+    "no-ignore-other-worktrees": "",
+    "no-merge": "",
+    "no-orphan": "",
+    "no-overwrite-ignore": "",
+    "no-progress": "",
+    "no-quiet": "",
+    "no-recurse-submodules": "",
+    "no-track": "",
+    "orphan": "=",
+    "overwrite-ignore": "",
+    "progress": "",
+    "quiet": "",
+    "recurse-submodules": "?",
+    "track": "?"
+   },
+   "short": {
+    "C": [
+     "force-create",
+     "="
+    ],
+    "c": [
+     "create",
+     "="
+    ],
+    "d": [
+     "detach",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "m": [
+     "merge",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ],
+    "t": [
+     "track",
+     "?"
+    ]
+   }
+  },
+  "symbolic-ref": {
+   "long": {
+    "delete": "",
+    "no-delete": "",
+    "no-quiet": "",
+    "no-recurse": "",
+    "no-short": "",
+    "quiet": "",
+    "recurse": "",
+    "short": ""
+   },
+   "short": {
+    "d": [
+     "delete",
+     ""
+    ],
+    "m": [
+     "m",
+     "="
+    ],
+    "q": [
+     "quiet",
+     ""
+    ]
+   }
+  },
+  "update-ref": {
+   "long": {
+    "create-reflog": "",
+    "deref": "",
+    "no-create-reflog": "",
+    "no-deref": "",
+    "no-stdin": "",
+    "stdin": ""
+   },
+   "short": {
+    "d": [
+     "d",
+     ""
+    ],
+    "m": [
+     "m",
+     "="
+    ],
+    "z": [
+     "z",
+     ""
+    ]
+   }
+  },
+  "worktree add": {
+   "long": {
+    "checkout": "",
+    "detach": "",
+    "force": "",
+    "guess-remote": "",
+    "lock": "",
+    "no-checkout": "",
+    "no-detach": "",
+    "no-force": "",
+    "no-guess-remote": "",
+    "no-lock": "",
+    "no-orphan": "",
+    "no-quiet": "",
+    "no-reason": "",
+    "no-track": "",
+    "orphan": "",
+    "quiet": "",
+    "reason": "=",
+    "track": ""
+   },
+   "short": {
+    "B": [
+     "B",
+     "="
+    ],
+    "b": [
+     "b",
+     "="
+    ],
+    "d": [
+     "detach",
+     ""
+    ],
+    "f": [
+     "force",
+     ""
+    ],
+    "q": [
+     "quiet",
+     ""
+    ]
+   }
+  }
+ },
+ "comment": "Generated from git 2.43.0 `git <command> --help-all` by tools/gate_project_options.py: the options of each git command that writes a ref.",
+ "git": "2.43.0"
+}

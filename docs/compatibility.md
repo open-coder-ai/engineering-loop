@@ -43,7 +43,7 @@ Two parts are Claude Code only today:
 
 ## Operating systems
 
-Linux is supported; macOS is untested; Windows is not supported yet (after the repo goes public), because its test
+Linux is supported; macOS is untested; Windows is not supported yet, because its test
 suite and strict mode are not green there. The Windows notes and code paths below stay; Windows is unsupported for now.
 The tiers below are the evidence, not the support decision.
 

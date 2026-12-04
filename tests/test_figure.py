@@ -27,6 +27,9 @@ LIBRARIES = (
     "hidden_text.py", "project_unpark.py", "person_step.py",  # read by project_verify, project_run and the gate; not drawn alone
     "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
+    "gate_project.py", "gate_project_config.py", "gate_project_gh.py", "gate_project_graphql.py",
+    "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
+    "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
 )
 
 
