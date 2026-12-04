@@ -54,7 +54,7 @@ names what is left. Then carry on at step 2 from `status.json`; every step refus
 you the state, not a fault to work around.
 
 ## 4. Judge and finish
-1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" finish` and do what the idea-to-pr skill's `finish`
+1. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" finish` and do what the idea-to-pr skill's `finish`
    section says with its exit and its record.
 2. The judging step: start one fresh sub-agent that ran no item, and give it the record `project-verify.md`, the
    production repo on the project branch and `project-mode.md`. It judges each row the record leaves to the final

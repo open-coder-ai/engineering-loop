@@ -32,7 +32,7 @@ class ProjectLead(unittest.TestCase):
 
     def test_it_checks_then_starts_then_runs_each_item_then_finishes(self):
         order = ['check_backlog.py" verify-approval [project]', 'preflight.py" check [project]', STEP + "start",
-                 STEP + "run --item [W00N]", STEP + "tip", STEP + "resume", 'project_run.py" finish',
+                 STEP + "run --item [W00N]", STEP + "tip", STEP + "resume", STEP + "finish",
                  'project_verify.py" check [project folder]']
         places = [self.text.index(step) for step in order]
         self.assertEqual(places, sorted(places))
