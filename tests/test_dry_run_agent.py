@@ -534,6 +534,7 @@ class History(unittest.TestCase):
         self.count += 1
         tip = self.git(self.origin, "rev-parse", f"refs/heads/{self.BRANCH}")
         self.git(self.production, "checkout", "-q", "-B", f"loop/{self.count:03d}", tip)
+        done = tip
         for number in range(commits):
             done = self.commit(f"{item} {number}")
         self.push(done)
@@ -557,6 +558,7 @@ class History(unittest.TestCase):
     def run_of_three(self):
         """Play a whole correct run of three items; return the tip."""
         self.started()
+        tip = None
         for item in ("W001", "W002", "W003"):
             tip = self.deliver(item)
         self.leave(tip)
@@ -854,8 +856,11 @@ sys.exit(project_step.main())
 
     def test_a_real_step_starts_the_sandbox_project_with_no_override_on_its_command_line(self):
         step = [sys.executable, os.path.join(SCRIPTS, "project_step.py"), "start", "--repo", self.production]
-        done = subprocess.run(step, capture_output=True, text=True, check=False, env={**os.environ, **self.env},
-                              timeout=120)
+        tools = self.enterContext(tempfile.TemporaryDirectory())  # start refuses with no agent tool on the path
+        write(tools, "claude", "#!/bin/sh\nexit 0\n")
+        os.chmod(os.path.join(tools, "claude"), 0o700)
+        env = {**os.environ, **self.env, "PATH": tools + os.pathsep + os.environ["PATH"]}
+        done = subprocess.run(step, capture_output=True, text=True, check=False, env=env, timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("started: project branch project/tally", done.stdout)
 

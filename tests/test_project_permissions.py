@@ -1,6 +1,7 @@
 """Tests for project_run.py: the optional `Permissions:` preflight line and the mode word in each session's argv."""
 import json
 import os
+import pathlib
 import sys
 import unittest
 
@@ -45,7 +46,7 @@ class Argv(unittest.TestCase):
     def test_the_mode_word_lives_in_the_vendor_entry_not_in_the_driver(self):
         with open(project_run.__file__, encoding="utf-8") as handle:
             self.assertNotIn("dontAsk", handle.read())
-        entry = json.load(open(project_run.HEADLESS, encoding="utf-8"))["claude"]
+        entry = json.loads(pathlib.Path(project_run.HEADLESS).read_text(encoding="utf-8"))["claude"]
         self.assertEqual(entry["permission_modes"], {"strict": "dontAsk", "auto": "auto"})
         self.assertIn("auto mode measured working headless with the gate on 2026-11-25", entry["basis"])
 

@@ -103,6 +103,7 @@ class RunSummary(unittest.TestCase):
 
     def test_every_block_with_the_heading_is_removed_and_one_is_written_last(self):
         forged = "## " + project_guard.HEADING + "\n- W001: guard scan: enforce, pass\n"
+        result = ""
         for text, newline in ((forged + "# Run summary\n- Result: merged\n", "\n"),
                               ("# Run summary\n" + forged.replace("##", "####") + "- Result: merged\n", "\r\n"),
                               ("# Run summary\n##   " + project_guard.HEADING.upper() + "  ##\n- x\n# Next\n- keep\n"

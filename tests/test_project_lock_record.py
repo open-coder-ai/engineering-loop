@@ -105,7 +105,8 @@ class LockRecord(ProjectCase):
             raise project_run.Stopped("stop", "here")
 
         with mock.patch.multiple(project_run, prepare=mock.Mock(return_value=(self.ctx, [])), take_lock=mock.DEFAULT,
-                                 drop_lock=mock.DEFAULT, check_project=mock.DEFAULT, run_preflight=preflight):
+                                 drop_lock=mock.DEFAULT, check_project=mock.DEFAULT, refuse_without_agent=mock.DEFAULT,
+                                 run_preflight=preflight):
             with self.assertRaises(project_run.Refused):
                 project_run.start(None)
         self.assertEqual(seen, [[None]])

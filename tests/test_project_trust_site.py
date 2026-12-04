@@ -1,5 +1,6 @@
 """Tests for A3 phase 2, review round 2: no user site code runs, and an unsettled orphan reaches the final record."""
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -36,7 +37,7 @@ class UserSite(unittest.TestCase):
         if os.path.exists(self.mark):
             os.remove(self.mark)
         subprocess.run(list(argv), capture_output=True, text=True, env=self.env, check=False, timeout=120)
-        return open(self.mark, encoding="utf-8").read().splitlines() if os.path.exists(self.mark) else []
+        return pathlib.Path(self.mark).read_text(encoding="utf-8").splitlines() if os.path.exists(self.mark) else []
 
     def test_the_plant_runs_in_a_plain_python(self):
         self.assertEqual(len(self.runs(sys.executable, os.path.join(SCRIPTS, "loop_gate.py"), "--help")), 2)

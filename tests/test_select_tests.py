@@ -202,6 +202,7 @@ class FollowsImports(unittest.TestCase):
 
     def test_a_data_file_that_no_script_or_tool_names_runs_the_whole_suite(self):
         mapping = self.mapping(**{"areas.json": ["test_m0"]})
+        result = {}
         for graph in ({}, {node("other.json"): {node("reader")}}):
             result = select_tests.plan("pull_request", True, [f"{SCRIPTS}/areas.json"], mapping, self.SUITE, {}, graph)
             self.assertEqual(result["tier"], "full")

@@ -599,16 +599,33 @@ def untracked_file(specs, path):
     return run_git(specs, "ls-files", "--error-unmatch", "--", path)[0] != 0
 
 
+INDEX_LOCK_TRIES, INDEX_LOCK_PAUSE = 100, 0.05  # a git step waits up to ~5 s for another process's index.lock
+
+
+def waiting_out_index_lock(attempt):
+    """Call attempt() -> (exit code, what git said) until it succeeds or git's error stops naming index.lock.
+
+    Another run committing to the same repo holds index.lock for a moment; that is waited out, any other failure
+    (and a lock still held after INDEX_LOCK_TRIES tries) is returned as it is, for the caller to refuse.
+    """
+    for tried in range(1, INDEX_LOCK_TRIES + 1):
+        code, said = attempt()
+        if code == 0 or "index.lock" not in said or tried == INDEX_LOCK_TRIES:
+            break
+        time.sleep(INDEX_LOCK_PAUSE)
+    return code, said
+
+
 def must(paths, what, *args):
     """Run a git command in the specs repo, waiting out another process's index lock; fail saying what git answered."""
-    error = ""
-    for _ in range(100):
+    def attempt():
+        """Run the command once; return (exit code, git's error text)."""
         code, _, error = run_git(paths["specs"], *args)
-        if code == 0:
-            return
-        if "index.lock" not in error:
-            break
-        time.sleep(0.05)
+        return code, error
+
+    code, error = waiting_out_index_lock(attempt)
+    if code == 0:
+        return
     hint = " (set user.name and user.email for the specs repo)" if "user." in error or "identity" in error else ""
     raise Failed(f"could not {what} in {paths['specs']}{hint}: {error}")
 

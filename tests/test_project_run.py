@@ -4,6 +4,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import pathlib
 import shutil
 import signal
 import subprocess
@@ -396,7 +397,7 @@ class Unit(unittest.TestCase):
             self.assertIsNone(status["session"])
 
     def test_every_agent_with_a_headless_entry_names_a_prompt_and_a_list_slot(self):
-        for agent, entry in json.load(open(project_run.HEADLESS, encoding="utf-8")).items():
+        for agent, entry in json.loads(pathlib.Path(project_run.HEADLESS).read_text(encoding="utf-8")).items():
             self.assertIn("__PROMPT__", " ".join(entry["command"]), agent)
             self.assertIn("__ALLOWED__", " ".join(entry["command"]), agent)
 
@@ -1037,6 +1038,15 @@ class ProjectHarness(unittest.TestCase):
                 "--preflight", f"{sys.executable} {self.rc_script} {self.rc}",
                 "--gate-check", f"{sys.executable} {self.rc_script} {self.gate_rc}"]
 
+    def unrunnable_agent(self):
+        """Return a command that is on disk, so start accepts it, but that no session can be started from."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        path = os.path.join(folder, "agent-that-cannot-run")
+        write(folder, "agent-that-cannot-run", "\x00not a program\n")
+        os.chmod(path, 0o700)
+        return path
+
     def command(self, name, *extra):
         """Return the full command line of one driver command, ready to run."""
         return [sys.executable, os.path.join(SCRIPTS, "project_run.py"), name, "--repo", self.prod,
@@ -1079,7 +1089,7 @@ class Projects(ProjectHarness):
         self.assertEqual(self.events_seen().count("final"), 0)
         self.assertEqual(self.gh_state()["prs"], [])
         self.assertTrue(os.path.exists(os.path.join(self.folder, "project-verify.md")))
-        self.assertIn("| W003 | blocked |", open(os.path.join(self.project, "status.md"), encoding="utf-8").read())
+        self.assertIn("| W003 | blocked |", pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8"))
 
     def tamper_case(self, how, name):
         """Run a project whose first item's session edits one status file; check the stop and what it records."""
@@ -1203,7 +1213,7 @@ class Projects(ProjectHarness):
             handle.write("Note: filled in by the verifier\n")  # visible: the record holds no HTML comment
         code, out, err = self.driver("finish")
         self.assertEqual(code, 0, out + err)
-        self.assertIn("filled in by the verifier", open(self.record_path(), encoding="utf-8").read())
+        self.assertIn("filled in by the verifier", pathlib.Path(self.record_path()).read_text(encoding="utf-8"))
         self.run_git(self.prod, "fetch", "-q", "origin")
         self.run_git(self.prod, "checkout", "-q", "-B", "later", "origin/project/demo")
         write(self.prod, "LATER.txt", "x")
@@ -1211,7 +1221,7 @@ class Projects(ProjectHarness):
         self.run_git(self.prod, "commit", "-q", "-m", "later")
         self.run_git(self.prod, "push", "-q", "origin", "later:refs/heads/project/demo")
         self.assertEqual(self.driver("finish")[0], 0)
-        self.assertNotIn("filled in by the verifier", open(self.record_path(), encoding="utf-8").read())
+        self.assertNotIn("filled in by the verifier", pathlib.Path(self.record_path()).read_text(encoding="utf-8"))
 
     def test_finish_on_a_red_project_branch_writes_no_record_and_prints_no_command(self):
         self.assertEqual(self.driver("start")[0], 0)
@@ -1274,7 +1284,7 @@ class Projects(ProjectHarness):
         self.assertEqual(len(self.run_git(self.prod, "ls-remote", "--heads", "origin", "loop/*-w002").splitlines()), 1)
 
     def test_resume_refuses_while_the_earlier_session_still_runs_and_while_another_driver_holds_the_lock(self):
-        self.assertEqual(self.driver("start", "--agent-command", "no-such-agent-command-xyz")[0], 2)
+        self.assertEqual(self.driver("start", "--agent-command", self.unrunnable_agent())[0], 2)
         status = self.status()
         status["session"] = {"pid": os.getpid(), "started_at": "x"}
         write(self.project, "status.json", json.dumps(status))
@@ -1438,12 +1448,12 @@ class Projects(ProjectHarness):
         self.driver("start", *use)
         self.assertEqual(self.states()["W001"], "merged")
         self.assertEqual(self.states()["W002"], "merged")
-        self.assertEqual(open(calls, encoding="utf-8").read(), "x")
+        self.assertEqual(pathlib.Path(calls).read_text(encoding="utf-8"), "x")
         self.set_plan({})
         code, out, err = self.driver("resume", *use)
         self.assertEqual(code, 0, out + err)
         self.assertEqual(set(self.states().values()), {"merged"})
-        self.assertEqual(open(calls, encoding="utf-8").read(), "xx")
+        self.assertEqual(pathlib.Path(calls).read_text(encoding="utf-8"), "xx")
 
     def test_a_check_that_cannot_run_is_never_read_as_a_pass(self):
         code, _, err = self.driver("start", "--backlog-check", "no-such-command-xyz __FOLDER__")
@@ -1468,7 +1478,7 @@ class Projects(ProjectHarness):
         self.assertEqual(self.driver("resume", "--agent-command", self.agent_command)[0], 0)
 
     def test_stop_with_no_driver_running_leaves_nothing_behind(self):
-        self.driver("start", "--agent-command", "no-such-agent-command-xyz")
+        self.driver("start", "--agent-command", self.unrunnable_agent())
         code, out, _ = self.driver("stop")
         self.assertEqual(code, 0)
         self.assertIn("no driver is running", out)
@@ -1485,6 +1495,22 @@ class Projects(ProjectHarness):
         done = subprocess.run(command, capture_output=True, text=True, check=False, env={**os.environ, **self.env})
         self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
         self.assertIn("no headless command", done.stderr)
+
+    def test_start_refuses_with_the_reason_when_no_agent_tool_is_on_the_path(self):
+        missing = os.path.join(self.prod, "no-such-agent-tool")
+        for extra, program in (("--agent-command", missing), ("--agent", "claude")):
+            with self.subTest(extra=extra):
+                command = [sys.executable, os.path.join(SCRIPTS, "project_run.py"), "start", "--repo", self.prod,
+                           "--gh", self.gh, *self.checks()]
+                command += [extra, missing + " __PROMPT__"] if extra == "--agent-command" else [extra, "claude"]
+                bare = os.pathsep.join(folder for folder in os.environ["PATH"].split(os.pathsep)
+                                       if not os.path.exists(os.path.join(folder, "claude")))
+                env = {**os.environ, **self.env, "PATH": bare}
+                done = subprocess.run(command, capture_output=True, text=True, check=False, env=env, timeout=300)
+                self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+                self.assertIn("no agent tool on the path", done.stderr)
+                self.assertIn(os.path.basename(program) if extra == "--agent-command" else "claude", done.stderr)
+                self.assertFalse(os.path.exists(os.path.join(self.project, "status.json")))
 
     def test_a_session_cannot_forge_another_items_merged_result(self):
         self.set_plan({"W001": "also_forge:W005:merged"})
@@ -1596,8 +1622,8 @@ class Projects(ProjectHarness):
         code, out, err = self.driver("start")
         self.assertEqual(code, 0, out + err)
         self.assertEqual(self.status()["items"]["W001"]["agent_runs"], 5000)
-        self.assertIn("agent runs 5", open(os.path.join(self.project, "status.md"), encoding="utf-8").read())
-        self.assertIn("self-reported", open(os.path.join(self.project, "status.md"), encoding="utf-8").read())
+        self.assertIn("agent runs 5", pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8"))
+        self.assertIn("self-reported", pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8"))
 
     def test_sessions_tokens_and_cache_reads_are_what_the_driver_saw(self):
         self.driver("start")
@@ -1669,7 +1695,7 @@ class Projects(ProjectHarness):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = self.lock_ctx(tmp)
             project_run.take_lock(ctx)
-            held = json.load(open(ctx["lock"], encoding="utf-8"))
+            held = json.loads(pathlib.Path(ctx["lock"]).read_text(encoding="utf-8"))
             self.assertEqual((held["pid"], held["start"]), (os.getpid(), project_run.start_time(os.getpid())))
             self.assertEqual([name for name in os.listdir(os.path.dirname(ctx["lock"]))], ["demo.lock"])
             with self.assertRaises(project_run.Refused):
@@ -1683,7 +1709,7 @@ class Projects(ProjectHarness):
             os.makedirs(os.path.dirname(ctx["lock"]))
             write(os.path.dirname(ctx["lock"]), "demo.lock", json.dumps({"pid": 2 ** 22 + 1234, "start": "1"}))
             project_run.take_lock(ctx)
-            self.assertEqual(json.load(open(ctx["lock"], encoding="utf-8"))["pid"], os.getpid())
+            self.assertEqual(json.loads(pathlib.Path(ctx["lock"]).read_text(encoding="utf-8"))["pid"], os.getpid())
 
     @unittest.skipIf(project_run.start_time(os.getpid()) is None, "no process start time on this system")
     def test_a_live_pid_with_another_start_time_is_a_reused_pid_and_the_lock_is_stale(self):
@@ -1692,7 +1718,7 @@ class Projects(ProjectHarness):
             os.makedirs(os.path.dirname(ctx["lock"]))
             write(os.path.dirname(ctx["lock"]), "demo.lock", json.dumps({"pid": os.getpid(), "start": "1"}))
             project_run.take_lock(ctx)
-            self.assertEqual(json.load(open(ctx["lock"], encoding="utf-8"))["start"], project_run.start_time(os.getpid()))
+            self.assertEqual(json.loads(pathlib.Path(ctx["lock"]).read_text(encoding="utf-8"))["start"], project_run.start_time(os.getpid()))
 
     def test_a_lock_another_driver_creates_while_a_stale_one_is_judged_is_never_deleted(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1713,7 +1739,7 @@ class Projects(ProjectHarness):
             with mock.patch.object(project_run, "alive", alive):
                 with self.assertRaises(project_run.Refused):
                     project_run.take_lock(ctx)
-            self.assertEqual(open(ctx["lock"], encoding="utf-8").read(), fresh)
+            self.assertEqual(pathlib.Path(ctx["lock"]).read_text(encoding="utf-8"), fresh)
             self.assertEqual(os.listdir(folder), ["demo.lock"])
 
     def test_a_merged_claim_whose_delivery_is_refused_is_parked_and_no_later_item_runs(self):
@@ -1727,7 +1753,7 @@ class Projects(ProjectHarness):
         self.assertEqual(self.states()["W002"], "blocked")
         self.assertNotIn("session W002", self.events_seen())
         self.assertFalse(self.on_project_branch(first["commit"]))
-        shown = open(os.path.join(self.project, "status.md"), encoding="utf-8").read()
+        shown = pathlib.Path(os.path.join(self.project, "status.md")).read_text(encoding="utf-8")
         self.assertIn("| W001 | parked |", shown)
 
     def test_the_status_carries_the_attempts_and_the_time_an_item_used(self):

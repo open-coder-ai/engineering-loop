@@ -208,6 +208,7 @@ class Called(GitCase):
         for name, steps in (("one", [{"one/package-lock.json": "{}\n", "a.py": "x = 1\n"}]),
                             ("two", [{"a.py": "x = 1\n"}, {"two/package-lock.json": "{}\n"}])):
             base = self.git("rev-parse", "HEAD")
+            head = base
             for files in steps:
                 head = self.commit(files, name)
             record = project_guard.scan(self.repo, base, head)
@@ -228,7 +229,7 @@ class Called(GitCase):
 
     def test_more_commits_than_the_limit_is_not_run_and_the_reason_says_why(self):
         base = self.git("rev-parse", "HEAD")
-        head = self.commit({"a.py": "x = 1\n"}, "one")
+        self.commit({"a.py": "x = 1\n"}, "one")
         head = self.commit({"a.py": "x = 2\n"}, "two")
         with mock.patch.object(project_guard_run, "MAX_COMMITS", 1):
             record = project_guard.scan(self.repo, base, head)

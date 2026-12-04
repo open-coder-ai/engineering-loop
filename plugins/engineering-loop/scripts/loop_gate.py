@@ -2684,6 +2684,7 @@ class Judge:
                 found += self.hook_files("redirect", tokens[1:], folder)
             if tokens[0] == SCRIPT:  # the shell -c or eval itself, as the shell hands its text on
                 tokens = words(text) or tokens
+            hidden = None
             for _ in range(SCRIPT_DEPTH):
                 hidden = None if tokens[0].startswith("<") else gate_wrappers.hidden(tokens, program_name, command)
                 if not hidden or hidden[0] != "wrapper":
