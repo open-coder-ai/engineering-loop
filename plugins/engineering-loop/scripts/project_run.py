@@ -851,8 +851,10 @@ def output_of(path):
         return ""
 
 
-def run_command(argv, folder, env=None, base="", timeout=600):
+def run_command(argv, folder, env=None, base="", timeout=600, cwd=None):
     """Run an external check with __FOLDER__ and __BASE__ filled in; return its exit code, 2 when it cannot run.
+
+    It starts in cwd (the driver's own folder when None).
 
     It runs in its own process group; on a timeout the whole group is ended, not only the direct child.
     """
@@ -860,7 +862,7 @@ def run_command(argv, folder, env=None, base="", timeout=600):
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, encoding="utf-8", errors="replace", env=env, **flags)
+                                   text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd, **flags)
     except OSError:
         return 2
     join_job(process)
@@ -1341,9 +1343,9 @@ def check_project(ctx, expected, preflight=False):
     return seen
 
 
-def check_run(ctx, argv, label, timeout, env=None):
-    """Run one external check in the project folder; raise Refused when it cannot run, Stopped when it fails."""
-    code = run_command(argv, ctx["folder"], env, timeout=timeout)
+def check_run(ctx, argv, label, timeout, env=None, cwd=None):
+    """Run one external check on the project folder; raise Refused when it cannot run, Stopped when it fails."""
+    code = run_command(argv, ctx["folder"], env, timeout=timeout, cwd=cwd)
     if code == 2:
         raise Refused(f"{label} could not run")
     if code != 0:
@@ -1368,7 +1370,8 @@ def run_preflight(ctx, reason=None, status=None):
                 **({PROBE_USD: exact("usd", usd)} if usd is not None else {}),
                 **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
     try:
-        check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env)
+        # preflight.py's --repo defaults to "." so it starts in the production repo, not where the driver was started
+        check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env, cwd=ctx.get("production"))
     finally:
         if status is not None:
             count_probes(ctx, status)
