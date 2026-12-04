@@ -774,11 +774,11 @@ class FeatureNamesBesideItems(ItemRepo):
         self.assertIsNone(loop_paths.FEATURE_NAME.match("W001"))  # upper case: the feature grammar is lower case
         self.assertTrue(loop_paths.FEATURE_NAME.match("w001"))
 
-    def test_the_gate_still_reads_only_numbered_branches_until_the_grammar_piece_widens_it(self):
+    def test_the_gate_reads_named_branches_since_the_grammar_piece_widened_it(self):
         for legacy in ("loop/003-csv-export", "loop/12-x"):
             self.assertTrue(loop_gate.BRANCH.match(legacy), legacy)
             self.assertTrue(loop_paths.FEATURE_BRANCH.match(legacy), legacy)
-        self.assertIsNone(loop_gate.BRANCH.match("loop/csv-export"))
+        self.assertTrue(loop_gate.BRANCH.match("loop/csv-export"))  # widened on purpose by P5a: was assertIsNone
         self.assertTrue(loop_paths.FEATURE_BRANCH.match("loop/csv-export"))
 
     def test_the_project_branch_pattern_and_base_are_as_they_were(self):

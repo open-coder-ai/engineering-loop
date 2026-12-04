@@ -221,7 +221,8 @@ def item_branch(folder):
             return True
         if done.returncode != 0:
             return os.path.isdir(folder)
-        return bool(re.match(r"^(?:loop/\d+-|project/)", done.stdout.strip()))
+        name = done.stdout.strip()
+        return bool(loop_paths.FEATURE_BRANCH.match(name) or name.startswith("project/"))
     return cached(("branch", folder), compute)
 
 

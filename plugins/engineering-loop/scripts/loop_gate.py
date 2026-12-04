@@ -42,11 +42,37 @@ import project_verify
 import verify_record
 from loop_md import console_replace, stdin_text
 
-BRANCH = re.compile(r"^loop/([0-9]+)-", re.ASCII)
+BRANCH = loop_paths.FEATURE_BRANCH  # loop/[feature] and legacy loop/NNN-slug: group 1 is the name after loop/
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = gate_folders.LOOP_FILE
-LOOP_PREFIX = re.compile(r"^(?:refs/heads/|heads/)?loop/\d+-")
 HEADS = re.compile(r"^(?:refs/heads/|heads/)")  # git reads a partial ref heads/x as refs/heads/x
+
+
+class RefMatcher:
+    """A loop branch ref, read with the one branch grammar: an optional remote or heads/ prefix, then loop/[name]."""
+
+    def __init__(self, prefix):
+        self.prefix = prefix
+
+    def match(self, text):
+        """Return a match with group(1) the ref (loop/[name]) when text names a loop branch, else None."""
+        found = self.prefix.match(text)
+        named = BRANCH.match(text[found.end():]) if found else None
+        return Named(named.group(0)) if named else None
+
+
+class Named:
+    """What RefMatcher.match returns: group(1) is the whole loop/[name] ref."""
+
+    def __init__(self, ref):
+        self.ref = ref
+
+    def group(self, number=0):
+        """Return the ref."""
+        return self.ref
+
+
+LOOP_PREFIX = RefMatcher(re.compile(r"^(?:refs/heads/|heads/)?"))
 UNREAD_REF = re.compile(r"[*?\[]|\{[^}]*(?:,|\.\.)[^}]*\}")  # a glob or a brace list bash expands in a ref word
 DEFAULT_REF = re.compile(r"^(?:refs/)?(?:heads/|remotes/[^/]+/)?(?:origin/)?")  # a ref name as git expands it
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
@@ -75,7 +101,7 @@ LINK_TO_REFUSAL = ("loop settings: ln {name} makes a second name for {what}. The
                    "repo or the files git keeps its refs in is refused.")
 STEP_ENV = "<step-env>"  # a step script run with another loop home or specs repo than the session's (gate_step_env)
 SCRIPT = "<script>"  # the text a shell -c or an eval runs, read again for what the gate does not read
-LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
+LOOP_REF = RefMatcher(re.compile(r"^(?:[\w.-]+:)?"))
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
 PULL_ENDPOINT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge\b")
@@ -135,6 +161,8 @@ SCRIPT_LIMIT = 256 * 1024
 SCRIPT_DEPTH = 3
 ALIAS_DEPTH = 5
 HOOK_MARK = "# engineering-loop git hook: written by loop_gate.py git-hooks install"
+HOOK_VERSION = 2  # 2: a loop branch is loop/[a-z0-9]*, so a named one counts; 1 (no line) knew loop/NNN-* only
+HOOK_VERSION_LINE = re.compile(r"^# engineering-loop git hook version: (\S+)$", re.MULTILINE)
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
 KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh")
@@ -273,10 +301,30 @@ def names(output):
 
 
 def loop_branch(repo):
-    """Return the spec number when the repo is on a loop/[nnn]-[slug] branch, else None."""
+    """Return the name after loop/ when the repo is on a loop/[feature] or loop/[nnn]-[slug] branch, else None."""
     branch = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
     found = BRANCH.match((branch or "").strip())
     return found.group(1) if found else None
+
+
+def item_number(name):
+    """Return the spec number of a legacy loop/[nnn]-[slug] item run; a named feature has none, so is not judged."""
+    found = loop_paths.SPEC_FOLDER.match(name)
+    if not found:
+        raise CannotCheck(f"loop/{name} is an item run on a named branch: its project tests lock is not judged yet")
+    return int(found.group(1))
+
+
+def spec_folder(paths, name):
+    """Return the spec folder of the run on loop/[name]: a layout-2 feature by name, a layout-1 spec by number."""
+    try:
+        layout = loop_paths.layout_of(paths["folder"])
+        if layout == 2:
+            return loop_paths.feature_dir(paths, name)
+    except loop_paths.NotSet as error:
+        raise CannotCheck(str(error)) from error
+    number = loop_paths.SPEC_FOLDER.match(name)
+    return loop_paths.spec_dir(paths, number.group(1)) if number else None
 
 
 def specs_paths(repo):
@@ -504,7 +552,8 @@ def rule_spec_first(folder, number, changed):
         return []
     missing = [name for name in ("spec.md", "plan.md") if folder is None or read(os.path.join(folder, name)) is None]
     if missing:
-        where = folder or f"a {number}-[slug] folder in the specs repo"
+        where = folder or (f"a {number}-[slug] folder in the specs repo" if number.isdigit()
+                           else f"the folder of {number} in the specs repo")
         return [f"spec first: the production repo changed but {where} has no {' or '.join(missing)}. Write it first."]
     return []
 
@@ -826,8 +875,10 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     With agent (a command the hook judges), an item opens no pull request (rule 6): the step merges it.
     """
     named = BRANCH.match(branch or "")
-    number = loop_branch(repo) if branch is None else named.group(1) if named else None
-    if number is None:
+    name = loop_branch(repo) if branch is None else named.group(1) if named else None
+    legacy = loop_paths.SPEC_FOLDER.match(name or "")
+    number = legacy.group(1) if legacy else name
+    if name is None:
         final = project_branch(repo, branch) if event == "pr" and known(repo) else None
         if final:
             return rule_final_pr(repo, final, target() if callable(target) else target)
@@ -835,7 +886,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
             raise CannotCheck("not on a loop branch: nothing was checked")
         return []
     paths = specs_paths(repo)
-    folder = loop_paths.spec_dir(paths, number)
+    folder = spec_folder(paths, name)
     try:
         history = check_tests_locked.history_of(folder) if folder else None
     except check_tests_locked.HistoryUnreadable as error:
@@ -854,7 +905,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
-            findings += rule_project_lock(repo, folder, int(number), pending)
+            findings += rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
@@ -868,7 +919,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += rule_no_secret_files(repo, base, head)
     findings += rule_spec_first(folder, number, changed)
     if item:
-        findings += rule_project_lock(repo, folder, int(number), changed, head, unparked=True)
+        findings += rule_project_lock(repo, folder, item_number(name), changed, head, unparked=True)
     if event == "push":
         return findings
     if event == "merge" and not item:
@@ -1755,7 +1806,7 @@ def rewritten_ref(word, args, repo):
         for spec in push_operands(args):
             source, colon, destination = spec.lstrip("+").partition(":")
             target = (destination if colon else source) if deleting or colon and not source else None
-            if target and re.match(r"^(?:refs/heads/|heads/)?loop/", target):
+            if target and HEADS.sub("", target).startswith("loop/"):  # any name under loop/, not only a valid one
                 return target
     if word in ("fetch", "pull"):
         for spec in operands(args, "", ("--depth", "--upload-pack", "--receive-pack", "--jobs", "-j")):
@@ -3398,8 +3449,7 @@ class Judge:
         roots.add(loop_paths.production_root(os.environ.get("CLAUDE_PROJECT_DIR") or self.start or where))
         runs = []
         for root in sorted(root for root in roots if root and root != top):
-            branch = re.match(r"^loop/(\d+-.+)$", (git(root, "symbolic-ref", "--quiet", "--short", "HEAD",
-                                                       check=False) or "").strip())
+            branch = BRANCH.match((git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip())
             paths = None
             for read in ((loop_paths.resolve,) if branch else ()) + ((loop_paths.locate,) if any_branch else ()):
                 try:
@@ -3410,8 +3460,16 @@ class Judge:
                     paths = None
             if paths and os.path.realpath(paths["specs"]) == top:
                 folder = os.path.realpath(paths["folder"])
-                runs.append((top, folder, os.path.join(folder, branch.group(1)) if branch else None))
+                runs.append((top, folder, self.run_folder(paths, branch.group(1)) if branch else None))
         return runs
+
+    @staticmethod
+    def run_folder(paths, name):
+        """Return the folder the run on loop/[name] writes in; one not there yet is still its path, so it refuses."""
+        try:
+            return spec_folder(paths, name) or os.path.join(paths["folder"], name)
+        except (CannotCheck, loop_paths.NotSet):
+            return os.path.join(paths["folder"], name)
 
     def specs_rules(self, word, args, where):
         """Return the findings for staging or committing in the specs repo of a loop run: only the run's own folder."""
@@ -4317,10 +4375,11 @@ def person_step_answer(payload, command, repo):
 
 HOOK_SCRIPT = """#!/bin/sh
 __MARK__
+# engineering-loop git hook version: __VERSION__
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 GATE=__GATE__
 on_loop_branch() {
-  case "$(git symbolic-ref --quiet --short HEAD 2>&1)" in loop/[0-9]*-*) return 0;; esac
+  case "$(git symbolic-ref --quiet --short HEAD 2>&1)" in loop/[a-z0-9]*) return 0;; esac
   return 1
 }
 if [ ! -f "$GATE" ]; then
@@ -4366,8 +4425,15 @@ def hook_state(path):
 
 def hook_text(name):
     """Return the exact text git-hooks install writes for a hook: the same script, pointing at this plugin's gate."""
-    text = HOOK_SCRIPT.replace("__MARK__", HOOK_MARK).replace("__GATE__", shlex.quote(os.path.abspath(__file__)))
+    text = HOOK_SCRIPT.replace("__MARK__", HOOK_MARK).replace("__VERSION__", str(HOOK_VERSION))
+    text = text.replace("__GATE__", shlex.quote(os.path.abspath(__file__)))
     return text.replace("__ARGS__", HOOK_CHECKS[name])
+
+
+def hook_version(text):
+    """Return the version an installed hook's text states, or None when it states none (a hook of version 1)."""
+    found = HOOK_VERSION_LINE.search(text or "")
+    return found.group(1) if found else None
 
 
 def hooks_installed(repo):
@@ -4401,6 +4467,11 @@ def git_hooks(args):
             stale = "; but loop_gate.py is not at its path any more: install again" if (
                 state == "ours" and f"GATE={shlex.quote(gate)}\n" not in (read(os.path.join(folder, name)) or "")
             ) else ""
+            old = hook_version(read(os.path.join(folder, name))) if state == "ours" else None
+            if state == "ours" and old != str(HOOK_VERSION):
+                stale += (f"; stale: version {old or 'none'}, this plugin writes {HOOK_VERSION} (it misses a named "
+                          f"loop branch): run python3 {shlex.quote(gate)} git-hooks install --repo "
+                          f"{shlex.quote(os.path.abspath(args.repo))}")
             print(f"{name}: {shown}{stale}")
         print(HOOKS_LIMIT)
         return 0

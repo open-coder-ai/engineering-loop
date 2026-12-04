@@ -14,7 +14,7 @@ import loop_gate
 import loop_paths
 from loop_md import console_replace
 
-BRANCH = re.compile(r"^loop/(\d+)-")
+BRANCH = loop_paths.FEATURE_BRANCH
 ITEM_POLICY = re.compile(r"^\s*-\s*Item merges:\s*(.*)$", re.MULTILINE)
 PART = re.compile(r"[A-Za-z0-9_.-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")
@@ -40,7 +40,7 @@ def asked_for(text):
 
 
 def on_loop_branch(repo):
-    """Say whether the production repo is on a loop/[nnn]-... branch."""
+    """Say whether the production repo is on a loop/[feature] or legacy loop/[nnn]-[slug] branch."""
     return bool(BRANCH.match(loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or ""))
 
 
@@ -152,19 +152,22 @@ def as_text(data):
     return None if data is None else data.replace(b"\r\n", b"\n")
 
 
-def approved_preflight(paths):
-    """Return (preflight.md text, None) when approval.json lists the committed preflight.md, else (None, the reason)."""
-    folder, path = paths["folder"], os.path.join(paths["folder"], "project", "preflight.md")
-    approval = loop_gate.committed_file(folder, "project/approval.json")
+def approved_preflight(paths, split="project"):
+    """Return (preflight.md text, None) when approval.json lists the committed preflight.md, else (None, the reason).
+
+    The documents sit in project/ in layout 1 and in the split's folder in layout 2.
+    """
+    folder, path = paths["folder"], os.path.join(paths["folder"], split, "preflight.md")
+    approval = loop_gate.committed_file(folder, f"{split}/approval.json")
     if approval is None:
-        return None, f"the project has no approval.json committed in the specs repo ({folder}/project)"
+        return None, f"the project has no approval.json committed in the specs repo ({folder}/{split})"
     try:
         listed = json.loads(approval)["files"].get("preflight.md")
     except (ValueError, KeyError, TypeError, AttributeError):
         return None, "approval.json cannot be read as an approval"
     if not isinstance(listed, str):
         return None, "approval.json does not list preflight.md"
-    committed = as_text(loop_gate.committed_file(folder, "project/preflight.md"))
+    committed = as_text(loop_gate.committed_file(folder, f"{split}/preflight.md"))
     if committed is None:
         return None, "preflight.md is not committed in the specs repo"
     if as_text(loop_gate.working_file(path)) != committed:
@@ -178,7 +181,11 @@ def decide_item(repo, paths, item, found):
     """Return ('auto', None) or ('pr-only', reason) for an item's pull request into its project branch."""
     if found:
         return "pr-only", found[0]
-    text, why = approved_preflight(paths)
+    try:
+        split = item["base"].split("/", 1)[1] if loop_paths.layout_of(paths["folder"]) == 2 else "project"
+    except loop_paths.NotSet as error:
+        return "pr-only", str(error)
+    text, why = approved_preflight(paths, split)
     if text is None:
         return "pr-only", why
     if asked_for(text) != "auto":
@@ -198,7 +205,10 @@ def item_of(repo, paths):
     found = BRANCH.match(loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or "")
     if not found:
         return None, []
-    folder = loop_paths.spec_dir(paths, found.group(1))
+    try:
+        folder = loop_gate.spec_folder(paths, found.group(1))
+    except loop_gate.CannotCheck as error:
+        raise loop_paths.NotSet(str(error)) from error
     try:
         history = loop_gate.check_tests_locked.history_of(folder) if folder else None
     except loop_gate.check_tests_locked.HistoryUnreadable as error:
