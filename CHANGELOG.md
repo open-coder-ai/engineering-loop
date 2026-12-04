@@ -2,7 +2,8 @@
 
 All notable changes to the plugin are in this file, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The version is the plugin's `version` in `plugins/engineering-loop/.claude-plugin/plugin.json`. It is frozen until the
-maintainer starts release preparation (`tools/release_phase.json`), and no version has been tagged or released.
+maintainer starts release preparation (`tools/release_phase.json`), and no version has been released (one tag, `driver-baseline-2026-12-04`, marks the last version before the lead agent
+took over from the driver's own loop).
 
 When you change the plugin, add a line under `## Unreleased` in your pull request.
 
@@ -18,10 +19,14 @@ Version 0.1.0.
 - Setup, retro and dry-run skills: setup picks the specs repo and the settings once per repo; retro reports findings per
   agent across recent runs; the dry run is a real run of the loop in a local sandbox on one of five built-in use cases,
   ends with a pass or fail report and pushes nothing to a git host.
-- Project mode and its driver: a project folder (brief, rules, decisions, backlog, preflight, human checks) that a
-  person approves once (entered through `/engineering-loop:idea-to-pr`), then `project_run.py` starts one fresh
-  session per backlog item, checks and delivers each merged item to a project branch by fast-forward, and never opens or merges a pull request. A budget, a time limit,
-  stop and resume are enforced by the driver.
+- Project mode: a project folder (brief, rules, decisions, backlog, preflight, human checks) that a person approves
+  once (entered through `/engineering-loop:idea-to-pr`), then a lead agent in the person's session
+  (`/engineering-loop:project-lead`) runs `project_step.py run --item` for each backlog item: it checks, starts one
+  fresh session for the item, checks the result and delivers a merged item to a project branch by fast-forward, and
+  never opens or merges a pull request. A budget, a time limit, stop and resume are enforced by the steps, and the gate
+  refuses every other way to move the project branch. `project_run.py start`, the driver's own long process that runs
+  every item itself, stays in the code as the older way; one tag, `driver-baseline-2026-12-04`, marks the last version
+  before the lead agent took over.
 - Figures in `docs/assets`, drawn from their JSON files by `engineering-loop.mjs`: an overview of the whole flow from an idea to one pull request, the guardrails (where each control connects and what it protects), the project flow in detail, and one run of the loop.
 - The gate, `loop_gate.py`, a hook on Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls. On a `loop/` branch
   it refuses a commit, pull request or merge when tests no longer match their lock, loop files enter the production
@@ -33,11 +38,11 @@ Version 0.1.0.
   subcommand, must be plain literal text, on every branch (`scripts/gate_push.py`). It joins a backslash-newline continuation the way
   the shell does before it judges any command (`scripts/gate_lines.py`).
 - State protection: a write, edit or shell redirection onto the loop's own state files (`status.json`, `status.md`,
-  `approval.json`, `tests-lock.json`, `item.json`, the run log, the settings file) is refused, and the driver keeps a
+  `approval.json`, `tests-lock.json`, `item.json`, the run log, the settings file) is refused, and the steps keep a
   hash record of `status.json` and `status.md` as a second layer.
 - The guard scan, `guard_scan.py`, a check over the commits of a change that runs in report, enforce or off mode, with
   its first pack, `loop-basics`: credential patterns, secret-named files, unpinned CI actions, install scripts, a lockfile
-  edit with no manifest edit, hidden characters and unconditional test skips. The project driver runs it at merge.
+  edit with no manifest edit, hidden characters and unconditional test skips. The run step runs it at merge.
 - Guided intake: `/engineering-loop:idea-to-pr` asks for the design before the stack and writes the project folder
   with a person, with a UX design (`design.md` and
   one static mock per screen) when the project has screens, the stack and a `Runs on` section for where the project
@@ -60,8 +65,8 @@ Version 0.1.0.
   plugin's hook answers `ask` (deny where no prompt is assured, never `allow`) and records a one-use, ten-minute grant
   for the command line, which no session may write (`person_step.py`; limits in `SECURITY.md`).
 - A project runs from the app: the idea-to-pr session runs `approve` (the person allows it at the prompt), commits
-  the approval and the settings file, then runs the driver's `start` and `resume` as background commands and
-  `finish`; when a background command ends before the driver, `status` then `resume` delivers the remaining items.
+  the approval and the settings file, then, as the lead agent, runs `project_step.py` as background commands (`start`, `tip`, `run --item`, `resume`,
+  `finish`); when a background command ends before its step, `resume` then `tip` carries on with the remaining items.
 - A new project is approved once: intake runs `preflight.py repo` (the repository checks 2, 3, 5 and 6, needing no
   approval or backlog) before it writes the backlog and, for a new repository, drafts the bootstrap (CI workflow, test
   folders, one passing test) for the person to commit and push, then plans the items on top of it.

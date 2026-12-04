@@ -8,21 +8,21 @@ green there.
 | --- | --- | --- |
 | Dry run | `/engineering-loop:dry-run` | No |
 | One feature | `/engineering-loop:run <idea or #issue>` | A `loop/` branch and a pull request |
-| A whole project | `/engineering-loop:idea-to-pr`, then the driver | A project branch, then one pull request |
+| A whole project | `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` | A project branch, then one pull request |
 
 ## Two ways to start
 
 A direct run stays as it is: it needs no intake. The table says what each way has.
 
-| | Direct run: `/engineering-loop:run <idea or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then the driver |
+| | Direct run: `/engineering-loop:run <idea or #issue>` | Project flow: `/engineering-loop:idea-to-pr`, then `/engineering-loop:project-lead` |
 | --- | --- | --- |
 | Spec with its independent critic agent | Yes | Yes, for each item |
-| The loop's gate (tests locked, spec first, verified before merge) | Yes | Yes, and again on a fresh checkout when the driver accepts an item |
+| The loop's gate (tests locked, spec first, verified before merge) | Yes | Yes, and again on a fresh checkout when the run step accepts an item |
 | Verify against the exact commit | Yes | Yes, for each item |
 | A person merges | Yes, the pull request | Yes, the one final pull request |
 | Interactive intake (brief, design, stack, rules, backlog) | No: you give one idea or issue | Yes |
 | Approval hashed over every reviewed file | No | Yes (`approval.json`) |
-| Guard scan run by the driver at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
+| Guard scan run by the run step at merge | No | Yes, on every commit of each item (report-only unless the preflight says enforce) |
 
 Neither way merges for you.
 
@@ -69,7 +69,7 @@ makes a run ask nothing; its assumptions are listed at the top of the spec.
 
 ## 3. Run a whole project
 
-Project mode is the loop's main use: one approval, then an unattended run through a backlog.
+Project mode is the loop's main use: one approval, then a run through a backlog that a lead agent leads and the items run unattended.
 
 1. **Intake.** `/engineering-loop:idea-to-pr <idea or path to your documents>` talks with you and writes a project
    folder in the specs repo: brief, rules, decisions, backlog, preflight and human checks (plus a UX design when
@@ -87,28 +87,32 @@ Project mode is the loop's main use: one approval, then an unattended run throug
 3. **Preflight.** The session runs `check_backlog.py verify-approval` and `preflight.py check`, and reports each
    `FAIL`; it starts nothing until every check passes. Preflight does not fix anything; each `FAIL` says what you
    must do.
-4. **The driver.** The session runs it from the production repo as a background command, with the longest time
-   limit its tool allows:
+4. **The lead agent.** `/engineering-loop:project-lead` makes your session the project's lead. It runs, from the
+   production repo, `project_step.py start` (cuts `project/<slug>` from your default branch; it runs no item) and
+   `tip` (checks the suite on the branch), then `run --item <W00N>` for each ready backlog item, as a background
+   command with the longest time limit its tool allows, one item at a time:
 
    ```
-   python <plugin>/scripts/project_run.py start
+   python <plugin>/scripts/project_step.py run --item W001
    ```
 
-   It cuts `project/<slug>` from your default branch and starts one fresh headless session per backlog item. Each
-   item runs the single-feature loop on its own `loop/` branch. A passing item is delivered to the project branch
-   by fast-forward, with no pull request and no change to your default branch. If the background command ends
-   before the driver does, the session runs `project_run.py status`, then `resume`, which carries on from
-   `status.json` and delivers the remaining items. You can also run `start`, `resume` and `finish` in your own
-   terminal.
-5. **Stops.** `project_run.py status`, `stop` (after the current item) and `resume`. The driver stops by
-   itself at the project budget, after a set number of failed or parked items in a row, when the branch is red
-   after one repair run, and on a stall. The session tells you which stop it was. An item parked on a change to its
-   locked tests needs you: the session runs `project_run.py unpark --item <W00N>` and you approve it at the
-   prompt, which accepts that item's committed tests lock; then the session runs `resume`. Any other stop the
-   session reports to you to settle, and it runs `finish` only when you say so.
-6. **Finish.** `project_run.py finish`, run by the session, writes `project-verify.md` and prints the
-   `gh pr create` command. It opens and merges nothing. You read the record, fill it in, and open and merge the one
-   pull request. The gate refuses that pull request without a current record.
+   Each `run` makes its checks, starts one fresh headless session for the item (which runs the single-feature loop
+   on its own `loop/` branch), checks the result and delivers a passing item to the project branch by
+   fast-forward, with no pull request and no change to your default branch. The lead decides which item runs next
+   and reads each exit; the gate refuses the other ways to move the project branch that it can read (its limits are in
+   [SECURITY.md](../SECURITY.md)). If a background command ends
+   before its step does, the lead runs `project_step.py resume`, which carries on from `status.json`, then `tip`, and
+   goes on with the remaining items. You can also run any step in your own terminal.
+5. **Stops.** A step stops by itself (exit 1, and it names the stop) at the project budget, after a set number of
+   failed or parked items in a row, when the branch is red after one repair item, and on a stall; `project_run.py
+   stop` asks the project to stop after the current item. The lead tells you which stop it was. An item parked on a
+   change to its locked tests needs you: the lead runs `project_run.py unpark --item <W00N>` and you approve it at
+   the prompt, which accepts that item's committed tests lock; then it runs `resume` and the item again. Any other
+   stop the lead reports to you to settle, and it runs `finish` only when you say so.
+6. **Finish.** `project_step.py finish`, run by the lead, writes `project-verify.md` and prints the `gh pr create`
+   command. A fresh sub-agent that ran no item judges the rows the record leaves to the final session. The lead
+   opens and merges nothing. You read the record, fill it in, and open and merge the one pull request. The gate
+   refuses that pull request without a current record.
 
 Your steps are three: approve the folder at the prompt, lift a park on a tests lock at the prompt, and open and merge
 the final pull request.
@@ -128,7 +132,7 @@ guessed. An item that depends on a failed item is blocked.
 
 The sixth live project dry run (2026-11-26; Claude Code 2.1.332, a development build of the plugin, Windows PowerShell 5.1) merged all
 three items of the built-in case on the first attempt, with no command denied to an item session; the driver
-reported 1 h 22 min 5 s wall clock. That is one small case in a sandbox, not an average and not a real repository.
+(the loop that was then the only way to run a project) reported 1 h 22 min 5 s wall clock. That is one small case in a sandbox, not an average and not a real repository.
 The history of all six is in [Live project dry runs](dry-runs.md).
 
 ## Next

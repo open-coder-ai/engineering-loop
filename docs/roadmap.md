@@ -1,12 +1,12 @@
 # Roadmap
 
 Where the loop is heading, as of `main`. Nothing here has a date, and a later item may change or be
-dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version has been tagged or released.
+dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version has been released (one baseline tag, `driver-baseline-2026-12-04`, exists).
 
 ## In review
 
 No pull request is open. #81 (import Spec Kit, OpenSpec and BMAD specs as project intake, marked experimental) and
-#92 (the project driver runs the guard scan on every commit of an item) have merged.
+#92 (the project run step runs the guard scan on every commit of an item) have merged.
 
 ## Next
 
@@ -28,7 +28,7 @@ No pull request is open. #81 (import Spec Kit, OpenSpec and BMAD specs as projec
 - The standards marked as not yet built in [Standards](STANDARDS.md): SARIF export, an unsigned attestation of the
   verify record, Conventional Commits, check packs that cite OWASP and WCAG, design tokens and JUnit XML.
 - Guided intake for the idea stage.
-- A showcase: a real app built end to end by the project driver, with its project folder, status file and one final
+- A showcase: a real app built end to end by the lead agent and the run step, with its project folder, status file and one final
   pull request.
 - A worktree per item.
 
