@@ -62,7 +62,7 @@ about documentation on 2026-11-26. Several of the projects above document one or
 
 ## Where the loop is behind
 
-- It has not been tagged or released.
+- It has no release; one baseline tag, `driver-baseline-2026-12-04`, exists.
 - It has never run on a real repository. The six live project dry runs used a built-in case in a sandbox
   ([Live project dry runs](dry-runs.md)).
 - The lead agent and the run step are wired for Claude Code. The other ten agents are packaged and have never been installed.

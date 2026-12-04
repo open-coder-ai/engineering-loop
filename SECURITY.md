@@ -3,7 +3,7 @@
 ## Supported versions
 
 The plugin is pre-release. Its version is 0.1.0 and stays frozen at that value until the maintainer starts release
-preparation (`tools/release_phase.json`); no version has been tagged or released. It is installed from this
+preparation (`tools/release_phase.json`); no version has been released, and the one tag, `driver-baseline-2026-12-04`, marks the last version before the lead agent took over. It is installed from this
 repository's default branch, so only the latest commit on `main` gets security fixes, and a fix lands there without
 a version change while the version is frozen. The plugin's `version` is in
 `plugins/engineering-loop/.claude-plugin/plugin.json`.

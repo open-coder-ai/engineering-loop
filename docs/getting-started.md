@@ -99,7 +99,8 @@ Project mode is the loop's main use: one approval, then a run through a backlog 
    Each `run` makes its checks, starts one fresh headless session for the item (which runs the single-feature loop
    on its own `loop/` branch), checks the result and delivers a passing item to the project branch by
    fast-forward, with no pull request and no change to your default branch. The lead decides which item runs next
-   and reads each exit; the gate refuses every other way to move the project branch. If a background command ends
+   and reads each exit; the gate refuses the other ways to move the project branch that it can read (its limits are in
+   [SECURITY.md](../SECURITY.md)). If a background command ends
    before its step does, the lead runs `project_step.py resume`, which carries on from `status.json`, then `tip`, and
    goes on with the remaining items. You can also run any step in your own terminal.
 5. **Stops.** A step stops by itself (exit 1, and it names the stop) at the project budget, after a set number of

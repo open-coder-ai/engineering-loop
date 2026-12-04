@@ -52,9 +52,8 @@ Flags: `--repo` and `--specs` (and `--item` for `run`). A stop a person made is 
 
 ### `project_run.py`: a person's steps, and the older driver
 
-`project_run.py start` is the driver's own loop: one long process that runs every item itself, with the same per-item
-checks as `project_step.py run` and no lead agent. It stays in the code as the older way and is not the default. Its
-other commands are the person's steps and the status and stop requests the lead agent's session also uses, all run from
+`project_run.py start` is the driver's own loop, the older way and not the default (described in the plugin README,
+[Project steps](../plugins/engineering-loop/README.md#project-steps-project_steppy)). Its other commands are the person's steps and the status and stop requests the lead agent's session also uses, all run from
 the production repo. The `project-lead` skill runs the person's steps itself, written out in full, so you allow them at
 the permission prompt; you can run each in your own terminal instead.
 

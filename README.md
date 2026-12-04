@@ -17,19 +17,22 @@ First run, in your project (to try the loop first without touching any repo of y
 
     /engineering-loop:idea-to-pr add CSV export to the reports page
 
-**Status: pre-release.** Version 0.1.0, frozen until release preparation. One tag exists, `driver-baseline-2026-12-04`,
-the last version before the lead agent took over from the driver's own loop; no release will be made until after the
-first real project has run on the agent-led loop, and the plugin installs from `main`. Its test suite runs on Linux, and
-its live runs with Claude Code were witnessed on Windows with PowerShell 5.1 (see [Compatibility](docs/compatibility.md));
-macOS is untested, Windows is not supported yet, and ten other agents are packaged but not tested. It is for developers
-who already use a coding agent and want it to take a feature or a small project to a pull request they review and merge
-themselves. Its limits are listed in [SECURITY.md](SECURITY.md) and
+**Status: pre-release.** Version 0.1.0, frozen until release preparation. The plugin installs from `main`.
+One tag exists, `driver-baseline-2026-12-04`: the last version before the lead agent took over from the driver's own
+loop. No release will be made until the first real project has run on the agent-led loop.
+
+Its test suite runs on Linux. Its live runs with Claude Code were witnessed on Windows with PowerShell 5.1, but the
+Windows test suite and strict mode are not green, so Windows is not supported yet (see
+[Compatibility](docs/compatibility.md)). macOS is untested, and ten other agents are packaged but not tested.
+
+It is for developers who already use a coding agent and want it to take a feature or a small project to a pull request
+they review and merge themselves. Its limits are listed in [SECURITY.md](SECURITY.md) and
 [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
-<p><img src="docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then a lead agent in your session leads the project: it decides which item runs next, one item at a time, reads each exit and talks to you, and the gate refuses it moving the project branch itself. It stops and waits for you on a reached budget, several failed or parked items in a row, a red project branch after a repair item, or your stop. For each item it calls a step script, project_step.py run, which checks first, starts the item's own fresh session, judges it from git and alone merges it. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed; you lift a tests-lock park at the prompt, and the others go on. The run step's guard scan and merge check follow, then it delivers the item by fast-forward onto the project branch, and its exit goes back to the lead agent. With no item left a final record is written and a person opens one pull request; only a person merges it. Your steps are three: approve the folder, lift a park, and open and merge the one pull request; nothing else reaches the default branch. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, the lead agent an agent badge, the run step a script badge, and the stop, parked, pull request and merge boxes the human badge." width="100%"></p>
+<p><img src="docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then a lead agent in your session leads the project: it decides which item runs next, one item at a time, reads each exit and talks to you, and the gate refuses it moving the project branch itself. It stops and waits for you on a reached budget, several failed or parked items in a row, a red project branch after a repair item, or your stop. For each item it calls a step script, project_step.py run, which checks first, starts the item's own fresh session, judges it from git and alone merges it. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed; you lift a tests-lock park at the prompt, and the others go on. The run step's guard scan and merge check follow, then it delivers the item by fast-forward onto the project branch, and its exit goes back to the lead agent. With no item left a final record is written and a person opens one pull request; only a person merges it. Your steps are three: approve the folder, lift a park, and open and merge the one pull request; the gate refuses a push to the default branch, so a person's merge is the way in. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, the lead agent an agent badge, the run step a script badge, and the stop, parked, pull request and merge boxes the human badge." width="100%"></p>
 
-The table follows the figure, box by box. Rows 1 to 9 run in your own session (rows 7 and 9 are scripts that session
-runs for you), and rows 10 to 13 run in one fresh session per item that the run step starts.
+The table follows the figure, box by box. Rows 1 to 9 run in your own session (rows 7 and 8 are scripts that session
+runs for you, and row 9 is the lead agent running the run step), and rows 10 to 13 run in one fresh session per item that the run step starts.
 
 | # | Box in the figure | Who does it | Command | Agents started, in order | Output |
 | --- | --- | --- | --- | --- | --- |
@@ -49,7 +52,7 @@ runs for you), and rows 10 to 13 run in one fresh session per item that the run 
 | 14 | Project branch | no badge: the run step pushes | none | none | each item by fast-forward, no pull request |
 | 15 | Final record | script | `project_step.py finish`, which the lead runs when no item is left | none | `project-verify.md`, each merged commit checked against git; it prints the record check and the `gh pr create` command |
 | 16 | One pull request | human | `gh pr create` as printed, which you run; the gate refuses it without a current record | none | one pull request into the default branch |
-| 17 | Default branch | human | you merge | none | the default branch; nothing else reaches it |
+| 17 | Default branch | human | you merge | none | the default branch; the gate refuses a push to it, and the repo's own branch protection applies where you set it |
 
 What the figure does not draw:
 
@@ -74,16 +77,21 @@ project folder: a brief, rules, decisions and a backlog. You read it and approve
 prompt when your session runs the approval (or in your own terminal); the approval records a hash of every file, so an
 edit afterwards needs a new approval. Your session then leads the project (`/engineering-loop:project-lead`): a lead
 agent that decides which backlog item runs next and calls `project_step.py run --item` for it, a script that checks the
-item, starts its own fresh agent session, checks the result and alone delivers it to a project branch. The gate refuses
-every other way to move that branch. It stops at one pull request to your default branch, and only a person merges it. Your steps are three: approve the folder at the prompt, lift a park on an item's
-tests lock at the prompt, and open and merge that pull request. A new project first needs a one-time setup by you,
+item, starts its own fresh agent session, checks the result and alone delivers it to a project branch. The gate refuses the other ways of moving that branch that it can read; what it cannot read is listed in
+[SECURITY.md](SECURITY.md). It stops at one pull request to your default branch, and only a person merges it.
+
+Your steps are three: approve the folder at the prompt, lift a park on an item's tests lock at the prompt, and open and
+merge that pull request. Two more exist only for a fault, as the `project-lead` skill says: lifting a stop you made
+(`project_run.py resume --lift-stop`) and clearing the launch of a killed run (`project_run.py clear-session`).
+
+ A new project first needs a one-time setup by you,
 before the backlog is written so that you approve the folder once: the production repo on its remote with the default
 branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the default
 branch, and the preflight's commands passing on the default branch. The session checks each with `preflight.py repo`;
 for a new repository it drafts that bootstrap (the workflow, the test folders, one passing test) and you commit and
 push it.
 
-"Governed" means the loop's own gate refuses a commit, pull request or merge that breaks one of five rules (tests
+"Governed" means the loop's own gate refuses a commit, pull request or merge that it reads and that breaks one of five rules (tests
 locked, no loop files in your repo, no code without a spec, verified before merge, no secret-named files), and the
 run step checks each item against git, the verify record, the approval and the locked tests before it accepts it. The
 gate is a guard against mistakes, not a boundary, and today it is wired for Claude Code only; the limits are in the
@@ -123,7 +131,7 @@ For a single feature, with no intake, in any project:
 
 Nothing of the loop is written into the repo being built. Specs, plans, verify records, run summaries and settings
 go to a separate specs repo that you point the loop at; the production repo gets code and tests through a pull
-request, and nothing else.
+request, and the gate refuses loop files in it.
 
 The checks each agent applies are chosen by what a change touches (api, ui, data, security, infra, dependencies,
 ai, docs), not by a role given to the agent; see "Check packs" in the plugin README.

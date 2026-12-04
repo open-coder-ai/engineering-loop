@@ -66,7 +66,7 @@ not verified on a real install for this page.
 
 | Where | What |
 | --- | --- |
-| Your production repo | code and tests, on `loop/` branches, through a pull request. Nothing else |
+| Your production repo | code and tests, on `loop/` branches, through a pull request; the gate refuses loop files in it |
 | A specs repo you choose | specs, plans, verify records, run summaries, the project's settings file, project folders |
 | `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, the project's lock and stop files |
 

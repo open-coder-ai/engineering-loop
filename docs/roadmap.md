@@ -1,7 +1,7 @@
 # Roadmap
 
 Where the loop is heading, as of `main`. Nothing here has a date, and a later item may change or be
-dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version has been tagged or released.
+dropped. For what exists now, see the [Changelog](../CHANGELOG.md); no version has been released (one baseline tag, `driver-baseline-2026-12-04`, exists).
 
 ## In review
 

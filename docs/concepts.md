@@ -17,10 +17,10 @@ The words these pages use, each with the file that makes it true.
 
 | Term | Meaning |
 | --- | --- |
-| Production repo | The repo being built. It gets code and tests on `loop/<nnn>-<slug>` branches, through a pull request, and nothing else |
+| Production repo | The repo being built. It gets code and tests on `loop/<nnn>-<slug>` branches, through a pull request; the gate refuses loop files in it |
 | Specs repo | A separate repo you choose. It holds specs, plans, verify records, run summaries, the project's settings file and project folders |
 | `spec.md`, `plan.md`, `verify.md` | The three records of a run. Every requirement has an ID; `check_coverage.py` checks the IDs appear in the plan |
-| Tests lock | `tests-lock.json`: the sha256 of each task's test files. The agent that writes code cannot change them; a change needs a recorded reason and approver |
+| Tests lock | `tests-lock.json`: the sha256 of each task's test files. The gate refuses an agent's write to them that it sees,; a change needs a recorded reason and approver |
 | Verify record | `verify.md` names the full commit verified, the sha256 of `spec.md` and of the tests lock. A new commit makes it stale |
 | Run summary | `run-summary.md`: agent runs, findings, fix rounds, refusals and spend. Spend is the token count the tool reports, otherwise the summary says "unmeasured" |
 

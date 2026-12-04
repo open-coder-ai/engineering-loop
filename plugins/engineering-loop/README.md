@@ -47,10 +47,10 @@ is an **inner loop**, run by that stage's own skill: start the stage's agents, c
 send fixes back, commit. A skill is never an agent; it is the set of instructions the same orchestrator agent
 follows at that point, which is also why a stage can be run on its own.
 
-<p><img src="../../docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then a lead agent in your session leads the project: it decides which item runs next, one item at a time, reads each exit and talks to you, and the gate refuses it moving the project branch itself. It stops and waits for you on a reached budget, several failed or parked items in a row, a red project branch after a repair item, or your stop. For each item it calls a step script, project_step.py run, which checks first, starts the item's own fresh session, judges it from git and alone merges it. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed; you lift a tests-lock park at the prompt, and the others go on. The run step's guard scan and merge check follow, then it delivers the item by fast-forward onto the project branch, and its exit goes back to the lead agent. With no item left a final record is written and a person opens one pull request; only a person merges it. Your steps are three: approve the folder, lift a park, and open and merge the one pull request; nothing else reaches the default branch. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, the lead agent an agent badge, the run step a script badge, and the stop, parked, pull request and merge boxes the human badge." width="100%"></p>
+<p><img src="../../docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then a lead agent in your session leads the project: it decides which item runs next, one item at a time, reads each exit and talks to you, and the gate refuses it moving the project branch itself. It stops and waits for you on a reached budget, several failed or parked items in a row, a red project branch after a repair item, or your stop. For each item it calls a step script, project_step.py run, which checks first, starts the item's own fresh session, judges it from git and alone merges it. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed; you lift a tests-lock park at the prompt, and the others go on. The run step's guard scan and merge check follow, then it delivers the item by fast-forward onto the project branch, and its exit goes back to the lead agent. With no item left a final record is written and a person opens one pull request; only a person merges it. Your steps are three: approve the folder, lift a park, and open and merge the one pull request; the gate refuses a push to the default branch, so a person's merge is the way in. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, the lead agent an agent badge, the run step a script badge, and the stop, parked, pull request and merge boxes the human badge." width="100%"></p>
 
-The table follows the figure, box by box. Rows 1 to 9 run in your own session (rows 7 and 9 are scripts that session
-runs for you), and rows 10 to 13 run in one fresh session per item that the run step starts.
+The table follows the figure, box by box. Rows 1 to 9 run in your own session (rows 7 and 8 are scripts that session
+runs for you, and row 9 is the lead agent running the run step), and rows 10 to 13 run in one fresh session per item that the run step starts.
 
 | # | Box in the figure | Who does it | Command | Agents started, in order | Output |
 | --- | --- | --- | --- | --- | --- |
@@ -70,7 +70,7 @@ runs for you), and rows 10 to 13 run in one fresh session per item that the run 
 | 14 | Project branch | no badge: the run step pushes | none | none | each item by fast-forward, no pull request |
 | 15 | Final record | script | `project_step.py finish`, which the lead runs when no item is left | none | `project-verify.md`, each merged commit checked against git; it prints the record check and the `gh pr create` command |
 | 16 | One pull request | human | `gh pr create` as printed, which you run; the gate refuses it without a current record | none | one pull request into the default branch |
-| 17 | Default branch | human | you merge | none | the default branch; nothing else reaches it |
+| 17 | Default branch | human | you merge | none | the default branch; the gate refuses a push to it, and the repo's own branch protection applies where you set it |
 
 What the figure does not draw:
 
@@ -472,7 +472,7 @@ With no Chock the loop still runs on its own rules. See `docs/chock-integration.
 
 ## What it keeps from the work loop
 - Maker and checker are never the same session; agents pass files, not conversation.
-- Tests first; the agent that writes code cannot change the tests.
+- Tests first; the gate refuses the agent's change to the locked tests that it reads (limits: `gate-layers.md`).
 - The orchestrator agent never accepts a report: it runs the tests and reads the diff itself.
 - Agents decide and log every decision; you are asked only about ambiguous intent or architectural impact, once.
 - Small tasks use fewer agents, chosen from a sizing block of facts; escalation is upward only.
@@ -529,7 +529,8 @@ before and after its session, its own fresh session, and its delivery; the lead 
 item at a time, after you approve the folder at the app's permission prompt. It never opens or merges a pull request,
 never pushes to the default branch, and in the project folder it edits only `status.json` and `status.md`, commits
 the project's `tests-lock.json` as items merge, and writes the final record `project-verify.md` at `finish`. The gate
-refuses every other way to merge, push or open a pull request for a project branch, so only a step moves it.
+refuses the other ways to merge, push or open a pull request for a project branch that it can read, so a step is the
+way it allows (its limits are in `SECURITY.md` and `gate-layers.md`).
 
 **The older way.** `project_run.py start` is the driver's own loop: one long process that makes the same per-item
 checks, starts every item itself and needs no lead agent. It stays in the code, and `status`, `stop`, `unpark`,

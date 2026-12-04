@@ -53,7 +53,7 @@ A repo gets repo-level guardrails in one of two ways:
 | Never skip hooks | `block-no-verify`, `block-hook-bypass-in-files` | pre-tool, commit | production |
 | Agents do not edit their own guardrails or settings | `protect-agent-config` | pre-tool | production |
 | Sub-agents never run with permissions bypassed | `block-unguarded-agent-spawn`, `block-wildcard-agent-permissions` | pre-tool, commit | production |
-| The implementer cannot weaken tests to go green | `protect-test-integrity`, `block-test-skips` | commit, agent write | draft |
+| A change that weakens tests to go green is refused | `protect-test-integrity`, `block-test-skips` | commit, agent write | draft |
 | No secrets in code, tests or logs | `scan-secrets` | commit, agent write | production |
 | No destructive commands | `block-destructive-commands` | pre-tool, commit | production |
 | CI checks are not weakened by the thing they check | `protect-ci-workflows`, `pin-github-actions` | pre-tool, commit | production |
