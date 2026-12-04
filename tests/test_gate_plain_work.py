@@ -132,6 +132,12 @@ class SameLink(Round4):
         self.refused(f"python3 {PATHS} set --specs {self.other.name}/specs2 --init", "loop_paths.py set", env)
         self.refused(f"python3 {PATHS} set --specs {self.specs} --name other", "loop_paths.py set", env)
 
+    def test_a_set_to_the_sessions_specs_repo_is_refused_where_the_saved_link_names_another(self):
+        env = {"ENGINEERING_LOOP_HOME": self.home}
+        other = os.path.join(self.other.name, "specs2")
+        self.real(f"python3 {PATHS} set --specs {other} --init", env)
+        self.refused(f"python3 {PATHS} set --specs {self.specs}", "loop_paths.py set")
+
 
 class ReadBesideAWrite(Round4):
     """A3. The broad rule: a remover or a writer given only plain words gets those words and no others."""
@@ -189,7 +195,8 @@ class QuotedWords(Round4):
                      "rm $'" + self.record.replace(".state", "\\x2estate") + "'", f"sudo rm $'{self.record}'",
                      "rm $'" + self.record.replace("/", "\\057") + "'", f"bash -c \"rm \\$'{self.record}'\"",
                      f"echo x > $'{self.status}'", f"cp x.json ${{x:-{self.approval}}}",
-                     f"rm ${{x:-${{y:-{self.record}}}}}", f"rm ${{x:-$'{self.record}'}}"]
+                     f"rm ${{x:-${{y:-{self.record}}}}}", f"rm ${{x:-$'{self.record}'}}", f"rm ${{1:-{self.record}}}",
+                     f"rm ${{@:-{self.record}}}", f"rm ${{a[0]:-{self.record}}}"]
         for command in commands:
             self.refused(command)
         for command in commands[:3]:

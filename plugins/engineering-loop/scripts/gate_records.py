@@ -247,8 +247,9 @@ def aim(command):
 
 ESCAPES = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
 CODED = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|c(.)|(.))", re.S)
-CODED_WORD = re.compile(r"\$['\"]|\$\{[A-Za-z_][A-Za-z_0-9]*:?[-=+]")  # a line literal() may read otherwise
-DEFAULTED = re.compile(r"\$\{[A-Za-z_][A-Za-z_0-9]*:?[-=+]")
+NAME = r"(?:[A-Za-z_][A-Za-z_0-9]*(?:\[[^\]{}]*\])?|[0-9]+|[@*])"  # a variable, an array's element, a positional
+CODED_WORD = re.compile(r"\$['\"]|\$\{" + NAME + r":?[-=+]")  # a line literal() may read otherwise
+DEFAULTED = re.compile(r"\$\{" + NAME + r":?[-=+]")
 
 
 def ansi(body):

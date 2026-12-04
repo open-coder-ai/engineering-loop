@@ -3148,9 +3148,10 @@ class Judge:
 
     @staticmethod
     def same_link(words, folder):
-        """Say whether a loop_paths.py set leaves a repo's link as it is: the specs folder and the folder name its
-        words give are the ones the repo is read by now, and no saved default changes. A word the gate cannot read,
-        or a repo with no link yet, is not the same."""
+        """Say whether a loop_paths.py set leaves a repo's link as it is: the specs folder its words give is the one
+        every source names now (the session's variable, the saved entry, the saved default), the folder name is the
+        one the repo is read by, and no saved default changes. A word the gate cannot read, or a repo with no link
+        yet, is not the same."""
         given, index = {}, 0
         while index < len(words):
             name, joined, value = words[index].partition("=")
@@ -3165,9 +3166,13 @@ class Judge:
         try:
             now = loop_paths.locate(os.path.join(folder, os.path.expanduser(given.get("--repo", "."))), owners=False)
             specs = os.path.realpath(os.path.join(folder, os.path.expanduser(given["--specs"])))
+            saved = loop_paths.load()
+            entry = saved["projects"].get(now["key"]) or loop_paths.saved_by_folder(saved, now["production"])
+            named = [os.environ.get(loop_paths.ENV_SPECS), entry.get("specs"), saved.get("default")]
+            named = [os.path.realpath(os.path.expanduser(str(value))) for value in named if value]
         except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
             return False
-        return specs == now["specs"] and given.get("--name", now["project"]) == now["project"]
+        return all(path == specs for path in named) and given.get("--name", now["project"]) == now["project"]
 
     def home_git(self, rest, index, folder, where, word):
         """Return the refusal for a git command run in the loop's home, or on a path in it: -C, --git-dir,
