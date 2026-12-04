@@ -1,0 +1,28 @@
+{
+ "_": "Every word of the README banner (hero.png). engineering-loop.mjs draws it (node docs/assets/engineering-loop.mjs hero) with the colours of palette.json and fonts already on the machine; it loads nothing from outside. tests/test_figure.py checks its words against the decided tagline and the project figure.",
+ "layout": "hero",
+ "width": 880,
+ "height": 372,
+ "name": "Open Coder Engineering Loop",
+ "eyebrow": "AGENTS BUILD · SCRIPTS CHECK · YOU MERGE",
+ "headline": [
+  [{"t": "From idea to one"}],
+  [{"t": "governed", "accent": true}, {"t": " pull request"}]
+ ],
+ "description": [
+  [{"t": "You approve the plan once. A lead agent runs each backlog"}],
+  [{"t": "item in its own fresh session, and "}, {"t": "a script checks every item", "em": true}],
+  [{"t": "before it merges", "em": true}, {"t": ". You open and merge one pull request."}]
+ ],
+ "steps": [
+  {"t": "idea"}, {"t": "intake"}, {"t": "you approve", "you": true}, {"t": "run each item"}, {"t": "verify"},
+  {"t": "final pull request"}, {"t": "you merge", "you": true}
+ ],
+ "aside": "your steps are three: approve the folder, lift a park, open and merge the pull request",
+ "ring": {
+  "word": "RUN",
+  "caption": ["one item, then the next,", "until the backlog is done"],
+  "nodes": ["checks", "item session", "merge check", "guard scan", "deliver"],
+  "lit": 2
+ }
+}

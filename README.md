@@ -1,5 +1,7 @@
 # Open Coder Engineering Loop
 
+<p><img src="docs/assets/hero.png" alt="Open Coder Engineering Loop: from idea to one governed pull request. Agents build, scripts check, you merge. You approve the plan once; a lead agent runs each backlog item in its own fresh session, and a script checks every item before it merges; you open and merge one pull request. The path of a project, left to right: idea, intake, you approve, run each item, verify, final pull request, you merge; your steps are three: approve the folder, lift a park, open and merge the pull request. Beside it a dotted ring with five numbered nodes shows what one run does for one item, then the next, until the backlog is done: 1 checks, 2 item session, 3 merge check, 4 guard scan, 5 deliver." width="100%"></p>
+
 **From idea to one governed pull request.**
 
 Approve the plan once. Agents build on one branch under enforced guardrails. You review one pull request.
