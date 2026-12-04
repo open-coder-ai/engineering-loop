@@ -25,6 +25,7 @@ LIBRARIES = (
     "import_spec_bmad.py", "import_spec_common.py", "import_spec_openspec.py", "import_spec_speckit.py", "import_spec_write.py", "verify_sweep.py",
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py",  # read by project_verify, project_run and the gate; not drawn alone
+    "dry_run_agent.py",  # dry_run.py's agent-led mode; part of the dry run, which is not drawn
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
 )
 

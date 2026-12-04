@@ -12,6 +12,7 @@ import tempfile
 
 import check_backlog
 import check_tests_locked
+import dry_run_agent
 import loop_gate
 import loop_paths
 import project_guard
@@ -205,6 +206,9 @@ def start(args):
     case = load_case(args.case)
     if getattr(args, "permissions", None) and case.get("kind") != "project":
         raise Stop(f"--permissions sets a project case's item sessions; {case['name']} is not a project case")
+    lead = getattr(args, "lead", None) or "driver"
+    if lead != "driver" and case.get("kind") != "project":
+        raise Stop(f"--lead agent leads a project case; {case['name']} is not a project case")
     if args.dir:
         sandbox = os.path.realpath(args.dir)
         refuse_location(sandbox)
@@ -221,6 +225,7 @@ def start(args):
     origin, production, specs = (os.path.join(sandbox, name) for name in ("origin.git", "production", "specs"))
     os.makedirs(origin)
     git(origin, "init", "-q", "--bare", "-b", "main")
+    git(origin, "config", "core.logAllRefUpdates", "always")  # the reflog the agent-led report reads
     shutil.copytree(os.path.join(CASES, case["name"], case["project"]), production,
                     ignore=shutil.ignore_patterns("__pycache__"))
     git(production, "init", "-q", "-b", "main")
@@ -248,7 +253,7 @@ def start(args):
     with open(os.path.join(sandbox, "USE-CASE.md"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(scrubbed)
     if case.get("kind") == "project":
-        set_up_project(sandbox, case, paths, production, getattr(args, "permissions", None))
+        set_up_project(sandbox, case, paths, production, getattr(args, "permissions", None), lead)
     git(specs, "add", "-A")
     git(specs, "commit", "-q", "-m", f"{case['name']}: settings for the dry run")
     remember(sandbox)
@@ -263,12 +268,14 @@ def start(args):
         mark = marked(sandbox)
         how = "set by --permissions" if mark.get("permissions_set") else "the case's own preflight"
         print()
-        print(f"permissions: {mark.get('permissions')} ({how}); every item session runs in this mode")
-        print(driver_notice(case, paths, production))
+        who = "the lead session" if lead == "agent" else "every item session"
+        print(f"permissions: {mark.get('permissions')} ({how}); {who} runs in this mode")
+        print(dry_run_agent.notice(case, paths["folder"], production) if lead == "agent"
+              else driver_notice(case, paths, production))
     return 0
 
 
-def set_up_project(sandbox, case, paths, production, permissions=None):
+def set_up_project(sandbox, case, paths, production, permissions=None, lead="driver"):
     """Copy the case's project folder into the specs repo, set its mode, approve it (sandbox only), note main's tip."""
     inner = os.path.join(paths["folder"], "project")
     shutil.copytree(os.path.join(CASES, case["name"], case["project_folder"]), inner, dirs_exist_ok=True)
@@ -287,7 +294,7 @@ def set_up_project(sandbox, case, paths, production, permissions=None):
     token = marked(sandbox).get("token")
     with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
         json.dump({"case": case["name"], "base": git(production, "rev-parse", "main"), "token": token,
-                   "permissions": mode, "permissions_set": bool(permissions)}, handle)
+                   "permissions": mode, "permissions_set": bool(permissions), "lead": lead}, handle)
         handle.write("\n")
 
 
@@ -583,7 +590,13 @@ def project_checks(sandbox, case):
     add(f"the branch {case['branch']} is in the sandbox's origin", bool(tip), "" if tip else "the driver never made it")
     project_facts(add, sandbox, case, paths, status, tip)
     mark = marked(sandbox)
-    if mark.get("permissions_set"):
+    agent = mark.get("lead") == "agent"
+    if agent:
+        dry_run_agent.branch_moves(add, sandbox, case, status, mark.get("base"), tip,
+                                   lambda older, newer: is_ancestor(origin, older, newer))
+    if agent and mark.get("permissions_set"):
+        dry_run_agent.mode_check(add, sandbox, mark["permissions"])
+    elif mark.get("permissions_set"):
         modes = [str(mode) for entry in ((status or {}).get("items") or {}).values() if isinstance(entry, dict)
                  for mode in entry.get("session_modes") or []]
         set_by_driver = [mode for mode in modes if mode in project_run.PERMISSIONS]  # unset: a command took none
@@ -592,7 +605,7 @@ def project_checks(sandbox, case):
             f"; {unset} session(s) in a mode the driver did not set" if unset else "")
         add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes) and not unset
             and set(set_by_driver) == {mark["permissions"]}, detail)
-    hook_marks(add, production)
+    hook_marks(add, production, agent)
     code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
     add("project-verify.md passes project_verify.py check", code == 0,
         said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
@@ -618,7 +631,7 @@ def hook_counts(entry, name):
     return counts if min(counts.values()) >= 0 else None
 
 
-def hook_marks(add, production):
+def hook_marks(add, production, agent=False):
     """Add the check that every hook call the gate counted in the production repo on a loop branch saw the driver's
     item-session mark, and print with it how often it saw the specs repo (loop_gate.mark_hook_seen counts each call
     the matcher sends whose input it can read, once it holds the note's lock; one that waits 10 s is not counted)."""
@@ -629,6 +642,8 @@ def hook_marks(add, production):
         entry = None
     entry = entry if isinstance(entry, dict) else None
     mark, specs = (hook_counts(entry, name) for name in ("item_session", "specs"))
+    if agent:
+        return dry_run_agent.hook_ran(add, entry, mark)
     if entry is None:
         detail = "the hook noted no call in the production repo on a loop branch"
     else:
@@ -703,6 +718,21 @@ def driver_sessions(sandbox):
     return session_notes(status, [(name, project_run.output_of(os.path.join(folder, name))) for name in names])
 
 
+def lead(args):
+    """Run the lead session of an agent-led project dry run; exit 0 when it ended with 0, else 1."""
+    sandbox = sandbox_of(args.dir)
+    mark = marked(sandbox)
+    if mark.get("lead") != "agent":
+        raise Stop(f"{sandbox} is not an agent-led project dry run; start one with: dry_run.py start --case "
+                   "project-three-items --lead agent")
+    try:
+        paths = loop_paths.resolve(os.path.join(sandbox, "production"))
+        ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command)
+    except (loop_paths.NotSet, project_run.Refused, OSError) as error:
+        raise Stop(f"the lead session could not start: {error}") from error
+    return 0 if ended == 0 else 1
+
+
 def report(args):
     """Print the end state of the dry run, one line per check, the driver's sessions, and its verdict."""
     sandbox = sandbox_of(args.dir)
@@ -710,7 +740,8 @@ def report(args):
     for what, passed, detail in results:
         print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
     if marked_case(sandbox).get("kind") == "project":
-        for line in driver_sessions(sandbox):
+        agent = marked(sandbox).get("lead") == "agent"
+        for line in dry_run_agent.lead_notes(sandbox, denied_call) if agent else driver_sessions(sandbox):
             print(f"NOTE  {line}")
     failed = [what for what, passed, _ in results if not passed]
     print(f"sandbox: {sandbox}")
@@ -746,7 +777,7 @@ def clean(args):
 
 
 def main(argv=None):
-    """Run start, report, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it could not run."""
+    """Run start, lead, report, preflight or clean; exit 0 when done or passed, 1 when it fails, 2 when it cannot."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -756,10 +787,17 @@ def main(argv=None):
                      help=f"the use case to deliver (default: word-count; one of: {', '.join(case_names())})")
     sta.add_argument("--permissions", choices=project_run.PERMISSIONS,
                      help="a project case only: the mode its item sessions run in (default: the case's own)")
+    sta.add_argument("--lead", choices=dry_run_agent.LEADS, default="driver",
+                     help="a project case only: who leads it, the driver (default) or an agent session")
     sta.set_defaults(run=start)
     rep = commands.add_parser("report", help="check the end state of the dry run")
     rep.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     rep.set_defaults(run=report)
+    lea = commands.add_parser("lead", help="run the session that leads an agent-led project dry run")
+    lea.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
+    lea.add_argument("--agent-command", help="the lead session's command instead of claude -p; __PROMPT__ and "
+                     "__MODE__ are replaced")
+    lea.set_defaults(run=lead)
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")
     pre.add_argument("folder", help="the project folder in the sandbox's specs repo")
     pre.set_defaults(run=sandbox_preflight)
