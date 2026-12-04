@@ -62,8 +62,15 @@ Version 0.1.0.
 - A project runs from the app: the idea-to-pr session runs `approve` (the person allows it at the prompt), commits
   the approval and the settings file, then runs the driver's `start` and `resume` as background commands and
   `finish`; when a background command ends before the driver, `status` then `resume` delivers the remaining items.
+- A new project is approved once: intake runs `preflight.py repo` (the repository checks 2, 3, 5 and 6, needing no
+  approval or backlog) before it writes the backlog and, for a new repository, drafts the bootstrap (CI workflow, test
+  folders, one passing test) for the person to commit and push, then plans the items on top of it.
 
 ### Fixed
+- Preflight's default-branch check reads origin itself (`git ls-remote`), so a stale local `origin/main` no longer
+  passes it; the findings count check reads a finding with U+2028 or U+2029 inside it as one row; the gate asks git
+  each question once per hook call, so a long command fits the hook's time; a hook-seen mark waits while the lock
+  changes hands instead of being dropped after 10 s in a queue, and a mark not counted says so.
 - Driver: a session's allow rules for the plugin's scripts by their plain path also carry the form Windows gives, backslashes throughout (`C:\...\scripts\loop_git.py`); dry run 12's judging session on native Windows was denied `loop_git.py diff-stat` by that path. The root README, `docs/getting-started.md` and `docs/reference.md` say the session runs the approval and the driver, and the person approves the folder and a tests-lock park at the app's prompt.
 - Gate: in a known production repo, a git command it cannot fully read is refused on every branch and a detached HEAD (an unknown git global option, an unknown or ambiguous push, fetch, pull or ls-remote option, a `timeout`, `taskset` or `chrt` word it cannot read, PowerShell, a heredoc, a failure while judging); bundles, abbreviations and a repository beside `--repo` are read as git reads them; a repo stays known when its project folder or saved links cannot be read; state files, `repos.json` and spec numbers are protected off a loop branch; hard-link ids come from `os.stat`; `gh` is found with `shutil.which`.
 - Project driver: delivery runs the gate and guard scan before the item's tests, a failed lock update after the branch moved is `merged` with the lock pending (resume retries it), the session dollar cap is bounded by the remaining project dollars, a failed fetch is refused, a refused first push is retried by `resume`, and `finish` starts no session.
