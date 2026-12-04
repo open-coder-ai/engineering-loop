@@ -287,13 +287,13 @@ def push(paths, what, check=None):
 
 
 def conflict(paths, split, name, token):
-    """Return why a reservation lost (another claim on the name, or a split of that name upstream), or None."""
+    """Return why a new split (split None) or a reservation lost the name upstream, or None."""
     features, splits = upstream_where(paths)
     held = features.get(name)
     if held and any(upstream_token(paths, other, name) != token for other in held):
         return f"taken: {held[0]}/{name} was reserved first by another session"
     if name in splits:
-        return f"taken: {name} is a split upstream; a feature and a split never share a name"
+        return f"taken: {name} is a split upstream; a split and a feature never share a name"
     return None
 
 
@@ -401,12 +401,12 @@ def split_add(args):
             mine = run_git(paths["specs"], "rev-parse", "HEAD")[1]
 
             def lost():
-                """Return the refusal when a feature of this name is now upstream, after reverting the split."""
-                if name in upstream_where(paths)[0]:
-                    revert(paths, mine, "the name is a feature upstream")
+                """Return the refusal when a split or a feature of this name is now upstream; our commit is reverted."""
+                why = conflict(paths, None, name, None)
+                if why:
+                    revert(paths, mine, "the name is taken upstream")
                     sync_down(paths)
-                    return f"taken: {name} is a feature name upstream; the split was reverted"
-                return None
+                return why and f"{why}; the split was reverted"
             push(paths, f"split {name}", lost)
     finally:
         os.remove(lock)

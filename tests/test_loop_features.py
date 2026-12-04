@@ -198,6 +198,37 @@ class SplitAndFeatureNamesUpstream(Features):
         self.assertFalse(os.path.exists(self.where("csv-export")))
 
 
+class SplitAddRace(Features):
+    """Two clones adding one split name: the loser reverts its own commit and says why, whatever the kind."""
+
+    def race(self, other_args, my_args):
+        """The clone adds a split first; this clone, which fetched before that, then adds one of the same name."""
+        self.ok("split", "add", "--name", "release-1")
+        self.git("pull", "-q", repo=self.clone)
+        with mock.patch.object(loop_features, "fetch"):
+            # another commit time: two clones adding at one second would make one and the same commit
+            with mock.patch.dict(os.environ, {"GIT_COMMITTER_DATE": "2020-01-01T00:00:00Z"}):
+                self.ok("split", "add", *other_args, specs=self.clone)
+            return self.features("split", "add", *my_args)
+
+    def test_the_same_kind_of_split_pushed_first_makes_the_loser_refuse_not_succeed(self):
+        code, _, err = self.race(("--name", "dup"), ("--name", "dup"))
+        self.assertEqual(code, 2)
+        self.assertIn("taken: dup is a split upstream", err)
+        self.assertEqual(self.read(self.where("dup", "split.md")), "kind: project\n")
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=no", repo=self.specs), "")
+
+    def test_a_different_kind_pushed_first_is_refused_with_a_reason_and_leaves_nothing_local_only(self):
+        code, _, err = self.race(("--name", "dup", "--single"), ("--name", "dup"))
+        self.assertEqual(code, 2)
+        self.assertIn("taken: dup is a split upstream", err)
+        self.assertNotIn("did not merge", err)
+        self.assertEqual(self.read(self.where("dup", "split.md")), "kind: single\n")
+        self.git("fetch", "-q", repo=self.specs)
+        self.assertEqual(self.git("diff", "--stat", "origin/main", "--", NAME, repo=self.specs), "")
+        self.assertEqual(self.git("status", "--porcelain", "--untracked-files=no", repo=self.specs), "")
+
+
 class Add(Features):
     """Reserving a feature."""
 
