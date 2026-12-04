@@ -41,7 +41,7 @@ def asked_for(text):
 
 def on_loop_branch(repo):
     """Say whether the production repo is on a loop/[feature] or legacy loop/[nnn]-[slug] branch."""
-    return bool(BRANCH.match(loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or ""))
+    return bool(BRANCH.match(loop_gate.head_branch(repo)))
 
 
 def hook_recorded(root):
@@ -202,7 +202,7 @@ def decide_item(repo, paths, item, found):
 
 def item_of(repo, paths):
     """Return (item.json of the run the repo is on, its findings); (None, []) for a single run."""
-    found = BRANCH.match(loop_paths.git(repo, "symbolic-ref", "--quiet", "--short", "HEAD") or "")
+    found = BRANCH.match(loop_gate.head_branch(repo))
     if not found:
         return None, []
     try:

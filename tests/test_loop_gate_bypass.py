@@ -62,6 +62,7 @@ class Ascii(unittest.TestCase):
         # P5a, on purpose: a name under loop/ that is no valid name is judged as a loop branch (fail closed); it is
         # a loop branch, but a full-width or Arabic digit is still not a spec number
         self.assertEqual(loop_gate.BRANCH.match("loop/１-x").group(1), "１-x")
+        self.assertEqual(loop_gate.BRANCH.match("loop/١-x").group(1), "١-x")
         self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/１-x"))
         self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/١-x"))
         self.assertEqual(loop_gate.BRANCH.match("loop/001-export").group(1), "001-export")  # P5a: the name, was "001"

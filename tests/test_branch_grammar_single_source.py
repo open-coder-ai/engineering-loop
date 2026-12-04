@@ -24,10 +24,10 @@ LEGACY = ("003-csv-export", "001-a", "000-preflight-probe", "120-long-slug-with-
 REFUSED = ("loop/", "loop/.x", "loop/-x", "main", "project/csv-export", "loop")
 NOT_LOOP = ("main", "project/csv-export", "loop", "xloop/a", "feature/loop/a")
 # under loop/ but not a valid name: judged fail-closed, never taken for a non-loop branch
-ODD = ("loop/", "loop/.x", "loop/-x", "loop/X", "loop/003-Foo_bar", "loop/Csv-Export", "loop/１-x")
+ODD = ("loop/", "loop/.x", "loop/-x", "loop/X", "loop/003-Foo_bar", "loop/Csv-Export", "loop/１-x", "loop/١-x")
 SEARCH = re.compile(r"\\[dwsDWS]|\[0-9\]|\[a-z|\(\?|\.\+|\.\*|\[\\")  # a regex or glob class written after loop/
 REGEX_CALLS = {"compile", "match", "search", "fullmatch", "sub", "findall", "finditer", "split"}
-CASE = re.compile(r"in (loop/[^)\s]*)\) return 0;; esac")
+CASE = re.compile(r"in ((?:refs/heads/)?loop/[^)\s]*)\) return 0;; esac")
 
 
 def strings(node):
@@ -60,9 +60,40 @@ def patterns_in(path):
     return sorted(found)
 
 
+def script_files():
+    """Return every .py under scripts/, in sub-folders too (guard_checks/), as paths relative to it."""
+    found = []
+    for folder, names, files in os.walk(SCRIPTS):
+        names[:] = sorted(name for name in names if name != "__pycache__")
+        found += [os.path.relpath(os.path.join(folder, name), SCRIPTS) for name in sorted(files) if name.endswith(".py")]
+    return found
+
+
+def prefix_tests(path):
+    """Return the source of each str.startswith call in a script whose argument names loop/."""
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    found = []
+    for node in ast.walk(ast.parse(text, path)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "startswith" \
+                and node.args and any("loop/" in part for part in strings(node.args[0])):
+            found.append(ast.get_source_segment(text, node))
+    return sorted(found)
+
+
+# every place a script tests a loop/ prefix by hand, instead of through the one grammar; a new one fails the test
+PREFIX_TESTS = {
+    "gate_trust.py": ['name.startswith(("loop/", "project/"))'],
+    "loop_gate.py": ['HEADS.sub("", target).startswith("loop/")', 'ref.startswith("refs/heads/loop/")',
+                     'rest.startswith("loop/")'],
+    "dry_run.py": ['name.startswith("loop/")'],
+}
+
+
 def shell_accepts(pattern, name):
     """Say whether a shell case pattern matches a branch name, as sh does for a pattern of * and [..] only."""
-    return fnmatch.fnmatchcase(name, pattern)
+    full = name if not pattern.startswith("refs/heads/") else f"refs/heads/{name}"  # the template reads the full ref
+    return fnmatch.fnmatchcase(full, pattern)
 
 
 def case_patterns(text):
@@ -76,17 +107,23 @@ class OneDefinition(unittest.TestCase):
     def test_no_script_or_hook_defines_a_loop_branch_pattern_of_its_own(self):
         """Scan scripts/ and hooks/: the only loop/ pattern is FEATURE_BRANCH in loop_paths.py and the hook's case."""
         own = []
-        for name in sorted(os.listdir(SCRIPTS)):
-            if name.endswith(".py"):
-                path = os.path.join(SCRIPTS, name)
-                for line, text in patterns_in(path):
-                    if name == "loop_paths.py" and text == loop_paths.FEATURE_BRANCH.pattern:
-                        continue
-                    if name == "loop_gate.py" and case_patterns(text):
-                        continue  # the installed git hook's template: its case pattern is checked below
-                    own.append(f"{name}:{line}: {text[:80]!r}")
+        for name in script_files():
+            path = os.path.join(SCRIPTS, name)
+            for line, text in patterns_in(path):
+                if name == "loop_paths.py" and text == loop_paths.FEATURE_BRANCH.pattern:
+                    continue
+                if name == "loop_gate.py" and case_patterns(text):
+                    continue  # the installed git hook's template: its case pattern is checked below
+                own.append(f"{name}:{line}: {text[:80]!r}")
         self.maxDiff = None
         self.assertEqual(own, [], "a loop/ pattern that is not loop_paths.FEATURE_BRANCH: import it instead")
+
+    def test_a_hand_written_loop_prefix_test_is_listed(self):
+        """Each startswith("loop/") is in PREFIX_TESTS, so a new one fails here; the scan reads sub-folders too."""
+        found = {name: prefix_tests(os.path.join(SCRIPTS, name)) for name in script_files()}
+        self.assertEqual({name: tests for name, tests in found.items() if tests},
+                         {name: sorted(tests) for name, tests in PREFIX_TESTS.items()})
+        self.assertIn(os.path.join("guard_checks", "base.py"), script_files())
 
     def test_the_scan_finds_a_pattern_written_out(self):
         """The scan is not blind: it names a regex, a prefix test and a case pattern written beside the constant."""
@@ -251,6 +288,10 @@ class NamedBranchIsJudged(RepoCase):
     def check(self, branch):
         """Return (exit code, output) of a commit check for a code change on this branch with no spec written."""
         self.git("checkout", "-q", "-b", branch)
+        return self.check_here()
+
+    def check_here(self):
+        """Return (exit code, output) of a commit check for a code change on the branch checked out."""
         specs, _ = self.specs_repo()
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
@@ -280,6 +321,11 @@ class NamedBranchIsJudged(RepoCase):
                 self.assertIn("spec first", out)
                 self.assertNotEqual(code, 0)
 
+    def test_an_arabic_indic_digit_name_is_a_loop_branch_but_no_valid_name(self):
+        """loop/١-x is judged as a loop branch, and the grammar refuses it."""
+        self.assertIsNotNone(loop_gate.BRANCH.match("loop/١-x"))
+        self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/١-x"))
+
     def test_a_name_under_loop_that_is_no_valid_name_is_a_loop_branch_to_the_policy_and_the_trust_check(self):
         """merge_policy and gate_trust read loop/X and loop/-x as loop branches."""
         for branch in ("loop/X", "loop/-x"):
@@ -289,6 +335,23 @@ class NamedBranchIsJudged(RepoCase):
                 self.assertTrue(merge_policy.on_loop_branch(self.repo))
                 self.assertEqual(loop_gate.loop_branch(self.repo), branch[len("loop/"):])
                 self.assertTrue(gate_trust.item_branch(self.repo))
+
+    def test_a_tag_of_the_same_name_does_not_hide_the_branch(self):
+        """git symbolic-ref --short prints heads/loop/x when a tag loop/x exists: every reader uses the full ref."""
+        for branch in ("loop/csv-export", "loop/001-export"):
+            with self.subTest(branch=branch):
+                self.setUp()
+                self.git("checkout", "-q", "-b", branch)
+                self.git("tag", branch)
+                self.assertEqual(self.git("symbolic-ref", "--quiet", "--short", "HEAD"), f"heads/{branch}")
+                self.assertEqual(loop_gate.loop_branch(self.repo), branch[len("loop/"):])
+                self.assertTrue(merge_policy.on_loop_branch(self.repo))
+                self.assertTrue(gate_trust.item_branch(self.repo))
+                code, out = self.check_here()
+                self.assertIn("spec first", out)
+                full = self.git("symbolic-ref", "--quiet", "HEAD")
+                for pattern in case_patterns(loop_gate.HOOK_SCRIPT):
+                    self.assertTrue(fnmatch.fnmatchcase(full, pattern), f"{pattern} misses {full}")
 
     def test_a_named_branch_is_a_loop_branch_to_the_policy(self):
         """merge_policy treats the repo on loop/csv-export as on a loop branch."""
@@ -315,7 +378,7 @@ class StaleHooks(RepoCase):
         for name in loop_gate.HOOK_CHECKS:
             text = loop_gate.hook_text(name)
             self.assertEqual(loop_gate.hook_version(text), str(loop_gate.HOOK_VERSION), name)
-            self.assertIn("in loop/*) return 0;; esac", text)
+            self.assertIn("in refs/heads/loop/*) return 0;; esac", text)
 
     def test_a_fresh_install_is_not_stale(self):
         """After git-hooks install, status says installed and names nothing stale."""
@@ -331,7 +394,7 @@ class StaleHooks(RepoCase):
             with open(path, encoding="utf-8", newline="") as handle:
                 text = handle.read()
             old = text.replace(f"# engineering-loop git hook version: {loop_gate.HOOK_VERSION}\n", "")
-            old = old.replace("loop/*) return 0", "loop/[0-9]*-*) return 0")
+            old = old.replace("in refs/heads/loop/*) return 0", "in loop/[0-9]*-*) return 0")
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(old)
         shown = self.status()
@@ -341,6 +404,22 @@ class StaleHooks(RepoCase):
             self.assertIn("stale: version none", line)
             self.assertIn(reinstall, line)
         self.assertFalse(loop_gate.hooks_installed(self.repo))
+
+    def test_a_hook_with_the_current_version_line_and_an_old_body_is_stale(self):
+        """The version line is not trusted: only a hook byte for byte the template is current."""
+        run_script("loop_gate.py", "git-hooks", "install", "--repo", self.repo)
+        for name in loop_gate.HOOK_CHECKS:
+            path = os.path.join(self.hooks_folder(), name)
+            with open(path, encoding="utf-8", newline="") as handle:
+                text = handle.read()
+            with open(path, "w", encoding="utf-8", newline="") as handle:
+                handle.write(text.replace("in refs/heads/loop/*) return 0", "in loop/[0-9]*-*) return 0"))
+        self.assertFalse(loop_gate.hooks_installed(self.repo))
+        for name in loop_gate.HOOK_CHECKS:
+            line = next(line for line in self.status().splitlines() if line.startswith(f"{name}:"))
+            self.assertIn("stale", line)
+            self.assertIn("the version line is current but the text is not", line)
+            self.assertIn("git-hooks install --repo", line)
 
     def test_a_foreign_hook_is_not_called_stale(self):
         """A hook this script did not write is reported as foreign, with no reinstall that would refuse."""

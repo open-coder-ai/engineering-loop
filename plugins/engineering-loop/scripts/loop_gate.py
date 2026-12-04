@@ -303,6 +303,15 @@ def git(repo, *args, check=True):
     return result.stdout
 
 
+def head_branch(repo):
+    """Return the branch HEAD names ("" when detached): the full ref, so a tag of the same name cannot rename it.
+
+    git symbolic-ref --short prints heads/loop/x when a tag loop/x exists, which no loop/ test would match.
+    """
+    ref = (git(repo, "symbolic-ref", "--quiet", "HEAD", check=False) or "").strip()
+    return ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else ref
+
+
 def names(output):
     """Return the paths in NUL-separated git output."""
     return [name for name in (output or "").split("\0") if name]
@@ -310,8 +319,7 @@ def names(output):
 
 def loop_branch(repo):
     """Return the name after loop/ when the repo is on a loop/[feature] or loop/[nnn]-[slug] branch, else None."""
-    branch = git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
-    found = BRANCH.match((branch or "").strip())
+    found = BRANCH.match(head_branch(repo))
     return found.group(1) if found else None
 
 
@@ -855,7 +863,7 @@ def rule_project_lock(repo, folder, number, changed, head=None, unparked=False):
 
 def project_branch(repo, branch=None):
     """Return the project/ branch the repo is on (or the one named), else None."""
-    current = branch or (git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+    current = branch or head_branch(repo)
     return current if loop_paths.PROJECT_BRANCH.match(current or "") else None
 
 
@@ -1777,7 +1785,7 @@ def rewritten_ref(word, args, repo):
         moving, copying = gate_gitargs.given(word, args, "move", "M"), gate_gitargs.given(word, args, "copy", "C")
         picked = named if moving or gate_gitargs.given(word, args, "delete", "D") else []
         if moving and len(named) == 1:  # git branch -m <new> renames the branch checked out
-            picked = [(git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip(), *named]
+            picked = [head_branch(repo), *named]
         onto = named[-1:] if moving or copying else named[:1] if gate_gitargs.given(word, args, "force") else []
         defaults = default_names(repo) if picked or onto else ()
         return next((name for name in picked + onto if LOOP_PREFIX.match(name)), None) or next(
@@ -1800,8 +1808,7 @@ def rewritten_ref(word, args, repo):
             return "--stdin"
         if not named:
             return None
-        ref = named[0] if named[0] != "HEAD" else "refs/heads/" + (git(repo, "symbolic-ref", "--quiet", "--short",
-                                                                         "HEAD", check=False) or "").strip()
+        ref = named[0] if named[0] != "HEAD" else "refs/heads/" + head_branch(repo)
         branch = ref[len("refs/heads/"):] if ref.startswith("refs/heads/") else None
         return named[0] if branch and (LOOP_PREFIX.match(branch) or branch in default_names(repo)) else None
     if word == "worktree" and args[:1] == ["add"]:
@@ -3125,7 +3132,7 @@ class Judge:
         if moved is not None and (DEFAULT_REF.sub("", moved) in defaults or set(named) & defaults):
             found.append(f"default-merge: an item session does not switch or check out onto the default branch "
                          f"({moved or named[0]}): only a person commits there. Stay on the item's loop branch.")
-        current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+        current = head_branch(where)
         if event and current in defaults and not gate_session.is_own_specs(where, start):
             found.append(f"default-merge: an item session does not commit on the default branch {current}. Only a "
                          "person commits there.")
@@ -3378,14 +3385,14 @@ class Judge:
         if not known(where):
             if not gate_unread.item_session():
                 return []
-            current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
+            current = head_branch(where) or None
             configured = [] if named_specs(args) else bare_specs(args, options, where, current)
             onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)
                     and not gate_session.is_own_specs(where, self.start)]
             return gate_push.refusal(args, configured) + [
                 f"default-merge: git push sends onto the default branch {onto[0]}: in an item session only a "
                 "person's merge moves it, in any repo."] if onto else gate_push.refusal(args, configured)
-        current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
+        current = head_branch(where) or None
         found = []
         switched = self.switched.get(os.path.realpath(where))
         if switched is not None:
@@ -3457,7 +3464,7 @@ class Judge:
         roots.add(loop_paths.production_root(os.environ.get("CLAUDE_PROJECT_DIR") or self.start or where))
         runs = []
         for root in sorted(root for root in roots if root and root != top):
-            branch = BRANCH.match((git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip())
+            branch = BRANCH.match(head_branch(root))
             paths = None
             for read in ((loop_paths.resolve,) if branch else ()) + ((loop_paths.locate,) if any_branch else ()):
                 try:
@@ -3731,7 +3738,7 @@ class Judge:
         if reference and known(folder):
             local = LOOP_REF.match(reference)
             head = local.group(1) if local else None if reference == "?" else self.head_of(folder, reference, repo)
-            current = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+            current = head_branch(folder)
             if head is None:
                 found.append("the gate could not find which branch this pull request is. Run gh pr merge from its "
                              "branch, name it by its number, or check that gh can reach it. A URL or branch name from "
@@ -3742,7 +3749,7 @@ class Judge:
                 return []
         if event == "merge" and known(folder):
             if not reference:
-                head = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
+                head = head_branch(folder) or None
             if head and not BRANCH.match(head):
                 found += rule_default_merge(folder, None if reference == "?" else self.base_of(folder, reference, repo))
         if event in ("pr", "base"):
@@ -3827,7 +3834,7 @@ class Judge:
             return out, operands
         named = os.environ.get("GH_REPO") or (git(folder, "remote", "get-url", "origin", check=False) or "").strip()
         found = re.search(r"([^/:]+)/([^/:]+?)(?:\.git)?/?$", named)
-        branch = (git(folder, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+        branch = head_branch(folder)
         values = {"owner": found.group(1) if found else None, "repo": found.group(2) if found else None,
                   "branch": branch or None}
 
@@ -4202,7 +4209,7 @@ def pushed_to(folder, args, options=()):
 
 def named_elsewhere(repo, branches):
     """Return the loop branch a pull request command names when the repo is not on it, else None."""
-    current = (git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip()
+    current = head_branch(repo)
     return next((name for name in branches if name != current), None)
 
 
@@ -4387,7 +4394,7 @@ __MARK__
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 GATE=__GATE__
 on_loop_branch() {
-  case "$(git symbolic-ref --quiet --short HEAD 2>&1)" in loop/*) return 0;; esac
+  case "$(git symbolic-ref --quiet HEAD 2>&1)" in refs/heads/loop/*) return 0;; esac
   return 1
 }
 if [ ! -f "$GATE" ]; then
@@ -4438,6 +4445,15 @@ def hook_text(name):
     return text.replace("__ARGS__", HOOK_CHECKS[name])
 
 
+def raw_text(path):
+    """Return a file's text with its line endings as written, or None when it cannot be read."""
+    try:
+        with open(path, encoding="utf-8", newline="") as handle:
+            return handle.read()
+    except (OSError, ValueError):
+        return None
+
+
 def hook_version(text):
     """Return the version an installed hook's text states, or None when it states none (a hook of version 1)."""
     found = HOOK_VERSION_LINE.search(text or "")
@@ -4475,11 +4491,13 @@ def git_hooks(args):
             stale = "; but loop_gate.py is not at its path any more: install again" if (
                 state == "ours" and f"GATE={shlex.quote(gate)}\n" not in (read(os.path.join(folder, name)) or "")
             ) else ""
-            old = hook_version(read(os.path.join(folder, name))) if state == "ours" else None
-            if state == "ours" and old != str(HOOK_VERSION):
-                stale += (f"; stale: version {old or 'none'}, this plugin writes {HOOK_VERSION} (it misses a named "
-                          f"loop branch): run python3 {shlex.quote(gate)} git-hooks install --repo "
-                          f"{shlex.quote(os.path.abspath(args.repo))}")
+            text = raw_text(os.path.join(folder, name)) if state == "ours" else None
+            if state == "ours" and not stale and text != hook_text(name):  # the version line alone is not trusted
+                old = hook_version(text)
+                stale = (f"; stale: version {old or 'none'}"
+                         f"{', the version line is current but the text is not' if old == str(HOOK_VERSION) else ''}, "
+                         f"this plugin writes {HOOK_VERSION}: run python3 {shlex.quote(gate)} git-hooks install --repo "
+                         f"{shlex.quote(os.path.abspath(args.repo))}")
             print(f"{name}: {shown}{stale}")
         print(HOOKS_LIMIT)
         return 0
@@ -4511,7 +4529,7 @@ def pushed_branches(repo, text):
         if len(parts) < 4 or ZEROS.match(parts[1]):
             continue
         if parts[0] in ("HEAD", "@") and current is None:
-            current = (git(repo, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or ""
+            current = head_branch(repo) or ""
         local = current if parts[0] in ("HEAD", "@") else re.sub(r"^refs/heads/", "", parts[0])
         remote = re.sub(r"^refs/heads/", "", parts[2])
         branch = next((name for name in (remote, local) if BRANCH.match(name or "")), None)
