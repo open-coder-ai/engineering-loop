@@ -216,9 +216,7 @@ def item_branch(folder):
     """Say whether a repo is where an item session works: a loop or project branch, or a detached HEAD."""
     def compute():
         try:
-            done = subprocess.run(["git", "-C", folder, "symbolic-ref", "--quiet", "--short", "HEAD"],
-                                  capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
-                                  check=False, timeout=60)
+            done = loop_paths.asked_git(folder, "symbolic-ref", "--quiet", "--short", "HEAD")
         except (OSError, subprocess.SubprocessError):
             return True
         if done.returncode != 0:
