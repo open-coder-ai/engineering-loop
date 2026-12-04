@@ -1038,6 +1038,15 @@ class ProjectHarness(unittest.TestCase):
                 "--preflight", f"{sys.executable} {self.rc_script} {self.rc}",
                 "--gate-check", f"{sys.executable} {self.rc_script} {self.gate_rc}"]
 
+    def unrunnable_agent(self):
+        """Return a command that is on disk, so start accepts it, but that no session can be started from."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        path = os.path.join(folder, "agent-that-cannot-run")
+        write(folder, "agent-that-cannot-run", "\x00not a program\n")
+        os.chmod(path, 0o755)
+        return path
+
     def command(self, name, *extra):
         """Return the full command line of one driver command, ready to run."""
         return [sys.executable, os.path.join(SCRIPTS, "project_run.py"), name, "--repo", self.prod,
@@ -1275,7 +1284,7 @@ class Projects(ProjectHarness):
         self.assertEqual(len(self.run_git(self.prod, "ls-remote", "--heads", "origin", "loop/*-w002").splitlines()), 1)
 
     def test_resume_refuses_while_the_earlier_session_still_runs_and_while_another_driver_holds_the_lock(self):
-        self.assertEqual(self.driver("start", "--agent-command", "no-such-agent-command-xyz")[0], 2)
+        self.assertEqual(self.driver("start", "--agent-command", self.unrunnable_agent())[0], 2)
         status = self.status()
         status["session"] = {"pid": os.getpid(), "started_at": "x"}
         write(self.project, "status.json", json.dumps(status))
@@ -1469,7 +1478,7 @@ class Projects(ProjectHarness):
         self.assertEqual(self.driver("resume", "--agent-command", self.agent_command)[0], 0)
 
     def test_stop_with_no_driver_running_leaves_nothing_behind(self):
-        self.driver("start", "--agent-command", "no-such-agent-command-xyz")
+        self.driver("start", "--agent-command", self.unrunnable_agent())
         code, out, _ = self.driver("stop")
         self.assertEqual(code, 0)
         self.assertIn("no driver is running", out)
