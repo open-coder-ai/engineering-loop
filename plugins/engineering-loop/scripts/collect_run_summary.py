@@ -16,7 +16,7 @@ STAGES = ("spec", "plan", "build", "verify", "ship")
 REVIEWERS = ("reviewer-agent", "security-reviewer-agent")
 MODEL_GROUPS = {
     "explore": ("explorer-agent",),
-    "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent", "item-worker-agent"),
+    "write": ("planner-agent", "test-author-agent", "implementer-agent", "builder-agent"),
     "review": ("spec-critic-agent", "plan-challenger-agent", "reviewer-agent", "security-reviewer-agent",
                "verifier-agent", "backlog-challenger-agent"),
 }
