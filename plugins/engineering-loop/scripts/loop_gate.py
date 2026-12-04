@@ -959,21 +959,18 @@ def project_branch(repo, branch=None):
 
 
 def rule_final_pr2(repo, paths, branch):
-    """Rule 7 for layout 2: a pull request from project/[split] needs a current [split]/project-verify.md.
-
-    project_verify reads the record (split_findings, written with the driver's per-split records); until it has one the
-    gate cannot judge it, and refuses."""
+    """Rule 7 for layout 2: a pull request from project/[split] needs a current [split]/project-verify.md, judged by
+    project_verify on the split's folder, and about this branch."""
     split = os.path.join(paths["folder"], branch.split("/", 1)[1])
     if not os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)):
         return [f"final pull request: {branch} is the branch of no split of this project ({split} has no split.md)."]
-    judge = getattr(project_verify, "split_findings", None)
-    if judge is None:
-        raise CannotCheck(f"the record {os.path.join(split, 'project-verify.md')} is judged by project_verify once it "
-                          "reads a split; until then a final pull request of a split is refused")
     try:
-        return [f"final pull request: {line}" for line in judge(split, repo)]
+        found = project_verify.findings(split, repo)
+        wrong = project_verify.read_status(split)["branch"] != branch
     except project_verify.CannotCheck as error:
         raise CannotCheck(str(error)) from error
+    found = [f"the record is about another branch than {branch}."] * wrong + found
+    return [f"final pull request: {line}" for line in found]
 
 
 def rule_final_pr(repo, branch, target):

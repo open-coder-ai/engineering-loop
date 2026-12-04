@@ -181,6 +181,36 @@ class GrantFolder(Layout2Base):
             self.assertFalse(self.refused(command, GRANTS, self.repo), (command, self.refusals(command, self.repo)))
 
 
+class GateFiles(Layout2Base):
+    """gate_layout2.py is guarded as every other gate_* script is: a session cannot edit the gate's own files."""
+
+    def test_a_write_to_the_new_module_is_refused_as_one_to_gate_folders_is(self):
+        for session in (self.mine, None):
+            for how in ("echo x > {0}", "sed -i s/a/b/ {0}", "rm {0}", "mv {0} elsewhere", "cp other {0}",
+                        "python3 -c \"open('{0}', 'w').write('x')\"", "tee {0}"):
+                answers = {name: self.refusals(how.format(os.path.join(SCRIPTS, name)), self.repo, session)
+                           for name in ("gate_folders.py", "gate_layout2.py")}
+                self.assertTrue(answers["gate_folders.py"], how)
+                self.assertTrue(answers["gate_layout2.py"], (how, answers))
+                self.assertEqual([line.replace("gate_layout2", "gate_folders") for line in answers["gate_layout2.py"]],
+                                 answers["gate_folders.py"], how)
+
+    def test_a_file_tool_write_to_it_is_refused_as_one_to_gate_folders_is(self):
+        for tool in ("Write", "Edit"):
+            folders = self.file_tool(tool, os.path.join(SCRIPTS, "gate_folders.py"), session=self.mine)
+            layout2 = self.file_tool(tool, os.path.join(SCRIPTS, "gate_layout2.py"), session=self.mine)
+            self.assertTrue(folders, tool)
+            self.assertEqual(layout2.replace("gate_layout2", "gate_folders"), folders, tool)
+
+    def test_it_is_in_the_lists_the_other_gate_libraries_are_in(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for relative in ("tests/test_figure.py", "tests/test_skill_commands.py"):
+            with open(os.path.join(root, relative), encoding="utf-8") as handle:
+                text = handle.read()
+            for name in ("gate_folders.py", "gate_layout2.py"):
+                self.assertIn(f'"{name}"', text, (relative, name))
+
+
 class Reach(Layout2Base):
     """A feature session works in its own checkout: another feature's work folder is not reached."""
 
@@ -541,6 +571,19 @@ class ItemRun(Layout2Base):
         with mock.patch.dict(os.environ, {**self.env, "CLAUDE_PROJECT_DIR": self.theirs}):
             self.assertFalse(any("item.json" in line for line in loop_gate.check(self.theirs, "commit")))
 
+    def test_a_feature_named_with_a_leading_number_is_judged_by_its_name_not_as_spec_2(self):
+        folder = self.make_feature(self.split, "2-factor")
+        self.approve_feature(folder)
+        write(folder, "item.json", json.dumps({
+            "feature": "2-factor", "base": f"project/{self.SPLIT}",
+            "split_content": loop_paths.approved_content(os.path.join(self.split, "approval.json")),
+            "feature_content": loop_paths.approved_content(os.path.join(folder, "approval.json"))}) + "\n")
+        self.commit_specs("2-factor")
+        self.git("checkout", "-q", "-b", "loop/2-factor", repo=self.mine)
+        self.assertEqual(self.check(), [])
+        write(folder, "feature.md", "changed\n")
+        self.assertTrue(self.said("feature approval"), self.check())
+
     def test_an_item_merges_only_into_its_splits_branch(self):
         item = loop_gate.read_item2(self.mine_folder)
         self.assertEqual(loop_gate.rule_item_base(item, f"project/{self.SPLIT}", "pr"), [])
@@ -570,18 +613,23 @@ class ItemRun(Layout2Base):
         write(self.split, "status.json", "{not json")
         self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
 
-    def test_a_final_pull_request_of_a_split_is_judged_by_its_record_or_refused(self):
+    def test_a_final_pull_request_of_a_split_is_judged_by_its_record(self):
         loop_gate.known.cache_clear()
+        branch = f"project/{self.SPLIT}"
         with mock.patch.dict(os.environ, self.env):
-            with self.assertRaises(loop_gate.CannotCheck):
-                loop_gate.rule_final_pr(self.mine, f"project/{self.SPLIT}", "main")
-            with mock.patch.object(project_verify, "split_findings", create=True,
-                                   return_value=["the record is old"]) as judge:
-                found = loop_gate.rule_final_pr(self.mine, f"project/{self.SPLIT}", "main")
-            self.assertEqual(found, ["final pull request: the record is old"])
-            self.assertEqual(judge.call_args[0][0], self.split)
+            with mock.patch.object(project_verify, "findings", return_value=["the record is old"]) as judge, \
+                    mock.patch.object(project_verify, "read_status", return_value={"branch": branch}):
+                found = loop_gate.rule_final_pr(self.mine, branch, "main")
+                self.assertEqual(found, ["final pull request: the record is old"])
+                self.assertEqual(judge.call_args[0][0], self.split)  # the split's folder, not the project's
+            with mock.patch.object(project_verify, "findings", return_value=[]), \
+                    mock.patch.object(project_verify, "read_status", return_value={"branch": "project/other"}):
+                self.assertIn("another branch", loop_gate.rule_final_pr(self.mine, branch, "main")[0])
+            with mock.patch.object(project_verify, "findings", side_effect=project_verify.CannotCheck("no record")):
+                with self.assertRaises(loop_gate.CannotCheck):
+                    loop_gate.rule_final_pr(self.mine, branch, "main")
             self.assertTrue(loop_gate.rule_final_pr(self.mine, "project/nothing", "main"))
-            self.assertEqual(loop_gate.rule_final_pr(self.mine, f"project/{self.SPLIT}", "project/other"), [])
+            self.assertEqual(loop_gate.rule_final_pr(self.mine, branch, "project/other"), [])
 
 
 class LoopFiles(Layout2Base):
