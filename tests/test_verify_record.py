@@ -431,6 +431,16 @@ class VerifyRecord(RepoCase):
         self.rules("| none | none | none |", "| P1 | tests/test_export.py | 3 passed |")
         self.refused("project rule 'none': the runner's line is no proof")
 
+    def test_the_refusal_of_an_empty_table_and_the_skill_name_the_row_of_a_project_without_rules(self):
+        """Live dry run 2: an item of a project whose rules.md holds no rule left the table empty, was refused, and
+        parked, because nothing it read named the one row that passes."""
+        self.item()
+        self.rules()
+        self.refused("a project with no rule writes the one row | none | none | none |")
+        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "rules", "project-mode.md"),
+                  encoding="utf-8") as handle:
+            self.assertIn("writes the one row `| none | none | none |`", " ".join(handle.read().split()))
+
     def unittest_summary(self, *outcomes):
         """Run a real unittest module whose methods have these outcomes; return its 'Ran' and status lines, joined."""
         bodies = {"pass": "    def test_{n}(self):\n        pass\n",
