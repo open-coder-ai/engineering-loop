@@ -39,6 +39,7 @@ import check_backlog
 import check_sizing
 import check_tests_locked
 import gate_unread
+import loop_features
 import loop_paths
 import person_step
 import project_guard
@@ -315,6 +316,22 @@ def parse_backlog(text):
             for token, title, fields, _ in check_backlog.parse_items(text) if WORK_ID.match(token)]
 
 
+def parse_features(split):
+    """Return a layout-2 split's features in name order as {id, title, after}: those approved and not dropped.
+
+    A feature with no approval.json is written but not approved to run, and one marked dropped never runs; both are
+    left out. One that has an approval.json is listed whether or not it still passes: check_feature judges it when it
+    is started, so an edited approved feature stops the driver there and is never skipped here.
+    """
+    found = []
+    for name, folder, text in check_backlog.read_features(split):
+        if loop_features.is_dropped(folder) or not os.path.isfile(os.path.join(folder, loop_paths.APPROVAL_FILE)):
+            continue
+        _, title, fields, _ = check_backlog.parse_feature(name, text or "")
+        found.append({"id": name, "title": title, "after": check_backlog.after_of(fields)})
+    return found
+
+
 def headless_entry(agent):
     """Return the headless entry for an agent from headless.json, or raise Refused when it has none."""
     entry = (read_json(HEADLESS) or {}).get(agent)
@@ -579,7 +596,10 @@ def recover_usage(session_id, since=None):
 def watched_files(ctx, entry, session_id):
     """Return the files whose growth shows a session is working: its transcripts and the item's run logs."""
     found = set(transcripts_of(session_id))
-    if entry is not None and ctx.get("folder") and entry.get("floor") is not None:
+    if entry is not None and layout2(ctx):
+        if entry.get("spec"):
+            found.add(os.path.join(spec_dir(ctx, entry["spec"]), ".run", "run-log.jsonl"))
+    elif entry is not None and ctx.get("folder") and entry.get("floor") is not None:
         for number, name in loop_paths.numbered(ctx["folder"]):
             if number > entry["floor"]:
                 found.add(os.path.join(ctx["folder"], name, ".run", "run-log.jsonl"))
@@ -892,27 +912,83 @@ def run_git_waiting(repo, *args):
     return loop_paths.waiting_out_index_lock(lambda: run_git(repo, *args))
 
 
+def split_folder(paths, name):
+    """Return the folder of the project split a layout-2 command works on; no name, an unknown one or a single refuses.
+
+    Nothing picks a split for the person: the driver of one split never reads or writes another's folder. A split
+    whose split.md cannot be read refuses only a command that names it, and the other splits are still driven.
+    """
+    kinds, broken = {}, {}
+    for found, folder in loop_paths.split_dirs(paths).items():
+        try:
+            kinds[found] = loop_paths.split_kind(folder)
+        except loop_paths.NotSet as error:
+            broken[found] = str(error)
+    projects = sorted(found for found, kind in kinds.items() if kind == "project")
+    if not name:
+        raise Refused("this specs folder is laid out in splits: name the one to drive with --split "
+                      f"({', '.join(projects) or 'it has no project split'})")
+    if name in broken:
+        raise Refused(broken[name])
+    if name not in kinds:
+        raise Refused(f"there is no split {name!r} in {paths['folder']} ({', '.join(projects) or 'none'})")
+    if kinds[name] != "project":
+        raise Refused(f"the split {name} is a single split: the driver runs project splits only "
+                      f"({', '.join(projects) or 'none'})")
+    return os.path.join(paths["folder"], name)
+
+
 def context(args):
-    """Return everything a command needs: paths, the backlog, the commands for the checks and sessions."""
+    """Return everything a command needs: paths, the backlog, the commands for the checks and sessions.
+
+    Layout 1 keeps one project folder per repo. Layout 2 works on one named split: its documents, status and run
+    files are the split's, and its lock, hash record, session folder and stop file are filed under loop_paths.run_key.
+    """
     try:
         paths = loop_paths.resolve(args.repo, args.specs)
     except loop_paths.NotSet as error:
         raise Refused(str(error))
-    folder = os.path.join(paths["folder"], "project")
+    split = getattr(args, "split", None)
     run_dir = os.path.join(loop_paths.home(), "project-run")
-    tag = hashlib.sha256(paths["folder"].encode("utf-8")).hexdigest()[:10]
+    if paths.get("layout") == 2:
+        folder = split_folder(paths, split)
+        try:
+            key = loop_paths.run_key(paths, split)
+        except loop_paths.NotSet as error:
+            raise Refused(str(error))
+    else:
+        if split:
+            raise Refused(f"--split names a layout-2 split, and {paths['folder']} is not laid out in splits")
+        folder = os.path.join(paths["folder"], "project")
+        key = f"{paths['project']}-{hashlib.sha256(paths['folder'].encode('utf-8')).hexdigest()[:10]}"
     return {
-        **paths, "project_dir": folder, "agent": args.agent,
+        **paths, "project_dir": folder, "agent": args.agent, "layout": paths.get("layout") or 1,
+        "split": split if paths.get("layout") == 2 else None, "key": key,
         "agent_command": args.agent_command, "gh": split_command(args.gh),
         "backlog_check": split_command(args.backlog_check) if args.backlog_check else BACKLOG_CHECK,
         "preflight": split_command(args.preflight) if args.preflight else PREFLIGHT,
         "gate_check": split_command(args.gate_check) if args.gate_check else GATE_CHECK,
-        "lock": os.path.join(run_dir, f"{paths['project']}-{tag}.lock"),
-        "state": os.path.join(run_dir, f"{paths['project']}-{tag}.state.json"),
-        "sessions_dir": os.path.join(run_dir, f"{paths['project']}-{tag}-sessions"),
-        "stop_file": os.path.join(run_dir, f"{paths['project']}-{tag}.stop"),
+        "lock": os.path.join(run_dir, f"{key}.lock"),
+        "state": os.path.join(run_dir, f"{key}.state.json"),
+        "sessions_dir": os.path.join(run_dir, f"{key}-sessions"),
+        "stop_file": os.path.join(run_dir, f"{key}.stop"),
         "status": os.path.join(folder, "status.json"), "status_md": os.path.join(folder, "status.md"),
     }
+
+
+def layout2(ctx):
+    """Say whether the context is of a layout-2 split."""
+    return ctx.get("layout") == 2
+
+
+def spec_dir(ctx, name):
+    """Return the folder of an item's spec: a layout-1 spec folder of the project, a layout-2 feature of the split."""
+    return os.path.join(ctx["project_dir"] if layout2(ctx) else ctx["folder"], name)
+
+
+def check_folder(ctx):
+    """Return the folder the approval check and the preflight read: the split (layout 2), else the project folder."""
+    return ctx["project_dir"] if layout2(ctx) else ctx["folder"]
 
 
 def start_time(pid):
@@ -1016,6 +1092,11 @@ def render(status):
         lines += ["", f"Stopped: {status['stopped']['reason']}. Needed: {status['stopped']['needs']}"]
     if status.get("probe_note"):
         lines += ["", f"Preflight: {status['probe_note']}"]
+    if status.get("shipped"):
+        lines += ["", f"Shipped at {str(status['shipped'].get('head'))[:12]}: its final pull request merged"]
+    elif status.get("closed"):
+        lines += ["", f"Closed at {str(status['closed'].get('head'))[:12]}: the final record describes that head; "
+                      "a person reopens the split before any run"]
     if status.get("final_pr"):
         lines += ["", f"Final pull request: #{status['final_pr']}" + (" (incomplete)" if status["incomplete"] else "")]
     lines += ["", "| Item | State | Spec | Commit | Agent runs (self-reported) | Reason |",
@@ -1054,19 +1135,30 @@ def repo_arg(path):
     return shown if shown and not set("<>`|\r\n") & set(shown) else "PATH (the production repo)"
 
 
+def where(ctx):
+    """Return the words that name this driver's state in a command a person runs: --repo, and --split in layout 2."""
+    words = f"--repo {repo_arg((ctx or {}).get('production'))}"
+    return f"{words} --split {ctx['split']}" if (ctx or {}).get("split") else words
+
+
+def item_words(ctx, item):
+    """Return the words that name an item in a person's command: --item W001 in layout 1, --feature name in layout 2."""
+    return f"--feature {item}" if layout2(ctx or {}) else f"--item {item}"
+
+
 def accept_command(ctx):
     """Return the accept command for the context's production repo, as a person runs it."""
-    return f"project_run.py accept --repo {repo_arg((ctx or {}).get('production'))}"
+    return f"project_run.py accept {where(ctx)}"
 
 
 def clear_command(ctx, item):
     """Return the person's command that closes an item's unfinished session launch."""
-    return f"project_run.py clear-session --item {item} --repo {repo_arg((ctx or {}).get('production'))}"
+    return f"project_run.py clear-session {item_words(ctx, item)} {where(ctx)}"
 
 
 def lift_command(ctx):
     """Return the person's command that lifts a stop a person made."""
-    return f"project_run.py resume --lift-stop --repo {repo_arg((ctx or {}).get('production'))}"
+    return f"project_run.py resume --lift-stop {where(ctx)}"
 
 
 def changed_state(ctx):
@@ -1293,7 +1385,9 @@ def load_status(ctx, guard=True):
 
 
 def highest_spec(ctx):
-    """Return the highest spec number in the project folder, 0 when there is none."""
+    """Return the highest spec number in the project folder, 0 when there is none (a layout-2 feature has no number)."""
+    if layout2(ctx):
+        return 0
     return max([number for number, _ in loop_paths.numbered(ctx["folder"])] or [0])
 
 
@@ -1309,18 +1403,29 @@ def committed_item(ctx, name):
 
 
 def spec_for(ctx, item, floor):
-    """Return the one spec folder after `floor` whose committed item.json names this item; None for none or many."""
+    """Return the one spec folder after `floor` whose committed item.json names this item; None for none or many.
+
+    In layout 2 the spec folder is the feature's own folder, the approved input: it is never found by a number.
+    """
+    if layout2(ctx):
+        path = spec_dir(ctx, item)  # a repair item has no feature.md: its folder is whatever its session made
+        known = os.path.isdir(path) if item.startswith("repair-") else os.path.isfile(
+            os.path.join(path, loop_paths.FEATURE_FILE))
+        return path if known else None
     found = [name for number, name in loop_paths.numbered(ctx["folder"]) if number > floor
              and committed_item(ctx, name) == item]
     return os.path.join(ctx["folder"], found[0]) if len(found) == 1 else None
 
 
-def result_of(spec, item):
-    """Return the valid result.json of a spec folder for this item, or None."""
+def result_of(spec, item, feature=False):
+    """Return the valid result.json of a spec folder for this item, or None; in layout 2 it names the feature."""
     data = read_json(os.path.join(spec, "result.json")) if spec else None
-    if not data or data.get("item") != item or data.get("state") not in FINAL:
+    if not data or data.get("state") not in FINAL:
         return None
-    return data
+    if not feature:
+        return data if data.get("item") == item else None
+    named = {data.get(key) for key in ("item", "feature") if data.get(key) is not None}
+    return data if named == {item} else None  # it may say item or feature, but a result naming two things refuses
 
 
 def agent_runs(spec):
@@ -1336,11 +1441,12 @@ def check_project(ctx, expected, preflight=False):
     """Check the approval, and the preflight when asked; raise Stopped when one fails, Refused when one cannot run."""
     check_pin(ctx)  # the approval check and the preflight are the plugin's scripts
     approval = os.path.join(ctx["project_dir"], "approval.json")
-    seen = sha256(approval)
+    seen = approved_of(ctx, approval)
     if seen is None:
         raise Refused(f"{approval} is missing: the project is not approved")
     if expected and seen != expected:
-        raise Stopped("approval.json changed after the run began", "a person to check the project folder")
+        raise Stopped("the approved documents changed after the run began" if layout2(ctx)
+                      else "approval.json changed after the run began", "a person to check the project folder")
     load_preflight(ctx)
     check_run(ctx, ctx["backlog_check"], "check_backlog.py verify-approval", 600)
     if preflight:
@@ -1348,9 +1454,49 @@ def check_project(ctx, expected, preflight=False):
     return seen
 
 
+def approved_of(ctx, approval):
+    """Return what a split or project approval holds: the approved content (layout 2), else the file's sha256.
+
+    The content is the hash of the approved files, never of who approved or when: approving again with nothing
+    changed leaves it as it was, so no run in flight stops for it. A file with no files map refuses.
+    """
+    if not layout2(ctx):
+        return sha256(approval)
+    try:
+        return loop_paths.approved_content(approval)
+    except loop_paths.NotSet as error:
+        raise Refused(str(error))
+
+
+def check_feature(ctx, status, feature, entry=None):
+    """Raise Stopped unless the feature's own approval stands and was given against the split as it is approved now.
+
+    The order is the design's: the split's approval is checked first (check_project), then the feature's committed
+    approval.json, then its files, then that the split it was approved with is the split approved now. A split
+    document edited after the feature was approved is found here, not at delivery.
+    """
+    folder = spec_dir(ctx, feature)
+    if not os.path.isfile(os.path.join(folder, loop_paths.APPROVAL_FILE)):
+        raise Stopped(f"the feature {feature} has no approval.json: it is written but not approved",
+                      "a person to approve it (check_backlog.py approve)")
+    try:
+        record = read_json(os.path.join(folder, loop_paths.APPROVAL_FILE))
+        findings = check_backlog.feature_approval_findings(folder)
+    except (ValueError, OSError) as error:
+        raise Refused(f"the approval of the feature {feature} cannot be read: {error}")
+    if (entry or {}).get("own_spec"):  # the run's own spec stage writes spec.md: the one file tolerated, as unlisted
+        findings = [one for one in findings if one != "spec.md was added after approval"]
+    if not isinstance(record, dict) or record.get("split_content") != status.get("approval"):
+        findings = [*findings, f"it was approved with split documents other than the ones approved now "
+                    f"({str((record or {}).get('split_content'))[:12]} against {str(status.get('approval'))[:12]})"]
+    if findings:
+        raise Stopped(f"the approval of the feature {feature} no longer stands: {'; '.join(findings)}",
+                      "a person to read what changed, then approve the feature again")
+
+
 def check_run(ctx, argv, label, timeout, env=None, cwd=None):
     """Run one external check on the project folder; raise Refused when it cannot run, Stopped when it fails."""
-    code = run_command(argv, ctx["folder"], env, timeout=timeout, cwd=cwd)
+    code = run_command(argv, check_folder(ctx), env, timeout=timeout, cwd=cwd)
     if code == 2:
         raise Refused(f"{label} could not run")
     if code != 0:
@@ -1437,6 +1583,9 @@ def load_preflight(ctx):
         raise Stopped("preflight.md does not match approval.json", "a person to check the project folder")
     text = raw.decode("utf-8", errors="replace")
     ctx["cfg"], ctx["commands"] = read_preflight(text), allowed_commands(text)
+    if layout2(ctx) and ctx["cfg"]["branch"] != f"project/{ctx['split']}":
+        raise Refused(f"preflight.md names the project branch {ctx['cfg']['branch']}, and the split {ctx['split']} "
+                      f"delivers to project/{ctx['split']}: no other split's branch is ever shared")
 
 
 def check_plugin(status, ctx=None):
@@ -1940,11 +2089,16 @@ def prepare_gate(ctx, tree, branch, tip):
 LOCKER = os.path.join(HERE, "check_tests_locked.py")
 
 
+def lock_folder(ctx, spec):
+    """Return the folder that holds the project tests lock for an item's spec folder: the split, else project/."""
+    return ctx["project_dir"] if layout2(ctx) else os.path.join(os.path.dirname(spec), "project")
+
+
 def lock_refusal(ctx, spec, commit):
     """Return the finding text when the commit breaks a test an earlier item locked in the project lock, else None."""
     try:
-        project_dir = os.path.join(os.path.dirname(spec), "project")
-        number = loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.abspath(spec)))  # the gate passes it too
+        project_dir = lock_folder(ctx, spec)
+        number = None if layout2(ctx) else loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.abspath(spec)))
         found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit,
                                                          int(number.group(1)) if number else None)
     except (OSError, subprocess.SubprocessError, SystemExit, loop_paths.NotSet) as error:  # stop() is SystemExit
@@ -1954,7 +2108,7 @@ def lock_refusal(ctx, spec, commit):
 
 def locked_test_changed(ctx, spec, tip, commit):
     """Return the first project-locked file the item's range changes, else None; no person is present to approve it."""
-    lock, bad = check_tests_locked.project_lock(os.path.join(os.path.dirname(spec), "project"))
+    lock, bad = check_tests_locked.project_lock(lock_folder(ctx, spec))
     if bad:
         raise Refused(bad)
     code, output = run_git(ctx["production"], "diff", "--name-only", "--no-renames", "-z", f"{tip}..{commit}")
@@ -2015,7 +2169,7 @@ def unlocked_tests(ctx, spec, lock, tip, commit):
                            f"{tip}..{commit}")
     if code != 0:
         raise Refused(f"cannot list the files the item changes: {output}")
-    project, bad = check_tests_locked.project_lock(os.path.join(os.path.dirname(spec), "project"))
+    project, bad = check_tests_locked.project_lock(lock_folder(ctx, spec))
     if bad:
         raise Refused(bad)
     held = {**check_tests_locked.locked_files(project), **check_tests_locked.locked_files(lock or {"tasks": {}})}
@@ -2063,9 +2217,9 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
         listed = project_trust.reviewed_at_merge(first, lock, committed if isinstance(committed, dict) else {})
         ctx["test_changes"] = (item, listed or [])  # deliver records them once the branch has moved
         return None
-    repo = repo_arg(ctx.get("production"))
-    accept_it = (f"once its change is approved, a person runs project_run.py unpark --item {item} --repo {repo}, "
-                 f"then project_run.py resume --repo {repo} (the committed lock's sha256 is {digest})") if digest else \
+    accept_it = (f"once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
+                 f"{where(ctx)}, then project_run.py resume {where(ctx)} (the committed lock's sha256 is {digest})"
+                 ) if digest else \
         "the item has no committed tests lock: a session commits its lock (check_tests_locked.py lock), or a " \
         "person delivers it"
     return f"{found}: a person must look; {accept_it}"
@@ -2097,7 +2251,7 @@ def add_to_project_lock(ctx, spec, name, verified=None):
     code = run_command([*PYTHON, LOCKER, "project-add", spec], spec)
     if code != 0:
         raise Refused(f"the item {name} was delivered but project-add could not add its tests to the project lock")
-    path = os.path.join(os.path.dirname(spec), "project", LOCK_NAME)
+    path = os.path.join(lock_folder(ctx, spec), LOCK_NAME)
     lock = os.path.relpath(path, ctx["specs"])
     unchanged = not stage(ctx["specs"], [lock], "the project tests lock")
     if not unchanged and run_git(ctx["specs"], "commit", "-m", f"project tests lock: {name}", "--", lock)[0] != 0:
@@ -2242,11 +2396,11 @@ def reconcile_delivery(ctx, status):
             entry.update(state="merged", lock_pending=True, reason="on the project branch; its tests lock update is "
                          "pending: the driver stopped while delivering; resume retries it")
             name = entry.get("spec")
-            spec = os.path.join(ctx["folder"], name) if name else None
+            spec = spec_dir(ctx, name) if name else None
             if spec and os.path.isdir(spec):
                 end_item(ctx, status, item, entry, spec)
                 continue
-            status["streak"] = 0
+            record_end(ctx, status, item, "merged")
             settle(status, ctx["backlog"])
         save(ctx, status)
 
@@ -2258,7 +2412,7 @@ def retry_locks(ctx, status):
         if not entry.get("spec"):
             raise Refused(f"the item {item} is on the project branch with its tests lock update pending, but no spec "
                           "folder is recorded for it")
-        spec = os.path.join(ctx["folder"], entry["spec"])
+        spec = spec_dir(ctx, entry["spec"])
         if not os.path.isdir(spec):
             raise Refused(f"the item {item} is on the project branch but its spec folder {entry['spec']} is "
                           "missing, so its tests lock update cannot be retried: restore the folder from the specs "
@@ -2274,11 +2428,31 @@ def retry_locks(ctx, status):
         publish(ctx, "project status: tests lock updates done")
 
 
+def ended_now():
+    """Return the time in UTC to the microsecond, so endings sort as text in the order they happened."""
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="microseconds")
+
+
+def record_end(ctx, status, item, state):
+    """Count an item that ended, for the Stop after rule.
+
+    Layout 1 keeps a counter. Layout 2 appends {feature, state, ended_at} to status["ended"] and derives the streak
+    from the list: the trailing run of failed or parked endings, in time order. A counter two processes each change
+    loses an ending (the last write wins); a list the processes both add to, merged by project_sync, does not.
+    """
+    if not layout2(ctx):
+        status["streak"] = 0 if state == "merged" else status["streak"] + 1
+        return
+    status.setdefault("ended", []).append({"feature": item, "state": state, "ended_at": ended_now()})
+    status["ended"].sort(key=project_trust.ended_key)  # the list is kept in the order the endings happened
+    status["streak"] = project_trust.derived_streak(status["ended"])
+
+
 def end_item(ctx, status, item, entry, spec):
     """Record an item's spec and runs, count the streak, settle the items after it, save and publish."""
     entry["spec"] = os.path.basename(spec) if spec else None
     entry["agent_runs"] = agent_runs(spec)
-    status["streak"] = 0 if entry["state"] == "merged" else status["streak"] + 1
+    record_end(ctx, status, item, entry["state"])
     settle(status, ctx["backlog"])
     save(ctx, status)
     if spec and entry.get("guard_scan"):
@@ -2290,8 +2464,13 @@ def end_item(ctx, status, item, entry, spec):
 
 
 def progressed(ctx, spec):
-    """Say whether a reserved spec folder holds any work: an agent run, a spec file, or an item branch."""
-    if agent_runs(spec) > 0 or any(os.path.exists(os.path.join(spec, name)) for name in PROGRESS):
+    """Say whether a reserved spec folder holds any work: an agent run, a spec file, or an item branch.
+
+    In layout 2 the folder is the approved input, so an approved spec.md is no sign of work: only the files a run
+    writes (plan, verify, tests lock) are.
+    """
+    names = PROGRESS if not layout2(ctx) else tuple(name for name in PROGRESS if name != "spec.md")
+    if agent_runs(spec) > 0 or any(os.path.exists(os.path.join(spec, name)) for name in names):
         return True
     name, repo = os.path.basename(spec), ctx["production"]
     code, output = run_git(repo, "fetch", "--quiet", "origin")
@@ -2310,12 +2489,12 @@ def drive_item(ctx, status, item, prompt):
     starts, so neither resets when the driver restarts.
     """
     entry, spec = open_item(ctx, status, item)
-    while not result_of(spec, item):
+    while not result_of(spec, item, layout2(ctx)):
         why, spec = attempt_check(ctx, entry, spec)
         if why:
             entry.update(state="failed", reason=why)
             break
-        check_project(ctx, status["approval"])  # the agent does not check at step 0
+        check_item(ctx, status, item, entry)  # the agent does not check at step 0
         entry["attempts"] += 1
         save(ctx, status)
         print(f"{item}: starting a session (attempt {entry['attempts']})")
@@ -2341,6 +2520,8 @@ def open_item(ctx, status, item):
     """Mark an item running, its spec floor and base recorded once, and save; return (its entry, its spec folder)."""
     entry = status["items"][item]
     entry["state"] = "running"
+    if layout2(ctx):
+        mark_feature(ctx, status, item, entry)
     if entry.get("floor") is None:
         entry["floor"] = highest_spec(ctx)
     if entry.get("base") is None:
@@ -2349,20 +2530,41 @@ def open_item(ctx, status, item):
     return entry, spec_for(ctx, item, entry["floor"])
 
 
+def mark_feature(ctx, status, item, entry):
+    """At a feature's first run: judge its approval, name its folder in the entry, and note whether the run writes spec.
+
+    A feature approved with a spec.md runs on that file as approved. One approved without it lets the run's own
+    spec stage write spec.md (own_spec): that one unlisted file is tolerated by check_feature, and nothing else is.
+    """
+    entry["spec"] = item
+    if item.startswith("repair-") or entry.get("own_spec") is not None:
+        return
+    check_feature(ctx, status, item, entry)
+    record = read_json(os.path.join(spec_dir(ctx, item), loop_paths.APPROVAL_FILE)) or {}
+    entry["own_spec"] = "spec.md" not in (record.get("files") or {})
+
+
 def attempt_check(ctx, entry, spec):
     """Return (why the item fails before another session, else None; its spec folder, None when that one is dead)."""
     if entry["attempts"] >= 2:
         return "ended twice without a result", spec
     if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
         return f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up", spec
-    if entry["attempts"] and spec and not progressed(ctx, spec):
+    if entry["attempts"] and spec and not layout2(ctx) and not progressed(ctx, spec):
         entry["floor"], spec = highest_spec(ctx), None  # the next session reserves its own folder; this one is dead
     return None, spec
 
 
+def check_item(ctx, status, item, entry):
+    """Check the project's approval, and in layout 2 the feature's own too, before a session or a delivery."""
+    check_project(ctx, status["approval"])
+    if layout2(ctx) and not item.startswith("repair-"):
+        check_feature(ctx, status, item, entry)
+
+
 def judge_result(ctx, status, item, entry, spec):
     """Set the item's state from its result.json; a merged claim is checked and delivered (deliver_item)."""
-    result = result_of(spec, item)
+    result = result_of(spec, item, layout2(ctx))
     entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
     if any(key in result for key in OLD_KEYS):
         entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
@@ -2370,7 +2572,7 @@ def judge_result(ctx, status, item, entry, spec):
     elif result["state"] != "merged":
         entry["state"] = result["state"]
     else:
-        check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
+        check_item(ctx, status, item, entry)  # the approval as the session left it, before anything is delivered
         deliver_item(ctx, status, item, entry, result, spec)
 
 
@@ -2378,7 +2580,7 @@ def unpark_accepts(ctx, item, entry):
     """Say whether `unpark` is for this park: a tests-lock park, a spec folder, a full commit, an approved lock."""
     if ctx.pop("lock_park", None) != item:
         return False
-    spec = os.path.join(ctx["folder"], entry["spec"]) if entry.get("spec") else ""
+    spec = spec_dir(ctx, entry["spec"]) if entry.get("spec") else ""
     if not (os.path.isdir(spec) and FULL.match(str(entry.get("commit") or "").lower())):
         return False
     try:
@@ -2400,17 +2602,39 @@ def stop_at_park(ctx, status, item):
         return
     needs = "a person to read the reason"
     if unpark_accepts(ctx, item, entry):
-        repo = repo_arg(ctx.get("production"))
-        needs += (f"; once its change is approved, a person runs project_run.py unpark --item {item} --repo {repo}, "
-                  f"then project_run.py resume --repo {repo}")
+        needs += (f"; once its change is approved, a person runs project_run.py unpark {item_words(ctx, item)} "
+                  f"{where(ctx)}, then project_run.py resume {where(ctx)}")
     reason = f"{item} is parked: {entry.get('reason') or 'its result.json gives no reason'}"
     if status["streak"] >= ctx["cfg"]["stop_after"]:  # the Stop after run is reached too: the record says both
         reason += f"; {status['streak']} items in a row are failed or parked"
     raise Stopped(reason, needs)
 
 
+def split_state(status):
+    """Return open, closed (finish wrote the record for a head) or shipped (its final pull request merged)."""
+    return "shipped" if status.get("shipped") else "closed" if status.get("closed") else "open"
+
+
+def refuse_closed(status, doing):
+    """Raise Refused while a layout-2 split is closed or shipped: no run, delivery or new feature moves its branch.
+
+    A record and a pull request describe the head finish wrote them for, so nothing may move it until a person
+    reopens the split. A shipped split is over: its final pull request merged.
+    """
+    state = split_state(status)
+    if state == "open":
+        return
+    head = (status.get("closed") or {}).get("head")
+    if state == "shipped":
+        raise Refused(f"the split is shipped, so {doing} is refused: its final pull request merged")
+    raise Refused(f"the split is closed at {str(head)[:12]}, so {doing} is refused: a person runs `reopen` to start "
+                  "work on it again (its final record describes that head)")
+
+
 def next_repair(status):
-    """Return the next repair item's id."""
+    """Return the next repair item's id: R001 in layout 1, repair-1 in layout 2 (a name no feature may take)."""
+    if status.get("ended") is not None:
+        return f"repair-{sum(1 for name in status['items'] if name.startswith('repair-')) + 1}"
     return f"R{sum(1 for name in status['items'] if name.startswith('R')) + 1:03d}"
 
 
@@ -2447,13 +2671,15 @@ def finish(ctx, status, checked=False):
     leave_on_project_branch(ctx, status, tip)
     tested = ctx.get("suite_tip") in (None, tip)  # a green run of the loop on an earlier tip is run again
     failing = None if checked and tested else suite_state(ctx, status, tip)
-    record = os.path.join(ctx["folder"], project_verify.RECORD)
+    record = os.path.join(check_folder(ctx), project_verify.RECORD)
     commands = [(command, f"exit 0 on {tip[:12]}") for command in suite_of(ctx, status)]
     if failing is None and commands and not record_stands(ctx, status):
         try:
-            write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
+            write_atomic(record, project_verify.build(check_folder(ctx), ctx["production"], commands))
         except project_verify.CannotCheck as error:
             raise Refused(f"the final record could not be built: {error}")
+    if layout2(ctx) and failing is None and commands:  # the record stands for this head: nothing may move it now
+        close_split(status, tip)
     if failing:
         status["stopped"] = {"reason": f"the project branch is red ({failing})", "needs": "a person to fix it"}
     elif not commands:
@@ -2475,6 +2701,42 @@ def finish(ctx, status, checked=False):
     return 1 if status["stopped"] else 0
 
 
+def close_split(status, head):
+    """Record that finish wrote the final record for this head: the split is closed at it until a person reopens it.
+
+    Closing the same head again keeps the first time, so a finish run twice leaves one mark.
+    """
+    if (status.get("closed") or {}).get("head") != head:
+        status["closed"] = {"head": head, "at": now()}
+
+
+def reopen_split(ctx, status):
+    """Reverse finish: clear the close so runs may start again, and keep the head the record was written for.
+
+    Only a closed split reopens, a shipped one never does. The record stays on disk as the history of that head; it
+    describes a head the branch is about to leave, so the final pull request is refused until finish writes a new one.
+    """
+    if status.get("shipped"):
+        raise Refused("the split is shipped: its final pull request merged, and a shipped split is never reopened")
+    if not status.get("closed"):
+        raise Refused("the split is open: there is no finish to reverse")
+    status.setdefault("reopened", []).append({**status["closed"], "reopened_at": now()})
+    status.pop("closed")
+
+
+def ship_split(status):
+    """Record that the split's final pull request merged: it takes no feature and no run from now on.
+
+    Only a closed split ships (open to closed to shipped); the person says the pull request merged, the driver asks
+    GitHub nothing.
+    """
+    if status.get("shipped"):
+        raise Refused("the split is shipped already")
+    if not status.get("closed"):
+        raise Refused("the split is open: run finish first, open the final pull request, then ship once it merged")
+    status["shipped"] = {"head": status["closed"]["head"], "at": now()}
+
+
 def say_test_changes(status):
     """Print each locked test change an agent approved that was delivered without a park: the person reviews it."""
     rows = project_verify.test_change_rows(status)
@@ -2489,8 +2751,8 @@ def say_test_changes(status):
 def record_stands(ctx, status):
     """Say whether the record on disk is current for the branch head, so a filled-in one is never overwritten."""
     try:
-        return os.path.exists(os.path.join(ctx["folder"], project_verify.RECORD)) and not project_verify.findings(
-            ctx["folder"], ctx["production"], saved=False, stubs=False)
+        return os.path.exists(os.path.join(check_folder(ctx), project_verify.RECORD)) and not project_verify.findings(
+            check_folder(ctx), ctx["production"], saved=False, stubs=False)
     except project_verify.CannotCheck:
         return False
 
@@ -2506,7 +2768,7 @@ def say_next(ctx, status, record):
     branch, default = status["branch"], ctx["cfg"]["default"]
     command = (f"gh pr create --base {default} --head {branch} --title {shlex.quote('Project: ' + status['project'])} "
                f"--body-file {shlex.quote(record)}")
-    check = "  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", ctx["folder"],
+    check = "  " + shell_command([sys.executable, os.path.join(HERE, "project_verify.py"), "check", check_folder(ctx),
                                   "--repo", ctx["production"]])
     if status["incomplete"]:
         print(f"finish: incomplete: {item_states(status)}")
@@ -2598,6 +2860,7 @@ def next_item(ctx, status, backlog, preflight=False):
     A red project branch registers a repair item and returns it. With nothing left to start it returns (None,
     whether the suite just ran green on the tip), status saved: finish comes next. A stop condition raises Stopped.
     """
+    refuse_closed(status, "starting an item")
     check_project(ctx, status["approval"])
     reconcile_delivery(ctx, status)
     retry_locks(ctx, status)
@@ -2635,6 +2898,8 @@ def item_prompt(status, item):
     repair = status.get("repair") or {}
     if repair.get("item") == item:
         return repair["prompt"]
+    if status.get("ended") is not None:  # layout 2: the feature is named, never numbered
+        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions"
     return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
 
 
@@ -2658,7 +2923,7 @@ def check_tip(ctx, status):
     name = next_repair(status)
     status["items"][name] = new_item()
     status["repair"] = {"item": name, "prompt": (
-        f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
+        f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" {item_words(ctx, name)} '
         f"--base {status['branch']} --no-questions")}
     return name
 
@@ -2666,9 +2931,20 @@ def check_tip(ctx, status):
 def prepare(args):
     """Return the context, with the backlog read, for start and resume."""
     ctx = context(args)
-    backlog = parse_backlog(read(os.path.join(ctx["project_dir"], "backlog.md")) or "")
-    if not backlog:
-        raise Refused("backlog.md has no items")
+    if layout2(ctx):
+        backlog = parse_features(ctx["project_dir"])
+        if not backlog:
+            raise Refused(f"the split {ctx['split']} has no approved feature to run (a feature is approved with "
+                          "check_backlog.py approve, and one marked dropped never runs)")
+        for item in backlog:  # one name, one folder over every split: a duplicate refuses the whole run, none is picked
+            try:
+                loop_paths.feature_dir(ctx, item["id"])
+            except loop_paths.NotSet as error:
+                raise Refused(str(error))
+    else:
+        backlog = parse_backlog(read(os.path.join(ctx["project_dir"], "backlog.md")) or "")
+        if not backlog:
+            raise Refused("backlog.md has no items")
     ctx["backlog"] = backlog
     return ctx, backlog
 
@@ -2757,7 +3033,7 @@ def open_project(ctx, backlog):
                          "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
                          "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
               "incomplete": False, "final_pr": None, "publish_base": start_base,
-              "delivered_tip": start_base, "plugin_sha256": pinned}
+              "delivered_tip": start_base, "plugin_sha256": pinned, **({"ended": []} if layout2(ctx) else {})}
     count_probes(ctx, status)
     save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
     publish_branch(ctx, status)
@@ -2796,7 +3072,12 @@ def reopen_project(ctx, backlog, one_session=True):
         refuse_live(ctx, status, "resume")  # project_step's runs beside each other: every one of them, not one slot
         status["session"] = None
     unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
-    if unknown:
+    if unknown and layout2(ctx):  # a feature approved after the split started: it gets its own entry, never a guess
+        refuse_closed(status, f"adding {', '.join(unknown)}")
+        for name in unknown:
+            status["items"][name] = new_item()
+        save(ctx, status)
+    elif unknown:
         raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
     for entry in status["items"].values():
         entry.setdefault("attempts", 0)
@@ -2869,8 +3150,21 @@ def accept(args):
         drop_lock(ctx)
     print(f"accepted: {', '.join(names)} changed since the driver wrote it" if names
           else "nothing changed since the driver wrote the status files; recorded them as they are")
-    print(f"next: project_run.py resume --repo {repo_arg(ctx.get('production'))}")
+    print(f"next: project_run.py resume {where(ctx)}")
     return 0
+
+
+def named_item(ctx, args):
+    """Return the item a person's command names: --feature in layout 2, --item in layout 1; the other one refuses."""
+    feature, item = getattr(args, "feature", None), getattr(args, "item", None)
+    if layout2(ctx):
+        if item or not feature:
+            raise Refused("this project is laid out in splits: name the feature with --feature (and the split with "
+                          "--split); --item is for layout 1")
+        return feature
+    if feature or not item:
+        raise Refused("this project is not laid out in splits: name the item with --item (--feature is for layout 2)")
+    return item
 
 
 def unpark(args):
@@ -2883,19 +3177,20 @@ def unpark(args):
     """
     person_check("unpark", args)
     ctx = context(args)
+    item = named_item(ctx, args)
     take_lock(ctx)
     try:
         status = load_status(ctx)
-        entry = status["items"].get(args.item)
+        entry = status["items"].get(item)
         if not isinstance(entry, dict) or entry.get("state") != "parked":
-            raise Refused(f"{args.item} is not a parked item of this project ({(entry or {}).get('state')})")
-        spec = os.path.join(ctx["folder"], entry["spec"]) if entry.get("spec") else ""
+            raise Refused(f"{item} is not a parked item of this project ({(entry or {}).get('state')})")
+        spec = spec_dir(ctx, entry["spec"]) if entry.get("spec") else ""
         commit = str(entry.get("commit") or "").lower()
         if not (os.path.isdir(spec) and FULL.match(commit)):
-            raise Refused(f"{args.item} has no spec folder or full commit recorded, so there is nothing to deliver")
-        print(f"{args.item} was parked: {entry.get('reason')}")
+            raise Refused(f"{item} has no spec folder or full commit recorded, so there is nothing to deliver")
+        print(f"{item} was parked: {entry.get('reason')}")
         try:
-            digest, approved = project_unpark.approved_lock(spec, args.item)
+            digest, approved = project_unpark.approved_lock(spec, item)
         except ValueError as error:
             raise Refused(str(error))
         for one in approved:
@@ -2903,13 +3198,42 @@ def unpark(args):
                   f"{one['reason']}")
         entry.update(tests_accepted=digest, state="running", reason=None)  # the acceptance tests_lock_park reads
         save(ctx, status)
-        publish(ctx, f"project status: {args.item} unparked by a person")
+        publish(ctx, f"project status: {item} unparked by a person")
     finally:
         drop_lock(ctx)
-    print(f"accepted {args.item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
-    print(f"next: project_run.py resume --repo {repo_arg(ctx.get('production'))}; the item's checks all run again "
+    print(f"accepted {item}'s tests lock (sha256 {digest[:12]}) for commit {commit[:12]}")
+    print(f"next: project_run.py resume {where(ctx)}; the item's checks all run again "
           "before it is delivered")
     return 0
+
+
+def change_split(args, word, change, note):
+    """Run a person's step that changes the state of a layout-2 split (reopen, ship): lock, check, change, save."""
+    person_check(word, args)
+    ctx = context(args)
+    if not layout2(ctx):
+        raise Refused(f"{word} is for a split of a layout-2 specs folder; this project is not laid out in splits")
+    take_lock(ctx)
+    try:
+        status = load_status(ctx)
+        refuse_live(ctx, status, word)
+        change(ctx, status)
+        save(ctx, status)
+        publish(ctx, f"project status: {note}")
+    finally:
+        drop_lock(ctx)
+    print(f"{word}: the split {ctx['split']} is now {split_state(status)}")
+    return 0
+
+
+def reopen(args):
+    """Reverse a finish, as a person: the split takes runs again, and the next finish writes a new record."""
+    return change_split(args, "reopen", lambda ctx, status: reopen_split(ctx, status), "split reopened by a person")
+
+
+def ship(args):
+    """Record, as a person, that the split's final pull request merged: the split takes no feature or run again."""
+    return change_split(args, "ship", lambda ctx, status: ship_split(status), "split shipped, its pull request merged")
 
 
 def lift_stop(args):
@@ -2935,8 +3259,7 @@ def lift_stop(args):
     finally:
         drop_lock(ctx)
     print(f"lifted: the stop a person made at {made.get('at') if isinstance(made, dict) else made}")
-    print(f"next: project_step.py resume (the lead session), or project_run.py resume --repo "
-          f"{repo_arg(ctx.get('production'))} (the driver)")
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume {where(ctx)} (the driver)")
     return 0
 
 
@@ -2950,27 +3273,28 @@ def clear_session(args):
     """
     person_check("clear-session", args)
     ctx = context(args)
+    item = named_item(ctx, args)
     take_lock(ctx)
     try:
-        found = [launch for item, launch in launches(ctx) if item == args.item]
-        claim = ((read_json(ctx["status"]) or {}).get("runs") or {}).get(args.item)
+        found = [launch for name, launch in launches(ctx) if name == item]
+        claim = ((read_json(ctx["status"]) or {}).get("runs") or {}).get(item)
         if not found and not isinstance(claim, dict):
-            print(f"no session launch of {args.item} is on record; nothing to clear")
+            print(f"no session launch of {item} is on record; nothing to clear")
             return 0
         for launch in [*found, {"run": claim, "session": (claim or {}).get("session")}]:
             for part in ("run", "session"):
                 proc = launch_process(launch, part)
                 if proc:
-                    raise Refused(f"the {part} of {args.item} (process {proc['pid']}) is still alive: end it, then "
+                    raise Refused(f"the {part} of {item} (process {proc['pid']}) is still alive: end it, then "
                                   "run clear-session again")
         unknown = [str((launch or {}).get("session_id") if isinstance(launch, dict) else None) for launch in found
                    if not isinstance(launch, dict) or not isinstance(launch.get("session"), dict)]
-        record_launch(ctx, args.item, None)
+        record_launch(ctx, item, None)
         with contextlib.suppress(OSError):
-            os.remove(os.path.join(ctx["sessions_dir"], args.item + MARK))
+            os.remove(os.path.join(ctx["sessions_dir"], item + MARK))
     finally:
         drop_lock(ctx)
-    print(f"cleared: the session launch of {args.item} is closed on record")
+    print(f"cleared: the session launch of {item} is closed on record")
     if unknown:
         print(f"the run was killed while it launched session {unknown[0]}, so no process was recorded for it: this "
               "step could not check it, and trusts that you found no agent session of the item still running")
@@ -3032,6 +3356,8 @@ def close_project(ctx):
     """Check the saved status, the approval and the preflight (no probe), then finish; the caller holds the lock."""
     status = load_status(ctx)
     check_plugin(status, ctx)  # before anything of the plugin runs again
+    if status.get("shipped"):
+        refuse_closed(status, "finish")
     person_stop(ctx, status, "finish")
     refuse_live(ctx, status, "finish")
     status["stopped"] = None
@@ -3064,6 +3390,8 @@ def main(argv=None):
                                          "once the run and its session have ended"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
+        ("reopen", reopen, "reverse a finish of a layout-2 split, as a person, so it takes runs again"),
+        ("ship", ship, "record, as a person, that a layout-2 split's final pull request merged"),
     ):
         sub = commands.add_parser(name, help=text, allow_abbrev=False)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
@@ -3079,8 +3407,10 @@ def main(argv=None):
         sub.add_argument("--gate-check", help="command line of the merge check run on an item's tip; __FOLDER__ is "
                                               "the fresh checkout, __BASE__ the project branch; "
                                               "test and sandbox only; skips the real check")
+        sub.add_argument("--split", help="layout 2: the split to drive (a folder of the project holding split.md)")
         if name in ("unpark", "clear-session"):
-            sub.add_argument("--item", required=True, help="the item, as status.json names it (W001, R001)")
+            sub.add_argument("--item", help="layout 1: the item, as status.json names it (W001, R001)")
+            sub.add_argument("--feature", help="layout 2: the feature, as status.json names it")
         if name == "resume":
             sub.add_argument("--lift-stop", action="store_true", help="only lift a stop a person made, as that "
                                                                       "person; run no item")
