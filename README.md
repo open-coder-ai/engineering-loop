@@ -53,7 +53,10 @@ prompt when your session runs the approval (or in your own terminal); the approv
 edit afterwards needs a new approval. Your session then runs a driver, which starts one fresh agent session per
 backlog item and delivers each verified item to a project branch. It stops at one pull request to your default
 branch, and only a person merges it. Your steps are three: approve the folder at the prompt, lift a park on an item's
-tests lock at the prompt, and open and merge that pull request.
+tests lock at the prompt, and open and merge that pull request. A new project first needs a one-time setup by you:
+the production repo on its remote with the default branch pushed, the specs repo with a remote it can push to, a CI
+workflow that runs on pull requests into the default branch, and the preflight's commands passing on the checked-out
+commit; `preflight.py check` checks each and says what is missing.
 
 "Governed" means the loop's own gate refuses a commit, pull request or merge that breaks one of five rules (tests
 locked, no loop files in your repo, no code without a spec, verified before merge, no secret-named files), and the

@@ -113,6 +113,11 @@ Project mode is the loop's main use: one approval, then an unattended run throug
 Your steps are three: approve the folder at the prompt, lift a park on a tests lock at the prompt, and open and merge
 the final pull request.
 
+A new project first needs a one-time setup by you, before those steps: the production repo on its remote with the
+default branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the
+default branch, and the commands in `preflight.md` passing on the checked-out commit (a command marked to wait for the
+skeleton item is not run yet). `preflight.py check` checks each and says what is missing; it fixes nothing.
+
 An item that needs a person (an ambiguous requirement, a guardrail refusal only you can clear) is parked, not
 guessed. An item that depends on a failed item is blocked.
 
