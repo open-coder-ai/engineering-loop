@@ -25,7 +25,7 @@ change one of them, read it and change it.
 ## Verify before done
 
 ```
-test: python3 -m unittest discover -s tests          # full suite: about 40 min on a 4-CPU Linux machine; run the modules you touch while working
+test: python3 -m unittest discover -s tests          # full suite: 47-53 min as one job on hosted runners (CI runs 8 shards); run the modules you touch while working
 packaging: python3 tools/build_packaging.py --check --base origin/main
 lines: scripts/*.py and tools/*.py <= 120 columns    # tests/test_line_length.py
 ```

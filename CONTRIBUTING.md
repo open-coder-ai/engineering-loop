@@ -32,7 +32,8 @@ python3 tools/build_packaging.py --check --base origin/main
 
 You need Python 3 and git; CI uses the `python3` of its `ubuntu-24.04` runner. The check scripts and the tests use
 the Python standard library only, so there is nothing to `pip install`. The full suite is slow because the driver
-tests run real git and subprocess stand-ins: the full suite takes about 40 minutes on a 4-CPU Linux machine. While you work, run only the modules you touch, for example
+tests run real git and subprocess stand-ins: as one job the full suite took 47 to 53 minutes on GitHub's hosted runners, so CI runs it in eight shards
+(`python3 tools/test_shards.py <shard> 8`). While you work, run only the modules you touch, for example
 `python3 -m unittest tests.test_line_length`. CI runs the whole suite on Ubuntu on every pull request; the Windows
 job runs only when the maintainer starts it by hand, and Windows is not supported yet.
 
