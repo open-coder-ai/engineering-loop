@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -862,7 +863,7 @@ class GrantsBeyondTheFolder(Layout2Base):
 
     def test_ordinary_work_in_a_folder_beside_it_passes(self):
         for command in (f"ls {self.home}", f"cat {self.home}/repos.json", f"ls -R {self.repo}", f"grep -r x {self.repo}",
-                        f"cp -r {self.repo}/src /tmp/src", "find . -name '*.py'", f"find {self.above} -name x",
+                        f"cp -r {self.repo}/src /tmp/src", "find . -name '*.py'",
                         f"tar cf /tmp/s.tar {self.repo}", f"ls -r {self.above}", f"sort -r {self.home}/x"):
             with self.subTest(command=command):
                 self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
@@ -903,6 +904,149 @@ class DriverLock(Layout2Base):
             for tool in ("Write", "Edit", "NotebookEdit"):
                 self.assertTrue(self.file_tool(tool, target, session=self.mine), (tool, name))
             self.assertEqual(self.refusals(f"cat {target}", self.repo, self.mine), [], name)
+
+
+class SpecsGitFolder(Layout2Base):
+    """The .git folder of the specs repo decides what git runs there: no session writes a hook, the config, a ref."""
+
+    def test_each_write_to_it_is_refused_for_every_session(self):
+        git = os.path.join(self.specs, ".git")
+        for target in (f"{git}/hooks/pre-commit", f"{git}/config", f"{git}/HEAD", f"{git}/index", f"{git}/refs",
+                       f"{git}/refs/heads/main", f"{git}/packed-refs", f"{git}/info/exclude", git):
+            for command in (f"echo x > {target}", f"echo x >> {target}", f"printf x | tee {target}", f"rm -rf {target}",
+                            f"cp other {target}", f"mv other {target}", f"mv {target} other", f"sed -i s/a/b/ {target}",
+                            f"python3 -c \"open('{target}', 'w').write('x')\"", f"truncate -s 0 {target}",
+                            f"install -m 755 other {target}"):
+                for session in (self.mine, self.repo, None):
+                    with self.subTest(command=command, session=session):
+                        self.assertTrue(self.refused(command, "in the .git folder of the specs repo", self.repo, session),
+                                        self.refusals(command, self.repo, session))
+            for tool in ("Write", "Edit", "MultiEdit"):
+                self.assertIn(".git folder of the specs repo", self.file_tool(tool, target, session=self.mine), target)
+
+    def test_reading_it_and_git_itself_pass(self):
+        git = os.path.join(self.specs, ".git")
+        for command in (f"cat {git}/config", f"ls {git}/hooks", f"git -C {self.specs} status", f"grep x {git}/HEAD"):
+            self.assertFalse(self.refused(command, "in the .git folder of the specs repo", self.repo, self.mine), command)
+        self.assertFalse(self.refused(f"echo x > {self.specs}/notes.md", "in the .git folder", self.repo, self.repo))
+
+
+class HomeChosenByTheCommand(Layout2Base):
+    """A command does not choose where grants are read from: not by HOME, not by a built variable name."""
+
+    def test_the_step_reads_grants_from_the_account_home_not_from_HOME(self):
+        fake = os.path.join(self.home, "fake")
+        folder = os.path.join(fake, ".engineering-loop", person_step.GRANT_DIR)
+        os.makedirs(folder)
+        words = ["approve", self.folder, "--by", "A"]
+        digest = person_step.line_digest("check_backlog.py", words, self.repo)
+        write(folder, digest[:32] + ".json", json.dumps({"step": "x", "line_sha256": digest, "tool_use_id": "t",
+                                                           "session_id": "s-1", "granted_at": time.time()}))
+        code = ("import sys, json\nsys.path.insert(0, sys.argv[1])\nimport person_step\n"
+                "print(person_step.home()); print(person_step.use_grant('check_backlog.py', json.loads(sys.argv[2]), "
+                "sys.argv[3], environ={'CLAUDE_CODE_SESSION_ID': 's-1'}))")
+        env = {k: v for k, v in os.environ.items() if k != "ENGINEERING_LOOP_HOME"}
+        done = subprocess.run([sys.executable, "-c", code, SCRIPTS, json.dumps(words), self.repo],
+                              env={**env, "HOME": fake}, capture_output=True, text=True, check=False)
+        lines = done.stdout.split("\n")
+        self.assertNotEqual(os.path.realpath(lines[0]), os.path.realpath(os.path.join(fake, ".engineering-loop")), done)
+        self.assertIn("no grant from the app's permission prompt is waiting", lines[1], done)
+
+    def test_an_environment_variable_still_names_the_home_when_it_is_set(self):
+        with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": self.home, "HOME": "/nonexistent"}):
+            self.assertEqual(person_step.home(), self.home)
+
+    def test_setting_home_in_a_command_that_runs_a_step_is_refused(self):
+        for command in ("HOME=/tmp/fake python3 -c \"import subprocess; subprocess.run(['python3','check_backlog.py',"
+                        "'approve','d','--by','A'])\"", "export HOME=/tmp/fake; python3 check_backlog.py approve d --by A",
+                        "env HOME=/tmp/fake python3 project_run.py unpark --item W1", "USERPROFILE=/tmp/f python3 loop_features.py ship s"):
+            self.assertTrue(self.refused(command, "ENGINEERING_LOOP_HOME", self.repo, self.mine), command)
+        self.assertFalse(self.refused("HOME=/tmp/x npm install", "ENGINEERING_LOOP_HOME", self.repo, self.mine))
+
+    def test_a_built_variable_name_or_an_indirect_assignment_is_refused(self):
+        for command in ("export $E=/tmp/x", "E=ENGINEERING_LOOP_HOME; export $E=/tmp/x",
+                        "export ENGINEERING_LOOP_${X}HOME=/tmp/x", "declare -x ENGINEERING_LOOP_HOME=/tmp/x",
+                        "eval \"export ENGINEERING_LOOP_H\"\"OME=/tmp/x\"", "printf -v ENGINEERING_LOOP_HOME x",
+                        "env \"ENGINEERING_LOOP_HOME=/tmp/x\" ls", "env ${E}=/tmp/x ls", "export `echo A`=/tmp/x"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command, "ENGINEERING_LOOP_HOME", self.repo, self.mine),
+                                self.refusals(command, self.repo, self.mine))
+        for command in ("echo $ENGINEERING_LOOP_HOME", "export ENGINEERING_LOOP_SPECS=/tmp/x", "export PATH=$PATH:/x",
+                        "X=1 ls", "export FOO=bar"):
+            self.assertFalse(self.refused(command, "ENGINEERING_LOOP_HOME", self.repo, self.mine), command)
+
+
+class NamingTheHome(Layout2Base):
+    """A command that names the loop home or a folder above it is refused unless it only looks at names."""
+
+    def test_each_reader_writer_and_pipe_that_names_it_is_refused(self):
+        for home in (self.home, self.above if hasattr(self, "above") else os.path.dirname(self.home)):
+            for command in (f"rg s-1 {home}", f"ag s-1 {home}", f"ack s-1 {home}", f"find {home} | xargs cat",
+                            f"cat $(find {home} -type f)", f"find {home} | cpio -pdm /tmp/x",
+                            f"find {home} -type f | tar cf /tmp/x -T -", f"7z x a.7z -o{home}",
+                            f"tar -xf a.tar --directory={home}", f"tar -C{home} -xf a.tar", f"cp --target-directory={home} a",
+                            f"python3 tool.py --out={home}", f"cat {home}/*", f"rsync -a a/ {home}/", f"zip x.zip -r {home}"):
+                with self.subTest(command=command):
+                    self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+
+    def test_a_path_fused_to_a_flag_that_is_in_the_grant_folder_is_refused(self):
+        grants = os.path.join(self.home, person_step.GRANT_DIR)
+        for command in (f"7z x a.7z -o{grants}", f"tar -C{grants} -xf a.tar", f"tar --directory={grants} -xf a.tar",
+                        f"cp --target-directory={grants} a", f"python3 tool.py --out={grants}/x"):
+            self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+
+    def test_the_few_commands_that_only_look_at_names_pass(self):
+        for command in (f"ls {self.home}", f"cd {self.home}", f"pwd {self.home}", f"echo {self.home}", f"stat {self.home}",
+                        f"test -d {self.home}", f"mkdir -p {self.home}", f"realpath {self.home}", f"dirname {self.home}",
+                        f"du -sh {self.home}", f"df {self.home}", f"ls {os.path.dirname(self.home)}"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
+
+
+class DriverFilesByAnyProgram(Layout2Base):
+    """The driver's records are not created or deleted by any program: touch, mkdir, find -delete, find -exec rm."""
+
+    def test_creating_or_deleting_a_record_through_any_program_is_refused(self):
+        run = os.path.join(self.home, "project-run")
+        os.makedirs(run, exist_ok=True)
+        for name in ("k.lock.break", "k.lock", "k.state.json", "k.stop"):
+            target = os.path.join(run, name)
+            for command in (f"touch {target}", f"mkdir {target}", f"mkfifo {target}", f"mknod {target} p"):
+                with self.subTest(command=command):
+                    self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+        for command in (f"find {run} -name '*.lock*' -delete", f"find {run} -name '*.lock*' -exec rm {{}} \\;",
+                        f"find {self.home} -path '*project-run*' -delete", f"find {run} -type f -exec rm -f {{}} +",
+                        f"find {run} -name x -fprint {run}/k.lock"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+        for command in (f"find {run} -name '*.lock*'", f"find {self.repo} -name x -delete" if False else "touch notes.txt",
+                        "mkdir -p build/out"):
+            self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
+
+
+class SpecsNetworkAndPager(Layout2Base):
+    """In the specs repo fetch and push do not move a shared ref or force one, and grep runs no program."""
+
+    def in_specs(self, command):
+        """Return the findings for a git command on the specs repo from the session's checkout."""
+        return self.refusals(f"git -C {self.specs} {command}", self.mine, self.mine)
+
+    def test_a_fetch_that_writes_a_local_ref_or_a_forcing_push_is_refused(self):
+        for command in ("fetch origin +main:project/release-1", "fetch --update-head-ok origin x:HEAD",
+                        "fetch origin main:main", "fetch -f origin", "fetch --prune origin", "fetch --tags origin",
+                        "fetch --refmap= origin x", "push --force origin main", "push -f origin main",
+                        "push origin :main", "push --delete origin main", "push origin +main", "push --mirror origin",
+                        "push --force-with-lease origin main", "push --all origin", "push -u origin main",
+                        "push origin main:+other", "grep -O'sh -c id' x", "grep --open-files-in-pager=sh x",
+                        "grep -Osh x"):
+            with self.subTest(command=command):
+                self.assertTrue(self.in_specs(command), command)
+
+    def test_the_plain_forms_pass(self):
+        for command in ("fetch", "fetch origin", "fetch origin main", "push origin main", "push", "grep -n x .",
+                        "grep -rn x ."):
+            with self.subTest(command=command):
+                self.assertEqual(self.in_specs(command), [], command)
 
 
 if __name__ == "__main__":

@@ -43,8 +43,8 @@ def inside(path, folder):
 
 
 def grant_folder():
-    """Return the resolved path of the folder of per-line grants, in the person's own loop folder."""
-    return os.path.realpath(os.path.join(loop_paths.home(), person_step.GRANT_DIR))
+    """Return the resolved path of the folder of per-line grants, where the steps read them (person_step.home)."""
+    return os.path.realpath(os.path.join(person_step.home(), person_step.GRANT_DIR))
 
 
 def in_grants(path):
@@ -99,7 +99,8 @@ def words_reaching(tokens, text, folder, wanted, built=None):
     """
     hit = []
     for word in dict.fromkeys([*tokens, *quoted(text)]):
-        for part in dict.fromkeys([word, word.partition("=")[2]] if "=" in word else [word]):
+        fused = [word[2:]] if re.match(r"-[A-Za-z]", word) and len(word) > 2 else []  # -o/path, -C/path
+        for part in dict.fromkeys([word, *([word.partition("=")[2]] if "=" in word else []), *fused]):
             if not part or "\0" in part:
                 continue
             if BUILT.search(part):
@@ -432,15 +433,115 @@ def recursion_words(tokens, folder, how="a command"):
     return [HOME_WORD_REFUSAL.format(word=word, does=does, how=how) for word in hit[:1]]
 
 
+GIT_FOLDER = re.compile(r"^(?:\.git|git~\d+)$", re.IGNORECASE)
+GIT_REFUSAL = ("specs repo: {place} is in the .git folder of the specs repo: its hooks, config, index and refs decide "
+               "what every git command there runs and records, and a session never writes them by hand ({how}).")
+
+
+def specs_git_refusal(path, specs, how):
+    """Return the refusal for a write to the .git folder of a specs repo (a hook, the config, HEAD, the index, a ref,
+    or the folder itself), as a list."""
+    parts = os.path.realpath(path).split(os.sep)
+    for index, part in enumerate(parts):
+        if GIT_FOLDER.match(part.rstrip(" .")):
+            top = os.sep.join(parts[:index]) or os.sep
+            if any(same(top, place) for place in specs):
+                return [GIT_REFUSAL.format(place=os.sep.join(parts[index:]) or ".git", how=how)]
+    return []
+
+
+def network_or_pager(word, args):
+    """Return the refusal for a fetch, push or grep of a feature session that moves a local ref, deletes or forces a
+    remote one, or runs a pager program: allowed only in the plain forms."""
+    flags = [token for token in args if token.startswith("-")]
+    plain = [token for token in args if not token.startswith("-")]
+    if word == "grep":
+        bad = [flag for flag in flags if flag == "-O" or flag.startswith(("-O", "--open-files-in-pager"))]
+        return [f"specs repo: git grep {bad[0]} runs a program on the files it finds."] if bad else []
+    if word == "fetch":
+        refused = ("--update-head-ok", "--refmap", "--force", "--prune", "--prune-tags", "--tags", "--set-upstream",
+                   "--negotiation-tip")
+        bad = [flag for flag in flags
+               if flag.split("=")[0] in refused or re.fullmatch(r"-[A-Za-z]*[fptu][A-Za-z]*", flag)]
+        written = [spec for spec in plain[1:] if ":" in spec]
+        if bad or written:
+            return ["specs repo: git fetch of a refspec that writes a local branch, or with force, prune, tags or "
+                    "update-head-ok, moves a ref the sessions share; fetch the remote, or a branch, plainly."]
+        return []
+    refused = ("--force", "--force-with-lease", "--force-if-includes", "--delete", "--mirror", "--prune", "--all",
+               "--tags", "--receive-pack", "--exec", "--set-upstream")
+    bad = [flag for flag in flags if flag.split("=")[0] in refused or re.fullmatch(r"-[A-Za-z]*[fdu][A-Za-z]*", flag)]
+    forced = [spec for spec in plain[1:] if spec.startswith(("+", ":")) or ":+" in spec]
+    if bad or forced:
+        return ["specs repo: git push with force, delete, mirror, all, tags, or a refspec that forces or deletes, "
+                "rewrites or removes a branch the sessions share; push a branch plainly."]
+    return []
+
+
+def find_roots(tokens):
+    """Return the folders a find command searches: its words before the first option, test or parenthesis."""
+    roots = []
+    for token in tokens[1:]:
+        if token.startswith("-") or token in ("(", "!", ")", ","):
+            break
+        roots.append(token)
+    return roots
+
+
+SAFE_HOME_PROGRAMS = frozenset({"cd", "pushd", "popd", "ls", "pwd", "echo", "printf", "stat", "test", "[", "[[",
+                                "dirname", "basename", "realpath", "readlink", "which", "type", "command", "df", "du",
+                                "true", "false", "mkdir", "touch"})
+HOME_NAMED_REFUSAL = ("loop settings: {word} is the loop's home or a folder above it, which holds the person's grants; "
+                      "{program} is not one of the few commands that only look at a folder's name ({how}).")
+
+
+def homes():
+    """Return the resolved folders the loop's home may be: where the steps read grants, and the settings' own."""
+    return {os.path.realpath(person_step.home()), os.path.realpath(loop_paths.home())}
+
+
+def home_named(tokens, folder, how="a command"):
+    """Return the refusal for a command, other than the few that only look at names, with a word that is the loop's home
+    or a folder above it: whatever it reads, copies, packs or runs under it reaches the grants (a search, a pipe from
+    find, a substitution, an archive with the path fused to its flag)."""
+    if not tokens:
+        return []
+    program = re.split(r"[/\\]", tokens[0])[-1].lower()
+    program = re.sub(r"\.exe$", "", program)
+    if program in SAFE_HOME_PROGRAMS or program.startswith("<"):
+        return []
+    places = homes()
+
+    def wanted(path):
+        """Say whether a resolved path is a loop home or a folder above one."""
+        return any(same(path, home) or os.path.normcase(home).startswith(os.path.normcase(path).rstrip(os.sep) + os.sep)
+                   for home in places)
+    hit = words_reaching(tokens[1:], "", folder, wanted)
+    return [HOME_NAMED_REFUSAL.format(word=word, program=program, how=how) for word in hit[:1]]
+
+
+STEP_SCRIPT = re.compile(r"check_backlog|project_run|project_step|loop_features")
+HOME_VARIABLE = re.compile(r"(?<![\w-])(?:HOME|USERPROFILE)=")
+COMPUTED_NAME = re.compile(r"\b(?:export|declare|typeset|readonly|env)\b[^;&|\n]*?\s(?:-\w+\s+)*"
+                           r"[\"']?\S*(?:\$\{?\w+\}?|`[^`]*`|\$\([^)]*\))\S*=")
+LOOP_NAME = re.compile(r"ENGINEERING_LOOP(?!_SPECS|_ITEM|_ALLOWED|_FEATURE)")
+NAME_VERBS = re.compile(r"\b(?:eval|declare|typeset|printf\s+-v|read|export|unset|env|set|source)\b|(?:^|\s)\.\s")
+EXPANSION_OF_HOME = re.compile(r"\$\{?ENGINEERING_LOOP_HOME\}?")
+
+
 def home_override(command, how="a command"):
     """Return the refusal for a command that sets ENGINEERING_LOOP_HOME to another folder than the session's own, or
-    unsets it: a copy of the home with grants of the agent's own writing would be read by the steps then."""
-    own = os.path.realpath(loop_paths.home())
+    unsets it, or builds its name (export $E=, ENGINEERING_LOOP_${X}HOME=, eval, declare, printf -v, env), or sets HOME
+    or USERPROFILE in a command that mentions a person's step script."""
+    own = os.path.realpath(person_step.home())
     found = []
     for value in HOME_ASSIGN.findall(command):
         value = value.strip("\"'")
         if BUILT.search(value) or not value or os.path.realpath(os.path.expanduser(value)) != own:
             found.append(value)
-    if found or HOME_UNSET.search(command):
+    bare = EXPANSION_OF_HOME.sub("", command)
+    if found or HOME_UNSET.search(command) or COMPUTED_NAME.search(command) \
+            or LOOP_NAME.search(bare) and NAME_VERBS.search(bare) and not (HOME_ASSIGN.search(command) and not found) \
+            or HOME_VARIABLE.search(command) and STEP_SCRIPT.search(command):
         return [HOME_REFUSAL.format(how=how)]
     return []

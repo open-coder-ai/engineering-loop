@@ -421,6 +421,18 @@ class LineGrants(unittest.TestCase):
         self.assertFalse(os.path.exists(lock))
         self.assertFalse(os.path.exists(lock + ".takeover"))
 
+    def test_a_fresh_takeover_file_moved_aside_by_mistake_is_put_back(self):
+        folder = os.path.join(self.home, person_step.GRANT_DIR)
+        os.makedirs(folder)
+        lock = os.path.join(folder, person_step.LOCK_NAME)
+        mutex = lock + ".takeover"
+        with open(mutex, "w", encoding="utf-8"):
+            pass  # a waiter made it just now; the looker below saw an older one, and renames this one aside
+        with mock.patch.object(person_step, "stale", side_effect=[True, False]):
+            person_step.take_over(lock)
+        self.assertTrue(os.path.exists(mutex))
+        self.assertEqual(os.listdir(folder), [person_step.LOCK_NAME + ".takeover"])
+
     def test_processes_that_find_a_stale_lock_together_never_hold_it_together(self):
         folder = os.path.join(self.home, person_step.GRANT_DIR)
         log = os.path.join(self.home, "held.log")

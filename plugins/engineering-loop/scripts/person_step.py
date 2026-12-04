@@ -50,9 +50,22 @@ WHAT = {
 }
 
 
+def home():
+    """Return the loop's home for grants: ENGINEERING_LOOP_HOME, else the account's own home folder from the password
+    database, never $HOME, which a command can set: a grant is read from where the command did not choose."""
+    if os.environ.get(loop_paths.ENV_HOME):
+        return os.environ[loop_paths.ENV_HOME]
+    try:
+        import pwd
+        base = pwd.getpwuid(os.getuid()).pw_dir
+    except (ImportError, KeyError, OSError):
+        base = os.path.expanduser("~")
+    return os.path.join(base, ".engineering-loop")
+
+
 def grant_path(name=GRANT_NAME):
     """Return where the grant (or the used one) is kept: the person's own loop folder, outside every repo."""
-    return os.path.join(loop_paths.home(), name)
+    return os.path.join(home(), name)
 
 
 def script_word(name):
@@ -158,7 +171,7 @@ class GrantError(OSError):
 
 def line_dir():
     """Return the folder of per-line grants, in the person's own loop folder."""
-    return os.path.join(loop_paths.home(), GRANT_DIR)
+    return os.path.join(home(), GRANT_DIR)
 
 
 def line_path(digest, used=False):
@@ -221,6 +234,11 @@ def take_over(path):
             try:
                 aside = f"{mutex}.{os.getpid()}.{time.monotonic_ns()}"
                 os.rename(mutex, aside)
+                if not stale(aside):  # a fresh one was made between the look and the rename: it goes back
+                    try:
+                        os.link(aside, mutex)  # fails, and leaves the newer one, if another has been made since
+                    except OSError:
+                        pass
                 os.remove(aside)
             except OSError:
                 pass

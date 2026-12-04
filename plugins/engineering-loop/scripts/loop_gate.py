@@ -183,7 +183,7 @@ WINDOWS = os.name == "nt"
 PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
 WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
 REDIRECTED = "<redirect>"
-WRITERS = ("cp", "ln", "install", "tee", "truncate")
+WRITERS = ("cp", "ln", "install", "tee", "truncate", "touch", "mkdir", "mkfifo", "mknod")
 EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", *WRITERS, *EDITORS)  # judged by their own words (hook_files)
 BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
@@ -2499,6 +2499,8 @@ def written_paths(program, args):
         return operands(args)[-1:]
     if program in ("rm", "mv", "chmod"):
         return [token for token in args if token[:1] != "-" and not (program == "chmod" and MODE_WORD.fullmatch(token))]
+    if program in ("touch", "mkdir", "mkfifo", "mknod"):
+        return [token for token in args if token[:1] != "-"]
     shorts, longs = WRITE_VALUES[program]
     given = operands(args, shorts, longs)
     if program in ("tee", "truncate"):
@@ -2891,7 +2893,12 @@ class Judge:
             return []
         words = tokens[1:] if tokens[0] == REDIRECTED else tokens
         found = gate_layout2.grant_words(words, text, folder, "a command")
-        found += gate_layout2.recursion_words(unwrapped(words) or words, folder, "a command") if words else []
+        real = unwrapped(words) or words if words else []
+        found += gate_layout2.recursion_words(real, folder, "a command") if words else []
+        found += gate_layout2.home_named(real, folder, "a command") if words else []
+        if real and program_name(real[0]) == "find" and any(token in gate_layout2.FIND_ACTS for token in real[1:]):
+            roots = gate_layout2.find_roots(real)  # a find that deletes or runs a command acts on what it searches
+            found += self.hook_files("rm", roots, folder) if roots else []
         own = self.feature_session()
         return found + (gate_layout2.reach_findings(words, text, folder, own, "a command") if own else [])
 
@@ -3716,6 +3723,8 @@ class Judge:
         """
         if not owned:
             return []
+        if word in ("fetch", "push", "grep"):
+            return gate_layout2.network_or_pager(word, args)
         if word in gate_layout2.SPECS_READS or word in gate_layout2.SPECS_WRITES:
             return []
         plain = [token for token in args if not token.startswith("-")]
@@ -3840,6 +3849,7 @@ class Judge:
             runs = self.specs_runs(where, any_branch=True)
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
                 found += gate_layout2.grant_refusal(place, how)
+                found += gate_layout2.specs_git_refusal(place, gate_folders.known_specs(), how)
             found += name_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
             for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
                 if name in SPECS_FILES:

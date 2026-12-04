@@ -105,10 +105,13 @@ Each class of evasion found in the review rounds that is still open, once, with 
   home, one live grant for each session (a session's earlier unused grant is deleted when it asks again, under a lock),
   and valid only for the session whose id the hook payload carried (`CLAUDE_CODE_SESSION_ID` in the step's shell,
   measured on Claude Code 2.1.337); a shell with no session id has no grant to use, and the old global grant file is no
-  longer read. What the gate refuses, as far as it can read a command: a word that names the folder or a file in it
-  (a glob that matches into it, a word built at run time that holds its name, a hard link to a grant), a write by the
-  file tools, a recursive read, copy, archive or extraction (`tar`, `zip`, `rsync`, `cp -r`, `grep -r`, `ls -R`, an
-  acting `find`) of the loop home or a folder above it, and a command that sets or unsets `ENGINEERING_LOOP_HOME`. Not
+  longer read. The steps read grants from `ENGINEERING_LOOP_HOME`, else from the account's home folder in the password
+  database, never from `$HOME`, which a command can set. What the gate refuses, as far as it can read a command: a word
+  that names the folder or a file in it (a glob that matches into it, a word built at run time that holds its name, a
+  hard link to a grant), a write by the file tools, any command but a few that only look at names (`ls`, `cd`, `stat`,
+  `du` and the like) that names the loop home or a folder above it (a search, an archive, a copy, a `find` piped to
+  another program, a path fused to a flag such as `-o<path>`), and a command that sets, unsets or builds the name of
+  `ENGINEERING_LOOP_HOME`, or sets `HOME` where a person's step is named. Not
   seen: code run from a script file, a path a program builds at run time (a name joined from pieces in python, perl or
   node), a read by the Read tool (it is not sent to the hook), and a grant not deleted when the person denies the
   prompt (whether Claude Code reports a denied prompt to any hook is unmeasured, and the plugin registers none). A
@@ -128,7 +131,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
   unstage of its own files; every other git command there (a checkout or restore of files, `apply`, `cherry-pick`,
   `merge`, `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
   names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
-  staged. Best effort: a path or an alias built at run time (a git alias, the index file named in the environment), a
+  staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by hand by any
+  session, and its `fetch` and `push` are the plain forms (no forced, deleted or locally written ref) and `grep` runs no
+  program. The driver's `.lock` and `.lock.break` are not created or deleted by `touch`, `mkdir` or an acting `find`
+  either. Best effort: a path or an alias built at run time (a git alias, the index file named in the environment), a
   file the Read tool opens, and a program the gate does not read are not seen; the main clone is no work checkout, so a
   feature session that names it is judged as it was. A run's tests lock (`[split]/tests-lock.json`, keyed by feature)
   is judged only for a split that never had a lock and has no feature merged; any other is refused until
