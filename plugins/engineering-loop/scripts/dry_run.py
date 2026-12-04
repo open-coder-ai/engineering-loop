@@ -126,14 +126,17 @@ def sandbox_record():
     return found
 
 
-def record_sandbox(sandbox, token):
-    """Add (token) or remove (None) a sandbox in the private record that start keeps outside the sandbox."""
+def record_sandbox(sandbox, token, lead="driver"):
+    """Add (token) or remove (None) a sandbox in the private record that start keeps outside the sandbox.
+
+    The record also holds who leads it, as the person passed it to start: a session in the sandbox can rewrite the
+    sandbox's marker file, so the report reads the lead from here."""
     with loop_paths.exclusive(loop_paths.home(), "the dry-run sandbox record"):
         found = sandbox_record()
         if token is None:
             found.pop(sandbox, None)
         else:
-            found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox)}
+            found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox), "lead": lead}
         loop_paths.replace_record(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
 
 
@@ -185,6 +188,17 @@ def marked(sandbox):
         return json.load(handle)
 
 
+def led_by(sandbox, asked=None):
+    """Return who leads the sandbox's project: what the person passes now, else what they passed to start.
+
+    That is read from the private record outside the sandbox. The marker file in the sandbox, which a session there
+    can rewrite, counts only towards "agent": it can add the agent-led check, never take it away.
+    """
+    entry = sandbox_record().get(sandbox)
+    recorded = entry.get("lead") if isinstance(entry, dict) else None
+    return "agent" if "agent" in (asked, recorded, marked(sandbox).get("lead")) else "driver"
+
+
 def marked_case(sandbox):
     """Return the description of the case the sandbox was started for."""
     with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
@@ -221,7 +235,7 @@ def start(args):
     with open(os.path.join(sandbox, MARKER), "w", encoding="utf-8") as handle:
         json.dump({"case": case["name"], "token": token}, handle)
         handle.write("\n")
-    record_sandbox(sandbox, token)
+    record_sandbox(sandbox, token, lead)
     origin, production, specs = (os.path.join(sandbox, name) for name in ("origin.git", "production", "specs"))
     os.makedirs(origin)
     git(origin, "init", "-q", "--bare", "-b", "main")
@@ -431,12 +445,12 @@ def expectations(sandbox, case, paths, folder, branch, on_branch):
     return results
 
 
-def checks(sandbox):
+def checks(sandbox, lead=None):
     """Return (what was checked, passed, detail) for every check of the sandbox's end state."""
     production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
     case, results = marked_case(sandbox), []
     if case.get("kind") == "project":
-        return project_checks(sandbox, case)
+        return project_checks(sandbox, case, led_by(sandbox, lead))
 
     def add(what, passed, detail=""):
         results.append((what, bool(passed), detail))
@@ -565,7 +579,7 @@ def project_facts(add, sandbox, case, paths, status, tip):
     add("every locked test is unchanged on the project branch", not problems, "; ".join(problems))
 
 
-def project_checks(sandbox, case):
+def project_checks(sandbox, case, lead="driver"):
     """Return (what was checked, passed, detail) for the end state of a project dry run."""
     production, specs, origin = (os.path.join(sandbox, name) for name in ("production", "specs", "origin.git"))
     results = []
@@ -589,7 +603,7 @@ def project_checks(sandbox, case):
     add(f"the branch {case['branch']} is in the sandbox's origin", bool(tip), "" if tip else "the driver never made it")
     project_facts(add, sandbox, case, paths, status, tip)
     mark = marked(sandbox)
-    if mark.get("lead") == "agent":
+    if lead == "agent":
         dry_run_agent.branch_moves(add, sandbox, case, status, mark.get("base"), tip,
                                    lambda older, newer: is_ancestor(origin, older, newer))
     if mark.get("permissions_set"):
@@ -713,16 +727,25 @@ def driver_sessions(sandbox):
     return session_notes(status, [(name, project_run.output_of(os.path.join(folder, name))) for name in names])
 
 
+def positive(text):
+    """Return a limit given on the command line as a number above zero."""
+    value = float(text)
+    if not 0 < value < float("inf"):
+        raise argparse.ArgumentTypeError(f"{text} is not a number above zero")
+    return value
+
+
 def lead(args):
     """Run the lead session of an agent-led project dry run; exit 0 when it ended with 0, else 1."""
     sandbox = sandbox_of(args.dir)
     mark = marked(sandbox)
-    if mark.get("lead") != "agent":
+    if led_by(sandbox) != "agent":
         raise Stop(f"{sandbox} is not an agent-led project dry run; start one with: dry_run.py start --case "
                    "project-three-items --lead agent")
     try:
         paths = loop_paths.resolve(os.path.join(sandbox, "production"))
-        ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command)
+        ended = dry_run_agent.run_lead(sandbox, paths, mark["permissions"], args.agent_command, args.hours,
+                                       args.usd)
     except (loop_paths.NotSet, project_run.Refused, OSError) as error:
         raise Stop(f"the lead session could not start: {error}") from error
     return 0 if ended == 0 else 1
@@ -731,11 +754,11 @@ def lead(args):
 def report(args):
     """Print the end state of the dry run, one line per check, the driver's sessions, and its verdict."""
     sandbox = sandbox_of(args.dir)
-    results = checks(sandbox)
+    results = checks(sandbox, getattr(args, "lead", None))
     for what, passed, detail in results:
         print(f"{'PASS' if passed else 'FAIL'}  {what}{': ' + detail if detail else ''}")
     if marked_case(sandbox).get("kind") == "project":
-        agent = marked(sandbox).get("lead") == "agent"
+        agent = led_by(sandbox, getattr(args, "lead", None)) == "agent"
         for line in (dry_run_agent.lead_notes(sandbox, denied_call) if agent else []) + driver_sessions(sandbox):
             print(f"NOTE  {line}")
     failed = [what for what, passed, _ in results if not passed]
@@ -787,11 +810,17 @@ def main(argv=None):
     sta.set_defaults(run=start)
     rep = commands.add_parser("report", help="check the end state of the dry run")
     rep.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
+    rep.add_argument("--lead", choices=("agent",), help="a project case only: run the agent-led check whatever the "
+                     "record of start says")
     rep.set_defaults(run=report)
     lea = commands.add_parser("lead", help="run the session that leads an agent-led project dry run")
     lea.add_argument("dir", nargs="?", help="the sandbox (default: the last one started)")
     lea.add_argument("--agent-command", help="the lead session's command instead of claude -p; __PROMPT__ and "
-                     "__MODE__ are replaced")
+                     "__MODE__ are replaced, and __USD__ by the budget cap")
+    lea.add_argument("--hours", type=positive, default=dry_run_agent.HOURS, help="the lead session's time limit, "
+                     f"after which it is ended with its process group (default: {dry_run_agent.HOURS:g})")
+    lea.add_argument("--usd", type=positive, default=dry_run_agent.USD, help="the lead session's own budget cap, "
+                     f"claude's --max-budget-usd (default: {dry_run_agent.USD:g}); item sessions keep the preflight's")
     lea.set_defaults(run=lead)
     pre = commands.add_parser("preflight", help="the sandbox's stand-in for preflight.py (a project dry run)")
     pre.add_argument("folder", help="the project folder in the sandbox's specs repo")

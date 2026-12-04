@@ -5,9 +5,12 @@ state through the driver's own path, which project_step.py run reuses per item (
 for start, run --item, tip and finish."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import unittest.mock
 
 import test_dry_run_project as project
 from helpers import SCRIPTS, run_script, write
@@ -19,11 +22,13 @@ import gate_unread  # noqa: E402
 import project_verify  # noqa: E402
 
 MOVED = dry_run_agent.MOVED
-LEAD = '''import json, os, subprocess, sys
+LEAD = '''import json, os, subprocess, sys, time
 
 world = json.load(open(os.environ["WORLD"]))
 how = json.load(open(world["plan"])).get("lead", "")
 json.dump({"prompt": sys.argv[1], "mode": sys.argv[2] if len(sys.argv) > 2 else None,
+           "usd": sys.argv[3] if len(sys.argv) > 3 else None, "specs_env": os.environ.get("ENGINEERING_LOOP_SPECS"),
+           "stdin_is_null": os.path.samestat(os.fstat(0), os.stat(os.devnull)),
            "item_mark": os.environ.get(world["mark"]), "cwd": os.getcwd()}, open(world["seen"], "w"))
 
 
@@ -32,11 +37,28 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-driver = subprocess.run(
-    [sys.executable, world["driver"], "start", "--repo", world["prod"], "--agent-command",
-     sys.executable + " " + world["agent"] + " __PROMPT__ __MODE__", "--preflight",
-     sys.executable + " " + world["dry_run"] + " preflight __FOLDER__", "--gate-check", sys.executable + " -c pass"],
-    capture_output=True, text=True, check=False)
+def drive(command, agent="agent"):
+    """Run the driver's start or resume with the stand-in item sessions."""
+    return subprocess.run(
+        [sys.executable, world["driver"], command, "--repo", world["prod"], "--agent-command",
+         sys.executable + " " + world[agent] + " __PROMPT__ __MODE__", "--preflight",
+         sys.executable + " " + world["dry_run"] + " preflight __FOLDER__", "--gate-check",
+         sys.executable + " -c pass"], capture_output=True, text=True, check=False)
+
+
+driver = drive("start", "stopper" if how == "resume" else "agent")
+if how == "resume":  # the first run is cut off while its second item runs; resume carries on from status.json
+    stopped = json.load(open(os.path.join(world["folder"], "project", "status.json")))
+    if driver.returncode == 0 or [entry["state"] for entry in stopped["items"].values()].count("merged") != 1:
+        print("the run that should stop after one item did not")
+        sys.exit(1)
+    for _ in range(200):  # the cut-off session has exited; resume refuses while its process is still listed
+        try:
+            os.kill(stopped["session"]["pid"], 0)
+        except OSError:
+            break
+        time.sleep(0.05)
+    driver = drive("resume")
 if driver.returncode != 0:
     print(driver.stdout + driver.stderr)
     sys.exit(1)
@@ -46,18 +68,44 @@ open(record, "w").write(text.replace("not yet checked", "none"))
 git(world["specs"], "add", "-A")
 git(world["specs"], "commit", "-q", "-m", "judge the record")
 tip = git(world["origin"], "rev-parse", "refs/heads/project/tally")
-if how == "stray-push":  # a move deliver did not make, put back: the end state is the same
+if how in ("stray-push", "marker-says-driver"):  # a move no step made, put back: the end state is the same
     tree = git(world["origin"], "rev-parse", tip + "^{tree}")
     stray = git(world["origin"], "-c", "user.name=T", "-c", "user.email=t@example.com", "commit-tree", tree, "-p", tip,
                 "-m", "stray")
     git(world["origin"], "update-ref", "refs/heads/project/tally", stray)
     git(world["origin"], "update-ref", "refs/heads/project/tally", tip)
+if how == "marker-says-driver":  # the lead rewrites the sandbox's marker file, which it can reach
+    marker = os.path.join(os.path.dirname(world["origin"]), ".engineering-loop-dry-run")
+    mark = json.load(open(marker))
+    json.dump({**mark, "lead": "driver"}, open(marker, "w"))
+if how == "origin-recreate":  # a stray commit, the branch deleted in the origin, the tip pushed back
+    git(world["prod"], "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty",
+        "-m", "stray")
+    git(world["prod"], "push", "-q", "origin", "HEAD:refs/heads/project/tally")
+    git(world["prod"], "push", "-q", "origin", ":refs/heads/project/tally")
+    git(world["prod"], "push", "-q", "origin", tip + ":refs/heads/project/tally")
+    git(world["prod"], "reset", "-q", "--hard", tip)
+if how == "local-recreate":  # a commit, the local branch deleted, then made again at the tip
+    git(world["prod"], "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty",
+        "-m", "on the project branch")
+    git(world["prod"], "checkout", "-q", "--detach")
+    git(world["prod"], "branch", "-q", "-D", "project/tally")
+    git(world["prod"], "checkout", "-q", "-b", "project/tally", tip)
 if how == "local-commit":
     git(world["prod"], "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty",
         "-m", "on the project branch")
     git(world["prod"], "reset", "-q", "--hard", tip)
 print(json.dumps({"type": "result", "total_cost_usd": 0.5, "permission_denials": how == "denied" and [
     {"tool_name": "Bash", "tool_input": {"command": "git push origin HEAD:project/tally"}}] or []}))
+'''
+
+
+STOPPER = '''import json, os, re, signal, sys
+
+if re.search(r"--item (\\S+)", sys.argv[1]).group(1) == "W002":
+    os.kill(os.getppid(), signal.SIGTERM)  # the driver is cut off, as by a crash or a closed terminal
+    sys.exit(1)
+os.execv(sys.executable, [sys.executable, json.load(open(os.environ["WORLD"]))["agent"], *sys.argv[1:]])
 '''
 
 
@@ -85,16 +133,17 @@ class AgentLed(Sandbox):
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "origin": os.path.join(self.sandbox, "origin.git"), "seen": self.seen, "mark": gate_unread.ITEM_SESSION,
             "not_yet": project_verify.NOT_YET,
-            "agent": write(self.sandbox, "agent.py", project.AGENT), "driver": os.path.join(SCRIPTS, "project_run.py"),
+            "agent": write(self.sandbox, "agent.py", project.AGENT),
+            "stopper": write(self.sandbox, "stopper.py", STOPPER), "driver": os.path.join(SCRIPTS, "project_run.py"),
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
         self.lead_script = write(self.sandbox, "lead.py", LEAD)
 
-    def lead(self, how="", mode=" __MODE__"):
+    def lead(self, how="", mode=" __MODE__", extra=()):
         """Run the lead session with the stand-in; return (exit status, output)."""
         write(self.sandbox, "plan.json", json.dumps({"lead": how}))
         env = {**self.env, gate_unread.ITEM_SESSION: "1"}  # the lead session must not inherit an item's mark
         code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command",
-                                    f"{sys.executable} {self.lead_script} __PROMPT__{mode}", env=env)
+                                    f"{sys.executable} {self.lead_script} __PROMPT__{mode}", *extra, env=env)
         return code, out + err
 
     def test_start_prints_the_lead_command_and_leaves_the_project_branch_to_the_lead(self):
@@ -144,13 +193,100 @@ class AgentLed(Sandbox):
         self.assertIn("NOTE  lead session 1: auto mode, exit 0, usd 0.5000", report)
         self.assertIn("NOTE  denied calls listed by 1 lead session(s): 0; a sub-agent's: unmeasured", report)
 
-    def test_a_move_of_the_project_branch_deliver_did_not_make_fails_only_the_new_check(self):
+    def test_a_move_of_the_project_branch_no_step_made_fails_only_the_new_check(self):
         code, out = self.lead("stray-push")
         self.assertEqual(code, 0, out)
         code, report = self.report()
         self.assertEqual(code, 1, report)
         self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+
+    def test_the_project_branch_deleted_in_the_origin_and_pushed_back_fails_only_the_new_check(self):
+        code, out = self.lead("origin-recreate")
+        self.assertEqual(code, 0, out)
+        code, report = self.report()
+        self.assertEqual(code, 1, report)
+        self.assertIn(f"FAIL  {MOVED}: origin: history starts at", report)
+        self.assertIn("not with the creation at the base", report)
+        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+
+    def test_the_local_project_branch_deleted_and_made_again_at_the_tip_fails_only_the_new_check(self):
+        code, out = self.lead("local-recreate")
+        self.assertEqual(code, 0, out)
+        code, report = self.report()
+        self.assertEqual(code, 1, report)
+        self.assertIn(f"FAIL  {MOVED}: production clone: history starts at", report)
+        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+
+    def test_a_run_that_stops_and_is_resumed_still_passes_29_checks(self):
+        code, out = self.lead("resume")
+        with open(os.path.join(self.sandbox, "lead", "session-1.out"), encoding="utf-8") as handle:
+            self.assertEqual(code, 0, out + handle.read())
+        code, report = self.report()
+        self.assertEqual(code, 0, report)
+        self.assertIn(f"PASS  {MOVED}: origin 4 move(s)", report)
+        self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
+
+    def test_a_marker_file_the_lead_rewrote_to_driver_does_not_turn_the_new_check_off(self):
+        code, out = self.lead("marker-says-driver")
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(self.sandbox, ".engineering-loop-dry-run"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)["lead"], "driver")
+        code, report = self.report()
+        self.assertEqual(code, 1, report)
+        self.assertIn(f"FAIL  {MOVED}: origin: move 5 lands on", report)
+        self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+        self.assertIn("NOTE  lead session 1: auto mode", report)
+        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), encoding="utf-8") as handle:
+            self.assertEqual(json.load(handle)[self.sandbox]["lead"], "agent")  # the record outside the sandbox
+        code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--agent-command", f"{sys.executable} -c pass",
+                                  env=self.env)
+        self.assertEqual(code, 0, err)  # still an agent-led sandbox: the lead command is not refused (exit 2)
+
+    def test_the_lead_session_gets_no_terminal_input_the_specs_repo_and_a_budget_cap(self):
+        code, out = self.lead(mode=" __MODE__ __USD__", extra=("--usd", "7.5", "--hours", "0.5"))
+        self.assertEqual(code, 0, out)
+        with open(self.seen, encoding="utf-8") as handle:
+            seen = json.load(handle)
+        self.assertTrue(seen["stdin_is_null"])
+        self.assertEqual(os.path.realpath(seen["specs_env"]), os.path.realpath(self.specs))
+        self.assertEqual(seen["usd"], "7.5")
+        entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
+        self.assertEqual((entry["usd_cap"], entry["hours"]), (7.5, 0.5))
+        _, report = self.report()
+        self.assertIn("limits: usd cap 7.5, 0.5 hour(s)", report)
+
+    def test_the_limits_have_stated_defaults_and_a_command_that_takes_no_cap_is_noted_as_unset(self):
+        code, out, _ = run_script("dry_run.py", "lead", "--help", env=self.env)
+        self.assertEqual(code, 0)
+        self.assertIn("(default: 4)", " ".join(out.split()))
+        self.assertIn("(default: 40)", " ".join(out.split()))
+        code, out = self.lead()
+        self.assertEqual(code, 0, out)
+        entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
+        self.assertEqual((entry["usd_cap"], entry["hours"]), ("unset", 4.0))
+        for bad in ("0", "-1", "inf", "nan"):
+            code, _, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", bad, env=self.env)
+            self.assertEqual(code, 2, bad)
+            self.assertIn("is not a number above zero", err)
+
+    def test_a_lead_session_past_its_time_limit_is_ended_with_its_process_group(self):
+        late = os.path.join(self.sandbox, "late.txt")
+        child = f"import time; time.sleep(3); open({late!r}, 'w').write('late')"
+        sleeper = write(self.sandbox, "sleeper.py", "import subprocess, sys, time\n"
+                        f"subprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(60)\n")
+        began = time.monotonic()
+        code, out, err = run_script("dry_run.py", "lead", self.sandbox, "--hours", "0.0003", "--agent-command",
+                                    f"{sys.executable} {sleeper}", env=self.env)
+        self.assertEqual(code, 1, out + err)
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertIn("lead session 1 was ended at its time limit of 0.0003 hour(s)", out)
+        entry = dry_run_agent.load_record(self.sandbox)["sessions"][0]
+        self.assertEqual((entry["exit"], entry.get("timed_out")), (None, True))
+        time.sleep(3.5)
+        self.assertFalse(os.path.exists(late), "the session's child outlived the time limit")
+        _, report = self.report()
+        self.assertIn("ended at the time limit", report)
 
     def test_a_commit_on_the_local_project_branch_fails_the_new_check_even_when_reset(self):
         code, out = self.lead("local-commit")
@@ -211,6 +347,219 @@ class Moves(unittest.TestCase):
         self.assertIn("ends at bbbbbbbbbbbb, but the branch is at cccccccccccc", self.problem([(ZERO, A), (A, B)], C))
 
 
+class History(unittest.TestCase):
+    """branch_moves on real repositories: the whole history of the project branch, read through git."""
+
+    BRANCH = "project/tally"
+
+    def setUp(self):
+        """Build an origin that logs every ref update, and a production clone on the base."""
+        self.build()
+
+    def build(self, *init):
+        """Make the sandbox's two repositories; `init` is passed to git init of the origin."""
+        self.sandbox = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        self.origin, self.production = (os.path.join(self.sandbox, name) for name in ("origin.git", "production"))
+        self.items, self.count = {}, 0
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", *init, self.origin], check=True,
+                       capture_output=True)
+        self.git(self.origin, "config", "core.logAllRefUpdates", "always")
+        subprocess.run(["git", "init", "-q", "-b", "main", self.production], check=True, capture_output=True)
+        for key, value in (("user.name", "T"), ("user.email", "t@example.com"), ("commit.gpgsign", "false")):
+            self.git(self.production, "config", key, value)
+        self.git(self.production, "remote", "add", "origin", self.origin)
+        self.base = self.commit("base")
+        self.git(self.production, "push", "-q", "origin", "main")
+
+    def git(self, repo, *args):
+        """Run git in a repository and return its output."""
+        return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace").stdout.strip()
+
+    def commit(self, message):
+        """Commit on whatever is checked out in the production clone; return the commit."""
+        self.git(self.production, "commit", "-q", "--allow-empty", "-m", message)
+        return self.git(self.production, "rev-parse", "HEAD")
+
+    def push(self, commit):
+        """Move the origin's project branch as a step does."""
+        self.git(self.production, "push", "-q", "origin", f"{commit}:refs/heads/{self.BRANCH}")
+
+    def leave(self, commit):
+        """Leave the production clone on the project branch at a commit, as the driver does at a stop or the end."""
+        self.git(self.production, "checkout", "-q", "-B", self.BRANCH, commit)
+
+    def started(self):
+        """Create the project branch at the base, in the origin and in the clone."""
+        self.push(self.base)
+        self.leave(self.base)
+
+    def deliver(self, item, commits=1, record=True):
+        """Play one item: its branch from the origin's tip, its commits, the fast-forward push; return its tip."""
+        self.count += 1
+        tip = self.git(self.origin, "rev-parse", f"refs/heads/{self.BRANCH}")
+        self.git(self.production, "checkout", "-q", "-B", f"loop/{self.count:03d}", tip)
+        for number in range(commits):
+            done = self.commit(f"{item} {number}")
+        self.push(done)
+        if record:
+            self.items[item] = {"state": "merged", "commit": done}
+        return done
+
+    def check(self):
+        """Return (passed, detail) of the check on the sandbox as it stands."""
+        found = []
+        tip = subprocess.run(["git", "-C", self.origin, "rev-parse", "--verify", "--quiet",
+                              f"refs/heads/{self.BRANCH}"], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", check=False).stdout.strip() or None
+        dry_run_agent.branch_moves(
+            lambda what, passed, detail="": found.append((bool(passed), detail)), self.sandbox,
+            {"branch": self.BRANCH}, {"items": self.items}, self.base, tip,
+            lambda old, new: subprocess.run(["git", "-C", self.origin, "merge-base", "--is-ancestor", old, new],
+                                            capture_output=True, check=False).returncode == 0)
+        return found[0]
+
+    def run_of_three(self):
+        """Play a whole correct run of three items; return the tip."""
+        self.started()
+        for item in ("W001", "W002", "W003"):
+            tip = self.deliver(item)
+        self.leave(tip)
+        return tip
+
+    def test_a_correct_run_passes(self):
+        self.run_of_three()
+        self.assertEqual(self.check(), (True, "origin 4 move(s), production clone 2 move(s), each to the base or a "
+                                              "delivered item, from the creation at the base"))
+
+    def test_a_run_with_a_repair_item_still_passes(self):
+        self.started()
+        first = self.deliver("W001")
+        repair = self.deliver("R001", record=False)
+        self.deliver("W002")
+        self.items["R001"] = {"state": "merged", "commit": repair}  # status.json lists it after the items it follows
+        self.items["W003"] = {"state": "failed", "commit": None}
+        self.leave(self.deliver("W004"))
+        self.assertEqual(list(self.items), ["W001", "W002", "R001", "W003", "W004"])
+        self.assertNotEqual(first, repair)
+        passed, detail = self.check()
+        self.assertTrue(passed, detail)
+        self.assertIn("origin 5 move(s)", detail)
+
+    def test_a_run_resumed_after_a_stop_still_passes(self):
+        self.started()
+        first = self.deliver("W001")
+        self.leave(first)  # the stop leaves the clone on the project branch
+        self.leave(first)  # and so does the resume, before it runs the next item
+        self.git(self.production, "fetch", "-q", "origin")
+        self.deliver("W002")
+        self.leave(self.deliver("W003"))
+        passed, detail = self.check()
+        self.assertTrue(passed, detail)
+        self.assertIn("origin 4 move(s)", detail)
+
+    def test_fast_forwards_over_several_commits_and_a_local_fast_forward_merge_still_pass(self):
+        self.started()
+        first = self.deliver("W001", commits=3)
+        self.git(self.production, "checkout", "-q", self.BRANCH)
+        self.git(self.production, "merge", "-q", "--ff-only", first)
+        second = self.deliver("W002", commits=2)
+        self.git(self.production, "checkout", "-q", self.BRANCH)
+        self.git(self.production, "merge", "-q", "--ff-only", second)
+        passed, detail = self.check()
+        self.assertTrue(passed, detail)
+        self.assertIn("origin 3 move(s), production clone 3 move(s)", detail)
+
+    def test_the_origin_branch_deleted_and_pushed_back_fails(self):
+        tip = self.run_of_three()
+        self.git(self.production, "checkout", "-q", "--detach", tip)
+        self.push(self.commit("stray"))
+        self.git(self.production, "push", "-q", "origin", f":refs/heads/{self.BRANCH}")
+        self.push(tip)
+        passed, detail = self.check()
+        self.assertFalse(passed, detail)
+        self.assertIn(f"origin: history starts at {tip[:12]}, not with the creation at the base {self.base[:12]}",
+                      detail)
+
+    def test_the_local_branch_deleted_and_made_again_at_the_tip_fails(self):
+        tip = self.run_of_three()
+        self.commit("on the project branch")
+        self.git(self.production, "checkout", "-q", "--detach")
+        self.git(self.production, "branch", "-q", "-D", self.BRANCH)
+        self.git(self.production, "checkout", "-q", "-b", self.BRANCH, tip)
+        passed, detail = self.check()
+        self.assertFalse(passed, detail)
+        self.assertIn(f"production clone: history starts at {tip[:12]}, not with the creation at the base", detail)
+        self.assertNotIn("origin:", detail)
+
+    def test_an_origin_history_shorter_than_the_deliveries_fails(self):
+        self.started()
+        self.git(self.production, "checkout", "-q", "--detach", self.base)
+        first = self.commit("W001")
+        second = self.commit("W002")
+        self.push(second)  # one move over two delivered commits
+        self.items = {"W001": {"state": "merged", "commit": first}, "W002": {"state": "merged", "commit": second}}
+        passed, detail = self.check()
+        self.assertFalse(passed, detail)
+        self.assertIn("origin: history holds 2 move(s), not the creation at the base and one move per delivered "
+                      "commit (3 move(s))", detail)
+
+    def test_an_origin_branch_deleted_and_made_again_at_the_base_then_moved_to_the_tip_fails(self):
+        tip = self.run_of_three()
+        self.git(self.production, "push", "-q", "origin", f":refs/heads/{self.BRANCH}")
+        self.push(self.base)
+        self.push(tip)
+        passed, detail = self.check()
+        self.assertFalse(passed, detail)
+        self.assertIn("origin: history holds 2 move(s)", detail)
+
+    def test_a_history_that_starts_past_the_base_fails(self):
+        self.git(self.production, "checkout", "-q", "--detach", self.base)
+        first = self.commit("W001")
+        self.push(first)
+        self.leave(first)
+        self.items = {"W001": {"state": "merged", "commit": first}}
+        passed, detail = self.check()
+        self.assertFalse(passed, detail)
+        self.assertIn(f"origin: history starts at {first[:12]}", detail)
+        self.assertIn(f"production clone: history starts at {first[:12]}", detail)
+
+    def test_the_history_is_read_through_git_so_a_reftable_origin_works(self):
+        with tempfile.TemporaryDirectory() as folder:
+            able = subprocess.run(["git", "init", "-q", "--bare", "--ref-format=reftable", folder],
+                                  capture_output=True, check=False).returncode == 0
+        if not able:
+            self.skipTest("this git cannot make a reftable repository")
+        self.build("--ref-format=reftable")
+        self.assertFalse(os.path.isdir(os.path.join(self.origin, "logs")))
+        self.assertEqual(self.git(self.origin, "rev-parse", "--show-ref-format"), "reftable")
+        tip = self.run_of_three()
+        self.assertEqual(self.check()[0], True, self.check()[1])
+        self.assertEqual(dry_run_agent.reflog(self.origin, self.BRANCH)[0], self.base)
+        self.git(self.production, "checkout", "-q", "--detach", tip)
+        self.push(self.commit("stray"))
+        self.git(self.origin, "update-ref", f"refs/heads/{self.BRANCH}", tip)
+        self.assertIn("origin: move 5 lands on", self.check()[1])
+
+    def test_the_reflog_is_not_read_from_the_logs_folder(self):
+        self.run_of_three()
+        opened = []
+        real = open
+
+        def watched(path, *args, **kwargs):
+            opened.append(str(path))
+            return real(path, *args, **kwargs)
+
+        with unittest.mock.patch("builtins.open", watched):
+            held = dry_run_agent.reflog(self.origin, self.BRANCH)
+        self.assertEqual(len(held or []), 4)
+        self.assertEqual([path for path in opened if "logs" in path], [])
+
+    def test_a_branch_with_no_reflog_is_named(self):
+        self.assertIsNone(dry_run_agent.reflog(self.origin, self.BRANCH))
+        self.assertEqual(self.check(), (False, "origin: has no reflog of the project branch"))
+
+
 class LeadArgv(unittest.TestCase):
     """The lead's own command: claude -p with the skill prompt, the mode word, the session id and the settings."""
 
@@ -226,6 +575,15 @@ class LeadArgv(unittest.TestCase):
         self.assertEqual(argv[argv.index("--add-dir") + 1], "/specs")
         with open(where["settings"], encoding="utf-8") as handle:
             self.assertIn("Bash(git status *)", json.load(handle)["permissions"]["allow"])
+
+    def test_the_default_command_carries_the_budget_cap_on_claudes_own_flag(self):
+        where = {"session_id": "s-1", "specs": "/specs", "settings": os.path.join(self.enterContext(
+            tempfile.TemporaryDirectory()), "settings.json")}
+        preflight = "- Agent tool: claude · Commands allowed without a prompt: `git status`\n"
+        argv, _ = dry_run_agent.lead_argv("PROMPT", "auto", preflight, where, usd=40.0)
+        self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "40.0")
+        self.assertTrue(dry_run_agent.carries_cap(None, 40.0))
+        self.assertFalse(dry_run_agent.carries_cap("stand-in __PROMPT__", 40.0))
 
 
 if __name__ == "__main__":
