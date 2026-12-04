@@ -3629,6 +3629,27 @@
   "test_person_step.LineGrants.test_a_grant_is_not_written_while_the_folder_is_locked_and_a_stale_lock_is_taken_over": 0.002,
   "test_person_step.LineGrants.test_grants_asked_at_once_by_one_session_leave_one": 0.154,
   "test_gate_work_checkout.Fixtures.test_the_fixtures_are_what_the_driver_makes": 0.0,
-  "test_person_step.Hook.test_a_payload_that_names_no_session_is_refused_and_no_grant_is_written": 0.673
+  "test_person_step.Hook.test_a_payload_that_names_no_session_is_refused_and_no_grant_is_written": 0.673,
+  "test_gate_layout2.GateFiles.test_a_file_tool_write_to_it_is_refused_as_one_to_gate_folders_is": 1.785,
+  "test_gate_layout2.GrantsBeyondTheFolder.test_an_extraction_or_a_copy_into_the_home_is_refused": 0.884,
+  "test_gate_layout2.ItemRun.test_a_feature_named_with_a_leading_number_is_judged_by_its_name_not_as_spec_2": 0.892,
+  "test_gate_layout2.OffTheBranch.test_moving_the_checkout_off_its_branch_or_writing_a_ref_is_refused": 4.394,
+  "test_gate_layout2.SpecsAllowList.test_every_other_command_that_writes_the_tree_or_the_index_is_refused": 10.682,
+  "test_gate_layout2.DriverLock.test_a_session_does_not_write_delete_or_move_them": 11.101,
+  "test_gate_layout2.GrantsBeyondTheFolder.test_a_copy_an_archive_a_search_or_a_listing_of_the_home_or_a_folder_above_it_is_refused": 7.748,
+  "test_gate_layout2.GrantsBeyondTheFolder.test_the_person_steps_the_grants_serve_refuse_another_loop_home": 0.253,
+  "test_gate_layout2.OffTheBranch.test_its_own_work_still_passes_off_the_branch": 0.226,
+  "test_gate_layout2.SpecsAllowList.test_a_person_session_or_no_run_is_not_held_to_the_list": 0.828,
+  "test_person_step.LineGrants.test_processes_that_find_a_stale_lock_together_never_hold_it_together": 2.722,
+  "test_gate_layout2.GateFiles.test_a_write_to_the_new_module_is_refused_as_one_to_gate_folders_is": 3.93,
+  "test_gate_layout2.GrantsBeyondTheFolder.test_ordinary_work_in_a_folder_beside_it_passes": 0.605,
+  "test_gate_layout2.ItemRun.test_a_final_pull_request_of_a_split_is_judged_by_its_record": 0.595,
+  "test_gate_layout2.OffTheBranch.test_reading_and_restoring_files_pass": 1.167,
+  "test_gate_layout2.SpecsAllowList.test_the_commands_a_feature_session_does_run_pass": 3.468,
+  "test_gate_layout2.GateFiles.test_it_is_in_the_lists_the_other_gate_libraries_are_in": 0.389,
+  "test_gate_layout2.GrantsBeyondTheFolder.test_setting_or_unsetting_the_loop_home_in_a_command_is_refused": 1.079,
+  "test_gate_layout2.OffTheBranch.test_each_probe_is_refused_after_the_checkout_leaves_its_branch": 2.377,
+  "test_gate_layout2.OffTheBranch.test_the_head_file_is_not_written_by_hand": 0.507,
+  "test_person_step.LineGrants.test_only_the_holder_of_the_takeover_file_removes_a_stale_lock_and_never_a_fresh_one": 0.001
  }
 }

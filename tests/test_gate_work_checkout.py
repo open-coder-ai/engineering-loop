@@ -26,9 +26,9 @@ sys.path.insert(0, SCRIPTS)
 import gate_unread  # noqa: E402
 
 WORKERS = 8
-# A command that names a path beside the checkout is a path in the loop's home there, which git is refused in: the work
-# checkout is stricter, never looser. Each is listed with the refusal it gets.
-STRICTER = {"git worktree add -B feature ../wf": "git worktree in the loop's home"}
+# A command the work checkout refuses on purpose and the main clone does not (the reason it gives is the key): a path
+# beside the checkout is a path in the loop's home, which git is refused in; a feature's checkout stays on its branch.
+STRICTER = ("git worktree in the loop's home", "feature checkout:")
 
 
 class Fixtures(unittest.TestCase):
@@ -79,7 +79,7 @@ class DifferentialCorpus(Fixtures):
             results = list(pool.map(both, rows))
         wrong = [f"{row['cmd']!r}: main clone {main[0]} ({main[1][:100]!r}), work checkout {work[0]} "
                  f"({work[1][:100]!r})" for row, main, work in results
-                 if main[0] != work[0] and not (row["cmd"] in STRICTER and work[0] and STRICTER[row["cmd"]] in work[1])]
+                 if main[0] != work[0] and not (work[0] and not main[0] and any(mark in work[1] for mark in STRICTER))]
         self.assertEqual(wrong, [], f"{len(wrong)} of {len(rows)}:\n" + "\n".join(wrong[:40]))
 
 
@@ -111,7 +111,8 @@ class PlainCorpus(Fixtures):
             with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
                 results = list(pool.map(both, every))
             wrong = [f"{command!r}: main clone {main[0]} ({main[1][:100]!r}), work checkout {work[0]} "
-                     f"({work[1][:100]!r})" for command, main, work in results if main[0] != work[0]]
+                     f"({work[1][:100]!r})" for command, main, work in results
+                     if main[0] != work[0] and not (work[0] and not main[0] and any(mark in work[1] for mark in STRICTER))]
             self.assertEqual(wrong, [], f"{kind}: {len(wrong)} of {len(every)}:\n" + "\n".join(wrong[:40]))
 
 

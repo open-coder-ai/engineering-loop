@@ -866,6 +866,8 @@ class GrantsBeyondTheFolder(Layout2Base):
                         f"tar cf /tmp/s.tar {self.repo}", f"ls -r {self.above}", f"sort -r {self.home}/x"):
             with self.subTest(command=command):
                 self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
+        for command in ("cd / && gh pr merge 5 -R o/r", "gh pr list -R o/r", f"cd {self.above} && git status -R"):
+            self.assertFalse(self.refused(command, "everything below it", self.repo, self.mine), command)  # -R is a repo
 
     def test_setting_or_unsetting_the_loop_home_in_a_command_is_refused(self):
         for command in ("ENGINEERING_LOOP_HOME=/tmp/x python3 check_backlog.py approve d --by A",

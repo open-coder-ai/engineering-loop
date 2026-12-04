@@ -380,6 +380,8 @@ def checkout_feature(root):
 
 
 RECURSIVE_PROGRAMS = frozenset({"tar", "bsdtar", "pax", "cpio", "rsync", "zip", "unzip", "7z", "7za", "tree", "scp"})
+RECURSIVE_FLAGGED = frozenset({"cp", "mv", "grep", "egrep", "fgrep", "rgrep", "rg", "ag", "ack", "ls", "diff", "du",
+                               "install", "chmod", "chown", "chgrp", "zgrep", "bzgrep"})  # with -r, -R or --recursive
 SEARCHERS = frozenset({"find"})  # recursive, but only reads names unless it runs or writes something
 FIND_ACTS = ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
 RECURSIVE_FLAG = re.compile(r"^-[A-Za-z]*[rR][A-Za-z]*$|^--recursive$|^--directories=recurse$")
@@ -404,13 +406,13 @@ def recursion(tokens):
         return f"{program} reads or writes"
     if program in SEARCHERS:
         return "find acts on" if any(token in FIND_ACTS for token in tokens[1:]) else ""
+    if program not in RECURSIVE_FLAGGED:  # -R means a repo to gh and -r a reverse to sort: only these programs recurse
+        return ""
     flag = next((token for token in options if RECURSIVE_FLAG.match(token)
-                 and (program not in ("ls", "sort") or "R" in token or token == "--recursive")), None)
+                 and (program != "ls" or "R" in token or token == "--recursive")), None)
     if flag is None and program in ("cp", "scp", "rsync"):
         flag = next((token for token in options if ARCHIVE_FLAG.match(token)), None)
-    if flag and program not in ("sort", "sed", "head", "tail", "tr", "uniq", "cut", "diff", "xargs", "env", "git"):
-        return f"{program} {flag} reads or writes"
-    return ""
+    return f"{program} {flag} reads or writes" if flag else ""
 
 
 def recursion_words(tokens, folder, how="a command"):
