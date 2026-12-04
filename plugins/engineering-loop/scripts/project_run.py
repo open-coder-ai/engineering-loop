@@ -2932,6 +2932,10 @@ def prepare(args):
     """Return the context, with the backlog read, for start and resume."""
     ctx = context(args)
     if layout2(ctx):
+        if re.search(r"^[ \t]*legacy:[ \t]*yes[ \t]*$", read(os.path.join(ctx["project_dir"], loop_paths.SPLIT_FILE))
+                     or "", re.MULTILINE | re.IGNORECASE):
+            raise Refused(f"the split {ctx['split']} is a migrated, finished layout-1 project (legacy: yes in "
+                          "split.md): the driver neither starts nor runs it")
         backlog = parse_features(ctx["project_dir"])
         if not backlog:
             raise Refused(f"the split {ctx['split']} has no approved feature to run (a feature is approved with "

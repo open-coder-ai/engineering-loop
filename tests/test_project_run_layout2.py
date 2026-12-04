@@ -199,6 +199,13 @@ class Backlog(Layout2Case):
                          {"alpha": "ready", "beta": "waiting"})
         self.assertEqual(ctx["backlog"], backlog)
 
+    def test_a_legacy_split_is_never_started_or_run(self):
+        folder = self.split("release-1", features=("alpha",), approved=("alpha",))
+        write(folder, "split.md", "kind: project\nlegacy: yes\n")
+        with self.assertRaises(project_run.Refused) as caught:
+            project_run.prepare(self.args("release-1"))
+        self.assertIn("legacy", str(caught.exception))
+
     def test_a_split_with_no_approved_feature_refuses(self):
         self.split("release-1", features=("alpha",))
         with self.assertRaises(project_run.Refused) as caught:

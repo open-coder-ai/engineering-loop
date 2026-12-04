@@ -2692,6 +2692,7 @@
   "test_project_run_layout2.Approval.test_the_runs_own_spec_is_tolerated_only_when_the_feature_was_approved_without_one": 0.066,
   "test_project_run_layout2.Approval.test_the_spec_folder_of_a_feature_is_its_own_folder": 0.06,
   "test_project_run_layout2.Approval.test_the_tolerance_covers_nothing_else": 0.068,
+  "test_project_run_layout2.Backlog.test_a_legacy_split_is_never_started_or_run": 0.035,
   "test_project_run_layout2.Backlog.test_a_name_in_two_splits_refuses_the_run_and_picks_neither": 0.068,
   "test_project_run_layout2.Backlog.test_a_split_with_no_approved_feature_refuses": 0.057,
   "test_project_run_layout2.Backlog.test_prepare_reads_the_split_and_settle_orders_its_features": 0.068,
