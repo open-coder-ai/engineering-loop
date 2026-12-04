@@ -2039,7 +2039,10 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
     it by setting the item's tests_accepted to its hash in status.json. A change an agent approved whose chain
     explains every hash does not park: it is listed for the person who merges (test_changes, finish, the record).
     """
-    content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    try:
+        content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    except check_tests_locked.UnreadableLock as error:  # git failed: not "the item has no committed lock"
+        return f"git could not read its committed tests lock ({error}); a person must look"
     digest = hashlib.sha256(content).hexdigest() if content is not None else None
     try:
         lock = check_tests_locked.parse_lock(content) if content is not None else None

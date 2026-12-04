@@ -22,7 +22,10 @@ def state_path(folder):
 
 def lock_digest(spec):
     """Return the sha256 of the spec folder's tests lock as committed in the specs repo, when the file on disk is it."""
-    content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    try:
+        content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    except check_tests_locked.UnreadableLock:
+        return None  # git failed: no digest to accept
     try:
         with open(os.path.join(spec, LOCK_NAME), "rb") as handle:
             disk = handle.read()
