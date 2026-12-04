@@ -13,16 +13,16 @@ import gate_options
 from gate_project_graphql import GRAPHQL_MOVES, graphql_names
 from gate_project_names import UNREAD, Unread, is_project, on_branch, refusal
 
-REPO_PATH = re.compile(r"(?:^|/)(?:repos/[^/]+/[^/]+|repositories/[^/]+)/(.*)$", re.I)
+REPO_PATH = re.compile(r"(?:^|/)(?:repos/[^/]+/[^/]+|repositories/[^/]+)/(.*)\Z", re.I)
 # The REST writes that move a branch: the endpoint, the path groups and fields that name a branch (None: refused
 # whatever it names), and whether a missing field leaves the branch unread.
-API_MOVES = ((re.compile(r"^pulls/\d+/(?:merge|update-branch)$", re.I), None, True),
-             (re.compile(r"^merges$", re.I), ("base",), True),
-             (re.compile(r"^merge-upstream$", re.I), ("branch",), True),
-             (re.compile(r"^git/refs$", re.I), ("ref",), True), (re.compile(r"^git/refs/(.+)$", re.I), (1,), True),
-             (re.compile(r"^branches/(.+)/rename$", re.I), (1, "new_name"), True),
-             (re.compile(r"^contents/.+$", re.I), ("branch",), False))
-REPO_ROOT = re.compile(r"(?:^|/)(?:repos/[^/]+/[^/]+|repositories/[^/]+)$", re.I)  # the repository itself
+API_MOVES = ((re.compile(r"^pulls/\d+/(?:merge|update-branch)\Z|^transfer\Z", re.I), None, True),
+             (re.compile(r"^merges\Z", re.I), ("base",), True),
+             (re.compile(r"^merge-upstream\Z", re.I), ("branch",), True),
+             (re.compile(r"^git/refs\Z", re.I), ("ref",), True), (re.compile(r"^git/refs/(.+)\Z", re.I), (1,), True),
+             (re.compile(r"^branches/(.+)/rename\Z", re.I), (1, "new_name"), True),
+             (re.compile(r"^contents/.+\Z", re.I), ("branch",), True))  # no branch named: the default branch
+REPO_ROOT = re.compile(r"(?:^|/)(?:repos/[^/]+/[^/]+|repositories/[^/]+)\Z", re.I)  # the repository itself
 REPO_FIELDS = ("name", "default_branch")  # a PATCH of these renames the repository or moves its default branch
 REPO = {"R": "repo"}
 # gh's own flags for the commands that can write a branch: {letter: name} and {name: takes a value}.
@@ -77,6 +77,8 @@ def moves(word, kind, rest, state):
         return f"pr {kind} merges into a branch the gate cannot see from a number"
     if word == "repo" and kind in ("delete", "rename"):
         return f"repo {kind} deletes or moves every branch of the repository, project branches too"
+    if word == "repo" and kind == "edit" and any(token.partition("=")[0] == "--default-branch" for token in rest):
+        return "repo edit --default-branch moves the default branch, where a write that names no branch lands"
     if f"{word} {kind}" not in FLAGS:
         return None
     flags = read_flags(f"{word} {kind}", rest)
@@ -181,7 +183,7 @@ def api_moves(args, state, read_file=None):
         if not hit:
             continue
         if keys is None:
-            return f"api {method or 'POST'} {path}, which merges into a branch it names by number"
+            return f"api {method or 'POST'} {path}, which merges into a branch it names by number or moves them all"
         branches = [name for key in keys for name in ([hit.group(key)] if isinstance(key, int) else
                                                       named.get(key) or [None])]
         if body is None and any(isinstance(key, str) for key in keys):

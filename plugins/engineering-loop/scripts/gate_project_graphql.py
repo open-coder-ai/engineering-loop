@@ -6,7 +6,8 @@ from gate_project_names import Unread
 # Every GraphQL mutation that writes a ref or merges: refused by its field name, as most take an opaque id.
 GRAPHQL_MOVES = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|"
                            r"updatePullRequestBranch|updateRefs?|deleteRef|createRef|mergeBranch|createCommitOnBranch|"
-                           r"createLinkedBranch|revertPullRequest)\b")
+                           r"createLinkedBranch|revertPullRequest|updateRepository|transferRepository|"
+                           r"deleteRepository)\b")
 LINE_END = re.compile(r"[\n\r]")
 
 

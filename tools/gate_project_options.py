@@ -11,7 +11,7 @@ import sys
 
 COMMANDS = ("branch", "checkout", "switch", "push", "fetch", "pull", "merge", "rebase", "reset", "update-ref",
             "symbolic-ref", "cherry-pick", "revert", "am", "commit", "replace", "worktree add", "remote add",
-            "remote update", "remote prune", "remote rename", "stash branch")
+            "remote update", "remote prune", "remote rename", "stash branch", "init")
 COMMENT = ("Generated from git {version} `git <command> --help-all` by tools/gate_project_options.py: the options "
            "of each git command that writes a ref.")
 # An option line: four spaces, then -x, --[no-]name, -x alone or --[no-]name alone; what follows the name says

@@ -46,12 +46,18 @@ def state_of(repo, run=subprocess.run):
     merges = tuple((line.split(None, 1)[0][len("branch."):-len(".merge")], line.split(None, 1)[-1])
                    for line in tracked[1].splitlines()) if tracked[0] <= 1 else None
 
+    code, folders = git("rev-parse", "--absolute-git-dir", "--git-common-dir")
+    where = (os.path.realpath(repo), *(os.path.realpath(os.path.join(repo, line)) for line in folders.splitlines())
+             ) if code == 0 and len(folders.splitlines()) == 2 else None
+    code, stored = git("config", "init.templateDir")
+    template = stored if code == 0 else "" if code == 1 else None
+
     def commit(word):
         """Say whether git reads a word as a revision: git reset takes it as one before it tries it as a path."""
         return git("rev-parse", "--verify", "--quiet", "--end-of-options", word)[0] == 0
 
     return State(current, rebasing, projects, bare_of(conf, current), fetched, updates[1] == "true" or updates[0] > 1,
-                 aliases, commit, conf, merges)
+                 aliases, commit, conf, merges, where, template)
 
 
 def bare_of(conf, current):

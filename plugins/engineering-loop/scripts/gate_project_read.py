@@ -20,7 +20,7 @@ TABLES.update({key: {"short": {}, "long": {}} for key in ("remote remove", "remo
 READ_ONLY = frozenset((
     "add", "rm", "mv", "restore", "status", "log", "show", "diff", "diff-tree", "diff-index", "diff-files", "blame",
     "annotate", "grep", "ls-files", "ls-tree", "ls-remote", "rev-parse", "rev-list", "cat-file", "describe",
-    "shortlog", "reflog", "show-ref", "for-each-ref", "merge-base", "name-rev", "tag", "notes", "init", "clone", "gc",
+    "shortlog", "reflog", "show-ref", "for-each-ref", "merge-base", "name-rev", "tag", "notes", "clone", "gc",
     "fsck", "prune", "repack", "count-objects", "version", "help", "var", "check-ignore", "check-attr",
     "check-ref-format", "check-mailmap", "whatchanged", "range-diff", "format-patch", "archive", "apply", "config",
     "clean", "cherry", "request-pull", "show-branch", "verify-commit", "verify-tag", "sparse-checkout", "rerere",

@@ -10,6 +10,7 @@ import re
 from gate_project_names import (STEP, UNREAD, HEADS, State, is_project, moves_project, on_branch,  # noqa: F401
                                 refusal)
 from gate_project_config import applied, editor_of, overrides
+from gate_project_paths import init_moves, written
 from gate_project_push import push_moves
 from gate_project_read import Unread, read
 from gate_project_state import bare_of, state_of  # noqa: F401
@@ -23,6 +24,9 @@ REVISION = re.compile(r"^:|[\^~]|@\{")  # :/text, :n:path, rev^, rev~n, rev@{n}:
 
 def git_refusals(word, args, state, options=()):
     """Return the refusals for a git command that would move a project branch, else an empty list."""
+    placed = written(word, args, state)
+    if placed:
+        return refusal(f"git {word} {placed}")
     try:
         found = read(word, args)
         if found is None:
@@ -53,6 +57,8 @@ def moves(found, state):
         return None
     if key == "push":
         return push_moves(found, names, state)
+    if key == "init":
+        return init_moves(found, names, state)
     if key in ("fetch", "pull"):
         moved = fetch_moves(found, names, state)
         if moved or key == "fetch":
@@ -123,8 +129,8 @@ def created(found, names, state):
             switch and "no-guess" in names and "track" not in names):
         return None
     name = words[0]
-    if name == "-" or name.startswith("@{-"):  # the branch checked out before: it exists
-        return None
+    if name == "-" or name.startswith("@{-") or "~" in name or "^" in name:
+        return None  # the branch checked out before exists; rev~n and rev^ name a commit, never a branch to make
     made = tracked(name) if "track" in names else name
     local = {branch.lower() for branch in state.projects}
     exists = HEADS.sub("", made).lower() in local and "track" not in names

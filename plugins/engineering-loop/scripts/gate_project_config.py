@@ -2,7 +2,8 @@
 command writes is refused or applied; every other key passes.
 
 MOVING is the table of such keys, from a pass over every section of git-config(1) (git 2.43, `git help --config`):
-remote.* (refspecs, mirror, URLs, the default push remote), branch.* (a branch's upstream and remote), url.*
+remote.* (refspecs, mirror, URLs, the default push remote), branch.<name>.* (a branch's upstream and remote; not
+branch.sort or branch.autoSetupMerge, which name no branch), init.templateDir (git init copies ref files), url.*
 (insteadOf rewrites the repository), include.* and includeIf.* (more settings from a file), alias.* (another
 command), push.default, rebase.updateRefs, rebase.instructionFormat (a %n in it adds a line to the rebase's todo
 list, and an `update-ref` line there moves any branch) and core.hooksPath (hooks run inside every ref-writing
@@ -15,14 +16,15 @@ import re
 from gate_project_names import Unread
 from gate_project_state import bare_of
 
-MOVING = re.compile(r"^(?:remote|branch|url|include|includeif|alias)\..+$|"
-                    r"^(?:push\.default|rebase\.(?:updaterefs|instructionformat)|core\.hookspath)$", re.I | re.S)
-APPLIED = re.compile(r"^(?:push\.default|remote\..+\.(?:push|mirror|fetch)|branch\..+\.merge|rebase\.updaterefs)$",
+MOVING = re.compile(r"^(?:remote|url|include|includeif|alias)\..+\Z|^branch\..+\..+\Z|^(?:push\.default|rebase\."
+                    r"(?:updaterefs|instructionformat)|core\.hookspath|init\.templatedir)\Z", re.I | re.S)
+APPLIED = re.compile(r"^(?:push\.default|remote\..+\.(?:push|mirror|fetch)|branch\..+\.merge|rebase\.updaterefs)\Z",
                      re.I | re.S)
-EDITORS = re.compile(r"^(?:core\.editor|sequence\.editor)$", re.I)
+EDITORS = re.compile(r"^(?:core\.editor|sequence\.editor)\Z", re.I)
 IDLE_EDITORS = ("true", ":")
 # A key as git reads one: section, an optional subsection of any text, and a variable name; git stops on any other.
-KEY = re.compile(r"^[a-z0-9-]+\.(?:.*\.)?[a-z][a-z0-9-]*$", re.I | re.S)
+KEY = re.compile(r"^[a-z0-9-]+\.(?:.*\.)?[a-z][a-z0-9-]*\Z", re.I | re.S)
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 TRUE, FALSE = ("true", "yes", "on", "1"), ("false", "no", "off", "0")
 USES = {"push": ("push",), "fetch": ("fetch",), "pull": ("fetch", "rebase"), "rebase": ("rebase",),
         "remote update": ("fetch",), "remote prune": ("fetch",), "remote rename": ("fetch",)}
@@ -41,7 +43,7 @@ def settings(options):
         if value is None:
             continue
         name, _, given = value.partition("=")
-        if not KEY.match(name):
+        if not KEY.match(name) or CONTROL.search(name):
             raise Unread(f"git -c {name}, a setting name the gate cannot read")
         yield name, given
 

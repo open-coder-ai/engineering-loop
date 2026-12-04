@@ -68,6 +68,7 @@ REFUSED_GH = (
     "api repos/o/r/git/refs -F ref=@ref.txt", "api -X POST repos/o/r/branches/project%2Fdemo/rename -f new_name=x",
     "api -X PUT repos/o/r/contents/a.txt -f branch=project/demo -f message=m",
     "api -X PUT repos/o/r/contents/a.txt?branch=project/demo", "api -X DELETE repos/o/r/contents/a.txt -F x=@f",
+    "api -X PUT repos/o/r/contents/a.txt -f message=m -f content=eA==",  # round 5: no branch is the default branch
     "api repos/o/r/merge-upstream -f branch=project/demo", "api -X POST repos/o/r/merge-upstream",
     "api https://api.github.com/repos/o/r/git/refs/heads/project/demo -X PATCH -f sha=x",
     "api graphql -f query=mutation{mergePullRequest(input:{})}", "api graphql -f query=mutation{deleteRef(input:{})}",
@@ -83,7 +84,8 @@ ALLOWED_GH = (
     "pr view 5", "pr list", "pr checkout 5 -b review-5", "pr checkout 5 --detach", "pr create --base project/demo --head loop/001-demo",
     "repo sync", "repo sync --branch main", "api repos/o/r/pulls/5", "api repos/o/r/git/refs/heads/project/demo",
     "api -X PATCH repos/o/r/git/refs/heads/loop/001-demo -f sha=x", "api repos/o/r/merges -f base=loop/1 -f head=y",
-    "api -X PUT repos/o/r/contents/a.txt -f message=m -f content=eA==", "api graphql -f query=query{viewer{login}}",
+    "api -X PUT repos/o/r/contents/a.txt -f branch=loop/001-demo -f message=m -f content=eA==",
+    "api graphql -f query=query{viewer{login}}",
     "api -X GET repos/o/r/merges",
 )
 

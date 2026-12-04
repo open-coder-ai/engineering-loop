@@ -691,6 +691,33 @@
     ]
    }
   },
+  "init": {
+   "long": {
+    "bare": "",
+    "initial-branch": "=",
+    "no-bare": "",
+    "no-initial-branch": "",
+    "no-object-format": "",
+    "no-quiet": "",
+    "no-separate-git-dir": "",
+    "no-template": "",
+    "object-format": "=",
+    "quiet": "",
+    "separate-git-dir": "=",
+    "shared": "?",
+    "template": "="
+   },
+   "short": {
+    "b": [
+     "initial-branch",
+     "="
+    ],
+    "q": [
+     "quiet",
+     ""
+    ]
+   }
+  },
   "merge": {
    "long": {
     "abort": "",

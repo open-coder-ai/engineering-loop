@@ -184,7 +184,7 @@ class Settings(unittest.TestCase):
     def test_9_a_setting_that_can_move_a_ref_is_refused(self):
         for setting in ("remote.origin.url=https://example.com/other.git", "remote.pushDefault=other",
                         "remote.origin.pushurl=x", "branch.loop/x.remote=other", "branch.loop/x.pushRemote=other",
-                        "branch.autoSetupMerge=always", "url.https://example.com/.insteadOf=https://github.com/",
+                        "branch.loop/x.rebase=true", "url.https://example.com/.insteadOf=https://github.com/",
                         "url.x.pushInsteadOf=y", "include.path=/abs/cfg", "includeIf.gitdir:/x/.path=/abs/cfg",
                         "alias.st=push origin project/alpha", "core.hooksPath=hooks",
                         "rebase.instructionFormat=%s%nupdate-ref refs/heads/project/alpha",
