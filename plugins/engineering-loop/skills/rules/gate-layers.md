@@ -273,13 +273,12 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   removes.
 - **The project branch rule** (`gate_project*.py`, read by `loop_gate.py`). In a known production repo that has a
   project (its specs folder holds `project/approval.json` or `project/status.json`, or the loop's home holds the
-  driver's hash record or lock for it, `project-run/<project>-<tag>.state.json` or `.lock`, which the driver writes
-  when the project starts and which stay when the specs files are removed, moved or checked out of the working
+  driver's hash record or lock for it, `project-run/<project>-<tag>.state.json` or `.lock`, which `project_run.py start`
+  and `project_step.py start` write before the project branch exists and which stay when the specs files are removed, moved or checked out of the working
   tree; a file the gate cannot look at counts as there; where
   the specs folder cannot be found, a `project/` branch there or on a remote as last fetched counts instead), on
   every branch and in every session, a `project/*` branch moves only
-  through the project step script's `run` (the script arrives with the agent-led loop; the refusals name
-  it), which moves it in its own process. The gate refuses every git command that would
+  through `project_step.py run` (the refusals name it), which moves it in its own process. The gate refuses every git command that would
   move one here or on the remote (commit, merge, cherry-pick, revert, am, pull, rebase, reset on it; `update-ref`,
   `symbolic-ref`, `branch`, `checkout -b`, `switch -c`, `worktree add -b` naming it; a fetch or push refspec, or the
   stored push and fetch settings, landing on it) and every gh command that would (`gh pr merge`, `pr update-branch`,
@@ -318,8 +317,7 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   the server (a workflow, a bot, auto-merge set before) is not seen; the option tables follow git 2.43, and an
   option a newer git adds is refused until they are regenerated. Still holds: the step's own checks
   before it merges, the final gate, and the person who merges the final pull request.
-- **A step's own records and environment.** Everywhere, a command that runs the project step script or
-  `project_run.py` is refused
+- **A step's own records and environment.** Everywhere, a command that runs `project_step.py` or `project_run.py` is refused
   when the command sets `ENGINEERING_LOOP_HOME` or `ENGINEERING_LOOP_SPECS` to anything but the session's own value:
   as a prefix, through `env` (`env -u` and `env -i` too), or by an earlier assignment, `export` or `unset` in the
   same command line. Where the session sets no `ENGINEERING_LOOP_HOME`, the loop's home is a folder in the person's
