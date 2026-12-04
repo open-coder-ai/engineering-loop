@@ -169,6 +169,26 @@ class Unpark(test_project_deliver.ProjectLock):
         self.assertFalse(project_unpark.accepted(self.second_spec, self.tip, self.ctx["state"]))
         self.assertFalse(project_unpark.accepted(self.second_spec, self.first_tip, None), "another commit")
 
+    def test_an_acceptance_excuses_only_the_files_the_accepted_lock_approves_a_change_to(self):
+        """C9: it used to excuse any earlier item's locked test the item's range changes, whatever the lock said."""
+        self.assertEqual(self.unpark(PERSON)[0], 0)
+        other = os.path.join("tests", "test_other.py")
+        self.assertEqual(project_unpark.uncovered(self.second_spec, self.tip, ["tests/test_export.py"], self.repo), [])
+        self.assertEqual(project_unpark.uncovered(self.second_spec, self.tip, [other], self.repo), [other])
+        self.assertEqual(project_unpark.uncovered(self.second_spec, self.first_tip, ["tests/test_export.py"],
+                                                  self.repo), ["tests/test_export.py"], "not the content approved")
+        held = {"tests/test_export.py": "0" * 64, other: "0" * 64}
+        diff = (0, f"{other}\0tests/test_export.py")
+        with mock.patch.object(project_run.check_tests_locked, "locked_files", return_value=held), \
+                mock.patch.object(project_run, "run_git", return_value=diff):
+            self.assertEqual(project_run.locked_test_changed(self.ctx, self.second_spec, self.first_tip, self.tip),
+                             other)
+        with mock.patch.object(project_run.check_tests_locked, "locked_files", return_value={"tests/test_export.py": "0"}):
+            self.assertIsNone(project_run.locked_test_changed(self.ctx, self.second_spec, self.first_tip, self.tip))
+        gate = loop_gate.rule_project_lock(self.repo, self.second_spec, int(self.number),
+                                           ["tests/test_export.py"], None, unparked=True)
+        self.assertEqual([line for line in gate if "this change edits it" in line], [])
+
     def test_only_a_parked_item_with_a_committed_lock_is_unparked(self):
         out = io.StringIO()
         with mock.patch.dict(os.environ, PERSON), contextlib.redirect_stderr(out):

@@ -913,14 +913,15 @@ def verify(path):
     folder = folder_of(path)
     try:
         findings = approval_findings(folder)
-    except ValueError as error:
+        count = len(tracked_files(folder)[0]) if not findings else 0
+    except (ValueError, OSError) as error:  # a file that cannot be read is "could not check" (2), not "changed" (1)
         stop(str(error))
     if findings:
         print(f"verify-approval: FAIL ({len(findings)} finding(s))")
         for finding in findings:
             print(f"- {finding}")
         return 1
-    print(f"verify-approval: ok ({len(tracked_files(folder)[0])} file(s) match {APPROVAL})")
+    print(f"verify-approval: ok ({count} file(s) match {APPROVAL})")
     return 0
 
 

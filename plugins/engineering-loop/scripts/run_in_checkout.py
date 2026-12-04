@@ -57,7 +57,10 @@ def main(argv=None):
     checkout, words = args.folder, args.command
     if not words:
         parser.error("name the command to run")
-    verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+    recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker
+    head = verify_checkout.run_git(checkout, "rev-parse", "HEAD").strip()
+    if head != recorded:
+        stop(f"{checkout} is at {head}, not at the commit prepare recorded ({recorded}): it is not what was verified")
     if os.path.realpath(checkout) not in verify_checkout.read_record():
         stop(f"{checkout} is not a checkout verify_checkout.py prepare recorded")
     commands = allowed_commands()

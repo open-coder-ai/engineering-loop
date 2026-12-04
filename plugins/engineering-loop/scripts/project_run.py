@@ -851,8 +851,10 @@ def output_of(path):
         return ""
 
 
-def run_command(argv, folder, env=None, base="", timeout=600):
+def run_command(argv, folder, env=None, base="", timeout=600, cwd=None):
     """Run an external check with __FOLDER__ and __BASE__ filled in; return its exit code, 2 when it cannot run.
+
+    It starts in cwd (the driver's own folder when None).
 
     It runs in its own process group; on a timeout the whole group is ended, not only the direct child.
     """
@@ -860,7 +862,7 @@ def run_command(argv, folder, env=None, base="", timeout=600):
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                   text=True, encoding="utf-8", errors="replace", env=env, **flags)
+                                   text=True, encoding="utf-8", errors="replace", env=env, cwd=cwd, **flags)
     except OSError:
         return 2
     join_job(process)
@@ -1341,9 +1343,9 @@ def check_project(ctx, expected, preflight=False):
     return seen
 
 
-def check_run(ctx, argv, label, timeout, env=None):
-    """Run one external check in the project folder; raise Refused when it cannot run, Stopped when it fails."""
-    code = run_command(argv, ctx["folder"], env, timeout=timeout)
+def check_run(ctx, argv, label, timeout, env=None, cwd=None):
+    """Run one external check on the project folder; raise Refused when it cannot run, Stopped when it fails."""
+    code = run_command(argv, ctx["folder"], env, timeout=timeout, cwd=cwd)
     if code == 2:
         raise Refused(f"{label} could not run")
     if code != 0:
@@ -1368,7 +1370,8 @@ def run_preflight(ctx, reason=None, status=None):
                 **({PROBE_USD: exact("usd", usd)} if usd is not None else {}),
                 **({loop_paths.ENV_SPECS: ctx["specs"]} if ctx.get("specs") else {})})  # the probe session inherits it
     try:
-        check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env)
+        # preflight.py's --repo defaults to "." so it starts in the production repo, not where the driver was started
+        check_run(ctx, ctx["preflight"], "preflight", preflight_seconds(ctx), env, ctx.get("production"))
     finally:
         if status is not None:
             count_probes(ctx, status)
@@ -1936,8 +1939,10 @@ def lock_refusal(ctx, spec, commit):
     """Return the finding text when the commit breaks a test an earlier item locked in the project lock, else None."""
     try:
         project_dir = os.path.join(os.path.dirname(spec), "project")
-        found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit)
-    except (OSError, subprocess.SubprocessError) as error:
+        number = loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.abspath(spec)))  # the gate passes it too
+        found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit,
+                                                         int(number.group(1)) if number else None)
+    except (OSError, subprocess.SubprocessError, SystemExit, loop_paths.NotSet) as error:  # stop() is SystemExit
         raise Refused(f"the project tests lock could not be checked: {error}")
     return "; ".join(found) or None
 
@@ -1951,8 +1956,10 @@ def locked_test_changed(ctx, spec, tip, commit):
     if code != 0:
         raise Refused(f"cannot list the files the item changes: {output}")
     held = check_tests_locked.locked_files(lock)
-    changed = next((name for name in sorted(output.split("\0")) if name in held), None)
-    return None if changed and project_unpark.accepted(spec, commit, ctx.get("state")) else changed
+    changed = [name for name in sorted(output.split("\0")) if name in held]
+    if changed and project_unpark.accepted(spec, commit, ctx.get("state")):
+        changed = project_unpark.uncovered(spec, commit, changed, ctx["production"])  # only what that lock approves
+    return changed[0] if changed else None
 
 
 ITEM_LOCKS = "item_locks"  # in the driver's hash record: each item's locked files and the first hash recorded
@@ -2034,7 +2041,10 @@ def tests_lock_park(ctx, item, entry, spec, tip, commit):
     it by setting the item's tests_accepted to its hash in status.json. A change an agent approved whose chain
     explains every hash does not park: it is listed for the person who merges (test_changes, finish, the record).
     """
-    content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    try:
+        content = check_tests_locked.committed_lock_bytes(os.path.dirname(spec), os.path.basename(spec))
+    except check_tests_locked.UnreadableLock as error:  # git failed: not "the item has no committed lock"
+        return f"git could not read its committed tests lock ({error}); a person must look"
     digest = hashlib.sha256(content).hexdigest() if content is not None else None
     try:
         lock = check_tests_locked.parse_lock(content) if content is not None else None
@@ -2435,7 +2445,10 @@ def finish(ctx, status, checked=False):
     record = os.path.join(ctx["folder"], project_verify.RECORD)
     commands = [(command, f"exit 0 on {tip[:12]}") for command in suite_of(ctx, status)]
     if failing is None and commands and not record_stands(ctx, status):
-        write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
+        try:
+            write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
+        except project_verify.CannotCheck as error:
+            raise Refused(f"the final record could not be built: {error}")
     if failing:
         status["stopped"] = {"reason": f"the project branch is red ({failing})", "needs": "a person to fix it"}
     elif not commands:
@@ -2687,12 +2700,20 @@ def start(args):
         drop_lock(ctx)
 
 
+def plugin_files_now():
+    """Return {path: sha256} of the plugin's files as they are; raise Refused when one cannot be read."""
+    try:
+        return project_trust.plugin_hashes()
+    except OSError as error:
+        raise Refused(f"the plugin's files cannot be read to pin them: {error}")
+
+
 def open_project(ctx, backlog):
     """Pin the plugin, check the approval, run the preflight, create and publish the project branch; return status.
 
     The caller holds the driver lock. A stop condition here refuses: no project starts on a failing check.
     """
-    ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
+    ctx["plugin_files"] = plugin_files_now()  # kept in the record: accept names what changed since
     pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
     if os.path.exists(ctx["status"]):
         raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
@@ -2814,7 +2835,7 @@ def accept(args):
         if not isinstance(status, dict):
             raise Refused(f"{ctx['status']} is not a JSON object; correct it by hand, then accept")
         if not status.get("plugin_sha256"):  # a person's decision to trust the plugin files on disk now
-            now = ctx["plugin_files"] = project_trust.plugin_hashes()
+            now = ctx["plugin_files"] = plugin_files_now()
             before = (read_json(ctx["state"]) or {}).get("plugin_files") if ctx.get("state") else None
             status["plugin_sha256"] = project_trust.plugin_digest(hashes=now)
             write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")

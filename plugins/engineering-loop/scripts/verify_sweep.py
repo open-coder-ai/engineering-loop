@@ -86,7 +86,13 @@ def sweep(specs, folder, repo):
     except OSError as error:
         return [(parent, f"the verify checkout folder could not be listed ({error.strerror or error}), so any "
                          "checkout in it is left and unknown")]
-    (kept, unread), left, recorded = cited(folder), [], verify_checkout.read_record()
+    (kept, unread), left = cited(folder), []
+    try:
+        with contextlib.redirect_stderr(io.StringIO()):
+            recorded = verify_checkout.read_record()
+    except SystemExit:  # read_record ends with stop() when the record is unreadable: keep every checkout, say so
+        return [(parent, "the checkout record is unreadable, so which checkouts are this repo's is unknown and "
+                         "every one in it is left")]
     for name in names:
         path = os.path.join(parent, name)
         entry = recorded.get(os.path.realpath(path))

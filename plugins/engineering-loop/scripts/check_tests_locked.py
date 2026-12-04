@@ -797,21 +797,42 @@ def accepted_hashes(held, corrections):
 
 
 class UnreadableLock(Exception):
-    """A tests lock is committed but is not one 'lock' writes."""
+    """A tests lock is committed but is not one 'lock' writes, or git could not say whether one is."""
+
+
+class GitFailed(UnreadableLock):
+    """Git failed while reading a committed tests lock, so whether there is one is not known."""
 
 
 def committed_lock_bytes(folder, spec):
-    """Return the bytes of a spec folder's tests lock as committed in the specs repo's HEAD, None when there is none."""
+    """Return the bytes of a spec folder's tests lock as committed in the specs repo's HEAD, None when there is none.
+
+    No repository, no commit yet and no such file read as none; a git that fails any other way raises GitFailed, so a
+    failure is never read as "no committed lock".
+    """
     top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                         encoding="utf-8", errors="replace",
-                         check=False, timeout=GIT_TIMEOUT)
+                         encoding="utf-8", errors="replace", check=False, timeout=GIT_TIMEOUT)
     if top.returncode != 0:
         return None
     root = os.path.realpath(top.stdout.strip())
     relative = os.path.relpath(os.path.join(os.path.realpath(folder), spec, LOCK), root).replace(os.sep, "/")
+    head = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True,
+                          check=False, timeout=GIT_TIMEOUT)
+    if head.returncode != 0:
+        if head.stdout or head.stderr:
+            raise GitFailed(f"git could not read HEAD of {root}")
+        return None  # --quiet: nothing printed and exit 1 is a repository with no commit
+    tree = subprocess.run(["git", "-C", root, "ls-tree", "-z", "HEAD", "--", relative], capture_output=True,
+                          check=False, timeout=GIT_TIMEOUT)
+    if tree.returncode != 0:
+        raise GitFailed(f"git could not list {relative} at HEAD of {root}")
+    if not tree.stdout:
+        return None
     shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{relative}"], capture_output=True, check=False,
                            timeout=GIT_TIMEOUT)
-    return shown.stdout if shown.returncode == 0 else None
+    if shown.returncode != 0:
+        raise GitFailed(f"git could not read {relative} at HEAD of {root}")
+    return shown.stdout
 
 
 def committed_lock(folder, spec, strict=False):

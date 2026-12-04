@@ -2,7 +2,12 @@
 import os
 import unittest
 
-from helpers import RepoCase, run_script, write
+import sys
+
+from helpers import SCRIPTS, RepoCase, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import check_sizing  # noqa: E402
 
 PLAN = """# Plan 001: Export
 
@@ -32,6 +37,21 @@ PLAN = """# Plan 001: Export
 ### T04: incomplete
 - Sizing: files [1: a.py] · module [core]
 """
+
+
+class IsTest(unittest.TestCase):
+    """C14: the folders and names of other ecosystems' tests are tests too."""
+
+    def test_spec_folders_and_other_ecosystems_names_are_tests(self):
+        for path in ("spec/models/user_spec.rb", "spec/helper.rb", "lib/spec/x.rb", "app/user_spec.rb",
+                     "src/main/FooTest.java", "src/test/FooTests.java", "App.Tests/OrderTests.cs", "a/FooTest.kt",
+                     "tests/x.py", "web/__tests__/a.js", "src/a.test.ts", "src/a.spec.ts", "test_a.py", "a_test.go"):
+            self.assertTrue(check_sizing.is_test(path), path)
+
+    def test_ordinary_files_are_not_tests(self):
+        for path in ("src/app.py", "lib/inspect.rb", "docs/specification.md", "src/Contest.java", "src/Latest.cs",
+                     "specs/plan.md", "src/Footest.java"):
+            self.assertFalse(check_sizing.is_test(path), path)
 
 
 class CheckSizing(RepoCase):

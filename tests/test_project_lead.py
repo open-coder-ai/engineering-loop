@@ -9,6 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")
 SKILL = os.path.join(PLUGIN, "skills", "project-lead", "SKILL.md")
 sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
+import dry_run_agent  # noqa: E402
 import person_step  # noqa: E402
 STEP = 'project_step.py" '
 
@@ -40,6 +41,17 @@ class ProjectLead(unittest.TestCase):
                  'project_verify.py" check [project folder]']
         places = [self.text.index(step) for step in order]
         self.assertEqual(places, sorted(places))
+
+    def test_a_dry_run_says_which_preflight_the_lead_runs_in_place_of_the_real_one(self):
+        """Dry run 3's lead ran the generic preflight, got 6 FAILs and carried on."""
+        self.assertIn("In a dry run, which says it is a sandbox and names its preflight "
+                      "(`dry_run.py preflight [project]`), run that preflight in place of `preflight.py check`",
+                      self.text)
+        self.assertLess(self.text.index('preflight.py" check [project]'), self.text.index("In a dry run"))
+        self.assertLess(self.text.index("In a dry run"), self.text.index(STEP + "start"))
+        named = dry_run_agent.lead_prompt("/specs/p", "/prod")
+        self.assertIn("the preflight here is `python", named)
+        self.assertIn('dry_run.py" preflight', named)
 
     def test_the_tip_is_checked_before_the_first_item_after_each_delivery_and_after_a_resume(self):
         first_run = self.text.index(STEP + "run --item [W00N]")

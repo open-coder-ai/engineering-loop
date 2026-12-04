@@ -5,6 +5,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 from helpers import SCRIPTS, can_symlink, run_script, write
 
@@ -705,6 +706,17 @@ class Approval(Folder):
         self.assertEqual(sorted(record["files"]), sorted(VALID))
         self.assertTrue(all(len(value) == 64 for value in record["files"].values()))
         self.assertEqual(self.verify(folder)[0], 0)
+
+    def test_a_file_that_cannot_be_read_is_could_not_check_not_changed(self):
+        """C6: verify-approval exits 2 (the driver reads it as Refused), not 1 (it reads that as 'changed')."""
+        folder = self.build()
+        self.assertEqual(self.approve(folder)[0], 0)
+        for unreadable in (OSError("cannot read"), PermissionError("denied")):
+            with self.subTest(unreadable.__class__.__name__), unittest.mock.patch.object(
+                    check_backlog, "sha256", side_effect=unreadable), \
+                    unittest.mock.patch("sys.stderr"), self.assertRaises(SystemExit) as caught:
+                check_backlog.verify(folder)
+            self.assertEqual(caught.exception.code, 2)
 
     def test_approve_refuses_a_folder_that_fails_the_check_and_writes_nothing(self):
         folder = self.build(rules_md=edit(RULES, "| sensitive path |", "| |"))
