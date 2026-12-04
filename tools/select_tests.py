@@ -1,5 +1,6 @@
 """Choose which tests a CI run executes: the tier from the event, and for a draft the modules the change maps to."""
 import argparse
+import ast
 import json
 import math
 import os
@@ -40,11 +41,63 @@ def quote(text, limit=80):
     return json.dumps(text if len(text) <= limit else text[:limit] + "...")
 
 
-def plan(event, draft, changed, mapping, everything, times=None):
+def node_of(path):
+    """Return the import-graph node a path belongs to: a script or tool file, or the package folder holding it."""
+    for top in MAPPED_ROOTS[:2]:
+        if path.startswith(top + "/") and (path.endswith(".py") or path.count("/") > top.count("/") + 1):
+            part = path[len(top) + 1:].split("/")[0]
+            return f"{top}/{part[:-3] if part.endswith('.py') else part}"
+    return None
+
+
+def importers(root=ROOT):
+    """Return {node: nodes that import it}, from the import statements of the scripts and tools.
+
+    A name that is not a file or folder beside the importer is not a node. Raises SyntaxError when a file cannot be
+    parsed, and the caller then runs the whole suite.
+    """
+    nodes, imports = {}, {}
+    for top in MAPPED_ROOTS[:2]:
+        for name in sorted(os.listdir(os.path.join(root, top))):
+            if name.endswith(".py") or os.path.isdir(os.path.join(root, top, name)) and name != "__pycache__":
+                nodes[f"{top}/{name[:-3] if name.endswith('.py') else name}"] = (top, name)
+    for node, (top, name) in nodes.items():
+        files = [name] if name.endswith(".py") else [
+            os.path.relpath(os.path.join(base, file), os.path.join(root, top, name))
+            for base, _, found in os.walk(os.path.join(root, top, name)) for file in found if file.endswith(".py")]
+        for file in files:
+            path = os.path.join(root, top, file if name.endswith(".py") else os.path.join(name, file))
+            with open(path, encoding="utf-8") as handle:
+                tree = ast.parse(handle.read(), path)
+            for item in ast.walk(tree):
+                names = [alias.name for alias in item.names] if isinstance(item, ast.Import) else (
+                    [item.module or ""] if isinstance(item, ast.ImportFrom) and not item.level else [])
+                for dotted in names:
+                    target = f"{top}/{dotted.split('.')[0]}"
+                    if target in nodes and target != node:
+                        imports.setdefault(target, set()).add(node)
+    return imports
+
+
+def reaching(node, graph):
+    """Return the node and every node that imports it, directly or through others (a cycle ends)."""
+    seen, todo = {node}, [node]
+    while todo:
+        for user in graph.get(todo.pop(), ()):
+            if user not in seen:
+                seen.add(user)
+                todo.append(user)
+    return seen
+
+
+def plan(event, draft, changed, mapping, everything, times=None, graph=None):
     """Return {"tier", "modules" (None: all), "count", "reason"} for a run.
 
     Only a push to a pull request that is still a draft runs less than everything; `changed` is the list of changed
-    paths, or None when they could not be found. A path with no mapping selects the whole suite.
+    paths, or None when they could not be found. A path with no mapping selects the whole suite. `graph` is
+    importers(): a change to a script also selects the modules mapped to every script that imports it, and when
+    that reaches more than half the suite the whole suite runs; None skips this, False (a file did not parse) runs
+    the whole suite for any script or tool.
     """
     whole = {"tier": "full", "modules": None, "count": FULL_SHARDS, "reason": ""}
     if event != "pull_request" or not draft:
@@ -70,7 +123,16 @@ def plan(event, draft, changed, mapping, everything, times=None):
             return {**whole, "reason": f"{quote(path)} has no mapping to test modules"}
         for modules in hits:
             selected |= set(modules)
+        if node_of(path) and graph is False:
+            return {**whole, "reason": "a script or tool could not be parsed for its imports"}
+        for user in reaching(node_of(path), graph) if node_of(path) and graph else ():
+            for glob, modules in mapping["paths"].items():
+                if matches(glob, user + ".py") or matches(glob, user + "/_"):
+                    selected |= set(modules)
     selected |= set(mapping["core"])
+    if len(selected) * 2 > len(everything):
+        return {**whole, "reason": f"the changes reach {len(selected)} of {len(everything)} test modules, "
+                                   "more than half, through the files and their importers"}
     return sized({"tier": "draft", "modules": selected, "reason": f"{len(changed)} changed files and the core set"},
                  everything, times)
 
@@ -94,7 +156,8 @@ def derive(root=ROOT):
     for name in sorted(os.listdir(tests)):
         if re.fullmatch(r"test_\w+\.py", name):
             with open(os.path.join(tests, name), encoding="utf-8") as handle:
-                sources[name[:-3]] = handle.read()
+                text = handle.read()
+            sources[name[:-3]] = (text, set(re.findall(r"\w+", text)))
     found = {}
     for top in MAPPED_ROOTS:
         for name in sorted(os.listdir(os.path.join(root, top))):
@@ -104,7 +167,8 @@ def derive(root=ROOT):
             word = name if folder else os.path.splitext(name)[0] if name.endswith(".py") else name
             pattern = re.compile(rf"(?<!\w){re.escape(word)}(?!\w)")
             key = f"{top}/{name}" + ("/**" if folder else "")
-            found[key] = [module for module, text in sources.items() if pattern.search(text)]
+            found[key] = [module for module, (text, words) in sources.items()
+                          if (word in words if word.isidentifier() else word in text and pattern.search(text))]
     return found
 
 
@@ -153,7 +217,11 @@ def main(argv):
             changed = [item.decode("utf-8", "replace") for item in handle.read().split(b"\0") if item]
     everything = test_shards.modules()
     mapping = updated(load_map(), derive())  # a test module added since the file was written still counts
-    result = plan(args.event, args.draft == "true", changed, mapping, everything, test_shards.load_times())
+    try:
+        graph = importers()
+    except (SyntaxError, ValueError, UnicodeDecodeError):
+        graph = False
+    result = plan(args.event, args.draft == "true", changed, mapping, everything, test_shards.load_times(), graph)
     names = result["modules"]
     print(f"tier={result['tier']}")
     print(f"modules={'' if names is None else ' '.join(names)}")

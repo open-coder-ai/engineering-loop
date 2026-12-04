@@ -115,6 +115,99 @@ class DraftTier(unittest.TestCase):
         self.assertLess(len(MAPPING["core"]), 30)
 
 
+SCRIPTS = "plugins/engineering-loop/scripts"
+
+
+def node(name):
+    """Return the import-graph node of a script."""
+    return f"{SCRIPTS}/{name}"
+
+
+class FollowsImports(unittest.TestCase):
+    """A change to a script also selects the modules of every script that imports it, directly or not."""
+
+    SUITE = [f"test_m{number}" for number in range(10)]
+
+    def mapping(self, **entries):
+        """Return a mapping whose scripts have the given modules (name -> list)."""
+        paths = {f"{SCRIPTS}/{name}.py": modules for name, modules in entries.items()}
+        return {"core": ["test_m9"], "whole": [], "docs": {"paths": [], "modules": []}, "paths": paths}
+
+    def run_plan(self, changed, graph, mapping):
+        """Return the plan of a draft that changes the named scripts."""
+        paths = [f"{SCRIPTS}/{name}.py" for name in changed]
+        return select_tests.plan("pull_request", True, paths, mapping, self.SUITE, {}, graph)
+
+    def test_a_changed_helper_selects_the_modules_of_its_importer_and_of_theirs(self):
+        graph = {node("helper"): {node("middle")}, node("middle"): {node("top")}}
+        mapping = self.mapping(helper=["test_m0"], middle=["test_m1"], top=["test_m2"])
+        self.assertEqual(self.run_plan(["helper"], graph, mapping)["modules"], ["test_m0", "test_m1", "test_m2", "test_m9"])
+        self.assertEqual(self.run_plan(["top"], graph, mapping)["modules"], ["test_m2", "test_m9"])
+
+    def test_a_script_nothing_imports_adds_nothing(self):
+        graph = {node("helper"): {node("top")}}
+        mapping = self.mapping(helper=["test_m0"], top=["test_m2"], alone=["test_m3"])
+        self.assertEqual(self.run_plan(["alone"], graph, mapping)["modules"], ["test_m3", "test_m9"])
+
+    def test_a_cycle_ends(self):
+        graph = {node("a"): {node("b")}, node("b"): {node("a")}}
+        mapping = self.mapping(a=["test_m0"], b=["test_m1"])
+        self.assertEqual(self.run_plan(["a"], graph, mapping)["modules"], ["test_m0", "test_m1", "test_m9"])
+        self.assertEqual(select_tests.reaching(node("a"), graph), {node("a"), node("b")})
+
+    def test_reaching_more_than_half_the_suite_runs_all_of_it_and_says_so(self):
+        graph = {node("helper"): {node("top")}}
+        mapping = self.mapping(helper=["test_m0", "test_m1"], top=["test_m2", "test_m3", "test_m4"])
+        result = self.run_plan(["helper"], graph, mapping)
+        self.assertEqual((result["tier"], result["modules"], result["count"]), ("full", None, 16))
+        self.assertIn("more than half", result["reason"])
+
+    def test_a_file_that_does_not_parse_runs_the_whole_suite_for_a_script_but_not_for_a_test(self):
+        mapping = self.mapping(helper=["test_m0"])
+        self.assertEqual(self.run_plan(["helper"], False, mapping)["tier"], "full")
+        self.assertEqual(select_tests.plan("pull_request", True, ["tests/test_select_tests.py"], mapping, self.SUITE + ["test_select_tests"],
+                                            {}, False)["tier"], "draft")
+
+    def test_the_graph_is_read_from_import_statements(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for top in select_tests.MAPPED_ROOTS:
+                os.makedirs(os.path.join(folder, top))
+            scripts = os.path.join(folder, SCRIPTS)
+            os.makedirs(os.path.join(scripts, "pkg"))
+            files = {"base.py": "X = 1\n", "mid.py": "import base\n", "top.py": "def f():\n    from mid import X\n",
+                     "pkg/part.py": "import base\n", "user.py": "import pkg.part\nfrom . import base\nimport os\n",
+                     "self.py": "import self\n"}
+            for name, text in files.items():
+                with open(os.path.join(scripts, name), "w", encoding="utf-8") as handle:
+                    handle.write(text)
+            graph = select_tests.importers(folder)
+            self.assertEqual(graph[node("base")], {node("mid"), node("pkg")})
+            self.assertEqual(graph[node("mid")], {node("top")})
+            self.assertEqual(graph[node("pkg")], {node("user")})
+            self.assertNotIn(node("self"), graph)
+            with open(os.path.join(scripts, "broken.py"), "w", encoding="utf-8") as handle:
+                handle.write("def (:\n")
+            with self.assertRaises(SyntaxError):
+                select_tests.importers(folder)
+
+    def test_a_package_file_counts_as_its_package(self):
+        self.assertEqual(select_tests.node_of(f"{SCRIPTS}/guard_checks/secrets.py"), node("guard_checks"))
+        self.assertEqual(select_tests.node_of(f"{SCRIPTS}/loop_gate.py"), node("loop_gate"))
+        self.assertIsNone(select_tests.node_of(f"{SCRIPTS}/headless.json"))
+        self.assertIsNone(select_tests.node_of("docs/a.md"))
+
+    def test_in_this_repository_a_change_to_gate_seen_reaches_loop_gates_tests(self):
+        graph = select_tests.importers()
+        self.assertIn(node("loop_gate"), select_tests.reaching(node("gate_seen"), graph))
+        mapping = select_tests.updated(MAPPING, DERIVED)
+        for name in ("gate_seen", "gate_session", "gate_reads", "loop_md"):
+            result = select_tests.plan("pull_request", True, [f"{SCRIPTS}/{name}.py"], mapping, EVERYTHING, TIMES, graph)
+            modules = result["modules"]
+            self.assertTrue(modules is None or {"test_gate_a4", "test_a2_fail_closed", "test_e2e_run"} <= set(modules), name)
+        small = select_tests.plan("pull_request", True, [SCRIPT], mapping, EVERYTHING, TIMES, graph)
+        self.assertEqual(small["tier"], "draft")
+
+
 class DocsTier(unittest.TestCase):
     """A change to docs, Markdown or figure files only runs the figure and docs tests."""
 
