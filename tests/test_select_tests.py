@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
+import unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.join(ROOT, "tools")
@@ -246,7 +246,7 @@ class FollowsImports(unittest.TestCase):
 
     def test_when_the_graph_cannot_be_built_the_whole_suite_runs(self):
         for error in (SyntaxError("bad"), OSError("gone"), ValueError("odd")):
-            with tempfile.TemporaryDirectory() as folder, mock.patch.object(select_tests, "importers", side_effect=error):
+            with tempfile.TemporaryDirectory() as folder, unittest.mock.patch.object(select_tests, "importers", side_effect=error):
                 changed = os.path.join(folder, "changed")
                 with open(changed, "wb") as handle:
                     handle.write(f"{SCRIPT}\0".encode())
