@@ -776,6 +776,23 @@ class DriverFixes(unittest.TestCase):
         self.assertEqual([call[2] for call in tested], ["a" * 40])  # the fresh clone is checked out at that commit
         self.assertEqual(build.call_args[0][2], [("python check.py", "exit 0 on " + "a" * 12)])
 
+    def test_finish_refuses_when_the_record_cannot_be_built_instead_of_ending_with_a_traceback(self):
+        """C7: project_verify.build raises CannotCheck when status.json cannot be read."""
+        ctx = {"production": "x", "folder": "/f", "cfg": {"suite": ["python check.py"], "later": [], "hours": 1.0}}
+        status = {"branch": "project/x", "items": {"W001": {"state": "merged", "commit": "c" * 40}},
+                  "stopped": None, "totals": {}}
+        with mock.patch.object(project_run, "project_tip", return_value="a" * 40), \
+                mock.patch.object(project_run, "is_ancestor", return_value=True), \
+                mock.patch.object(project_run, "run_git", return_value=(0, "")), \
+                mock.patch.object(project_run, "suite_checkout", return_value="tree"), \
+                mock.patch.object(project_run, "cut_origin"), \
+                mock.patch.object(project_run, "run_suite", return_value=None), \
+                mock.patch.object(project_run, "record_stands", return_value=False), \
+                mock.patch.object(project_run.project_verify, "build",
+                                  side_effect=project_run.project_verify.CannotCheck("status.json cannot be read")):
+            with self.assertRaisesRegex(project_run.Refused, "final record could not be built: status.json"):
+                project_run.finish(ctx, status)
+
     def test_finish_runs_the_suite_again_when_the_loops_green_run_was_on_an_earlier_tip(self):
         ctx = {"production": "x", "folder": "/f", "suite_tip": "a" * 40,
                "cfg": {"suite": ["python check.py"], "later": [], "hours": 1.0}}

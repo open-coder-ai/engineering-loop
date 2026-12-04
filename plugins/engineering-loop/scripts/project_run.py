@@ -2443,7 +2443,10 @@ def finish(ctx, status, checked=False):
     record = os.path.join(ctx["folder"], project_verify.RECORD)
     commands = [(command, f"exit 0 on {tip[:12]}") for command in suite_of(ctx, status)]
     if failing is None and commands and not record_stands(ctx, status):
-        write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
+        try:
+            write_atomic(record, project_verify.build(ctx["folder"], ctx["production"], commands))
+        except project_verify.CannotCheck as error:
+            raise Refused(f"the final record could not be built: {error}")
     if failing:
         status["stopped"] = {"reason": f"the project branch is red ({failing})", "needs": "a person to fix it"}
     elif not commands:
