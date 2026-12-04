@@ -69,17 +69,18 @@ class DesktopRun(test_project_run.ProjectHarness):
         self.assertEqual(code, 0, out + err)
         self.assertIn("gh pr create", out)
 
-    def test_the_skill_has_the_session_run_approve_start_resume_and_finish_and_says_what_to_do_when_it_ends(self):
+    def test_the_skill_has_the_session_run_approve_then_lead_the_project_through_the_steps_and_finish(self):
         with open(SKILL, encoding="utf-8") as handle:
             text = " ".join(handle.read().split())
         self.assertNotIn("You do not run it", text)
         self.assertNotIn("You never run `approve`", text)
-        driver = 'python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py"'
-        for words in ("Run `approve` yourself", "permission prompt", f"{driver} start` yourself",
-                      "as a background command", f"{driver} status`", f"{driver} resume`", f"{driver} finish`",
+        step = 'python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py"'
+        for words in ("Run `approve` yourself", "permission prompt", "load `engineering-loop:project-lead`",
+                      "`run --item [W00N]` as a background command", f"{step} finish`",
+                      "Do not start the driver's own loop, `project_run.py start`",
                       "open and merge the final pull request"):
             self.assertIn(words, text)
-        self.assertTrue(re.search(r"ends before the driver.* status`.* resume`", text), "no word on an ended command")
+        self.assertNotIn('scripts/project_run.py" start', text)
 
 
 if __name__ == "__main__":
