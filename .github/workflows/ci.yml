@@ -1,11 +1,20 @@
 name: CI
 
-# Linux on every pull request and push to main. Windows only when started by hand (workflow_dispatch): a hosted
+# Linux on every pull request and push to main; Windows only when started by hand (workflow_dispatch): a hosted
 # Windows run takes 186 to 288 minutes and Windows minutes bill double (owner decision, 2026-12-01).
+#
+# What runs depends on the tier tools/select_tests.py picks (the plan job):
+#   draft  a push to a pull request that is still a draft: the fast core set and the test modules mapped to the
+#          changed files (tools/test_map.json); a changed path with no mapping runs the whole suite
+#   docs   a draft that changes only docs, Markdown or figure files: the figure and docs tests
+#   full   a pull request marked ready for review and every later push to it, every push to main and a run by hand:
+#          the whole suite
+# Lint (plugin-validate), the security workflows and the manifest check run in every tier.
 on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -16,17 +25,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tier: ${{ steps.plan.outputs.tier }}
+      modules: ${{ steps.plan.outputs.modules }}
+      count: ${{ steps.plan.outputs.count }}
+      shards: ${{ steps.plan.outputs.shards }}
+      summary: ${{ steps.plan.outputs.summary }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Choose the tier and the test modules
+        id: plan
+        # Only a draft pull request is diffed (against the base the run was started with); if the diff fails the
+        # tool is not told the changed files and runs the whole suite.
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          args=(--event "$EVENT" --draft "$DRAFT")
+          if [ "$EVENT" = pull_request ] && [ "$DRAFT" = true ] \
+              && git diff --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/changed"; then
+            args+=(--changed "$RUNNER_TEMP/changed")
+          fi
+          python3 tools/select_tests.py "${args[@]}" > "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan"
+          cat "$RUNNER_TEMP/plan" >> "$GITHUB_OUTPUT"
+
   script-tests-shard:
+    needs: plan
     runs-on: ubuntu-24.04
     # The driver tests run real git and subprocess stand-ins. As one job the suite took 47 to 53 minutes on hosted
     # runners and was cancelled at 60, so it runs as shards: tools/test_shards.py puts every tests/test_*.py module in
-    # exactly one of them (sorted by name, every eighth module). tests/test_ci_jobs.py keeps the matrix and the
-    # count the same, the shards' union equal to the discovered suite, and this limit above the slowest shard.
+    # exactly one of them, longest first into the shard with the least time so far (tools/test_times.json). The whole
+    # suite is 16 shards; a draft runs only the modules the plan names, in as many shards as their time needs.
+    # tests/test_ci_jobs.py keeps the shards' union equal to the discovered suite and this limit above the slowest.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -35,20 +78,32 @@ jobs:
       - name: Unit tests for the check scripts, one shard
         env:
           SHARD: ${{ matrix.shard }}
-        run: python3 tools/test_shards.py "$SHARD" 8
+          COUNT: ${{ needs.plan.outputs.count }}
+          MODULES: ${{ needs.plan.outputs.modules }}
+        run: |
+          read -ra names <<< "$MODULES"
+          python3 tools/test_shards.py "$SHARD" "$COUNT" "${names[@]}"
 
   script-tests:
-    # The check a pull request waits on. It runs whatever the shards did (a job that is skipped would read as
-    # passed) and passes only when every shard passed.
-    needs: script-tests-shard
+    # The check a pull request waits on. It runs whatever the plan and the shards did (a job that is skipped would
+    # read as passed), says which tier ran, and passes only when the plan and every shard passed.
+    needs: [plan, script-tests-shard]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Every shard of the unit tests passed
         env:
+          PLAN: ${{ needs.plan.result }}
           SHARDS: ${{ needs.script-tests-shard.result }}
-        run: test "$SHARDS" = success
+          TIER: ${{ needs.plan.outputs.tier }}
+          SUMMARY: ${{ needs.plan.outputs.summary }}
+        run: |
+          echo "tier: ${TIER:-unknown}"
+          echo "$SUMMARY"
+          echo "tier: ${TIER:-unknown}. $SUMMARY" >> "$GITHUB_STEP_SUMMARY"
+          test "$PLAN" = success
+          test "$SHARDS" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -72,17 +127,23 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     # Hosted runs on windows-2025: 2479 tests in 11178 s (job 142341625256) and 2505 tests in 17243 s (job
-    # 142504177237, the slowest, 288 minutes for the whole job); 360 is GitHub's limit for a hosted job and, at the
-    # slowest rate, covers about 3130 tests (the suite has 2877). tests/test_ci_jobs.py keeps this above that rate
-    # times the count; past 3130 tests this job must be split into shards as script-tests is.
-    timeout-minutes: 360
+    # 142504177237, the slowest, 288 minutes for the whole job). One job at that rate left no room for more tests, so
+    # the suite runs as 16 shards cut the same way as the Linux ones; tests/test_ci_jobs.py keeps this limit above the
+    # slowest shard's measured Linux seconds times the Windows-to-Linux rate of those runs.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Unit tests for the check scripts
-        run: python -m unittest discover -s tests
+      - name: Unit tests for the check scripts, one shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python tools/test_shards.py $env:SHARD 16
 
   plugin-validate:
     runs-on: ubuntu-24.04
