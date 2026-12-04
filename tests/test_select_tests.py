@@ -215,22 +215,30 @@ class CommittedMapping(unittest.TestCase):
             folder = key[:-3] if key.endswith("/**") else key
             self.assertTrue(os.path.exists(os.path.join(ROOT, folder)), key)
 
-    def test_each_mapped_file_lists_every_test_module_that_names_it(self):
-        """A test that starts to name a script is added to that script's entry (python3 tools/select_tests.py --derive)."""
-        for path, modules in DERIVED.items():
-            listed = set(MAPPING["paths"].get(path, []))
-            if modules:
-                self.assertLessEqual(set(modules), listed, f"{path}: {sorted(set(modules) - listed)}")
+    def test_a_test_module_added_since_the_file_was_written_is_still_selected(self):
+        """The run merges the tool's own scan of the tests into the committed mapping, so a new module cannot be missed."""
+        with tempfile.TemporaryDirectory() as folder:
+            for top in select_tests.MAPPED_ROOTS:
+                os.makedirs(os.path.join(folder, top))
+            open(os.path.join(folder, "plugins/engineering-loop/scripts/check_task.py"), "w").close()
+            os.makedirs(os.path.join(folder, "tests"))
+            with open(os.path.join(folder, "tests", "test_brand_new.py"), "w", encoding="utf-8") as handle:
+                handle.write("import check_task\n")
+            derived = select_tests.derive(folder)
+        self.assertEqual(derived[SCRIPT], ["test_brand_new"])
+        merged = select_tests.updated(MAPPING, derived)
+        self.assertIn("test_brand_new", merged["paths"][SCRIPT])
+        self.assertTrue(set(MAPPING["paths"][SCRIPT]) <= set(merged["paths"][SCRIPT]))
+        result = select_tests.plan("pull_request", True, [SCRIPT], merged, EVERYTHING + ["test_brand_new"], TIMES)
+        self.assertIn("test_brand_new", result["modules"])
 
-    def test_every_script_a_test_names_has_an_entry(self):
-        for path, modules in DERIVED.items():
-            if modules:
-                self.assertTrue(path in MAPPING["paths"], path)
+    def test_the_whole_suite_is_never_narrowed_by_the_scan(self):
+        merged = select_tests.updated(MAPPING, DERIVED)
+        self.assertEqual(plan(draft=False, changed=[SCRIPT], mapping=merged)["modules"], None)
 
-    def test_the_file_is_in_the_format_the_tool_writes_and_an_update_changes_nothing(self):
+    def test_the_file_is_in_the_format_the_tool_writes(self):
         with open(select_tests.MAP, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), select_tests.render(MAPPING))
-        self.assertEqual(select_tests.updated(MAPPING, DERIVED), MAPPING)
 
     def test_update_map_rewrites_the_file_from_what_it_held(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -243,7 +251,7 @@ class CommittedMapping(unittest.TestCase):
                 self.assertEqual(select_tests.main(["--update-map"]), 0)
             finally:
                 select_tests.MAP = before
-            self.assertEqual(select_tests.load_map(copy), MAPPING)
+            self.assertEqual(select_tests.load_map(copy), select_tests.updated(MAPPING, DERIVED))
 
     def test_an_update_adds_a_module_that_names_a_file_and_removes_none(self):
         before = {**MAPPING, "paths": {SCRIPT: ["test_hand_added"]}}

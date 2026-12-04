@@ -152,7 +152,8 @@ def main(argv):
         with open(args.changed, "rb") as handle:
             changed = [item.decode("utf-8", "replace") for item in handle.read().split(b"\0") if item]
     everything = test_shards.modules()
-    result = plan(args.event, args.draft == "true", changed, load_map(), everything, test_shards.load_times())
+    mapping = updated(load_map(), derive())  # a test module added since the file was written still counts
+    result = plan(args.event, args.draft == "true", changed, mapping, everything, test_shards.load_times())
     names = result["modules"]
     print(f"tier={result['tier']}")
     print(f"modules={'' if names is None else ' '.join(names)}")
