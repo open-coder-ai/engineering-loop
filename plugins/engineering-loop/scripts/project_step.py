@@ -21,6 +21,7 @@ import copy
 import signal
 import traceback
 
+import dry_run_agent
 import project_run as run
 import project_sync as sync
 import project_trust
@@ -199,8 +200,7 @@ def interrupted(number, frame):
 
 
 def main(argv=None):
-    """Run a step; exit 0 when done, 1 on a stop (named), 2 when refused or on an internal error (said), 130 when
-    interrupted (the item session is ended first)."""
+    """Run a step; exit 0 done, 1 a stop (named), 2 refused or an internal error (said), 130 interrupted."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__, epilog=EXITS, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -224,6 +224,7 @@ def main(argv=None):
     adopted = project_trust.adopt_orphans()
     try:
         ctx, backlog = run.prepare(args)
+        ctx["preflight"] = dry_run_agent.step_preflight(ctx["folder"]) or ctx["preflight"]  # a recorded sandbox's
         sync.install(ctx)
         ctx["killed"] = listen
         return args.step(ctx, backlog, args)

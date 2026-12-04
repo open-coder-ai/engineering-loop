@@ -328,36 +328,48 @@ def exact(unit, value):
     return str(int(value)) if unit == "turns" else format(decimal.Decimal(repr(value)), "f")
 
 
-def driver_rules(agent):
-    """Return the Bash rules the driver adds: the plugin scripts by real folder, and the git forms the skills use."""
+def driver_rules(agent, lead=False):
+    """Return the Bash rules the driver adds: the plugin scripts by real folder, and the git forms the skills use.
+
+    For the lead session of an agent-led project (lead) the rules of the steps its skill runs are added: the entry's
+    lead_skill, lead_scripts and lead_subs. An item session never gets those.
+    """
     entry = (read_json(HEADLESS) or {}).get(agent) or {}
     root = os.path.dirname(HERE)
     if any(char in root for char in "*)"):
         raise Refused(f"the plugin folder {root!r} holds a character a permission rule cannot carry")
     roots = list(dict.fromkeys([root, os.path.realpath(root), root.replace("\\", "/")]))
     skills = [name for name in entry.get("item_skills", []) if os.path.isdir(os.path.join(root, "skills", name))]
+    rules = script_rules(entry, roots, skills, entry.get("scripts", []), entry.get("script_subs", {}))
+    if lead:
+        rules += script_rules(entry, roots, [entry["lead_skill"]], entry["lead_scripts"], entry["lead_subs"])
+    return list(dict.fromkeys(rules + list(entry.get("git_rules", [])) + list(entry.get("chock_rules", []))))
+
+
+def script_rules(entry, roots, skills, scripts, subs):
+    """Return the rules of the named scripts: through each skill's folder, then by the plain path of each."""
     rules = []
     for where in roots:
         for skill in skills:
-            for name in entry.get("scripts", []):
+            for name in scripts:
                 if skill not in entry.get("script_skills", {}).get(name, [skill]):
                     continue  # a script only one skill runs gets that skill's folder rule only
-                for sub in entry.get("script_subs", {}).get(name) or [None]:
+                for sub in subs.get(name) or [None]:
                     rule = entry["sub_rule" if sub else "script_rule"]
                     values = (("__ROOT__", where), ("__SKILL__", skill), ("__NAME__", name), ("__SUB__", sub))
                     for token, value in values:
                         rule = rule.replace(token, value or "")
                     rules.append(rule)
     for where in roots:
-        for name in entry.get("scripts", []):  # every script, a one-skill script too: an agent may write either path
-            for sub in entry.get("script_subs", {}).get(name) or [None]:
+        for name in scripts:  # every script, a one-skill script too: an agent may write either path
+            for sub in subs.get(name) or [None]:
                 for rule in entry["plain_sub_rule" if sub else "plain_rule"]:
                     for sep in ["/", "\\"] if "\\" in where else ["/"]:  # and as Windows gives it (dry run 12)
                         made = rule.replace("__ROOT__/scripts/__NAME__", f"__ROOT__{sep}scripts{sep}__NAME__")
                         for token, value in (("__ROOT__", where), ("__NAME__", name), ("__SUB__", sub or "")):
                             made = made.replace(token, value)
                         rules.append(made)
-    return list(dict.fromkeys(rules + list(entry.get("git_rules", [])) + list(entry.get("chock_rules", []))))
+    return rules
 
 
 def twinned(rules, entry):
@@ -371,17 +383,18 @@ def twinned(rules, entry):
 
 
 def session_argv(agent, prompt, commands, override=None, limits=None, add_dir=None, settings=None, session_id=None,
-                 permissions="strict"):
+                 permissions="strict", lead=False):
     """Return the command line that starts one session; the per-session limits ride only on a vendor entry's flags.
 
-    With a settings path the Bash rules go into that file, written fresh, and the command line stays short.
+    With a settings path the Bash rules go into that file, written fresh, and the command line stays short. A lead
+    session (lead) is also allowed the steps its skill runs.
     """
     entry = headless_entry(agent) if not override else {"join": ","}
     template = split_command(override) if override else entry["command"]
     if override:
         launch_mode(agent, override, permissions)  # refused: a strict claim the command cannot carry
         entry["permission_modes"] = vendor_modes(agent)  # __MODE__ in a custom command gets the agent's word
-    rules = twinned(tool_rules(commands), entry) + driver_rules(agent)
+    rules = twinned(tool_rules(commands), entry) + driver_rules(agent, lead)
     if settings and not override and entry.get("settings"):
         os.makedirs(os.path.dirname(os.path.abspath(settings)), exist_ok=True)
         with open(settings, "w", encoding="utf-8") as handle:

@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LEADS = ("driver", "agent")
 SKILL = "project-lead"  # C3c's skill; its name is open to change in C4
 STEP = "project_step.py"  # C3a's step script: start, run --item, resume, tip, finish
+MARKER = ".engineering-loop-dry-run"  # dry_run.py's marker file at the top of a sandbox
 FOLDER = "lead"  # in the sandbox, beside its three repositories, never inside one
 RECORD = "lead.json"
 ZERO = "0" * 40
@@ -26,7 +27,7 @@ USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwi
 
 def lead_prompt(folder, production):
     """Return what the lead session is asked: the skill, and only what differs in a sandbox."""
-    preflight = command_value([sys.executable, os.path.join(HERE, "dry_run.py"), "preflight", folder])
+    preflight = f'python "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
     return (f"/engineering-loop:{SKILL} Deliver the approved project in {folder} for the production repo "
             f"{production} through {STEP} start, {STEP} run --item for each backlog item, {STEP} tip and {STEP} "
             f"finish ({STEP} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
@@ -52,8 +53,31 @@ def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None)
         return argv, word if carries else ""
     commands = project_run.allowed_commands(preflight_text)
     argv = project_run.session_argv("claude", prompt, commands, limits={"usd": usd}, add_dir=where["specs"],
-                                    settings=where["settings"], session_id=where["session_id"], permissions=mode)
+                                    settings=where["settings"], session_id=where["session_id"], permissions=mode,
+                                    lead=True)
     return argv, word if "--permission-mode" in argv else ""
+
+
+def step_preflight(folder):
+    """Return the sandbox's stand-in preflight for a project folder in an agent-led sandbox, else None (the real one).
+
+    project_step.py takes no preflight on its command line, and a sandbox has no git host for the real one. The
+    sandbox's own marker proves nothing, because a session there can write it: the record dry_run.py start keeps in the
+    person's loop folder must hold this sandbox, the marker's token and the agent as its lead.
+    """
+    done = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", check=False)
+    sandbox = os.path.dirname(os.path.realpath(done.stdout.strip())) if done.returncode == 0 else ""
+    if not sandbox or not os.path.exists(os.path.join(sandbox, MARKER)):
+        return None
+    import dry_run  # here, not above: dry_run imports this module
+    try:
+        token, entry = dry_run.marked(sandbox).get("token"), dry_run.sandbox_record().get(sandbox)
+    except (dry_run.Stop, OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(entry, dict) or not token or entry.get("token") != token or entry.get("lead") != "agent":
+        return None
+    return [*project_run.PYTHON, os.path.join(HERE, "dry_run.py"), "preflight", "__FOLDER__"]
 
 
 def carries_cap(agent_command, usd):

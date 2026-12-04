@@ -1,10 +1,12 @@
 """Tests for the project dry run led by an agent: start --lead agent, the lead session, and its report.
 
-The stand-in lead plays the project-lead session. Until project_step.py lands (C3a), it reaches the delivered end
-state through the driver's own path, which project_step.py run reuses per item (drive_item); C4 swaps the stand-in
-for start, run --item, tip and finish."""
+The stand-in lead plays the project-lead session: it runs project_step.py start, tip, run --item for each item, resume
+after a cut-off run, and finish, as the skill says. Only the item sessions and the gate's merge check are stand-ins,
+given to the step by a test wrapper (project_step.py takes no override); the preflight is the sandbox's own, which the
+step picks itself for a sandbox dry_run.py start recorded."""
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,7 @@ from test_dry_run import Sandbox
 sys.path.insert(0, SCRIPTS)
 import dry_run_agent  # noqa: E402
 import gate_unread  # noqa: E402
+import project_run  # noqa: E402
 import project_verify  # noqa: E402
 
 MOVED = dry_run_agent.MOVED
@@ -37,31 +40,38 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def drive(command, agent="agent"):
-    """Run the driver's start or resume with the stand-in item sessions."""
-    return subprocess.run(
-        [sys.executable, world["driver"], command, "--repo", world["prod"], "--agent-command",
-         sys.executable + " " + world[agent] + " __PROMPT__ __MODE__", "--preflight",
-         sys.executable + " " + world["dry_run"] + " preflight __FOLDER__", "--gate-check",
-         sys.executable + " -c pass"], capture_output=True, text=True, check=False)
+def step(*words, agent="agent"):
+    """Run one project_step.py step in the production repo with the stand-in item sessions; return what it did."""
+    return subprocess.run([sys.executable, world["step"], world[agent], *words, "--repo", world["prod"]],
+                          capture_output=True, text=True, check=False)
 
 
-driver = drive("start", "stopper" if how == "resume" else "agent")
-if how == "resume":  # the first run is cut off while its second item runs; resume carries on from status.json
-    stopped = json.load(open(os.path.join(world["folder"], "project", "status.json")))
-    if driver.returncode == 0 or [entry["state"] for entry in stopped["items"].values()].count("merged") != 1:
-        print("the run that should stop after one item did not")
+def status():
+    """Return the project's status.json."""
+    return json.load(open(os.path.join(world["folder"], "project", "status.json")))
+
+
+def must(code, *words, agent="agent"):
+    """Run a step and end the lead session when its exit is not the one expected."""
+    done = step(*words, agent=agent)
+    if done.returncode != code:
+        print(" ".join(words), "exit", done.returncode, "not", code, done.stdout + done.stderr)
         sys.exit(1)
-    for _ in range(200):  # the cut-off session has exited; resume refuses while its process is still listed
-        try:
-            os.kill(stopped["session"]["pid"], 0)
-        except OSError:
-            break
-        time.sleep(0.05)
-    driver = drive("resume")
-if driver.returncode != 0:
-    print(driver.stdout + driver.stderr)
-    sys.exit(1)
+
+
+must(0, "start")
+must(0, "tip")
+for item in list(status()["items"]):
+    if how == "resume" and item == "W002":  # the run is cut off while its item session runs: 130, nothing delivered
+        must(130, "run", "--item", item, agent="stopper")
+        if [entry["state"] for entry in status()["items"].values()].count("merged") != 1:
+            print("the run that should be cut off after one item was not")
+            sys.exit(1)
+        must(0, "resume")
+        must(0, "tip")
+    must(0, "run", "--item", item)
+    must(0, "tip")
+must(0, "finish")
 record = os.path.join(world["folder"], "project-verify.md")
 text = open(record).read().replace("| cannot tell | " + world["not_yet"] + " |", "| pass | checked |")
 open(record, "w").write(text.replace("not yet checked", "none"))
@@ -100,13 +110,24 @@ print(json.dumps({"type": "result", "total_cost_usd": 0.5, "permission_denials":
 '''
 
 
-STOPPER = '''import json, os, re, signal, sys
+STOPPER = '''import os, signal, time
 
-if re.search(r"--item (\\S+)", sys.argv[1]).group(1) == "W002":
-    os.kill(os.getppid(), signal.SIGTERM)  # the driver is cut off, as by a crash or a closed terminal
-    sys.exit(1)
-os.execv(sys.executable, [sys.executable, json.load(open(os.environ["WORLD"]))["agent"], *sys.argv[1:]])
+os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off, as by a closed terminal; it ends this session
+time.sleep(60)
 '''
+# The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
+STEP = """import sys
+sys.path.insert(0, {scripts!r})
+import project_run, project_step
+agent = sys.argv.pop(1)
+real = project_run.context
+def context(args):
+    args.agent_command = sys.executable + " " + agent + " __PROMPT__ __MODE__"
+    args.gate_check = sys.executable + " -c pass"
+    return real(args)
+project_run.context = context
+sys.exit(project_step.main())
+"""
 
 
 class AgentLed(Sandbox):
@@ -134,7 +155,8 @@ class AgentLed(Sandbox):
             "origin": os.path.join(self.sandbox, "origin.git"), "seen": self.seen, "mark": gate_unread.ITEM_SESSION,
             "not_yet": project_verify.NOT_YET,
             "agent": write(self.sandbox, "agent.py", project.AGENT),
-            "stopper": write(self.sandbox, "stopper.py", STOPPER), "driver": os.path.join(SCRIPTS, "project_run.py"),
+            "stopper": write(self.sandbox, "stopper.py", STOPPER),
+            "step": write(self.sandbox, "step.py", STEP.format(scripts=SCRIPTS)),
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
         self.lead_script = write(self.sandbox, "lead.py", LEAD)
 
@@ -584,6 +606,96 @@ class LeadArgv(unittest.TestCase):
         self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "40.0")
         self.assertTrue(dry_run_agent.carries_cap(None, 40.0))
         self.assertFalse(dry_run_agent.carries_cap("stand-in __PROMPT__", 40.0))
+
+    def rules(self, lead):
+        """Return the allow rules of a strict-mode session's settings file: the lead's, or an item session's."""
+        path = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "settings.json")
+        preflight = "- Agent tool: claude · Commands allowed without a prompt: `git status`\n"
+        if lead:
+            dry_run_agent.lead_argv("PROMPT", "strict", preflight, {"session_id": "s", "specs": "/s", "settings": path})
+        else:
+            project_run.session_argv("claude", "PROMPT", ["git status"], settings=path)
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)["permissions"]["allow"]
+
+    def test_a_strict_lead_is_allowed_each_step_its_skill_runs_and_an_item_session_none_of_them(self):
+        root = os.path.dirname(SCRIPTS)
+        through_skill = f'Bash(python "{root}/skills/project-lead/../../scripts/'
+        steps = [f'{through_skill}project_step.py" {step} *)' for step in ("start", "tip", "run", "resume", "finish")]
+        steps += [f'{through_skill}check_backlog.py" verify-approval *)', f'{through_skill}preflight.py" check *)',
+                  f'{through_skill}project_verify.py" check *)', f'Bash(python "{root}/scripts/dry_run.py" preflight *)',
+                  f'Bash(python "{root}/scripts/project_step.py" run *)']
+        lead, item = self.rules(True), self.rules(False)
+        for rule in steps:
+            self.assertIn(rule, lead)
+            self.assertNotIn(rule, item)
+        self.assertEqual([rule for rule in item if rule not in lead], [])
+        added = [rule for rule in lead if rule not in item]
+        for name in ("project_run.py", "import_spec", "person_step"):  # a person's steps, and nothing by the way
+            self.assertEqual([rule for rule in added if name in rule], [], name)
+        for rule in added:  # each lead rule names a script and one of its subcommands: none allows a whole script
+            self.assertRegex(rule, r'\.py"? (start|tip|run|resume|finish|verify-approval|check|preflight) \*\)$')
+
+    def test_every_step_the_lead_skill_runs_has_a_lead_rule(self):
+        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md"),
+                  encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
+        self.assertIn(("project_step", "run"), named)
+        with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
+            entry = json.load(handle)["claude"]
+        self.assertEqual(entry["lead_skill"], dry_run_agent.SKILL)
+        for script, sub in sorted(named):
+            self.assertIn(sub, entry["lead_subs"].get(script, []), f"{script}.py {sub}")
+
+    def test_the_sandbox_preflight_the_lead_is_told_is_one_its_rules_allow(self):
+        prompt = dry_run_agent.lead_prompt("/sandbox/specs/case", "/sandbox/production")
+        command = re.search(r"the preflight here is `([^`]+)`", prompt).group(1)
+        rules = [rule for rule in self.rules(True) if rule.endswith('dry_run.py" preflight *)')]
+        self.assertTrue(any(command.startswith(rule[len("Bash("):-len("*)")]) for rule in rules), (command, rules))
+
+
+class StepPreflight(AgentLed):
+    """project_step.py takes the sandbox's stand-in preflight only in a sandbox the person's record proves."""
+
+    def chosen(self):
+        """Return the preflight a step would run for the sandbox's project folder, under this test's loop home."""
+        with unittest.mock.patch.dict(os.environ, self.env):
+            return dry_run_agent.step_preflight(self.folder)
+
+    def test_a_recorded_agent_led_sandbox_gets_the_stand_in(self):
+        self.assertEqual(self.chosen()[-3:], [os.path.join(SCRIPTS, "dry_run.py"), "preflight", "__FOLDER__"])
+
+    def test_a_marker_without_the_persons_record_gets_the_real_preflight(self):
+        other = self.enterContext(tempfile.TemporaryDirectory())
+        self.env = {**self.env, "ENGINEERING_LOOP_HOME": other}  # the sandbox and its marker stand; the record is gone
+        self.assertIsNone(self.chosen())
+
+    def test_a_marker_whose_token_is_not_the_recorded_one_gets_the_real_preflight(self):
+        marker = os.path.join(self.sandbox, dry_run_agent.MARKER)
+        with open(marker, encoding="utf-8") as handle:
+            mark = json.load(handle)
+        write(self.sandbox, dry_run_agent.MARKER, json.dumps({**mark, "token": "forged"}))
+        self.assertIsNone(self.chosen())
+
+    def test_a_driver_led_sandbox_gets_the_real_preflight(self):
+        other = os.path.join(os.path.dirname(self.sandbox), "driver-led")
+        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.env)
+        self.assertEqual(code, 0, err)
+        with unittest.mock.patch.dict(os.environ, self.env):
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(other, "specs", project.CASE)))
+
+    def test_a_project_outside_any_sandbox_gets_the_real_preflight(self):
+        plain = self.enterContext(tempfile.TemporaryDirectory())
+        subprocess.run(["git", "init", "-q", os.path.join(plain, "specs")], check=True)
+        self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))
+
+    def test_a_real_step_starts_the_sandbox_project_with_no_override_on_its_command_line(self):
+        step = [sys.executable, os.path.join(SCRIPTS, "project_step.py"), "start", "--repo", self.production]
+        done = subprocess.run(step, capture_output=True, text=True, check=False, env={**os.environ, **self.env},
+                              timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("started: project branch project/tally", done.stdout)
 
 
 if __name__ == "__main__":

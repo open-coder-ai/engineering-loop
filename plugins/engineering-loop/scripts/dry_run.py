@@ -24,7 +24,7 @@ from loop_md import command_value, console_replace, shell_command, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
-MARKER = ".engineering-loop-dry-run"
+MARKER = dry_run_agent.MARKER
 LAST = "dry-run.json"
 SANDBOXES = "dry-run-sandboxes.json"
 BUILT = ("origin.git", "production", "specs")
