@@ -63,7 +63,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `*.session.json` beside it is added by a later item; until then the markers are a limit. A deleted marker hides no
   session: each launch is also written in the hash record, under the project lock, before the session is started,
   and closed there when the session has ended, so a launch on record whose marker is gone is still refused. Only the
-  person's `project_run.py clear-session --item` closes a launch a killed run left, and it refuses while the run or
+  person's `project_run.py clear-session --item [W00N]` closes a launch a killed run left; it refuses while the run or
   the session on record is alive (process id and start time). Still open: a run killed after it started a session
   and before it recorded the session's process leaves a launch that names no process, which `clear-session` closes
   on the person's word that no session of the item is left; and a stop request a person left, deleted or rewritten
