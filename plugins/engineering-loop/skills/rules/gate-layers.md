@@ -234,8 +234,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   and refuses the command if either reading is refused, so `rm .git/hoo\ks/pre-commit` is judged as the hooks file it
   removes.
 - **The project branch rule** (`gate_project*.py`, read by `loop_gate.py`). In a known production repo that has a
-  project (its specs folder holds `project/approval.json` or `project/status.json`, or a `project/` branch exists
-  there or on a remote as last fetched), on every branch and in every session, a `project/*` branch moves only
+  project (its specs folder holds `project/approval.json` or `project/status.json`, the loop's own state; where
+  the specs folder cannot be found, a `project/` branch there or on a remote as last fetched counts instead), on
+  every branch and in every session, a `project/*` branch moves only
   through `project_step.py run`, which moves it in its own process. The gate refuses every git command that would
   move one here or on the remote (commit, merge, cherry-pick, revert, am, pull, rebase, reset on it; `update-ref`,
   `symbolic-ref`, `branch`, `checkout -b`, `switch -c`, `worktree add -b` naming it; a fetch or push refspec, or the

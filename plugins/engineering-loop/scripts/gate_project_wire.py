@@ -27,13 +27,13 @@ ITEM_PR = ("item base: in project mode an item opens no pull request: `project_s
 
 
 def project_mode(where, git):
-    """Say whether a repo has a project: its specs folder holds project/approval.json or project/status.json (the
-    loop's own state, which no agent writes or removes), or a project/ branch exists here or on a remote as last
-    fetched. Without one a branch named project/x is a branch like any other, and the rule judges nothing."""
+    """Say whether a repo has a project: its specs folder holds project/approval.json or project/status.json, the
+    loop's own state, which no agent writes or removes. Without one a branch named project/x is a branch like any
+    other, and the rule judges nothing. Where the specs folder cannot be found, a project/ branch here, or on a
+    remote as last fetched, counts instead (and so does a repo whose branches cannot be listed)."""
     try:
         folder = os.path.join(loop_paths.locate(where, owners=False)["folder"], "project")
-        if any(os.path.exists(os.path.join(folder, name)) for name in ("approval.json", "status.json")):
-            return True
+        return any(os.path.exists(os.path.join(folder, name)) for name in ("approval.json", "status.json"))
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     listed = git(where, "for-each-ref", "--format=%(refname)", "refs/heads/project/", "refs/remotes/", check=False)
