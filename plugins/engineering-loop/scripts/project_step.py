@@ -103,11 +103,12 @@ def tip(ctx, backlog, args):
     """Run the suite on the project branch tip; red registers one repair item, red after a repair stops."""
     with run.synced(ctx):
         status = load(ctx, backlog)
-        return guarded(ctx, status, lambda: tipped(ctx, status))
+        return guarded(ctx, status, lambda: tipped(ctx, status, backlog))
 
 
-def tipped(ctx, status):
-    """Check the tip (run.check_tip), record a green one for run, or ready the repair item it registered."""
+def tipped(ctx, status, backlog):
+    """Check the tip (run.check_tip), record a green one for run and settle which items are ready (the first tip
+    after start names them), or ready the repair item it registered."""
     repair = (status.get("repair") or {}).get("item")
     if repair and status["items"][repair]["state"] not in run.FINAL:
         raise NotNow(f"the repair item {repair} has not run yet: project_step.py run --item {repair}")
@@ -119,6 +120,7 @@ def tipped(ctx, status):
         print(f"tip: red; repair item {name} registered; next: project_step.py run --item {name}")
         return 1
     status["tip_green"] = [ctx["tip_checked"], run.suite_of(ctx, status)]  # the commit the suite ran on
+    run.settle(status, backlog)  # as run does before an item: waiting, ready and blocked as the backlog has them
     run.save(ctx, status)
     print(f"tip: green at {status['tip_green'][0][:12]}; items ready: {', '.join(ready(status)) or 'none'}")
     return 0
