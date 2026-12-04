@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -28,6 +29,22 @@ def kill_tree(pid):
         os.killpg(pid, KILL)
     else:
         subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, timeout=30, check=False)
+
+def read_pid(path, seconds=15):
+    """Return the pid a stand-in wrote to path, waiting for the content: the file exists a moment before it holds it."""
+    deadline = time.monotonic() + seconds
+    while True:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read().strip()
+        except FileNotFoundError:
+            text = ""
+        if text.isdigit():
+            return int(text)
+        if time.monotonic() > deadline:
+            raise AssertionError(f"{path} never held a pid (it held {text!r})")
+        time.sleep(0.05)
+
 
 def glob_one(folder, pattern):
     """Return the one file named like pattern anywhere under folder."""
@@ -244,6 +261,23 @@ def preflight(allowed="`git status`, `python3 -m unittest`", **changes):
     return f"# Preflight: demo\n{body}- Agent tool: claude · Commands allowed without a prompt: {allowed}\n"
 
 
+class ReadPid(unittest.TestCase):
+    """read_pid waits for a pid file's content: `echo $! > file` makes the file before it writes the pid."""
+
+    def test_a_file_that_is_made_empty_and_filled_later_is_read_once_filled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "pid")
+            open(path, "w").close()
+            threading.Timer(0.3, lambda: write(tmp, "pid", "4242\n")).start()
+            self.assertEqual(read_pid(path), 4242)
+
+    def test_a_file_that_never_holds_a_pid_fails_the_test_with_what_it_held(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            write(tmp, "pid", "not a pid")
+            with self.assertRaisesRegex(AssertionError, "never held a pid"):
+                read_pid(os.path.join(tmp, "pid"), seconds=0.2)
+
+
 class Unit(unittest.TestCase):
     """The settings, the backlog, the allowed commands and the command line, read without running anything."""
 
@@ -436,8 +470,7 @@ class Unit(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             ctx = {"cfg": {"suite": ["sleep 777 & sleep 778 & echo $! > pids; wait"], "hours": 2 / 3600}}
             self.assertEqual(project_run.run_suite(ctx, tmp), ctx["cfg"]["suite"][0])
-            with open(os.path.join(tmp, "pids"), encoding="utf-8") as handle:
-                pid = int(handle.read())
+            pid = read_pid(os.path.join(tmp, "pids"))
             for _ in range(100):
                 if not project_run.alive(pid):
                     break
@@ -445,18 +478,14 @@ class Unit(unittest.TestCase):
             self.assertFalse(project_run.alive(pid))
             ctx["cfg"] = {"suite": ["sleep 779 & echo $! > pids2; wait"], "hours": 1}
             def interrupt(*_args, **_kwargs):
-                """Wait for the suite to start its child, then interrupt."""
-                for _ in range(100):
-                    if os.path.exists(os.path.join(tmp, "pids2")):
-                        break
-                    time.sleep(0.1)
+                """Wait for the suite to start its child (its pid written, not only the file made), then interrupt."""
+                read_pid(os.path.join(tmp, "pids2"))
                 raise KeyboardInterrupt
 
             with mock.patch.object(project_run, "communicate", side_effect=interrupt):
                 with self.assertRaises(KeyboardInterrupt):
                     project_run.run_suite(ctx, tmp)
-            with open(os.path.join(tmp, "pids2"), encoding="utf-8") as handle:
-                pid = int(handle.read())
+            pid = read_pid(os.path.join(tmp, "pids2"))
             for _ in range(100):
                 if not project_run.alive(pid):
                     break
@@ -509,7 +538,7 @@ class Unit(unittest.TestCase):
             process = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        text=True, start_new_session=True)
             self.assertEqual(project_run.communicate(process, 30), ("done\n", ""))
-            child = int(open(marker, encoding="utf-8").read())
+            child = read_pid(marker)
             self.assertTrue(project_run.alive(child))
             project_run.end_group(process, grace=False)
             self.assertEqual(process.returncode, 0)
@@ -548,7 +577,7 @@ class Unit(unittest.TestCase):
                 process = subprocess.Popen([sys.executable, "-c", code], start_new_session=True)
                 project_run.wait_leader(process, 30)
                 self.assertIsNotNone(process.returncode)
-                child = int(open(marker, encoding="utf-8").read())
+                child = read_pid(marker)
                 project_run.end_group(process, grace=False)
             for _ in range(100):
                 if not project_run.alive(child):
@@ -582,7 +611,7 @@ class Unit(unittest.TestCase):
             started = time.time()
             self.assertEqual(project_run.run_command([sys.executable, "-c", code], tmp, timeout=2), 2)
             self.assertLess(time.time() - started, 30)
-            child = int(open(marker, encoding="utf-8").read())
+            child = read_pid(marker)
             for _ in range(100):
                 if not project_run.alive(child):
                     break
@@ -1591,7 +1620,7 @@ class Projects(ProjectHarness):
         self.set_plan({"W001": "hang_child"})
         self.addCleanup(self.kill_marked)
         self.driver("start")
-        child = int(open(self.marker, encoding="utf-8").read())
+        child = read_pid(self.marker)
         for _ in range(100):
             if not project_run.alive(child):
                 break
