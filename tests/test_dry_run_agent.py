@@ -630,6 +630,7 @@ class LeadArgv(unittest.TestCase):
             self.assertIn(rule, lead)
             self.assertNotIn(rule, item)
         self.assertEqual([rule for rule in item if rule not in lead], [])
+        self.assertEqual([rule for rule in item if "project_step" in rule or "dry_run" in rule], [])
         added = [rule for rule in lead if rule not in item]
         for name in ("project_run.py", "import_spec", "person_step"):  # a person's steps, and nothing by the way
             self.assertEqual([rule for rule in added if name in rule], [], name)
@@ -689,6 +690,19 @@ class StepPreflight(AgentLed):
         plain = self.enterContext(tempfile.TemporaryDirectory())
         subprocess.run(["git", "init", "-q", os.path.join(plain, "specs")], check=True)
         self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))
+
+    def test_a_real_project_a_forged_record_lists_as_agent_led_gets_the_real_preflight(self):
+        plain = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", os.path.join(plain, "specs")], check=True)
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        write(home, "dry-run-sandboxes.json", json.dumps({plain: {"token": "t", "parent": os.path.dirname(plain),
+                                                                  "lead": "agent"}}))
+        with unittest.mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home}):
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))  # no marker at all
+            write(plain, dry_run_agent.MARKER, json.dumps({"token": "another", "lead": "agent"}))
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))  # not the recorded token
+            write(plain, dry_run_agent.MARKER, json.dumps({"lead": "agent"}))
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))  # no token
 
     def test_a_real_step_starts_the_sandbox_project_with_no_override_on_its_command_line(self):
         step = [sys.executable, os.path.join(SCRIPTS, "project_step.py"), "start", "--repo", self.production]
