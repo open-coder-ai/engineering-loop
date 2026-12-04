@@ -120,7 +120,7 @@ class WindowsPaths(unittest.TestCase):
         with mock.patch.object(loop_gate, "stdin_text", return_value=payload), \
                 mock.patch.object(loop_gate, "file_judged", side_effect=ValueError("path is on mount")), \
                 mock.patch.object(loop_gate, "watching", return_value=False), redirect_stdout(out):
-            self.assertEqual(loop_gate.hook_judged(), 0)
+            self.assertEqual(loop_gate.hook(), 0)  # hook, not hook_judged: it drops the call's git cache
         self.assertIn("could not finish checking", json.loads(out.getvalue())["permissionDecisionReason"])
 
     def test_tilde_is_home_before_the_profile_folder(self):

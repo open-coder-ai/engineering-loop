@@ -115,8 +115,11 @@ the final pull request.
 
 A new project first needs a one-time setup by you, before those steps: the production repo on its remote with the
 default branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the
-default branch, and the commands in `preflight.md` passing on the checked-out commit (a command marked to wait for the
-skeleton item is not run yet). `preflight.py check` checks each and says what is missing; it fixes nothing.
+default branch, and the commands in `preflight.md` passing on origin's default branch. Intake checks these with
+`preflight.py repo` before it writes the backlog, so you approve the folder once; it reads the default branch from the
+remote itself, and fixes nothing. For a new repository the session drafts the bootstrap (the CI workflow, the test
+folders and one passing test) and plans the items on top of it; you commit it and push the default branch, which
+the gate lets only a person do.
 
 An item that needs a person (an ambiguous requirement, a guardrail refusal only you can clear) is parked, not
 guessed. An item that depends on a failed item is blocked.
