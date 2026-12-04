@@ -55,6 +55,13 @@ class LockCheckExit(RepoCase):
                 project_run.lock_refusal({"production": self.repo}, os.path.join(self.repo, "001-a"), "HEAD")
         self.assertIn("could not be checked", str(caught.exception))
 
+    def test_a_malformed_earlier_item_json_is_a_refusal_not_a_traceback(self):
+        """C1 made the driver read every earlier folder's item.json, as the gate does; a bad one raises NotSet."""
+        with mock.patch.object(check_tests_locked, "project_lock_problems",
+                               side_effect=loop_paths.NotSet("item.json must hold exactly item, base and approval")):
+            with self.assertRaisesRegex(project_run.Refused, "could not be checked: .*item.json must hold"):
+                project_run.lock_refusal({"production": self.repo}, os.path.join(self.repo, "001-a"), "HEAD")
+
 
 class CommittedLockRead(RepoCase):
     """C5: a git that fails is not 'no committed lock'; a missing lock, or a repo with no commit, still is."""

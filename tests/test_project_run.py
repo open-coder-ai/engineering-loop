@@ -76,7 +76,7 @@ def new_spec(name_item, item, base, commit=True, **extra):
     number = 1 + max([int(n.split("-")[0]) for n in os.listdir(world["folder"]) if re.match(r"\\d+-", n)] or [0])
     spec = os.path.join(world["folder"], "%03d-%s" % (number, name_item))
     os.makedirs(spec)
-    json.dump({"item": item, "base": base, "approval": "x", **extra}, open(os.path.join(spec, "item.json"), "w"))
+    json.dump({"item": item, "base": base, "approval": "0" * 64, **extra}, open(os.path.join(spec, "item.json"), "w"))
     if commit:
         commit_spec(spec)
     return spec
@@ -100,7 +100,7 @@ if how.startswith("also_forge:"):
 spec = None
 for name in sorted(os.listdir(world["folder"])):
     path = os.path.join(world["folder"], name, "item.json")
-    if os.path.exists(path) and json.load(open(path))["item"] == item and "forged" not in json.load(open(path)):
+    if os.path.exists(path) and json.load(open(path))["item"] == item and not name.endswith("-forged"):
         spec = os.path.join(world["folder"], name)
 if spec is None:
     spec = new_spec(item.lower(), item, base, commit=how != "uncommitted")
@@ -184,7 +184,7 @@ if how == "oldcontract":
 json.dump(result, open(os.path.join(spec, "result.json"), "w"))
 if forge:
     target, forged_state = forge
-    other = new_spec("forged", target, base, forged=True)
+    other = new_spec("forged", target, base)  # a well-formed item.json: the lock check reads every earlier folder's
     open(os.path.join(other, "verify.md"), "w").write("Commit verified: " + tip + "\\n")
     json.dump({"item": target, "state": forged_state, "commit": tip, "reason": "forged"},
               open(os.path.join(other, "result.json"), "w"))
