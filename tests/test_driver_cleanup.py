@@ -15,6 +15,7 @@ import project_unpark  # noqa: E402
 import check_tests_locked  # noqa: E402
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
+import project_trust  # noqa: E402
 
 
 class GateCrash(RepoCase):
@@ -90,6 +91,24 @@ class CommittedLockRead(RepoCase):
                 check_tests_locked.committed_lock(self.repo, "001-a", strict=True)
             found = project_run.tests_lock_park({}, "W001", {}, spec, "a", "b")
         self.assertIn("git could not read its committed tests lock", found)
+
+
+class BestEffortLabels(unittest.TestCase):
+    """C12: two checks that guess or do nothing on some systems say so where they are written."""
+
+    def test_a_live_pid_with_an_unknown_start_time_is_taken_for_the_recorded_process(self):
+        with mock.patch.object(project_trust, "start_time", return_value=None):
+            self.assertTrue(project_trust.same_process(1, "123", lambda _: True))
+            self.assertTrue(project_trust.same_process(1, None, lambda _: True))
+            self.assertFalse(project_trust.same_process(1, "123", lambda _: False))
+
+    def test_the_orphan_sweep_does_nothing_off_linux(self):
+        with mock.patch.object(sys, "platform", "darwin"):
+            self.assertFalse(project_trust.adopt_orphans())
+
+    def test_both_docstrings_say_best_effort(self):
+        for function in (project_trust.same_process, project_trust.adopt_orphans):
+            self.assertIn("Best-effort", function.__doc__, function.__name__)
 
 
 if __name__ == "__main__":
