@@ -400,7 +400,7 @@ def project_folder(path, known):
             names = []
         for name in names:
             files = [os.path.join(specs, name, "project", last) for last in SPECS_NAMES]
-            files += gate_layout2.project_files(os.path.join(specs, name))  # layout 2: [split]/approval.json, status.json
+            files += gate_layout2.project_files(os.path.join(specs, name))  # layout 2: [split]/approval, status
             for file in files:
                 if present(file) and (file + os.sep).startswith(path + os.sep):
                     return True

@@ -91,11 +91,11 @@ def names_of(word, folder):
     return found
 
 
-def words_reaching(tokens, text, folder, wanted, built=""):
+def words_reaching(tokens, text, folder, wanted, built=None):
     """Return the words of a simple command (its tokens, and what is quoted in its text) that name a path wanted takes.
 
     wanted(path) is asked of every resolved path a word names, a glob's matches on disk included. A word a variable
-    or a substitution builds cannot be resolved; it counts when it holds `built`, the text of the place it would go.
+    or a substitution builds cannot be resolved; it counts when `built` (a pattern) finds the place it would go in it.
     """
     hit = []
     for word in dict.fromkeys([*tokens, *quoted(text)]):
@@ -103,7 +103,7 @@ def words_reaching(tokens, text, folder, wanted, built=""):
             if not part or "\0" in part:
                 continue
             if BUILT.search(part):
-                if built and built in part:
+                if built is not None and built.search(part):
                     hit.append(part)
             elif any(wanted(path) for path in names_of(part, folder)):
                 hit.append(part)
@@ -111,13 +111,14 @@ def words_reaching(tokens, text, folder, wanted, built=""):
 
 
 def grant_words(tokens, text, folder, how="a command"):
-    """Return the refusal for a simple command whose words name the grant folder or a file in it: no session reads it."""
-    hit = words_reaching(tokens, text, folder, in_grants, person_step.GRANT_DIR)
+    """Return the refusal for a simple command whose words name the grant folder or a file in it."""
+    named = re.compile(rf"(?:^|[/\\]){re.escape(person_step.GRANT_DIR)}(?:[/\\]|$)", re.IGNORECASE)
+    hit = words_reaching(tokens, text, folder, in_grants, named)
     return [GRANT_REFUSAL.format(place=word, how=how) for word in hit[:1]]
 
 
 def own_root(start=None):
-    """Return the production repo a feature session works in: the folder the app set as its project, else where it began."""
+    """Return the production repo a feature session works in: the app's project folder, else where it began."""
     place = os.environ.get("CLAUDE_PROJECT_DIR") or start
     return loop_paths.production_root(place) if place and os.path.isdir(place) else None
 
@@ -131,7 +132,8 @@ def reach_findings(tokens, text, folder, own, how="a command"):
     """Return the refusal for a simple command that runs in, or whose words name, another feature's work checkout.
 
     own is the session's own checkout (the repo of its CLAUDE_PROJECT_DIR). Any path in the work folder that is not in
-    own is another's, and so is the work folder itself: a glob or a remover there would reach every checkout.
+    own is another's, and so is the work folder or a project's folder in it: a glob or a remover there would reach every
+    checkout. A folder beside the session's checkout that is no checkout (../lib) is an ordinary path.
     """
     work = work_folder()
     if not own or not os.path.isdir(work):
@@ -139,8 +141,12 @@ def reach_findings(tokens, text, folder, own, how="a command"):
     mine = os.path.realpath(own)
 
     def other(path):
-        """Say whether a resolved path is the work folder, or in it outside the session's own checkout."""
-        return inside(path, work) and not inside(path, mine)
+        """Say whether a resolved path is the work folder, a project's folder in it (they hold every checkout), or in a
+        checkout of another feature (a folder two below the work folder that is a git repository), not the session's."""
+        if not inside(path, work) or inside(path, mine):
+            return False
+        below = os.path.relpath(path, work).split(os.sep)
+        return len(below) < 2 or below == ["."] or os.path.lexists(os.path.join(work, below[0], below[1], ".git"))
     place = os.path.realpath(folder)
     found = [REACH_REFUSAL.format(word="the command's folder", other=place, work=work, how=how)] \
         if other(place) else []
@@ -213,9 +219,10 @@ def name_in_use(path, project):
         name, held = parts[depth], features.get(parts[depth], [])
         if name in splits or held:
             where = os.path.join(project, *real[:depth]).rstrip(os.sep)
-            return [f"specs repo: {name} is a new folder in {os.path.relpath(where, project) if depth else 'the project'}"
-                    f", but {name} is already the name of {held[0] if held else 'a split'}: one name, one folder, "
-                    "over every split. Use another name."]
+            place = os.path.relpath(where, project) if depth else "the project"
+            other = held[0] if held else "a split"
+            return [f"specs repo: {name} is a new folder in {place}, but {name} is already the name of {other}: one "
+                    "name, one folder, over every split. Use another name."]
     return []
 
 
@@ -234,7 +241,7 @@ def own_folder(path, project, run, how):
 
 
 def state_names(project):
-    """Return the paths of the state files and of every feature's own files in a layout-2 project folder, as they are."""
+    """Return the paths of the state files and every feature's own files in a layout-2 project folder."""
     found = []
     try:
         for _, folder in loop_paths.split_dirs({"folder": project}).items():
@@ -289,7 +296,8 @@ def parse_item(text, label, folder):
         item = json.loads(text)
     except ValueError as error:
         raise loop_paths.NotSet(f"cannot read {label}: {error}") from error
-    if not isinstance(item, dict) or set(item) != ITEM_KEYS or not all(isinstance(value, str) for value in item.values()):
+    shaped = isinstance(item, dict) and set(item) == ITEM_KEYS
+    if not shaped or not all(isinstance(value, str) for value in item.values()):
         raise loop_paths.NotSet(f"{label} must hold exactly feature, base, split_content and feature_content, "
                                 "each a string")
     folder = os.path.abspath(folder)

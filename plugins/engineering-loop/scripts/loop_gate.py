@@ -468,7 +468,7 @@ def rule_project_lock2(paths, folder):
 
 
 def read_item2(folder):
-    """Return the layout-2 feature folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
+    """Return a feature folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
     path = os.path.join(folder, loop_paths.ITEM)
     if not os.path.exists(path):
         return None
@@ -3693,7 +3693,7 @@ class Judge:
 
     @staticmethod
     def shared_index(word, args, where, owned):
-        """Return the refusals for a feature session's git command on the specs repo's index, which every session shares.
+        """Return the refusals for a feature session's git command on the specs index, which every session shares.
 
         A commit without a pathspec would carry what another session staged, so a commit names its files (git then
         commits only those and leaves the rest staged); commit -a and -i, a commit --amend, a stash, and a reset that is

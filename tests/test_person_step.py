@@ -38,9 +38,9 @@ class Hook(unittest.TestCase):
         self.home, self.work = home.name, os.path.realpath(work.name)
         self.env = {"ENGINEERING_LOOP_HOME": self.home, "ENGINEERING_LOOP_SPECS": ""}
 
-    def answer(self, command, mode="auto", tool="Bash", tool_input=None):
+    def answer(self, command, mode="auto", tool="Bash", tool_input=None, session="s-1"):
         """Send a pre-tool hook event and return the parsed answer, or None when the hook is silent."""
-        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": self.work, "session_id": "s-1",
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": self.work, "session_id": session,
                    "tool_use_id": "toolu_1", "tool_input": tool_input or {"command": command}}
         if mode is not None:
             payload["permission_mode"] = mode
@@ -163,6 +163,15 @@ class Hook(unittest.TestCase):
         self.assertIn(os.path.join("specs/demo/release-1", "csv-export", "feature.md"), reason)
         self.assertIn(os.path.join("specs/demo/release-1", "login", "feature.md"), reason)
         self.assertIn("as Dev", reason)
+
+    def test_a_payload_that_names_no_session_is_refused_and_no_grant_is_written(self):
+        for session in (None, ""):
+            said = self.answer("python3 project_run.py accept --repo .", session=session)
+            self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "deny", session)
+            self.assertIn("could not be written", said["permissionDecisionReason"])
+            self.assertIn("names no session", said["permissionDecisionReason"])
+        self.assertIsNone(self.grant())
+        self.assertFalse(os.path.exists(os.path.join(self.home, person_step.GRANT_NAME)))
 
     def test_a_grant_is_one_file_in_the_folder_and_no_global_file_is_written(self):
         self.answer("python3 project_run.py accept --repo .")

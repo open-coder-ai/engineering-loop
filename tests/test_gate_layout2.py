@@ -175,7 +175,9 @@ class GrantFolder(Layout2Base):
         for command in (f"echo {person_step.GRANT_DIR}", f"grep -rn {person_step.GRANT_DIR} .",
                         f"git commit --allow-empty -m 'protect {person_step.GRANT_DIR}'",
                         f"cat {self.home}/notes.md", f"ls {self.home}", f"echo x > {self.home}/person-step-grant-notes",
-                        "cat person-step-grants", f"cat {self.repo}/{person_step.GRANT_DIR}/x"):
+                        "cat person-step-grants", f"cat {self.repo}/{person_step.GRANT_DIR}/x",
+                        f"git commit --allow-empty -m \"$(cat <<'EOF'\nprotect {person_step.GRANT_DIR}/ and more\nEOF\n)\"",
+                        f"echo \"$HOME is not {person_step.GRANT_DIR}\""):
             self.assertFalse(self.refused(command, GRANTS, self.repo), (command, self.refusals(command, self.repo)))
 
 
@@ -196,11 +198,14 @@ class Reach(Layout2Base):
                         f"cat < {other}/README.md", f"cat {work}/log*/README.md"):
             with self.subTest(command=command):
                 self.assertTrue(self.refused_here(command, self.mine), self.refusals(command, self.mine, self.mine))
+        for command in ("ls ..", "rm -rf ../*", "cat ../../*/*/README.md", f"ls {os.path.dirname(work)}"):
+            self.assertTrue(self.refused_here(command, self.mine), command)
         self.assertTrue(self.refused_here("ls", self.theirs))
         self.assertTrue(self.refused_here("git status", other))
 
     def test_its_own_checkout_and_everything_beside_the_work_folder_passes(self):
-        for command in ("git status", "git log --oneline", "ls", "cat README.md", f"cat {self.mine}/README.md",
+        for command in ("ln -s ../lib lib", "ln -sf ../shared/config.json config.json", "cat ../notes.txt",
+                        "git status", "git log --oneline", "ls", "cat README.md", f"cat {self.mine}/README.md",
                         f"git -C {self.mine} status", "echo x > notes.txt", "rm -f notes.txt", f"ls {self.mine}",
                         f"cat {self.repo}/README.md", f"ls {self.specs}", f"cat {self.home}/repos.json",
                         "python3 -c \"print(1)\""):

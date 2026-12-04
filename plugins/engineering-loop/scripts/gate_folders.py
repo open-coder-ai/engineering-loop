@@ -30,7 +30,8 @@ FEATURE_FILE = (r"(?:feature\.md|approval\.json|item\.json|spec\.md|plan\.md|ver
 def layout2_pattern(projects, splits, features):
     """Return the pattern of a layout-2 project's own files, from its real folder names, else None: [project/][split]/
     a split file, or [split]/[feature]/a feature file, at the repo root or under a specs folder (UNDER). The layout has
-    no marker in a path, so a name no split or feature of this project has (specs/api/status.json) is not a loop file."""
+    no marker in a path, so a name no split or feature of this project has (specs/api/status.json) is
+    no loop file."""
     if not splits:
         return None
     def group(names):
