@@ -51,10 +51,11 @@ class Cells:
         return self.answer(self.fill(command), {**env, **kind_env})
 
     def sweep(self, project):
-        """Return {(cell, command): refusal text} for every command the hook did not pass, in this layout and project."""
+        """Return {(cell, command): refusal text} for each command the hook did not pass, in this layout and project."""
         found = {}
         env = self.cell_env()
-        kinds = (("lead", "main", {}), ("loop branch", BRANCH, {}), ("item session", BRANCH, {gate_unread.ITEM_SESSION: "1"}))
+        item = {gate_unread.ITEM_SESSION: "1"}
+        kinds = (("lead", "main", {}), ("loop branch", BRANCH, {}), ("item session", BRANCH, item))
         for kind, branch, extra in kinds:
             self.git("checkout", "-q", branch)
             cell = f"{self.layout} / {project} / {kind}"
