@@ -2665,7 +2665,7 @@ def stop(args):
     held = read_json(ctx["lock"]) or {}
     runs = live_runs(read_json(ctx["status"]) or {})
     if not holder_alive(held) and not runs:
-        print("no driver or project step is running for this project; nothing to stop")
+        print("no driver is running for this project, and no project step run; nothing to stop")
         return 0
     write_atomic(ctx["stop_file"], now() + "\n")
     who = f"the driver (process {held['pid']})" if holder_alive(held) else f"the runs of {', '.join(runs)}"
