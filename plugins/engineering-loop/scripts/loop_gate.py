@@ -4493,6 +4493,9 @@ def main(argv=None):
     except CannotCheck as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    except Exception as error:  # an unexpected failure is "could not check" (2), never "refused" (1)
+        print(f"error: the check failed before it reached a verdict ({type(error).__name__}: {error})", file=sys.stderr)
+        return 2
     if findings:
         print(f"loop rules: REFUSED before {args.event}")
         for finding in findings:
