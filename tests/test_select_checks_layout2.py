@@ -94,6 +94,20 @@ class Packs(RepoCase):
         self.assertIn("checks (diff): own", out)
         self.assertNotIn("model-gate", out)
 
+    def test_a_feature_and_a_split_that_does_not_hold_it_are_refused(self):
+        self.split()
+        self.split("bugs", OTHER)
+        code, out, err = self.diff("--feature", "lock-key", "--split", "bugs")
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("the feature lock-key is in split release-1, not bugs", err)
+
+    def test_a_feature_whose_split_has_no_packs_never_borrows_another_splits(self):
+        self.split("bugs", OTHER)
+        build_project(self.specs, project=self.name, **{"checks/model-gate.md": None})
+        code, out, err = self.diff("--feature", "lock-key")
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks (diff): none", out)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,9 +1,11 @@
 """Tests for check_backlog.py in layout 2: a split's documents and its features, approved apart, hashed by content."""
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 from helpers import SCRIPTS, SYMLINKS, run_script, write
 from test_check_backlog import BRIEF, DECISIONS, HUMAN, PACK, PERSON, PREFLIGHT, RULES, edit
@@ -97,6 +99,13 @@ class Layout2(unittest.TestCase):
     def approve(self, *extra, path=None):
         """Approve the split (or the path) as a person, returning (exit code, output)."""
         return run("approve", path or self.split, "--by", "Pat", *extra)
+
+    def only(self, name):
+        """Approve the split's documents, then this one feature: no other feature counts toward goal coverage."""
+        code, out = self.approve()
+        self.assertEqual(code, 0, out)
+        code, out = run("approve", self.feature(name), "--by", "Pat")
+        self.assertEqual(code, 0, out)
 
     def approved(self, *names):
         """Approve the split and these features, and assert it worked."""
@@ -286,14 +295,16 @@ class Approve(Layout2):
         self.assertEqual(self.verify(self.split)[0], 0)  # the settings file is not part of what is approved
 
     def test_features_named_in_the_command_are_approved_and_no_other(self):
-        self.approved("lock-key")
+        write(self.split, "extra-one/feature.md", LOCK.replace("lock-key", "extra-one").replace("G2", "G1"))
+        self.approved("project-skeleton", "lock-key")
         approval = record(self.feature("lock-key"))
         self.assertEqual(sorted(approval["files"]), ["feature.md"])
         self.assertEqual(approval["feature"], "lock-key")
         self.assertEqual(approval["split_content"], loop_paths.approved_content(os.path.join(self.split, "approval.json")))
-        self.assertFalse(os.path.exists(os.path.join(self.feature("project-skeleton"), "approval.json")))
+        self.assertFalse(os.path.exists(os.path.join(self.feature("extra-one"), "approval.json")))
         self.assertEqual(self.verify(self.feature("lock-key"))[0], 0)
-        self.assertEqual(self.verify(self.feature("project-skeleton"))[0], 1)
+        self.assertEqual(self.verify(self.feature("project-skeleton"))[0], 0)
+        self.assertEqual(self.verify(self.feature("extra-one"))[0], 1)
 
     def test_a_named_feature_that_does_not_exist_refuses_everything(self):
         code, out = self.approve("--features", "lock-key,no-such-one")
@@ -334,7 +345,7 @@ class Approve(Layout2):
         self.assertFalse(os.path.exists(os.path.join(self.feature("lock-key"), "approval.json")))
 
     def test_re_approving_the_unchanged_split_changes_no_hash_and_voids_no_feature(self):
-        self.approved("lock-key")
+        self.only("lock-key")
         first = loop_paths.approved_content(os.path.join(self.split, "approval.json"))
         code, out = run("approve", self.split, "--by", "Somebody Else")
         self.assertEqual(code, 0, out)
@@ -343,7 +354,7 @@ class Approve(Layout2):
         self.assertEqual(self.verify(self.feature("lock-key"))[0], 0)
 
     def test_adding_or_editing_or_approving_a_feature_changes_nothing_else(self):
-        self.approved("lock-key")
+        self.only("lock-key")
         with open(os.path.join(self.split, "approval.json"), "rb") as handle:
             before = handle.read()
         write(self.split, "added-later/feature.md", LOCK.replace("lock-key", "added-later"))
@@ -358,7 +369,7 @@ class Approve(Layout2):
         self.assertEqual(self.verify(self.feature("project-skeleton"))[0], 0)
 
     def test_a_feature_approved_later_takes_the_splits_current_content(self):
-        self.approved("lock-key")
+        self.only("lock-key")
         code, out = run("approve", self.feature("project-skeleton"), "--by", "Pat")
         self.assertEqual(code, 0, out)
         self.assertEqual(record(self.feature("project-skeleton"))["split_content"],
@@ -375,7 +386,7 @@ class Approve(Layout2):
             code, out = self.verify(self.feature(name))
             self.assertEqual(code, 1, out)
             self.assertIn("documents are not the ones this feature was approved with", out)
-        self.approved("lock-key")
+        self.only("lock-key")
         self.assertEqual(self.verify(self.feature("lock-key"))[0], 0)
         self.assertEqual(self.verify(self.feature("project-skeleton"))[0], 1)
 
@@ -403,15 +414,16 @@ class Approve(Layout2):
         self.assertIn("decisions.md was changed after approval", out)
 
     def test_a_feature_changed_after_approval_is_found(self):
-        self.approved("lock-key")
+        self.only("lock-key")
         write(self.split, "lock-key/feature.md", LOCK.replace("about 4 tasks", "about 5 tasks"))
         code, out = self.verify(self.feature("lock-key"))
         self.assertEqual((code, "feature.md was changed after approval" in out), (1, True), out)
 
-    def test_a_spec_the_run_writes_is_not_an_addition_but_an_approved_one_is_held(self):
-        self.approved("lock-key")
-        write(self.split, "lock-key/spec.md", "# Spec\nIt locks.\n")  # written by the run: the approval held none
-        self.assertEqual(self.verify(self.feature("lock-key"))[0], 0)
+    def test_a_spec_added_after_approval_is_refused_and_an_approved_one_is_held(self):
+        self.only("lock-key")
+        write(self.split, "lock-key/spec.md", "# Spec\nIt locks.\n")  # the approval held none
+        code, out = self.verify(self.feature("lock-key"))
+        self.assertEqual((code, "spec.md was added after approval" in out), (1, True), out)
         code, out = run("approve", self.feature("lock-key"), "--by", "Pat")  # approved with the spec this time
         self.assertEqual((code, sorted(record(self.feature("lock-key"))["files"])), (0, ["feature.md", "spec.md"]), out)
         write(self.split, "lock-key/spec.md", "# Spec\nIt locks, differently.\n")
@@ -423,7 +435,7 @@ class Approve(Layout2):
 
     def test_the_references_of_a_feature_are_approved_with_it_and_nothing_else_is(self):
         write(self.split, "lock-key/ref/screen.txt", "a\n")
-        self.approved("lock-key")
+        self.only("lock-key")
         self.assertEqual(sorted(record(self.feature("lock-key"))["files"]), ["feature.md", "ref/screen.txt"])
         for name in ("plan.md", "verify.md", "item.json", "claim", "result.json", ".run/run-log.jsonl"):
             write(self.split, f"lock-key/{name}", "{}\n")
@@ -435,7 +447,7 @@ class Approve(Layout2):
     @SYMLINKS
     def test_a_link_in_a_features_references_or_in_the_split_is_refused(self):
         os.symlink(os.path.join(self.split, "brief.md"), os.path.join(self.split, "lock-key", "ref"))
-        code, out = self.approve("--features", "lock-key")
+        code, out = self.approve("--features", "project-skeleton,lock-key")
         self.assertEqual(code, 1, out)
         self.assertIn("lock-key/ref: symbolic links are not allowed", out)
         self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
@@ -451,7 +463,7 @@ class Approve(Layout2):
         self.assertIn("takes no approval", out)
 
     def test_a_feature_record_that_is_not_one_cannot_be_checked(self):
-        self.approved("lock-key")
+        self.only("lock-key")
         write(self.split, "lock-key/approval.json", '{"files": {}}')
         code, out = self.verify(self.feature("lock-key"))
         self.assertEqual(code, 2, out)
@@ -466,6 +478,71 @@ class Approve(Layout2):
         write(self.split, "approval.json", json.dumps(approval))
         self.assertEqual(loop_paths.approved_content(path), first)
         self.assertEqual(check_backlog.approval_findings(self.split), [])
+
+
+class Review(Layout2):
+    """What the orchestrator's review of the first version found: each case fails on that version."""
+
+    def test_every_approve_path_refuses_the_input_check_refuses(self):
+        write(self.split, "lock-key/spec.md", "  \n")
+        code, out = run("check", self.feature("lock-key"))
+        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+        for args in (("--features", "project-skeleton,lock-key"), ()):
+            code, out = self.approve(*args)
+            if args:
+                self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+                self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
+            else:
+                self.assertEqual(code, 0, out)
+        code, out = run("approve", self.feature("lock-key"), "--by", "Pat")
+        self.assertEqual((code, "spec.md is empty" in out), (1, True), out)
+
+    def test_a_copied_feature_folder_is_not_approved(self):
+        self.only("lock-key")
+        shutil.copytree(self.feature("lock-key"), self.feature("lock-copy"))
+        code, out = run("verify-approval", self.feature("lock-copy"))
+        self.assertEqual((code, "a copied folder is not approved" in out), (1, True), out)
+
+    def test_goal_coverage_counts_only_features_approved_or_being_approved(self):
+        write(self.split, "extra-one/feature.md", LOCK.replace("lock-key", "extra-one"))  # a draft that names G2
+        code, out = self.approve("--features", "project-skeleton")
+        self.assertEqual((code, "goal G2 is named by no feature" in out), (1, True), out)
+        code, out = self.approve("--features", "project-skeleton,lock-key")
+        self.assertEqual(code, 0, out)
+        code, out = self.approve()  # nothing is being approved: no coverage is asked, the approved ones stand
+        self.assertEqual(code, 0, out)
+        self.assertEqual(run("verify-approval", self.feature("lock-key"))[0], 0)
+
+    def test_an_approved_feature_counts_toward_coverage_of_a_later_approval(self):
+        self.only("project-skeleton")
+        code, out = self.approve("--features", "lock-key")
+        self.assertEqual(code, 0, out)
+
+    def test_a_failure_writing_a_feature_leaves_no_split_approval_over_unwritten_features(self):
+        real, calls = check_backlog.write_record, []
+
+        def failing(target, data):
+            calls.append(target)
+            if len(calls) == 3:  # the staged split record, then two features: the second feature fails
+                raise OSError("disk full")
+            return real(target, data)
+        with unittest.mock.patch.object(check_backlog, "write_record", failing), \
+                self.assertRaises(OSError):
+            check_backlog.approve_split(self.split, "Pat", ["project-skeleton", "lock-key"])
+        self.assertEqual(len(calls), 3)
+        self.assertFalse(os.path.exists(os.path.join(self.split, "approval.json")))
+        self.assertEqual([name for name in os.listdir(self.split) if name.startswith(".approval")], [])
+        self.assertEqual(run("verify-approval", self.feature("project-skeleton"))[0], 1)
+
+    def test_a_failed_re_approval_leaves_the_earlier_split_approval_as_it_was(self):
+        self.approved()
+        with open(os.path.join(self.split, "approval.json"), "rb") as handle:
+            before = handle.read()
+        with unittest.mock.patch.object(check_backlog, "write_record", side_effect=OSError("disk full")), \
+                self.assertRaises(OSError):
+            check_backlog.approve_split(self.split, "Other", ["project-skeleton", "lock-key"])
+        with open(os.path.join(self.split, "approval.json"), "rb") as handle:
+            self.assertEqual(handle.read(), before)
 
 
 if __name__ == "__main__":

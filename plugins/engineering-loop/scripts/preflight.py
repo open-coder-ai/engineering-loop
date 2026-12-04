@@ -826,8 +826,11 @@ def build_context(args, words):
 
 def split_folder(paths):
     """Return the one project split of a layout-2 project folder; raise CouldNot when there is none or several."""
-    found = [name for name, folder in loop_paths.split_dirs(paths).items()
-             if loop_paths.split_kind(folder) == "project"]
+    try:
+        found = [name for name, folder in loop_paths.split_dirs(paths).items()
+                 if loop_paths.split_kind(folder) == "project"]
+    except loop_paths.NotSet as error:
+        raise CouldNot(str(error)) from error
     if len(found) == 1:
         return loop_paths.split_dirs(paths)[found[0]]
     raise CouldNot(f"{paths['folder']} holds {len(found)} project splits ({', '.join(found) or 'none'}); name the "

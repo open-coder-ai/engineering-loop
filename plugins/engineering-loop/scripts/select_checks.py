@@ -81,11 +81,7 @@ def matches(path, patterns):
 
 
 def split_checks(paths, split, feature):
-    """Return the folder of one split's check packs in a layout-2 project, None when no split has any.
-
-    The split is the one named, the feature's, or the only one with a checks/ folder; two such folders and no name is
-    refused, because choosing one would leave the other split's packs out without a word.
-    """
+    """Return one split's check packs folder (the named split's, the feature's, or the only one); refuse a guess."""
     splits = loop_paths.split_dirs(paths)
     if feature:
         try:
@@ -94,6 +90,8 @@ def split_checks(paths, split, feature):
             stop(str(error))
         if found is None:
             stop(f"there is no feature {feature} in {paths['folder']}")
+        if split and split != os.path.basename(os.path.dirname(found)):
+            stop(f"the feature {feature} is in split {os.path.basename(os.path.dirname(found))}, not {split}")
         split = os.path.basename(os.path.dirname(found))
     if split:
         if split not in splits:

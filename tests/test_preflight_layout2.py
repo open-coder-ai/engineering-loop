@@ -57,6 +57,12 @@ class Context(Layout2):
         write(self.specs, f"{os.path.basename(self.repo)}/solo/split.md", "kind: single\n")
         self.assertEqual(self.context()["folder"], self.split)
 
+    def test_an_unreadable_split_file_is_could_not_and_not_a_traceback(self):
+        write(self.split, "split.md", "kind: weird\n")
+        with self.assertRaises(preflight.CouldNot) as caught:
+            self.context()
+        self.assertIn("must hold a line 'kind: project' or 'kind: single'", str(caught.exception))
+
     def test_no_project_split_is_refused(self):
         write(self.specs, f"{os.path.basename(self.repo)}/solo/split.md", "kind: single\n")
         os.remove(os.path.join(self.split, "split.md"))
@@ -80,7 +86,7 @@ class Approval(Layout2):
         self.approve()
         write(self.split, "extra-one/feature.md", "# Feature: extra-one\n- After: none\n")
         self.assertEqual(preflight.check_approval(self.context())[0], "PASS")
-        self.approve("--features", "lock-key")
+        self.approve("--features", "project-skeleton,lock-key")
         self.assertEqual(preflight.check_approval(self.context())[0], "PASS")
 
     def test_the_budget_lines_are_read_from_the_splits_settings_file(self):

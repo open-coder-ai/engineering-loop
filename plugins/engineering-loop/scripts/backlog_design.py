@@ -2,6 +2,7 @@
 import os
 import re
 
+import loop_paths
 from loop_md import section, stop, table_rows
 
 DESIGN = "design.md"
@@ -48,8 +49,12 @@ def item_screens(backlog, folder, item):
 
 def feature_screens(backlog, folder, feature):
     """Return the screen IDs a feature names in its feature.md, or stop when the split has no such feature."""
-    target = os.path.join(folder, feature, "feature.md")
-    if not os.path.isfile(target):
+    if not loop_paths.FEATURE_NAME.match(feature):
+        stop(f"{feature!r} is not a feature name")
+    if not os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE)):
+        stop(f"{folder} is not a split ({loop_paths.SPLIT_FILE} is missing)")
+    target = os.path.join(folder, feature, loop_paths.FEATURE_FILE)
+    if feature not in loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE):
         stop(f"{folder} has no feature {feature}")
     value = backlog.parse_feature(feature, read_text(target))[2].get("Screens", "")
     value = value.split("<!--")[0].strip().strip("`").strip()
@@ -57,8 +62,7 @@ def feature_screens(backlog, folder, feature):
 
 
 def show(backlog, path, item, feature=None):
-    """Print the item's (or the feature's) design text and return 0; 1 when it names a screen design.md lacks; stop
-    (2) with no design."""
+    """Print the item's or feature's design text; 1 when it names a screen design.md lacks; stop (2) with no design."""
     folder = os.path.abspath(path) if feature else backlog.folder_of(path)
     item = feature or item
     target = os.path.join(folder, DESIGN)

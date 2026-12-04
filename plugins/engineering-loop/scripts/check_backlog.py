@@ -94,10 +94,7 @@ def folder_of(path):
 
 
 def tracked_files(folder):
-    """Return ({relative path: sha256} of every regular file but the run's own, the symbolic links found).
-
-    A split folder (it holds split.md) leaves out its feature folders, each approved on its own, and its run files.
-    """
+    """Return ({relative path: sha256} of every file but the run's own, the links found); a split omits its features."""
     split = os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE))
     skip = SPLIT_RUN_FILES if split else RUN_FILES
     features = set(loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)) if split else set()
@@ -116,11 +113,7 @@ def tracked_files(folder):
 
 
 def feature_files(folder):
-    """Return ({relative path: sha256} of feature.md, spec.md and everything under ref/, the links found).
-
-    Nothing else in a feature folder is approved: the run's own files (plan.md, verify.md, item.json, .run/, ...) are
-    outputs, and a spec.md the run writes itself is not an addition to an approval that never held one.
-    """
+    """Return ({path: sha256} of feature.md, spec.md and ref/, the links found); run outputs are not approved."""
     found, links = {}, []
     for name in FEATURE_FILES:
         full = os.path.join(folder, name)
@@ -424,11 +417,7 @@ def check_rules(text, items_ids, packs):
 
 
 def check_items(items, ctx, only=None):
-    """Return the findings for the backlog's items, given the IDs the other files define in ctx.
-
-    In layout 2 the items are a split's features: ctx["features"] is set, their names replace W IDs, and only the
-    names in `only` (all when None) are read for faults; every feature still takes part in the After checks.
-    """
+    """Return the findings for the items (a split's features if ctx["features"]); `only` limits whose are read."""
     findings, names = [], [token for token, _, _, _ in items]
     after, features = {}, bool(ctx.get("features"))
     max_must, max_tasks = ctx["limits"]
@@ -904,12 +893,24 @@ def split_documents(folder):
     return ({} if missing else {name: read_text(os.path.join(folder, name)) for name in SPLIT_FILES}), missing
 
 
-def check_split(folder, named=None):
-    """Return (feature count, findings) for a project split: its documents and the features present.
+def approved_feature(folder):
+    """Say whether a feature folder holds an approval that matches it and its split's approved documents."""
+    try:
+        return not feature_approval_findings(folder)
+    except (ValueError, OSError):
+        return False
 
-    Only the features in `named` are read for faults (every one when None): a draft nobody approves does not stop the
-    split's documents being approved. Goal coverage and the skeleton rule run over every feature present.
-    """
+
+def spec_findings(folder, name):
+    """Return the finding for a spec.md that is empty."""
+    spec = os.path.join(folder, "spec.md")
+    if os.path.isfile(spec) and not read_text(spec).strip():
+        return [f"feature {name}: spec.md is empty: write the spec or remove the file"]
+    return []
+
+
+def check_split(folder, named=None):
+    """Return (feature count, findings) for a split; `named` limits fault reading and coverage to those features."""
     why = split_refusal(folder)
     if why:
         return 0, [why]
@@ -929,12 +930,16 @@ def check_split(folder, named=None):
     rule_found, ctx["rules"] = check_rules(text["rules.md"], present if present else EVERY_NAME, packs)
     item_found, _ = check_items(items, ctx, None if named is None else set(named))
     findings += rule_found + item_found
-    if items:
-        covered = {ref for _, _, fields, _ in items for ref in words(fields.get("Goals", ""))}
+    folders = loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE)
+    counted = [item for item in items if named is None or item[0] in named or approved_feature(folders[item[0]])]
+    for name in [] if named is None else named:
+        findings += spec_findings(folders[name], name)
+    if counted and (named is None or named):  # over the features approved or being approved; none named, none asked
+        covered = {ref for _, _, fields, _ in counted for ref in words(fields.get("Goals", ""))}
         findings += [f"brief.md: goal {goal} is named by no feature" for goal in goal_rows_in_order(goal_rows, goals)
                      if goal not in covered]
-        findings += skeleton_finding(text, items, "the repo has no working test command, so one feature must be a "
-                                                  "'skeleton' with 'After: none'", any_item=True)
+        findings += skeleton_finding(text, counted, "the repo has no working test command, so one feature must be a "
+                                                    "'skeleton' with 'After: none'", any_item=True)
     findings += design_findings(folder, goals, items, features=True)
     return len(items), findings + backlog_runs_on.findings(text["decisions.md"], human)
 
@@ -967,10 +972,7 @@ def check_feature(folder):
     findings = check_items(items, ctx, {name})[0]
     findings += [found for found in duplicates if found.startswith(f"feature {name}:")]
     findings += feature_screen_findings(split, next(item for item in items if item[0] == name))
-    spec = os.path.join(folder, "spec.md")
-    if os.path.isfile(spec) and not read_text(spec).strip():
-        findings.append(f"feature {name}: spec.md is empty: write the spec or remove the file")
-    return findings
+    return findings + spec_findings(folder, name)
 
 
 def report(count, findings, folder):
@@ -985,11 +987,7 @@ def report(count, findings, folder):
 
 
 def scope_of(path):
-    """Return ('split', folder), ('feature', folder) or ('legacy', folder) for the folder an argument names.
-
-    A split holds split.md; a feature holds feature.md in a folder whose parent is a split. Anything else is read as
-    a layout-1 project folder (or its project/ child), as it always was.
-    """
+    """Return ('split'|'feature'|'legacy', folder): split.md or feature.md decides; else a layout-1 folder."""
     full = os.path.abspath(path)
     if os.path.isfile(os.path.join(full, loop_paths.SPLIT_FILE)):
         return "split", full
@@ -1136,15 +1134,21 @@ def approve_split(path, who, names):
     text = settings_text(settings, lines)
     brief = read_text(os.path.join(folder, "brief.md"))
     phase = re.search(r"^-\s.*?\bPhase:\s*(.+?)\s*$", brief, re.MULTILINE)
-    target = os.path.join(folder, APPROVAL)
-    write_record(target, {"approved_by": who.strip(), "approved_at": stamp(),
-                          "phase": phase.group(1).strip().strip('"') if phase else "single", "files": files})
+    staged = os.path.join(folder, ".approval.json.new")
+    try:  # the features first and the split last: a failure leaves no split approval covering unwritten features
+        write_record(staged, {"approved_by": who.strip(), "approved_at": stamp(),
+                              "phase": phase.group(1).strip().strip('"') if phase else "single", "files": files})
+        content = loop_paths.approved_content(staged)
+        for name in names:
+            write_record(os.path.join(features[name], APPROVAL), {
+                "feature": name, "files": seen[name][0], "split_content": content, "by": who.strip(), "at": stamp()})
+            print(f"approved: feature {name}: {APPROVAL} written ({len(seen[name][0])} file(s) hashed)")
+        os.replace(staged, os.path.join(folder, APPROVAL))
+    except BaseException:
+        if os.path.exists(staged):
+            os.remove(staged)
+        raise
     print(f"approved: {APPROVAL} written in {folder} ({len(files)} file(s) hashed)")
-    content = loop_paths.approved_content(target)
-    for name in names:
-        write_record(os.path.join(features[name], APPROVAL), {
-            "feature": name, "files": seen[name][0], "split_content": content, "by": who.strip(), "at": stamp()})
-        print(f"approved: feature {name}: {APPROVAL} written ({len(seen[name][0])} file(s) hashed)")
     if not names:
         print("features approved: none (approve each with: check_backlog.py approve <split>/<feature> --by <name>)")
     write_atomic(settings, text)
@@ -1184,8 +1188,6 @@ def approve_feature(path, who):
 
 def approve(path, who, words=None, names=None):
     """Run the check, then write approval.json with the hash of each file; return the exit code.
-
-    A split path approves its documents and the features named; a split/feature path approves that feature.
 
     In an agent's shell it runs only on the grant the person gave at the app's permission prompt for this command
     line (words, as typed after the script; person_step).
@@ -1273,10 +1275,13 @@ def feature_approval_findings(folder):
         raise ValueError(f"{target} is not a feature approval record (no 'files' hashes and 'split_content')") from None
     now, links = feature_files(folder)
     findings = link_findings(links)
+    if record.get("feature") != os.path.basename(folder):
+        findings.append(f"the approval is of feature {record.get('feature')!r}, not {os.path.basename(folder)!r}: a "
+                        "copied folder is not approved")
     findings += [f"{name} was approved and is now missing" for name in approved if name not in now]
     findings += [f"{name} was changed after approval" for name in approved
                  if name in now and now[name] != approved[name]]
-    findings += [f"{name} was added after approval" for name in now if name not in approved and name != "spec.md"]
+    findings += [f"{name} was added after approval" for name in now if name not in approved]
     try:
         current = loop_paths.approved_content(os.path.join(split, APPROVAL))
     except loop_paths.NotSet as error:

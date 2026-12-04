@@ -67,6 +67,21 @@ class FeatureDesign(Layout2):
         code, _, err = run_script("check_backlog.py", "design", self.split, env=PERSON)
         self.assertEqual(code, 2, err)
 
+    def test_a_feature_name_that_leaves_the_split_or_a_folder_that_is_no_split_is_refused(self):
+        write(self.root, "demo/outside/feature.md", LOCK)
+        for name in ("../outside", "../../demo/release-1/lock-key", "Lock_Key", "/etc"):
+            code, out, err = self.hand(name)
+            self.assertEqual((code, out), (2, ""), (name, err))
+            self.assertIn("is not a feature name", err)
+        write(self.root, "demo/fake/design.md", TWO_COMPONENTS)
+        write(self.root, "demo/fake/lock-key/feature.md", LOCK)
+        code, _, err = run_script("check_backlog.py", "design", os.path.join(self.project, "fake"), "--feature",
+                                  "lock-key", env=PERSON)
+        self.assertEqual((code, "is not a split" in err), (2, True), err)
+        write(self.split, "plain-dir/notes.md", "x\n")
+        code, _, err = self.hand("plain-dir")
+        self.assertEqual((code, "has no feature plain-dir" in err), (2, True), err)
+
 
 if __name__ == "__main__":
     unittest.main()

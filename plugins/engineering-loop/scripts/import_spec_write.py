@@ -101,11 +101,7 @@ def render(draft, branch=None):
 
 
 def feature_names(draft, taken):
-    """Return one feature name per item, from its title: valid, not reserved, not repeated in the draft; stop if taken.
-
-    A title that gives no valid name (too short, reserved) becomes feature-N. The names are proposals: the person
-    confirms them, and a name taken by a feature of the project is refused, never changed to a free one.
-    """
+    """Return one valid feature name per item from its title (feature-N if none); stop if the project holds it."""
     names = []
     for number, item in enumerate(draft.items, 1):
         base = loop_features.suggestion(clean(item["title"]))

@@ -44,8 +44,7 @@ LOCK = ".import-spec.lock"
 
 
 def write_whole(out, files):
-    """Write the files (the six, or a split's documents and feature folders): a new folder is published by one rename,
-    an existing one under a lock, no file replaced."""
+    """Write the files: a new folder is published by one rename, an existing one under a lock, no file replaced."""
     data = {name: text.encode("utf-8") for name, text in files.items()}
     if os.path.isdir(out):
         return write_into(out, data)
