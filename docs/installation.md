@@ -26,9 +26,9 @@ The commands then appear as `/engineering-loop:setup`, `:run`, `:idea-to-pr`, `:
 
 Each of the other ten agents installs from its own command, or from a folder built on your machine. The table is in
 [`plugins/engineering-loop/README.md`](../plugins/engineering-loop/README.md) under "Supported agents". None of them
-has been installed. The project driver starts its sessions with a headless command that is known for Claude Code
+has been installed. The project's run step starts its item sessions with a headless command that is known for Claude Code
 only (`plugins/engineering-loop/scripts/headless.json` holds one entry, `claude`); for another agent you would pass
-your own `--agent-command` to `project_run.py`, and that has not been tried.
+your own `--agent-command` to the older driver, `project_run.py`, and that has not been tried.
 
 Antigravity and Goose need a folder built first:
 
@@ -68,6 +68,6 @@ not verified on a real install for this page.
 | --- | --- |
 | Your production repo | code and tests, on `loop/` branches, through a pull request. Nothing else |
 | A specs repo you choose | specs, plans, verify records, run summaries, the project's settings file, project folders |
-| `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, driver lock and stop files |
+| `~/.engineering-loop/` | the saved link from a repo to its specs repo, the gate's hook marker, the project's lock and stop files |
 
 If you name no specs repo, the loop uses a local one at `~/.engineering-loop/specs`, which has no remote.

@@ -1,7 +1,7 @@
 # Architecture
 
 The loop is instructions, agent files and small Python scripts. There is no server and nothing to run in the
-background except the project driver, which a person starts. For terms, see [Concepts](concepts.md).
+background: in project mode a lead agent in your own session runs one script step at a time. For terms, see [Concepts](concepts.md).
 
 ![From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then a lead agent in your session leads the project: it decides which item runs next, one item at a time, reads each exit and talks to you, and the gate refuses it moving the project branch itself. It stops and waits for you on a reached budget, several failed or parked items in a row, a red project branch after a repair item, or your stop. For each item it calls a step script, project_step.py run, which checks first, starts the item's own fresh session, judges it from git and alone merges it. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed; you lift a tests-lock park at the prompt, and the others go on. The run step's guard scan and merge check follow, then it delivers the item by fast-forward onto the project branch, and its exit goes back to the lead agent. With no item left a final record is written and one pull request is opened; only a person merges it. Your steps are three: approve the folder, lift a park, and open and merge the one pull request; nothing else reaches the default branch. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, the lead agent an agent badge, the run step a script badge, and the stop, parked, pull request and merge boxes the human badge.](assets/overview.png)
 
@@ -19,7 +19,7 @@ One run of the loop. `/engineering-loop:run` can also be started on its own, wit
 
 ## Where the guardrails connect
 
-The loop's guardrails are scripts and hashes, not instructions to the model: the gate refuses a wrong call before it runs, and the driver checks every item from outside its session. The gate judges Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls and every path key a file-tool call carries; what it does not see is listed in [SECURITY.md](../SECURITY.md).
+The loop's guardrails are scripts and hashes, not instructions to the model: the gate refuses a wrong call before it runs, and the run step checks every item from outside its session. The gate judges Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls and every path key a file-tool call carries; what it does not see is listed in [SECURITY.md](../SECURITY.md).
 
 ![Where the loop's guardrails connect, and what each one protects. An agent's calls, the lead's in your session or an item's in its own fresh session (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry), pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a project branch moved by an agent's call, a push to the default branch, a force push or delete, a pull request for a project item, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The run step, project_step.py run, checks, launches and merges one item, and sets the item session's permission mode and limits, which Claude Code enforces: in auto mode (recommended) a classifier decides and the gate still applies; in strict mode (experimental) a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply). The run step itself checks the approval hash, the tests lock, a hash record of the status files (a change between steps stops the project), a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. Your steps are three: you approve at the permission prompt, lift a tests-lock park at the prompt, and open and merge the final pull request; you also accept a status change and see fixture markers. Each run step check protects one thing: the approved plan, the tests, the loop's records, the project branch (verified items only, moved by the run step only), secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded.](assets/guardrails.png)
 
@@ -34,7 +34,7 @@ The loop's guardrails are scripts and hashes, not instructions to the model: the
 | Check packs | `skills/rules/checks/` | One file of checks per area, chosen by `select_checks.py` from `scripts/check_areas.json` |
 | Packaging | `tools/build_packaging.py`, `tools/vendors.json` | Generates the other agents' manifests from the Claude Code one and checks they are current |
 | Guardrails | `guardrails/` | `setup_guardrails.py` and the recommended Chock set; optional, run by a person |
-| Guardrail scan | `scripts/guard_scan.py`, `scripts/guard_checks/`, `guardrails/packs.json`, `guardrails/data/` | Scans a git range with the packs in the index and reports what the change adds. One pack, `loop-basics`, report-only in the index. The project driver runs it at merge on every commit of an item (`scripts/project_guard.py`, `project_guard_run.py`, `project_guard_text.py`); a person can also run it |
+| Guardrail scan | `scripts/guard_scan.py`, `scripts/guard_checks/`, `guardrails/packs.json`, `guardrails/data/` | Scans a git range with the packs in the index and reports what the change adds. One pack, `loop-basics`, report-only in the index. The run step runs it at merge on every commit of an item (`scripts/project_guard.py`, `project_guard_run.py`, `project_guard_text.py`); a person can also run it |
 
 ## One run
 
@@ -51,18 +51,25 @@ The loop's guardrails are scripts and hashes, not instructions to the model: the
 
 ## One project
 
-Intake writes the project folder; a person approves it; the driver does the rest.
+Intake writes the project folder; a person approves it; the lead agent leads the rest and a script checks each move.
 
-- The driver reads its commands, budget, time limit and project branch only from `preflight.md`, whose hash is
+- The lead agent (the `project-lead` skill, in your session) decides which item runs next, runs one step at a time
+  (`project_step.py`: `start`, `tip`, `run --item`, `resume`, `finish`), reads each exit and talks to you. It writes no
+  item's spec, plan, tests or code and never moves the project branch; the gate refuses every other way to merge, push
+  or open a pull request for it.
+- A step reads its commands, budget, time limit and project branch only from `preflight.md`, whose hash is
   checked against `approval.json` before every item. The settings file is not read for them.
-- Each item is one headless session. The driver accepts one result: a single spec folder created during that
-  session whose committed `item.json` names the item, plus `result.json`.
-- For a `merged` result the driver itself checks the pushed branch tip, the committed verify record, the approval and
+- `run --item` is one item. Each item is one headless session that the run step starts. The run step accepts one
+  result: a single spec folder created during that session whose committed `item.json` names the item, plus `result.json`.
+- For a `merged` result the run step itself checks the pushed branch tip, the committed verify record, the approval and
   the locked tests, runs the approved test commands on a fresh checkout of the tip, and asks the gate for a merge
   check against the project branch. Only then it fast-forwards, with a plain push.
-- Each session runs in its own process group with a time limit and a stall watchdog; at the limit the driver sends
+- Each session runs in its own process group with a time limit and a stall watchdog; at the limit the run step sends
   TERM, waits five seconds, then KILL.
-- `finish` writes `project-verify.md` from git and the suite on the branch tip, and prints the pull request command.
+- `tip` runs the suite on the project branch and registers one repair item when it is red. `finish` writes
+  `project-verify.md` from git and the suite on the branch tip, and prints the pull request command.
+- The driver's own loop, `project_run.py start`, is the older way and not the default (see the plugin README,
+  "Project steps").
 
 ## What holds, and what does not
 
@@ -70,8 +77,8 @@ Intake writes the project folder; a person approves it; the driver does the rest
 | --- | --- | --- |
 | A person approves the project | `approve` hashes every reviewed file; `verify-approval` refuses a differing folder | An agent with write access to the specs repo can rewrite the approval and `preflight.md` together. The final pull request, merged by a person, is the control |
 | The gate | It fails closed on a `loop/` branch, in a dry run and in a repo the loop knows; elsewhere it stays silent | A commit made outside the agent; a command built so the gate cannot read it (listed in `gate-layers.md`); 8.3 short names of state files, an alias made of one, and any tool the hook matcher does not name, which it does not see |
-| The loop's state files | The gate refuses an agent's shell or file-tool write to them; the driver stops if `status.json`, `status.md` or the project `tests-lock.json` changed outside it | A change the gate does not see is caught only by the driver's hash record, for those three files |
-| Item delivery | The driver checks git, the record, the approval and the lock itself, not the agent's word | The commands, goal and rule rows of `project-verify.md` are written by the final session |
+| The loop's state files | The gate refuses an agent's shell or file-tool write to them; a step stops the project if `status.json`, `status.md` or the project `tests-lock.json` changed outside a step | A change the gate does not see is caught only by the steps' hash record, for those three files |
+| Item delivery | The run step checks git, the record, the approval and the lock itself, not the agent's word | The commands, goal and rule rows of `project-verify.md` are written by the final session |
 | Independence | Maker and checker are never the same session; agents pass files, not conversation | Sub-agents share the session's credentials and network; separate ones are not verified in any agent |
 | GitHub | Its own branch protection and CI. The repo carries workflows for CI, CodeQL, OpenSSF Scorecard, a security scan, a sign-off check, stale issues and a manual-only release; none of the newer ones has run on GitHub yet | No check on GitHub reads the verify record; one was built and parked |
 

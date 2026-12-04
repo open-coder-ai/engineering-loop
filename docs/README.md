@@ -11,7 +11,7 @@ New here? Read [Getting started](getting-started.md), then [Concepts](concepts.m
 | [Getting started](getting-started.md) | Try a dry run, then run one feature or a whole project |
 | [Installation](installation.md) | What you need, how to install, and how to check it worked |
 | [Concepts](concepts.md) | The vocabulary: stages, agents, the gate, the specs repo, project mode |
-| [Architecture](architecture.md) | How the pieces fit: skills, agents, scripts, the gate and the driver |
+| [Architecture](architecture.md) | How the pieces fit: skills, agents, scripts, the gate and the project steps |
 | [Reference](reference.md) | The scripts a person runs, with their commands |
 | [Comparison](comparison.md) | Where the loop sits among other spec-driven and agent-loop projects |
 | [Coming from another framework](mapping.md) | Spec Kit, OpenSpec and BMAD commands, and the closest equivalent here |

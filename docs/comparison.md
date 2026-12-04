@@ -55,7 +55,7 @@ Five properties together. Each is in the code at the commit read, and the "Where
 | An approved plan locked by file hashes; the run refuses if it was edited | `check_backlog.py` (`approval.json`), checked before every item |
 | One unattended run through an approved backlog on one project branch, ending in one pull request that a person merges | `project_run.py` |
 | Critic and verifier agents that are not the author | The agent files under `skills/*/agents/` |
-| Budgets and a stop after N failures in a row | The `Budget` and `Stop after` lines of `preflight.md`, enforced by the driver |
+| Budgets and a stop after N failures in a row | The `Budget` and `Stop after` lines of `preflight.md`, enforced by the project steps |
 
 In the 44 projects surveyed we did not find one whose documentation describes all five together. That is a statement
 about documentation on 2026-11-26. Several of the projects above document one or two of them well.
@@ -65,7 +65,7 @@ about documentation on 2026-11-26. Several of the projects above document one or
 - It has not been tagged or released.
 - It has never run on a real repository. The six live project dry runs used a built-in case in a sandbox
   ([Live project dry runs](dry-runs.md)).
-- The unattended driver is wired for Claude Code. The other ten agents are packaged and have never been installed.
+- The lead agent and the run step are wired for Claude Code. The other ten agents are packaged and have never been installed.
 - Its importer for specs written for Spec Kit, OpenSpec or BMAD is experimental ([Mapping](mapping.md)).
 - It does not give each item its own worktree, which some of the projects above document.
 - The gate is a guard against mistakes, not a boundary; its limits are listed in `gate-layers.md`.
