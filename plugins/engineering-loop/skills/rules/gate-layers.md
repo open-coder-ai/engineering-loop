@@ -247,8 +247,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   command line is judged on the branch checked out and on the branch switched to, and refused if either is a
   project branch. A file a `gh api` value names (`-F x=@file`, `--input`) is read from the command's folder; one the
   gate cannot read then (stdin, missing, written earlier in the command line) is refused. Also refused there:
-  - a `git <name>` (or `git-<name>`) that is neither git's own command nor one the rule reads: it runs a program
-    from `PATH`;
+  - a git subcommand that is neither git's own command nor one the rule reads: git runs a program named
+    `git-<name>` from `PATH` for it, and that program run by its own name is refused too;
   - a write, delete or move, by a file tool or a shell command (as the state files below), of a file git keeps refs
     in: `.git/refs/**`, `packed-refs`, `HEAD`, `reftable/**` and a linked worktree's; a read passes;
   - a `git config` write (set, add, replace, unset, edit, rename or remove a section) of a setting that decides
