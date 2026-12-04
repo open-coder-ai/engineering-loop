@@ -2,22 +2,34 @@
 
 <p><img src="docs/assets/hero.png" alt="Open Coder Engineering Loop: from idea to one governed pull request. Agents build, scripts check, you merge. You approve the plan once; a lead agent runs each backlog item in its own fresh session, and a script checks every item before it merges; you open and merge one pull request. The path of a project, left to right: idea, intake, you approve, run each item, verify, final pull request, you merge; your steps are three: approve the folder, lift a park, open and merge the pull request. Beside it a dotted ring with five numbered nodes shows what one run does for one item, then the next, until the backlog is done: 1 checks, 2 item session, 3 merge check, 4 guard scan, 5 deliver." width="100%"></p>
 
-**From idea to one governed pull request.**
+**From idea to one governed pull request: agents build on one branch under enforced guardrails, and a person merges.**
 
-Approve the plan once. Agents build on one branch under enforced guardrails. You review one pull request.
+Open Coder Engineering Loop is a plugin for a coding agent. You give it an idea or your own documents and approve the
+plan it writes once; a lead agent in your session then runs each backlog item in its own fresh session, and scripts
+check every item before it joins one project branch. You review and merge one pull request.
 
-**Status: pre-release.** Version 0.1.0, frozen until release preparation; nothing is tagged or released, and the
-plugin installs from `main`. Its test suite runs on Linux, and its live runs with Claude Code were witnessed on Windows
-with PowerShell 5.1 (see [Compatibility](docs/compatibility.md)); macOS is untested, Windows is not supported yet,
-and ten other agents are packaged but not tested. It is for developers who already use a coding agent
-and want it to take a feature or a small project to a pull request they review and merge themselves. Its limits
-are listed in [SECURITY.md](SECURITY.md) and
+Install, in Claude Code:
+
+    /plugin marketplace add open-coder-ai/engineering-loop
+    /plugin install engineering-loop@engineering-loop
+
+First run, in your project (to try the loop first without touching any repo of yours, run `/engineering-loop:dry-run`):
+
+    /engineering-loop:idea-to-pr add CSV export to the reports page
+
+**Status: pre-release.** Version 0.1.0, frozen until release preparation. One tag exists, `driver-baseline-2026-12-04`,
+the last version before the lead agent took over from the driver's own loop; no release will be made until after the
+first real project has run on the agent-led loop, and the plugin installs from `main`. Its test suite runs on Linux, and
+its live runs with Claude Code were witnessed on Windows with PowerShell 5.1 (see [Compatibility](docs/compatibility.md));
+macOS is untested, Windows is not supported yet, and ten other agents are packaged but not tested. It is for developers
+who already use a coding agent and want it to take a feature or a small project to a pull request they review and merge
+themselves. Its limits are listed in [SECURITY.md](SECURITY.md) and
 [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
 <p><img src="docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then a lead agent in your session leads the project: it decides which item runs next, one item at a time, reads each exit and talks to you, and the gate refuses it moving the project branch itself. It stops and waits for you on a reached budget, several failed or parked items in a row, a red project branch after a repair item, or your stop. For each item it calls a step script, project_step.py run, which checks first, starts the item's own fresh session, judges it from git and alone merges it. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed; you lift a tests-lock park at the prompt, and the others go on. The run step's guard scan and merge check follow, then it delivers the item by fast-forward onto the project branch, and its exit goes back to the lead agent. With no item left a final record is written and a person opens one pull request; only a person merges it. Your steps are three: approve the folder, lift a park, and open and merge the one pull request; nothing else reaches the default branch. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, the lead agent an agent badge, the run step a script badge, and the stop, parked, pull request and merge boxes the human badge." width="100%"></p>
 
 The table follows the figure, box by box. Rows 1 to 9 run in your own session (rows 7 and 9 are scripts that session
-runs for you), and rows 10 to 13 run in one fresh session per item that the driver starts.
+runs for you), and rows 10 to 13 run in one fresh session per item that the run step starts.
 
 | # | Box in the figure | Who does it | Command | Agents started, in order | Output |
 | --- | --- | --- | --- | --- | --- |
@@ -28,14 +40,14 @@ runs for you), and rows 10 to 13 run in one fresh session per item that the driv
 | 5 | Rules, backlog, preflight | human and agent | same session; `check_backlog.py check` | explorer agent, first, for a repo that has code | `rules.md`, `human-checks.md`, `backlog.md`, `preflight.md`, in the specs repo |
 | 6 | Challenger attacks the folder | agent | same session | backlog challenger agent; at most 2 fix rounds; it writes nothing | `.intake/findings-backlog.md` |
 | 7 | Approved folder | human and script | `check_backlog.py approve --by [name]`: your session runs it and you approve at the app's permission prompt (Allow is your approval, Deny stops it), or you run it in your own terminal; then `check_backlog.py verify-approval` | none | `approval.json`: a hash of every file; an edit needs a new approval |
-| 8 | Preflight | script | `preflight.py check [project]`; the driver runs it again at `start`, `resume` and `finish` | the probe agent (check 11): one headless session in a throwaway clone, asked to run a command the gate refuses, paid and counted like an item session ([budget](plugins/engineering-loop/README.md#project-driver-project_runpy)); skipped at `finish` and when no agent tool is on PATH | one `PASS`, `FAIL` or `SKIP` line per check |
-| 9 | Project driver | script | `project_run.py start`, which your session runs as a background command, then `resume` and `finish` the same way; you can also run them in your own terminal. A park on a tests lock is lifted by `project_run.py unpark`, which you approve at the prompt | one fresh session per item; one repair session when the project branch is red | each item judged from git: on a fresh checkout, the gate's merge check, the guard scan and the suite; `status.json`; it stops on the budget, a run of failed or parked items, a red branch after a repair, or your stop |
-| 10 | Spec | agent | `/engineering-loop:run --item W[nnn] --base [project branch] --no-questions`, started by the driver | spec critic agent; at most 2 fix rounds | `spec.md` |
+| 8 | Preflight | script | `preflight.py check [project]`; `project_step.py` runs it again at `start`, `resume` and `finish` | the probe agent (check 11): one headless session in a throwaway clone, asked to run a command the gate refuses, paid and counted like an item session ([budget](plugins/engineering-loop/README.md#project-steps-project_steppy)); skipped at `finish` and when no agent tool is on PATH | one `PASS`, `FAIL` or `SKIP` line per check |
+| 9 | Lead agent and run step | agent and script | the `project-lead` skill, in your session: `project_step.py start`, `tip`, then `run --item W[nnn]` as a background command, one item at a time, and `resume` after a stop or a crash. A park on a tests lock is lifted by `project_run.py unpark`, which you approve at the prompt | one fresh session per item; one repair session when the project branch is red | each item judged from git: on a fresh checkout, the gate's merge check, the guard scan and the suite; `status.json`; the lead stops on the budget, a run of failed or parked items, a red branch after a repair, or your stop |
+| 10 | Spec | agent | `/engineering-loop:run --item W[nnn] --base [project branch] --no-questions`, started by the run step | spec critic agent; at most 2 fix rounds | `spec.md` |
 | 11 | Plan | agent | same item session; `check_coverage.py` | explorer agent (skipped for quick work), planner agent, plan challenger agent; at most 2 fix rounds | `plan.md` |
 | 12 | Build, task by task | agent | same item session; `check_task.py` after each task, the gate before each commit | small task: builder agent (tests, then code), then reviewer agent. Full task: test author agent, implementer agent, then reviewer agent. The security reviewer agent runs at the same time as the reviewer agent, in its own session, when the security or dependencies area is touched. At most 3 fix rounds per task. With two or more tasks, a reviewer agent on the whole branch at the end | one commit per task |
-| 13 | Verify | agent | same item session; `verify_checkout.py`, `verify_record.py` | verifier agent, fresh each cycle; a fail goes back to plan, then build; at most 2 verify cycles | `verify.md`; then the item's ship step pushes the branch and writes `result.json` for the driver |
-| 14 | Project branch | no badge: the driver pushes | none | none | each item by fast-forward, no pull request |
-| 15 | Final record | script | the driver, when no item is left, or `/engineering-loop:idea-to-pr finish` (runs `project_run.py finish`) | none | `project-verify.md`, each merged commit checked against git; it prints the record check and the `gh pr create` command |
+| 13 | Verify | agent | same item session; `verify_checkout.py`, `verify_record.py` | verifier agent, fresh each cycle; a fail goes back to plan, then build; at most 2 verify cycles | `verify.md`; then the item's ship step pushes the branch and writes `result.json` for the run step |
+| 14 | Project branch | no badge: the run step pushes | none | none | each item by fast-forward, no pull request |
+| 15 | Final record | script | `project_step.py finish`, which the lead runs when no item is left | none | `project-verify.md`, each merged commit checked against git; it prints the record check and the `gh pr create` command |
 | 16 | One pull request | human | `gh pr create` as printed, which you run; the gate refuses it without a current record | none | one pull request into the default branch |
 | 17 | Default branch | human | you merge | none | the default branch; nothing else reaches it |
 
@@ -55,14 +67,15 @@ See [Architecture](docs/architecture.md) for each stage in detail.
 
 <p><img src="docs/assets/guardrails.png" alt="Where the loop's guardrails connect, and what each one protects. An agent's calls, the lead's in your session or an item's in its own fresh session (Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit, with every path they carry), pass a pre-tool hook that, when python runs the gate, fails closed on every branch of a known production repo and refuses a PowerShell call unread there (with no python, only a loop branch refuses), then the gate, which refuses changed locked tests, code without a spec, loop files in your repo, secret-named files, writes to the loop's state files, a project branch moved by an agent's call, a push to the default branch, a force push or delete, a pull request for a project item, a pull request or merge with no current record, git --no-verify, gh pr review --approve, and a changed approval hash; an allowed call runs, a refused one returns to the agent with the reason. The run step, project_step.py run, checks, launches and merges one item, and sets the item session's permission mode and limits, which Claude Code enforces: in auto mode (recommended) a classifier decides and the gate still applies; in strict mode (experimental) a call no allow rule covers is denied (the session's list adds to the person's own Claude Code allow rules, which still apply). The run step itself checks the approval hash, the tests lock, a hash record of the status files (a change between steps stops the project), a merge check on a fresh checkout, a guard scan of every commit (report mode records findings; enforce mode parks the item on a blocker or a scan that did not run) and the final gate. Your steps are three: you approve at the permission prompt, lift a tests-lock park at the prompt, and open and merge the final pull request; you also accept a status change and see fixture markers. Each run step check protects one thing: the approved plan, the tests, the loop's records, the project branch (verified items only, moved by the run step only), secrets and the supply chain, the default branch, and dashed connectors show what the gate guards. Documented limits include a tool the hook matcher does not name, a command built at run time, 8.3 short names and secrets that are split or encoded." width="100%"></p>
 
-The loop's guardrails are scripts and hashes, not instructions to the model: the gate refuses a wrong call before it runs, and the driver checks every item from outside its session. The gate judges Bash, Write, Edit, MultiEdit and NotebookEdit calls and every path key a file-tool call carries, and, when python runs the gate, refuses a PowerShell call unread on every branch of a production repo the loop knows and in a dry run (elsewhere it lets one through; with no python, the hook refuses only on a loop branch); what it does not see is listed in [SECURITY.md](SECURITY.md).
+The loop's guardrails are scripts and hashes, not instructions to the model: the gate refuses a wrong call before it runs, and the run step checks every item from outside its session. The gate judges Bash, Write, Edit, MultiEdit and NotebookEdit calls and every path key a file-tool call carries, and, when python runs the gate, refuses a PowerShell call unread on every branch of a production repo the loop knows and in a dry run (elsewhere it lets one through; with no python, the hook refuses only on a loop branch); what it does not see is listed in [SECURITY.md](SECURITY.md).
 
 That is the engineering loop's project mode. You describe an idea, or bring your own documents, and the loop writes a
 project folder: a brief, rules, decisions and a backlog. You read it and approve it once, at the app's permission
 prompt when your session runs the approval (or in your own terminal); the approval records a hash of every file, so an
-edit afterwards needs a new approval. Your session then runs a driver, which starts one fresh agent session per
-backlog item and delivers each verified item to a project branch. It stops at one pull request to your default
-branch, and only a person merges it. Your steps are three: approve the folder at the prompt, lift a park on an item's
+edit afterwards needs a new approval. Your session then leads the project (`/engineering-loop:project-lead`): a lead
+agent that decides which backlog item runs next and calls `project_step.py run --item` for it, a script that checks the
+item, starts its own fresh agent session, checks the result and alone delivers it to a project branch. The gate refuses
+every other way to move that branch. It stops at one pull request to your default branch, and only a person merges it. Your steps are three: approve the folder at the prompt, lift a park on an item's
 tests lock at the prompt, and open and merge that pull request. A new project first needs a one-time setup by you,
 before the backlog is written so that you approve the folder once: the production repo on its remote with the default
 branch pushed, the specs repo with a remote it can push to, a CI workflow that runs on pull requests into the default
@@ -72,7 +85,7 @@ push it.
 
 "Governed" means the loop's own gate refuses a commit, pull request or merge that breaks one of five rules (tests
 locked, no loop files in your repo, no code without a spec, verified before merge, no secret-named files), and the
-driver checks each item against git, the verify record, the approval and the locked tests before it accepts it. The
+run step checks each item against git, the verify record, the approval and the locked tests before it accepts it. The
 gate is a guard against mistakes, not a boundary, and today it is wired for Claude Code only; the limits are in the
 docs. For a single feature there is a smaller form: `/engineering-loop:run` takes an idea or an issue through
 **spec → plan → build → verify → ship** to a verified pull request that a person merges.
@@ -85,15 +98,10 @@ ten more (Cursor, Copilot, Codex, Devin, Factory Droid, Kimi Code, OpenHands, Gr
 packaged, not yet tested; see the plugin README). Nothing to pip-install for the loop itself: it is skills and agent
 definitions.
 
-In Claude Code:
-
-    /plugin marketplace add open-coder-ai/engineering-loop
-    /plugin install engineering-loop@engineering-loop
-
 Try it first, without touching any repo of yours: `/engineering-loop:dry-run` runs the whole loop on a built-in
 use case in a local sandbox, pushes nothing to a git host and opens no pull request.
 
-Then, in any project:
+For a single feature, with no intake, in any project:
 
     /engineering-loop:setup                      once per repo; asks where the specs go
     /engineering-loop:run add CSV export to the reports page
@@ -101,7 +109,7 @@ Then, in any project:
 
 | Path | What it is |
 | --- | --- |
-| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
+| `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea), `project-lead` (the lead agent that runs an approved project) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `plugins/engineering-loop/skills/rules/checks/` | the check packs: one file of checks per area a change can touch |
 | `tests/` | unit tests for the scripts and the manifests: `python3 -m unittest discover -s tests` |
