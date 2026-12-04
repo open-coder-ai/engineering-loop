@@ -45,7 +45,7 @@ class Manifests(unittest.TestCase):
 
     def test_every_listed_agent_file_exists_and_every_agent_file_is_listed(self):
         on_disk = set()
-        for folder, _, files in os.walk(os.path.join(PLUGIN, "skills")):
+        for folder, _, files in os.walk(PLUGIN):
             if os.path.basename(folder) == "agents":
                 on_disk.update(os.path.relpath(os.path.join(folder, name), PLUGIN).replace(os.sep, "/") for name in files)
         for name in (".claude-plugin/plugin.json", ".cursor-plugin/plugin.json"):

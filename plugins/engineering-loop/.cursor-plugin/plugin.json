@@ -19,6 +19,7 @@
     "./skills/plan/agents/planner-agent.md",
     "./skills/idea-to-pr/agents/backlog-challenger-agent.md",
     "./skills/spec/agents/spec-critic-agent.md",
-    "./skills/verify/agents/verifier-agent.md"
+    "./skills/verify/agents/verifier-agent.md",
+    "./agents/item-worker-agent.md"
   ]
 }
