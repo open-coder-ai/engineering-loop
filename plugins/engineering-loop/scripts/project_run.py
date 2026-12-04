@@ -1942,7 +1942,7 @@ def lock_refusal(ctx, spec, commit):
         number = loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.abspath(spec)))  # the gate passes it too
         found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit,
                                                          int(number.group(1)) if number else None)
-    except (OSError, subprocess.SubprocessError) as error:
+    except (OSError, subprocess.SubprocessError, SystemExit) as error:  # stop() is SystemExit: the gate catches it too
         raise Refused(f"the project tests lock could not be checked: {error}")
     return "; ".join(found) or None
 
