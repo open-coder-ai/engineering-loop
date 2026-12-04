@@ -1044,7 +1044,7 @@ class ProjectHarness(unittest.TestCase):
         self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
         path = os.path.join(folder, "agent-that-cannot-run")
         write(folder, "agent-that-cannot-run", "\x00not a program\n")
-        os.chmod(path, 0o755)
+        os.chmod(path, 0o700)
         return path
 
     def command(self, name, *extra):
