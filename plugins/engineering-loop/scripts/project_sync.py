@@ -116,12 +116,30 @@ def merge(base, mine, disk, own):
             out[key] = {**{name: one for name, one in (disk.get(key) or {}).items() if name not in own},
                         **{name: {**one, "session": mine.get("session")} for name, one in value.items()
                            if name in own}}
+        elif key == "ended":  # layout 2: every process's endings, kept; the streak is derived from them below
+            out[key] = merge_ended(disk.get(key) or [], value)
         elif key == "session":  # one slot: a session this process ended clears only its own record
             if value is not None or disk.get(key) == base.get(key):
                 out[key] = value
         elif value != base.get(key):
             out[key] = value
+    if isinstance(out.get("ended"), list) and project_trust.ended_ok(out["ended"]):
+        out["streak"] = project_trust.derived_streak(out["ended"])  # never the last writer's counter
+    if "closed" in base and "closed" not in mine and disk.get("closed") == base["closed"]:
+        out.pop("closed", None)  # a reopen: the close it reversed is still on disk, and nothing closed it again
     return out
+
+
+def merge_ended(disk, mine):
+    """Return the endings on disk and this process's, each once, oldest first: their union, not one side's."""
+    seen, out = set(), []
+    for one in [*disk, *mine]:
+        key = (one.get("feature"), one.get("ended_at"), one.get("state")) if isinstance(one, dict) else None
+        if key not in seen:
+            seen.add(key)
+            out.append(one)
+    return sorted(out, key=lambda one: (str(one.get("ended_at")), str(one.get("feature")), str(one.get("state")))
+                  ) if all(isinstance(one, dict) for one in out) else out
 
 
 def merge_items(base, mine, disk, own):
@@ -155,5 +173,9 @@ def merge_totals(base, mine, disk):
 
 
 def claim(status, item):
-    """Record this process as the item's run, so a second run of the item is refused while it lives."""
+    """Record this process as the item's run, so a second run of the item is refused while it lives.
+
+    A closed or shipped layout-2 split takes no run: its record and pull request describe the head it was closed at.
+    """
+    run.refuse_closed(status, f"a run of {item}")
     status.setdefault(RUNS, {})[item] = {"pid": os.getpid(), "start": run.start_time(os.getpid()), "at": run.now()}

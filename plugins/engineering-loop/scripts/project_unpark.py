@@ -15,7 +15,15 @@ LOCK_NAME = "tests-lock.json"
 
 
 def state_path(folder):
-    """Return the driver's hash record of the project whose project folder this is, as project_run.context names it."""
+    """Return the driver's hash record of the project folder (layout 1) or the split folder (layout 2) given.
+
+    A folder that holds split.md is a split: its record is filed under loop_paths.run_key, as project_run.context
+    names it. Any other folder is a layout-1 project folder, as before.
+    """
+    if os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE)):
+        parent = os.path.dirname(folder)
+        key = loop_paths.run_key({"project": os.path.basename(parent), "folder": parent}, os.path.basename(folder))
+        return os.path.join(loop_paths.home(), "project-run", f"{key}.state.json")
     tag = hashlib.sha256(folder.encode("utf-8")).hexdigest()[:10]
     return os.path.join(loop_paths.home(), "project-run", f"{os.path.basename(folder)}-{tag}.state.json")
 
@@ -52,8 +60,10 @@ def accepted(spec, commit, record=None):
     its item for this folder must name the commit and hold the committed lock's sha256 as tests_accepted.
     """
     folder = os.path.dirname(spec)
+    split = os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE))  # layout 2: status.json is the split's own
     try:
-        with open(os.path.join(folder, "project", "status.json"), "rb") as handle:
+        with open(os.path.join(folder, "status.json") if split else os.path.join(folder, "project", "status.json"),
+                  "rb") as handle:
             raw = handle.read()
         status = json.loads(raw)
     except (OSError, ValueError):

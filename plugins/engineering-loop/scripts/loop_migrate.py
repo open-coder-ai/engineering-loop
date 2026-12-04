@@ -373,7 +373,7 @@ def check_legacy_names(plan, names):
     for name in names:
         if not loop_paths.FEATURE_NAME.match(name) or loop_paths.reserved_name(name) or name == plan["split"]:
             raise Failed(f"the spec folder {name} cannot keep its name as a feature (3 to 48 lowercase letters, "
-                         "digits, single hyphens); a feature's name is also its branch loop/[name], so nothing "
+                         "digits, single hyphens); a feature's name is also its branch name, so nothing "
                          "renames it for you")
 
 
