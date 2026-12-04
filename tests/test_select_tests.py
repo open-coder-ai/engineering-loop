@@ -228,7 +228,7 @@ class CommittedMapping(unittest.TestCase):
         self.assertEqual(derived[SCRIPT], ["test_brand_new"])
         merged = select_tests.updated(MAPPING, derived)
         self.assertIn("test_brand_new", merged["paths"][SCRIPT])
-        self.assertTrue(set(MAPPING["paths"][SCRIPT]) <= set(merged["paths"][SCRIPT]))
+        self.assertLessEqual(set(MAPPING["paths"][SCRIPT]), set(merged["paths"][SCRIPT]))
         result = select_tests.plan("pull_request", True, [SCRIPT], merged, EVERYTHING + ["test_brand_new"], TIMES)
         self.assertIn("test_brand_new", result["modules"])
 
