@@ -171,6 +171,8 @@ PYTHON_WRITE = re.compile(r"""open\s*\([^)]*,\s*(?:mode\s*=\s*)?['"][rbt]*[wax+]
 PYTHON_STRING = re.compile(r"""['"]([^'"\n]*[/\\][^'"\n]*)['"]""")
 HOOK_SECONDS = 60
 HOOK_BUDGET = HOOK_SECONDS - 20
+PREFLIGHT_REPO_REFUSAL = ("preflight.py repo runs the commands a preflight.md names with no approval: it is for "
+                          "intake, in the person's own session, never in an item session.")
 RUN_PROCESS = subprocess.run
 FIXED = "item.json may not change after reserve"
 SECRET_FILES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "secret_files.json")
@@ -632,9 +634,9 @@ def mark_hook_seen(repo):
     """Note in the person's own folder that the gate ran as a hook for this production repo, and how often its
     environment had the item-session mark and the specs repo (hook_environment); never under .run/.
 
-    hook_judged calls it once for every tool call the hook matcher sends whose input it can read, before the call is
-    judged. Each count is read and rewritten under hook-seen.json.lock, so calls made at the same time each count
-    once. A call waits while the lock changes hands, however long the queue of calls before it: a queue is not a
+    hook_event_judged calls it once for every tool call the hook matcher sends whose input it can read, before the
+    call is judged. Each count is read and rewritten under hook-seen.json.lock, so calls made at the same time each
+    count once. A call waits while the lock changes hands, however long the queue of calls before it: a queue is not a
     stuck lock. A lock older than 30 seconds is taken over; a call is not counted, and says so on stderr, when one
     holder keeps the lock 10 seconds, or once it has used a quarter of the hook's time (10 of 40 seconds), which is
     kept to judge the call.
@@ -2741,6 +2743,9 @@ class Judge:
         step = person_step.step_of(tokens)
         if step:
             self.steps.append((*step, folder))
+        preflight = person_step.script_call(tokens, ("preflight.py",))
+        if preflight and "repo" in preflight[1] and gate_unread.item_session():
+            return [PREFLIGHT_REPO_REFUSAL]
         program = program_name(tokens[0])
         if program.startswith("git-") and len(program) > 4:
             return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())
@@ -3959,14 +3964,21 @@ POWERSHELL_REFUSAL = ("Engineering loop: refused. The loop's gate reads only Bas
 
 
 def hook():
-    """Judge a pre-tool hook event read from stdin (hook_judged), with git's answers kept for this one call only."""
+    """Judge a pre-tool hook event read from stdin (hook_judged)."""
+    return hook_judged()
+
+
+def hook_judged():
+    """Judge a pre-tool hook event read from stdin, with git's answers kept for this one call only: the caches are
+    set and cleared here, so none outlives the call, however it ends."""
+    gate_trust.CACHE, loop_paths.GIT_CACHE = {}, {}
     try:
-        return hook_judged()
+        return hook_event_judged()
     finally:
         gate_trust.CACHE = loop_paths.GIT_CACHE = None
 
 
-def hook_judged():
+def hook_event_judged():
     """Judge the shell command in a pre-tool hook event read from stdin; say nothing unless it is refused.
 
     Input the gate cannot read (empty, malformed, no command for a Bash or PowerShell call) is refused, not allowed.
@@ -3991,7 +4003,6 @@ def hook_judged():
     reason = ""
     try:
         with within(HOOK_BUDGET):
-            gate_trust.CACHE, loop_paths.GIT_CACHE = {}, {}
             mark_hook_seen(repo)
             moved = gate_trust.moved_top(repo, known)
             if moved:

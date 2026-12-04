@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 import check_backlog
+import gate_unread
 import loop_gate
 import loop_paths
 import merge_policy
@@ -860,6 +861,10 @@ def main(argv=None):
     words = args.words[1:] if args.words[:1] in (["check"], ["repo"]) else args.words
     if len(words) > 1:
         parser.error("at most one project folder")
+    if mode == "repo" and (gate_unread.item_session() or os.environ.get("ENGINEERING_LOOP_ALLOWED")):
+        print("error: preflight.py repo runs the commands preflight.md names with no approval, so it runs only at "
+              "intake, in the person's own session, never in an item session", file=sys.stderr)
+        return 2
     try:
         ctx = build_context(args, words)
         ctx["repo_only"] = mode == "repo"

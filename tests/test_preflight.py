@@ -907,6 +907,19 @@ class Command(Case):
         for words in ("bootstrap", "CI workflow", "one passing test", "pushes it to the default branch"):
             self.assertIn(words, " ".join(between.split()))
 
+    def test_B5_repo_is_refused_in_an_item_session_and_runs_no_command(self):
+        mark = os.path.join(self.tools, "ran")
+        self.set_preflight(**{"Unit tests": f"`{sys.executable} -c \"open(r'{mark}', 'w').close()\"`"})
+        for name, value in (("ENGINEERING_LOOP_ITEM_SESSION", "1"), ("ENGINEERING_LOOP_ALLOWED", "[]")):
+            with self.subTest(name=name):
+                code, out, err = self.preflight("repo", self.folder, env=self.env(**{name: value}))
+                self.assertEqual(code, 2, out + err)
+                self.assertIn("never in an item session", err)
+                self.assertFalse(os.path.exists(mark))
+        code, out, err = self.preflight("repo", self.folder)
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue(os.path.exists(mark))
+
     def test_the_whole_run_prints_no_key_value(self):
         self.set_preflight(**{"Keys and accounts": "DEMO_API_KEY"})
         code, out, err = self.preflight("check", self.folder, env=self.env(DEMO_API_KEY="v4lue-never-printed"))

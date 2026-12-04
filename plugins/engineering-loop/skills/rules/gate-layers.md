@@ -52,6 +52,11 @@ Each class of evasion found in the review rounds that is still open, once, with 
   (under a lock; a call waits while the lock changes hands, and is not counted, saying so on stderr, when one holder
   keeps it 10 seconds or a quarter of the hook's time is spent), and `dry_run.py report` checks it.
   Still holds: the driver's checks; the person.
+- **`preflight.py repo` in an item session.** It runs the commands a `preflight.md` names with no approval, so it
+  is for intake in the person's own session. In an item session (the driver's item-session mark, or
+  `ENGINEERING_LOOP_ALLOWED`) the gate refuses a command that runs it with the word `repo`, and `preflight.py`
+  refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
+  Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, `project_run.py accept` and `unpark` run
   in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's

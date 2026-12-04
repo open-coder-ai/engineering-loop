@@ -42,6 +42,8 @@ REQUIRED = {
 }
 PLAN_GAP_LIMIT = 3
 LINE_END = re.compile(r"\r\n|\r|\n")
+# a character str.splitlines breaks at but a findings file does not, then a row label: a row hidden inside another
+HIDDEN_ROW = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]\s*(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:", re.IGNORECASE)
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
@@ -772,6 +774,10 @@ def check_findings(text, name):
     said = {"blocking": int(counted.group(1)), "non-blocking": int(counted.group(2))}
     rows = []
     for number, line in numbered[:-1]:
+        if HIDDEN_ROW.search(line):
+            return None, (f"findings: REFUSED ({name} line {number} has a 'blocking:' or 'non-blocking:' label after "
+                          f"a line or paragraph separator inside it; each finding goes on its own line: "
+                          f"{line[:80]!r})")
         row = FINDING_ROW.match(line)
         if row:
             rows.append(row.group(1).lower())
@@ -805,7 +811,7 @@ def findings(args):
 def blocking_lines(text):
     """Return the 'blocking:' rows of a findings file, whole, in order."""
     rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in file_lines(text)]
-    return [line for row, line in rows if row and row.group(1).lower() == "blocking"]
+    return [line for row, line in rows if row and row.group(1).lower() == "blocking" or HIDDEN_ROW.search(line)]
 
 
 def reply_refusal(args, events, reply_rel, answered):

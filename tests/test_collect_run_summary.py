@@ -501,6 +501,22 @@ class Findings(unittest.TestCase):
                 self.assertEqual(code, 0, out)
                 self.assertIn("1 blocking and 0 non-blocking", out)
 
+    def test_a_row_label_after_a_separator_inside_a_row_is_refused(self):
+        for separator in ("\v", "\f", "\x85", "\u2028", "\u2029"):
+            for label in ("blocking:", "non-blocking:", "- **blocking:**"):
+                with self.subTest(separator=hex(ord(separator)), label=label):
+                    code, out = self.check(f"non-blocking: src/a.py:3 a name is misleading{separator}{label} src/b.py:1 "
+                                           "the token leaks\nfindings: 0 blocking, 1 non-blocking\n")
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("separator", out)
+
+    def test_a_hidden_blocking_row_is_still_a_blocking_line_to_send_back(self):
+        sys.path.insert(0, SCRIPTS)
+        import collect_run_summary  # noqa: PLC0415 - imported once the scripts folder is on the path
+        hidden = "non-blocking: src/a.py:3 a name\u2028blocking: src/b.py:1 the token leaks"
+        self.assertEqual(collect_run_summary.blocking_lines(hidden + "\nfindings: 0 blocking, 1 non-blocking\n"),
+                         [hidden])
+
     def test_a_reply_with_no_findings_and_none_lines_passes(self):
         code, out = self.check("none: what the diff gets right: a, b.\n\n"
                                "none: the tests all assert.\n\nfindings: 0 blocking, 0 non-blocking\n")

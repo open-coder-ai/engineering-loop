@@ -1,4 +1,5 @@
-"""Tests for B5: the gate asks git each question once per hook call, so a long command fits the hook's time."""
+"""Tests for B5: the gate asks git each question once per hook call, so a long command fits the hook's time; the
+caches never outlive one call; an item session may not run preflight.py repo."""
 import collections
 import contextlib
 import io
@@ -14,7 +15,9 @@ from helpers import SCRIPTS, write
 from test_state_integrity import StateGateBase
 
 sys.path.insert(0, SCRIPTS)
+import gate_trust  # noqa: E402
 import loop_gate  # noqa: E402
+import loop_paths  # noqa: E402
 
 SLOW_GIT = """#!{python}
 import os, subprocess, sys, time
@@ -75,6 +78,46 @@ class GitCallsPerHook(StateGateBase):
             answer, _ = self.hook(LONG + " && git commit -m x", seconds="0.5")
         self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
         self.assertIn("Engineering loop: refused", answer["hookSpecificOutput"]["permissionDecisionReason"])
+
+
+class OneCall(StateGateBase):
+    """What a hook call leaves behind, and what it refuses an item session."""
+
+    def judged(self, command, env=None):
+        """Run hook_judged in this process on a Bash call; return the parsed answer or None."""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": self.repo}
+        out = io.StringIO()
+        loop_gate.known.cache_clear()
+        with mock.patch.dict(os.environ, {**self.env, **(env or {})}), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), contextlib.redirect_stdout(out):
+            loop_gate.hook_judged()
+        return json.loads(out.getvalue()) if out.getvalue().strip() else None
+
+    def test_B5_no_cache_outlives_a_hook_call_that_returns_or_raises(self):
+        self.judged("git status")
+        self.assertEqual((loop_paths.GIT_CACHE, gate_trust.CACHE), (None, None))
+
+        def broken(*_):
+            """Fail where nothing inside the hook catches it."""
+            raise KeyboardInterrupt
+
+        with mock.patch.object(loop_gate, "mark_hook_seen", side_effect=broken):
+            with self.assertRaises(KeyboardInterrupt):
+                self.judged("git status")
+        self.assertEqual((loop_paths.GIT_CACHE, gate_trust.CACHE), (None, None))
+
+    def test_B5_an_item_session_may_not_run_preflight_repo(self):
+        script = os.path.join(SCRIPTS, "preflight.py")
+        item = {"ENGINEERING_LOOP_ITEM_SESSION": "1"}
+        for command in (f"python3 {script} repo {self.inner}", f"cd {self.repo} && python {script} --gh gh repo",
+                        f"python3 -m preflight repo {self.inner}", f"{script} repo"):
+            with self.subTest(command=command):
+                answer = self.judged(command, env=item)
+                self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "deny")
+                self.assertIn("never in an item session", answer["hookSpecificOutput"]["permissionDecisionReason"])
+        answer = self.judged(f"python3 {script} repo {self.inner}")
+        self.assertNotIn("never in an item session", json.dumps(answer or {}))
 
 
 if __name__ == "__main__":
