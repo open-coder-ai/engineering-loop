@@ -20,12 +20,19 @@ from helpers import SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
+import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
 import gate_unread  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
 
 MOVED = dry_run_agent.MOVED
+MARKS = dry_run_agent.MARKS
+# The stand-in item session sends its hook call with its own session_id, as a real session's hook input has it: the
+# id is read from the item's marker file, which the step writes before it starts the session.
+HOOK = 'hook = {"hook_event_name": "PreToolUse", '
+WITH_ID = ('import glob\nhook = {"session_id": json.load(open(glob.glob(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], '
+           '"project-run", "*-sessions", item + ".session.json"))[0]))["session_id"], "hook_event_name": "PreToolUse", ')
 LEAD = '''import json, os, subprocess, sys, time
 
 world = json.load(open(os.environ["WORLD"]))
@@ -155,7 +162,7 @@ class AgentLed(Sandbox):
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "origin": os.path.join(self.sandbox, "origin.git"), "seen": self.seen, "mark": gate_unread.ITEM_SESSION,
             "not_yet": project_verify.NOT_YET,
-            "agent": write(self.sandbox, "agent.py", project.AGENT),
+            "agent": write(self.sandbox, "agent.py", project.AGENT.replace(HOOK, WITH_ID)),
             "stopper": write(self.sandbox, "stopper.py", STOPPER),
             "step": write(self.sandbox, "step.py", STEP.format(scripts=SCRIPTS)),
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
@@ -211,10 +218,89 @@ class AgentLed(Sandbox):
         self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
         self.assertIn(f"PASS  {MOVED}: origin 4 move(s), production clone 2 move(s)", report)
         self.assertIn("PASS  every item session ran in auto mode, as start set it", report)
-        self.assertIn("PASS  every hook call the gate counted in the production repo on a loop branch saw the driver's "
-                      "item-session mark: 3 hook call(s); item-session mark: yes 3, no 0", report)
+        self.assertIn(f"PASS  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
+                      "the mark 3, without 0; lead sessions: 0 call(s) without the mark", report)
+        self.assertNotIn("saw the driver's item-session mark", report)  # the driver's check is not the lead's
         self.assertIn("NOTE  lead session 1: auto mode, exit 0, usd 0.5000", report)
         self.assertIn("NOTE  denied calls listed by 1 lead session(s): 0; a sub-agent's: unmeasured", report)
+
+    def hook_call(self, session, **env):
+        """Send the gate one hook call from the production repo on a loop branch, without the item-session mark."""
+        self.git(self.production, "checkout", "-q", "-B", "loop/009-other")
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.production,
+                   "tool_input": {"command": "git status"}, **({"session_id": session} if session else {})}
+        code, _, err = run_script("loop_gate.py", "hook", env={**self.env, **env}, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+
+    def marks(self):
+        """Return the report's exit code and its line for the hook-mark check."""
+        code, report = self.report()
+        return code, next(line for line in report.splitlines() if MARKS in line)
+
+    def test_the_stand_in_item_sessions_send_their_own_session_ids(self):
+        self.assertEqual(project.AGENT.count(HOOK), 1)
+        self.assertEqual(self.lead()[0], 0)
+        with open(os.path.join(self.folder, "project", "status.json"), encoding="utf-8") as handle:
+            ids = [one for entry in json.load(handle)["items"].values() for one in entry["session_ids"]]
+        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
+            kept = next(iter(json.load(handle)["repos"].values()))["sessions"]
+        self.assertEqual(sorted(kept), sorted(ids))
+        self.assertEqual(len(ids), 3)
+
+    def test_a_call_of_the_lead_without_the_mark_passes_where_the_drivers_check_would_fail(self):
+        self.assertEqual(self.lead()[0], 0)
+        lead = dry_run_agent.load_record(self.sandbox)["sessions"][0]["session_id"]
+        self.hook_call(lead)
+        self.hook_call(lead)
+        code, line = self.marks()
+        self.assertEqual(code, 0, line)
+        self.assertIn("PASS", line)
+        self.assertIn("5 hook call(s)", line)
+        self.assertIn("lead sessions: 2 call(s) without the mark", line)
+        found = []
+        with unittest.mock.patch.dict(os.environ, self.env):
+            dry_run.hook_marks(lambda what, passed, detail="": found.append((passed, detail)), self.production)
+        self.assertEqual([passed for passed, _ in found], [False])  # the driver's check, on the same counts
+        self.assertIn("item-session mark: yes 3, no 2", found[0][1])
+
+    def test_a_call_without_the_mark_from_a_session_that_is_neither_fails(self):
+        self.assertEqual(self.lead()[0], 0)
+        self.hook_call("11111111-2222-3333-4444-555555555555")
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("FAIL", line)
+        self.assertIn("session 11111111-2222-3333-4444-555555555555, neither an item's nor the lead's, made 1 call(s) "
+                      "without the mark", line)
+
+    def test_a_call_without_the_mark_and_without_a_session_id_fails(self):
+        self.assertEqual(self.lead()[0], 0)
+        self.hook_call(None)
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("1 call(s) without the mark carried no session_id", line)
+
+    def test_a_call_of_an_item_session_without_the_mark_fails_even_when_the_lead_record_lists_it(self):
+        self.assertEqual(self.lead()[0], 0)
+        with open(os.path.join(self.folder, "project", "status.json"), encoding="utf-8") as handle:
+            item = json.load(handle)["items"]["W001"]["session_ids"][0]
+        record = dry_run_agent.load_record(self.sandbox)
+        record["sessions"].append({"session_id": item})  # a lead that writes an item's id into its own record
+        dry_run_agent.save_record(self.sandbox, record)
+        self.hook_call(item)
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn(f"item session {item} made 1 call(s) without the mark", line)
+
+    def test_no_counted_call_of_an_item_session_fails(self):
+        self.assertEqual(self.lead()[0], 0)
+        os.remove(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"))
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("the hook noted no call in the production repo on a loop branch", line)
+        self.hook_call(dry_run_agent.load_record(self.sandbox)["sessions"][0]["session_id"])
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("no call of a recorded item session was counted with the mark", line)
 
     def test_a_move_of_the_project_branch_no_step_made_fails_only_the_new_check(self):
         code, out = self.lead("stray-push")

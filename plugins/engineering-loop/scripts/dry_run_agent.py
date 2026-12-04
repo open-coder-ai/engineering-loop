@@ -6,6 +6,7 @@ import subprocess
 import sys
 import uuid
 
+import gate_seen
 import gate_unread
 import loop_paths
 import project_run
@@ -21,6 +22,8 @@ FOLDER = "lead"  # in the sandbox, beside its three repositories, never inside o
 RECORD = "lead.json"
 ZERO = "0" * 40
 MOVED = "no project branch moved except by a step"
+MARKS = ("every hook call of a recorded item session saw the item-session mark, and every call without it was the "
+         "lead session's")
 HOURS = 4.0  # the lead session's time limit unless `lead --hours` says otherwise: three items of one hour, and room
 USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwise (item sessions have the preflight's)
 
@@ -271,6 +274,36 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
         read("production clone:", production)
     add(MOVED, not problems, "; ".join(problems) or f"{', '.join(counts)}, each to the base or a delivered item, "
         "from the creation at the base")
+
+
+def session_marks(add, entry, status, sandbox):
+    """Add the hook-mark check of a run led by an agent, from the counts the gate keeps by session_id (gate_seen).
+
+    The lead's own hook calls carry no item-session mark, so the totals cannot say what a correct run looks like.
+    Exactly: a recorded item session (status.json's session_ids) made a counted call and none of its calls lacked
+    the mark; every call that lacked it has the session_id of a lead session dry_run.py lead recorded; and no call
+    that lacked it came without a session_id. A session_id recorded for both counts as an item's.
+    """
+    if not isinstance(entry, dict):
+        return add(MARKS, False, "the hook noted no call in the production repo on a loop branch")
+    items = {one for held in ((status or {}).get("items") or {}).values() if isinstance(held, dict)
+             for one in held.get("session_ids") or [] if isinstance(one, str)}
+    leads = {held.get("session_id") for held in load_record(sandbox)["sessions"] if isinstance(held, dict)} - items
+    kept = entry.get("sessions") if isinstance(entry.get("sessions"), dict) else {}
+    seen = {name: gate_seen.counts(held, "item_session") for name, held in kept.items() if isinstance(held, dict)}
+    marked = sum(seen[name]["yes"] for name in items & set(seen))
+    unmarked = sorted(name for name in items & set(seen) if seen[name]["no"])
+    strangers = sorted(name for name in set(seen) - items - leads if seen[name]["no"])
+    by_lead = sum(seen[name]["no"] for name in leads & set(seen))
+    unnamed = gate_seen.counts(entry, "item_session")["no"] - sum(one["no"] for one in seen.values())
+    problems = ([] if marked else ["no call of a recorded item session was counted with the mark"]) + [
+        f"item session {name} made {seen[name]['no']} call(s) without the mark" for name in unmarked] + [
+        f"session {name}, neither an item's nor the lead's, made {seen[name]['no']} call(s) without the mark"
+        for name in strangers] + ([f"{unnamed} call(s) without the mark carried no session_id"] if unnamed else [])
+    add(MARKS, not problems, esc(
+        f"{entry.get('calls', 'unknown')} hook call(s); item sessions: {len(items & set(seen))} of {len(items)} "
+        f"recorded made a counted call, with the mark {marked}, without {sum(seen[n]['no'] for n in unmarked)}; "
+        f"lead sessions: {by_lead} call(s) without the mark" + "".join(f"; {problem}" for problem in problems)))
 
 
 def lead_notes(sandbox, denied_call):
