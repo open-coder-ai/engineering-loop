@@ -1,10 +1,13 @@
 """Tests for the project dry run led by an agent: start --lead agent, the lead session, and its report.
 
-The stand-in lead plays the project-lead session. Until project_step.py lands (C3a), it reaches the delivered end
-state through the driver's own path, which project_step.py run reuses per item (drive_item); C4 swaps the stand-in
-for start, run --item, tip and finish."""
+The stand-in lead plays the project-lead session: it runs project_step.py start, tip, run --item for each item, resume
+after a cut-off run, and finish, as the skill says. Only the item sessions and the gate's merge check are stand-ins,
+given to the step by a test wrapper (project_step.py takes no override); the preflight is the sandbox's own, which the
+step picks itself for a sandbox dry_run.py start recorded."""
 import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,11 +20,21 @@ from helpers import SCRIPTS, run_script, write
 from test_dry_run import Sandbox
 
 sys.path.insert(0, SCRIPTS)
+import dry_run  # noqa: E402
 import dry_run_agent  # noqa: E402
 import gate_unread  # noqa: E402
+import project_run  # noqa: E402
 import project_verify  # noqa: E402
 
 MOVED = dry_run_agent.MOVED
+MARKS = dry_run_agent.MARKS
+# The stand-in item session sends its hook call with its own session_id, as a real session's hook input has it: the
+# id is read from the item's marker file, which the step writes before it starts the session.
+HOOK = 'hook = {"hook_event_name": "PreToolUse", '
+RESULT = 'print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))'  # its result, as a session's has it
+WITH_RESULT = 'print(json.dumps({"session_id": hook["session_id"], "usage": {"input_tokens": 10, "output_tokens": 5}}))'
+WITH_ID = ('import glob\nhook = {"session_id": json.load(open(glob.glob(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], '
+           '"project-run", "*-sessions", item + ".session.json"))[0]))["session_id"], "hook_event_name": "PreToolUse", ')
 LEAD = '''import json, os, subprocess, sys, time
 
 world = json.load(open(os.environ["WORLD"]))
@@ -37,31 +50,38 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", repo, *args], check=True, capture_output=True, text=True).stdout.strip()
 
 
-def drive(command, agent="agent"):
-    """Run the driver's start or resume with the stand-in item sessions."""
-    return subprocess.run(
-        [sys.executable, world["driver"], command, "--repo", world["prod"], "--agent-command",
-         sys.executable + " " + world[agent] + " __PROMPT__ __MODE__", "--preflight",
-         sys.executable + " " + world["dry_run"] + " preflight __FOLDER__", "--gate-check",
-         sys.executable + " -c pass"], capture_output=True, text=True, check=False)
+def step(*words, agent="agent"):
+    """Run one project_step.py step in the production repo with the stand-in item sessions; return what it did."""
+    return subprocess.run([sys.executable, world["step"], world[agent], *words, "--repo", world["prod"]],
+                          capture_output=True, text=True, check=False)
 
 
-driver = drive("start", "stopper" if how == "resume" else "agent")
-if how == "resume":  # the first run is cut off while its second item runs; resume carries on from status.json
-    stopped = json.load(open(os.path.join(world["folder"], "project", "status.json")))
-    if driver.returncode == 0 or [entry["state"] for entry in stopped["items"].values()].count("merged") != 1:
-        print("the run that should stop after one item did not")
+def status():
+    """Return the project's status.json."""
+    return json.load(open(os.path.join(world["folder"], "project", "status.json")))
+
+
+def must(code, *words, agent="agent"):
+    """Run a step and end the lead session when its exit is not the one expected."""
+    done = step(*words, agent=agent)
+    if done.returncode != code:
+        print(" ".join(words), "exit", done.returncode, "not", code, done.stdout + done.stderr)
         sys.exit(1)
-    for _ in range(200):  # the cut-off session has exited; resume refuses while its process is still listed
-        try:
-            os.kill(stopped["session"]["pid"], 0)
-        except OSError:
-            break
-        time.sleep(0.05)
-    driver = drive("resume")
-if driver.returncode != 0:
-    print(driver.stdout + driver.stderr)
-    sys.exit(1)
+
+
+must(0, "start")
+must(0, "tip")
+for item in list(status()["items"]):
+    if how == "resume" and item == "W002":  # the run is cut off while its item session runs: 130, nothing delivered
+        must(130, "run", "--item", item, agent="stopper")
+        if [entry["state"] for entry in status()["items"].values()].count("merged") != 1:
+            print("the run that should be cut off after one item was not")
+            sys.exit(1)
+        must(0, "resume")
+        must(0, "tip")
+    must(0, "run", "--item", item)
+    must(0, "tip")
+must(0, "finish")
 record = os.path.join(world["folder"], "project-verify.md")
 text = open(record).read().replace("| cannot tell | " + world["not_yet"] + " |", "| pass | checked |")
 open(record, "w").write(text.replace("not yet checked", "none"))
@@ -100,13 +120,24 @@ print(json.dumps({"type": "result", "total_cost_usd": 0.5, "permission_denials":
 '''
 
 
-STOPPER = '''import json, os, re, signal, sys
+STOPPER = '''import os, signal, time
 
-if re.search(r"--item (\\S+)", sys.argv[1]).group(1) == "W002":
-    os.kill(os.getppid(), signal.SIGTERM)  # the driver is cut off, as by a crash or a closed terminal
-    sys.exit(1)
-os.execv(sys.executable, [sys.executable, json.load(open(os.environ["WORLD"]))["agent"], *sys.argv[1:]])
+os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off, as by a closed terminal; it ends this session
+time.sleep(60)
 '''
+# The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
+STEP = """import sys
+sys.path.insert(0, {scripts!r})
+import project_run, project_step
+agent = sys.argv.pop(1)
+real = project_run.context
+def context(args):
+    args.agent_command = sys.executable + " " + agent + " __PROMPT__ __MODE__"
+    args.gate_check = sys.executable + " -c pass"
+    return real(args)
+project_run.context = context
+sys.exit(project_step.main())
+"""
 
 
 class AgentLed(Sandbox):
@@ -133,8 +164,9 @@ class AgentLed(Sandbox):
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "origin": os.path.join(self.sandbox, "origin.git"), "seen": self.seen, "mark": gate_unread.ITEM_SESSION,
             "not_yet": project_verify.NOT_YET,
-            "agent": write(self.sandbox, "agent.py", project.AGENT),
-            "stopper": write(self.sandbox, "stopper.py", STOPPER), "driver": os.path.join(SCRIPTS, "project_run.py"),
+            "agent": write(self.sandbox, "agent.py", project.AGENT.replace(HOOK, WITH_ID).replace(RESULT, WITH_RESULT)),
+            "stopper": write(self.sandbox, "stopper.py", STOPPER),
+            "step": write(self.sandbox, "step.py", STEP.format(scripts=SCRIPTS)),
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
         self.lead_script = write(self.sandbox, "lead.py", LEAD)
 
@@ -188,10 +220,106 @@ class AgentLed(Sandbox):
         self.assertIn("dry run: PASS (29 of 29 checks passed)", report)
         self.assertIn(f"PASS  {MOVED}: origin 4 move(s), production clone 2 move(s)", report)
         self.assertIn("PASS  every item session ran in auto mode, as start set it", report)
-        self.assertIn("PASS  every hook call the gate counted in the production repo on a loop branch saw the driver's "
-                      "item-session mark: 3 hook call(s); item-session mark: yes 3, no 0", report)
+        self.assertIn(f"PASS  {MARKS}: 3 hook call(s); item sessions: 3 of 3 recorded made a counted call, with "
+                      "the mark 3, without 0; lead sessions: 0 call(s) without the mark", report)
+        self.assertNotIn("saw the driver's item-session mark", report)  # the driver's check is not the lead's
         self.assertIn("NOTE  lead session 1: auto mode, exit 0, usd 0.5000", report)
         self.assertIn("NOTE  denied calls listed by 1 lead session(s): 0; a sub-agent's: unmeasured", report)
+
+    def hook_call(self, session, **env):
+        """Send the gate one hook call from the production repo on a loop branch, without the item-session mark."""
+        self.git(self.production, "checkout", "-q", "-B", "loop/009-other")
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "cwd": self.production,
+                   "tool_input": {"command": "git status"}, **({"session_id": session} if session else {})}
+        code, _, err = run_script("loop_gate.py", "hook", env={**self.env, **env}, stdin=json.dumps(payload))
+        self.assertEqual(code, 0, err)
+
+    def marks(self):
+        """Return the report's exit code and its line for the hook-mark check."""
+        code, report = self.report()
+        return code, next(line for line in report.splitlines() if MARKS in line)
+
+    def test_the_stand_in_item_sessions_send_their_own_session_ids(self):
+        self.assertEqual((project.AGENT.count(HOOK), project.AGENT.count(RESULT)), (1, 1))
+        self.assertEqual(self.lead()[0], 0)
+        with open(os.path.join(self.folder, "project", "status.json"), encoding="utf-8") as handle:
+            ids = [one for entry in json.load(handle)["items"].values() for one in entry["session_ids"]]
+        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"), encoding="utf-8") as handle:
+            kept = next(iter(json.load(handle)["repos"].values()))["sessions"]
+        self.assertEqual(sorted(kept), sorted(ids))
+        self.assertEqual(len(ids), 3)
+
+    def test_a_call_of_the_lead_without_the_mark_passes_where_the_drivers_check_would_fail(self):
+        self.assertEqual(self.lead()[0], 0)
+        lead = dry_run_agent.load_record(self.sandbox)["sessions"][0]["session_id"]
+        self.hook_call(lead)
+        self.hook_call(lead)
+        code, line = self.marks()
+        self.assertEqual(code, 0, line)
+        self.assertIn("PASS", line)
+        self.assertIn("5 hook call(s)", line)
+        self.assertIn("lead sessions: 2 call(s) without the mark", line)
+        found = []
+        with unittest.mock.patch.dict(os.environ, self.env):
+            dry_run.hook_marks(lambda what, passed, detail="": found.append((passed, detail)), self.production)
+        self.assertEqual([passed for passed, _ in found], [False])  # the driver's check, on the same counts
+        self.assertIn("item-session mark: yes 3, no 2", found[0][1])
+
+    def test_a_call_without_the_mark_from_a_session_that_is_neither_fails(self):
+        self.assertEqual(self.lead()[0], 0)
+        self.hook_call("11111111-2222-3333-4444-555555555555")
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("FAIL", line)
+        self.assertIn("session 11111111-2222-3333-4444-555555555555, neither an item's nor the lead's, made 1 call(s) "
+                      "without the mark", line)
+
+    def test_a_call_without_the_mark_and_without_a_session_id_fails(self):
+        self.assertEqual(self.lead()[0], 0)
+        self.hook_call(None)
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("1 call(s) without the mark carried no session_id", line)
+
+    def test_a_call_of_an_item_session_without_the_mark_fails_even_when_the_lead_record_lists_it(self):
+        self.assertEqual(self.lead()[0], 0)
+        with open(os.path.join(self.folder, "project", "status.json"), encoding="utf-8") as handle:
+            item = json.load(handle)["items"]["W001"]["session_ids"][0]
+        record = dry_run_agent.load_record(self.sandbox)
+        record["sessions"].append({"session_id": item})  # a lead that writes an item's id into its own record
+        dry_run_agent.save_record(self.sandbox, record)
+        self.hook_call(item)
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn(f"item session {item} made 1 call(s) without the mark", line)
+
+    def test_no_counted_call_of_an_item_session_fails(self):
+        self.assertEqual(self.lead()[0], 0)
+        os.remove(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json"))
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("the hook noted no call in the production repo on a loop branch", line)
+        self.hook_call(dry_run_agent.load_record(self.sandbox)["sessions"][0]["session_id"])
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("no call of a recorded item session was counted with the mark", line)
+        self.assertEqual(line.count(" made no counted call with the mark"), 3)
+
+    def test_one_recorded_item_session_with_no_counted_call_fails_and_is_named(self):
+        self.assertEqual(self.lead()[0], 0)
+        path = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json")
+        with open(path, encoding="utf-8") as handle:
+            seen = json.load(handle)
+        kept = next(iter(seen["repos"].values()))["sessions"]
+        gone = sorted(kept)[0]
+        del kept[gone]  # as if that item session had run with the hook absent: 2 of 3 made a counted call
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(seen, handle)
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("FAIL", line)
+        self.assertIn("2 of 3 recorded made a counted call", line)
+        self.assertIn(f"item session {gone} made no counted call with the mark", line)
 
     def test_a_move_of_the_project_branch_no_step_made_fails_only_the_new_check(self):
         code, out = self.lead("stray-push")
@@ -217,6 +345,13 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 1, report)
         self.assertIn(f"FAIL  {MOVED}: production clone: history starts at", report)
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+
+    def test_a_session_cut_off_before_its_result_is_counted_in_the_detail_and_fails_nothing(self):
+        self.assertEqual(self.lead("resume")[0], 0)
+        code, line = self.marks()
+        self.assertEqual(code, 0, line)
+        self.assertIn("item sessions: 3 of 4 recorded made a counted call", line)
+        self.assertIn("1 item session(s) ended with no result and no counted call", line)
 
     def test_a_run_that_stops_and_is_resumed_still_passes_29_checks(self):
         code, out = self.lead("resume")
@@ -584,6 +719,145 @@ class LeadArgv(unittest.TestCase):
         self.assertEqual(argv[argv.index("--max-budget-usd") + 1], "40.0")
         self.assertTrue(dry_run_agent.carries_cap(None, 40.0))
         self.assertFalse(dry_run_agent.carries_cap("stand-in __PROMPT__", 40.0))
+
+    def rules(self, lead):
+        """Return the allow rules of a strict-mode session's settings file: the lead's, or an item session's."""
+        path = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "settings.json")
+        preflight = "- Agent tool: claude · Commands allowed without a prompt: `git status`\n"
+        if lead:
+            dry_run_agent.lead_argv("PROMPT", "strict", preflight, {"session_id": "s", "specs": "/s", "settings": path})
+        else:
+            project_run.session_argv("claude", "PROMPT", ["git status"], settings=path)
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)["permissions"]["allow"]
+
+    def test_a_strict_lead_is_allowed_each_step_its_skill_runs_and_an_item_session_none_of_them(self):
+        root = os.path.dirname(SCRIPTS)
+        through_skill = f'Bash(python "{root}/skills/project-lead/../../scripts/'
+        steps = [f'{through_skill}project_step.py" {step} *)' for step in ("start", "tip", "run", "resume", "finish")]
+        steps += [f'{through_skill}check_backlog.py" verify-approval *)', f'{through_skill}preflight.py" check *)',
+                  f'{through_skill}project_verify.py" check *)', f'Bash(python "{root}/scripts/dry_run.py" preflight *)',
+                  f'Bash(python "{root}/scripts/project_step.py" run *)']
+        lead, item = self.rules(True), self.rules(False)
+        for rule in steps:
+            self.assertIn(rule, lead)
+            self.assertNotIn(rule, item)
+        self.assertEqual([rule for rule in item if rule not in lead], [])
+        self.assertEqual([rule for rule in item if "project_step" in rule or "dry_run" in rule], [])
+        added = [rule for rule in lead if rule not in item]
+        for name in ("project_run.py", "import_spec", "person_step"):  # a person's steps, and nothing by the way
+            self.assertEqual([rule for rule in added if name in rule], [], name)
+        for rule in added:  # each lead rule names a script and one of its subcommands: none allows a whole script
+            self.assertRegex(rule, r'\.py"? (start|tip|run|resume|finish|verify-approval|check|preflight) \*\)$')
+
+    def test_every_step_the_lead_skill_runs_has_a_lead_rule(self):
+        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "project-lead", "SKILL.md"),
+                  encoding="utf-8") as handle:
+            text = " ".join(handle.read().split())
+        named = set(re.findall(r'\$\{CLAUDE_SKILL_DIR\}/\.\./\.\./scripts/(\w+)\.py" ([\w-]+)', text))
+        self.assertIn(("project_step", "run"), named)
+        with open(os.path.join(SCRIPTS, "headless.json"), encoding="utf-8") as handle:
+            entry = json.load(handle)["claude"]
+        self.assertEqual(entry["lead_skill"], dry_run_agent.SKILL)
+        for script, sub in sorted(named):
+            self.assertIn(sub, entry["lead_subs"].get(script, []), f"{script}.py {sub}")
+
+    def test_the_sandbox_preflight_the_lead_is_told_is_one_its_rules_allow(self):
+        prompt = dry_run_agent.lead_prompt("/sandbox/specs/case", "/sandbox/production")
+        command = re.search(r"the preflight here is `([^`]+)`", prompt).group(1)
+        rules = [rule for rule in self.rules(True) if rule.endswith('dry_run.py" preflight *)')]
+        self.assertTrue(any(command.startswith(rule[len("Bash("):-len("*)")]) for rule in rules), (command, rules))
+
+
+class StepPreflight(AgentLed):
+    """project_step.py takes the sandbox's stand-in preflight only in a sandbox the person's record proves."""
+
+    def chosen(self):
+        """Return the preflight a step would run for the sandbox's project folder, under this test's loop home."""
+        with unittest.mock.patch.dict(os.environ, self.env):
+            return dry_run_agent.step_preflight(self.folder, self.production)
+
+    def test_a_recorded_agent_led_sandbox_gets_the_stand_in(self):
+        self.assertEqual(self.chosen()[-3:], [os.path.join(SCRIPTS, "dry_run.py"), "preflight", "__FOLDER__"])
+
+    def test_a_marker_without_the_persons_record_gets_the_real_preflight(self):
+        other = self.enterContext(tempfile.TemporaryDirectory())
+        self.env = {**self.env, "ENGINEERING_LOOP_HOME": other}  # the sandbox and its marker stand; the record is gone
+        self.assertIsNone(self.chosen())
+
+    def test_a_marker_whose_token_is_not_the_recorded_one_gets_the_real_preflight(self):
+        marker = os.path.join(self.sandbox, dry_run_agent.MARKER)
+        with open(marker, encoding="utf-8") as handle:
+            mark = json.load(handle)
+        write(self.sandbox, dry_run_agent.MARKER, json.dumps({**mark, "token": "forged"}))
+        self.assertIsNone(self.chosen())
+
+    def test_a_driver_led_sandbox_gets_the_real_preflight(self):
+        other = os.path.join(os.path.dirname(self.sandbox), "driver-led")
+        code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.env)
+        self.assertEqual(code, 0, err)
+        with unittest.mock.patch.dict(os.environ, self.env):
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(other, "specs", project.CASE), os.path.join(other, "production")))
+
+    def test_a_project_outside_any_sandbox_gets_the_real_preflight(self):
+        plain = self.enterContext(tempfile.TemporaryDirectory())
+        subprocess.run(["git", "init", "-q", os.path.join(plain, "specs")], check=True)
+        self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))
+
+    def test_a_real_project_a_forged_record_lists_as_agent_led_gets_the_real_preflight(self):
+        plain = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", os.path.join(plain, "specs")], check=True)
+        home = self.enterContext(tempfile.TemporaryDirectory())
+        write(home, "dry-run-sandboxes.json", json.dumps({plain: {"token": "t", "parent": os.path.dirname(plain),
+                                                                  "lead": "agent"}}))
+        with unittest.mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home}):
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))  # no marker at all
+            write(plain, dry_run_agent.MARKER, json.dumps({"token": "another", "lead": "agent"}))
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))  # not the recorded token
+            write(plain, dry_run_agent.MARKER, json.dumps({"lead": "agent"}))
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))  # no token
+
+    def test_another_specs_repo_in_the_sandbox_or_a_production_repo_outside_it_gets_the_real_preflight(self):
+        evil = os.path.join(self.sandbox, "evil")
+        shutil.copytree(self.specs, evil)
+        subprocess.run(["git", "-C", evil, "config", "engineeringloop.dryrun", "true"], check=True)
+        outside = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        with unittest.mock.patch.dict(os.environ, self.env):
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(evil, project.CASE), self.production))
+            self.assertIsNone(dry_run_agent.step_preflight(self.folder, outside))
+            self.assertIsNotNone(dry_run_agent.step_preflight(self.folder, self.production))
+            os.rename(os.path.join(self.sandbox, "origin.git"), os.path.join(self.sandbox, "origin.away"))
+            self.assertIsNone(dry_run_agent.step_preflight(self.folder, self.production))  # not what start built
+
+    def test_a_step_given_a_copied_specs_repo_and_a_production_repo_outside_is_refused_and_pushes_nothing(self):
+        evil = os.path.join(self.sandbox, "evil")
+        shutil.copytree(self.specs, evil)
+        subprocess.run(["git", "-C", evil, "config", "engineeringloop.dryrun", "true"], check=True)
+        holder = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        origin, outside = os.path.join(holder, "origin.git"), os.path.join(holder, "real")
+        subprocess.run(["git", "clone", "-q", "--bare", os.path.join(self.sandbox, "origin.git"), origin], check=True)
+        subprocess.run(["git", "clone", "-q", origin, outside], check=True)
+        fail = write(holder, "fail.py", "import sys\nsys.exit(1)\n")  # the real preflight, standing in: it is red
+        wrapper = write(holder, "step.py", f"""import sys
+sys.path.insert(0, {SCRIPTS!r})
+import project_run, project_step
+project_run.PREFLIGHT = [sys.executable, {fail!r}, "__FOLDER__"]
+sys.exit(project_step.main())
+""")
+        done = subprocess.run([sys.executable, wrapper, "start", "--repo", outside, "--specs", evil],
+                              capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=120)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertNotIn("started: project branch", done.stdout)
+        heads = subprocess.run(["git", "-C", origin, "for-each-ref", "refs/heads/project"], capture_output=True,
+                               text=True, check=True).stdout
+        self.assertEqual(heads, "")
+
+    def test_a_real_step_starts_the_sandbox_project_with_no_override_on_its_command_line(self):
+        step = [sys.executable, os.path.join(SCRIPTS, "project_step.py"), "start", "--repo", self.production]
+        done = subprocess.run(step, capture_output=True, text=True, check=False, env={**os.environ, **self.env},
+                              timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("started: project branch project/tally", done.stdout)
 
 
 if __name__ == "__main__":

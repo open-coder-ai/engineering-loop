@@ -24,7 +24,7 @@ from loop_md import command_value, console_replace, shell_command, table_rows
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CASES = os.path.join(HERE, "dry_run_cases")
-MARKER = ".engineering-loop-dry-run"
+MARKER = dry_run_agent.MARKER
 LAST = "dry-run.json"
 SANDBOXES = "dry-run-sandboxes.json"
 BUILT = ("origin.git", "production", "specs")
@@ -615,7 +615,7 @@ def project_checks(sandbox, case, lead="driver"):
             f"; {unset} session(s) in a mode the driver did not set" if unset else "")
         add(f"every item session ran in {mark['permissions']} mode, as start set it", bool(modes) and not unset
             and set(set_by_driver) == {mark["permissions"]}, detail)
-    hook_marks(add, production)
+    hook_marks(add, production, (status, sandbox, finished_sessions(sandbox)) if lead == "agent" else None)
     code, said = script("project_verify.py", "check", paths["folder"], "--repo", production)
     add("project-verify.md passes project_verify.py check", code == 0,
         said.splitlines()[0] if code == 0 else said.replace("\n", "; "))
@@ -641,17 +641,21 @@ def hook_counts(entry, name):
     return counts if min(counts.values()) >= 0 else None
 
 
-def hook_marks(add, production):
+def hook_marks(add, production, led=None):
     """Add the check that every hook call the gate counted in the production repo on a loop branch saw the driver's
     item-session mark, and print with it how often it saw the specs repo (loop_gate.mark_hook_seen counts each call
     the matcher sends whose input it can read, once it holds the note's lock; one whose lock one holder keeps 10 s,
-    or that spends a quarter of the hook's time waiting, is not counted)."""
+    or that spends a quarter of the hook's time waiting, is not counted). A run led by an agent (led: its status,
+    its sandbox and the sessions that ended with a result) is checked by session instead, since the lead's own calls
+    carry no mark (dry_run_agent.session_marks)."""
     try:
         with open(os.path.join(loop_paths.home(), "hook-seen.json"), encoding="utf-8") as handle:
             entry = json.load(handle)["repos"][loop_paths.production_root(production)]
     except (OSError, ValueError, KeyError, TypeError):
         entry = None
     entry = entry if isinstance(entry, dict) else None
+    if led:
+        return dry_run_agent.session_marks(add, entry, *led)
     mark, specs = (hook_counts(entry, name) for name in ("item_session", "specs"))
     if entry is None:
         detail = "the hook noted no call in the production repo on a loop branch"
@@ -705,6 +709,19 @@ def session_notes(status, outputs):
     lines.append(f"denied calls listed by the driver's {len(outputs)} session output(s): {total}" if outputs
                  else "no driver session output found: the driver has not run in this sandbox")
     return lines
+
+
+def finished_sessions(sandbox):
+    """Return the session_ids of the item sessions that ended with a result (the ids their outputs' results hold)."""
+    args = argparse.Namespace(repo=os.path.join(sandbox, "production"), specs=None, agent="claude", gh="gh",
+                              agent_command=None, backlog_check=None, preflight=None, gate_check=None)
+    try:
+        folder = project_run.context(args)["sessions_dir"]
+        names = [name for name in os.listdir(folder) if re.fullmatch(r"session-\d+\.out", name)]
+    except (project_run.Refused, OSError):
+        return set()
+    results = (project_run.result_of_output(project_run.output_of(os.path.join(folder, name))) for name in names)
+    return {result["session_id"] for result in results if isinstance((result or {}).get("session_id"), str)}
 
 
 def driver_sessions(sandbox):

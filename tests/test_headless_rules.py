@@ -30,7 +30,7 @@ NOT_RUN = (
 # Spans that name a command without running it (a project lists git checkout or git switch itself).
 NAMES = ("git -C", "git switch", "git ls-remote")
 # Skill folders a person's session runs (their commands are not an item session's).
-PERSON_SKILLS = ("idea-to-pr", "dry-run", "setup", "retro")
+PERSON_SKILLS = ("idea-to-pr", "dry-run", "setup", "retro", "project-lead")
 # Built in read-only commands: Claude Code runs them without a rule (permissions page, "Read-only commands").
 READ_ONLY = ("git status", "git diff")
 # gh is allowed only through a project's own prefixes (its preflight.md); the driver adds none.

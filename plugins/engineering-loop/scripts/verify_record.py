@@ -259,7 +259,7 @@ def project_rule_problems(verify):
     body = [cells for cells in table_rows(lines) if any(cells)]
     if not body:
         return ["verify.md: the 'Project rules' table has no row; list each rule that applies, with its test and the "
-                "runner's line."]
+                "runner's line; a project with no rule writes the one row | none | none | none |."]
     if len(body) == 1 and body[0][0].lower() == "none" and all(cell.lower() in ("", "none") for cell in body[0][1:]):
         return []
     found = []

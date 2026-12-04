@@ -6,6 +6,7 @@ import subprocess
 import sys
 import uuid
 
+import gate_seen
 import gate_unread
 import loop_paths
 import project_run
@@ -16,17 +17,20 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LEADS = ("driver", "agent")
 SKILL = "project-lead"  # C3c's skill; its name is open to change in C4
 STEP = "project_step.py"  # C3a's step script: start, run --item, resume, tip, finish
+MARKER = ".engineering-loop-dry-run"  # dry_run.py's marker file at the top of a sandbox
 FOLDER = "lead"  # in the sandbox, beside its three repositories, never inside one
 RECORD = "lead.json"
 ZERO = "0" * 40
 MOVED = "no project branch moved except by a step"
+MARKS = ("every hook call of a recorded item session saw the item-session mark, and every call without it was the "
+         "lead session's")
 HOURS = 4.0  # the lead session's time limit unless `lead --hours` says otherwise: three items of one hour, and room
 USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwise (item sessions have the preflight's)
 
 
 def lead_prompt(folder, production):
     """Return what the lead session is asked: the skill, and only what differs in a sandbox."""
-    preflight = command_value([sys.executable, os.path.join(HERE, "dry_run.py"), "preflight", folder])
+    preflight = f'python "{os.path.join(HERE, "dry_run.py")}" preflight {command_value([folder])}'
     return (f"/engineering-loop:{SKILL} Deliver the approved project in {folder} for the production repo "
             f"{production} through {STEP} start, {STEP} run --item for each backlog item, {STEP} tip and {STEP} "
             f"finish ({STEP} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
@@ -52,8 +56,38 @@ def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None)
         return argv, word if carries else ""
     commands = project_run.allowed_commands(preflight_text)
     argv = project_run.session_argv("claude", prompt, commands, limits={"usd": usd}, add_dir=where["specs"],
-                                    settings=where["settings"], session_id=where["session_id"], permissions=mode)
+                                    settings=where["settings"], session_id=where["session_id"], permissions=mode,
+                                    lead=True)
     return argv, word if "--permission-mode" in argv else ""
+
+
+def step_preflight(folder, production):
+    """Return the sandbox's stand-in preflight for an agent-led sandbox's own project, else None (the real one).
+
+    project_step.py takes no preflight on its command line, and a sandbox has no git host for the real one. The
+    sandbox's own marker proves nothing, because a session there can write it: the record dry_run.py start keeps in the
+    person's loop folder must hold this sandbox, its parent, the marker's token and the agent as its lead. And the
+    step must be the sandbox's own: the project folder in its specs repo, the production repo its production clone,
+    beside its origin. Any other specs repo or production repo, in the sandbox or out of it, gets the real preflight.
+    """
+    done = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", check=False)
+    top = os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else ""
+    sandbox = os.path.dirname(top)
+    if not top or not os.path.exists(os.path.join(sandbox, MARKER)):
+        return None
+    import dry_run  # here, not above: dry_run imports this module
+    try:
+        token, entry = dry_run.marked(sandbox).get("token"), dry_run.sandbox_record().get(sandbox)
+    except (dry_run.Stop, OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(entry, dict) or not token or entry.get("token") != token or entry.get("lead") != "agent":
+        return None
+    own = top == os.path.join(sandbox, "specs") and os.path.realpath(production) == os.path.join(sandbox, "production")
+    built = all(os.path.isdir(os.path.join(sandbox, name)) for name in dry_run.BUILT)
+    if not own or not built or entry.get("parent") != os.path.dirname(sandbox):
+        return None
+    return [*project_run.PYTHON, os.path.join(HERE, "dry_run.py"), "preflight", "__FOLDER__"]
 
 
 def carries_cap(agent_command, usd):
@@ -240,6 +274,44 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
         read("production clone:", production)
     add(MOVED, not problems, "; ".join(problems) or f"{', '.join(counts)}, each to the base or a delivered item, "
         "from the creation at the base")
+
+
+def session_marks(add, entry, status, sandbox, finished=()):
+    """Add the hook-mark check of a run led by an agent, from the counts the gate keeps by session_id (gate_seen).
+
+    The lead's own hook calls carry no item-session mark, so the totals cannot say what a correct run looks like.
+    Exactly: some recorded item session (status.json's session_ids) made a counted call with the mark, and so did
+    every one that ran to its end (finished: its output holds a result with its session_id), so a session that ran
+    with the hook absent fails and is named; one cut off before it wrote a result is only counted in the detail.
+    None of an item session's calls lacked the mark; every call that lacked it has the
+    session_id of a lead session dry_run.py lead recorded; and no call that lacked it came without a session_id. A
+    session_id recorded for both counts as an item's.
+    """
+    if not isinstance(entry, dict):
+        return add(MARKS, False, "the hook noted no call in the production repo on a loop branch")
+    items = {one for held in ((status or {}).get("items") or {}).values() if isinstance(held, dict)
+             for one in held.get("session_ids") or [] if isinstance(one, str)}
+    leads = {held.get("session_id") for held in load_record(sandbox)["sessions"] if isinstance(held, dict)} - items
+    kept = entry.get("sessions") if isinstance(entry.get("sessions"), dict) else {}
+    seen = {name: gate_seen.counts(held, "item_session") for name, held in kept.items() if isinstance(held, dict)}
+    marked = sum(seen[name]["yes"] for name in items & set(seen))
+    unmarked = sorted(name for name in items & set(seen) if seen[name]["no"])
+    strangers = sorted(name for name in set(seen) - items - leads if seen[name]["no"])
+    by_lead = sum(seen[name]["no"] for name in leads & set(seen))
+    unnamed = gate_seen.counts(entry, "item_session")["no"] - sum(one["no"] for one in seen.values())
+    silent = sorted(name for name in items & set(finished) if not seen.get(name, {}).get("yes"))
+    cut = len([name for name in items - set(finished) if not seen.get(name, {}).get("yes")])
+    problems = ([] if marked else ["no call of a recorded item session was counted with the mark"]) + [
+        f"item session {name} made no counted call with the mark" for name in silent] + [
+        f"item session {name} made {seen[name]['no']} call(s) without the mark" for name in unmarked] + [
+        f"session {name}, neither an item's nor the lead's, made {seen[name]['no']} call(s) without the mark"
+        for name in strangers] + ([f"{unnamed} call(s) without the mark carried no session_id"] if unnamed else [])
+    add(MARKS, not problems, esc(
+        f"{entry.get('calls', 'unknown')} hook call(s); item sessions: {len(items & set(seen))} of {len(items)} "
+        f"recorded made a counted call, with the mark {marked}, without {sum(seen[n]['no'] for n in unmarked)}; "
+        f"lead sessions: {by_lead} call(s) without the mark"
+        + (f"; {cut} item session(s) ended with no result and no counted call" if cut else "")
+        + "".join(f"; {problem}" for problem in problems)))
 
 
 def lead_notes(sandbox, denied_call):

@@ -72,9 +72,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     # Hosted runs on windows-2025: 2479 tests in 11178 s (job 142341625256) and 2505 tests in 17243 s (job
-    # 142504177237, the slowest, 288 minutes for the whole job); 330 is under GitHub's 360-minute job limit and, at
-    # the slowest rate, covers about 2870 tests. tests/test_ci_jobs.py keeps this above that rate times the count.
-    timeout-minutes: 330
+    # 142504177237, the slowest, 288 minutes for the whole job); 360 is GitHub's limit for a hosted job and, at the
+    # slowest rate, covers about 3130 tests (the suite has 2877). tests/test_ci_jobs.py keeps this above that rate
+    # times the count; past 3130 tests this job must be split into shards as script-tests is.
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
