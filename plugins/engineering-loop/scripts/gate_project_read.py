@@ -1,10 +1,11 @@
 """Read every word of a git command that can write a ref, or say it is unread; the project branch rule judges only
 what it has read.
 
-Each ref-writing command's options come from git's own table (gate_project_options.json, made from `git <command> -h`
-by tools/gate_project_options.py). An option is read only by its exact spelling: an abbreviation, an option the table
-does not have, a value where none is taken, or an option given beside its --no- form is unread. Words after -- are
-operands too. A -c setting is read only when it is known not to change where a ref goes, or is one the rule applies.
+Each ref-writing command's options come from git's own table (gate_project_options.json, made from
+`git <command> --help-all` by tools/gate_project_options.py). An option is read only by its exact spelling: an
+abbreviation, an option the table does not have, a value where none is taken, or an option given beside its --no-
+form is unread. Words after -- are operands too. A -c setting is read only when it is known not to change where
+a ref goes, or is one the rule applies.
 """
 import collections
 import json
@@ -24,14 +25,29 @@ READ_ONLY = frozenset((
     "check-ref-format", "check-mailmap", "whatchanged", "range-diff", "format-patch", "archive", "apply", "config",
     "clean", "cherry", "request-pull", "show-branch", "verify-commit", "verify-tag", "sparse-checkout", "rerere",
     "commit-tree", "write-tree", "read-tree", "hash-object", "update-index", "checkout-index", "merge-tree",
-    "merge-file", "mktag", "mktree", "interpret-trailers", "column", "bisect", "stripspace", "get-tar-commit-id"))
+    "merge-file", "mktag", "mktree", "interpret-trailers", "column", "bisect", "stripspace", "get-tar-commit-id",
+    "mergetool", "difftool", "maintenance", "pack-refs"))
 # Subcommands read by their own first word: the ones in the table are read strictly, the others write no branch.
-NESTED = ("worktree", "remote", "stash", "submodule", "bundle")
-NESTED_REFUSED = {"submodule": ("foreach",), "bundle": ("unbundle",)}
+NESTED = ("worktree", "remote", "stash", "submodule", "bundle", "lfs")
+NESTED_REFUSED = {"submodule": ("foreach",), "bundle": ("unbundle",), "lfs": ("migrate",)}
+# git lfs moves objects, never refs (lfs push, fetch and pull send or get LFS files only), except lfs migrate, which
+# rewrites branches; a subcommand not listed here is not read.
+LFS = ("checkout", "clean", "clone", "dedup", "env", "ext", "fetch", "fsck", "install", "lock", "locks", "logs",
+       "ls-files", "merge-driver", "pointer", "post-checkout", "post-commit", "post-merge", "pre-push", "prune", "pull",
+       "push", "smudge", "standalone-file", "status", "track", "uninstall", "unlock", "untrack", "update", "version")
+# Options git takes a value for only when one follows (PARSE_OPT_LASTARG_DEFAULT): git branch --merged alone lists.
+LASTARG = {"branch": ("merged", "no-merged", "contains", "no-contains", "with", "without")}
 # Settings read on git's command line: safe ones change no ref's destination; applied ones the rule takes into State.
-SAFE = re.compile(r"^(?:user|color|advice|i18n|log|format|status|column|versionsort|gpg)\..+$|^(?:core\.(?:quotepath|"
-                  r"abbrev)|commit\.gpgsign|tag\.gpgsign|merge\.(?:conflictstyle|log)|pull\.(?:rebase|ff)|rebase\."
-                  r"(?:autostash|autosquash|abbreviatecommands)|init\.defaultbranch|protocol\.version)$", re.I)
+# Each SAFE key is checked against git-config(1): it sets how git shows, signs, authenticates, cleans up or
+# reuses, never which ref a command writes. Keys that run a program (credential.helper, core.fsmonitor) are judged
+# by loop_gate's own -c rules; here they move no branch. An editor may rewrite a rebase's todo list (an update-ref
+# line moves any branch), so core.editor and sequence.editor are read only as an editor that changes nothing.
+SAFE = re.compile(r"^(?:user|color|advice|i18n|log|format|status|column|versionsort|gpg|http|credential|rerere)\..+$|"
+                  r"^(?:core\.(?:quotepath|abbrev|fsmonitor)|commit\.gpgsign|tag\.gpgsign|merge\.(?:conflictstyle|log)|"
+                  r"pull\.(?:rebase|ff)|rebase\.(?:autostash|autosquash|abbreviatecommands)|init\.defaultbranch|"
+                  r"protocol\.version|gc\.auto|fetch\.prune|push\.autosetupremote)$", re.I)
+EDITORS = re.compile(r"^(?:core\.editor|sequence\.editor)$", re.I)
+IDLE_EDITORS = ("true", ":")
 APPLIED = re.compile(r"^(?:push\.default|remote\.(?P<remote>.+)\.(?P<what>push|mirror|fetch)|branch\.(?P<branch>.+)\."
                      r"merge|rebase\.updaterefs)$", re.I)
 TRUE, FALSE = ("true", "yes", "on", "1"), ("false", "no", "off", "0")
@@ -52,7 +68,8 @@ def table_key(word, args):
     if word in NESTED:
         at = next((at for at, token in enumerate(args) if not token.startswith("-")), len(args))
         sub = args[at] if at < len(args) else None
-        if sub in NESTED_REFUSED.get(word, ()) or word in ("remote", "worktree") and any(
+        if sub in NESTED_REFUSED.get(word, ()) or word == "lfs" and sub not in (None, *LFS) or word in (
+                "remote", "worktree") and any(
                 token not in ("-v", "--verbose") for token in args[:at]):
             raise Unread(f"git {word} {' '.join(args[:at + 1])}")
         return (f"{word} {sub}", args[at + 1:]) if f"{word} {sub}" in TABLES else (None, args)
@@ -83,6 +100,9 @@ def read(word, args):
             kind = names.get(name)
             if kind is None or equals and kind == "":
                 raise Unread(f"git {key} {token}")
+            if kind == "=" and not equals and index >= len(args) and name in LASTARG.get(key, ()):
+                options.append((name, None))
+                continue
             if kind == "=" and not equals:
                 if index >= len(args):
                     raise Unread(f"git {key} {token} with no value")
@@ -135,6 +155,8 @@ def overrides(options):
         if value is None:
             continue
         name, _, given = value.partition("=")
+        if EDITORS.match(name) and given in IDLE_EDITORS:
+            continue
         if APPLIED.match(name):
             found[name.lower()] = given
         elif not SAFE.match(name):

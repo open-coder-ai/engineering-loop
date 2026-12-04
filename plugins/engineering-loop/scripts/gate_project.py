@@ -75,7 +75,8 @@ def moves(found, state):
         moved = fetch_moves(found, names, state)
         if moved or key == "fetch":
             return moved
-        return "with rebase.updateRefs on" if state.update_refs else on_branch(state.current, state)
+        merging = "no-rebase" in names or any(value in ("false", "no") for value in values("rebase"))
+        return "with rebase.updateRefs on" if state.update_refs and not merging else on_branch(state.current, state)
     if key in ("commit", "merge", "cherry-pick", "revert", "am"):
         return on_branch(state.current, state)
     if key == "rebase":
@@ -140,10 +141,19 @@ def created(found, names, state):
     name = found.operands[0]
     if name == "-" or name.startswith("@{-"):  # the branch checked out before: it exists
         return None
-    made = name.partition("/")[2] if "track" in names else name
+    made = tracked(name) if "track" in names else name
     local = {branch.lower() for branch in state.projects}
-    exists = HEADS.sub("", made).lower() in local and not ("track" in names)
+    exists = HEADS.sub("", made).lower() in local and "track" not in names
     return None if exists or not moves_project(made, state) else f"creates {made} (no such local branch)"
+
+
+def tracked(name):
+    """Return the local branch git makes for --track <name>, as builtin/checkout.c derives it: refs/ and remotes/
+    off, then everything after the first / (the remote's name before it); raise Unread when there is none."""
+    rest = name.removeprefix("refs/").removeprefix("remotes/").partition("/")[2]
+    if not rest:
+        raise Unread(f"--track {name}, a branch name git cannot derive")
+    return rest
 
 
 def rebase_moves(found, names, state):

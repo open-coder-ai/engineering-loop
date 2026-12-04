@@ -14,34 +14,44 @@ COMMANDS = ("branch", "checkout", "switch", "push", "fetch", "pull", "merge", "r
             "remote update", "remote prune", "remote rename", "stash branch")
 COMMENT = ("Generated from git {version} `git <command> --help-all` by tools/gate_project_options.py: the options "
            "of each git command that writes a ref.")
-LINE = re.compile(r"^\s{2,}(?:-(?P<s>[\w#]),\s+)?(?:--(?P<neg>\[no-\])?(?P<l>[\w-]+))?"
-                  r"(?P<v>\[=[^\]]*\]|=<[^>]*>| <[^>]*>|\[<[^>]*>\])?(?:\s|$)")
-SHORT = re.compile(r"^\s{2,}-(?P<s>[\w#])(?P<v> <[^>]*>|\[<[^>]*>\])?(?:\s|$)")
+# An option line: four spaces, then -x, --[no-]name, -x alone or --[no-]name alone; what follows the name says
+# whether it takes a value: [ an optional one (attached), = or a space and <, ( or [( a required one, else none.
+OPTION = re.compile(r"^ {4}(?:-(?P<s>[\w#])(?:, (?=--)|(?!\S)))?(?:--(?P<neg>\[no-\])?(?P<l>[\w-]+))?")
+REQUIRED = re.compile(r"^(?:=| [<(]| \[\()")
+
+
+def kind_of(rest):
+    """Return "" (no value), "=" (a value, attached or the next word) or "?" (a value only attached), from the text
+    that follows an option's name in a help line."""
+    if rest.startswith("["):
+        return "?"
+    return "=" if REQUIRED.match(rest) else ""
+
+
+def options(text):
+    """Yield (short letter or None, long name or None, negatable, kind) for each option line of a help text."""
+    for raw in text.splitlines():
+        found = OPTION.match(raw)
+        if found and (found.group("s") or found.group("l")):
+            yield found.group("s"), found.group("l"), bool(found.group("neg")), kind_of(raw[found.end():])
+
+
+def help_text(command):
+    """Return git's --help-all text of a command (git prints it on stdout or stderr)."""
+    done = subprocess.run(["git", *command.split(), "--help-all"], capture_output=True, text=True, check=False)
+    return done.stdout + "\n" + done.stderr
 
 
 def table(command):
     """Return {"short": {letter: [name, kind]}, "long": {name: kind}} of one command; kind "", "=" or "?"."""
-    done = subprocess.run(["git", *command.split(), "--help-all"], capture_output=True, text=True, check=False)
     long, short = {}, {}
-    for raw in (done.stdout + "\n" + done.stderr).splitlines():
-        if not raw.startswith("    "):
-            continue
-        found = LINE.match(raw)
-        if found and (found.group("l") or found.group("s")):
-            value = found.group("v") or ""
-            kind = "?" if value.startswith("[") else "=" if value else ""
-            name = found.group("l")
-            if name:
-                long[name] = kind
-                if found.group("neg"):
-                    long["no-" + name] = ""
-            if found.group("s"):
-                short[found.group("s")] = [name or found.group("s"), kind]
-            continue
-        found = SHORT.match(raw)
-        if found:
-            value = found.group("v") or ""
-            short[found.group("s")] = [found.group("s"), "=" if value.startswith(" ") else "?" if value else ""]
+    for letter, name, negatable, kind in options(help_text(command)):
+        if name:
+            long[name] = kind
+            if negatable:
+                long["no-" + name] = ""
+        if letter:
+            short[letter] = [name or letter, kind]
     return {"short": short, "long": long}
 
 
