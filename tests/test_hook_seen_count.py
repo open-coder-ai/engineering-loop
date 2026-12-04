@@ -1,5 +1,6 @@
 """Tests for review 3, finding 14: the hook notes every tool call its matcher sends, not only Bash, and calls made at
 the same time each count once."""
+import io
 import json
 import os
 import sys
@@ -71,6 +72,68 @@ class HookSeenCount(StateGateBase):
                          sorted(name for name in os.listdir(os.path.dirname(self.note()))
                                 if not name.startswith("hook-seen.json.")))
         self.assertFalse(os.path.exists(self.note() + ".lock"))
+
+    def slow_marks(self, seconds_per_write, threads):
+        """Note marks from many threads at once while each rewrite of the note costs seconds on a shared clock.
+
+        The clock is the gate's monotonic one, moved only by the rewrites, so a queue of calls that takes longer than
+        10 s in all is simulated without sleeping (B5: 200 marks on a loaded runner counted 102)."""
+        clock, guard, real = [0.0], threading.Lock(), loop_gate.write_json_atomically
+
+        def write(path, data):
+            """Rewrite the note, then move the clock as a slow disk would."""
+            real(path, data)
+            with guard:
+                clock[0] += seconds_per_write
+
+        start, failed = threading.Barrier(threads), []
+
+        def call():
+            """Wait for the others, then note one hook call."""
+            try:
+                start.wait(timeout=120)
+                loop_gate.mark_hook_seen(self.repo)
+            except Exception as error:  # noqa: BLE001 - a failed thread is reported by the assertion below
+                failed.append(error)
+
+        with mock.patch.dict(os.environ, {**self.env, "ENGINEERING_LOOP_ITEM_SESSION": "1"}), \
+                mock.patch.object(loop_gate, "write_json_atomically", write), \
+                mock.patch.object(loop_gate.time, "monotonic", lambda: clock[0]):
+            workers = [threading.Thread(target=call) for _ in range(threads)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=300)
+        self.assertEqual(failed, [])
+        return clock[0]
+
+    def test_B5_a_queue_of_marks_longer_than_ten_seconds_counts_every_mark_while_the_lock_changes_hands(self):
+        spent = self.slow_marks(0.5, 40)
+        self.assertGreater(spent, 10)
+        entry = self.entry()
+        self.assertEqual((entry["calls"], entry["item_session"]), (40, {"yes": 40, "no": 0}))
+        self.assertFalse(os.path.exists(self.note() + ".lock"))
+
+    def test_B5_a_lock_one_holder_keeps_ten_seconds_is_left_alone_and_the_mark_not_counted_says_so(self):
+        os.makedirs(os.path.dirname(self.note()), exist_ok=True)
+        lock = self.note() + ".lock"
+        with open(lock, "w", encoding="ascii") as handle:
+            handle.write("someone")
+        clock = [0.0]
+
+        def tick():
+            """Move the shared clock a second on each reading."""
+            clock[0] += 1
+            return clock[0]
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(loop_gate.time, "monotonic", tick), \
+                mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            loop_gate.mark_hook_seen(self.repo)
+        self.assertFalse(os.path.exists(self.note()))
+        with open(lock, encoding="ascii") as handle:
+            self.assertEqual(handle.read(), "someone")
+        self.assertIn("hook call not counted", err.getvalue())
+        self.assertLessEqual(clock[0], 13)
 
     def test_R3_14_a_lock_left_by_a_stopped_call_is_taken_over(self):
         os.makedirs(os.path.dirname(self.note()), exist_ok=True)

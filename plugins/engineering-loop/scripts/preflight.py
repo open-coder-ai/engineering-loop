@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 import check_backlog
+import gate_unread
 import loop_gate
 import loop_paths
 import merge_policy
@@ -135,13 +136,36 @@ def check_repo(ctx):
         return "FAIL", f"gh does not work ({why}); a person must install the GitHub CLI and run: gh auth login"
     if code != 0:
         return "FAIL", f"gh cannot read {named}; a person must run gh auth login, or give gh access to that repo"
-    head = loop_paths.git(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
-    if head is not None and head != f"origin/{default}":
-        return "FAIL", f"origin's default branch is {head[len('origin/'):]}, not {default}; correct preflight.md"
-    ref = f"refs/remotes/origin/{default}"
-    if head is None and loop_paths.git(repo, "rev-parse", "--verify", "--quiet", ref) is None:
-        return "FAIL", f"origin has no branch {default}; run git fetch, or correct 'Default branch:' in preflight.md"
+    head, branches, why = remote_heads(repo, default)
+    if why:
+        return "FAIL", f"git cannot read origin ({why}); a person must check the remote and their access to it"
+    if head is not None and head != default:
+        return "FAIL", f"origin's default branch is {head}, not {default}; correct preflight.md"
+    if default not in branches:
+        return "FAIL", (f"origin has no branch {default}; a person must push {default} to origin (a new repository "
+                        "pushes its first commit), or correct 'Default branch:' in preflight.md")
     return "PASS", f"git works, gh is signed in, origin is {key}, default branch {default}"
+
+
+def remote_heads(repo, default):
+    """Return (origin's HEAD branch or None, {branch: tip} of origin's default branch, why it could not be read).
+
+    It asks origin itself: a local remote-tracking ref can outlive the branch it tracked."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+    code, out = run(["git", "-C", repo, "ls-remote", "--symref", "origin", "HEAD", f"refs/heads/{default}"],
+                    repo, 60, env=env)
+    if code is None:
+        return None, {}, out
+    if code != 0:
+        lines = out.strip().splitlines()
+        return None, {}, lines[-1] if lines else f"git ls-remote exited {code}"
+    head, branches = None, {}
+    for line in out.splitlines():
+        found = re.match(r"^ref: refs/heads/(\S+)\tHEAD$", line)
+        listed = re.match(r"^([0-9a-f]{40,64})\trefs/heads/(\S+)$", line)
+        head = found.group(1) if found else head
+        branches.update({listed.group(2): listed.group(1)} if listed else {})
+    return head, branches, ""
 
 
 def check_specs(ctx):
@@ -452,11 +476,22 @@ def check_commands(ctx):
     if unrunnable:
         return "FAIL", "; ".join(unrunnable) + ("; a person must install bash (on Windows, Git for Windows) or "
                                                 "correct preflight.md")
+    if ctx.get("repo_only") and later:
+        return "FAIL", (f"{', '.join(later)} wait for a skeleton item; before the backlog is written, the default "
+                        "branch needs a test command that passes: draft the bootstrap (a CI workflow, the test "
+                        "folders, one passing test) for a person to commit and push, and name its commands")
     if not commands:
         return "SKIP", "preflight.md names no command to run" + waiting
     code, head = suite_clone.git(ctx["root"], "rev-parse", "--verify", "HEAD")
     if code != 0:
         return "FAIL", f"the production clone has no commit to run the commands on ({head}); a person must check it"
+    if ctx.get("repo_only"):
+        default = plain(raw(ctx["pre"], "Default branch")) or "main"
+        _, branches, why = remote_heads(ctx["root"], default)
+        if branches.get(default) != head.strip():
+            return "FAIL", (f"the commands run on the clone's HEAD {head.strip()[:12]}, which is not origin's {default}"
+                            f" ({why or (branches.get(default) or 'no such branch')[:12]}); a person must push "
+                            f"{default} (the bootstrap included) and check it out, then run this again")
     failed = []
     with tempfile.TemporaryDirectory() as where:
         try:
@@ -758,6 +793,9 @@ CHECKS = (
 )
 
 
+REPO_CHECKS = (2, 3, 5, 6)
+
+
 def build_context(args, words):
     """Return what the checks read: the clone, the project folder and its files; raise CouldNot if they are missing."""
     try:
@@ -783,10 +821,13 @@ def build_context(args, words):
 
 
 def run_checks(ctx, out=sys.stdout):
-    """Run every check, print one line each, and return the statuses in order."""
+    """Run every check (only the repository checks, before any approval, when ctx has repo_only), print one line
+    each, and return the statuses in order."""
     found = []
     for number, name, function in CHECKS:
-        if number in GATED and found and found[0] != "PASS":
+        if ctx.get("repo_only") and number not in REPO_CHECKS:
+            continue
+        if not ctx.get("repo_only") and number in GATED and found and found[0] != "PASS":
             status, message = "FAIL", NOT_RUN
             print(f"{status} {number:>2} {name}: {message}", file=out)
             found.append(status)
@@ -804,7 +845,9 @@ def main(argv=None):
     """Run the checks; exit 0 when every one passes or skips, 1 when any fails, 2 when they could not run."""
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("words", nargs="*", help="[check] [project folder]; found from the repo if omitted")
+    parser.add_argument("words", nargs="*", help="[check | repo] [project folder]; found from the repo if omitted. "
+                                                 "repo runs only the repository checks (2, 3, 5, 6), which need no "
+                                                 "approval or backlog: intake runs it before it writes the backlog")
     parser.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     parser.add_argument("--specs", help="use this specs repo instead of the saved one")
     parser.add_argument("--gh", default="gh", help="the gh command line")
@@ -814,11 +857,17 @@ def main(argv=None):
     parser.add_argument("--timeout", type=int, default=project_run.COMMAND_SECONDS,
                         help="seconds a command or the probe session may take")
     args = parser.parse_args(argv)
-    words = args.words[1:] if args.words[:1] == ["check"] else args.words
+    mode = args.words[0] if args.words[:1] in (["check"], ["repo"]) else "check"
+    words = args.words[1:] if args.words[:1] in (["check"], ["repo"]) else args.words
     if len(words) > 1:
         parser.error("at most one project folder")
+    if mode == "repo" and (gate_unread.item_session() or os.environ.get("ENGINEERING_LOOP_ALLOWED")):
+        print("error: preflight.py repo runs the commands preflight.md names with no approval, so it runs only at "
+              "intake, in the person's own session, never in an item session", file=sys.stderr)
+        return 2
     try:
         ctx = build_context(args, words)
+        ctx["repo_only"] = mode == "repo"
         found = run_checks(ctx)
     except CouldNot as error:
         print(f"error: {error}", file=sys.stderr)
