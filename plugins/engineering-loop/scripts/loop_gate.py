@@ -2860,6 +2860,7 @@ class Judge:
         if not first:
             return found
         found += gate_layout2.grant_words([], command, cwd, "a command")  # a < file or a word no simple command holds
+        found += gate_layout2.home_override(command)
         own = self.feature_session()
         found += gate_layout2.reach_findings([], command, cwd, own, "a command") if own else []
         if gate_records.CODED_WORD.search(command):
@@ -2868,13 +2869,14 @@ class Judge:
         return list(dict.fromkeys(found + self.named_records(command, cwd)))
 
     def feature_session(self):
-        """Return the checkout of a layout-2 feature session, else None: the repo of the app's CLAUDE_PROJECT_DIR, on a
-        loop branch, whose project folder is in layout 2. Read once for each hook call."""
+        """Return the checkout of a layout-2 feature session, else None: the app's CLAUDE_PROJECT_DIR repo when it is
+        a work checkout of a feature (work/<project>/<feature>) of a layout-2 project, on whatever branch. Read once
+        for each hook call."""
         if self.session is None:
             self.session = ""
             root = gate_layout2.own_root(self.start)
             try:
-                if root and loop_branch(root) is not None and known(root) \
+                if root and gate_layout2.checkout_feature(root) and known(root) \
                         and loop_paths.locate(root, owners=False)["layout"] == 2:
                     self.session = root
             except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError, CannotCheck):
@@ -2889,6 +2891,7 @@ class Judge:
             return []
         words = tokens[1:] if tokens[0] == REDIRECTED else tokens
         found = gate_layout2.grant_words(words, text, folder, "a command")
+        found += gate_layout2.recursion_words(unwrapped(words) or words, folder, "a command") if words else []
         own = self.feature_session()
         return found + (gate_layout2.reach_findings(words, text, folder, own, "a command") if own else [])
 
@@ -3232,8 +3235,11 @@ class Judge:
                          "the branch).")
         if word == "push" and resolved:
             found += self.push_rules(args, target, options, text)
-        if word in ("add", "commit", "rm", "mv", "stash", "reset") and resolved:
+        if resolved and (word in ("add", "commit", "rm", "mv", "stash", "reset")
+                         or gate_layout2.is_specs_repo(target, gate_folders.known_specs())):
             found += self.specs_rules(word, args, target)
+        if resolved:
+            found += self.checkout_rules(word, args, target)
         if word == "add" and resolved and (refusable(target) or gate_unread.item_session()):
             self.swept[target] = sweep(args, target)
         if event and not resolved:
@@ -3622,7 +3628,9 @@ class Judge:
         for root in sorted(root for root in roots if root and root != top):
             branch = BRANCH.match(head_branch(root))
             paths = None
-            for read in ((loop_paths.resolve,) if branch else ()) + ((loop_paths.locate,) if any_branch else ()):
+            checkout = gate_layout2.checkout_feature(root)  # a feature's work checkout is that feature's, on any branch
+            for read in ((loop_paths.resolve,) if branch else ()) + ((loop_paths.locate,) if any_branch or checkout
+                                                                      else ()):
                 try:
                     paths = (read(root) if read is loop_paths.resolve else read(root, owners=False)) \
                         if known(root) else None
@@ -3631,10 +3639,19 @@ class Judge:
                     paths = None
             if paths and os.path.realpath(paths["specs"]) == top:
                 folder = os.path.realpath(paths["folder"])
-                if paths.get("layout") == 2 and branch and session and root != session:
+                if paths.get("layout") == 2 and checkout:
+                    if session and root != session:
+                        if not any_branch:
+                            continue  # another feature's checkout: the call is judged by the session's own checkout
+                        branch = None
+                    else:
+                        branch = Named(checkout)
+                elif paths.get("layout") == 2 and branch and session and root != session:
                     if not any_branch:
-                        continue  # another feature's checkout: the call is judged by the session's own branch
+                        continue
                     branch = None
+                if not branch and not any_branch:
+                    continue
                 runs.append((top, folder, self.run_folder(paths, branch.group(1)) if branch else None))
         return runs
 
@@ -3652,9 +3669,9 @@ class Judge:
         if not runs:
             return []
         top = loop_paths.production_root(where)
-        found = self.shared_index(word, args, where, [run for _, project, run in runs
-                                                      if run and gate_layout2.is_layout2(project)])
-        if word in ("stash", "reset"):
+        owned = [run for _, project, run in runs if run and gate_layout2.is_layout2(project)]
+        found = self.shared_index(word, args, where, owned) + self.specs_allowed(word, args, where, owned)
+        if word not in ("add", "commit", "rm", "mv"):
             return found
         if any(token.startswith("--pathspec-from-file") for token in args):
             return found + [f"{UNREADABLE} (a specs repo command takes its paths from a file during a run)."]
@@ -3687,6 +3704,52 @@ class Judge:
                     found.append(f"specs repo: {relative}/ holds working files, which are never committed. Name the "
                                  "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
         return found
+
+    @staticmethod
+    def specs_allowed(word, args, where, owned):
+        """Return the refusal for a git command in the specs repo that a feature session (layout 2) may not run.
+
+        An allow-list: the reads, fetch and push, add, commit, rm and mv (their paths are judged by specs_rules), a
+        branch listing, and an unstage of its own files. Anything else writes the tree, the index or a ref the
+        sessions share (checkout, restore of files, apply, cherry-pick, merge, pull, rebase, clean, update-index,
+        read-tree, revert, am, update-ref, symbolic-ref, worktree, a branch made or deleted) and is refused.
+        """
+        if not owned:
+            return []
+        if word in gate_layout2.SPECS_READS or word in gate_layout2.SPECS_WRITES:
+            return []
+        plain = [token for token in args if not token.startswith("-")]
+        if word == "branch" and not plain and all(token in gate_layout2.BRANCH_LISTING for token in args):
+            return []
+        if word == "remote" and (args in ([], ["-v"]) or args[:1] in (["show"], ["get-url"])):
+            return []
+        if word == "config" and args[:1] in (["--get"], ["--get-all"], ["--list"], ["-l"]):
+            return []
+        if word == "restore" and "--staged" in args and "--" in args and not {"--worktree", "-W"} & set(args) \
+                and not any(token.startswith("--source") for token in args) and all(
+                    any(gate_layout2.inside(os.path.realpath(os.path.join(where, token)), run) for run in owned)
+                    for token in args[args.index("--") + 1:]) and args[args.index("--") + 1:]:
+            return []
+        if word in ("stash", "reset"):
+            return []  # shared_index judges them
+        return [f"specs repo: git {word} writes the work tree, the index or a ref that every session shares; a "
+                "feature session reads, stages and commits its own files by name, and pushes."]
+
+    def checkout_rules(self, word, args, target):
+        """Return the refusal for a git command in a feature session's own checkout that moves it off its branch or
+        writes a ref: a feature's checkout stays that feature's, whatever it is told (checkout or switch of a branch,
+        -b, -c, --detach, update-ref, symbolic-ref with a value, branch -m/-M/-c/-C)."""
+        own = self.feature_session()
+        if not own or not gate_layout2.inside(os.path.realpath(target), os.path.realpath(own)):
+            return []
+        moves = word in ("update-ref",) or word == "symbolic-ref" and len(
+            [token for token in args if not token.startswith("-")]) > 1 or word == "symbolic-ref" and "-d" in args \
+            or word == "branch" and gate_gitargs.given(word, args, "move", "M", "copy", "C", "set-upstream-to", "u") \
+            or word in ("checkout", "switch") and branch_switch(word, args, target) is not None
+        if not moves:
+            return []
+        return [f"feature checkout: git {word} here changes the branch or a ref of this feature's checkout; a feature "
+                "session stays on its own branch (restore files with git restore, or checkout -- <paths>)."]
 
     @staticmethod
     def shared_index(word, args, where, owned):

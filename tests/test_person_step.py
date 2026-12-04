@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -400,6 +401,47 @@ class LineGrants(unittest.TestCase):
             os.utime(lock, (old, old))
             record = self.give()
         self.assertEqual(self.files(), [record["line_sha256"][:32] + ".json"])  # the lock is gone with the write
+
+    def test_only_the_holder_of_the_takeover_file_removes_a_stale_lock_and_never_a_fresh_one(self):
+        folder = os.path.join(self.home, person_step.GRANT_DIR)
+        os.makedirs(folder)
+        lock = os.path.join(folder, person_step.LOCK_NAME)
+        with open(lock, "w", encoding="utf-8"):
+            pass
+        person_step.take_over(lock)  # a fresh lock another waiter just made is respected
+        self.assertTrue(os.path.exists(lock))
+        old = time.time() - person_step.LOCK_STALE - 5
+        os.utime(lock, (old, old))
+        with open(lock + ".takeover", "w", encoding="utf-8"):
+            pass
+        person_step.take_over(lock)  # another waiter holds the takeover: this one removes nothing
+        self.assertTrue(os.path.exists(lock))
+        os.remove(lock + ".takeover")
+        person_step.take_over(lock)
+        self.assertFalse(os.path.exists(lock))
+        self.assertFalse(os.path.exists(lock + ".takeover"))
+
+    def test_processes_that_find_a_stale_lock_together_never_hold_it_together(self):
+        folder = os.path.join(self.home, person_step.GRANT_DIR)
+        log = os.path.join(self.home, "held.log")
+        code = ("import os, sys, time\nsys.path.insert(0, sys.argv[1])\nimport person_step\n"
+                "with person_step.grants_locked():\n"
+                "    with open(sys.argv[2], 'a') as out:\n        out.write('in\\n')\n"
+                "    time.sleep(0.03)\n"
+                "    with open(sys.argv[2], 'a') as out:\n        out.write('out\\n')\n")
+        for _ in range(6):  # a lock whose holder is gone, found by many waiters in one moment
+            os.makedirs(folder, exist_ok=True)
+            lock = os.path.join(folder, person_step.LOCK_NAME)
+            with open(lock, "w", encoding="utf-8"):
+                pass
+            old = time.time() - person_step.LOCK_STALE - 5
+            os.utime(lock, (old, old))
+            open(log, "w", encoding="utf-8").close()
+            env = {**os.environ, "ENGINEERING_LOOP_HOME": self.home}
+            procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, log], env=env) for _ in range(8)]
+            self.assertEqual([proc.wait() for proc in procs], [0] * 8)
+            with open(log, encoding="utf-8") as handle:
+                self.assertEqual(handle.read().split(), ["in", "out"] * 8)
 
     def test_grants_asked_at_once_by_one_session_leave_one(self):
         import threading

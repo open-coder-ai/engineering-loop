@@ -295,9 +295,15 @@ class StateGate(StateGateBase):
             for cwd in (self.repo, self.spec, tempfile.gettempdir()):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertTrue(self.state_refused(command, cwd), self.refusals(command, cwd))
-        for command in (f"cat {target}", f"cp {target} x", f"echo x > {os.path.join(os.path.dirname(target), 'x.lock')}",
-                        f"echo x > {os.path.join(self.repo, 'demo-abc.state.json')}"):
+        for command in (f"cat {target}", f"cp {target} x", f"echo x > {os.path.join(self.repo, 'demo-abc.state.json')}"):
             self.assertFalse(self.state_refused(command), command)
+        # P5b: the driver lock and its breaker are the driver's too (this list held x.lock as a file that passes)
+        for name in ("x.lock", "x.lock.break"):
+            lock = os.path.join(os.path.dirname(target), name)
+            for command in (f"echo x > {lock}", f"rm {lock}", f"mv {lock} y", f"cp /dev/null {lock}",
+                            f"python3 -c \"open('{lock}', 'w').write('x')\""):
+                self.assertTrue(self.state_refused(command), command)
+            self.assertFalse(self.state_refused(f"cat {lock}"), lock)
 
     def test_C2_a_write_or_edit_tool_call_on_the_drivers_hash_record_is_refused(self):
         for tool in ("Write", "Edit"):

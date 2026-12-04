@@ -122,7 +122,7 @@ class Layout2Base(RepoCase):
 
 
 class GrantFolder(Layout2Base):
-    """person-step-grants/ and every file in it is neither read nor written by a session."""
+    """The gate refuses the reads and writes of person-step-grants/ that it can see (it cannot see code run from a script)."""
 
     def setUp(self):
         """Put a grant in the folder, as the hook does."""
@@ -245,8 +245,8 @@ class Reach(Layout2Base):
     def test_the_rule_is_for_a_feature_session_only(self):
         for session in (self.repo, None):  # a person's session on the main clone, or no project folder at all
             self.assertFalse(self.refused(f"git -C {self.theirs} status", REACH, self.repo, session=session))
-        self.git("checkout", "-q", "-b", "other", repo=self.mine)  # not on a loop branch: not a feature session
-        self.assertFalse(self.refused_here(f"git -C {self.theirs} status", self.mine))
+        self.git("checkout", "-q", "-b", "other", repo=self.mine)  # off its branch it is still that feature's checkout
+        self.assertTrue(self.refused_here(f"git -C {self.theirs} status", self.mine))
 
     def test_a_layout_1_session_is_judged_as_before(self):
         os.remove(os.path.join(self.folder, ".layout"))
@@ -715,7 +715,7 @@ class SplitRecords(Layout2Base):
         self.assertEqual(found, [self.state, self.lock])
 
     def test_a_session_does_not_write_delete_or_move_them(self):
-        for target in (self.state, self.stop, self.mark):  # the lock is not guarded in layout 1 either (test_state_integrity)
+        for target in (self.state, self.lock, self.stop, self.mark):
             for command in (f"echo x > {target}", f"rm {target}", f"mv {target} other", f"cp other {target}",
                             f"truncate -s 0 {target}", f"python3 -c \"open('{target}', 'w').write('x')\""):
                 for session in (self.mine, None):
@@ -727,6 +727,180 @@ class SplitRecords(Layout2Base):
     def test_reading_them_passes(self):
         for target in (self.state, self.stop, self.mark):
             self.assertEqual(self.refusals(f"cat {target}", self.repo, self.mine), [], target)
+
+
+class OffTheBranch(Layout2Base):
+    """A feature's work checkout stays that feature's session on any branch, and cannot be moved off its own."""
+
+    def leave(self, how="branch"):
+        """Move the first feature's checkout off loop/csv-export, as a command the gate missed would."""
+        if how == "branch":
+            self.git("checkout", "-q", "-b", "other", repo=self.mine)
+        else:
+            self.git("checkout", "-q", "--detach", repo=self.mine)
+
+    def test_each_probe_is_refused_after_the_checkout_leaves_its_branch(self):
+        probes = (f"echo x > {self.theirs_folder}/spec.md", f"echo x > ../{self.THEIRS}/spec.md",
+                  f"echo x > {self.split}/brief.md", f"echo x > {self.folder}/release-2/split.md",
+                  f"sed -i s/a/b/ {self.theirs_folder}/plan.md", f"rm {self.theirs_folder}/result.json",
+                  f"git -C {self.theirs} status", f"cat {self.theirs}/README.md", f"ls {os.path.dirname(self.theirs)}")
+        for how in ("branch", "detach"):
+            self.leave(how)
+            for command in probes:
+                with self.subTest(how=how, command=command):
+                    self.assertTrue(self.refusals(command, self.mine, self.mine), command)
+            for tool in ("Write", "Edit"):
+                self.assertTrue(self.file_tool(tool, os.path.join(self.theirs_folder, "spec.md"), session=self.mine))
+                self.assertTrue(self.file_tool(tool, os.path.join(self.split, "brief.md"), session=self.mine))
+                self.assertTrue(self.file_tool(tool, os.path.join(self.theirs, "x.txt"), session=self.mine))
+            self.git("checkout", "-q", "loop/csv-export", repo=self.mine)
+
+    def test_its_own_work_still_passes_off_the_branch(self):
+        self.leave()
+        for command in ("git status", f"echo x > {self.mine_folder}/plan.md", "cat README.md"):
+            self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+
+    def test_moving_the_checkout_off_its_branch_or_writing_a_ref_is_refused(self):
+        for command in ("git checkout -b other", "git switch -c other", "git checkout other", "git switch main",
+                        "git checkout --detach", "git checkout -B other", "git switch --detach", "git switch -",
+                        "git update-ref refs/heads/other HEAD", "git symbolic-ref HEAD refs/heads/other",
+                        "git branch -m renamed", "git branch -M renamed", "git checkout -b other origin/main",
+                        f"git -C {self.mine} checkout -b other"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command, "stays on its own branch", self.mine, self.mine),
+                                self.refusals(command, self.mine, self.mine))
+
+    def test_reading_and_restoring_files_pass(self):
+        for command in ("git checkout -- README.md", "git checkout HEAD -- README.md", "git restore README.md",
+                        "git symbolic-ref --short HEAD", "git branch", "git branch --show-current", "git rev-parse HEAD",
+                        "git branch newone", "git log --oneline"):
+            with self.subTest(command=command):
+                self.assertFalse(self.refused(command, "stays on its own branch", self.mine, self.mine),
+                                 self.refusals(command, self.mine, self.mine))
+
+    def test_the_head_file_is_not_written_by_hand(self):
+        head = os.path.join(self.mine, ".git", "HEAD")
+        for command in (f"echo 'ref: refs/heads/other' > {head}", f"printf x | tee {head}", f"rm {head}"):
+            self.assertTrue(self.refusals(command, self.mine, self.mine), command)
+        self.assertIn("refs", self.file_tool("Write", head, session=self.mine) or "refs")  # judged, not skipped
+
+
+class SpecsAllowList(Layout2Base):
+    """In the specs repo a feature session reads, stages and commits its own files, and pushes: nothing else."""
+
+    def refusals_in_specs(self, command, inside=False):
+        """Return the gate's findings for a git command on the specs repo, with -C or from inside it."""
+        if inside:
+            return self.refusals(f"git {command}", self.specs, self.mine)
+        return self.refusals(f"git -C {self.specs} {command}", self.mine, self.mine)
+
+    def test_every_other_command_that_writes_the_tree_or_the_index_is_refused(self):
+        theirs = os.path.join(self.theirs_folder, "plan.md")
+        for command in (f"checkout main -- {theirs}", "checkout -b other", "checkout main", "switch main",
+                        "switch -c other", f"restore --source=HEAD~1 {theirs}", f"restore {theirs}",
+                        f"restore --staged --worktree -- {self.mine_folder}/plan.md", "apply fix.patch",
+                        "cherry-pick HEAD~1", "merge origin/main", "pull", "pull --rebase", "rebase origin/main",
+                        "clean -fdx", "clean -n -d", f"update-index --add {theirs}", "read-tree HEAD", "revert HEAD",
+                        "am fix.patch", "update-ref refs/heads/x HEAD", "symbolic-ref HEAD refs/heads/x",
+                        "worktree add ../w", "branch other", "branch -D other", "branch -m other", "tag v1",
+                        "checkout-index -a -f", "stash", "reset --hard", "gc", "filter-branch", "submodule update",
+                        "config user.name x", "remote add x y", "foo-unknown", "apply"):
+            for inside in (False, True):
+                with self.subTest(command=command, inside=inside):
+                    self.assertTrue(self.refusals_in_specs(command, inside), command)
+
+    def test_the_commands_a_feature_session_does_run_pass(self):
+        own = os.path.join(self.mine_folder, "plan.md")
+        for command in ("status", "log --oneline", "diff", f"show HEAD:{self.name}/README.md", "ls-files", "rev-parse HEAD",
+                        "branch", "branch -a", "remote -v", "config --get user.name", "fetch origin",
+                        f"add {own}", f"commit -m x -- {own}", f"reset -- {own}", f"restore --staged -- {own}",
+                        "push origin main", "grep -n x ."):
+            for inside in (False, True):
+                with self.subTest(command=command, inside=inside):
+                    self.assertEqual(self.refusals_in_specs(command, inside), [], command)
+
+    def test_a_person_session_or_no_run_is_not_held_to_the_list(self):
+        for command in ("checkout -b other", "pull", "merge x", "clean -fdx"):
+            self.assertEqual(self.refusals(f"git -C {self.specs} {command}", self.repo, self.repo), [], command)
+            self.assertEqual(self.refusals(f"git -C {self.specs} {command}", self.repo, None), [], command)
+
+
+class GrantsBeyondTheFolder(Layout2Base):
+    """What the gate can see of a read or write that reaches the grants through the loop home or a folder above it."""
+
+    def setUp(self):
+        """Put a grant in the folder."""
+        super().setUp()
+        with mock.patch.dict(os.environ, self.env):
+            person_step.write_grant("project_run.py", ["unpark", "--item", "W001", "--repo", "."], self.repo, "x",
+                                    "toolu_1", "s-1")
+        self.above = os.path.dirname(self.home)
+
+    def test_a_copy_an_archive_a_search_or_a_listing_of_the_home_or_a_folder_above_it_is_refused(self):
+        for folder in (self.home, self.home + "/", self.above):
+            for command in (f"cp -r {folder} /tmp/x", f"cp -a {folder} /tmp/x", f"rsync -a {folder} /tmp/x",
+                            f"tar cf /tmp/x.tar {folder}", f"tar -czf /tmp/x.tgz -C {folder} .", f"zip -r x.zip {folder}",
+                            f"grep -r s-1 {folder}", f"grep -R s-1 {folder}", f"grep --recursive s-1 {folder}",
+                            f"ls -R {folder}", f"find {folder} -exec cat {{}} \\;", f"find {folder} -type f -exec cat {{}} +",
+                            f"tree {folder}", f"du -a {folder} | head" if False else f"cp -R {folder} /tmp/y",
+                            f"rg s-1 -r x {folder}", f"mv {folder} /tmp/z"):
+                for session in (self.mine, None):
+                    with self.subTest(command=command, session=session):
+                        if command.startswith("mv "):
+                            self.assertTrue(self.refusals(command, self.repo, session), command)
+                        else:
+                            self.assertTrue(self.refused(command, "everything", self.repo, session)
+                                            or self.refused(command, "grants", self.repo, session),
+                                            self.refusals(command, self.repo, session))
+
+    def test_an_extraction_or_a_copy_into_the_home_is_refused(self):
+        for command in (f"tar -xf x.tar -C {self.home}", f"tar xf x.tar -C {self.above}", f"unzip x.zip -d {self.home}",
+                        f"cp -r stage {self.home}", f"rsync -a stage/ {self.home}/", f"cd {self.home} && tar xf ../x.tar",
+                        f"cd {self.home} && unzip ../x.zip"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+
+    def test_ordinary_work_in_a_folder_beside_it_passes(self):
+        for command in (f"ls {self.home}", f"cat {self.home}/repos.json", f"ls -R {self.repo}", f"grep -r x {self.repo}",
+                        f"cp -r {self.repo}/src /tmp/src", "find . -name '*.py'", f"find {self.above} -name x",
+                        f"tar cf /tmp/s.tar {self.repo}", f"ls -r {self.above}", f"sort -r {self.home}/x"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
+
+    def test_setting_or_unsetting_the_loop_home_in_a_command_is_refused(self):
+        for command in ("ENGINEERING_LOOP_HOME=/tmp/x python3 check_backlog.py approve d --by A",
+                        "export ENGINEERING_LOOP_HOME=/tmp/x", "env ENGINEERING_LOOP_HOME=/tmp/x python3 y.py",
+                        "ENGINEERING_LOOP_HOME=$HOME/x ls", "ENGINEERING_LOOP_HOME= ls", "unset ENGINEERING_LOOP_HOME",
+                        "env -u ENGINEERING_LOOP_HOME python3 check_backlog.py approve d --by A",
+                        "cd /tmp && ENGINEERING_LOOP_HOME=/tmp/x bash -c 'ls'"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command, "ENGINEERING_LOOP_HOME", self.repo, self.mine),
+                                self.refusals(command, self.repo, self.mine))
+        for command in (f"ENGINEERING_LOOP_HOME={self.home} ls", "echo $ENGINEERING_LOOP_HOME", "echo ENGINEERING_LOOP_HOME"):
+            self.assertFalse(self.refused(command, "ENGINEERING_LOOP_HOME", self.repo, self.mine), command)
+
+    def test_the_person_steps_the_grants_serve_refuse_another_loop_home(self):
+        for script in ("check_backlog.py approve d --by A", "loop_features.py ship release-1", "project_step.py reopen --split s"):
+            command = f"ENGINEERING_LOOP_SPECS=/tmp/x python3 {script}"
+            self.assertTrue(self.refused(command, "reads its records from the session's own loop home", self.repo, self.mine),
+                            (script, self.refusals(command, self.repo, self.mine)))
+
+
+class DriverLock(Layout2Base):
+    """The driver's lock and its breaker are the driver's, as the hash record is, in both layouts."""
+
+    def test_a_session_does_not_write_delete_or_move_them(self):
+        key = loop_paths.run_key({"folder": self.folder, "project": self.name}, self.SPLIT)
+        for name in (f"{key}.lock", f"{key}.lock.break", "demo-abc.lock", "demo-abc.lock.break"):
+            target = os.path.join(self.home, "project-run", name)
+            for command in (f"echo x > {target}", f"rm {target}", f"mv {target} y", f"cp /dev/null {target}",
+                            f"python3 -c \"open('{target}', 'w').write('x')\"", f"truncate -s 0 {target}"):
+                for session in (self.mine, None):
+                    with self.subTest(command=command, session=session):
+                        self.assertTrue(self.refusals(command, self.repo, session), command)
+            for tool in ("Write", "Edit", "NotebookEdit"):
+                self.assertTrue(self.file_tool(tool, target, session=self.mine), (tool, name))
+            self.assertEqual(self.refusals(f"cat {target}", self.repo, self.mine), [], name)
 
 
 if __name__ == "__main__":

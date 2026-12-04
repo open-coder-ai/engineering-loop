@@ -98,36 +98,42 @@ Each class of evasion found in the review rounds that is still open, once, with 
   refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
-- **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of
-  `loop_features.py`, the `reopen` step of `project_step.py`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`, run in
-  an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's permission
-  prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop home, one
-  live grant for each session (a session's earlier unused grant is deleted when it asks again), and valid only for the
-  session whose id the hook payload carried (`CLAUDE_CODE_SESSION_ID` in the step's shell, measured on Claude Code
-  2.1.337); a shell with no session id has no grant to use, and the old global grant file is no longer read. No
-  command or file tool reads or writes the folder or a file in it (a word that names it, a glob that matches into it,
-  a word built at run time that holds its name, a hard link to a grant). An agent that writes a grant another way (a
-  write the gate does not see, or `ENGINEERING_LOOP_HOME` pointed at a folder of its own), sets
-  `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant (the Read tool is not sent to the
-  hook, so a Read of the folder is not refused), runs the step where the hook does not see it within ten minutes of a
-  prompt the person denied (a grant is not deleted on a denial: whether Claude Code reports a denied prompt to any hook
-  is unmeasured, and the plugin registers none), or unsets `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT`, takes
-  the step without the person; so does a person's own allow rule that Claude Code applies over the hook's `ask`
-  (undocumented). Still holds: the person's review of the project branch at merge.
+- **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of `loop_features.py`, the
+  `reopen` step of `project_step.py`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`,
+  run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
+  permission prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop
+  home, one live grant for each session (a session's earlier unused grant is deleted when it asks again, under a lock),
+  and valid only for the session whose id the hook payload carried (`CLAUDE_CODE_SESSION_ID` in the step's shell,
+  measured on Claude Code 2.1.337); a shell with no session id has no grant to use, and the old global grant file is no
+  longer read. What the gate refuses, as far as it can read a command: a word that names the folder or a file in it
+  (a glob that matches into it, a word built at run time that holds its name, a hard link to a grant), a write by the
+  file tools, a recursive read, copy, archive or extraction (`tar`, `zip`, `rsync`, `cp -r`, `grep -r`, `ls -R`, an
+  acting `find`) of the loop home or a folder above it, and a command that sets or unsets `ENGINEERING_LOOP_HOME`. Not
+  seen: code run from a script file, a path a program builds at run time (a name joined from pieces in python, perl or
+  node), a read by the Read tool (it is not sent to the hook), and a grant not deleted when the person denies the
+  prompt (whether Claude Code reports a denied prompt to any hook is unmeasured, and the plugin registers none). A
+  session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant, runs the step
+  where the hook does not see it within ten minutes of a prompt the person denied, or unsets `CLAUDECODE`, `AI_AGENT`
+  and `CHOCK_AGENT_COMMIT`, takes the step without the person; so does a person's own allow rule that Claude Code
+  applies over the hook's `ask` (undocumented). Still holds: the person's review of the project branch at merge.
 - **A feature session in specs layout 2.** The driver runs each feature in its own checkout
-  (`<loop home>/work/<project>/<feature>/`) and the app's `CLAUDE_PROJECT_DIR` names it; the gate judges a call by that
-  checkout's branch, never by one a command names. For such a session it refuses a command whose folder or words name
-  another feature's checkout (or the work folder, which a glob or a remover would take whole), a write in the specs
-  repo outside its own feature folder (another feature's `plan.md`, `result.json`, `verify.md`, `spec.md`,
-  `feature.md`, `claim`, a split's documents), the state files at `[split]/` and `[split]/[feature]/`, a second
-  folder with a feature or split name in use, and in the specs repo a `git commit` that names no file, `commit -a`,
-  `-i` or `--amend`, a stash, and a reset that is not a reset of files of its own folder; a commit that
-  names its own files leaves what another session staged staged. Best effort: a path or an alias built at run time
-  (a git alias, the index file named in the environment), a file the Read tool opens, and a program the gate does not read are not seen;
-  the main clone is no work checkout, so a feature session that names it is judged as it was. A run's tests lock
-  (`[split]/tests-lock.json`, keyed by feature) is judged only for a split that never had a lock and has no feature
-  merged; any other is refused until `check_tests_locked` reads one, and so is a final pull request of a split until
-  `project_verify` judges `[split]/project-verify.md`. Still holds: the driver's checks; the person's review at merge.
+  (`<loop home>/work/<project>/<feature>/`) and the app's `CLAUDE_PROJECT_DIR` names it. The gate judges a call as that
+  feature's, by the checkout's place and not its branch, so leaving the branch does not end the session; and in that
+  checkout it refuses a checkout or switch of a branch, `update-ref`, `symbolic-ref` with a value, `branch -m`. It
+  refuses a command whose folder or words name another feature's checkout (or the work folder, which a glob or a
+  remover would take whole), a write in the specs repo outside its own feature folder (another feature's `plan.md`,
+  `result.json`, `verify.md`, `spec.md`, `feature.md`, `claim`, a split's documents), the state files at `[split]/` and
+  `[split]/[feature]/`, and a second folder with a feature or split name in use. In the specs repo it runs from an
+  allow-list: the reads, `fetch`, `push`, `add`, `commit` with its files named, `rm`, `mv`, a listing of branches and an
+  unstage of its own files; every other git command there (a checkout or restore of files, `apply`, `cherry-pick`,
+  `merge`, `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
+  names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
+  staged. Best effort: a path or an alias built at run time (a git alias, the index file named in the environment), a
+  file the Read tool opens, and a program the gate does not read are not seen; the main clone is no work checkout, so a
+  feature session that names it is judged as it was. A run's tests lock (`[split]/tests-lock.json`, keyed by feature)
+  is judged only for a split that never had a lock and has no feature merged; any other is refused until
+  `check_tests_locked` reads one. A final pull request of a split is judged by `project_verify` on the split's folder.
+  Still holds: the driver's checks; the person's review at merge.
 
 ## The three layers
 

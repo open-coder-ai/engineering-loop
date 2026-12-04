@@ -353,3 +353,92 @@ def loop_names(paths):
     """Return (the project's folder name, its split names, its feature names) of a layout-2 project, for loop_file."""
     features, splits = names_of_project(paths["folder"])
     return (paths["project"],), tuple(sorted(splits)), tuple(sorted(features))
+
+
+SPECS_READS = frozenset({"status", "log", "diff", "show", "ls-files", "ls-tree", "rev-parse", "rev-list", "blame",
+                         "grep", "cat-file", "diff-tree", "diff-index", "diff-files", "describe", "shortlog",
+                         "whatchanged", "show-ref", "for-each-ref", "merge-base", "name-rev", "check-ignore",
+                         "count-objects", "version", "help", "ls-remote"})
+SPECS_WRITES = frozenset({"add", "commit", "rm", "mv", "fetch", "push"})  # their paths and remotes are judged elsewhere
+BRANCH_LISTING = frozenset({"-a", "-r", "-v", "-vv", "-l", "--list", "--show-current", "--all", "--remotes",
+                            "--verbose"})
+
+
+def is_specs_repo(folder, specs):
+    """Say whether a folder is in a specs repo (the resolved paths of the specs repos the loop knows)."""
+    top = loop_paths.production_root(folder)
+    return top is not None and any(same(top, place) for place in specs)
+
+
+def checkout_feature(root):
+    """Return the feature a work checkout is (the loop home's work/<project>/<feature>), else None."""
+    work = work_folder()
+    if not root or not inside(root, work):
+        return None
+    below = os.path.relpath(os.path.realpath(root), work).split(os.sep)
+    return below[1] if len(below) == 2 and below[0] != "." else None
+
+
+RECURSIVE_PROGRAMS = frozenset({"tar", "bsdtar", "pax", "cpio", "rsync", "zip", "unzip", "7z", "7za", "tree", "scp"})
+SEARCHERS = frozenset({"find"})  # recursive, but only reads names unless it runs or writes something
+FIND_ACTS = ("-exec", "-execdir", "-ok", "-okdir", "-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
+RECURSIVE_FLAG = re.compile(r"^-[A-Za-z]*[rR][A-Za-z]*$|^--recursive$|^--directories=recurse$")
+ARCHIVE_FLAG = re.compile(r"^-[A-Za-z]*a[A-Za-z]*$|^--archive$")  # cp -a, rsync -a, scp: recursive
+HOME_ASSIGN = re.compile(r"(?<![\w-])ENGINEERING_LOOP_HOME=(\"[^\"]*\"|'[^']*'|\S*)")
+HOME_UNSET = re.compile(r"(?:\bunset\b|\s-u|\s--unset(?:=|\s+)|\benv\s+-\w*i)\s*ENGINEERING_LOOP_HOME\b")
+HOME_REFUSAL = ("loop settings: ENGINEERING_LOOP_HOME is the loop's own folder, with the grants a person gives; a "
+                "command does not set it to another folder or unset it ({how}).")
+HOME_WORD_REFUSAL = ("loop settings: {word} is the loop's home or a folder above it, and this command {does} "
+                     "everything below it, the folder of the person's grants among it ({how}).")
+
+
+def recursion(tokens):
+    """Return what a simple command does to every file below the folders it names (a phrase), or '': a program that
+    reads or writes a tree (tar, zip, rsync, find that acts), or an option that makes another one recurse."""
+    if not tokens:
+        return ""
+    program = re.split(r"[/\\]", tokens[0])[-1].lower()
+    program = re.sub(r"\.exe$", "", program)
+    options = [token for token in tokens[1:] if token.startswith("-")]
+    if program in RECURSIVE_PROGRAMS:
+        return f"{program} reads or writes"
+    if program in SEARCHERS:
+        return "find acts on" if any(token in FIND_ACTS for token in tokens[1:]) else ""
+    flag = next((token for token in options if RECURSIVE_FLAG.match(token)
+                 and (program not in ("ls", "sort") or "R" in token or token == "--recursive")), None)
+    if flag is None and program in ("cp", "scp", "rsync"):
+        flag = next((token for token in options if ARCHIVE_FLAG.match(token)), None)
+    if flag and program not in ("sort", "sed", "head", "tail", "tr", "uniq", "cut", "diff", "xargs", "env", "git"):
+        return f"{program} {flag} reads or writes"
+    return ""
+
+
+def recursion_words(tokens, folder, how="a command"):
+    """Return the refusal for a recursive command whose folder, or a word of which, is the loop's home or a folder above
+    it: everything below, the per-line grants too, is read or written (a copy, an archive, a search, a listing)."""
+    does = recursion(tokens)
+    if not does:
+        return []
+    home = os.path.realpath(loop_paths.home())
+
+    def wanted(path):
+        """Say whether a resolved path is the loop's home or a folder above it."""
+        return same(path, home) or os.path.normcase(home).startswith(os.path.normcase(path).rstrip(os.sep) + os.sep)
+    hit = words_reaching(tokens[1:], "", folder, wanted)
+    if not hit and wanted(os.path.realpath(folder)):
+        hit = ["the command's folder"]
+    return [HOME_WORD_REFUSAL.format(word=word, does=does, how=how) for word in hit[:1]]
+
+
+def home_override(command, how="a command"):
+    """Return the refusal for a command that sets ENGINEERING_LOOP_HOME to another folder than the session's own, or
+    unsets it: a copy of the home with grants of the agent's own writing would be read by the steps then."""
+    own = os.path.realpath(loop_paths.home())
+    found = []
+    for value in HOME_ASSIGN.findall(command):
+        value = value.strip("\"'")
+        if BUILT.search(value) or not value or os.path.realpath(os.path.expanduser(value)) != own:
+            found.append(value)
+    if found or HOME_UNSET.search(command):
+        return [HOME_REFUSAL.format(how=how)]
+    return []
