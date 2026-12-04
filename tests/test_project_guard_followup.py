@@ -1,6 +1,7 @@
 """Tests for the G3 follow-ups: near-miss preflight lines, how forged lines are matched, fingerprints, resume."""
 import json
 import os
+import pathlib
 import re
 import subprocess
 import sys
@@ -66,7 +67,7 @@ class NearMiss(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             findings = check_backlog.check_folder(folder, os.path.join(folder, "settings.md"))
         self.assertTrue(findings[1], "an empty folder has findings; the near-miss test is in check_folder's list")
-        source = open(check_backlog.__file__, encoding="utf-8").read()
+        source = pathlib.Path(check_backlog.__file__).read_text(encoding="utf-8")
         self.assertIn('guard_scan_findings(text["preflight.md"])', source)
 
 
@@ -192,12 +193,12 @@ class Restored(unittest.TestCase):
             handle.write(binary if binary is not None else text.encode("utf-8"))
 
     def test_a_missing_block_is_rewritten_a_good_one_and_an_unkeyed_item_are_left_alone(self):
-        before = open(os.path.join(self.specs, "003-c", "run-summary.md"), encoding="utf-8").read()
+        before = pathlib.Path(os.path.join(self.specs, "003-c", "run-summary.md")).read_text(encoding="utf-8")
         commit, notes = project_guard.restore_summaries(self.specs, self.specs, self.status)
         self.assertEqual(sorted(os.path.basename(os.path.dirname(path)) for path in commit), ["001-a", "002-b"])
         self.assertEqual(notes, [])
         self.assertEqual(project_guard.summary_problems(self.specs, self.status), [])
-        self.assertEqual(open(os.path.join(self.specs, "003-c", "run-summary.md"), encoding="utf-8").read(), before)
+        self.assertEqual(pathlib.Path(os.path.join(self.specs, "003-c", "run-summary.md")).read_text(encoding="utf-8"), before)
         self.assertFalse(os.path.exists(os.path.join(self.specs, "004-d", "run-summary.md")), "no key: untouched")
 
     def test_an_unreadable_file_is_not_rewritten_not_reported_fixed_and_not_committed(self):
@@ -219,7 +220,7 @@ class Restored(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertRegex(notes[0], r"002-b[/\\]run-summary\.md:5: a line speaks for the guard scan outside")
         self.assertTrue(project_guard.summary_problems(self.specs, {"items": {"W002": self.status["items"]["W002"]}}))
-        text = open(os.path.join(self.specs, "002-b", "run-summary.md"), encoding="utf-8").read()
+        text = pathlib.Path(os.path.join(self.specs, "002-b", "run-summary.md")).read_text(encoding="utf-8")
         self.assertEqual(project_guard.split_blocks(text)[1].__len__(), 1, "the driver's block is there")
 
     def test_an_agent_edit_that_is_not_committed_is_not_committed_by_the_restore(self):

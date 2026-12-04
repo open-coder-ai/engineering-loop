@@ -193,6 +193,24 @@ class VerifyRecord(RepoCase):
         self.assertIn("says '" + "x" * 60 + "...'", out)
         self.assertNotIn("x" * 61, out)
 
+    def test_a_long_requirement_id_cell_is_quoted_to_60_characters_in_every_finding(self):
+        """D2: the id cell was echoed whole in the unknown-id, duplicate-row and result findings."""
+        long_id = "Z" * 90
+        bad = R2.replace("R2", long_id).replace("| pass |", "| PASSED |")
+        for rows, says in (((R1, R2, bad), " is not a requirement in the spec"),
+                           ((R1, R2, bad, bad), " has more than one row"),
+                           ((R1, R2, bad), " result is 'PASSED'")):
+            with self.subTest(says=says):
+                self.record(rows)
+                code, out = self.check()
+                self.assertEqual(code, 1, out)
+                self.assertIn("verify.md: " + "Z" * 60 + "..." + says, out)
+                self.assertNotIn("Z" * 61, out)
+        self.record((R1, R2.replace("R2", long_id).replace("| pass |", "| fail |")))
+        said = "\n".join(verify_record.not_all_pass(self.spec))
+        self.assertIn(("Z" * 60) + "... is 'fail' in verify.md", said)
+        self.assertNotIn("Z" * 61, said)
+
     def test_a_long_result_cell_is_quoted_to_60_characters_like_the_ran_cell(self):
         """CodeQL 3 and 4: the finding echoed an agent-written result cell whole."""
         self.record((R1, R2.replace("| pass |", f"| {'y' * 90} |")))

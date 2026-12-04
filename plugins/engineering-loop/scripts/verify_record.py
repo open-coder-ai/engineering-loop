@@ -300,12 +300,12 @@ def problems(spec_dir, repo=None, rev="HEAD"):
     seen = [cells[0] for cells in table]
     counts, have = collections.Counter(seen), set(seen)
     found += [f"verify.md: {req_id} has no row." for req_id in ids if req_id not in have]
-    found += [f"verify.md: {req_id} has more than one row." for req_id, n in sorted(counts.items()) if n > 1]
-    found += [f"verify.md: {req_id} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
+    found += [f"verify.md: {quoted(req_id)} has more than one row." for req_id, n in sorted(counts.items()) if n > 1]
+    found += [f"verify.md: {quoted(req_id)} is not a requirement in the spec." for req_id in sorted(have - set(ids))]
     index = tracked_index(repo, rev) if repo else None
     locked = locked_names(spec_dir)
     for cells in table:
-        req_id, tests, result, reason = cells[0], cells[2], cells[5].lower(), cells[6]
+        req_id, tests, result, reason = quoted(cells[0]), cells[2], cells[5].lower(), cells[6]
         if result not in RESULTS:
             found.append(f"verify.md: {req_id} result is '{quoted(cells[5])}'; "
                          "it must be exactly pass, fail or cannot tell.")
@@ -499,10 +499,10 @@ def not_all_pass(spec_dir, cannot_tell=False):
     for cells in rows(read(os.path.join(spec_dir, "verify.md")) or ""):
         result = cells[5].lower()
         if result == "fail":
-            found.append(f"{cells[0]} is 'fail' in verify.md. Fix it through the plan stage and verify again.")
+            found.append(f"{quoted(cells[0])} is 'fail' in verify.md. Fix it through the plan stage and verify again.")
         elif result == "cannot tell" and not cannot_tell:
             found.append(
-                f"{cells[0]} is 'cannot tell' in verify.md. The loop may not merge this itself: "
+                f"{quoted(cells[0])} is 'cannot tell' in verify.md. The loop may not merge this itself: "
                 "leave the pull request open for a person."
             )
     return found

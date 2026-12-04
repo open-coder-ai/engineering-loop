@@ -1,6 +1,7 @@
 """Tests for collect_run_summary.py."""
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import tempfile
@@ -192,7 +193,7 @@ class CollectRunSummary(unittest.TestCase):
 
     def test_a_reported_zero_is_kept_and_does_not_block_a_token_limit(self):
         self.record("agent", "--stage", "spec", "--agent", "spec-critic-agent", "--tokens", "0")
-        self.assertIn('"tokens": 0', open(os.path.join(self.spec_dir, ".run", "run-log.jsonl")).read())
+        self.assertIn('"tokens": 0', pathlib.Path(self.spec_dir, ".run", "run-log.jsonl").read_text(encoding="utf-8"))
         self.assertEqual(self.budget("--tokens", "1000")[0], 0)
 
     def test_a_budget_line_with_commas_is_read(self):

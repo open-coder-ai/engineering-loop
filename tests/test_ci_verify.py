@@ -428,8 +428,8 @@ class CiVerify(RepoCase):
             self.record()
             self.save(name)
             for extra in ((), ("--merge",)):
-                self.assertEqual(self.ci(*extra), (2, ["engineering-loop: could not judge: tests-lock.json is not a "
-                                                       "valid tests lock"]), name)
+                self.assertEqual(self.ci(*extra), (2, ["engineering-loop: could not judge: tests-lock.json is not a valid tests lock"]),
+                                 name)
 
     def test_a_historical_lock_outside_the_schema_is_all_pass_failure_and_noted_on_verified(self):
         sha = hashlib.sha256(b"assert export() == 1\n").hexdigest()

@@ -179,6 +179,6 @@ def program_settings(settings):
     found = []
     for setting in settings:
         key, _, value = setting.partition("=")
-        if PUSH_WORD.search(re.sub(r"['\"\\\\]", "", value)):
+        if PUSH_WORD.search(re.sub(r"['\"\\]", "", value)):
             found.append(PROGRAM_REFUSAL.format(key=key))
     return found
