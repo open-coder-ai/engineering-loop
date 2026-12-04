@@ -2978,7 +2978,7 @@ def refuse_live(ctx, status, doing):
     if live:
         raise Refused(f"items are still running ({', '.join(live)}): {doing} once their runs have ended; if a run "
                       f"was killed while it launched its session, a person runs {clear_command(ctx, live[0])}, "
-                      f"which closes the launch on record (the hash record and <item>{MARK}) once its process has "
+                      f"which closes the launch on record (the hash record and the item's {MARK} file) once its process has "
                       "ended, then resumes")
 
 
