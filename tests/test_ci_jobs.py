@@ -7,8 +7,9 @@ import unittest
 from test_workflows import ROOT, read, strip_comments
 
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
-# The slowest shard recorded on a hosted runner: unmeasured until this pull request's first run.
-MEASURED_SHARD_SECONDS = 0
+# The slowest of eight shards on a hosted runner: 1007 s for 456 tests (job 144817360917, pull request 156; the
+# eight ran 2657 tests in 3022 s of job time). One module, test_project_run, took 754 s of it.
+MEASURED_SHARD_SECONDS = 1007
 # Windows: the slowest timed hosted run, 2505 tests in 17243 s (windows-2025, job 142504177237).
 WINDOWS_TESTS, WINDOWS_SECONDS = 2505, 17243
 TESTS = os.path.dirname(os.path.abspath(__file__))
