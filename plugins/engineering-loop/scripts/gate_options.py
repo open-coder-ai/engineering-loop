@@ -155,9 +155,16 @@ def repositories(word, args, beside=True):
 
 
 def push_refspecs(args):
-    """Return the refspecs a git push names: its operands after the repository, or every operand beside a --repo."""
+    """Return the refspecs a git push names, as git reads them: its operands after the first, which is the
+    repository. A --repo names the repository only when no operand does, so it never makes the first a refspec."""
+    return read("push", args)[1][1:]
+
+
+def push_beside_repo(args):
+    """Return the first operand of a git push beside a --repo, as a list: git takes it as the repository, and the
+    gate judges it as a refspec too, so a word that reads as one is never passed unjudged."""
     options, operands, _ = read("push", args)
-    return operands if any(name == "repo" for name, _ in options) else operands[1:]
+    return operands[:1] if any(name == "repo" for name, _ in options) else []
 
 
 def push_repository(args):

@@ -24,8 +24,13 @@ import gate_folders
 import gate_gitargs
 import gate_lines
 import gate_options
+import gate_project_names
+import gate_project_wire
 import gate_readings
+import gate_records
+import gate_seen
 import gate_session
+import gate_step_env
 import gate_push
 import gate_trust
 import gate_unread
@@ -53,6 +58,7 @@ UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
 XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
+STEP_ENV = "<step-env>"  # a step script run with another loop home or specs repo than the session's (gate_step_env)
 SCRIPT = "<script>"  # the text a shell -c or an eval runs, read again for what the gate does not read
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
@@ -630,7 +636,7 @@ def write_json_atomically(path, data):
         raise
 
 
-def mark_hook_seen(repo):
+def mark_hook_seen(repo, session=None):
     """Note in the person's own folder that the gate ran as a hook for this production repo, and how often its
     environment had the item-session mark and the specs repo (hook_environment); never under .run/.
 
@@ -639,7 +645,7 @@ def mark_hook_seen(repo):
     count once. A call waits while the lock changes hands, however long the queue of calls before it: a queue is not a
     stuck lock. A lock older than 30 seconds is taken over; a call is not counted, and says so on stderr, when one
     holder keeps the lock 10 seconds, or once it has used a quarter of the hook's time (10 of 40 seconds), which is
-    kept to judge the call.
+    kept to judge the call. The same counts are kept for the hook input's session_id (gate_seen), beside the totals.
     """
     try:
         root = loop_paths.production_root(repo)
@@ -695,6 +701,9 @@ def mark_hook_seen(repo):
                     counts = {"yes": 0, "no": 0}
                 counts[value] += 1
                 entry[name] = counts
+            sessions = gate_seen.by_session(repos.get(root), session, seen_now)
+            if sessions:
+                entry["sessions"] = sessions
             repos[root] = entry
             write_json_atomically(path, {"repos": repos})
         finally:
@@ -792,12 +801,13 @@ def rule_final_pr(repo, branch, target):
 
 
 def check(repo, event, command="", tests_commit=False, asked=False, message_known=True, head="HEAD", branch=None,
-          target=None):
+          target=None, agent=False):
     """Return the findings for an event; off a loop branch none, unless a pull request or merge check was asked for.
 
     A push check may judge any commit (head) as the named branch, so what is pushed is judged, not what is checked out.
     In project mode (an item.json in the spec folder) the base is the project branch and a pull request or merge is
     judged by its base branch, target: the name, a function that returns it when asked, or None when it is unknown.
+    With agent (a command the hook judges), an item opens no pull request (rule 6): the step merges it.
     """
     named = BRANCH.match(branch or "")
     number = loop_branch(repo) if branch is None else named.group(1) if named else None
@@ -849,6 +859,7 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_default_merge(repo, target() if callable(target) else target)
     if item:
         findings += rule_item_base(item, target() if callable(target) else target, event)
+        findings += [gate_project_wire.ITEM_PR.format(base=item["base"])] if agent and event == "pr" else []
     findings += rule_verified(repo, folder, changed, merge=event == "merge")
     findings += rule_pushed(repo, changed)
     if event == "merge":
@@ -1447,9 +1458,15 @@ def programs(command, cwd, variables=None):
             found += [([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
                       if gate_commands.env_refusal(name, value)]
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
+            gate_step_env.noted(variables, setting)
             continue
         env = {}
         tokens = settled(raw, variables, env)
+        if tokens[:1] == ["unset"]:
+            gate_step_env.noted(variables, unset=tokens[1:])
+        stepped = gate_step_env.changed(raw, tokens, env, variables)
+        if stepped:
+            found.append(([STEP_ENV, *stepped], cwd, text))
         found += [([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
                   if gate_commands.env_refusal(name, value)]
         target = cd_target(tokens) if tokens[:1] in (["cd"], ["pushd"]) else None
@@ -1779,7 +1796,7 @@ def reads_head(args):
     if {"--all", "--mirror", "--tags", "--delete", "-d"} & set(args):
         return False
     refspecs = push_operands(args)
-    return not refspecs or any(spec.lstrip("+").partition(":")[0] in ("HEAD", "@") for spec in refspecs)
+    return not named_specs(args) or any(spec.lstrip("+").partition(":")[0] in ("HEAD", "@") for spec in refspecs)
 
 
 def foreign_tree(word, args, repo):
@@ -2340,7 +2357,7 @@ def push_remote(args, options, where, current):
 
 def bare_specs(args, options, where, current):
     """Return the refspecs a push that names none sends by configuration: remote.<name>.push, a mirror, matching."""
-    if push_operands(args):
+    if named_specs(args):
         return []
     remote = push_remote(args, options, where, current)
     if (push_config(where, options, f"remote.{remote}.mirror", boolean=True) or [""])[-1] == "true":
@@ -2358,10 +2375,8 @@ def pushed_refs(args, current, configured=()):
     """
     if {"delete", "all", "branches", "mirror", "tags"} & push_flags(args):
         return []
-    refspecs = push_operands(args) or list(configured)
-    if not refspecs:
-        return [(current, current)]
-    found = []
+    refspecs = push_operands(args) + ([] if named_specs(args) else list(configured))
+    found = [(current, current)] if not named_specs(args) and not configured else []
     for spec in refspecs:
         source, colon, destination = spec.lstrip("+").partition(":")
         if not source:
@@ -2405,7 +2420,13 @@ def fetched_onto(word, args, where):
 
 
 def push_operands(args):
-    """Return the refspecs a git push names: its operands after the repository (all of them beside a --repo)."""
+    """Return the words of a git push the gate judges as refspecs: its operands after the repository, and the
+    first one too beside a --repo (git takes that one as the repository; a push is bare by named_specs alone)."""
+    return gate_options.push_beside_repo(args) + gate_options.push_refspecs(args)
+
+
+def named_specs(args):
+    """Return the refspecs a git push names as git reads them: none means the push settings say what is sent."""
     return gate_options.push_refspecs(args)
 
 
@@ -2417,7 +2438,7 @@ def reaches_default(args, current, where, options=()):
     if {"all", "branches", "mirror"} & flags:
         return "every branch"
     operands = push_operands(args)
-    for spec in operands or bare_specs(args, options, where, current):
+    for spec in operands + bare_specs(args, options, where, current):
         raw = spec.lstrip("+")
         if raw == "--mirror":
             return "every branch"
@@ -2427,7 +2448,7 @@ def reaches_default(args, current, where, options=()):
         hits = [name for name in names if fnmatch.fnmatchcase(name, destination)]
         if (":" in raw or "*" in raw or "delete" in flags) and hits:
             return hits[0]
-    if not operands and current:
+    if not named_specs(args) and current:
         merge = (push_config(where, options, f"branch.{current}.merge") or [""])[-1]
         upstream = re.sub(r"^refs/heads/", "", merge)
         if upstream in names:
@@ -2579,6 +2600,8 @@ class Judge:
         self.addressed = False
         self.source, self.unseen_files, self.feeds = None, [], False
         self.shadowed = False  # the outer command shadows a name: no substitution in a script it runs is read
+        self.modes = {}  # whether a folder's repo has a project (project_mode)
+        self.project = {}  # the project branch rule's State of each folder, read once (gate_project_wire)
         self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
 
     def run(self, command, cwd, depth=0, hops=0):
@@ -2611,6 +2634,8 @@ class Judge:
                 found += [gate_unread.POSITIONAL_REFUSAL.format(shell=tokens[1])] if judges(folder) else []
             elif tokens[0] == ENV_SET:
                 found.append(ENV_REFUSAL)
+            elif tokens[0] == STEP_ENV:
+                found.append(gate_step_env.REFUSAL.format(script=tokens[1], name=tokens[2]))
             elif tokens[0] == COMMAND_ENV:
                 found += [gate_commands.env_refusal(tokens[1], tokens[2])] \
                     if judges_config(folder, item_branch_known) else []
@@ -2723,7 +2748,7 @@ class Judge:
     def verdict(self, event, folder, text, target=None):
         """Return what the loop's rules say about an event in a folder; target is the pull request's base branch."""
         try:
-            return check(folder, event, text, target=target)
+            return check(folder, event, text, target=target, agent=True)
         except CannotCheck as error:
             return [f"the gate could not check this {event}: {error}"]
 
@@ -2855,6 +2880,9 @@ class Judge:
         found = []
         event = commit_event(word, args)
         where = target if resolved else folder
+        if resolved and self.project_mode(where):
+            found += gate_project_wire.git_found(sent or word, args, options, where, self.project, self.switched,
+                                                 builtins, lambda parsed: gate_trust.other_file(parsed, where))
         if known(where):
             named = [token for token in args if not token.startswith("-")][:1]
             found += [gate_address.SENT.format(word=sent)] if sent and not set(named) <= remote_names(where) else []
@@ -3025,6 +3053,10 @@ class Judge:
             if program != "chmod" else []
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
             found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
+        if program in ("rm", "mv"):
+            found += [STATE_REFUSAL.format(name=token, how=how).replace("specs repo: ", "driver record: ", 1)
+                      for token in paths
+                      if gate_records.holds_records(os.path.realpath(os.path.join(folder, token)), loop_paths.home())]
         in_git = ".git" in os.path.realpath(folder).split(os.sep)
         near = [nearest_folder(folder, token) for token in paths if in_git or re.search(r"hooks|\.git", token)]
         repos = {folder, *near}
@@ -3106,7 +3138,7 @@ class Judge:
             if not gate_unread.item_session():
                 return []
             current = (git(where, "symbolic-ref", "--quiet", "--short", "HEAD", check=False) or "").strip() or None
-            configured = [] if push_operands(args) else bare_specs(args, options, where, current)
+            configured = [] if named_specs(args) else bare_specs(args, options, where, current)
             onto = [target for _, target in pushed_refs(args, current, configured) if target in default_names(where)
                     and not gate_session.is_own_specs(where, self.start)]
             return gate_push.refusal(args, configured) + [
@@ -3117,7 +3149,7 @@ class Judge:
         switched = self.switched.get(os.path.realpath(where))
         if switched is not None:
             current = switched or None
-            follows = os.path.realpath(where) in self.started and reads_head(args) and not push_operands(args)
+            follows = os.path.realpath(where) in self.started and reads_head(args) and not named_specs(args)
             if (not switched and reads_head(args)) or follows:
                 return [f"{UNREADABLE} (a push of HEAD, or with no refspec, follows a git checkout or switch in the "
                         "same command that names no branch, or makes one from a start point and names no refspec: the "
@@ -3125,7 +3157,7 @@ class Judge:
         if any(flag == "--config-env" and PUSH_CONFIG.match(value.partition("=")[0]) for flag, value in
                option_pairs(options)):
             found.append(f"{UNREADABLE} (git --config-env sets a push setting from the environment).")
-        if not push_operands(args) and any(flag == "-c" and value.startswith("engineeringloop.envset=")
+        if not named_specs(args) and any(flag == "-c" and value.startswith("engineeringloop.envset=")
                                            for flag, value in option_pairs(options)):
             found.append(f"{UNREADABLE} (a push with no refspec runs where the command sets the config files git "
                          "reads: GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, HOME, XDG_CONFIG_HOME or GIT_DIR).")
@@ -3135,7 +3167,7 @@ class Judge:
         if moved:
             found.append(f"default-merge: this git push moves the default branch ({moved}). Only a person pushes or "
                          "merges into it.")
-        configured = [] if push_operands(args) else bare_specs(args, options, where, current)
+        configured = [] if named_specs(args) else bare_specs(args, options, where, current)
         found += [gate_address.SET_EARLIER] if self.addressed else []
         found += gate_address.moved(git, where, gate_options.repositories("push", args), option_pairs(options), current)
         found += gate_push.refusal(args, configured)
@@ -3263,13 +3295,7 @@ class Judge:
                 except OSError:
                     continue
                 found.add((stat.st_dev, stat.st_ino))
-        try:
-            for entry in os.scandir(os.path.join(loop_paths.home(), "project-run")):
-                if entry.name.casefold().endswith(".state.json"):
-                    stat = os.stat(entry.path)  # entry.stat() gives a file id of 0 on Windows
-                    found.add((stat.st_dev, stat.st_ino))
-        except OSError:
-            pass
+        found |= gate_records.record_ids(loop_paths.home())
         for name in ("repos.json", *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
@@ -3289,6 +3315,11 @@ class Judge:
             token = plain_name(token)
             path = os.path.realpath(os.path.join(folder, token))
             where = nearest_folder(folder, token)
+            for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
+                ref = gate_records.ref_file(place, above=how in ("rm", "mv"))
+                if ref and self.project_mode(ref[0]):
+                    found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
+                    break
             runs = self.specs_runs(where, any_branch=True)
             found += number_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
             for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
@@ -3302,8 +3333,8 @@ class Judge:
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the grant a person gives at the app's permission prompt "
                                  f"for their own step; only the plugin's hook writes it, no session does ({how}).")
-                elif name.endswith(".state.json"):
-                    if os.path.dirname(path) == os.path.realpath(os.path.join(loop_paths.home(), "project-run")):
+                elif name.endswith((*gate_records.RECORDS, gate_records.MARK)):
+                    if gate_records.home_record(path, loop_paths.home()):
                         refusal = STATE_REFUSAL.format(name=name, how=how)
                         found.append(refusal.replace("specs repo: ", "driver record: ", 1))
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
@@ -3380,7 +3411,7 @@ class Judge:
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
                     in (*STATE_FILES, "item.json", "run-log.jsonl")
-                    or text.rstrip(" .").casefold().endswith(".state.json")]
+                    or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 
     @staticmethod
@@ -3473,10 +3504,37 @@ class Judge:
         A gh api call's words are read once as gh reads them, and every rule reads that one form.
         """
         index, word = subcommand(rest, GH_VALUE_FLAGS)
+        moved = self.project_gh(rest, folder, text)
         if word == "api":
             after, self.unseen_files = self.api_words(rest[index + 1:], folder, text)
             rest = [*rest[:index + 1], *after]
-        return self.contain_gh(rest, folder) + self.gh_rules(rest, folder, text, depth, hops)
+        return moved + self.contain_gh(rest, folder) + self.gh_rules(rest, folder, text, depth, hops)
+
+    def project_mode(self, where):
+        """Say whether the project branch rule holds in a folder: a repo the loop knows or a dry run holds, with a
+        project in it (gate_project_wire.project_mode); read once for each hook call."""
+        key = os.path.realpath(where)
+        if key not in self.modes:
+            self.modes[key] = os.path.isdir(where) and (known(where) or dry_run_sandbox(where) is not None) \
+                and gate_project_wire.project_mode(where, git)
+        return self.modes[key]
+
+    def project_gh(self, rest, folder, text):
+        """Return the project branch rule's refusals for a gh command, by its words as typed (gate_project_gh): in
+        the known repo its -R names, else the folder it runs in, else the session's own known repo."""
+        index, word = subcommand(rest, GH_VALUE_FLAGS)
+        if word is None or word in self.gh_aliases or EXPANSION.search(word) or BRACES.search(word):
+            return []
+        slug = gh_slug(rest)
+        home = self.repo_home(slug, folder) if slug else None
+        roots = [] if home or known(folder) or dry_run_sandbox(folder) is not None else self.known_roots(folder)
+        where = home or (roots[0] if roots else folder)
+        if not self.project_mode(where):
+            return []
+        source = self.source or text
+        before = source[:source.find(text)] if text and text in source else source
+        return gate_project_wire.gh_found(word, rest[index + 1:], where, self.project, self.switched,
+                                          gate_project_wire.reader(folder, before, read))
 
     def api_words(self, args, folder, text):
         """Return (gh api's words in one spelling, the files it reads that the gate cannot read now).
@@ -4003,7 +4061,7 @@ def hook_event_judged():
     reason = ""
     try:
         with within(HOOK_BUDGET):
-            mark_hook_seen(repo)
+            mark_hook_seen(repo, payload.get("session_id"))
             moved = gate_trust.moved_top(repo, known)
             if moved:
                 deny(moved)

@@ -4,6 +4,9 @@ import subprocess
 
 from gate_project_names import HEADS, State, is_project
 
+# The stored settings a rebase reads (gate_project_stored judges them).
+STORED = r"^(sequence\.editor|core\.editor|rebase\.instructionformat|pull\.rebase|branch\..*\.rebase)$"
+
 
 def state_of(repo, run=subprocess.run):
     """Read a repo's State: the branch checked out, its project branches and aliases, push and fetch settings."""
@@ -57,7 +60,16 @@ def state_of(repo, run=subprocess.run):
         return git("rev-parse", "--verify", "--quiet", "--end-of-options", word)[0] == 0
 
     return State(current, rebasing, projects, bare_of(conf, current), fetched, updates[1] == "true" or updates[0] > 1,
-                 aliases, commit, conf, merges, where, template)
+                 aliases, commit, conf, merges, where, template, read_stored(git))
+
+
+def read_stored(git):
+    """Return ((key, value), ...) of the stored settings a rebase reads, keys lower-cased; None when unread."""
+    code, listed = git("config", "--get-regexp", STORED)
+    if code > 1:
+        return None
+    pairs = (line.partition(" ") for line in listed.splitlines() if line.strip())
+    return tuple((name.lower(), value) for name, _, value in pairs)
 
 
 def bare_of(conf, current):

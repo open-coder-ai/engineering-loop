@@ -1,0 +1,67 @@
+"""Refuse a project_step.py or project_run.py command whose environment names another loop home or specs repo than
+the session's own.
+
+A step reads its records (state.json, status.json) from ENGINEERING_LOOP_HOME and the specs repo. A command that
+sets either to a folder the caller wrote could hand a step a forged record. So the variable may not be set for a
+step: as a prefix (VAR=x python project_step.py ...), through env (env VAR=x ..., env -u VAR, env -i), or by an
+earlier assignment, export or unset in the same command line. A value equal to the session's own passes. Not seen:
+a variable set by a file the shell sources, by `declare` or `set -a`, or inside a script the command runs.
+"""
+import os
+
+import loop_paths
+import person_step
+
+SCRIPTS = ("project_step.py", "project_run.py")
+NAMES = ("ENGINEERING_LOOP_HOME", loop_paths.ENV_SPECS)
+NOTED = "<step-env>"  # in the gate's variables: {name: value or None} of each earlier assignment, export or unset
+REFUSAL = ("{script} with {name} set in the command: a step reads its records from the session's own loop home and "
+           "specs repo. Run it without setting {name} (as a prefix, through env, or by an earlier export, "
+           "assignment or unset in the same command line).")
+
+
+def same(name, value):
+    """Say whether a value given to one of the variables is the session's own."""
+    own = os.environ.get(name)
+    if value is None or "$" in value or "`" in value:
+        return False
+    if own is None:
+        return name == NAMES[0] and os.path.realpath(os.path.expanduser(value)) == os.path.realpath(loop_paths.home())
+    return value == own or os.path.realpath(os.path.expanduser(value)) == os.path.realpath(os.path.expanduser(own))
+
+
+def noted(variables, setting=None, unset=()):
+    """Note in the gate's variables each of the two names an assignment, an export or an unset changes."""
+    kept = dict(variables.get(NOTED) or {})
+    kept.update({name: value for name, value in (setting or {}).items() if name in NAMES})
+    kept.update({name: None for name in unset if name in NAMES})
+    if kept:
+        variables[NOTED] = kept
+
+
+def changed(raw, tokens, env, variables):
+    """Return (script, variable) when a simple command runs a step with one of the two variables changed, else None.
+
+    raw: its words as typed; tokens: the same unwrapped; env: its NAME=value prefix; variables: the gate's.
+    """
+    try:
+        called = person_step.script_call(tokens, SCRIPTS) if tokens else None
+    except (IndexError, ValueError):
+        called = None
+    if not called:
+        return None
+    given = {**(variables.get(NOTED) or {}), **{name: value for name, value in env.items() if name in NAMES}}
+    for name in NAMES:
+        if name in given and not same(name, given[name]):
+            return called[0], name
+    if raw and os.path.basename(raw[0]).lower() in ("env", "env.exe"):
+        for at, word in enumerate(raw[1:], 1):
+            if word in ("-i", "-", "--ignore-environment"):
+                return called[0], NAMES[0]
+            named = raw[at + 1] if word in ("-u", "--unset") and at + 1 < len(raw) else word.partition("=")[2] \
+                if word.startswith("--unset=") else word[2:] if word.startswith("-u") and len(word) > 2 else None
+            if named in NAMES:
+                return called[0], named
+            if not word.startswith("-") and "=" not in word:
+                break
+    return None

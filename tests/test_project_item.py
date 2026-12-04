@@ -16,6 +16,8 @@ import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
 
 BASE = "project/demo"
+NO_PR = "in project mode an item opens no pull request"
+STEP = "project_step.py run"
 RULES = "\n## Project rules\n| Rule | Its test | The runner's line |\n| --- | --- | --- |\n" \
         "| P1 | tests/test_export.py | 1 passed |\n"
 FAKE_GH = """#!{python}
@@ -275,15 +277,16 @@ class ItemGate(ItemRepo):
             self.assertIn("does not say its base branch", out)
         self.assertIn("does not say its base branch", self.hook("gh pr create --fill")["permissionDecisionReason"])
 
-    def test_the_hook_stays_silent_for_a_pull_request_into_the_project_branch(self):
+    def test_the_hook_refuses_an_items_pull_request_into_the_project_branch_too(self):
+        # Rule 6 since the project branch rule is wired in: an item opens no pull request, the step merges it.
         for command in (f"gh pr create --base {BASE} --fill", f"gh pr create --base={BASE} --fill",
                         f"gh pr create -B {BASE} --title t --body b"):
-            self.assertIsNone(self.hook(command), command)
+            self.assertIn(NO_PR, self.hook(command)["permissionDecisionReason"], command)
 
     def test_a_merge_is_judged_by_the_base_gh_reports_for_the_pull_request(self):
         head = {"FAKE_GH_HEAD": f"loop/{self.number}-export"}
-        self.assertIsNone(self.hook("gh pr merge 12 --squash", **head, FAKE_GH_BASE=BASE))
-        self.assertIsNone(self.hook("gh api -X PUT repos/o/r/pulls/12/merge", **head, FAKE_GH_BASE=BASE))
+        for command in ("gh pr merge 12 --squash", "gh api -X PUT repos/o/r/pulls/12/merge"):  # only the step merges
+            self.assertIn(STEP, self.hook(command, **head, FAKE_GH_BASE=BASE)["permissionDecisionReason"], command)
         for command in ("gh pr merge 12 --squash", "gh api -X PUT repos/o/r/pulls/12/merge"):
             refused = self.hook(command, **head, FAKE_GH_BASE="main")
             self.assertIn("never into the default branch", refused["permissionDecisionReason"], command)
@@ -353,7 +356,8 @@ class ItemsOneAfterAnother(ItemRepo):
             for event in ("pr", "merge"):
                 code, out, err = self.gate(event, "--base", BASE)
                 self.assertEqual(code, 0, f"{name} {event}: {out}{err}")
-            self.assertIsNone(self.hook(f"gh pr create --base {BASE} --title '[{self.number}] x' --body b"))
+            said = self.hook(f"gh pr create --base {BASE} --title '[{self.number}] x' --body b")
+            self.assertIn(NO_PR, said["permissionDecisionReason"])
             self.assertIsNotNone(self.hook("gh pr create --base main --title x --body b"))
             self.assertEqual(self.gate("pr", "--base", "main")[0], 1)
             self.land(branch)
@@ -532,7 +536,8 @@ class ItemJsonFixed(ItemRepo):
         for event in ("commit", "push", "pr", "merge"):
             code, out, err = self.gate(event, "--base", BASE)
             self.assertEqual(code, 0, f"{event}: {out}{err}")
-        self.assertIsNone(self.hook(f"gh pr create --base {BASE} --fill"))
+        self.assertNotIn(FIXED, self.hook(f"gh pr create --base {BASE} --fill")["permissionDecisionReason"])
+        self.assertIsNone(self.hook("git status"))
 
     def test_a_deleted_item_json_does_not_turn_the_run_into_a_single_run(self):
         os.remove(self.path)
@@ -652,10 +657,12 @@ class ItemBaseNamed(ItemRepo):
                         f"gh pr create -B{BASE} --base main"):
             self.refused(command, "names its base branch more than once")
 
-    def test_a_base_named_twice_with_one_value_or_once_is_silent(self):
+    def test_a_base_named_twice_with_one_value_or_once_is_refused_only_as_an_items_pull_request(self):
         for command in (f"gh pr create --base {BASE} --base {BASE} --fill", f"gh pr create -B {BASE} --base={BASE}",
                         f"gh pr create -B{BASE} --fill"):
-            self.assertIsNone(self.hook(command), command)
+            reason = self.hook(command)["permissionDecisionReason"]
+            self.assertIn(NO_PR, reason, command)
+            self.assertNotIn("more than once", reason, command)
 
     def test_the_last_base_is_the_one_judged_when_the_values_agree(self):
         self.refused("gh pr create --base main --base main", "item base:")
