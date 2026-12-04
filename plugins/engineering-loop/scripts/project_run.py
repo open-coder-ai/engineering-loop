@@ -325,6 +325,9 @@ def parse_features(split):
     """
     found = []
     for name, folder, text in check_backlog.read_features(split):
+        if name.startswith("repair-"):
+            raise Refused(f"the feature folder {folder} is named like a repair item: the driver names its own repair "
+                          "items repair-N, so no feature may take that prefix; rename or remove the folder")
         if loop_features.is_dropped(folder) or not os.path.isfile(os.path.join(folder, loop_paths.APPROVAL_FILE)):
             continue
         _, title, fields, _ = check_backlog.parse_feature(name, text or "")
@@ -952,6 +955,10 @@ def context(args):
     run_dir = os.path.join(loop_paths.home(), "project-run")
     if paths.get("layout") == 2:
         folder = split_folder(paths, split)
+        if re.search(r"^[ \t]*legacy:[ \t]*yes[ \t]*$", read(os.path.join(folder, loop_paths.SPLIT_FILE)) or "",
+                     re.MULTILINE | re.IGNORECASE):  # every entry path: start, resume, reopen, ship, unpark, accept
+            raise Refused(f"the split {split} is a migrated, finished layout-1 project (legacy: yes in split.md): "
+                          "the driver does nothing with it")
         try:
             key = loop_paths.run_key(paths, split)
         except loop_paths.NotSet as error:
@@ -2480,6 +2487,16 @@ def progressed(ctx, spec):
                for ref in ("refs/heads/loop/{}", "refs/remotes/origin/loop/{}"))
 
 
+def own_result(ctx, entry, spec, item):
+    """Return the item's result.json, in layout 2 only once a session of this driver has run for it.
+
+    A result.json already in a feature folder before the driver's first session was not made by that session.
+    """
+    if layout2(ctx) and not entry.get("attempts"):
+        return None
+    return result_of(spec, item, layout2(ctx))
+
+
 def drive_item(ctx, status, item, prompt):
     """Run sessions for one item until it has a result or has ended twice without one; set its state.
 
@@ -2489,7 +2506,7 @@ def drive_item(ctx, status, item, prompt):
     starts, so neither resets when the driver restarts.
     """
     entry, spec = open_item(ctx, status, item)
-    while not result_of(spec, item, layout2(ctx)):
+    while not own_result(ctx, entry, spec, item):
         why, spec = attempt_check(ctx, entry, spec)
         if why:
             entry.update(state="failed", reason=why)
@@ -2530,6 +2547,11 @@ def open_item(ctx, status, item):
     return entry, spec_for(ctx, item, entry["floor"])
 
 
+def registered_repair(status, item):
+    """Say whether the item is the repair item the driver registered (status["repair"]), not a name that looks so."""
+    return (status.get("repair") or {}).get("item") == item
+
+
 def mark_feature(ctx, status, item, entry):
     """At a feature's first run: judge its approval, name its folder in the entry, and note whether the run writes spec.
 
@@ -2537,8 +2559,11 @@ def mark_feature(ctx, status, item, entry):
     spec stage write spec.md (own_spec): that one unlisted file is tolerated by check_feature, and nothing else is.
     """
     entry["spec"] = item
-    if item.startswith("repair-") or entry.get("own_spec") is not None:
+    if registered_repair(status, item) or entry.get("own_spec") is not None:
         return
+    if os.path.exists(os.path.join(spec_dir(ctx, item), "result.json")):  # nothing the driver did not ask for counts
+        raise Stopped(f"the feature {item} holds a result.json before the driver's first session for it: a stale, "
+                      "moved or foreign result is never counted", "a person to look at the folder and remove it")
     check_feature(ctx, status, item, entry)
     record = read_json(os.path.join(spec_dir(ctx, item), loop_paths.APPROVAL_FILE)) or {}
     entry["own_spec"] = "spec.md" not in (record.get("files") or {})
@@ -2558,7 +2583,7 @@ def attempt_check(ctx, entry, spec):
 def check_item(ctx, status, item, entry):
     """Check the project's approval, and in layout 2 the feature's own too, before a session or a delivery."""
     check_project(ctx, status["approval"])
-    if layout2(ctx) and not item.startswith("repair-"):
+    if layout2(ctx) and not registered_repair(status, item):
         check_feature(ctx, status, item, entry)
 
 
@@ -2932,10 +2957,6 @@ def prepare(args):
     """Return the context, with the backlog read, for start and resume."""
     ctx = context(args)
     if layout2(ctx):
-        if re.search(r"^[ \t]*legacy:[ \t]*yes[ \t]*$", read(os.path.join(ctx["project_dir"], loop_paths.SPLIT_FILE))
-                     or "", re.MULTILINE | re.IGNORECASE):
-            raise Refused(f"the split {ctx['split']} is a migrated, finished layout-1 project (legacy: yes in "
-                          "split.md): the driver neither starts nor runs it")
         backlog = parse_features(ctx["project_dir"])
         if not backlog:
             raise Refused(f"the split {ctx['split']} has no approved feature to run (a feature is approved with "

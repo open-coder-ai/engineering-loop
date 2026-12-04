@@ -206,6 +206,17 @@ class Backlog(Layout2Case):
             project_run.prepare(self.args("release-1"))
         self.assertIn("legacy", str(caught.exception))
 
+    def test_a_legacy_split_refuses_every_command_that_reads_its_state(self):
+        folder = self.split("release-1", features=("alpha",), approved=("alpha",))
+        write(folder, "split.md", "kind: project\nlegacy: yes\n")
+        for words in (("reopen",), ("ship",), ("unpark", "--feature", "alpha"), ("accept",), ("status",),
+                      ("clear-session", "--feature", "alpha")):
+            out, err = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                code = project_run.main([*words, "--repo", self.repo, "--specs", self.specs, "--split", "release-1"])
+            self.assertEqual(code, 2, words)
+            self.assertIn("legacy: yes", err.getvalue(), words)
+
     def test_a_split_with_no_approved_feature_refuses(self):
         self.split("release-1", features=("alpha",))
         with self.assertRaises(project_run.Refused) as caught:
@@ -279,6 +290,28 @@ class Approval(Layout2Case):
         with self.assertRaises(project_run.Stopped) as caught:
             project_run.check_feature(self.ctx1, status, "alpha")
         self.assertIn("split documents other than", caught.exception.reason)
+
+    def test_a_result_that_predates_the_drivers_first_session_never_counts(self):
+        spec = os.path.join(self.folder, "alpha")
+        write(spec, "result.json", json.dumps({"feature": "alpha", "state": "merged", "commit": "a" * 40}))
+        with self.assertRaises(project_run.Stopped) as caught:
+            project_run.mark_feature(self.ctx1, self.status, "alpha", project_run.new_item())
+        self.assertIn("before the driver's first session", caught.exception.reason)
+        fresh = project_run.new_item()
+        self.assertIsNone(project_run.own_result(self.ctx1, fresh, spec, "alpha"))  # no session has run
+        self.assertIsNotNone(project_run.own_result(self.ctx1, {**fresh, "attempts": 1}, spec, "alpha"))
+
+    def test_a_person_made_repair_name_is_refused_and_is_never_the_registered_repair(self):
+        self.split("release-1", features=("alpha", "repair-7"), approved=("alpha", "repair-7"))
+        with self.assertRaises(project_run.Refused) as caught:
+            project_run.parse_features(self.folder)
+        self.assertIn("repair-7", str(caught.exception))
+        write(self.folder, "repair-7/spec.md", "edited after approval\n")
+        self.ctx1["backlog_check"] = [sys.executable, "-c", "pass"]
+        with self.assertRaises(project_run.Stopped):
+            project_run.check_item(self.ctx1, self.status, "repair-7", {"own_spec": False})
+        self.status["repair"] = {"item": "repair-1", "prompt": "p"}
+        project_run.check_item(self.ctx1, self.status, "repair-1", {})  # the driver's own repair has no approval
 
     def test_the_runs_own_spec_is_tolerated_only_when_the_feature_was_approved_without_one(self):
         write(self.folder, "alpha/spec.md", "The run's own spec.\n")
