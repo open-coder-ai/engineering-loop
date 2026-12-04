@@ -1,12 +1,12 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Five commands are a person's: `check_backlog.py approve`, and `project_run.py` `accept`, `unpark`, `clear-session`
-and `resume --lift-stop`. In a
+Seven commands are a person's: `check_backlog.py approve`, `loop_features.py ship`, `project_step.py reopen`, and
+`project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`. In a
 person's own terminal they run as they always have. In an agent's shell they run only with a grant the plugin's
 PreToolUse hook wrote when it sent that exact command to the person's permission prompt (answer `ask`): the person's
 Allow is the step. A grant names one command line (the script, its words and the folder it runs in), lasts
-GRANT_SECONDS, is used once, and is replaced by the next (per-line grants: one file per line, one live grant per
-session, valid only for the session that asked). It guards a cooperating agent only (SECURITY.md).
+GRANT_SECONDS, is used once, and is one file per line in GRANT_DIR (one live grant per session, valid only for the
+session that asked). It guards a cooperating agent only (SECURITY.md).
 """
 import hashlib
 import json
@@ -17,13 +17,14 @@ import time
 
 import loop_paths
 
-STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume")}
+STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume"),
+         "loop_features.py": ("ship",), "project_step.py": ("reopen",)}
 FLAGGED = {"resume": "--lift-stop"}  # a command that is a person's step only with this word: plain resume is not
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
 GRANT_NAMES = (GRANT_NAME, USED_NAME)
 GRANT_DIR = "person-step-grants"  # one file per command line: <GRANT_DIR>/<line digest[:32]>.json, used: .used.json
-LINE_GRANTS = False  # write and read the per-line folder; the gate turns it on when it protects GRANT_DIR (layout 2)
+LINE_GRANTS = True  # one file per line in GRANT_DIR, which the gate protects; False reads only the old global file
 SESSION_ENV = "CLAUDE_CODE_SESSION_ID"  # measured: a Bash child sees the id the hook payload's session_id carries
 GRANT_SECONDS = 600
 ASK_MODES = ("default", "acceptEdits", "auto", "plan")  # the modes in which a call that asks reaches a person
@@ -39,6 +40,10 @@ WHAT = {
     "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
                      "check first that no agent session of that item is still running",
     "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
+    "ship": "record that the final pull request of split {target} merged, so the split takes no more features and "
+            "no runs",
+    "reopen": "reopen the finished split {target}: its project-verify.md record is superseded, no feature runs until "
+              "it is, and the next finish needs a full suite run on the new head",
 }
 
 
@@ -105,7 +110,8 @@ def line_digest(script, words, folder):
 
 
 def target(words):
-    """Return what a step acts on, as the prompt names it: the folder approved, the repo, or the parked item."""
+    """Return what a step acts on, as the prompt names it: the folder approved (with the features and the file to read
+    for each), the repo, the parked item or feature, or the split."""
     def value(flag):
         for index, word in enumerate(words):
             if word == flag and index + 1 < len(words):
@@ -115,9 +121,15 @@ def target(words):
         return None
     if words[0] == "approve":
         folder = next((word for word in words[1:] if not word.startswith("-") and word != value("--by")), "?")
-        return f"{folder} as {value('--by') or '?'}"
+        named = [name for name in (value("--features") or "").split(",") if name]
+        reads = "".join(f" (feature {name}: read {os.path.join(folder, name, 'feature.md')})" for name in named)
+        return f"{folder}{reads} as {value('--by') or '?'}"
     if words[0] in ("unpark", "clear-session"):
-        return f"{value('--item') or '?'} in repo {value('--repo') or '.'}"
+        return f"{value('--feature') or value('--item') or '?'} in repo {value('--repo') or '.'}"
+    if words[0] == "ship":
+        return next((word for word in words[1:] if not word.startswith("-") and word != value("--repo")), "?")
+    if words[0] == "reopen":
+        return f"{value('--split') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"
 
 
@@ -226,18 +238,15 @@ def use_grant(script, words, folder=None, now=None, environ=None):
 
     It is marked used (moved aside) before the step acts, so it never serves twice; a grant for another command line
     is left as it is. A per-line grant (LINE_GRANTS) is valid only for the session that asked: this process's session
-    id (SESSION_ENV) must equal the grant's, and a process with none is refused. The global grant is checked the same
-    way only when both ids are known (best-effort: a hook that sent no id, or a shell that cannot read its own, is not
+    id (SESSION_ENV) must equal the grant's, and a process with none is refused; no other file is read then, so a
+    shell with no session id has no grant to use. The old global grant (LINE_GRANTS off) is checked the same way only
+    when both ids are known (best-effort: a hook that sent no id, or a shell that cannot read its own, is not
     refused here).
     """
     digest = line_digest(script, words, folder or os.getcwd())
     line = LINE_GRANTS
     path = line_path(digest) if line else grant_path()
     raw, record = read_grant(path)
-    if record is None and line:
-        line = False
-        path = grant_path()
-        raw, record = read_grant(path)
     if record is None:
         return "no grant from the app's permission prompt is waiting"
     if record.get("line_sha256") != digest:

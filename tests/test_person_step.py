@@ -24,6 +24,7 @@ MODES_THAT_ASK = ("auto", "default", "acceptEdits", "plan")
 MODES_WITHOUT_PROMPT = ("bypassPermissions", "dontAsk", None, "")
 AGENT = test_project_unpark.AGENT
 SESSION = os.environ.get("CLAUDE_CODE_SESSION_ID", "s-1")  # the id a step's own shell reads; the grant's must match
+AGENT_IN_SESSION = {**AGENT, person_step.SESSION_ENV: SESSION}  # an agent's shell that names its own session
 
 
 class Hook(unittest.TestCase):
@@ -48,8 +49,12 @@ class Hook(unittest.TestCase):
         return json.loads(out) if out.strip() else None
 
     def grant(self):
-        """Return the grant record on disk, or None."""
-        return person_step.read_grant(os.path.join(self.home, person_step.GRANT_NAME))[1]
+        """Return the newest unused per-line grant record on disk, or None."""
+        folder = os.path.join(self.home, person_step.GRANT_DIR)
+        records = [person_step.read_grant(os.path.join(folder, name))[1]
+                   for name in (os.listdir(folder) if os.path.isdir(folder) else [])
+                   if name.endswith(".json") and not name.endswith(".used.json")]
+        return max((record for record in records if record), key=lambda record: record["granted_at"], default=None)
 
     def test_each_step_asks_in_auto_and_default_and_records_a_grant(self):
         for command, step in (("python3 ../scripts/project_run.py unpark --item W002 --repo .", "unpark"),
@@ -125,26 +130,79 @@ class Hook(unittest.TestCase):
             self.assertEqual(said and said["hookSpecificOutput"]["permissionDecision"], "deny", tool)
 
 
+    def test_ship_and_reopen_are_a_persons_steps_and_the_prompt_names_the_split(self):
+        for command, needle in (("python3 loop_features.py ship release-1 --repo prod",
+                                 "the final pull request of split release-1"),
+                                ("python3 project_step.py reopen --split release-1 --repo prod",
+                                 "reopen the finished split release-1 in repo prod"),
+                                ("python3 ../scripts/project_step.py reopen --split r2", "split r2 in repo .")):
+            for mode in MODES_THAT_ASK:
+                said = self.answer(command, mode)
+                self.assertEqual(said and said["hookSpecificOutput"]["permissionDecision"], "ask", (command, mode))
+                self.assertIn(needle, said["permissionDecisionReason"])
+            self.assertIn(self.grant()["step"].split()[-1], ("ship", "reopen"))
+        for mode in MODES_WITHOUT_PROMPT:
+            said = self.answer("python3 loop_features.py ship release-1", mode)
+            self.assertEqual(said["hookSpecificOutput"]["permissionDecision"], "deny", mode)
+
+    def test_the_other_commands_of_those_scripts_are_no_step(self):
+        for command in ("python3 loop_features.py add --name csv-export", "python3 loop_features.py list --open",
+                        "python3 loop_features.py migrate", "python3 project_step.py run --feature csv-export",
+                        "python3 project_step.py finish --split release-1", "python3 project_step.py tip"):
+            self.assertIsNone(self.answer(command), command)
+        self.assertIsNone(self.grant())
+
+    def test_the_prompt_names_the_feature_for_feature_flags(self):
+        for word in ("unpark", "clear-session"):
+            said = self.answer(f"python3 project_run.py {word} --feature csv-export --repo prod")
+            self.assertIn("csv-export in repo prod", said["permissionDecisionReason"], word)
+
+    def test_the_prompt_for_approve_lists_each_named_feature_and_the_file_to_read(self):
+        said = self.answer("python3 check_backlog.py approve specs/demo/release-1 --features csv-export,login --by Dev")
+        reason = said["permissionDecisionReason"]
+        self.assertIn(os.path.join("specs/demo/release-1", "csv-export", "feature.md"), reason)
+        self.assertIn(os.path.join("specs/demo/release-1", "login", "feature.md"), reason)
+        self.assertIn("as Dev", reason)
+
+    def test_a_grant_is_one_file_in_the_folder_and_no_global_file_is_written(self):
+        self.answer("python3 project_run.py accept --repo .")
+        self.assertEqual(os.listdir(self.home), [person_step.GRANT_DIR])
+        self.assertEqual(len(os.listdir(os.path.join(self.home, person_step.GRANT_DIR))), 1)
+
+    def test_a_second_ask_from_one_session_leaves_one_live_grant(self):
+        self.answer("python3 project_run.py unpark --item W002 --repo .")
+        self.answer("python3 project_run.py unpark --item W003 --repo .")
+        self.assertEqual(len(os.listdir(os.path.join(self.home, person_step.GRANT_DIR))), 1)
+        self.assertEqual(self.grant()["line_sha256"], person_step.line_digest(
+            "project_run.py", ["unpark", "--item", "W003", "--repo", "."], self.work))
+
+
 class Unpark(test_project_unpark.Unpark):
     """unpark runs in an agent's shell only on a fresh, unused grant for its own command line."""
 
     WORDS = ["unpark", "--item", "W002", "--repo"]
 
-    def give(self, words=None, age=0):
-        """Record a grant as the hook does, for these words (default: this test's unpark), granted age seconds ago."""
+    def give(self, words=None, age=0, folder=None, forged=False):
+        """Record a grant as the hook does, for these words (default: this test's unpark), granted age seconds ago.
+
+        forged: file it where this test's own line is looked for, so the grant found there is for another line.
+        """
         with mock.patch.dict(os.environ, AGENT):
-            person_step.write_grant("project_run.py", words or [*self.WORDS, self.repo], os.getcwd(),
-                                    "python3 project_run.py unpark", "toolu_1", SESSION)
-            path = person_step.grant_path()
-            with open(path, encoding="utf-8") as handle:
-                record = json.load(handle)
+            record = person_step.write_grant("project_run.py", words or [*self.WORDS, self.repo], folder or os.getcwd(),
+                                             "python3 project_run.py unpark", "toolu_1", SESSION)
+            path = person_step.line_path(record["line_sha256"])
             record["granted_at"] -= age
+            if forged:
+                os.remove(path)
+                path = person_step.line_path(person_step.line_digest("project_run.py", [*self.WORDS, self.repo],
+                                                                     os.getcwd()))
             with open(path, "w", encoding="utf-8") as handle:
                 json.dump(record, handle)
+            return record
 
     def refused(self, needle):
         """Run unpark in an agent's shell and show it is refused for the reason given, and the item stays parked."""
-        code, out = self.unpark(AGENT)
+        code, out = self.unpark(AGENT_IN_SESSION)
         self.assertEqual(code, 2, out)
         self.assertIn("unpark is for a person's own terminal, or the app's permission prompt", out)
         self.assertIn(needle, out)
@@ -152,20 +210,20 @@ class Unpark(test_project_unpark.Unpark):
         self.assertEqual(self.states()["W002"], "parked")
 
     def test_a_matching_fresh_grant_lets_unpark_run_in_an_agents_shell_once(self):
-        self.give()
-        code, out = self.unpark(AGENT)
+        record = self.give()
+        code, out = self.unpark(AGENT_IN_SESSION)
         self.assertEqual(code, 0, out)
         self.assertIn("accepted W002's tests lock", out)
         with mock.patch.dict(os.environ, AGENT):
-            self.assertFalse(os.path.exists(person_step.grant_path()))
-            self.assertTrue(os.path.exists(person_step.grant_path(person_step.USED_NAME)))
+            self.assertFalse(os.path.exists(person_step.line_path(record["line_sha256"])))
+            self.assertTrue(os.path.exists(person_step.line_path(record["line_sha256"], used=True)))
         self.resume()
         self.assertEqual(self.states()["W002"], "merged", self.status["items"]["W002"]["reason"])
 
     def test_a_used_grant_does_not_serve_again(self):
         self.give()
-        self.assertEqual(self.unpark(AGENT)[0], 0)
-        code, out = self.unpark(AGENT)  # refused on the grant, before the item's state is read
+        self.assertEqual(self.unpark(AGENT_IN_SESSION)[0], 0)
+        code, out = self.unpark(AGENT_IN_SESSION)  # refused on the grant, before the item's state is read
         self.assertEqual(code, 2, out)
         self.assertIn("no grant from the app's permission prompt is waiting", out)
 
@@ -177,14 +235,14 @@ class Unpark(test_project_unpark.Unpark):
         self.refused("not from the last 10 minutes")
 
     def test_a_grant_for_another_command_line_refuses_and_stays(self):
-        self.give(words=["unpark", "--item", "W003", "--repo", self.repo])
+        record = self.give(words=["unpark", "--item", "W003", "--repo", self.repo], forged=True)
         self.refused("the waiting grant is for another command line")
         with mock.patch.dict(os.environ, AGENT):
-            self.assertTrue(os.path.exists(person_step.grant_path()))
+            self.assertTrue(os.path.exists(person_step.line_path(
+                person_step.line_digest("project_run.py", [*self.WORDS, self.repo], os.getcwd()))))
 
     def test_a_grant_for_another_folder_refuses(self):
-        with mock.patch.dict(os.environ, AGENT):
-            person_step.write_grant("project_run.py", [*self.WORDS, self.repo], self.repo, "x", "t", "s")
+        self.give(folder=self.repo, forged=True)
         self.refused("the waiting grant is for another command line")
 
 
@@ -195,7 +253,8 @@ class Approve(test_check_backlog.Approval):
         folder = self.build()
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        env = {**test_check_backlog.PERSON, "CLAUDECODE": "1", "ENGINEERING_LOOP_HOME": home.name}
+        env = {**test_check_backlog.PERSON, "CLAUDECODE": "1", "ENGINEERING_LOOP_HOME": home.name,
+               person_step.SESSION_ENV: SESSION}
         code, out = self.approve(folder, env=env)
         self.assertEqual(code, 1, out)
         self.assertIn("no grant from the app's permission prompt is waiting", out)
@@ -321,13 +380,22 @@ class LineGrants(unittest.TestCase):
     def test_the_global_grant_stays_readable_and_is_bound_where_both_ids_are_known(self):
         person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", "s-1", line=False)
         self.assertEqual(os.listdir(self.home), [person_step.GRANT_NAME])
-        self.assertIn("another session", self.use(session="s-2"))
-        self.assertIsNone(self.use(session=None))  # best-effort for the old file: the shell's id is unknown
+        with mock.patch.object(person_step, "LINE_GRANTS", False):
+            self.assertIn("another session", self.use(session="s-2"))
+            self.assertIsNone(self.use(session=None))  # best-effort for the old file: the shell's id is unknown
 
-    def test_the_global_grant_is_read_when_no_line_grant_is_waiting(self):
+    def test_the_global_grant_is_not_read_when_line_grants_are_on(self):
         person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", "s-1", line=False)
-        self.assertIsNone(self.use(session="s-1"))
-        self.assertTrue(os.path.exists(os.path.join(self.home, person_step.USED_NAME)))
+        for session in ("s-1", None):  # no fallback: a shell with no session id has no grant to use
+            self.assertIn("no grant from the app's permission prompt is waiting", self.use(session=session))
+        self.assertTrue(os.path.exists(os.path.join(self.home, person_step.GRANT_NAME)))
+        self.assertFalse(os.path.exists(os.path.join(self.home, person_step.USED_NAME)))
+
+    def test_line_grants_are_on_by_default(self):
+        self.assertTrue(person_step.LINE_GRANTS)
+        with mock.patch.object(person_step, "LINE_GRANTS", True):
+            record = person_step.write_grant("project_run.py", self.WORDS, self.work, "x", "t", "s-1")
+        self.assertEqual(self.files(), [record["line_sha256"][:32] + ".json"])
 
     def test_the_folder_is_not_written_or_read_until_the_gate_protects_it(self):
         with mock.patch.object(person_step, "LINE_GRANTS", False):
