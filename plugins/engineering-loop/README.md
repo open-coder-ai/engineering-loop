@@ -121,6 +121,7 @@ skills/
   ship/     SKILL.md                      borrows the implementer agent from build
   retro/    SKILL.md
   idea-to-pr/ SKILL.md  agents/ backlog-challenger-agent.md
+  project-lead/ SKILL.md                  leads an approved project from your session through project_step.py
   dry-run/  SKILL.md                      the whole loop on a built-in use case, in a local sandbox
 scripts/    loop_paths.py  check_coverage.py  check_sizing.py  check_tests_locked.py  select_checks.py  check_task.py
             verify_record.py  verify_checkout.py  collect_run_summary.py  loop_gate.py  loop_git.py  merge_policy.py
