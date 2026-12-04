@@ -16,19 +16,43 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  script-tests:
+  script-tests-shard:
     runs-on: ubuntu-24.04
-    # The driver tests run real git and subprocess stand-ins. The full suite took 2430 s (40.5 min, 2174 tests) on
-    # a 4-CPU Linux machine, the most recorded (pull request 116: 1890 s); 60 minutes leaves about 48% over it.
-    # tests/test_ci_jobs.py keeps this above the measured time.
-    timeout-minutes: 60
+    # The driver tests run real git and subprocess stand-ins. As one job the suite took 47 to 53 minutes on hosted
+    # runners and was cancelled at 60, so it runs as shards: tools/test_shards.py puts every tests/test_*.py module in
+    # exactly one of them (sorted by name, every eighth module). tests/test_ci_jobs.py keeps the matrix and the
+    # count the same, the shards' union equal to the discovered suite, and this limit above the slowest shard.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Unit tests for the check scripts
-        run: python3 -m unittest discover -s tests
+      - name: Unit tests for the check scripts, one shard
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: python3 tools/test_shards.py "$SHARD" 8
+
+  script-tests:
+    # The check a pull request waits on. It runs whatever the shards did (a job that is skipped would read as
+    # passed) and passes only when every shard passed.
+    needs: script-tests-shard
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Every shard of the unit tests passed
+        env:
+          SHARDS: ${{ needs.script-tests-shard.result }}
+        run: test "$SHARDS" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
       - name: Generated manifests are current
         # A pull request is checked against its base branch; a push against the commit before it (main is already
         # the pushed commit), or HEAD~1 when GitHub gives no earlier commit (all zeros on a new branch).

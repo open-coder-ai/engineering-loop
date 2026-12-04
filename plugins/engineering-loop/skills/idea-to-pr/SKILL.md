@@ -67,10 +67,20 @@ what is marked, so that `check` and the challenger judge the finished folder.
    project check packs: `rules.md`, `checks/`.
 6. **Human checks.** Everything only a person can do: `human-checks.md`, each tied to its items; with a design, one
    per screen, tied to the items that build it.
-7. **Backlog.** Split, size, order into milestones: `backlog.md`. In an empty repo the first item is a skeleton. For a
-   repo that has code, start `engineering-loop:explorer-agent` first (as the plan skill does) and write the backlog
-   from what exists, with no skeleton.
-8. **Preflight.** Repo, CI, guardrails, key names, agent tool, commands allowed, budget, phases: `preflight.md`.
+7. **Repository, then backlog.** Before the backlog, so the folder is approved once: write `preflight.md`'s
+   repository lines (production repo and default branch, install and test commands, CI) and run
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" repo [project]` from the production repo. It runs only
+   preflight's repository checks (origin has the default branch, read from origin itself; the specs repo has a
+   remote; a CI workflow runs on pull requests; the test commands pass on origin's default branch) and needs no
+   approval. For a new repository, draft the bootstrap in the production repo: a CI workflow on pull requests into
+   the default branch, the test folders and one passing test, named in `preflight.md`'s commands. The person commits
+   and pushes it to the default branch (the gate refuses your push there) and gives the specs repo a remote; run
+   `repo` again until every line passes, and report a FAIL that only the person can settle. Then split, size and
+   order the items into milestones on top of what is there: `backlog.md`. With the bootstrap in place no item builds
+   the tests, so there is no skeleton item (only a repo with no working test command needs one). For a repo that
+   has code, start `engineering-loop:explorer-agent` first (as the plan skill does) and write the backlog from what
+   exists.
+8. **Preflight.** The rest of `preflight.md`: guardrails, key names, agent tool, commands allowed, budget, phases.
    Item merges stay `pr-only`; only a person sets otherwise.
 9. **Check.** Run `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]` and fix what it
    refuses. Then start `engineering-loop:backlog-challenger-agent` with the project folder, the repo and the path of

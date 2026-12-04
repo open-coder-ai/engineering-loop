@@ -630,7 +630,8 @@ def hook_counts(entry, name):
 def hook_marks(add, production):
     """Add the check that every hook call the gate counted in the production repo on a loop branch saw the driver's
     item-session mark, and print with it how often it saw the specs repo (loop_gate.mark_hook_seen counts each call
-    the matcher sends whose input it can read, once it holds the note's lock; one that waits 10 s is not counted)."""
+    the matcher sends whose input it can read, once it holds the note's lock; one whose lock one holder keeps 10 s,
+    or that spends a quarter of the hook's time waiting, is not counted)."""
     try:
         with open(os.path.join(loop_paths.home(), "hook-seen.json"), encoding="utf-8") as handle:
             entry = json.load(handle)["repos"][loop_paths.production_root(production)]
