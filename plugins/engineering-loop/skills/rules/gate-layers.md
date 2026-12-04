@@ -66,9 +66,13 @@ Each class of evasion found in the review rounds that is still open, once, with 
   person's `project_run.py clear-session --item [W00N]` closes a launch a killed run left; it refuses while the run or
   the session on record is alive (process id and start time). Still open: a run killed after it started a session
   and before it recorded the session's process leaves a launch that names no process, which `clear-session` closes
-  on the person's word that no session of the item is left; and a stop request a person left, deleted or rewritten
-  before a step reads it, is not recorded as that person's stop, so `project_step.py resume` lifts it. Still holds:
-  the hash record, for the launches; the person.
+  on the person's word that no session of the item is left. The stop request sits in the loop home too, beside
+  `*.state.json`: `project_run.py stop` from an agent's shell never replaces a person's request, and once a step or
+  the driver has read a person's request the stop is a fact of its own in `status.json` (`person_stop`), which no
+  later stop, park or resume removes; only the person's `project_run.py resume --lift-stop` does. But a request
+  deleted or rewritten in the loop home before a step reads it is never recorded as that person's stop. Its
+  deletion is covered by the gate rule a later item adds, with the markers; until then it is a limit. Still holds:
+  the hash record, for the launches and for a stop already read; the person.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`

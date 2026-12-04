@@ -2501,7 +2501,7 @@ def loop(ctx, status, backlog, preflight=False):
     while True:
         status["stopped"] = None
         try:
-            stop_requested(ctx)
+            stop_requested(ctx, status)
             item, prompt = next_item(ctx, status, backlog, preflight)
             preflight = False
             if item is None:
@@ -2521,34 +2521,44 @@ def loop(ctx, status, backlog, preflight=False):
             raise
 
 
-PERSON = "person"  # in status.json, a stop's "by": a person made it, so only a person lifts it
+PERSON = "person"  # in a stop request: a person left it, from their own terminal
+PERSON_STOP = "person_stop"  # in status.json: a person stopped the project; no later stop or resume removes it
 
 
-def stop_requested(ctx):
-    """Raise the stop a stop request asks for, and remove the request; a person's request is a person's stop."""
+def stop_requested(ctx, status):
+    """Raise the stop a stop request asks for, and remove the request.
+
+    A person's request is recorded as a fact of its own (status[PERSON_STOP]), apart from the latest stop's reason:
+    whatever stops or parks the project afterwards, it stays until that person lifts it.
+    """
     if not os.path.exists(ctx["stop_file"]):
         return
     person = PERSON in (read(ctx["stop_file"]) or "").split()
     with contextlib.suppress(OSError):
         os.remove(ctx["stop_file"])
-    stop = Stopped("a stop request was left by a person" if person else "a stop request was left",
-                   f"the person to run {lift_command(ctx)} in their own terminal, or to allow it at the app's "
-                   "permission prompt; then resume" if person else "a person to resume")
-    stop.by = PERSON if person else None
-    raise stop
+    if person:
+        status[PERSON_STOP] = {"at": now()}
+    raise Stopped("a stop request was left by a person" if person else "a stop request was left",
+                  f"the person to run {lift_command(ctx)} in their own terminal, or to allow it at the app's "
+                  "permission prompt; then resume" if person else "a person to resume")
 
 
 def stop_entry(stop):
-    """Return what status.json records for a stop: its reason, what is needed, and who made it when a person did."""
-    by = getattr(stop, "by", None)
-    return {"reason": stop.reason, "needs": stop.needs, **({"by": by} if by else {})}
+    """Return what status.json records for a stop: its reason and what is needed."""
+    return {"reason": stop.reason, "needs": stop.needs}
 
 
 def person_stop(ctx, status, doing):
-    """Refuse to go past a stop a person made, in a step or in an agent's shell: the person lifts it."""
-    if (status.get("stopped") or {}).get("by") == PERSON and (ctx.get("sync") or check_backlog.agent_signal()):
+    """Refuse to go past a stop a person made, in a step or in an agent's shell: the person lifts it.
+
+    In a person's own terminal the driver goes on, and the person who runs it has lifted the stop by doing so.
+    """
+    if not status.get(PERSON_STOP):
+        return
+    if ctx.get("sync") or check_backlog.agent_signal():
         raise Refused(f"a person stopped the project, so a person lifts the stop before {doing}: the person runs "
                       f"{lift_command(ctx)} in their own terminal, or allows it at the app's permission prompt")
+    status.pop(PERSON_STOP)
 
 
 def next_item(ctx, status, backlog, preflight=False):
@@ -2732,8 +2742,8 @@ def reopen_project(ctx, backlog, one_session=True):
         raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
                       "process is not a session of this project (the id was reused), set \"session\" in "
                       f"status.json to null, run {accept_command(ctx)}, then resume")
+    person_stop(ctx, status, "resume" if one_session else "this step")  # each step, the driver's resume
     if one_session:
-        person_stop(ctx, status, "resume")
         refuse_live(ctx, status, "resume")  # project_step's runs beside each other: every one of them, not one slot
         status["session"] = None
     unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
@@ -2857,23 +2867,25 @@ def lift_stop(args):
     """Lift, as a person, a stop a person made, so resume carries on; it runs no item and starts no session.
 
     It is a person's step, as unpark is: refused in an agent's shell without the person's Allow at the app's prompt,
-    and while a live driver holds the lock. The stop stays on record without its "by", for the next resume to clear.
+    and while a live driver holds the lock. Only the person's stop is removed: what else stopped the project stays
+    on record for the next resume.
     """
     person_check("resume", args)
     ctx = context(args)
     take_lock(ctx)
     try:
         status = load_status(ctx)
-        stopped = status.get("stopped") or {}
-        if stopped.get("by") != PERSON:
+        if not status.get(PERSON_STOP):
             print("no stop made by a person is on record; nothing to lift")
             return 0
-        status["stopped"] = {"reason": stopped.get("reason"), "needs": "the stop was lifted by a person: resume"}
+        made = status.pop(PERSON_STOP)
+        if "by a person" in str((status.get("stopped") or {}).get("reason")):
+            status["stopped"]["needs"] = "the stop was lifted by a person: resume"
         save(ctx, status)
         publish(ctx, "project status: a person lifted their stop")
     finally:
         drop_lock(ctx)
-    print(f"lifted: {stopped.get('reason')}")
+    print(f"lifted: the stop a person made at {made.get('at') if isinstance(made, dict) else made}")
     print(f"next: project_step.py resume (the lead session), or project_run.py resume --repo "
           f"{repo_arg(ctx.get('production'))} (the driver)")
     return 0
@@ -2925,7 +2937,9 @@ def stop(args):
     if not holder_alive(held) and not runs:
         print("no driver is running for this project, and no project step run; nothing to stop")
         return 0
-    write_atomic(ctx["stop_file"], f"{now()} {'agent' if check_backlog.agent_signal() else PERSON}\n")
+    agent = check_backlog.agent_signal()
+    if not (agent and PERSON in (read(ctx["stop_file"]) or "").split()):  # an agent's never replaces a person's
+        write_atomic(ctx["stop_file"], f"{now()} {'agent' if agent else PERSON}\n")
     who = f"the driver (process {held['pid']})" if holder_alive(held) else f"the runs of {', '.join(runs)}"
     print(f"stop requested: {who} stops after the current item; no new item starts")
     return 0
@@ -2986,7 +3000,7 @@ def close_project(ctx):
 def main(argv=None):
     """Run a command; exit 0 when the project is complete, 1 when a stop condition stopped it, 2 when it cannot run."""
     console_replace()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)  # a person's step is its exact words
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (
         ("start", start, "create the project branch and run every item"),
@@ -3002,7 +3016,7 @@ def main(argv=None):
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
-        sub = commands.add_parser(name, help=text)
+        sub = commands.add_parser(name, help=text, allow_abbrev=False)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
         sub.add_argument("--agent", default="claude", help="the agent tool whose headless command starts sessions")

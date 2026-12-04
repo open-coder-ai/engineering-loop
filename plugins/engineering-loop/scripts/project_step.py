@@ -39,7 +39,7 @@ def guarded(ctx, status, step):
         raise
     except run.Stopped as stop:
         with run.synced(ctx, status):  # the specs repo commit too: one git writer at a time
-            status["stopped"] = run.stop_entry(stop)  # a person's stop is recorded as one: resume refuses on it
+            status["stopped"] = run.stop_entry(stop)
             run.save(ctx, status, force=True)
             reason, needs = status["stopped"]["reason"], status["stopped"]["needs"]
             run.publish(ctx, f"project status: stopped, {reason}")
@@ -151,7 +151,7 @@ def run_item(ctx, backlog, args):
 
 def claimed(ctx, status, backlog, item):
     """Make the checks the driver's loop makes before an item, then mark it running as this process's run."""
-    run.stop_requested(ctx)
+    run.stop_requested(ctx, status)
     if item in run.live_runs(status, ctx):
         raise NotNow(f"{item} is already running in another project_step.py run")
     run.check_project(ctx, status["approval"])
@@ -202,7 +202,7 @@ def main(argv=None):
     """Run a step; exit 0 when done, 1 on a stop (named), 2 when refused or on an internal error (said), 130 when
     interrupted (the item session is ended first)."""
     console_replace()
-    parser = argparse.ArgumentParser(description=__doc__, epilog=EXITS)
+    parser = argparse.ArgumentParser(description=__doc__, epilog=EXITS, allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (
         ("start", start, "start the project as project_run.py start does, and run no item"),
@@ -212,7 +212,7 @@ def main(argv=None):
         ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
         ("finish", finish, "write the final record and print the pull request command; it starts no session"),
     ):
-        sub = commands.add_parser(name, help=text, epilog=EXITS)
+        sub = commands.add_parser(name, help=text, epilog=EXITS, allow_abbrev=False)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
         if name == "run":

@@ -593,7 +593,7 @@ class RoundThree(ReviewHarness):
         self.assertEqual(self.shell(PERSON, "stop")[0], 0)
         self.assertIn("stopped: a stop request was left by a person", self.ok("run", "--item", "W003", code=1))
         self.end(first)
-        self.assertEqual(self.status()["stopped"]["by"], "person")
+        self.assertTrue(self.status()["person_stop"])
         for step in ("resume", "finish"):
             refusal = self.ok(step, code=2)
             self.assertIn("a person stopped the project", refusal)
@@ -604,12 +604,13 @@ class RoundThree(ReviewHarness):
         code, out = self.shell(AGENT_SHELL, "resume", "--lift-stop")
         self.assertEqual(code, 2, out)
         self.assertIn("resume is for a person's own terminal, or the app's permission prompt", out)
-        self.assertEqual(self.status()["stopped"]["by"], "person")
-        self.assertIn("the project is stopped", self.ok("run", "--item", "W003", code=2))
+        self.assertTrue(self.status()["person_stop"])
+        self.assertIn("a person stopped the project", self.ok("run", "--item", "W003", code=2))
         self.assertNotIn("session W003", self.events_seen())
         code, out = self.shell(PERSON, "resume", "--lift-stop")
         self.assertEqual(code, 0, out)
         self.assertNotIn("session W003", self.events_seen())  # lifting the stop runs no item
+        self.assertNotIn("person_stop", self.status())
         self.set_plan({})
         self.ok("resume")
         self.ok("tip")
@@ -623,12 +624,79 @@ class RoundThree(ReviewHarness):
         self.assertEqual(self.shell(AGENT_SHELL, "stop")[0], 0)
         self.assertIn("stopped: a stop request was left; needed", self.ok("run", "--item", "W003", code=1))
         self.end(first)
-        self.assertNotIn("by", self.status()["stopped"])
+        self.assertNotIn("person_stop", self.status())
         self.ok("resume")
         self.assertIsNone(self.status()["stopped"])
 
 
+class RoundFour(RoundThree):
+    """The orchestrator's fourth review, of 1641760: a person's stop stays until that person lifts it."""
+
+    test_a_deleted_marker_hides_no_live_session_and_clear_session_refuses_while_it_lives = None  # RoundThree's own
+    test_a_launch_cut_off_with_its_marker_deleted_is_refused_until_a_person_clears_it = None
+    test_a_signal_while_the_session_is_launched_still_ends_the_session = None
+    test_a_stop_a_person_made_is_lifted_only_by_the_person = None
+    test_a_stop_an_agent_left_is_resumed_by_the_agent = None
+
+    def still_stopped(self):
+        """Require every step to refuse on the person's stop, and no session of W003 to have started."""
+        self.assertTrue(self.status()["person_stop"])
+        for step in (["resume"], ["tip"], ["run", "--item", "W003"], ["finish"]):
+            self.assertIn("a person stopped the project", self.ok(*step, code=2), step)
+        self.assertNotIn("session W003", self.events_seen())
+
+    def lifted(self):
+        """Lift the stop as the person and require the lead to carry on."""
+        code, out = self.shell(PERSON, "resume", "--lift-stop")
+        self.assertEqual(code, 0, out)
+        self.set_plan({})
+        self.ok("resume")
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_an_agents_stop_request_never_replaces_a_persons(self):
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")
+        self.assertEqual(self.shell(PERSON, "stop")[0], 0)
+        self.assertEqual(self.shell(AGENT_SHELL, "stop")[0], 0)  # the agent's own request, left over the person's
+        self.assertIn("stopped: a stop request was left by a person", self.ok("run", "--item", "W003", code=1))
+        self.end(first)
+        self.still_stopped()
+        self.lifted()
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_later_stop_never_removes_a_persons_stop(self):
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")
+        session = self.session_of("W001")
+        self.assertEqual(self.shell(PERSON, "stop")[0], 0)
+        self.ok("run", "--item", "W003", code=1)  # the person's stop is on record while W001 runs on
+        self.set_plan({"W001": "park"})
+        os.killpg(session, signal.SIGKILL)  # W001's next session parks it: a later stop, made by a step
+        out, err = first.communicate(timeout=300)
+        self.assertEqual(first.returncode, 1, out + err)
+        self.assertEqual(self.states()["W001"], "parked")
+        self.assertNotIn("by a person", self.status()["stopped"]["reason"])
+        self.still_stopped()
+        self.lifted()
+        self.assertIsNone(self.status()["stopped"])
+
+
 class Usage(unittest.TestCase):
+    """The scripts' command lines: the exit codes are stated, and an option is only its exact word."""
+
+    def test_an_abbreviated_option_of_a_persons_step_is_no_option(self):
+        for script, words in (("project_run.py", ["resume", "--lift"]), ("project_run.py", ["resume", "--lift-s"]),
+                              ("project_run.py", ["clear-session", "--it", "W001"]),
+                              ("project_run.py", ["unpark", "--ite", "W001"]),
+                              ("project_run.py", ["accept", "--rep", "."]),
+                              ("check_backlog.py", ["approve", "demo", "--b", "Dev"]),
+                              ("project_step.py", ["run", "--ite", "W001"])):
+            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, script), *words],
+                                  capture_output=True, text=True, check=False, timeout=60, env={**os.environ, **PERSON})
+            self.assertEqual(done.returncode, 2, (script, words, done.stdout))
+            self.assertIn("unrecognized arguments" if "--lift" in words[1] or script == "project_run.py"
+                          and words[0] == "accept" else "required", done.stderr, (script, words))
+
     """The step's usage text states its whole exit code contract."""
 
     def test_the_usage_names_exit_130(self):
