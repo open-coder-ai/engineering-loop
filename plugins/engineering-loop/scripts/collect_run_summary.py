@@ -353,6 +353,13 @@ def blocking_check_line(events):
             f"{sum(event['stood'] for event in rechecks)} stood with evidence")
 
 
+def feature_name(spec_dir):
+    """Return the feature a layout-2 spec folder is (its folder's name, the id the run is by), else None."""
+    spec = os.path.abspath(spec_dir)
+    inside = os.path.isfile(os.path.join(os.path.dirname(spec), loop_paths.SPLIT_FILE))
+    return os.path.basename(spec) if inside else None
+
+
 def summary(spec_dir, events, result, ci, left_open):
     """Return the text of run-summary.md."""
     heading = re.search(r"^# Spec (.+)$", read_text(os.path.join(spec_dir, "spec.md")), re.MULTILINE)
@@ -361,7 +368,7 @@ def summary(spec_dir, events, result, ci, left_open):
     policies = [event["policies"] for event in events if event["kind"] == "guardrails"]
     low_text = f" ({len(low)} low confidence: {', '.join(low)})" if low else " (0 low confidence)"
     lines = [
-        f"# Run summary {heading.group(1) if heading else '[nnn]: [title]'}",
+        f"# Run summary {heading.group(1) if heading else feature_name(spec_dir) or '[nnn]: [title]'}",
         "",
         f"- Result: {result} · Started {events[0]['time']} · Finished {events[-1]['time']}",
         f"- Questions asked of the user: {questions} · Decisions made: {count}{low_text}",
@@ -1066,10 +1073,11 @@ def progress(args):
     commit = head if verification == "current" else kept.rsplit(" ", 1)[-1]
     verified = "none" if verification == "none" else f"{verification} for commit {commit}"
     number = re.match(r"\d+", os.path.basename(os.path.abspath(args.spec_dir)))
+    number = feature_name(args.spec_dir) or (number.group() if number else None)
     doing = args.in_progress if args.in_progress is not None else busy or "nothing"
     rows = task_table(args.spec_dir, events, previous, args)
     lines = [
-        f"# Progress {number.group() if number else '[nnn]'}",
+        f"# Progress {number or '[nnn]'}",
         "",
         f"- Production repo: {live['Production repo']} · Branch: {live['Branch']} · Head commit: {head} "
         f"· Pushed: {live['Pushed']}",
