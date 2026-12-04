@@ -1939,7 +1939,9 @@ def lock_refusal(ctx, spec, commit):
     """Return the finding text when the commit breaks a test an earlier item locked in the project lock, else None."""
     try:
         project_dir = os.path.join(os.path.dirname(spec), "project")
-        found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit)
+        number = loop_paths.SPEC_FOLDER.match(os.path.basename(os.path.abspath(spec)))  # the gate passes it too
+        found = check_tests_locked.project_lock_problems(ctx["production"], project_dir, commit,
+                                                         int(number.group(1)) if number else None)
     except (OSError, subprocess.SubprocessError) as error:
         raise Refused(f"the project tests lock could not be checked: {error}")
     return "; ".join(found) or None
