@@ -31,6 +31,8 @@ MARKS = dry_run_agent.MARKS
 # The stand-in item session sends its hook call with its own session_id, as a real session's hook input has it: the
 # id is read from the item's marker file, which the step writes before it starts the session.
 HOOK = 'hook = {"hook_event_name": "PreToolUse", '
+RESULT = 'print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))'  # its result, as a session's has it
+WITH_RESULT = 'print(json.dumps({"session_id": hook["session_id"], "usage": {"input_tokens": 10, "output_tokens": 5}}))'
 WITH_ID = ('import glob\nhook = {"session_id": json.load(open(glob.glob(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], '
            '"project-run", "*-sessions", item + ".session.json"))[0]))["session_id"], "hook_event_name": "PreToolUse", ')
 LEAD = '''import json, os, subprocess, sys, time
@@ -162,7 +164,7 @@ class AgentLed(Sandbox):
             "prod": self.production, "specs": self.specs, "folder": self.folder, "plan": self.plan,
             "origin": os.path.join(self.sandbox, "origin.git"), "seen": self.seen, "mark": gate_unread.ITEM_SESSION,
             "not_yet": project_verify.NOT_YET,
-            "agent": write(self.sandbox, "agent.py", project.AGENT.replace(HOOK, WITH_ID)),
+            "agent": write(self.sandbox, "agent.py", project.AGENT.replace(HOOK, WITH_ID).replace(RESULT, WITH_RESULT)),
             "stopper": write(self.sandbox, "stopper.py", STOPPER),
             "step": write(self.sandbox, "step.py", STEP.format(scripts=SCRIPTS)),
             "dry_run": os.path.join(SCRIPTS, "dry_run.py"), "locker": os.path.join(SCRIPTS, "check_tests_locked.py")}))
@@ -238,7 +240,7 @@ class AgentLed(Sandbox):
         return code, next(line for line in report.splitlines() if MARKS in line)
 
     def test_the_stand_in_item_sessions_send_their_own_session_ids(self):
-        self.assertEqual(project.AGENT.count(HOOK), 1)
+        self.assertEqual((project.AGENT.count(HOOK), project.AGENT.count(RESULT)), (1, 1))
         self.assertEqual(self.lead()[0], 0)
         with open(os.path.join(self.folder, "project", "status.json"), encoding="utf-8") as handle:
             ids = [one for entry in json.load(handle)["items"].values() for one in entry["session_ids"]]
@@ -301,6 +303,23 @@ class AgentLed(Sandbox):
         code, line = self.marks()
         self.assertEqual(code, 1, line)
         self.assertIn("no call of a recorded item session was counted with the mark", line)
+        self.assertEqual(line.count(" made no counted call with the mark"), 3)
+
+    def test_one_recorded_item_session_with_no_counted_call_fails_and_is_named(self):
+        self.assertEqual(self.lead()[0], 0)
+        path = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "hook-seen.json")
+        with open(path, encoding="utf-8") as handle:
+            seen = json.load(handle)
+        kept = next(iter(seen["repos"].values()))["sessions"]
+        gone = sorted(kept)[0]
+        del kept[gone]  # as if that item session had run with the hook absent: 2 of 3 made a counted call
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(seen, handle)
+        code, line = self.marks()
+        self.assertEqual(code, 1, line)
+        self.assertIn("FAIL", line)
+        self.assertIn("2 of 3 recorded made a counted call", line)
+        self.assertIn(f"item session {gone} made no counted call with the mark", line)
 
     def test_a_move_of_the_project_branch_no_step_made_fails_only_the_new_check(self):
         code, out = self.lead("stray-push")
@@ -326,6 +345,13 @@ class AgentLed(Sandbox):
         self.assertEqual(code, 1, report)
         self.assertIn(f"FAIL  {MOVED}: production clone: history starts at", report)
         self.assertIn("dry run: FAIL (28 of 29 checks passed)", report)
+
+    def test_a_session_cut_off_before_its_result_is_counted_in_the_detail_and_fails_nothing(self):
+        self.assertEqual(self.lead("resume")[0], 0)
+        code, line = self.marks()
+        self.assertEqual(code, 0, line)
+        self.assertIn("item sessions: 3 of 4 recorded made a counted call", line)
+        self.assertIn("1 item session(s) ended with no result and no counted call", line)
 
     def test_a_run_that_stops_and_is_resumed_still_passes_29_checks(self):
         code, out = self.lead("resume")
