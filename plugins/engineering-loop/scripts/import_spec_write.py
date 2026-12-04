@@ -1,15 +1,18 @@
 """Trace the draft's goals, close its open questions and write the six project files from the templates."""
 import datetime
 import os
+import re
 
+import loop_features
+import loop_paths
 from import_spec_common import TO_FILL, cell, clean, slug
-from loop_md import read_text
+from loop_md import read_text, stop
 
 TEMPLATES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "import_spec_templates")
 
 
 def trace(draft):
-    """Give every item a goal and every goal an item, asking about each guess."""
+    """Give every item a goal and every goal an item, asking about each guess (an item is W and its number)."""
     if not draft.goals:
         draft.ask("brief.md: no goal was found in the source; write the goals (G1, G2, ...) and name them in each item")
         return
@@ -71,9 +74,9 @@ def closing_questions(draft):
                   "each in the Must line of the item that proves it")
 
 
-def render(draft):
+def render(draft, branch=None):
     """Return {file name: text} of the six files a project folder holds, written from the templates."""
-    name, branch = clean(draft.name), f"project/{slug(draft.name)}"
+    name, branch = clean(draft.name), branch or f"project/{slug(draft.name)}"
     reference = template("reference.md", LINES=lines(draft.reference)) if draft.reference else "\n"
     brief = template(
         "brief.md", NAME=name, SOURCE=clean(draft.source), DATE=datetime.date.today().isoformat(), BRANCH=branch,
@@ -95,3 +98,57 @@ def render(draft):
         "preflight.md": template("preflight.md", NAME=name, BRANCH=branch),
         "human-checks.md": template("human-checks.md", NAME=name),
     }
+
+
+def feature_names(draft, taken):
+    """Return one valid feature name per item from its title (feature-N if none); stop if the project holds it."""
+    names = []
+    for number, item in enumerate(draft.items, 1):
+        base = loop_features.suggestion(clean(item["title"]))
+        if not loop_paths.FEATURE_NAME.match(base) or loop_paths.reserved_name(base):
+            base = f"feature-{number}"
+        name, count = base, 1
+        while name in names:
+            count += 1
+            name = f"{base[:46]}-{count}"
+        if name in taken:
+            stop(f"the feature name {name} (from the item '{clean(item['title'])}') is already a feature of this "
+                 f"project, in {taken[name]}; rename the item in the source, a feature name is unique in a project")
+        names.append(name)
+    return names
+
+
+def name_questions(draft, names):
+    """Say each item by its feature name in the open questions the importers wrote with W IDs, and ask for the names."""
+    draft.questions = [re.sub(r"\bW(\d{3})\b", lambda found: names[int(found.group(1)) - 1]
+                              if 0 < int(found.group(1)) <= len(names) else found.group(0), text)
+                       for text in draft.questions]
+    if names:
+        draft.ask("each item became a feature folder named from its title (" + ", ".join(names) + "); rename any "
+                  "folder you want named otherwise before the first commit: the name is the id the loop runs by")
+
+
+def render_features(draft, names):
+    """Return {'name/feature.md': text} for each item: its block under a feature heading, After the one before."""
+    rules = ", ".join(f"P{number}" for number in range(1, len(draft.rules) + 1)) or "none"
+    decisions = ", ".join(f"D{number}" for number in range(1, len(draft.decisions) + 1)) or "none"
+    found = {}
+    for number, (name, item) in enumerate(zip(names, draft.items), 1):
+        goals = ", ".join(f"G{index + 1}" for index in sorted(set(item["goals"]))) or "none"
+        block = template(
+            "item.md", ID=name, TITLE=clean(item["title"]) or name, GOAL=clean(item["goal"]) or TO_FILL,
+            AFTER=names[number - 2] if number > 1 else "none", SIZE=str(max(1, item["size"])),
+            MUST="\n".join(f"  - {clean(line)}" for line in item["must"] or [TO_FILL]),
+            NOT_DOING="the scope of the other features", GOALS=goals, RULES=rules, DECISIONS=decisions)
+        title = clean(item["title"]).replace("-->", "-- >")
+        found[f"{name}/{loop_paths.FEATURE_FILE}"] = (
+            f"# Feature: {name}\n<!-- Imported item: {title}. Confirm the name: the loop runs by it. -->\n"
+            + block.split("\n", 1)[1].rstrip("\n") + "\n")
+    return found
+
+
+def render_split(draft, split):
+    """Return {file name: text} of a layout-2 split: the five documents (no backlog.md) and its split.md."""
+    files = render(draft, f"project/{split}")
+    del files["backlog.md"]
+    return {**files, loop_paths.SPLIT_FILE: "kind: project\n"}
