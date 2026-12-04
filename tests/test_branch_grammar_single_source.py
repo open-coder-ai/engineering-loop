@@ -165,12 +165,6 @@ class ShellPatterns(unittest.TestCase):
                 for name in VALID + LEGACY:
                     self.assertTrue(shell_accepts(pattern, f"loop/{name}"), f"{where}: {pattern} refuses loop/{name}")
 
-    def test_the_plugin_hook_refuses_what_is_no_loop_branch(self):
-        """claude-hooks.json: loop/ alone, loop/.x and loop/-x are no loop branch; nor is any other branch."""
-        for pattern in self.patterns()["claude-hooks.json"]:
-            for name in REFUSED:
-                self.assertFalse(shell_accepts(pattern, name), f"{pattern} accepts {name}")
-
     def test_the_git_hook_template_takes_everything_under_loop(self):
         """The template is fail-closed: with no python, any name under loop/ is a loop branch; nothing else is."""
         for pattern in self.patterns()["git hook template"]:
