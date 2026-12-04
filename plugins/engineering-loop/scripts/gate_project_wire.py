@@ -108,8 +108,20 @@ def gh_found(word, args, where, cache, switched, read_file):
     found = []
     if gate_project_gh.gh_refusals(word, args, UNREAD, read_file):
         for state in states(cache, where, switched):
-            found += gate_project_gh.gh_refusals(word, args, state, read_file)
+            named = args + ["--head", state.current] if word == "pr" and args[:1] == ["create"] and pushed(
+                where, state.current) else args  # gh pushes nothing: the final pull request names its own branch
+            found += gate_project_gh.gh_refusals(word, named, state, read_file)
     return list(dict.fromkeys(found))
+
+
+def pushed(where, branch):
+    """Say whether a branch's tip is the one origin has as last fetched, so a gh pr create with no --head pushes
+    nothing."""
+    if not branch:
+        return False
+    tips = [asked(["git", "-C", where, "rev-parse", "--verify", "--quiet", ref])
+            for ref in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}")]
+    return all(tip.returncode == 0 for tip in tips) and tips[0].stdout.strip() == tips[1].stdout.strip()
 
 
 def reader(folder, before, read):

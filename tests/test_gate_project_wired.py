@@ -208,6 +208,16 @@ class GhWired(Wired):
         self.refused("gh pr merge 5 --squash")
         self.passes("gh pr view 5")
 
+    def test_the_final_pull_request_from_a_pushed_project_branch_still_passes_the_project_rule(self):
+        self.git("checkout", "-q", "project/alpha")
+        for command in ("gh pr create --base main --head project/alpha --title 'Project: demo' --body b",
+                        "gh pr create --base main --fill"):  # the tip is origin's: gh pushes nothing
+            self.passes(command)
+        write(self.repo, "later.txt", "x\n")
+        self.commit("later")
+        self.refused("gh pr create --base main --fill")  # gh would push the project branch
+        self.passes("gh pr create --base main --head project/alpha --fill")
+
     def test_a_file_a_value_names_is_read_from_the_commands_folder(self):
         write(self.repo, "sub/project.json", '{"base": "project/alpha", "head": "x"}')
         write(self.repo, "sub/loop.json", '{"base": "loop/001-export", "head": "x"}')
