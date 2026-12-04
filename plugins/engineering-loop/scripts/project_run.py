@@ -887,6 +887,11 @@ def run_git(repo, *args):
     return result.returncode, (result.stdout if result.returncode == 0 else result.stdout + result.stderr).strip()
 
 
+def run_git_waiting(repo, *args):
+    """Run a git command like run_git, waiting out another driver's index.lock; a lock held too long is returned."""
+    return loop_paths.waiting_out_index_lock(lambda: run_git(repo, *args))
+
+
 def context(args):
     """Return everything a command needs: paths, the backlog, the commands for the checks and sessions."""
     try:
@@ -1243,10 +1248,10 @@ def finish_save(ctx, status, record):
 
 def stage(repo, names, what):
     """Stage the named files; return whether the index now differs from HEAD for them. A failed step raises Refused."""
-    code, output = run_git(repo, "add", "--", *names)
+    code, output = run_git_waiting(repo, "add", "--", *names)
     if code != 0:
         raise Refused(f"cannot stage {what} in the specs repo: {output}")
-    code, output = run_git(repo, "diff", "--cached", "--quiet", "--", *names)
+    code, output = run_git_waiting(repo, "diff", "--cached", "--quiet", "--", *names)
     if code not in (0, 1):
         raise Refused(f"cannot compare {what} with the specs repo's last commit: {output}")
     return code == 1
@@ -1257,7 +1262,7 @@ def publish(ctx, message, extra=()):
     names = [os.path.relpath(path, ctx["specs"]) for path in (ctx["status"], ctx["status_md"], *extra)]
     if not stage(ctx["specs"], names, "the status files"):
         return
-    code, output = run_git(ctx["specs"], "commit", "-m", message, "--", *names)
+    code, output = run_git_waiting(ctx["specs"], "commit", "-m", message, "--", *names)
     if code != 0:
         raise Refused(f"cannot commit the status files to the specs repo: {output}")
     if run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0 and run_git(ctx["specs"], "push")[0] != 0:
