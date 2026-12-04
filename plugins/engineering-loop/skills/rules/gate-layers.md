@@ -44,8 +44,35 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `checkout`, `switch`, `restore`, `branch`, `worktree add` and `rebase`), a setting whose value git runs that is not
   on the settings list. Still holds: the driver's merge check and final gate; the person.
 - **Records rewritten together between runs.** A program that rewrites the status files, the driver's hash record
-  and its anchors in the loop home between two driver runs. Still holds: the approval hash and the tests locks in the
-  specs repo's history, the merge check on a fresh checkout; the person.
+  and its anchors in the loop home between two driver runs, or between two `project_step.py` steps. A step checks
+  the record when it starts and before each write: one edited in place since the step last wrote it (its hashes, its
+  anchor, the process it names) stops the step, and so does a status that does not fit the recorded anchor. A record
+  rewritten whole, with its write count moved on, reads as another step's write. Still holds: the approval hash and
+  the tests locks in the specs repo's history, the merge check on a fresh checkout; the person.
+- **A step or the driver pointed at another loop home.** `project_step.py`, like `project_run.py`, reads its hash
+  record, its lock and its session markers from `ENGINEERING_LOOP_HOME`, and the specs repo from
+  `ENGINEERING_LOOP_SPECS`. A caller that sets one to a folder it wrote, holding a record with the hashes and the
+  anchor of an edited `status.json`, has that status adopted: `run --item` then delivered an item whose dependency
+  never ran (reproduced). Another home is refused only while it holds no record that fits the status. No gate rule
+  refuses the variables yet. The same caller, writing a record there that holds no session launch, hides a session
+  whose run was killed before the status named it. Still holds: the approval hash, the tests locks, the merge check on
+  a fresh checkout and the suite before each merge; the person's review of the project branch at merge.
+- **A session marker or a stop request changed in the real loop home.** Beside the hash record (`*.state.json`) the
+  loop home holds one marker for each item whose session is being launched or runs (`*.session.json`), and a stop
+  request (`*.stop`). The gate refuses a session's write to `*.state.json` only. The rule that protects
+  `*.session.json` beside it is added by a later item; until then the markers are a limit. A deleted marker hides no
+  session: each launch is also written in the hash record, under the project lock, before the session is started,
+  and closed there when the session has ended, so a launch on record whose marker is gone is still refused. Only the
+  person's `project_run.py clear-session --item [W00N]` closes a launch a killed run left; it refuses while the run or
+  the session on record is alive (process id and start time). Still open: a run killed after it started a session
+  and before it recorded the session's process leaves a launch that names no process, which `clear-session` closes
+  on the person's word that no session of the item is left. The stop request sits in the loop home too, beside
+  `*.state.json`: `project_run.py stop` from an agent's shell never replaces a person's request, and once a step or
+  the driver has read a person's request the stop is a fact of its own in `status.json` (`person_stop`), which no
+  later stop, park or resume removes; only the person's `project_run.py resume --lift-stop` does. But a request
+  deleted or rewritten in the loop home before a step reads it is never recorded as that person's stop. Its
+  deletion is covered by the gate rule a later item adds, with the markers; until then it is a limit. Still holds:
+  the hash record, for the launches and for a stop already read; the person.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
@@ -58,8 +85,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
-- **A person's step taken without the person.** `check_backlog.py approve`, `project_run.py accept` and `unpark` run
-  in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
+- **A person's step taken without the person.** `check_backlog.py approve`, and `project_run.py` `accept`, `unpark`,
+  `clear-session` and `resume --lift-stop`, run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
   permission prompt (`person_step.py`). An agent that writes the grant file another way (a write the gate does not
   see, or `ENGINEERING_LOOP_HOME` pointed at a folder of its own), runs the step where the hook does not see it within
   ten minutes of a prompt the person denied, or unsets `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT`, takes the

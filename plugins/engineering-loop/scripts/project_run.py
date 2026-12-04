@@ -105,6 +105,10 @@ class Stopped(Exception):
         self.reason, self.needs = reason, needs
 
 
+class NotNow(Refused):
+    """A step the project is not ready for: refused, and the project is not marked stopped."""
+
+
 class StateChanged(Stopped):
     """status.json, status.md or the project tests lock differs from what the driver last wrote."""
 
@@ -916,35 +920,50 @@ def take_lock(ctx):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.write(json.dumps(me))
-        for _ in range(3):
+        for _ in range(40):
             try:
                 os.link(mine, ctx["lock"])
                 return
             except FileExistsError:
                 pass
-            judged = read(ctx["lock"])
             held = read_json(ctx["lock"]) or {}
             if holder_alive(held):
                 raise Refused(f"another driver (process {held['pid']}) holds the lock for this project; if no driver "
                               f"is running (the process id was reused), delete {ctx['lock']} and run the command again")
-            aside = f"{mine}.stale"
-            try:
-                os.rename(ctx["lock"], aside)
-            except OSError:
-                continue
-            if read(aside) == judged:
-                with contextlib.suppress(OSError):
-                    os.remove(aside)
-                continue
-            with contextlib.suppress(OSError):
-                os.link(aside, ctx["lock"])
-            with contextlib.suppress(OSError):
-                os.remove(aside)
-            raise Refused("another driver took the lock for this project while it was being checked")
+            break_stale(ctx["lock"], read(ctx["lock"]))
         raise Refused(f"could not take the driver lock {ctx['lock']}")
     finally:
         with contextlib.suppress(OSError):
             os.remove(mine)
+
+
+def break_stale(path, judged):
+    """Remove a lock judged stale, holding a breaker lock, so no two processes ever break and take it at once.
+
+    Only a breaker removes a lock it did not take, and breakers go one at a time: while this one holds the breaker,
+    the lock file can be replaced by nobody (a new holder's link fails while it exists), so what is removed is what
+    was judged. A breaker left by a process that died is removed after BREAKER_SECONDS.
+    """
+    breaker = path + ".break"
+    try:
+        os.close(os.open(breaker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        with contextlib.suppress(OSError):
+            if time.time() - os.path.getmtime(breaker) > BREAKER_SECONDS:
+                os.remove(breaker)
+        time.sleep(0.05)
+        return
+    try:
+        if judged is not None and read(path) == judged and not holder_alive(read_json(path) or {}):
+            os.remove(path)
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(breaker)
+
+
+BREAKER_SECONDS = 30
 
 
 def drop_lock(ctx):
@@ -991,6 +1010,13 @@ def render(status):
 LOCK_NAME = "tests-lock.json"  # the project tests lock: recorded once the driver has committed it
 
 
+def synced(ctx, status=None):
+    """Return what guards one write of the status or the hash record: project_step's project lock and merge
+    (ctx["sync"]) when steps run beside each other; nothing for the driver, which is the only writer."""
+    hook = (ctx or {}).get("sync")
+    return hook(ctx, status) if hook else contextlib.nullcontext()
+
+
 def tracked(ctx):
     """Return (name, path) of each file whose hash the driver records: the status files and the project tests lock."""
     return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]), (LOCK_NAME, lock_path(ctx))]
@@ -1011,6 +1037,16 @@ def repo_arg(path):
 def accept_command(ctx):
     """Return the accept command for the context's production repo, as a person runs it."""
     return f"project_run.py accept --repo {repo_arg((ctx or {}).get('production'))}"
+
+
+def clear_command(ctx, item):
+    """Return the person's command that closes an item's unfinished session launch."""
+    return f"project_run.py clear-session --item {item} --repo {repo_arg((ctx or {}).get('production'))}"
+
+
+def lift_command(ctx):
+    """Return the person's command that lifts a stop a person made."""
+    return f"project_run.py resume --lift-stop --repo {repo_arg((ctx or {}).get('production'))}"
 
 
 def changed_state(ctx):
@@ -1066,7 +1102,8 @@ def keep_changed(ctx, names):
 
 def check_state(ctx, keep=True):
     """Raise StateChanged when status.json or status.md was changed by anything but the driver."""
-    names = changed_state(ctx)
+    with synced(ctx):
+        names = changed_state(ctx)
     if names:
         raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
                          f"then run {accept_command(ctx)} to accept the files as they are, and resume")
@@ -1093,10 +1130,23 @@ def mark_lock_update(ctx, name):
     """Note in the hash record that the driver is adding an item's tests to the lock (None: the update is done)."""
     if not ctx.get("state"):
         return
-    state = read_json(ctx["state"]) or {}
-    state["lock_update"] = name
+    with synced(ctx):
+        state = read_json(ctx["state"]) or {}
+        state["lock_update"] = name
+        write_record(ctx, state)
+
+
+def write_record(ctx, state):
+    """Write the hash record: each write counts one up and names the hash of the record it replaced.
+
+    A step keeps the count and hash of its own last write (ctx["record_at"]), so project_sync.refresh tells a record
+    another step wrote after it (a higher count, following its own) from one edited in place.
+    """
+    state["seq"] = (state.get("seq") if isinstance(state.get("seq"), int) else 0) + 1
+    state["prev"] = sha256(ctx["state"])
     os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
     write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+    ctx["record_at"] = (state["seq"], sha256(ctx["state"]))
 
 
 def record_state(ctx, files, replace=False, anchor=None, pending=None):
@@ -1108,23 +1158,25 @@ def record_state(ctx, files, replace=False, anchor=None, pending=None):
     """
     if not ctx.get("state"):
         return
-    state = read_json(ctx["state"]) or {}
-    before = ctx.get("written")
-    if before is None:
-        before = state.get("files") if isinstance(state.get("files"), dict) else {}
-    state["files"] = {**({} if replace else before), **files}
-    ctx["written"] = dict(state["files"])
-    if anchor is not None:
-        state["anchor"] = ctx["anchor"] = anchor
-        state.pop("pending", None)
-    if pending is not None:
-        state["pending"] = pending
-    if ctx.get("last_session"):
-        state["last_session"] = ctx["last_session"]
-    if ctx.get("plugin_files"):
-        state["plugin_files"] = ctx["plugin_files"]  # the files behind the pin, by path
-    os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
-    write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+    with synced(ctx):
+        state = read_json(ctx["state"]) or {}
+        before = ctx.get("written")
+        if before is None:
+            before = state.get("files") if isinstance(state.get("files"), dict) else {}
+        state["files"] = {**({} if replace else before), **files}
+        ctx["written"] = dict(state["files"])
+        if anchor is not None:
+            state["anchor"] = ctx["anchor"] = anchor
+            state.pop("pending", None)
+        if pending is not None:
+            state["pending"] = pending
+        if ctx.get("last_session"):
+            state["last_session"] = ctx["last_session"]
+        if ctx.get("plugin_files"):
+            state["plugin_files"] = ctx["plugin_files"]  # the files behind the pin, by path
+        if ctx.get("writer"):
+            state["by"] = ctx["writer"]  # project_step: the process that wrote the record last
+        write_record(ctx, state)
 
 
 def save(ctx, status, force=False):
@@ -1133,26 +1185,27 @@ def save(ctx, status, force=False):
     A file changed since the driver's last write raises StateChanged first. With force (a stop or an error is being
     recorded) the driver's own status is written over it anyway, the changed copy is kept, and the stop says so.
     """
-    names = changed_state(ctx)
-    if names and not force:
-        raise state_stop(ctx, names, keep_changed(ctx, names))
-    if names:
-        stop = state_stop(ctx, names, keep_changed(ctx, names))
-        status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
-    totals = status["totals"]
-    totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
-    totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
-        totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
-    totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
-    texts = {"status.json": json.dumps(status, indent=2) + "\n", "status.md": render(status)}
-    hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in texts.items()}
-    before = (read_json(ctx["state"]) or {}).get("files") or {} if ctx.get("state") else {}
-    anchor = project_trust.anchor_of(status)
-    record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts},
-                 pending={**hashes, "anchor": anchor})  # a save cut off from here on is completed by resume
-    write_atomic(ctx["status"], texts["status.json"])
-    write_atomic(ctx["status_md"], texts["status.md"])
-    record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=anchor)
+    with synced(ctx, status):
+        names = changed_state(ctx)
+        if names and not force:
+            raise state_stop(ctx, names, keep_changed(ctx, names))
+        if names:
+            stop = state_stop(ctx, names, keep_changed(ctx, names))
+            status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+        totals = status["totals"]
+        totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
+        totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
+            totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
+        totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
+        texts = {"status.json": json.dumps(status, indent=2) + "\n", "status.md": render(status)}
+        hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in texts.items()}
+        before = (read_json(ctx["state"]) or {}).get("files") or {} if ctx.get("state") else {}
+        anchor = project_trust.anchor_of(status)
+        record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts},
+                     pending={**hashes, "anchor": anchor})  # a save cut off from here on is completed by resume
+        write_atomic(ctx["status"], texts["status.json"])
+        write_atomic(ctx["status_md"], texts["status.md"])
+        record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=anchor)
 
 
 def finish_save(ctx, status, record):
@@ -1406,29 +1459,45 @@ def check_pin(ctx):
 
 def budget_stop(ctx, status):
     """Raise Stopped when the project budget is reached."""
-    limits, totals = ctx["cfg"]["limits"], status["totals"]
+    limits, totals, live = ctx["cfg"]["limits"], status["totals"], flying(ctx, status)
     if limits["sessions"] is not None and totals["sessions"] >= limits["sessions"]:
         raise Stopped(f"the project budget of {int(limits['sessions'])} sessions is reached", "a person to raise it")
     if limits["tokens"] is not None:
-        if totals["sessions_measured"] < totals["sessions"]:
+        if totals["sessions_measured"] + len(live) < totals["sessions"]:  # one that runs now reports when it ends
             raise Stopped("a session did not report its tokens, so the token budget cannot be checked",
                           "a person to remove the token limit or fix the report")
         if (totals["tokens"] or 0) >= limits["tokens"]:
             raise Stopped(f"the project budget of {int(limits['tokens'])} tokens is reached", "a person to raise it")
     cap = ctx["cfg"].get("usd_cap")
     if cap is not None:
-        unreported = totals["sessions"] - totals.get("sessions_costed", 0)
+        unreported = totals["sessions"] - totals.get("sessions_costed", 0) - len(live)
         per_session = ctx["cfg"].get("session_limits", {}).get("usd")
         if unreported > 0 and per_session is None:
             raise Stopped("a session did not report its cost and no per-session usd cap is set, so the usd budget "
                           "cannot be checked (an unreported session counts at the per-session cap when there is one)",
                           "a person to set a per-session usd cap, remove the usd cap, or fix the report")
-        if round(cap - totals.get("usd", 0.0) - max(unreported, 0) * (per_session or 0.0), 6) < MIN_USD:
+        left = round(cap - totals.get("usd", 0.0) - max(unreported, 0) * (per_session or 0.0), 6)
+        if left < MIN_USD:
             raise Stopped(f"the project budget of {cap:g} usd is reached", "a person to raise it")
+        if round(left - sum(live), 6) < MIN_USD:  # each running session may spend its whole cap: nothing is left over
+            raise NotNow(f"what is left of the project budget of {cap:g} usd is held by the sessions running now; "
+                         "run the item once one has ended (a per-session usd cap leaves room for items beside "
+                         "each other)")
     if limits["hours"] is not None:
         spent = datetime.datetime.now().astimezone() - datetime.datetime.fromisoformat(totals["started_at"])
         if spent.total_seconds() / 3600 >= limits["hours"]:
             raise Stopped(f"the project budget of {limits['hours']:g} hours is reached", "a person to raise it")
+
+
+def flying(ctx, status):
+    """Return the dollars each session running now beside this one may still spend: reserved when it was launched.
+
+    A project_step run records it on its claim (status["runs"]) under the project lock; it counts while the run or
+    its session lives. A session whose run and process are both gone is unreported, as the driver counts it.
+    """
+    runs = status.get("runs") if isinstance(status.get("runs"), dict) else {}
+    return [runs[name]["flying"] for name in live_runs(status, ctx)
+            if isinstance(runs.get(name), dict) and type(runs[name].get("flying")) in (int, float)]
 
 
 def capped_usd(per_session, left):
@@ -1444,9 +1513,9 @@ def session_usd(ctx, status):
     per_session, cap = ctx["cfg"]["session_limits"]["usd"], ctx["cfg"].get("usd_cap")
     if cap is None:
         return per_session
-    totals = (status or {}).get("totals") or {}
-    unreported = max(totals.get("sessions", 0) - totals.get("sessions_costed", 0), 0)
-    left = max(round(cap - totals.get("usd", 0.0) - unreported * (per_session or 0.0), 6), 0.000001)
+    totals, live = (status or {}).get("totals") or {}, flying(ctx, status or {})
+    unreported = max(totals.get("sessions", 0) - totals.get("sessions_costed", 0) - len(live), 0)
+    left = max(round(cap - totals.get("usd", 0.0) - unreported * (per_session or 0.0) - sum(live), 6), 0.000001)
     return capped_usd(per_session, left)
 
 
@@ -1576,45 +1645,77 @@ def run_session(ctx, status, prompt, entry=None):
     runs are added to the item's `elapsed`, so the item's time limit holds across all of its sessions. Any exit,
     an interrupt included, ends the session's process group and clears status["session"] before it propagates.
     """
-    budget_stop(ctx, status)
-    check_plugin(status, ctx)  # the session's hook runs the plugin's gate
-    totals = status["totals"]
-    stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
-    session_id = str(uuid.uuid4())
-    held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
-    ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
-    asked = ctx["cfg"].get("permissions", "auto")
-    limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused any limit
-    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
-                        ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
-    mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
-    os.makedirs(ctx["sessions_dir"], exist_ok=True)
-    totals["sessions"] += 1
-    totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
-    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    with synced(ctx, status):  # steps: checked, counted, launched and recorded in one hold of the project lock
+        budget_stop(ctx, status)
+        check_plugin(status, ctx)  # the session's hook runs the plugin's gate
+        totals = status["totals"]
+        stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
+        session_id = str(uuid.uuid4())
+        held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
+        ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
+        asked = ctx["cfg"].get("permissions", "auto")
+        limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused limits
+        argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
+                            ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
+        mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
+        os.makedirs(ctx["sessions_dir"], exist_ok=True)
+        totals["sessions"] += 1
+        totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
+        flags = {"start_new_session": True} if os.name != "nt" else {
+            "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        if ctx.get("sync"):
+            save(ctx, status)  # the count is on disk before the launch: a run killed from here on is still counted
+        session_mark(ctx, held, launching=True, session_id=session_id)  # this trace, session started or not
+        noted = hold_signals()  # a signal during the launch waits for the try below, where it ends the group
+        try:
+            with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
+                process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out,
+                                           stderr=err, env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
+                                                            run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
+                                                            gate_unread.ITEM_SESSION: "1"}, **flags)
+        except BaseException as error:
+            release_signals(noted, act=False)
+            if not isinstance(error, OSError):
+                raise
+            session_mark(ctx, held)
+            raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
+        begun = last_progress = time.monotonic()
+        started = time.time() - 5
+        before = (entry or {}).get("elapsed") or 0.0
+        finished = True
+        stall = ctx["cfg"].get("stall_minutes", STALL_MINUTES)
+
+        def ended():
+            """End the session's group after any exit, an interrupt included, and count what it reported."""
+            end_group(process)
+            (ctx.get("killed") or bool)()  # project_step: the kill is done, signals end the step again
+            session_mark(ctx, held)
+            status["session"] = None
+            reserve(status, held, None)
+            if entry is not None:
+                entry["elapsed"] = before + time.monotonic() - begun
+            with contextlib.suppress(Exception):
+                count_session(totals, stem + ".out", session_id, started)
+            with contextlib.suppress(Exception):
+                save(ctx, status)
+
+        try:
+            release_signals(noted)  # one that came while the session was launched is raised here
+            session_mark(ctx, held, process, session_id=session_id)  # by pid: found whatever the status says
+            join_job(process)
+            status["session"] = {"pid": process.pid, "start": start_time(process.pid), "started_at": now(),
+                                 "session_id": session_id,
+                                 "permissions": mode, "progress_at": now()}
+            reserve(status, held, limits["usd"] or 0.0, status["session"])
+            if entry is not None:
+                entry.setdefault("session_ids", []).append(session_id)
+                entry.setdefault("session_modes", []).append(mode)
+            mark = growth_mark(watched_files(ctx, entry, session_id)) if stall else ()
+            save(ctx, status)  # the session is on record before the lock goes: no step ever misses it
+        except BaseException:
+            ended()
+            raise
     try:
-        with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
-            process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out, stderr=err,
-                                       env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
-                                            run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
-                                            gate_unread.ITEM_SESSION: "1"}, **flags)
-    except OSError as error:
-        raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
-    join_job(process)
-    begun = last_progress = time.monotonic()
-    started = time.time() - 5
-    before = (entry or {}).get("elapsed") or 0.0
-    finished = True
-    stall = ctx["cfg"].get("stall_minutes", STALL_MINUTES)
-    try:
-        status["session"] = {"pid": process.pid, "start": start_time(process.pid), "started_at": now(),
-                             "session_id": session_id,
-                             "permissions": mode, "progress_at": now()}
-        if entry is not None:
-            entry.setdefault("session_ids", []).append(session_id)
-            entry.setdefault("session_modes", []).append(mode)
-        mark = growth_mark(watched_files(ctx, entry, session_id)) if stall else ()
-        save(ctx, status)
         deadline = begun + max(0.0, min(ctx["cfg"]["hours"] * 3600 - before, project_seconds_left(ctx, status)))
         while True:
             try:
@@ -1642,22 +1743,115 @@ def run_session(ctx, status, prompt, entry=None):
                     entry["elapsed"] = before + time.monotonic() - begun
                 save(ctx, status)
     except BaseException:
-        end_group(process)
-        status["session"] = None
-        if entry is not None:
-            entry["elapsed"] = before + time.monotonic() - begun
-        with contextlib.suppress(Exception):
-            count_session(totals, stem + ".out", session_id, started)
-        with contextlib.suppress(Exception):
-            save(ctx, status)
+        ended()
         raise
+    session_mark(ctx, held)
     status["session"] = None
     if entry is not None:
         entry["elapsed"] = before + time.monotonic() - begun
     count_session(totals, stem + ".out", session_id, started)
+    reserve(status, held, None)  # after the count: the session is in flight until it is counted, never unreported
     check_orphans(status)
     check_state(ctx)  # whatever the session did to the status files is found before the driver reads or rewrites them
     return finished
+
+
+def reserve(status, item, usd, session=None):
+    """Record on the item's run (project_step's claim) its live session and the dollars it may spend; None clears."""
+    claim = (status.get("runs") or {}).get(item)
+    if isinstance(claim, dict):
+        claim.pop("flying", None)
+        claim["session"] = session
+        if usd is not None:
+            claim["flying"] = usd
+
+
+MARK = ".session.json"  # beside the sessions' output: one per item whose session is being launched or runs
+LAUNCHES = "sessions"  # in the driver's hash record: the same per item, so a deleted marker hides no session
+
+
+def session_mark(ctx, item, process=None, launching=False, session_id=None):
+    """Record the launch of an item's session (launching, then the session by pid) in the hash record and in the
+    item's marker; with neither, the launch is over and both are closed."""
+    if item is None:
+        return
+    path = os.path.join(ctx["sessions_dir"], item + MARK)
+    if process is None and not launching:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+        with contextlib.suppress(Exception):  # left open, it names a session that has ended: it blocks nothing
+            record_launch(ctx, item, None)
+        return
+    launch = {"run": {"pid": os.getpid(), "start": start_time(os.getpid())}, "session_id": session_id, "at": now(),
+              "session": process and {"pid": process.pid, "start": start_time(process.pid)}}
+    record_launch(ctx, item, launch)  # the record first: the marker never names a session the record does not
+    write_atomic(path, json.dumps(launch) + "\n")
+
+
+def record_launch(ctx, item, launch):
+    """Write an item's session launch into the driver's hash record, under the project lock; None closes it."""
+    if not ctx.get("state"):
+        return
+    with synced(ctx):
+        state = read_json(ctx["state"]) or {}
+        kept = state.get(LAUNCHES) if isinstance(state.get(LAUNCHES), dict) else {}
+        state[LAUNCHES] = {**{name: one for name, one in kept.items() if name != item},
+                           **({item: launch} if launch else {})}
+        write_record(ctx, state)  # "by" stays the process that wrote the file hashes: it is judged with them
+
+
+def launches(ctx):
+    """Return (item, launch) for each session launch on record: in the hash record, and in the markers."""
+    ctx = ctx or {}
+    kept = (read_json(ctx["state"]) or {}).get(LAUNCHES) if ctx.get("state") else None
+    found = list(kept.items()) if isinstance(kept, dict) else []
+    folder = ctx.get("sessions_dir")
+    for name in sorted(os.listdir(folder)) if folder and os.path.isdir(folder) else []:
+        if name.endswith(MARK):
+            found.append((name[:-len(MARK)], read_json(os.path.join(folder, name))))
+    return found
+
+
+def launch_process(launch, part="session"):
+    """Return the live process a launch names as its session (or its run), else None; pid and start time both."""
+    proc = launch.get(part) if isinstance(launch, dict) else None
+    if isinstance(proc, dict) and project_trust.same_process(proc.get("pid"), proc.get("start"), alive):
+        return proc
+    return None
+
+
+def marked_runs(ctx):
+    """Return the items whose launch names a live session, or never finished: that one fails closed.
+
+    A launch happens whole under the project lock, so a launch without a session, read by a step that holds the
+    lock, was left by a run killed while it launched: whether a session started cannot be known from here. The hash
+    record holds each launch as the marker does, so a marker deleted from the home leaves the launch on record.
+    """
+    found = []
+    for item, launch in launches(ctx):
+        begun = not isinstance(launch, dict) or not isinstance(launch.get("session"), dict)
+        if (begun or launch_process(launch)) and item not in found:
+            found.append(item)
+    return found
+
+
+def hold_signals():
+    """Note a termination signal instead of acting on it, while a session is launched; return what was noted."""
+    noted = {"came": [], "handlers": {}}
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        with contextlib.suppress(ValueError):  # not the main thread: no signal is delivered here, none is held
+            if number is not None:
+                noted["handlers"][number] = signal.signal(number, lambda number, frame: noted["came"].append(number))
+    return noted
+
+
+def release_signals(noted, act=True):
+    """Put the handlers back; act now on the first signal that came meanwhile, as if it had just arrived."""
+    for number, handler in noted["handlers"].items():
+        signal.signal(number, signal.SIG_DFL if handler is None else handler)
+    if act and noted["came"]:
+        signal.raise_signal(noted["came"][0])
 
 
 def count_session(totals, output_path, session_id, started):
@@ -1779,15 +1973,15 @@ def record_item_lock(ctx, spec):
     with contextlib.suppress(OSError, ValueError, check_tests_locked.InvalidLock):
         with open(check_tests_locked.lock_path(spec), "rb") as handle:
             locks.append(check_tests_locked.parse_lock(handle.read()))
-    kept = project_trust.first_lock_hashes(kept_item_locks(ctx), name, [lock for lock in locks if lock])
-    if not kept[name]:
-        kept.pop(name)
-    ctx[ITEM_LOCKS] = kept
-    if ctx.get("state"):
-        state = read_json(ctx["state"]) or {}
-        state[ITEM_LOCKS] = kept
-        os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
-        write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+    with synced(ctx):
+        kept = project_trust.first_lock_hashes(kept_item_locks(ctx), name, [lock for lock in locks if lock])
+        if not kept[name]:
+            kept.pop(name)
+        ctx[ITEM_LOCKS] = kept
+        if ctx.get("state"):
+            state = read_json(ctx["state"]) or {}
+            state[ITEM_LOCKS] = kept
+            write_record(ctx, state)
 
 
 def unlocked_tests(ctx, spec, lock, tip, commit):
@@ -2087,23 +2281,12 @@ def drive_item(ctx, status, item, prompt):
     The item's time limit covers all its sessions (`elapsed`), and a session is counted in `attempts` when it
     starts, so neither resets when the driver restarts.
     """
-    entry = status["items"][item]
-    entry["state"] = "running"
-    if entry.get("floor") is None:
-        entry["floor"] = highest_spec(ctx)
-    if entry.get("base") is None:
-        entry["base"] = project_tip(ctx, status)
-    save(ctx, status)
-    spec = spec_for(ctx, item, entry["floor"])
+    entry, spec = open_item(ctx, status, item)
     while not result_of(spec, item):
-        if entry["attempts"] >= 2:
-            entry.update(state="failed", reason="ended twice without a result")
+        why, spec = attempt_check(ctx, entry, spec)
+        if why:
+            entry.update(state="failed", reason=why)
             break
-        if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
-            entry.update(state="failed", reason=f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up")
-            break
-        if entry["attempts"] and spec and not progressed(ctx, spec):
-            entry["floor"], spec = highest_spec(ctx), None  # the next session reserves its own folder; this one is dead
         check_project(ctx, status["approval"])  # the agent does not check at step 0
         entry["attempts"] += 1
         save(ctx, status)
@@ -2118,17 +2301,49 @@ def drive_item(ctx, status, item, prompt):
             break
         save(ctx, status)
     else:
-        result = result_of(spec, item)
-        entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
-        if any(key in result for key in OLD_KEYS):
-            entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
-                                                "it now carries commit")
-        elif result["state"] != "merged":
-            entry["state"] = result["state"]
-        else:
-            check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
-            deliver_item(ctx, status, item, entry, result, spec)
-    end_item(ctx, status, item, entry, spec)
+        with synced(ctx, status):  # steps: deliveries one at a time, each on the status as it is now
+            judge_result(ctx, status, item, entry, spec)
+            end_item(ctx, status, item, entry, spec)
+        return
+    with synced(ctx, status):
+        end_item(ctx, status, item, entry, spec)
+
+
+def open_item(ctx, status, item):
+    """Mark an item running, its spec floor and base recorded once, and save; return (its entry, its spec folder)."""
+    entry = status["items"][item]
+    entry["state"] = "running"
+    if entry.get("floor") is None:
+        entry["floor"] = highest_spec(ctx)
+    if entry.get("base") is None:
+        entry["base"] = project_tip(ctx, status)
+    save(ctx, status)
+    return entry, spec_for(ctx, item, entry["floor"])
+
+
+def attempt_check(ctx, entry, spec):
+    """Return (why the item fails before another session, else None; its spec folder, None when that one is dead)."""
+    if entry["attempts"] >= 2:
+        return "ended twice without a result", spec
+    if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
+        return f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up", spec
+    if entry["attempts"] and spec and not progressed(ctx, spec):
+        entry["floor"], spec = highest_spec(ctx), None  # the next session reserves its own folder; this one is dead
+    return None, spec
+
+
+def judge_result(ctx, status, item, entry, spec):
+    """Set the item's state from its result.json; a merged claim is checked and delivered (deliver_item)."""
+    result = result_of(spec, item)
+    entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
+    if any(key in result for key in OLD_KEYS):
+        entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
+                                            "it now carries commit")
+    elif result["state"] != "merged":
+        entry["state"] = result["state"]
+    else:
+        check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
+        deliver_item(ctx, status, item, entry, result, spec)
 
 
 def unpark_accepts(ctx, item, entry):
@@ -2286,64 +2501,15 @@ def loop(ctx, status, backlog, preflight=False):
     while True:
         status["stopped"] = None
         try:
-            if os.path.exists(ctx["stop_file"]):
-                with contextlib.suppress(OSError):
-                    os.remove(ctx["stop_file"])
-                raise Stopped("a stop request was left", "a person to resume")
-            check_project(ctx, status["approval"])
-            reconcile_delivery(ctx, status)
-            retry_locks(ctx, status)
-            try:
-                budget_stop(ctx, status)  # before the preflight: its probe is a paid session
-            except Stopped:
-                settle(status, backlog)
-                repair = status.get("repair")
-                if not (repair and status["items"][repair["item"]]["state"] == "running") and not any(
-                        status["items"][item["id"]]["state"] in ("running", "ready") for item in backlog):
-                    save(ctx, status)
-                    return finish(ctx, status)  # nothing is left to start: the spent budget still gets its record
-                raise
-            if preflight:
-                preflight = False
-                run_preflight(ctx, status=status)
-                save(ctx, status)
-            if status["streak"] >= ctx["cfg"]["stop_after"]:
-                raise Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
-            repair = status.get("repair")
-            if repair and status["items"][repair["item"]]["state"] == "running":
-                drive_item(ctx, status, repair["item"], repair["prompt"])
-                stop_at_park(ctx, status, repair["item"])
-                continue
-            check_orphans(status)
-            tip = project_tip(ctx, status)
-            note_tip(status, tip)
-            check_plugin(status, ctx)
-            failing = suite_state(ctx, status, tip)
-            if failing is None:
-                status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
-            elif repair:
-                raise Stopped(f"the project branch is red ({failing}) after a repair run",
-                              "a person to fix the project branch")
-            else:
-                name = next_repair(status)
-                status["items"][name] = new_item()
-                status["repair"] = {"item": name, "prompt": (
-                    f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
-                    f"--base {status['branch']} --no-questions")}
-                drive_item(ctx, status, name, status["repair"]["prompt"])
-                stop_at_park(ctx, status, name)
-                continue
-            settle(status, backlog)
-            ready = next((item for item in backlog if status["items"][item["id"]]["state"] in ("running", "ready")),
-                         None)
-            if ready is None:
-                save(ctx, status)
-                return finish(ctx, status, checked=True)
-            prompt = f"/engineering-loop:run --item {ready['id']} --base {status['branch']} --no-questions"
-            drive_item(ctx, status, ready["id"], prompt)
-            stop_at_park(ctx, status, ready["id"])
+            stop_requested(ctx, status)
+            item, prompt = next_item(ctx, status, backlog, preflight)
+            preflight = False
+            if item is None:
+                return finish(ctx, status, checked=prompt)
+            drive_item(ctx, status, item, prompt)
+            stop_at_park(ctx, status, item)
         except Stopped as stop:
-            status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+            status["stopped"] = stop_entry(stop)
             save(ctx, status, force=True)
             stop = Stopped(status["stopped"]["reason"], status["stopped"]["needs"])
             publish(ctx, f"project status: stopped, {stop.reason}")
@@ -2353,6 +2519,117 @@ def loop(ctx, status, backlog, preflight=False):
             status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the driver"}
             save(ctx, status, force=True)
             raise
+
+
+PERSON = "person"  # in a stop request: a person left it, from their own terminal
+PERSON_STOP = "person_stop"  # in status.json: a person stopped the project; no later stop or resume removes it
+
+
+def stop_requested(ctx, status):
+    """Raise the stop a stop request asks for, and remove the request.
+
+    A person's request is recorded as a fact of its own (status[PERSON_STOP]), apart from the latest stop's reason:
+    whatever stops or parks the project afterwards, it stays until that person lifts it.
+    """
+    if not os.path.exists(ctx["stop_file"]):
+        return
+    person = PERSON in (read(ctx["stop_file"]) or "").split()
+    with contextlib.suppress(OSError):
+        os.remove(ctx["stop_file"])
+    if person:
+        status[PERSON_STOP] = {"at": now()}
+    raise Stopped("a stop request was left by a person" if person else "a stop request was left",
+                  f"the person to run {lift_command(ctx)} in their own terminal, or to allow it at the app's "
+                  "permission prompt; then resume" if person else "a person to resume")
+
+
+def stop_entry(stop):
+    """Return what status.json records for a stop: its reason and what is needed."""
+    return {"reason": stop.reason, "needs": stop.needs}
+
+
+def person_stop(ctx, status, doing):
+    """Refuse to go past a stop a person made, in a step or in an agent's shell: the person lifts it.
+
+    In a person's own terminal the driver goes on, and the person who runs it has lifted the stop by doing so.
+    """
+    if not status.get(PERSON_STOP):
+        return
+    if ctx.get("sync") or check_backlog.agent_signal():
+        raise Refused(f"a person stopped the project, so a person lifts the stop before {doing}: the person runs "
+                      f"{lift_command(ctx)} in their own terminal, or allows it at the app's permission prompt")
+    status.pop(PERSON_STOP)
+
+
+def next_item(ctx, status, backlog, preflight=False):
+    """Make every check the driver makes before it starts an item; return (item, its session prompt).
+
+    A red project branch registers a repair item and returns it. With nothing left to start it returns (None,
+    whether the suite just ran green on the tip), status saved: finish comes next. A stop condition raises Stopped.
+    """
+    check_project(ctx, status["approval"])
+    reconcile_delivery(ctx, status)
+    retry_locks(ctx, status)
+    try:
+        budget_stop(ctx, status)  # before the preflight: its probe is a paid session
+    except Stopped:
+        settle(status, backlog)
+        repair = status.get("repair")
+        if not (repair and status["items"][repair["item"]]["state"] == "running") and not any(
+                status["items"][item["id"]]["state"] in ("running", "ready") for item in backlog):
+            save(ctx, status)
+            return None, False  # nothing is left to start: the spent budget still gets its record
+        raise
+    if preflight:
+        run_preflight(ctx, status=status)
+        save(ctx, status)
+    if status["streak"] >= ctx["cfg"]["stop_after"]:
+        raise Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
+    repair = status.get("repair")
+    if repair and status["items"][repair["item"]]["state"] == "running":
+        return repair["item"], repair["prompt"]
+    name = check_tip(ctx, status)
+    if name:
+        return name, status["repair"]["prompt"]
+    settle(status, backlog)
+    ready = next((item for item in backlog if status["items"][item["id"]]["state"] in ("running", "ready")), None)
+    if ready is None:
+        save(ctx, status)
+        return None, True
+    return ready["id"], item_prompt(status, ready["id"])
+
+
+def item_prompt(status, item):
+    """Return the fixed prompt an item's session is started with: a repair item's own, else the backlog item's."""
+    repair = status.get("repair") or {}
+    if repair.get("item") == item:
+        return repair["prompt"]
+    return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
+
+
+def check_tip(ctx, status):
+    """Run the approved suite on the project branch tip; return the repair item it registers when red, else None.
+
+    A green tip clears the repair; a red one after a repair run stops: one repair run per failure.
+    """
+    repair = status.get("repair")
+    check_orphans(status)
+    tip = project_tip(ctx, status)
+    note_tip(status, tip)
+    check_plugin(status, ctx)
+    failing = suite_state(ctx, status, tip)
+    if failing is None:
+        ctx["tip_checked"] = tip  # the commit the suite ran on (or every command was deferred on), not a later one
+        status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
+        return None
+    if repair:
+        raise Stopped(f"the project branch is red ({failing}) after a repair run", "a person to fix the project branch")
+    name = next_repair(status)
+    status["items"][name] = new_item()
+    status["repair"] = {"item": name, "prompt": (
+        f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
+        f"--base {status['branch']} --no-questions")}
+    return name
 
 
 def prepare(args):
@@ -2392,80 +2669,102 @@ def start(args):
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
-        ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
-        pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
-        if os.path.exists(ctx["status"]):
-            raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
-                          "that was created but not yet pushed)")
-        with contextlib.suppress(OSError, KeyError):
-            os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
-        record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
-        try:
-            approval = check_project(ctx, None)
-            run_preflight(ctx)  # its probe is counted below, once the status exists, or by the next start
-        except Stopped as stop:
-            raise Refused(f"{stop.reason}; {stop.needs}")
-        branch, repo, default = ctx["cfg"]["branch"], ctx["production"], ctx["cfg"]["default"]
-        run_git(repo, "fetch", "--quiet", "origin")
-        if run_git(repo, "rev-parse", "--verify", "--quiet", branch)[0] == 0 or run_git(
-                repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")[0] == 0:
-            raise Refused(f"the branch {branch} already exists")
-        base = f"origin/{default}" if run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{default}")[0] == 0 \
-            else default
-        code, start_base = run_git(repo, "rev-parse", "--verify", "--quiet", base)
-        if code != 0:
-            raise Refused(f"cannot find the default branch {default}")
-        status = {"project": ctx["project"], "branch": branch, "approval": approval,
-                  "items": {item["id"]: new_item() for item in backlog},
-                  "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
-                             "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
-                             "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
-                  "incomplete": False, "final_pr": None, "publish_base": start_base,
-                  "delivered_tip": start_base, "plugin_sha256": pinned}
-        count_probes(ctx, status)
-        save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
-        publish_branch(ctx, status)
-        publish(ctx, "project status: started")
-        return loop(ctx, status, backlog)
+        return loop(ctx, open_project(ctx, backlog), backlog)
     finally:
         drop_lock(ctx)
+
+
+def open_project(ctx, backlog):
+    """Pin the plugin, check the approval, run the preflight, create and publish the project branch; return status.
+
+    The caller holds the driver lock. A stop condition here refuses: no project starts on a failing check.
+    """
+    ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
+    pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
+    if os.path.exists(ctx["status"]):
+        raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
+                      "that was created but not yet pushed)")
+    with contextlib.suppress(OSError, KeyError):
+        os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
+    record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
+    try:
+        approval = check_project(ctx, None)
+        run_preflight(ctx)  # its probe is counted below, once the status exists, or by the next start
+    except Stopped as stop:
+        raise Refused(f"{stop.reason}; {stop.needs}")
+    branch, repo, default = ctx["cfg"]["branch"], ctx["production"], ctx["cfg"]["default"]
+    run_git(repo, "fetch", "--quiet", "origin")
+    if run_git(repo, "rev-parse", "--verify", "--quiet", branch)[0] == 0 or run_git(
+            repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")[0] == 0:
+        raise Refused(f"the branch {branch} already exists")
+    base = f"origin/{default}" if run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{default}")[0] == 0 \
+        else default
+    code, start_base = run_git(repo, "rev-parse", "--verify", "--quiet", base)
+    if code != 0:
+        raise Refused(f"cannot find the default branch {default}")
+    status = {"project": ctx["project"], "branch": branch, "approval": approval,
+              "items": {item["id"]: new_item() for item in backlog},
+              "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
+                         "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
+                         "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
+              "incomplete": False, "final_pr": None, "publish_base": start_base,
+              "delivered_tip": start_base, "plugin_sha256": pinned}
+    count_probes(ctx, status)
+    save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
+    publish_branch(ctx, status)
+    publish(ctx, "project status: started")
+    return status
 
 
 def resume(args):
-    """Run the loop from the saved status."""
+    """Run the loop from the saved status; with --lift-stop only lift a person's stop, as that person."""
+    if getattr(args, "lift_stop", False):
+        return lift_stop(args)
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
-        status = load_status(ctx)
-        check_plugin(status, ctx)  # before anything of the plugin runs again
-        record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
-        session = status.get("session") or {}
-        if project_trust.same_process(session.get("pid"), session.get("start"), alive):
-            raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
-                          "process is not a session of this project (the id was reused), set \"session\" in "
-                          f"status.json to null, run {accept_command(ctx)}, then resume")
-        status["session"] = None
-        unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
-        if unknown:
-            raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
-        for entry in status["items"].values():
-            entry.setdefault("attempts", 0)
-            entry.setdefault("elapsed", 0.0)
-            entry.setdefault("floor", None)
-            entry.setdefault("base", None)
-        status["totals"].setdefault("cache_read_tokens", 0)
-        status["totals"].setdefault("sessions_costed", 0)
-        status["totals"].setdefault("usd", 0.0)
-        publish_branch(ctx, status)
-        restored, notes = project_guard.restore_summaries(ctx["folder"], ctx["specs"], status)
-        for note in notes:
-            print(note)
-        if restored:
-            print(f"resume: rewrote the guard scan block of {len(restored)} run summary(ies) from status.json")
-            publish(ctx, "project status: guard scan run summaries restored", restored)
-        return loop(ctx, status, backlog, preflight=True)
+        return loop(ctx, reopen_project(ctx, backlog), backlog, preflight=True)
     finally:
         drop_lock(ctx)
+
+
+def reopen_project(ctx, backlog, one_session=True):
+    """Load the saved status through every check resume makes before the loop runs again; return it.
+
+    The caller holds the driver lock. Without one_session a live item session does not refuse: project_step runs
+    items beside each other and checks each item's own run instead.
+    """
+    status = load_status(ctx)
+    check_plugin(status, ctx)  # before anything of the plugin runs again
+    record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
+    session = status.get("session") or {}
+    if one_session and project_trust.same_process(session.get("pid"), session.get("start"), alive):
+        raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
+                      "process is not a session of this project (the id was reused), set \"session\" in "
+                      f"status.json to null, run {accept_command(ctx)}, then resume")
+    person_stop(ctx, status, "resume" if one_session else "this step")  # each step, the driver's resume
+    if one_session:
+        refuse_live(ctx, status, "resume")  # project_step's runs beside each other: every one of them, not one slot
+        status["session"] = None
+    unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
+    if unknown:
+        raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
+    for entry in status["items"].values():
+        entry.setdefault("attempts", 0)
+        entry.setdefault("elapsed", 0.0)
+        entry.setdefault("floor", None)
+        entry.setdefault("base", None)
+    status["totals"].setdefault("cache_read_tokens", 0)
+    status["totals"].setdefault("sessions_costed", 0)
+    status["totals"].setdefault("usd", 0.0)
+    publish_branch(ctx, status)
+    restored, notes = project_guard.restore_summaries(ctx["folder"], ctx["specs"], status)
+    for note in notes:
+        print(note)
+    if restored:
+        print(f"resume: rewrote the guard scan block of {len(restored)} run summary(ies) from status.json")
+        publish(ctx, "project status: guard scan run summaries restored", restored)
+    return status
 
 
 def show(args):
@@ -2564,16 +2863,110 @@ def unpark(args):
     return 0
 
 
+def lift_stop(args):
+    """Lift, as a person, a stop a person made, so resume carries on; it runs no item and starts no session.
+
+    It is a person's step, as unpark is: refused in an agent's shell without the person's Allow at the app's prompt,
+    and while a live driver holds the lock. Only the person's stop is removed: what else stopped the project stays
+    on record for the next resume.
+    """
+    person_check("resume", args)
+    ctx = context(args)
+    take_lock(ctx)
+    try:
+        status = load_status(ctx)
+        if not status.get(PERSON_STOP):
+            print("no stop made by a person is on record; nothing to lift")
+            return 0
+        made = status.pop(PERSON_STOP)
+        if "by a person" in str((status.get("stopped") or {}).get("reason")):
+            status["stopped"]["needs"] = "the stop was lifted by a person: resume"
+        save(ctx, status)
+        publish(ctx, "project status: a person lifted their stop")
+    finally:
+        drop_lock(ctx)
+    print(f"lifted: the stop a person made at {made.get('at') if isinstance(made, dict) else made}")
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume --repo "
+          f"{repo_arg(ctx.get('production'))} (the driver)")
+    return 0
+
+
+def clear_session(args):
+    """Close, as a person, the session launch a killed run left for an item, once its processes have ended.
+
+    It is a person's step, as unpark is. It refuses while the run or the session the launch names is alive (process
+    id and start time, so a reused id is not taken for it); then it removes the launch from the hash record and the
+    item's marker. A launch that names no session (the run was killed while it launched) is closed on the person's
+    word that no session of the item is left: the step says so, with the session id to look for.
+    """
+    person_check("clear-session", args)
+    ctx = context(args)
+    take_lock(ctx)
+    try:
+        found = [launch for item, launch in launches(ctx) if item == args.item]
+        claim = ((read_json(ctx["status"]) or {}).get("runs") or {}).get(args.item)
+        if not found and not isinstance(claim, dict):
+            print(f"no session launch of {args.item} is on record; nothing to clear")
+            return 0
+        for launch in [*found, {"run": claim, "session": (claim or {}).get("session")}]:
+            for part in ("run", "session"):
+                proc = launch_process(launch, part)
+                if proc:
+                    raise Refused(f"the {part} of {args.item} (process {proc['pid']}) is still alive: end it, then "
+                                  "run clear-session again")
+        unknown = [str((launch or {}).get("session_id") if isinstance(launch, dict) else None) for launch in found
+                   if not isinstance(launch, dict) or not isinstance(launch.get("session"), dict)]
+        record_launch(ctx, args.item, None)
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(ctx["sessions_dir"], args.item + MARK))
+    finally:
+        drop_lock(ctx)
+    print(f"cleared: the session launch of {args.item} is closed on record")
+    if unknown:
+        print(f"the run was killed while it launched session {unknown[0]}, so no process was recorded for it: this "
+              "step could not check it, and trusts that you found no agent session of the item still running")
+    print("next: resume")
+    return 0
+
+
 def stop(args):
-    """Leave a stop request for a running driver."""
+    """Leave a stop request for a running driver; one left from a person's own terminal is a person's stop."""
     ctx = context(args)
     held = read_json(ctx["lock"]) or {}
-    if not holder_alive(held):
-        print("no driver is running for this project; nothing to stop")
+    runs = live_runs(read_json(ctx["status"]) or {}, ctx)
+    if not holder_alive(held) and not runs:
+        print("no driver is running for this project, and no project step run; nothing to stop")
         return 0
-    write_atomic(ctx["stop_file"], now() + "\n")
-    print(f"stop requested: the driver (process {held['pid']}) stops after the current item")
+    agent = check_backlog.agent_signal()
+    if not (agent and PERSON in (read(ctx["stop_file"]) or "").split()):  # an agent's never replaces a person's
+        write_atomic(ctx["stop_file"], f"{now()} {'agent' if agent else PERSON}\n")
+    who = f"the driver (process {held['pid']})" if holder_alive(held) else f"the runs of {', '.join(runs)}"
+    print(f"stop requested: {who} stops after the current item; no new item starts")
     return 0
+
+
+def live_runs(status, ctx=None):
+    """Return the items whose project_step run, or the item session it started, is still alive.
+
+    With ctx the session markers count too: a session whose run was killed before the status recorded it.
+    """
+    found = marked_runs(ctx)
+    for name, one in ((status or {}).get("runs") or {}).items():
+        one = one if isinstance(one, dict) else {}
+        if any(project_trust.same_process(proc.get("pid"), proc.get("start"), alive)
+               for proc in (one, one.get("session") or {}) if isinstance(proc, dict)) and name not in found:
+            found.append(name)
+    return found
+
+
+def refuse_live(ctx, status, doing):
+    """Raise Refused while any item's run or session lives: nothing is launched or closed beside it."""
+    live = live_runs(status, ctx)
+    if live:
+        raise Refused(f"items are still running ({', '.join(live)}): {doing} once their runs have ended; if a run "
+                      f"was killed while it launched its session, a person runs {clear_command(ctx, live[0])}, "
+                      f"which closes the launch on record (the hash record and <item>{MARK}) once its process has "
+                      "ended, then resumes")
 
 
 def final(args):
@@ -2581,40 +2974,49 @@ def final(args):
     ctx, _ = prepare(args)
     take_lock(ctx)
     try:
-        status = load_status(ctx)
-        check_plugin(status, ctx)  # before anything of the plugin runs again
-        status["stopped"] = None
-        try:
-            check_project(ctx, status["approval"])
-            run_preflight(ctx, "finish starts no session")
-        except Stopped as halt:
-            raise Refused(f"{halt.reason}; {halt.needs}")
-        pending = [item for item, entry in status["items"].items() if entry.get("lock_pending")]
-        if pending:
-            raise Refused(f"the tests lock update of {', '.join(pending)} is pending: run resume before finish")
-        return finish(ctx, status)
+        return close_project(ctx)
     finally:
         drop_lock(ctx)
+
+
+def close_project(ctx):
+    """Check the saved status, the approval and the preflight (no probe), then finish; the caller holds the lock."""
+    status = load_status(ctx)
+    check_plugin(status, ctx)  # before anything of the plugin runs again
+    person_stop(ctx, status, "finish")
+    refuse_live(ctx, status, "finish")
+    status["stopped"] = None
+    try:
+        check_project(ctx, status["approval"])
+        run_preflight(ctx, "finish starts no session")
+    except Stopped as halt:
+        raise Refused(f"{halt.reason}; {halt.needs}")
+    pending = [item for item, entry in status["items"].items() if entry.get("lock_pending")]
+    if pending:
+        raise Refused(f"the tests lock update of {', '.join(pending)} is pending: run resume before finish")
+    return finish(ctx, status)
 
 
 def main(argv=None):
     """Run a command; exit 0 when the project is complete, 1 when a stop condition stopped it, 2 when it cannot run."""
     console_replace()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)  # a person's step is its exact words
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (
         ("start", start, "create the project branch and run every item"),
-        ("resume", resume, "carry on from status.json"),
+        ("resume", resume, "carry on from status.json; a stop a person made is lifted by that person first"),
         ("status", show, "print the status"),
         ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
                            "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
                            "decision to trust them, and names the files changed since the last pin"),
         ("unpark", unpark, "accept a parked item's committed tests lock as a person (its tests_accepted in "
                            "status.json), so resume delivers it after every check runs again"),
+        ("clear-session", clear_session, "close, as a person, the session launch a killed run left for an item, "
+                                         "once the run and its session have ended"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
-        sub = commands.add_parser(name, help=text)
+        sub = commands.add_parser(name, help=text, allow_abbrev=False)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
         sub.add_argument("--agent", default="claude", help="the agent tool whose headless command starts sessions")
@@ -2628,8 +3030,11 @@ def main(argv=None):
         sub.add_argument("--gate-check", help="command line of the merge check run on an item's tip; __FOLDER__ is "
                                               "the fresh checkout, __BASE__ the project branch; "
                                               "test and sandbox only; skips the real check")
-        if name == "unpark":
-            sub.add_argument("--item", required=True, help="the parked item, as status.json names it (W001, R001)")
+        if name in ("unpark", "clear-session"):
+            sub.add_argument("--item", required=True, help="the item, as status.json names it (W001, R001)")
+        if name == "resume":
+            sub.add_argument("--lift-stop", action="store_true", help="only lift a stop a person made, as that "
+                                                                      "person; run no item")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
     args.words = list(sys.argv[1:] if argv is None else argv)  # the command line a person's grant names
