@@ -2087,23 +2087,12 @@ def drive_item(ctx, status, item, prompt):
     The item's time limit covers all its sessions (`elapsed`), and a session is counted in `attempts` when it
     starts, so neither resets when the driver restarts.
     """
-    entry = status["items"][item]
-    entry["state"] = "running"
-    if entry.get("floor") is None:
-        entry["floor"] = highest_spec(ctx)
-    if entry.get("base") is None:
-        entry["base"] = project_tip(ctx, status)
-    save(ctx, status)
-    spec = spec_for(ctx, item, entry["floor"])
+    entry, spec = open_item(ctx, status, item)
     while not result_of(spec, item):
-        if entry["attempts"] >= 2:
-            entry.update(state="failed", reason="ended twice without a result")
+        why, spec = attempt_check(ctx, entry, spec)
+        if why:
+            entry.update(state="failed", reason=why)
             break
-        if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
-            entry.update(state="failed", reason=f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up")
-            break
-        if entry["attempts"] and spec and not progressed(ctx, spec):
-            entry["floor"], spec = highest_spec(ctx), None  # the next session reserves its own folder; this one is dead
         check_project(ctx, status["approval"])  # the agent does not check at step 0
         entry["attempts"] += 1
         save(ctx, status)
@@ -2118,17 +2107,45 @@ def drive_item(ctx, status, item, prompt):
             break
         save(ctx, status)
     else:
-        result = result_of(spec, item)
-        entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
-        if any(key in result for key in OLD_KEYS):
-            entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
-                                                "it now carries commit")
-        elif result["state"] != "merged":
-            entry["state"] = result["state"]
-        else:
-            check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
-            deliver_item(ctx, status, item, entry, result, spec)
+        judge_result(ctx, status, item, entry, spec)
     end_item(ctx, status, item, entry, spec)
+
+
+def open_item(ctx, status, item):
+    """Mark an item running, its spec floor and base recorded once, and save; return (its entry, its spec folder)."""
+    entry = status["items"][item]
+    entry["state"] = "running"
+    if entry.get("floor") is None:
+        entry["floor"] = highest_spec(ctx)
+    if entry.get("base") is None:
+        entry["base"] = project_tip(ctx, status)
+    save(ctx, status)
+    return entry, spec_for(ctx, item, entry["floor"])
+
+
+def attempt_check(ctx, entry, spec):
+    """Return (why the item fails before another session, else None; its spec folder, None when that one is dead)."""
+    if entry["attempts"] >= 2:
+        return "ended twice without a result", spec
+    if entry.get("elapsed") and entry["elapsed"] >= ctx["cfg"]["hours"] * 3600:
+        return f"the item's time limit of {ctx['cfg']['hours']:g} hours is used up", spec
+    if entry["attempts"] and spec and not progressed(ctx, spec):
+        entry["floor"], spec = highest_spec(ctx), None  # the next session reserves its own folder; this one is dead
+    return None, spec
+
+
+def judge_result(ctx, status, item, entry, spec):
+    """Set the item's state from its result.json; a merged claim is checked and delivered (deliver_item)."""
+    result = result_of(spec, item)
+    entry.update(commit=result.get("commit"), reason=result.get("reason"), state="running")
+    if any(key in result for key in OLD_KEYS):
+        entry.update(state="failed", reason="result.json uses the old contract (pr, verified_commit); "
+                                            "it now carries commit")
+    elif result["state"] != "merged":
+        entry["state"] = result["state"]
+    else:
+        check_project(ctx, status["approval"])  # the approval as the session left it, before anything is delivered
+        deliver_item(ctx, status, item, entry, result, spec)
 
 
 def unpark_accepts(ctx, item, entry):
@@ -2290,58 +2307,12 @@ def loop(ctx, status, backlog, preflight=False):
                 with contextlib.suppress(OSError):
                     os.remove(ctx["stop_file"])
                 raise Stopped("a stop request was left", "a person to resume")
-            check_project(ctx, status["approval"])
-            reconcile_delivery(ctx, status)
-            retry_locks(ctx, status)
-            try:
-                budget_stop(ctx, status)  # before the preflight: its probe is a paid session
-            except Stopped:
-                settle(status, backlog)
-                repair = status.get("repair")
-                if not (repair and status["items"][repair["item"]]["state"] == "running") and not any(
-                        status["items"][item["id"]]["state"] in ("running", "ready") for item in backlog):
-                    save(ctx, status)
-                    return finish(ctx, status)  # nothing is left to start: the spent budget still gets its record
-                raise
-            if preflight:
-                preflight = False
-                run_preflight(ctx, status=status)
-                save(ctx, status)
-            if status["streak"] >= ctx["cfg"]["stop_after"]:
-                raise Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
-            repair = status.get("repair")
-            if repair and status["items"][repair["item"]]["state"] == "running":
-                drive_item(ctx, status, repair["item"], repair["prompt"])
-                stop_at_park(ctx, status, repair["item"])
-                continue
-            check_orphans(status)
-            tip = project_tip(ctx, status)
-            note_tip(status, tip)
-            check_plugin(status, ctx)
-            failing = suite_state(ctx, status, tip)
-            if failing is None:
-                status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
-            elif repair:
-                raise Stopped(f"the project branch is red ({failing}) after a repair run",
-                              "a person to fix the project branch")
-            else:
-                name = next_repair(status)
-                status["items"][name] = new_item()
-                status["repair"] = {"item": name, "prompt": (
-                    f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
-                    f"--base {status['branch']} --no-questions")}
-                drive_item(ctx, status, name, status["repair"]["prompt"])
-                stop_at_park(ctx, status, name)
-                continue
-            settle(status, backlog)
-            ready = next((item for item in backlog if status["items"][item["id"]]["state"] in ("running", "ready")),
-                         None)
-            if ready is None:
-                save(ctx, status)
-                return finish(ctx, status, checked=True)
-            prompt = f"/engineering-loop:run --item {ready['id']} --base {status['branch']} --no-questions"
-            drive_item(ctx, status, ready["id"], prompt)
-            stop_at_park(ctx, status, ready["id"])
+            item, prompt = next_item(ctx, status, backlog, preflight)
+            preflight = False
+            if item is None:
+                return finish(ctx, status, checked=prompt)
+            drive_item(ctx, status, item, prompt)
+            stop_at_park(ctx, status, item)
         except Stopped as stop:
             status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
             save(ctx, status, force=True)
@@ -2353,6 +2324,57 @@ def loop(ctx, status, backlog, preflight=False):
             status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the driver"}
             save(ctx, status, force=True)
             raise
+
+
+def next_item(ctx, status, backlog, preflight=False):
+    """Make every check the driver makes before it starts an item; return (item, its session prompt).
+
+    A red project branch registers a repair item and returns it. With nothing left to start it returns (None,
+    whether the suite just ran green on the tip), status saved: finish comes next. A stop condition raises Stopped.
+    """
+    check_project(ctx, status["approval"])
+    reconcile_delivery(ctx, status)
+    retry_locks(ctx, status)
+    try:
+        budget_stop(ctx, status)  # before the preflight: its probe is a paid session
+    except Stopped:
+        settle(status, backlog)
+        repair = status.get("repair")
+        if not (repair and status["items"][repair["item"]]["state"] == "running") and not any(
+                status["items"][item["id"]]["state"] in ("running", "ready") for item in backlog):
+            save(ctx, status)
+            return None, False  # nothing is left to start: the spent budget still gets its record
+        raise
+    if preflight:
+        run_preflight(ctx, status=status)
+        save(ctx, status)
+    if status["streak"] >= ctx["cfg"]["stop_after"]:
+        raise Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
+    repair = status.get("repair")
+    if repair and status["items"][repair["item"]]["state"] == "running":
+        return repair["item"], repair["prompt"]
+    check_orphans(status)
+    tip = project_tip(ctx, status)
+    note_tip(status, tip)
+    check_plugin(status, ctx)
+    failing = suite_state(ctx, status, tip)
+    if failing is None:
+        status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
+    elif repair:
+        raise Stopped(f"the project branch is red ({failing}) after a repair run", "a person to fix the project branch")
+    else:
+        name = next_repair(status)
+        status["items"][name] = new_item()
+        status["repair"] = {"item": name, "prompt": (
+            f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
+            f"--base {status['branch']} --no-questions")}
+        return name, status["repair"]["prompt"]
+    settle(status, backlog)
+    ready = next((item for item in backlog if status["items"][item["id"]]["state"] in ("running", "ready")), None)
+    if ready is None:
+        save(ctx, status)
+        return None, True
+    return ready["id"], f"/engineering-loop:run --item {ready['id']} --base {status['branch']} --no-questions"
 
 
 def prepare(args):
@@ -2392,43 +2414,51 @@ def start(args):
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
-        ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
-        pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
-        if os.path.exists(ctx["status"]):
-            raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
-                          "that was created but not yet pushed)")
-        with contextlib.suppress(OSError, KeyError):
-            os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
-        record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
-        try:
-            approval = check_project(ctx, None)
-            run_preflight(ctx)  # its probe is counted below, once the status exists, or by the next start
-        except Stopped as stop:
-            raise Refused(f"{stop.reason}; {stop.needs}")
-        branch, repo, default = ctx["cfg"]["branch"], ctx["production"], ctx["cfg"]["default"]
-        run_git(repo, "fetch", "--quiet", "origin")
-        if run_git(repo, "rev-parse", "--verify", "--quiet", branch)[0] == 0 or run_git(
-                repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")[0] == 0:
-            raise Refused(f"the branch {branch} already exists")
-        base = f"origin/{default}" if run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{default}")[0] == 0 \
-            else default
-        code, start_base = run_git(repo, "rev-parse", "--verify", "--quiet", base)
-        if code != 0:
-            raise Refused(f"cannot find the default branch {default}")
-        status = {"project": ctx["project"], "branch": branch, "approval": approval,
-                  "items": {item["id"]: new_item() for item in backlog},
-                  "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
-                             "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
-                             "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
-                  "incomplete": False, "final_pr": None, "publish_base": start_base,
-                  "delivered_tip": start_base, "plugin_sha256": pinned}
-        count_probes(ctx, status)
-        save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
-        publish_branch(ctx, status)
-        publish(ctx, "project status: started")
-        return loop(ctx, status, backlog)
+        return loop(ctx, open_project(ctx, backlog), backlog)
     finally:
         drop_lock(ctx)
+
+
+def open_project(ctx, backlog):
+    """Pin the plugin, check the approval, run the preflight, create and publish the project branch; return status.
+
+    The caller holds the driver lock. A stop condition here refuses: no project starts on a failing check.
+    """
+    ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
+    pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
+    if os.path.exists(ctx["status"]):
+        raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
+                      "that was created but not yet pushed)")
+    with contextlib.suppress(OSError, KeyError):
+        os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
+    record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock
+    try:
+        approval = check_project(ctx, None)
+        run_preflight(ctx)  # its probe is counted below, once the status exists, or by the next start
+    except Stopped as stop:
+        raise Refused(f"{stop.reason}; {stop.needs}")
+    branch, repo, default = ctx["cfg"]["branch"], ctx["production"], ctx["cfg"]["default"]
+    run_git(repo, "fetch", "--quiet", "origin")
+    if run_git(repo, "rev-parse", "--verify", "--quiet", branch)[0] == 0 or run_git(
+            repo, "rev-parse", "--verify", "--quiet", f"origin/{branch}")[0] == 0:
+        raise Refused(f"the branch {branch} already exists")
+    base = f"origin/{default}" if run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/{default}")[0] == 0 \
+        else default
+    code, start_base = run_git(repo, "rev-parse", "--verify", "--quiet", base)
+    if code != 0:
+        raise Refused(f"cannot find the default branch {default}")
+    status = {"project": ctx["project"], "branch": branch, "approval": approval,
+              "items": {item["id"]: new_item() for item in backlog},
+              "totals": {"agent_runs": 0, "tokens": None, "cache_read_tokens": 0, "sessions": 0,
+                         "sessions_measured": 0, "sessions_costed": 0, "usd": 0.0,
+                         "started_at": now()}, "stopped": None, "streak": 0, "repair": None, "session": None,
+              "incomplete": False, "final_pr": None, "publish_base": start_base,
+              "delivered_tip": start_base, "plugin_sha256": pinned}
+    count_probes(ctx, status)
+    save(ctx, status)  # before the push: a refused first publication is retried by resume, never stranded
+    publish_branch(ctx, status)
+    publish(ctx, "project status: started")
+    return status
 
 
 def resume(args):
@@ -2436,36 +2466,44 @@ def resume(args):
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
-        status = load_status(ctx)
-        check_plugin(status, ctx)  # before anything of the plugin runs again
-        record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
-        session = status.get("session") or {}
-        if project_trust.same_process(session.get("pid"), session.get("start"), alive):
-            raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
-                          "process is not a session of this project (the id was reused), set \"session\" in "
-                          f"status.json to null, run {accept_command(ctx)}, then resume")
-        status["session"] = None
-        unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
-        if unknown:
-            raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
-        for entry in status["items"].values():
-            entry.setdefault("attempts", 0)
-            entry.setdefault("elapsed", 0.0)
-            entry.setdefault("floor", None)
-            entry.setdefault("base", None)
-        status["totals"].setdefault("cache_read_tokens", 0)
-        status["totals"].setdefault("sessions_costed", 0)
-        status["totals"].setdefault("usd", 0.0)
-        publish_branch(ctx, status)
-        restored, notes = project_guard.restore_summaries(ctx["folder"], ctx["specs"], status)
-        for note in notes:
-            print(note)
-        if restored:
-            print(f"resume: rewrote the guard scan block of {len(restored)} run summary(ies) from status.json")
-            publish(ctx, "project status: guard scan run summaries restored", restored)
-        return loop(ctx, status, backlog, preflight=True)
+        return loop(ctx, reopen_project(ctx, backlog), backlog, preflight=True)
     finally:
         drop_lock(ctx)
+
+
+def reopen_project(ctx, backlog):
+    """Load the saved status through every check resume makes before the loop runs again; return it.
+
+    The caller holds the driver lock.
+    """
+    status = load_status(ctx)
+    check_plugin(status, ctx)  # before anything of the plugin runs again
+    record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
+    session = status.get("session") or {}
+    if project_trust.same_process(session.get("pid"), session.get("start"), alive):
+        raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
+                      "process is not a session of this project (the id was reused), set \"session\" in "
+                      f"status.json to null, run {accept_command(ctx)}, then resume")
+    status["session"] = None
+    unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
+    if unknown:
+        raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
+    for entry in status["items"].values():
+        entry.setdefault("attempts", 0)
+        entry.setdefault("elapsed", 0.0)
+        entry.setdefault("floor", None)
+        entry.setdefault("base", None)
+    status["totals"].setdefault("cache_read_tokens", 0)
+    status["totals"].setdefault("sessions_costed", 0)
+    status["totals"].setdefault("usd", 0.0)
+    publish_branch(ctx, status)
+    restored, notes = project_guard.restore_summaries(ctx["folder"], ctx["specs"], status)
+    for note in notes:
+        print(note)
+    if restored:
+        print(f"resume: rewrote the guard scan block of {len(restored)} run summary(ies) from status.json")
+        publish(ctx, "project status: guard scan run summaries restored", restored)
+    return status
 
 
 def show(args):
