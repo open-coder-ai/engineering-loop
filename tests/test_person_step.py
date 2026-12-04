@@ -56,6 +56,9 @@ class Hook(unittest.TestCase):
                               ("python check_backlog.py approve demo --by Dev", "approve"),
                               ("sudo -u me python3 project_run.py unpark --item W002", "unpark"),
                               ("bash -c 'python3 project_run.py unpark --item W002'", "unpark"),
+                              ("python3 project_run.py clear-session --item W002 --repo .", "clear-session"),
+                              ("python3 project_run.py resume --lift-stop --repo .", "resume"),
+                              ("python3 project_run.py resume --repo . --lift-stop", "resume"),
                               ("python3 -m check_backlog approve demo --by Dev", "approve")):
             for mode in MODES_THAT_ASK:
                 said = self.answer(command, mode)
@@ -70,6 +73,12 @@ class Hook(unittest.TestCase):
     def test_the_prompt_names_the_item(self):
         said = self.answer("python3 project_run.py unpark --item W007 --repo prod")
         self.assertIn("parked item W007 in repo prod", said["permissionDecisionReason"])
+
+    def test_the_prompt_names_the_launch_cleared_and_the_stop_lifted(self):
+        said = self.answer("python3 project_run.py clear-session --item W007 --repo prod")
+        self.assertIn("left for item W007 in repo prod", said["permissionDecisionReason"])
+        said = self.answer("python3 project_run.py resume --lift-stop --repo prod")
+        self.assertIn("lift the stop you made in repo prod", said["permissionDecisionReason"])
 
     def test_a_mode_without_a_prompt_is_denied_and_no_grant_is_written(self):
         for mode in MODES_WITHOUT_PROMPT:
@@ -89,6 +98,8 @@ class Hook(unittest.TestCase):
 
     def test_what_is_no_step_is_left_alone(self):
         for command in ("python3 project_run.py status", "python3 check_backlog.py check demo", "echo unpark",
+                        "python3 project_run.py resume --repo .", "python3 project_run.py resume",
+                        "python3 project_step.py resume --lift-stop",
                         "python3 -c 'print(1)' project_run.py unpark", "grep project_run.py unpark notes.md"):
             self.assertIsNone(self.answer(command), command)
         self.assertIsNone(self.grant())

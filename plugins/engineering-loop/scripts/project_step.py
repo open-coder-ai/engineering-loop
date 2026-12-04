@@ -28,6 +28,7 @@ from loop_md import console_replace
 
 
 NotNow = run.NotNow  # a step the project is not ready for: refused, and the project is not marked stopped
+EXITS = "exit codes: 0 done; 1 stopped (the stop is named); 2 refused, or an internal error; 130 interrupted"
 SIGNALS = [getattr(signal, name) for name in ("SIGINT", "SIGTERM", "SIGHUP") if hasattr(signal, name)]
 
 def guarded(ctx, status, step):
@@ -38,7 +39,7 @@ def guarded(ctx, status, step):
         raise
     except run.Stopped as stop:
         with run.synced(ctx, status):  # the specs repo commit too: one git writer at a time
-            status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+            status["stopped"] = run.stop_entry(stop)  # a person's stop is recorded as one: resume refuses on it
             run.save(ctx, status, force=True)
             reason, needs = status["stopped"]["reason"], status["stopped"]["needs"]
             run.publish(ctx, f"project status: stopped, {reason}")
@@ -74,7 +75,7 @@ def start(ctx, backlog, args):
 def resume(ctx, backlog, args):
     """Carry on after a stop or a crash, as the driver's resume does before its loop: clear the stop, check again."""
     with run.synced(ctx):
-        status = run.reopen_project(ctx, backlog)  # refuses while any session or run of the project lives
+        status = run.reopen_project(ctx, backlog)  # refuses on a person's stop, and while a session or run lives
         status["stopped"] = None
         return guarded(ctx, status, lambda: resumed(ctx, status))
 
@@ -150,10 +151,7 @@ def run_item(ctx, backlog, args):
 
 def claimed(ctx, status, backlog, item):
     """Make the checks the driver's loop makes before an item, then mark it running as this process's run."""
-    if os.path.exists(ctx["stop_file"]):
-        with contextlib.suppress(OSError):
-            os.remove(ctx["stop_file"])
-        raise run.Stopped("a stop request was left", "a person to resume")
+    run.stop_requested(ctx)
     if item in run.live_runs(status, ctx):
         raise NotNow(f"{item} is already running in another project_step.py run")
     run.check_project(ctx, status["approval"])
@@ -201,18 +199,20 @@ def interrupted(number, frame):
 
 
 def main(argv=None):
-    """Run a step; exit 0 when done, 1 on a stop (named), 2 when refused or on an internal error (said)."""
+    """Run a step; exit 0 when done, 1 on a stop (named), 2 when refused or on an internal error (said), 130 when
+    interrupted (the item session is ended first)."""
     console_replace()
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, epilog=EXITS)
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (
         ("start", start, "start the project as project_run.py start does, and run no item"),
-        ("resume", resume, "after a stop or a crash: clear the stop and make resume's checks and preflight again"),
+        ("resume", resume, "after a stop or a crash: clear the stop (a person's stop is lifted by the person first) "
+                           "and make resume's checks and preflight again"),
         ("tip", tip, "run the suite on the project branch tip; a red tip registers one repair item"),
         ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
         ("finish", finish, "write the final record and print the pull request command; it starts no session"),
     ):
-        sub = commands.add_parser(name, help=text)
+        sub = commands.add_parser(name, help=text, epilog=EXITS)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
         if name == "run":

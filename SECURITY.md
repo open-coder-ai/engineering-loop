@@ -45,8 +45,8 @@ list, or an OS sandbox, is the path to a stronger guarantee; that is a design ch
 with the layers that hold against it, is listed once under "Limits" in
 [`plugins/engineering-loop/skills/rules/gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
 
-**A person's step from inside the agent app.** `check_backlog.py approve`, `project_run.py accept` and
-`project_run.py unpark` are a person's steps. In a person's own terminal (no agent marker set) they run as before. In
+**A person's step from inside the agent app.** `check_backlog.py approve`, and `project_run.py` `accept`, `unpark`,
+`clear-session` and `resume --lift-stop`, are a person's steps. In a person's own terminal (no agent marker set) they run as before. In
 an agent's shell, which is every command in a cloud session or a desktop app session, they run only when the person
 allowed that exact call at the app's own permission prompt: the plugin's `PreToolUse` hook answers `ask` for the call,
 with what the step does and for which item, and records a one-use grant (the command line's sha256, the tool call and

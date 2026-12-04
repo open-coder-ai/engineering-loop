@@ -1,6 +1,7 @@
 """A person's step allowed at the agent app's own permission prompt: the hook's one-use grant, and its use by the step.
 
-Three commands are a person's: `check_backlog.py approve`, `project_run.py accept` and `project_run.py unpark`. In a
+Five commands are a person's: `check_backlog.py approve`, and `project_run.py` `accept`, `unpark`, `clear-session`
+and `resume --lift-stop`. In a
 person's own terminal they run as they always have. In an agent's shell they run only with a grant the plugin's
 PreToolUse hook wrote when it sent that exact command to the person's permission prompt (answer `ask`): the person's
 Allow is the step. A grant names one command line (the script, its words and the folder it runs in), lasts
@@ -15,7 +16,8 @@ import time
 
 import loop_paths
 
-STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark")}
+STEPS = {"check_backlog.py": ("approve",), "project_run.py": ("accept", "unpark", "clear-session", "resume")}
+FLAGGED = {"resume": "--lift-stop"}  # a command that is a person's step only with this word: plain resume is not
 GRANT_NAME = "person-step-grant.json"
 USED_NAME = "person-step-grant.used.json"
 GRANT_NAMES = (GRANT_NAME, USED_NAME)
@@ -30,6 +32,9 @@ WHAT = {
     "accept": "accept the project's status files and tests lock in {target} as they are now, after a hand edit",
     "unpark": "accept the committed tests lock of parked item {target}, so resume delivers it after every check "
               "runs again",
+    "clear-session": "close the session launch a killed run left for item {target}, so the item can run again; "
+                     "check first that no agent session of that item is still running",
+    "resume": "lift the stop you made in {target}, so the agent's next resume carries the project on",
 }
 
 
@@ -52,7 +57,7 @@ def step_of(tokens):
     called = script_call(tokens, STEPS)
     if not called or not called[1] or called[1][0] not in STEPS[called[0]]:
         return None
-    return called
+    return called if FLAGGED.get(called[1][0]) in (None, *called[1][1:]) else None
 
 
 def script_call(tokens, names):
@@ -107,7 +112,7 @@ def target(words):
     if words[0] == "approve":
         folder = next((word for word in words[1:] if not word.startswith("-") and word != value("--by")), "?")
         return f"{folder} as {value('--by') or '?'}"
-    if words[0] == "unpark":
+    if words[0] in ("unpark", "clear-session"):
         return f"{value('--item') or '?'} in repo {value('--repo') or '.'}"
     return f"repo {value('--repo') or '.'}"
 

@@ -1039,6 +1039,16 @@ def accept_command(ctx):
     return f"project_run.py accept --repo {repo_arg((ctx or {}).get('production'))}"
 
 
+def clear_command(ctx, item):
+    """Return the person's command that closes an item's unfinished session launch."""
+    return f"project_run.py clear-session --item {item} --repo {repo_arg((ctx or {}).get('production'))}"
+
+
+def lift_command(ctx):
+    """Return the person's command that lifts a stop a person made."""
+    return f"project_run.py resume --lift-stop --repo {repo_arg((ctx or {}).get('production'))}"
+
+
 def changed_state(ctx):
     """Return the names of the recorded files the driver did not write; a file is judged once a hash is recorded.
 
@@ -1655,17 +1665,20 @@ def run_session(ctx, status, prompt, entry=None):
             "creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
         if ctx.get("sync"):
             save(ctx, status)  # the count is on disk before the launch: a run killed from here on is still counted
-        session_mark(ctx, held, launching=True)  # and leaves this trace, whether or not a session started
+        session_mark(ctx, held, launching=True, session_id=session_id)  # this trace, session started or not
+        noted = hold_signals()  # a signal during the launch waits for the try below, where it ends the group
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
                 process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out,
                                            stderr=err, env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
                                                             run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
                                                             gate_unread.ITEM_SESSION: "1"}, **flags)
-        except OSError as error:
+        except BaseException as error:
+            release_signals(noted, act=False)
+            if not isinstance(error, OSError):
+                raise
             session_mark(ctx, held)
             raise Refused(f"cannot start the agent command {argv[0]}: {error.strerror}")
-        session_mark(ctx, held, process)  # the session by pid, found by the next step whatever the status says
         begun = last_progress = time.monotonic()
         started = time.time() - 5
         before = (entry or {}).get("elapsed") or 0.0
@@ -1675,8 +1688,8 @@ def run_session(ctx, status, prompt, entry=None):
         def ended():
             """End the session's group after any exit, an interrupt included, and count what it reported."""
             end_group(process)
-            session_mark(ctx, held)
             (ctx.get("killed") or bool)()  # project_step: the kill is done, signals end the step again
+            session_mark(ctx, held)
             status["session"] = None
             reserve(status, held, None)
             if entry is not None:
@@ -1687,6 +1700,8 @@ def run_session(ctx, status, prompt, entry=None):
                 save(ctx, status)
 
         try:
+            release_signals(noted)  # one that came while the session was launched is raised here
+            session_mark(ctx, held, process, session_id=session_id)  # by pid: found whatever the status says
             join_job(process)
             status["session"] = {"pid": process.pid, "start": start_time(process.pid), "started_at": now(),
                                  "session_id": session_id,
@@ -1752,36 +1767,91 @@ def reserve(status, item, usd, session=None):
 
 
 MARK = ".session.json"  # beside the sessions' output: one per item whose session is being launched or runs
+LAUNCHES = "sessions"  # in the driver's hash record: the same per item, so a deleted marker hides no session
 
 
-def session_mark(ctx, item, process=None, launching=False):
-    """Write the item's session marker (launching, then the session by pid) atomically; remove it when it has ended."""
+def session_mark(ctx, item, process=None, launching=False, session_id=None):
+    """Record the launch of an item's session (launching, then the session by pid) in the hash record and in the
+    item's marker; with neither, the launch is over and both are closed."""
     if item is None:
         return
     path = os.path.join(ctx["sessions_dir"], item + MARK)
     if process is None and not launching:
         with contextlib.suppress(OSError):
             os.remove(path)
+        with contextlib.suppress(Exception):  # left open, it names a session that has ended: it blocks nothing
+            record_launch(ctx, item, None)
         return
-    session = process and {"pid": process.pid, "start": start_time(process.pid)}
-    write_atomic(path, json.dumps({"run": {"pid": os.getpid(), "start": start_time(os.getpid())},
-                                   "session": session, "at": now()}) + "\n")
+    launch = {"run": {"pid": os.getpid(), "start": start_time(os.getpid())}, "session_id": session_id, "at": now(),
+              "session": process and {"pid": process.pid, "start": start_time(process.pid)}}
+    record_launch(ctx, item, launch)  # the record first: the marker never names a session the record does not
+    write_atomic(path, json.dumps(launch) + "\n")
+
+
+def record_launch(ctx, item, launch):
+    """Write an item's session launch into the driver's hash record, under the project lock; None closes it."""
+    if not ctx.get("state"):
+        return
+    with synced(ctx):
+        state = read_json(ctx["state"]) or {}
+        kept = state.get(LAUNCHES) if isinstance(state.get(LAUNCHES), dict) else {}
+        state[LAUNCHES] = {**{name: one for name, one in kept.items() if name != item},
+                           **({item: launch} if launch else {})}
+        write_record(ctx, state)  # "by" stays the process that wrote the file hashes: it is judged with them
+
+
+def launches(ctx):
+    """Return (item, launch) for each session launch on record: in the hash record, and in the markers."""
+    ctx = ctx or {}
+    kept = (read_json(ctx["state"]) or {}).get(LAUNCHES) if ctx.get("state") else None
+    found = list(kept.items()) if isinstance(kept, dict) else []
+    folder = ctx.get("sessions_dir")
+    for name in sorted(os.listdir(folder)) if folder and os.path.isdir(folder) else []:
+        if name.endswith(MARK):
+            found.append((name[:-len(MARK)], read_json(os.path.join(folder, name))))
+    return found
+
+
+def launch_process(launch, part="session"):
+    """Return the live process a launch names as its session (or its run), else None; pid and start time both."""
+    proc = launch.get(part) if isinstance(launch, dict) else None
+    if isinstance(proc, dict) and project_trust.same_process(proc.get("pid"), proc.get("start"), alive):
+        return proc
+    return None
 
 
 def marked_runs(ctx):
-    """Return the items whose marker names a live session, or a launch that never finished: that one fails closed.
+    """Return the items whose launch names a live session, or never finished: that one fails closed.
 
-    A launch happens whole under the project lock, so a marker without a session, read by a step that holds the
-    lock, was left by a run killed while it launched: whether a session started cannot be known from here.
+    A launch happens whole under the project lock, so a launch without a session, read by a step that holds the
+    lock, was left by a run killed while it launched: whether a session started cannot be known from here. The hash
+    record holds each launch as the marker does, so a marker deleted from the home leaves the launch on record.
     """
-    folder, found = (ctx or {}).get("sessions_dir"), []
-    for name in sorted(os.listdir(folder)) if folder and os.path.isdir(folder) else []:
-        if name.endswith(MARK):
-            session = (read_json(os.path.join(folder, name)) or {}).get("session")
-            if not isinstance(session, dict) or project_trust.same_process(session.get("pid"), session.get("start"),
-                                                                           alive):
-                found.append(name[:-len(MARK)])
+    found = []
+    for item, launch in launches(ctx):
+        begun = not isinstance(launch, dict) or not isinstance(launch.get("session"), dict)
+        if (begun or launch_process(launch)) and item not in found:
+            found.append(item)
     return found
+
+
+def hold_signals():
+    """Note a termination signal instead of acting on it, while a session is launched; return what was noted."""
+    noted = {"came": [], "handlers": {}}
+    for name in ("SIGINT", "SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        with contextlib.suppress(ValueError):  # not the main thread: no signal is delivered here, none is held
+            if number is not None:
+                noted["handlers"][number] = signal.signal(number, lambda number, frame: noted["came"].append(number))
+    return noted
+
+
+def release_signals(noted, act=True):
+    """Put the handlers back; act now on the first signal that came meanwhile, as if it had just arrived."""
+    for number, handler in noted["handlers"].items():
+        signal.signal(number, signal.SIG_DFL if handler is None else handler)
+    if act and noted["came"]:
+        signal.raise_signal(noted["came"][0])
 
 
 def count_session(totals, output_path, session_id, started):
@@ -2431,10 +2501,7 @@ def loop(ctx, status, backlog, preflight=False):
     while True:
         status["stopped"] = None
         try:
-            if os.path.exists(ctx["stop_file"]):
-                with contextlib.suppress(OSError):
-                    os.remove(ctx["stop_file"])
-                raise Stopped("a stop request was left", "a person to resume")
+            stop_requested(ctx)
             item, prompt = next_item(ctx, status, backlog, preflight)
             preflight = False
             if item is None:
@@ -2442,7 +2509,7 @@ def loop(ctx, status, backlog, preflight=False):
             drive_item(ctx, status, item, prompt)
             stop_at_park(ctx, status, item)
         except Stopped as stop:
-            status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+            status["stopped"] = stop_entry(stop)
             save(ctx, status, force=True)
             stop = Stopped(status["stopped"]["reason"], status["stopped"]["needs"])
             publish(ctx, f"project status: stopped, {stop.reason}")
@@ -2452,6 +2519,36 @@ def loop(ctx, status, backlog, preflight=False):
             status["stopped"] = {"reason": str(error), "needs": "a person to fix what stopped the driver"}
             save(ctx, status, force=True)
             raise
+
+
+PERSON = "person"  # in status.json, a stop's "by": a person made it, so only a person lifts it
+
+
+def stop_requested(ctx):
+    """Raise the stop a stop request asks for, and remove the request; a person's request is a person's stop."""
+    if not os.path.exists(ctx["stop_file"]):
+        return
+    person = PERSON in (read(ctx["stop_file"]) or "").split()
+    with contextlib.suppress(OSError):
+        os.remove(ctx["stop_file"])
+    stop = Stopped("a stop request was left by a person" if person else "a stop request was left",
+                   f"the person to run {lift_command(ctx)} in their own terminal, or to allow it at the app's "
+                   "permission prompt; then resume" if person else "a person to resume")
+    stop.by = PERSON if person else None
+    raise stop
+
+
+def stop_entry(stop):
+    """Return what status.json records for a stop: its reason, what is needed, and who made it when a person did."""
+    by = getattr(stop, "by", None)
+    return {"reason": stop.reason, "needs": stop.needs, **({"by": by} if by else {})}
+
+
+def person_stop(ctx, status, doing):
+    """Refuse to go past a stop a person made, in a step or in an agent's shell: the person lifts it."""
+    if (status.get("stopped") or {}).get("by") == PERSON and (ctx.get("sync") or check_backlog.agent_signal()):
+        raise Refused(f"a person stopped the project, so a person lifts the stop before {doing}: the person runs "
+                      f"{lift_command(ctx)} in their own terminal, or allows it at the app's permission prompt")
 
 
 def next_item(ctx, status, backlog, preflight=False):
@@ -2610,7 +2707,9 @@ def open_project(ctx, backlog):
 
 
 def resume(args):
-    """Run the loop from the saved status."""
+    """Run the loop from the saved status; with --lift-stop only lift a person's stop, as that person."""
+    if getattr(args, "lift_stop", False):
+        return lift_stop(args)
     ctx, backlog = prepare(args)
     take_lock(ctx)
     try:
@@ -2634,6 +2733,7 @@ def reopen_project(ctx, backlog, one_session=True):
                       "process is not a session of this project (the id was reused), set \"session\" in "
                       f"status.json to null, run {accept_command(ctx)}, then resume")
     if one_session:
+        person_stop(ctx, status, "resume")
         refuse_live(ctx, status, "resume")  # project_step's runs beside each other: every one of them, not one slot
         status["session"] = None
     unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
@@ -2753,15 +2853,79 @@ def unpark(args):
     return 0
 
 
+def lift_stop(args):
+    """Lift, as a person, a stop a person made, so resume carries on; it runs no item and starts no session.
+
+    It is a person's step, as unpark is: refused in an agent's shell without the person's Allow at the app's prompt,
+    and while a live driver holds the lock. The stop stays on record without its "by", for the next resume to clear.
+    """
+    person_check("resume", args)
+    ctx = context(args)
+    take_lock(ctx)
+    try:
+        status = load_status(ctx)
+        stopped = status.get("stopped") or {}
+        if stopped.get("by") != PERSON:
+            print("no stop made by a person is on record; nothing to lift")
+            return 0
+        status["stopped"] = {"reason": stopped.get("reason"), "needs": "the stop was lifted by a person: resume"}
+        save(ctx, status)
+        publish(ctx, "project status: a person lifted their stop")
+    finally:
+        drop_lock(ctx)
+    print(f"lifted: {stopped.get('reason')}")
+    print(f"next: project_step.py resume (the lead session), or project_run.py resume --repo "
+          f"{repo_arg(ctx.get('production'))} (the driver)")
+    return 0
+
+
+def clear_session(args):
+    """Close, as a person, the session launch a killed run left for an item, once its processes have ended.
+
+    It is a person's step, as unpark is. It refuses while the run or the session the launch names is alive (process
+    id and start time, so a reused id is not taken for it); then it removes the launch from the hash record and the
+    item's marker. A launch that names no session (the run was killed while it launched) is closed on the person's
+    word that no session of the item is left: the step says so, with the session id to look for.
+    """
+    person_check("clear-session", args)
+    ctx = context(args)
+    take_lock(ctx)
+    try:
+        found = [launch for item, launch in launches(ctx) if item == args.item]
+        claim = ((read_json(ctx["status"]) or {}).get("runs") or {}).get(args.item)
+        if not found and not isinstance(claim, dict):
+            print(f"no session launch of {args.item} is on record; nothing to clear")
+            return 0
+        for launch in [*found, {"run": claim, "session": (claim or {}).get("session")}]:
+            for part in ("run", "session"):
+                proc = launch_process(launch, part)
+                if proc:
+                    raise Refused(f"the {part} of {args.item} (process {proc['pid']}) is still alive: end it, then "
+                                  "run clear-session again")
+        unknown = [str((launch or {}).get("session_id") if isinstance(launch, dict) else None) for launch in found
+                   if not isinstance(launch, dict) or not isinstance(launch.get("session"), dict)]
+        record_launch(ctx, args.item, None)
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(ctx["sessions_dir"], args.item + MARK))
+    finally:
+        drop_lock(ctx)
+    print(f"cleared: the session launch of {args.item} is closed on record")
+    if unknown:
+        print(f"the run was killed while it launched session {unknown[0]}, so no process was recorded for it: this "
+              "step could not check it, and trusts that you found no agent session of the item still running")
+    print("next: resume")
+    return 0
+
+
 def stop(args):
-    """Leave a stop request for a running driver."""
+    """Leave a stop request for a running driver; one left from a person's own terminal is a person's stop."""
     ctx = context(args)
     held = read_json(ctx["lock"]) or {}
     runs = live_runs(read_json(ctx["status"]) or {}, ctx)
     if not holder_alive(held) and not runs:
         print("no driver is running for this project, and no project step run; nothing to stop")
         return 0
-    write_atomic(ctx["stop_file"], now() + "\n")
+    write_atomic(ctx["stop_file"], f"{now()} {'agent' if check_backlog.agent_signal() else PERSON}\n")
     who = f"the driver (process {held['pid']})" if holder_alive(held) else f"the runs of {', '.join(runs)}"
     print(f"stop requested: {who} stops after the current item; no new item starts")
     return 0
@@ -2786,8 +2950,9 @@ def refuse_live(ctx, status, doing):
     live = live_runs(status, ctx)
     if live:
         raise Refused(f"items are still running ({', '.join(live)}): {doing} once their runs have ended; if a run "
-                      "was killed while it launched its session, a person checks that no session of the item is "
-                      f"left, deletes {os.path.join(ctx['sessions_dir'], '<item>' + MARK)}, then resumes")
+                      f"was killed while it launched its session, a person runs {clear_command(ctx, live[0])}, "
+                      f"which closes the launch on record (the hash record and <item>{MARK}) once its process has "
+                      "ended, then resumes")
 
 
 def final(args):
@@ -2804,6 +2969,7 @@ def close_project(ctx):
     """Check the saved status, the approval and the preflight (no probe), then finish; the caller holds the lock."""
     status = load_status(ctx)
     check_plugin(status, ctx)  # before anything of the plugin runs again
+    person_stop(ctx, status, "finish")
     refuse_live(ctx, status, "finish")
     status["stopped"] = None
     try:
@@ -2824,13 +2990,15 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (
         ("start", start, "create the project branch and run every item"),
-        ("resume", resume, "carry on from status.json"),
+        ("resume", resume, "carry on from status.json; a stop a person made is lifted by that person first"),
         ("status", show, "print the status"),
         ("accept", accept, "accept status.json, status.md and the project tests lock as they are after a hand edit; "
                            "with no plugin pin in status.json it pins the plugin files on disk now, a person's "
                            "decision to trust them, and names the files changed since the last pin"),
         ("unpark", unpark, "accept a parked item's committed tests lock as a person (its tests_accepted in "
                            "status.json), so resume delivers it after every check runs again"),
+        ("clear-session", clear_session, "close, as a person, the session launch a killed run left for an item, "
+                                         "once the run and its session have ended"),
         ("stop", stop, "ask the running driver to stop after the current item"),
         ("finish", final, "write the final record and print the pull request command; it starts no session"),
     ):
@@ -2848,8 +3016,11 @@ def main(argv=None):
         sub.add_argument("--gate-check", help="command line of the merge check run on an item's tip; __FOLDER__ is "
                                               "the fresh checkout, __BASE__ the project branch; "
                                               "test and sandbox only; skips the real check")
-        if name == "unpark":
-            sub.add_argument("--item", required=True, help="the parked item, as status.json names it (W001, R001)")
+        if name in ("unpark", "clear-session"):
+            sub.add_argument("--item", required=True, help="the item, as status.json names it (W001, R001)")
+        if name == "resume":
+            sub.add_argument("--lift-stop", action="store_true", help="only lift a stop a person made, as that "
+                                                                      "person; run no item")
         sub.set_defaults(run=function)
     args = parser.parse_args(argv)
     args.words = list(sys.argv[1:] if argv is None else argv)  # the command line a person's grant names

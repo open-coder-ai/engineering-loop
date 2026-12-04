@@ -19,13 +19,17 @@ def install(ctx, own=()):
 
 
 def hold(ctx):
-    """Take the project lock, waiting while another live process holds it; refuse after LIMIT seconds."""
+    """Take the project lock, waiting while another live process holds it; refuse after LIMIT seconds.
+
+    Every refusal of take_lock is tried again: a holder that let go between its refusal and a second look here
+    would otherwise read as no holder at all, and a step would refuse on a lock that is free.
+    """
     end = time.monotonic() + LIMIT
     while True:
         try:
             return run.take_lock(ctx)
-        except run.Refused:
-            if not run.holder_alive(run.read_json(ctx["lock"]) or {}) or time.monotonic() >= end:
+        except run.Refused:  # held by a live process, or released since take_lock judged it: either way, again
+            if time.monotonic() >= end:
                 raise
         time.sleep(WAIT)
 

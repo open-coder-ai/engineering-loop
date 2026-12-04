@@ -214,12 +214,13 @@ class BesideEachOther(StepHarness):
         runs = [subprocess.Popen(self.argv("run", "--item", item), env={**os.environ, **self.env},
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 for item in ("W001", "W003")]
-        for one in runs:
-            one.communicate(timeout=300)  # reads both pipes, so neither run blocks on a full one
+        said = [one.communicate(timeout=300) for one in runs]  # reads both pipes, so neither run blocks on a full one
         codes = sorted(one.returncode for one in runs)
         status = self.status()
-        self.assertEqual(codes, [0, 1])  # deliveries are serial: the second finds the project branch moved
-        self.assertEqual(sorted(status["items"][name]["state"] for name in ("W001", "W003")), ["merged", "parked"])
+        states = sorted(status["items"][name]["state"] for name in ("W001", "W003"))
+        # Deliveries are serial. Either the second found the project branch moved under it and parked, or the first
+        # was delivered before the second recorded its base, and both merged: no other end is a legitimate one.
+        self.assertIn((codes, states), (([0, 1], ["merged", "parked"]), ([0, 0], ["merged", "merged"])), said)
         self.assertEqual(status["totals"]["sessions"], 2)
         self.assertEqual(status["totals"]["tokens"], 30)
         self.assertTrue(all(len(status["items"][name]["session_ids"]) == 1 for name in ("W001", "W003")))
@@ -470,6 +471,174 @@ class RoundTwo(ReviewHarness):
         self.assertEqual(self.events_seen(), [])
 
 
+PERSON = {"CLAUDECODE": "", "AI_AGENT": "", "CHOCK_AGENT_COMMIT": ""}  # a person's own terminal
+AGENT_SHELL = {**PERSON, "CLAUDECODE": "1"}
+KILL_AT_MARK = """import os, signal
+real_write = project_run.write_atomic
+def write_atomic(path, text):
+    real_write(path, text)
+    if path.endswith('.session.json') and {words!r} in text:
+        os.kill(os.getpid(), signal.SIGKILL)
+project_run.write_atomic = write_atomic"""
+
+
+class RoundThree(ReviewHarness):
+    """The orchestrator's third review, of afa6b38: one test per finding, each as it was reproduced."""
+
+    patched = RoundTwo.patched
+    end = RoundTwo.end
+
+    def shell(self, who, *argv):
+        """Run a project_run.py command in a person's own terminal or an agent's shell; return (code, output)."""
+        done = subprocess.run(self.command(*argv), capture_output=True, text=True, check=False,
+                              env={**os.environ, **self.env, **who}, timeout=300)
+        return done.returncode, done.stdout + done.stderr
+
+    def killed_at(self, words):
+        """Run W001 with its run killed the moment its marker holds the words; return the marker's path."""
+        self.set_plan({"W001": "slow"})
+        plain = self.patched(KILL_AT_MARK.format(words=words))
+        self.assertEqual(self.step("run", "--item", "W001")[0], -signal.SIGKILL)
+        self.wrapper = plain
+        for _ in range(600 if "null" not in words else 0):  # the session that was launched has read its plan
+            if os.path.exists(self.marker):
+                break
+            time.sleep(0.1)
+        self.set_plan({})
+        marks = glob.glob(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "project-run", "*", "W001.session.json"))
+        self.assertEqual(len(marks), 1)
+        return marks[0]
+
+    def refused_everywhere(self):
+        """Require run, resume and finish to refuse beside W001's launch, naming the person's step and no file to
+        delete, and no second session of W001 to have started."""
+        self.assertIn("W001 is already running", self.ok("run", "--item", "W001", code=2))
+        for step in ("resume", "finish"):
+            refusal = self.ok(step, code=2)
+            self.assertIn("items are still running (W001)", refusal)
+            self.assertIn("a person runs project_run.py clear-session --item W001 --repo", refusal)
+            self.assertNotIn("delete", refusal)
+        self.assertEqual(self.driver("resume")[0], 2)
+        self.assertEqual(self.events_seen().count("session W001"), 1)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_deleted_marker_hides_no_live_session_and_clear_session_refuses_while_it_lives(self):
+        mark = self.killed_at('"session": {')  # the marker names the session; the status does not yet
+        with open(mark, encoding="utf-8") as handle:
+            session = json.load(handle)["session"]["pid"]
+        self.addCleanup(lambda: self.gone(session) or os.killpg(session, signal.SIGKILL))
+        self.assertIsNone(self.session_of("W001"))
+        os.remove(mark)  # what the review did in the real home: the launch is on record all the same
+        self.refused_everywhere()
+        code, out = self.shell(AGENT_SHELL, "clear-session", "--item", "W001")
+        self.assertEqual(code, 2, out)
+        self.assertIn("clear-session is for a person's own terminal, or the app's permission prompt", out)
+        code, out = self.shell(PERSON, "clear-session", "--item", "W001")
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"the session of W001 (process {session}) is still alive", out)
+        self.refused_everywhere()
+        os.killpg(session, signal.SIGKILL)
+        self.assertTrue(self.gone(session))
+        code, out = self.shell(PERSON, "clear-session", "--item", "W001")
+        self.assertEqual(code, 0, out)
+        self.assertIn("cleared: the session launch of W001 is closed on record", out)
+        self.ok("resume")
+        self.ok("tip")
+        self.ok("run", "--item", "W001")
+        self.assertEqual(self.states()["W001"], "merged")
+        self.assertEqual(self.events_seen().count("session W001"), 2)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_launch_cut_off_with_its_marker_deleted_is_refused_until_a_person_clears_it(self):
+        os.remove(self.killed_at('"session": null'))  # killed as the launch began: no session is named anywhere
+        self.assertEqual(self.events_seen().count("session W001"), 0)
+        self.assertIn("W001 is already running", self.ok("run", "--item", "W001", code=2))
+        self.assertIn("project_run.py clear-session --item W001", self.ok("resume", code=2))
+        self.assertEqual(self.events_seen().count("session W001"), 0)
+        code, out = self.shell(PERSON, "clear-session", "--item", "W001")
+        self.assertEqual(code, 0, out)
+        self.assertIn("no process was recorded for it", out)
+        self.ok("resume")
+        self.ok("tip")
+        self.ok("run", "--item", "W001")
+        self.assertEqual(self.states()["W001"], "merged")
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_signal_while_the_session_is_launched_still_ends_the_session(self):
+        self.set_plan({"W001": "slow"})
+        launched = os.path.join(self.tmp, "launched")
+        plain = self.patched(  # SIGTERM arrives after the session exists and before the launch has returned
+            "import os, signal, subprocess\nreal_popen = subprocess.Popen\n"
+            "def popen(argv, *args, **kwargs):\n"
+            "    process = real_popen(argv, *args, **kwargs)\n"
+            "    if 'agent.py' in str(argv):\n"
+            f"        open({launched!r}, 'w').write(str(process.pid))\n"
+            "        os.kill(os.getpid(), signal.SIGTERM)\n"
+            "    return process\n"
+            "subprocess.Popen = popen")
+        code, out, err = self.step("run", "--item", "W001")
+        self.wrapper = plain
+        with open(launched, encoding="utf-8") as handle:
+            session = int(handle.read())
+        self.addCleanup(lambda: self.gone(session) or os.killpg(session, signal.SIGKILL))
+        self.assertEqual(code, 130, out + err)
+        self.assertTrue(self.gone(session), "the item session outlived the run that said it had ended it")
+        self.assertEqual(self.status().get("runs"), {})
+        self.ok("resume")  # nothing of the launch is left on record
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_stop_a_person_made_is_lifted_only_by_the_person(self):
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")
+        self.assertEqual(self.shell(PERSON, "stop")[0], 0)
+        self.assertIn("stopped: a stop request was left by a person", self.ok("run", "--item", "W003", code=1))
+        self.end(first)
+        self.assertEqual(self.status()["stopped"]["by"], "person")
+        for step in ("resume", "finish"):
+            refusal = self.ok(step, code=2)
+            self.assertIn("a person stopped the project", refusal)
+            self.assertIn("project_run.py resume --lift-stop --repo", refusal)
+            code, out = self.shell(AGENT_SHELL, step)
+            self.assertEqual(code, 2, out)
+            self.assertIn("a person stopped the project", out)
+        code, out = self.shell(AGENT_SHELL, "resume", "--lift-stop")
+        self.assertEqual(code, 2, out)
+        self.assertIn("resume is for a person's own terminal, or the app's permission prompt", out)
+        self.assertEqual(self.status()["stopped"]["by"], "person")
+        self.assertIn("the project is stopped", self.ok("run", "--item", "W003", code=2))
+        self.assertNotIn("session W003", self.events_seen())
+        code, out = self.shell(PERSON, "resume", "--lift-stop")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("session W003", self.events_seen())  # lifting the stop runs no item
+        self.set_plan({})
+        self.ok("resume")
+        self.ok("tip")
+        self.ok("run", "--item", "W003")
+        self.assertEqual(self.states()["W003"], "merged")
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_stop_an_agent_left_is_resumed_by_the_agent(self):
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")
+        self.assertEqual(self.shell(AGENT_SHELL, "stop")[0], 0)
+        self.assertIn("stopped: a stop request was left; needed", self.ok("run", "--item", "W003", code=1))
+        self.end(first)
+        self.assertNotIn("by", self.status()["stopped"])
+        self.ok("resume")
+        self.assertIsNone(self.status()["stopped"])
+
+
+class Usage(unittest.TestCase):
+    """The step's usage text states its whole exit code contract."""
+
+    def test_the_usage_names_exit_130(self):
+        for words in (["-h"], ["run", "-h"], ["resume", "-h"]):
+            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "project_step.py"), *words],
+                                  capture_output=True, text=True, check=False, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("130 interrupted", " ".join(done.stdout.split()), words)
+
+
 class Budget(unittest.TestCase):
     """budget_stop and session_usd with sessions that run now: reserved under the lock, the cap exact."""
 
@@ -523,6 +692,20 @@ class Markers(unittest.TestCase):
         os.remove(os.path.join(folder, "W001.session.json"))
         self.assertEqual(project_run.live_runs({}, ctx), [])
 
+    def test_a_launch_on_record_blocks_the_item_after_its_marker_is_deleted(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        ctx = {"sessions_dir": folder, "state": os.path.join(folder, "p.state.json")}
+        project_run.session_mark(ctx, "W001", launching=True, session_id="s-1")
+        os.remove(os.path.join(folder, "W001.session.json"))  # deleted from the home: the hash record still has it
+        self.assertEqual(project_run.live_runs({}, ctx), ["W001"])
+        with self.assertRaises(project_run.Refused) as refusal:
+            project_run.refuse_live(ctx, {}, "resume")
+        self.assertIn("a person runs project_run.py clear-session --item W001", str(refusal.exception))
+        self.assertNotIn("delete", str(refusal.exception))
+        project_run.session_mark(ctx, "W001")  # the launch is over: closed in the record too
+        self.assertEqual(project_run.live_runs({}, ctx), [])
+
     def test_a_marker_of_a_session_that_ended_blocks_nothing(self):
         folder = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, folder, True)
@@ -555,6 +738,25 @@ for _ in range(25):
         procs = [subprocess.Popen([sys.executable, script], stderr=subprocess.PIPE, text=True) for _ in range(3)]
         errors = [proc.communicate(timeout=120)[1] for proc in procs]
         self.assertEqual([proc.returncode for proc in procs], [0, 0, 0], errors)
+
+
+    def test_a_lock_released_since_it_was_refused_is_tried_again(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        ctx, real, calls = {"lock": os.path.join(folder, "p.lock")}, project_run.take_lock, []
+
+        def refused_once(ctx):
+            """Refuse as take_lock does on a live holder, which then lets go before the caller looks again."""
+            calls.append(1)
+            if len(calls) == 1:
+                raise project_run.Refused("another driver (process 1) holds the lock for this project")
+            return real(ctx)
+
+        with mock.patch.object(project_run, "take_lock", refused_once), mock.patch.object(project_sync, "WAIT", 0):
+            project_sync.hold(ctx)  # no lock file is there: before, this read as no live holder and raised
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(project_run.holder_alive(project_run.read_json(ctx["lock"])))
+        project_run.drop_lock(ctx)
 
 
 class Refresh(unittest.TestCase):
