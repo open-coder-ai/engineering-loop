@@ -22,7 +22,10 @@ ended its item session first).
 Intake and approval are the `engineering-loop:idea-to-pr` skill's steps 1 to 10: follow them there when the folder
 has no `approval.json`, so the person approves at the app's permission prompt. Then, as its step 11 says, run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" verify-approval [project]` and
-`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]`; report each FAIL and stop on one. Tell the
+`python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]`; report each FAIL and stop on one. In a dry
+run, which says it is a sandbox and names its preflight (`dry_run.py preflight [project]`), run that preflight in place
+of `preflight.py check`: the real one asks GitHub, CI and a live agent, which a sandbox has none of, and its FAILs
+there say nothing about the project. Tell the
 person what the idea-to-pr step 10 summary tells them, with one change: you lead the items from this session, and
 each one reaches the project branch only through `project_step.py run`. Then run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start`. Exit 1 or 2: report it as it stands and stop.
