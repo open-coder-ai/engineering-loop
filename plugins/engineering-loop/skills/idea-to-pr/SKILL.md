@@ -89,26 +89,49 @@ what is marked, so that `check` and the challenger judge the finished folder.
    - the budget: agent runs per item, sessions for the whole project (its "Budget" line);
    - the time limit per item ("Time limit per item");
    - the stop conditions: a parked item (the driver stops at it, so a person reads it, and for an approved tests
-     lock change runs `unpark`, then `resume` (a test change a reviewing agent approved does not park: it is listed
-     for review at merge, rules rule 1); any other park, such as a decision the folder lacks, has no command
-     of its own: `resume` runs only the items it does not block and `finish` records the project incomplete, and
+     lock change allows `unpark` at the prompt, then you run `resume` (a test change a reviewing agent approved
+     does not park: it is listed for review at merge, rules rule 1); any other park, such as a decision the folder
+     lacks, has no command of its own: `resume` runs only the items it does not block and `finish` records the project incomplete, and
      an edited folder stops `resume` because its approval no longer matches, so the person re-approves the folder
-     and runs `start` again, which refuses while its `status.json` or the project branch exists), the project
+     and `start` runs again, which refuses while its `status.json` or the project branch exists), the project
      budget reached, the "Stop after" run of failed or parked items, a red project branch after a repair run, a
      stop request;
    - that each item reaches the project branch by fast-forward from the driver, with no pull request;
    - that nothing merges into the default branch;
    - that at the end `finish` prints the final pull request command, and only the person opens and merges that pull
      request (decision Q9).
-   Then tell the person to read the folder and run `approve` in their own terminal: `check_backlog.py approve
-   [project folder] --by [name]` with this plugin's script path printed for them. `approve` writes `approval.json` and the settings lines
-   and commits nothing: tell the person to commit `approval.json` and the settings file (`engineering-loop.md`)
-   themselves after approving. You never run `approve` and never edit the folder after it.
-11. **Start.** After the person says they approved: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
+   Then ask the person to read the folder, and tell them the next command asks them at the app's permission prompt:
+   their Allow is their approval, Deny stops it. Run `approve` yourself with the Bash tool, one command on its own,
+   every word written out (the plugin's script path in full, no `$` or backtick, or the gate refuses it):
+   `python [plugin scripts path]/check_backlog.py approve [project folder] --by [name]`, `[name]` being the person's
+   name as they give it. Never run it in a permission mode that does not prompt (the gate refuses it there) and never
+   with an agent marker unset; a refusal is reported, not worked around. The person may instead run it in their own
+   terminal and tell you. `approve` writes `approval.json` and the settings lines and commits nothing: once it exits
+   0, commit `[project]/project/approval.json` and the settings file `[project]/engineering-loop.md`, by file, as
+   above. Never edit the folder after it.
+11. **Start.** After `approve` passed: `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py"
     verify-approval [project]`, then `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project]`
-    from the production repo; report each FAIL and stop on one. On all PASS print
-    `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` as the command the person runs, in their own
-    terminal, from the production repo. You do not run it.
+    from the production repo; report each FAIL and stop on one. On all PASS run
+    `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start` yourself, from the production repo, as a
+    background command with the longest timeout your tool allows (a project can run for hours: three items took 77
+    minutes in dry run 12). Do not run anything in the production or specs repo while it runs, and never run an item
+    session's work yourself. When it ends, read its output and `status.json` and tell the person what happened:
+    - exit 0: every item merged; run `finish` (below).
+    - exit 1, a stop condition (its `stopped:` line and `status.json` name it): an item parked for its tests lock
+      needs the person's `unpark`: say which item and that its committed lock is what they accept,
+      then run `python [plugin scripts path]/project_run.py unpark --item [W00N] --repo [production repo]` yourself,
+      written out as for `approve`, so the person allows it at the prompt, then `resume` as a background command the
+      same way. Any other stop is the person's to settle (step 10's stop conditions); report it and run `finish` only
+      when they say so.
+    - exit 2: report the refusal as it stands, change nothing.
+    - **When the command ends before the driver** (its time limit, or the tool ended it: no `stopped:` line, an exit
+      code other than 0, 1 and 2), run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" status`: an item
+      still `running` means the driver was cut off mid-item. Run
+      `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" resume` as a new background command; it carries on
+      from `status.json` and delivers the remaining items. If it refuses because the earlier session still runs, wait
+      for that and run it again.
+    Then do the `finish` steps above. The person's steps are three: read and approve the folder (the prompt),
+    approve a park (the prompt), and open and merge the final pull request, which you never do.
 
 A person can scan a commit range with the guardrail packs at any time, in their own terminal:
 `python "${CLAUDE_SKILL_DIR}/../../scripts/guard_scan.py" scan --repo [production repo] --base [sha] --head [sha]
