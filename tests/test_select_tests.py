@@ -132,7 +132,7 @@ class DocsTier(unittest.TestCase):
     def test_docs_with_a_mapped_script_run_both_sets(self):
         result = plan(changed=["docs/architecture.md", SCRIPT])
         self.assertEqual(result["tier"], "draft")
-        self.assertTrue(set(MAPPING["docs"]["modules"]) <= set(result["modules"]))
+        self.assertLessEqual(set(MAPPING["docs"]["modules"]), set(result["modules"]))
         self.assertIn("test_check_task", result["modules"])
 
     def test_docs_with_an_unmapped_file_run_everything(self):
