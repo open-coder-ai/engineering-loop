@@ -916,35 +916,50 @@ def take_lock(ctx):
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as out:
             out.write(json.dumps(me))
-        for _ in range(3):
+        for _ in range(40):
             try:
                 os.link(mine, ctx["lock"])
                 return
             except FileExistsError:
                 pass
-            judged = read(ctx["lock"])
             held = read_json(ctx["lock"]) or {}
             if holder_alive(held):
                 raise Refused(f"another driver (process {held['pid']}) holds the lock for this project; if no driver "
                               f"is running (the process id was reused), delete {ctx['lock']} and run the command again")
-            aside = f"{mine}.stale"
-            try:
-                os.rename(ctx["lock"], aside)
-            except OSError:
-                continue
-            if read(aside) == judged:
-                with contextlib.suppress(OSError):
-                    os.remove(aside)
-                continue
-            with contextlib.suppress(OSError):
-                os.link(aside, ctx["lock"])
-            with contextlib.suppress(OSError):
-                os.remove(aside)
-            raise Refused("another driver took the lock for this project while it was being checked")
+            break_stale(ctx["lock"], read(ctx["lock"]))
         raise Refused(f"could not take the driver lock {ctx['lock']}")
     finally:
         with contextlib.suppress(OSError):
             os.remove(mine)
+
+
+def break_stale(path, judged):
+    """Remove a lock judged stale, holding a breaker lock, so no two processes ever break and take it at once.
+
+    Only a breaker removes a lock it did not take, and breakers go one at a time: while this one holds the breaker,
+    the lock file can be replaced by nobody (a new holder's link fails while it exists), so what is removed is what
+    was judged. A breaker left by a process that died is removed after BREAKER_SECONDS.
+    """
+    breaker = path + ".break"
+    try:
+        os.close(os.open(breaker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        with contextlib.suppress(OSError):
+            if time.time() - os.path.getmtime(breaker) > BREAKER_SECONDS:
+                os.remove(breaker)
+        time.sleep(0.05)
+        return
+    try:
+        if judged is not None and read(path) == judged and not holder_alive(read_json(path) or {}):
+            os.remove(path)
+    except OSError:
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(breaker)
+
+
+BREAKER_SECONDS = 30
 
 
 def drop_lock(ctx):
@@ -1133,6 +1148,8 @@ def record_state(ctx, files, replace=False, anchor=None, pending=None):
             state["last_session"] = ctx["last_session"]
         if ctx.get("plugin_files"):
             state["plugin_files"] = ctx["plugin_files"]  # the files behind the pin, by path
+        if ctx.get("writer"):
+            state["by"] = ctx["writer"]  # project_step: the process that wrote the record last
         os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
         write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
@@ -1587,21 +1604,24 @@ def run_session(ctx, status, prompt, entry=None):
     runs are added to the item's `elapsed`, so the item's time limit holds across all of its sessions. Any exit,
     an interrupt included, ends the session's process group and clears status["session"] before it propagates.
     """
-    budget_stop(ctx, status)
-    check_plugin(status, ctx)  # the session's hook runs the plugin's gate
-    totals = status["totals"]
-    stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
-    session_id = str(uuid.uuid4())
-    held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
-    ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
-    asked = ctx["cfg"].get("permissions", "auto")
-    limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused any limit
-    argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
-                        ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
-    mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
-    os.makedirs(ctx["sessions_dir"], exist_ok=True)
-    totals["sessions"] += 1
-    totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
+    with synced(ctx, status):  # steps: the budget is checked and this session counted in one hold of the lock
+        budget_stop(ctx, status)
+        check_plugin(status, ctx)  # the session's hook runs the plugin's gate
+        totals = status["totals"]
+        stem = os.path.join(ctx["sessions_dir"], f"session-{totals['sessions'] + 1:04d}")
+        session_id = str(uuid.uuid4())
+        held = next((name for name, one in status.get("items", {}).items() if one is entry), None)
+        ctx["last_session"] = {"item": held, "session_id": session_id, "number": totals["sessions"] + 1}
+        asked = ctx["cfg"].get("permissions", "auto")
+        limits = {**ctx["cfg"]["session_limits"], "usd": session_usd(ctx, status)}  # an override is refused limits
+        argv = session_argv(ctx["agent"], prompt, ctx["commands"], ctx["agent_command"], limits,
+                            ctx["specs"], stem + ".settings.json", session_id, permissions=asked)
+        mode = launch_mode(ctx["agent"], ctx["agent_command"], asked)  # recorded only as the driver set it
+        os.makedirs(ctx["sessions_dir"], exist_ok=True)
+        totals["sessions"] += 1
+        totals.setdefault("modes", {})[mode] = totals.get("modes", {}).get(mode, 0) + 1
+        if ctx.get("sync"):
+            save(ctx, status)  # the count is on disk before the lock goes, so a run beside this one sees it
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     try:
         with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
@@ -2643,12 +2663,25 @@ def stop(args):
     """Leave a stop request for a running driver."""
     ctx = context(args)
     held = read_json(ctx["lock"]) or {}
-    if not holder_alive(held):
-        print("no driver is running for this project; nothing to stop")
+    runs = live_runs(read_json(ctx["status"]) or {})
+    if not holder_alive(held) and not runs:
+        print("no driver or project step is running for this project; nothing to stop")
         return 0
     write_atomic(ctx["stop_file"], now() + "\n")
-    print(f"stop requested: the driver (process {held['pid']}) stops after the current item")
+    who = f"the driver (process {held['pid']})" if holder_alive(held) else f"the runs of {', '.join(runs)}"
+    print(f"stop requested: {who} stops after the current item; no new item starts")
     return 0
+
+
+def live_runs(status):
+    """Return the items whose project_step run, or the item session it started, is still alive."""
+    found = []
+    for name, one in ((status or {}).get("runs") or {}).items():
+        one = one if isinstance(one, dict) else {}
+        if any(project_trust.same_process(proc.get("pid"), proc.get("start"), alive)
+               for proc in (one, one.get("session") or {}) if isinstance(proc, dict)):
+            found.append(name)
+    return found
 
 
 def final(args):
@@ -2656,20 +2689,25 @@ def final(args):
     ctx, _ = prepare(args)
     take_lock(ctx)
     try:
-        status = load_status(ctx)
-        check_plugin(status, ctx)  # before anything of the plugin runs again
-        status["stopped"] = None
-        try:
-            check_project(ctx, status["approval"])
-            run_preflight(ctx, "finish starts no session")
-        except Stopped as halt:
-            raise Refused(f"{halt.reason}; {halt.needs}")
-        pending = [item for item, entry in status["items"].items() if entry.get("lock_pending")]
-        if pending:
-            raise Refused(f"the tests lock update of {', '.join(pending)} is pending: run resume before finish")
-        return finish(ctx, status)
+        return close_project(ctx)
     finally:
         drop_lock(ctx)
+
+
+def close_project(ctx):
+    """Check the saved status, the approval and the preflight (no probe), then finish; the caller holds the lock."""
+    status = load_status(ctx)
+    check_plugin(status, ctx)  # before anything of the plugin runs again
+    status["stopped"] = None
+    try:
+        check_project(ctx, status["approval"])
+        run_preflight(ctx, "finish starts no session")
+    except Stopped as halt:
+        raise Refused(f"{halt.reason}; {halt.needs}")
+    pending = [item for item, entry in status["items"].items() if entry.get("lock_pending")]
+    if pending:
+        raise Refused(f"the tests lock update of {', '.join(pending)} is pending: run resume before finish")
+    return finish(ctx, status)
 
 
 def main(argv=None):

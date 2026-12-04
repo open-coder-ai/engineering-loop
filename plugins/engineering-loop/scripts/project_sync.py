@@ -5,7 +5,6 @@ import os
 import time
 
 import project_run as run
-import project_trust
 
 WAIT = 0.2  # seconds between two tries for the project lock
 LIMIT = 4 * 3600  # a delivery holds the lock while its suite runs; a step waits this long, then refuses
@@ -14,7 +13,8 @@ RUNS = "runs"  # in status.json: the step process running each item, so a second
 
 def install(ctx, own=()):
     """Make every write of this process take the project lock and merge the status on disk first (run.synced)."""
-    ctx.update(sync=guard, sync_depth=0, sync_own=set(own), sync_base=None)
+    ctx.update(sync=guard, sync_depth=0, sync_own=set(own), sync_base=None,
+               writer={"pid": os.getpid(), "start": run.start_time(os.getpid())})
 
 
 def hold(ctx):
@@ -52,14 +52,26 @@ def guard(ctx, status):
 
 
 def refresh(ctx, status):
-    """Judge the next write against the record on disk (another step may have written), and merge its status."""
+    """Judge the next write against the record on disk (another step may have written), and merge its status.
+
+    Only a status a step wrote and recorded is adopted: one whose hash the record holds. Anything else was edited
+    outside the steps; nothing of it is merged, and save's own check stops the project on it.
+    """
+    state = (run.read_json(ctx["state"]) or {}) if ctx.get("state") else {}
+    if ctx.get("written") is not None and state.get("by") == ctx["writer"] and state.get("files") != ctx["written"]:
+        raise run.StateChanged(f"{run.RECORD} was changed outside the steps since this step last wrote it",
+                               "a person to read what changed, then project_run.py accept and project_step.py resume")
     ctx["written"] = None  # changed_state and record_state read the record on disk, not this process's copy
     ctx.pop("anchor", None)
     ctx.pop(run.ITEM_LOCKS, None)
     disk = run.read_json(ctx["status"])
     if status is None or ctx["sync_base"] is None or not isinstance(disk, dict):
         return  # nothing to merge; a status changed outside the steps is found by save's own check
+    recorded = (state.get("files") or {}).get("status.json")
+    if not isinstance(recorded, list) or run.sha256(ctx["status"]) not in recorded:
+        return  # not a status a step wrote: adopt none of it, not even its counters
     merged = merge(ctx["sync_base"], status, disk, ctx["sync_own"])
+    ctx["sync_base"] = copy.deepcopy(disk)  # what is merged now is on disk: a failed write never adds it twice
     for key in ("items", "totals", RUNS):  # in place: drive_item and run_session hold these very dicts
         if isinstance(status.get(key), dict) and isinstance(merged.get(key), dict):
             status[key].clear()
@@ -77,9 +89,10 @@ def merge(base, mine, disk, own):
             out[key] = merge_items(base.get(key) or {}, value, disk.get(key) or {}, own)
         elif key == "totals":
             out[key] = merge_totals(base.get(key) or {}, value, disk.get(key) or {})
-        elif key == RUNS:
+        elif key == RUNS:  # each run records its item's live session too, so no second run starts beside it
             out[key] = {**{name: one for name, one in (disk.get(key) or {}).items() if name not in own},
-                        **{name: one for name, one in value.items() if name in own}}
+                        **{name: {**one, "session": mine.get("session")} for name, one in value.items()
+                           if name in own}}
         elif key == "session":  # one slot: a session this process ended clears only its own record
             if value is not None or disk.get(key) == base.get(key):
                 out[key] = value
@@ -119,9 +132,8 @@ def merge_totals(base, mine, disk):
 
 
 def live_runs(status):
-    """Return the items whose project_step run process is still alive."""
-    return [name for name, one in (status.get(RUNS) or {}).items()
-            if project_trust.same_process(one.get("pid"), one.get("start"), run.alive)]
+    """Return the items whose project_step run, or the item session it started, is still alive."""
+    return run.live_runs(status)
 
 
 def claim(status, item):

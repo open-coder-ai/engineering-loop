@@ -18,6 +18,7 @@ if __name__ == "__main__":  # run only the plugin's source, as project_run.py do
 import argparse
 import contextlib
 import copy
+import signal
 
 import project_run as run
 import project_sync as sync
@@ -70,7 +71,7 @@ def start(ctx, backlog, args):
 def resume(ctx, backlog, args):
     """Carry on after a stop or a crash, as the driver's resume does before its loop: clear the stop, check again."""
     with run.synced(ctx):
-        status = run.reopen_project(ctx, backlog, one_session=False)
+        status = run.reopen_project(ctx, backlog)  # the driver's check of one live session, kept
         live = sync.live_runs(status)
         if live:
             raise run.Refused(f"items are still running ({', '.join(live)}): resume once their runs have ended")
@@ -88,6 +89,15 @@ def resumed(ctx, status):
     run.save(ctx, status)
     print(f"resumed: {run.item_states(status)}; next: project_step.py tip")
     return 0
+
+
+def finish(ctx, backlog, args):
+    """Write the final record as project_run.py finish does, once no item runs; it starts no session."""
+    with run.synced(ctx):
+        live = sync.live_runs(run.read_json(ctx["status"]) or {})
+        if live:
+            raise run.Refused(f"items are still running ({', '.join(live)}): finish once their runs have ended")
+        return run.close_project(ctx)
 
 
 def tip(ctx, backlog, args):
@@ -179,6 +189,11 @@ def drive(ctx, status, item):
     return 0 if entry["state"] == "merged" else 1
 
 
+def interrupted(number, frame):
+    """Turn a termination signal into KeyboardInterrupt, which run_session meets by ending the session's group."""
+    raise KeyboardInterrupt
+
+
 def main(argv=None):
     """Run a step; exit 0 when it is done, 1 when a stop condition holds (named), 2 when it is refused."""
     console_replace()
@@ -189,6 +204,7 @@ def main(argv=None):
         ("resume", resume, "after a stop or a crash: clear the stop and make resume's checks and preflight again"),
         ("tip", tip, "run the suite on the project branch tip; a red tip registers one repair item"),
         ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
+        ("finish", finish, "write the final record and print the pull request command; it starts no session"),
     ):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
@@ -198,6 +214,9 @@ def main(argv=None):
         sub.set_defaults(step=function, agent="claude", agent_command=None, gh="gh", backlog_check=None,
                          preflight=None, gate_check=None)  # the checks are the real ones: no override here
     args = parser.parse_args(argv)
+    for name in ("SIGTERM", "SIGHUP"):  # ended from outside: the item session's group ends too, as on Ctrl-C
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), interrupted)
     adopted = project_trust.adopt_orphans()
     try:
         ctx, backlog = run.prepare(args)
@@ -209,6 +228,9 @@ def main(argv=None):
     except run.Refused as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("interrupted: the step and its item session were ended", file=sys.stderr)
+        return 130
     finally:
         if adopted:
             project_trust.release_orphans()

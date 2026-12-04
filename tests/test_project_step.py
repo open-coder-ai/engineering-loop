@@ -1,14 +1,20 @@
 """Tests for project_step.py: the driver's own steps, one per call, run beside each other against the stand-ins."""
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 
 from helpers import SCRIPTS, write
 from test_project_run import ProjectHarness
+
+sys.path.insert(0, SCRIPTS)
+import project_run  # noqa: E402
+import project_sync  # noqa: E402
 
 BACKLOG = """# Backlog: demo
 
@@ -91,7 +97,7 @@ class SameAsTheDriver(StepHarness):
         self.assertIn("W002: failed (stand-in fail)", self.ok("run", "--item", "W002", code=1))
         self.ok("run", "--item", "W003")
         self.assertIn("W003 cannot run now (merged)", self.ok("run", "--item", "W003", code=2))
-        self.assertEqual(self.driver("finish")[0], 1)
+        self.ok("finish", code=1)
         steps = self.status()
         driver = type(self)("setUp")
         driver.setUp()
@@ -127,11 +133,21 @@ class Refusals(StepHarness):
         self.assertNotIn("session W001", self.events_seen())
 
     def test_no_check_can_be_replaced_from_the_step_command_line(self):
-        for flag in ("--gate-check", "--preflight", "--backlog-check", "--agent-command"):
-            done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "project_step.py"), "run", "--item", "W001",
-                                   flag, "true"], capture_output=True, text=True, check=False, timeout=60)
-            self.assertEqual(done.returncode, 2, flag)
-            self.assertIn("unrecognized arguments", done.stderr)
+        for step in (["run", "--item", "W001"], ["finish"], ["tip"], ["start"], ["resume"]):
+            for flag in ("--gate-check", "--preflight", "--backlog-check", "--agent-command"):
+                done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "project_step.py"), *step, flag, "true"],
+                                      capture_output=True, text=True, check=False, timeout=60)
+                self.assertEqual(done.returncode, 2, (step, flag))
+                self.assertIn("unrecognized arguments", done.stderr)
+
+    def test_a_step_pointed_at_another_home_is_refused(self):
+        self.ok("tip")
+        env = {**os.environ, **self.env, "ENGINEERING_LOOP_HOME": os.path.join(self.tmp, "elsewhere")}
+        done = subprocess.run(self.argv("run", "--item", "W001"), capture_output=True, text=True, check=False,
+                              env=env, timeout=300)
+        self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("missing or was changed outside the driver", done.stdout + done.stderr)
+        self.assertNotIn("session W001", self.events_seen())
 
     def test_a_changed_approval_stops_the_project_and_later_runs_are_refused(self):
         self.ok("tip")
@@ -164,6 +180,7 @@ class Refusals(StepHarness):
                 break
             time.sleep(0.1)
         self.refused("W001 is already running in another project_step.py run", "run", "--item", "W001")
+        self.assertIn("stop requested: the runs of W001", self.driver("stop")[1])
         first.send_signal(signal.SIGINT)
         first.communicate(timeout=120)
         self.assertEqual(self.status().get("runs"), {})
@@ -204,6 +221,161 @@ class BesideEachOther(StepHarness):
         self.assertEqual(status["totals"]["tokens"], 30)
         self.assertTrue(all(len(status["items"][name]["session_ids"]) == 1 for name in ("W001", "W003")))
         self.assertEqual(status.get("runs"), {})
+
+
+class Review(StepHarness):
+    """The orchestrator's review of 61424aa: each blocking finding as it was reproduced."""
+
+    def setUp(self):
+        """Start the project and check its tip."""
+        super().setUp()
+        self.ok("start")
+        self.ok("tip")
+
+    def background(self, item):
+        """Start a run of the item in the background; return the process once its session has started."""
+        process = subprocess.Popen(self.argv("run", "--item", item), env={**os.environ, **self.env},
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        for _ in range(600):
+            if os.path.exists(self.marker) and self.session_of(item):
+                return process
+            time.sleep(0.1)
+        self.fail("the session never started")
+
+    def session_of(self, item):
+        """Return the pid of the item's live session as its run recorded it, or None."""
+        with open(os.path.join(self.project, "status.json"), encoding="utf-8") as handle:
+            return ((json.load(handle).get("runs") or {}).get(item, {}).get("session") or {}).get("pid")
+
+    def gone(self, pid):
+        """Say whether the process has ended within a few seconds."""
+        for _ in range(100):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return True
+            time.sleep(0.05)
+        return False
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_status_edited_during_a_run_is_never_adopted(self):
+        self.set_plan({"W003": "slow"})
+        first = self.background("W003")
+        path = os.path.join(self.project, "status.json")
+        with open(path, encoding="utf-8") as handle:
+            status = json.load(handle)
+        status["items"]["W001"]["state"] = "merged"
+        status["totals"]["sessions"] = -50
+        write(self.project, "status.json", json.dumps(status, indent=2) + "\n")
+        out, err = first.communicate(timeout=120)  # the next heartbeat save finds the edit
+        self.assertEqual(first.returncode, 1, out + err)
+        self.assertIn("status.json changed outside the driver", out)
+        status = self.status()
+        self.assertEqual(status["items"]["W001"]["state"], "ready")
+        self.assertEqual(status["totals"]["sessions"], 1)
+        self.ok("resume")
+        self.ok("tip")
+        self.assertIn("W002 cannot run now (waiting)", self.ok("run", "--item", "W002", code=2))
+        self.assertNotIn("session W002", self.events_seen())
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_sigterm_to_a_run_ends_its_session(self):
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")
+        session = self.session_of("W001")
+        first.send_signal(signal.SIGTERM)
+        first.communicate(timeout=120)
+        self.assertEqual(first.returncode, 130)
+        self.assertTrue(self.gone(session), "the item session outlived its run")
+        self.assertEqual(self.status().get("runs"), {})
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals and process groups")
+    def test_a_session_left_alive_blocks_resume_and_a_second_run(self):
+        self.set_plan({"W001": "slow"})
+        first = self.background("W001")
+        session = self.session_of("W001")
+        self.addCleanup(lambda: self.gone(session) or os.killpg(session, signal.SIGKILL))
+        first.kill()  # SIGKILL: no handler runs, the session lives on
+        first.communicate(timeout=60)
+        self.assertIn("still running", self.ok("resume", code=2))  # the driver's one-session check refuses
+        self.assertIn("W001 is already running", self.ok("run", "--item", "W001", code=2))
+        self.assertIn("items are still running (W001)", self.ok("finish", code=2))
+        self.assertEqual(self.events_seen().count("session W001"), 1)
+
+    def test_two_runs_at_the_last_session_of_the_budget_start_only_one(self):
+        write(self.project, "status.json", "")  # a fresh start with a budget of one session
+        os.remove(os.path.join(self.project, "status.json"))
+        self.run_git(self.prod, "push", "-q", "origin", ":project/demo")
+        self.run_git(self.prod, "branch", "-q", "-D", "project/demo")
+        self.write_project(Budget="per item [80] agent runs · project [1] sessions · [none] tokens · [none] hours")
+        self.ok("start")
+        self.ok("tip")
+        runs = [subprocess.Popen(self.argv("run", "--item", item), env={**os.environ, **self.env},
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                for item in ("W001", "W004")]  # write_project restored the five-item backlog
+        outs = [one.communicate(timeout=300) for one in runs]
+        self.assertEqual(self.status()["totals"]["sessions"], 1, outs)
+        self.assertEqual(sum(line.startswith("session ") for line in self.events_seen()), 1)
+        self.assertTrue(any("the project budget of 1 sessions is reached" in out for out, _ in outs), outs)
+
+
+class Locks(unittest.TestCase):
+    """The project lock: never two holders, even when a stale lock is broken under contention."""
+
+    def test_three_processes_never_hold_the_lock_at_once(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        lock, inside = os.path.join(folder, "p.lock"), os.path.join(folder, "inside")
+        write(folder, "p.lock", json.dumps({"pid": 999999999, "start": "gone", "at": "x"}))  # left by a dead driver
+        script = write(folder, "contend.py", f"""import os, sys, time
+sys.path.insert(0, {SCRIPTS!r})
+import project_sync
+ctx = {{"lock": {lock!r}}}
+for _ in range(25):
+    project_sync.hold(ctx)
+    try:
+        os.close(os.open({inside!r}, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        sys.exit("two holders")
+    time.sleep(0.002)
+    os.remove({inside!r})
+    project_sync.run.drop_lock(ctx)
+""")
+        procs = [subprocess.Popen([sys.executable, script], stderr=subprocess.PIPE, text=True) for _ in range(3)]
+        errors = [proc.communicate(timeout=120)[1] for proc in procs]
+        self.assertEqual([proc.returncode for proc in procs], [0, 0, 0], errors)
+
+
+class Refresh(unittest.TestCase):
+    """project_sync.refresh, unit by unit: the record check and the merge base."""
+
+    def setUp(self):
+        """A status and its record on disk, as a step left them."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.ctx = {"status": os.path.join(folder, "status.json"), "state": os.path.join(folder, "state.json"),
+                    "status_md": os.path.join(folder, "status.md")}
+        project_sync.install(self.ctx, own=["W001"])
+        self.disk = {"items": {"W001": {"state": "running"}}, "totals": {"sessions": 3}}
+        write(folder, "status.json", json.dumps(self.disk))
+        files = {"status.json": [project_run.sha256(self.ctx["status"])]}
+        write(folder, "state.json", json.dumps({"files": files, "by": self.ctx["writer"]}))
+        self.ctx["written"] = files
+
+    def test_a_failed_write_never_adds_a_counter_twice(self):
+        self.ctx["sync_base"] = {"items": {"W001": {"state": "running"}}, "totals": {"sessions": 1}}
+        status = {"items": {"W001": {"state": "running"}}, "totals": {"sessions": 2}}  # this step added one
+        project_sync.refresh(self.ctx, status)
+        self.assertEqual(status["totals"]["sessions"], 4)
+        project_sync.refresh(self.ctx, status)  # the write after the first refresh failed; the step writes again
+        self.assertEqual(status["totals"]["sessions"], 4)
+
+    def test_a_record_rewritten_since_this_step_wrote_it_stops(self):
+        write(os.path.dirname(self.ctx["state"]), "state.json",
+              json.dumps({"files": {"status.json": ["0" * 64]}, "by": self.ctx["writer"]}))
+        with self.assertRaises(project_run.StateChanged):
+            project_sync.refresh(self.ctx, None)
 
 
 if __name__ == "__main__":
