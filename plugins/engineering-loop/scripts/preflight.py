@@ -763,9 +763,10 @@ def check_sensitive(ctx):
 
 def check_budget(ctx):
     """Check 13: the budget and stop lines are in the settings file, as the approved preflight.md states them."""
-    text = read(ctx["settings"])
+    where = ctx.get("run_settings") or ctx["settings"]  # a split keeps its own budget and stop lines
+    text = read(where)
     if text is None:
-        return "FAIL", f"the settings file {ctx['settings']} is missing; a person must approve: {approve_hint()}"
+        return "FAIL", f"the settings file {where} is missing; a person must approve: {approve_hint()}"
     lines, problems = check_backlog.settings_lines(ctx["pre"])
     if problems:
         return "FAIL", "; ".join(problems)
@@ -808,16 +809,29 @@ def build_context(args, words):
         path = words[0]
     else:
         try:
-            path = os.path.join(loop_paths.resolve(root, args.specs)["folder"], "project")
+            paths = loop_paths.resolve(root, args.specs)
         except loop_paths.NotSet as error:
             raise CouldNot(str(error)) from error
-    folder = os.path.abspath(check_backlog.folder_of(path))
+        path = split_folder(paths) if paths.get("layout") == 2 else os.path.join(paths["folder"], "project")
+    split = os.path.isfile(os.path.join(path, loop_paths.SPLIT_FILE))
+    folder = os.path.abspath(path if split else check_backlog.folder_of(path))
     pre = read(os.path.join(folder, "preflight.md"))
     if pre is None:
         raise CouldNot(f"cannot read {os.path.join(folder, 'preflight.md')}")
     return {"root": root, "folder": folder, "pre": pre, "gh": split_command(args.gh), "agent": args.agent,
             "agent_command": args.agent_command, "timeout": args.timeout, "rules": merge_policy.requires_checks,
-            "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS)}
+            "settings": os.path.join(os.path.dirname(folder), check_backlog.SETTINGS),
+            "run_settings": os.path.join(folder, check_backlog.SETTINGS) if split else None}
+
+
+def split_folder(paths):
+    """Return the one project split of a layout-2 project folder; raise CouldNot when there is none or several."""
+    found = [name for name, folder in loop_paths.split_dirs(paths).items()
+             if loop_paths.split_kind(folder) == "project"]
+    if len(found) == 1:
+        return loop_paths.split_dirs(paths)[found[0]]
+    raise CouldNot(f"{paths['folder']} holds {len(found)} project splits ({', '.join(found) or 'none'}); name the "
+                   "one to check: preflight.py check <split folder>")
 
 
 def run_checks(ctx, out=sys.stdout):

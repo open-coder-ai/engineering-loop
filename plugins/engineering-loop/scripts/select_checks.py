@@ -80,14 +80,43 @@ def matches(path, patterns):
     return check_sizing.matches(path.casefold(), [pattern.casefold() for pattern in patterns])
 
 
-def project_checks(repo, given):
+def split_checks(paths, split, feature):
+    """Return the folder of one split's check packs in a layout-2 project, None when no split has any.
+
+    The split is the one named, the feature's, or the only one with a checks/ folder; two such folders and no name is
+    refused, because choosing one would leave the other split's packs out without a word.
+    """
+    splits = loop_paths.split_dirs(paths)
+    if feature:
+        try:
+            found = loop_paths.feature_dir(paths, feature)
+        except loop_paths.NotSet as error:
+            stop(str(error))
+        if found is None:
+            stop(f"there is no feature {feature} in {paths['folder']}")
+        split = os.path.basename(os.path.dirname(found))
+    if split:
+        if split not in splits:
+            stop(f"there is no split {split} in {paths['folder']}")
+        folder = os.path.join(splits[split], "checks")
+        return folder if os.path.isdir(folder) else None
+    holding = [name for name, folder in splits.items() if os.path.isdir(os.path.join(folder, "checks"))]
+    if len(holding) > 1:
+        stop(f"splits {', '.join(holding)} each hold check packs; name one with --split or --feature")
+    return os.path.join(splits[holding[0]], "checks") if holding else None
+
+
+def project_checks(repo, given, split=None, feature=None):
     """Return the folder of the project's check packs: the one given, else the project folder's, None when none."""
     if given:
         if not os.path.isdir(given):
             stop(f"{given} is not a folder")
         return given
     try:
-        folder = os.path.join(loop_paths.resolve(repo)["folder"], "project", "checks")
+        paths = loop_paths.resolve(repo)
+        if paths.get("layout") == 2:
+            return split_checks(paths, split, feature)
+        folder = os.path.join(paths["folder"], "project", "checks")
     except loop_paths.NotSet:
         return None
     return folder if os.path.isdir(folder) else None
@@ -268,7 +297,8 @@ def report(title, found, areas, sections=None, only=None):
 
 def plan(args):
     """Print the areas each task (or one task) declares."""
-    areas, text = load_areas(args.areas, project_checks(args.repo, args.project_checks)), read_text(args.plan)
+    packs = project_checks(args.repo, args.project_checks, args.split, args.feature)
+    areas, text = load_areas(args.areas, packs), read_text(args.plan)
     only(args, areas)
     sensitive = sensitive_paths(args.repo, args.settings)
     tasks = [args.task] if args.task else list(dict.fromkeys(filter(None, map(task_id, text.splitlines()))))
@@ -295,7 +325,7 @@ def only(args, areas):
 
 def packs(args):
     """Print one section of every pack: the planner agent's hand-over, all areas, nothing else."""
-    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
+    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks, args.split, args.feature))
     for name in sorted(areas):
         print_section(name, areas[name].get("pack") or os.path.join(PACKS, name + ".md"), args.section)
     return 0
@@ -303,7 +333,7 @@ def packs(args):
 
 def diff(args):
     """Print the areas the real diff touches; exit 1 when it touches one the task's plan did not declare."""
-    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
+    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks, args.split, args.feature))
     sensitive = sensitive_paths(args.repo, args.settings)
     chosen = only(args, areas)
     found = areas_of_diff(areas, args.repo, args.base, args.head, sensitive)
@@ -347,6 +377,8 @@ def main(argv=None):
         sub.add_argument("--areas", default=AREAS_FILE, help="JSON file of path patterns and signals per area")
         sub.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
                                                   "folder, when there is one)")
+        sub.add_argument("--split", help="layout 2: the split whose checks/ holds the packs (default: the only one)")
+        sub.add_argument("--feature", help="layout 2: the feature whose split's checks/ holds the packs")
     args = parser.parse_args(argv)
     return args.run(args)
 

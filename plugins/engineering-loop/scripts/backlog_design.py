@@ -46,13 +46,25 @@ def item_screens(backlog, folder, item):
     return [] if backlog.is_empty(value) else list(dict.fromkeys(backlog.words(value)))
 
 
-def show(backlog, path, item):
-    """Print the item's design text and return 0; 1 when it names a screen design.md lacks; stop (2) with no design."""
-    folder = backlog.folder_of(path)
+def feature_screens(backlog, folder, feature):
+    """Return the screen IDs a feature names in its feature.md, or stop when the split has no such feature."""
+    target = os.path.join(folder, feature, "feature.md")
+    if not os.path.isfile(target):
+        stop(f"{folder} has no feature {feature}")
+    value = backlog.parse_feature(feature, read_text(target))[2].get("Screens", "")
+    value = value.split("<!--")[0].strip().strip("`").strip()
+    return [] if backlog.is_empty(value) else list(dict.fromkeys(backlog.words(value)))
+
+
+def show(backlog, path, item, feature=None):
+    """Print the item's (or the feature's) design text and return 0; 1 when it names a screen design.md lacks; stop
+    (2) with no design."""
+    folder = os.path.abspath(path) if feature else backlog.folder_of(path)
+    item = feature or item
     target = os.path.join(folder, DESIGN)
     if not os.path.isfile(target):
         stop(f"{folder} has no {DESIGN}: an item run in it takes nothing from a design")
-    screens = item_screens(backlog, folder, item)
+    screens = feature_screens(backlog, folder, feature) if feature else item_screens(backlog, folder, item)
     text = re.sub(r"<!--.*?-->", "", read_text(target), flags=re.DOTALL)
     blocks = screen_blocks(text.splitlines())
     missing = [each for each in screens if each not in blocks]
