@@ -504,6 +504,35 @@ def judged_problems(text, inner, status):
     return found
 
 
+def feature_problems(folder, status):
+    """Return what is wrong with each feature's own approval in a split: its files, its split content, its presence.
+
+    A feature the status lists must be approved. One with an approval.json must still match it and the split content
+    approved now, listed or not. An unapproved folder the status does not list is a draft the record leaves out.
+    """
+    import loop_features
+    found, names = [], {name: path for name, path in loop_paths.child_dirs(folder, loop_paths.FEATURE_FILE).items()}
+    for name, path in names.items():
+        listed = name in status["items"]
+        record = os.path.join(path, loop_paths.APPROVAL_FILE)
+        if loop_features.is_dropped(path) and not listed:
+            continue
+        if not os.path.isfile(record):
+            found += [f"feature {name}: the status lists it but it has no approval.json."] * listed
+            continue
+        try:
+            problems = check_backlog.feature_approval_findings(path)
+            content = json.loads(read(record) or "")["split_content"]
+        except (ValueError, KeyError, TypeError) as error:
+            raise CannotCheck(f"the approval of the feature {name} cannot be read: {error}") from error
+        if (status["items"].get(name) or {}).get("own_spec"):
+            problems = [one for one in problems if one != "spec.md was added after approval"]
+        if content != status.get("approval"):
+            problems.append("it was approved with split documents other than the ones approved now")
+        found += [f"feature {name}: its approval no longer stands: {one}." for one in problems]
+    return found
+
+
 def split_branch_problems(folder, status):
     """Return the finding when a split's status names another branch than project/[split]: no split shares a branch."""
     want = f"project/{os.path.basename(folder)}"
@@ -548,7 +577,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
     head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
-    found += split_branch_problems(folder, status)
+    found += split_branch_problems(folder, status) + (feature_problems(folder, status) if is_split(folder) else [])
     found += header_problems(text, status, repo, inner, head) + item_problems(text, status)
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)

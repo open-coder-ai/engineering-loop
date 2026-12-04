@@ -178,6 +178,31 @@ class Record(SplitRecord):
         self.assertIn("alpha's run-summary.md is not committed in the specs repo as it is on disk", out)
 
 
+class FeatureApprovals(SplitRecord):
+    """Each feature's own approval is judged by the record's check, not only the split's."""
+
+    def test_a_feature_edited_after_its_approval_is_found(self):
+        write(self.folder, "alpha/feature.md", FEATURE.format(name="alpha") + "- Size: S\n")
+        self.save()
+        self.refused("feature alpha: its approval no longer stands: feature.md was changed after approval")
+
+    def test_a_feature_approved_against_other_split_documents_is_found(self):
+        path = os.path.join(self.folder, "alpha", "approval.json")
+        with open(path, encoding="utf-8") as handle:
+            record = json.load(handle)
+        write(self.folder, "alpha/approval.json", json.dumps({**record, "split_content": "0" * 64}))
+        self.save()
+        self.refused("feature alpha: its approval no longer stands: it was approved with split documents")
+
+    def test_a_listed_feature_with_no_approval_is_found_and_an_unlisted_draft_is_not(self):
+        write(self.folder, "draft/feature.md", FEATURE.format(name="draft"))
+        self.save()
+        self.assertEqual(self.check()[0], 0)
+        os.remove(os.path.join(self.folder, "beta", "approval.json"))
+        self.save()
+        self.refused("feature beta: the status lists it but it has no approval.json")
+
+
 class TwoSplits(SplitRecord):
     """Two splits of one project each have a record of their own, and one's change never breaks the other's."""
 

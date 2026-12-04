@@ -259,6 +259,28 @@ class HistoryByFolder(SplitCase):
         self.assertEqual(found, ["T01 no longer locks tests/test_a.py"])
         self.assertEqual(check_tests_locked.dropped_from_lock(second), [])
 
+    def test_a_relative_path_reads_the_same_history_as_the_absolute_one_from_any_directory(self):
+        folder = self.feature("alpha")
+        write(folder, "tests-lock.json", lock_text("T01", {"tests/test_a.py": sha("a = 1\n")}))
+        self.save()
+        write(folder, "tests-lock.json", lock_text("T02", {"tests/test_a.py": sha("a = 1\n")}))
+        want = ["T01 no longer locks tests/test_a.py"]
+        self.assertEqual(check_tests_locked.dropped_from_lock(folder), want)
+        for cwd, spec in ((self.project, "release-1/alpha"), (self.project, "./release-1/alpha"),
+                          (self.split, "alpha"), (self.split, "./alpha"), (folder, ".")):
+            old = os.getcwd()
+            os.chdir(cwd)
+            try:
+                self.assertEqual(check_tests_locked.dropped_from_lock(spec), want, (cwd, spec))
+            finally:
+                os.chdir(old)
+
+    def test_a_folder_in_a_split_that_is_no_feature_and_no_repair_refuses_the_correction_scan(self):
+        os.makedirs(os.path.join(self.split, "Stray_Dir"))
+        os.makedirs(os.path.join(self.split, "design"))  # a split's own documents folder is not a feature
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            check_tests_locked.spec_names(self.split)
+
     def test_a_split_and_a_feature_with_one_name_keep_their_own_histories(self):
         nested = os.path.join(self.split, "release-1")
         write(nested, "feature.md", "# Feature: release-1\n")

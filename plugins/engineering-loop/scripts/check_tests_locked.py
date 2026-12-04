@@ -482,7 +482,7 @@ class History:
         """Say whether a stored key is the one of a folder: given as a path in layout 2, or as its bare name."""
         if not self.layout2:
             return found == spec_key(os.path.basename(os.path.abspath(folder)))
-        if os.path.isabs(folder):
+        if os.path.isabs(folder) or re.search(r"[\\/]", folder):  # a path, whatever it is relative to: resolved
             return found == os.path.relpath(os.path.realpath(folder), self.root).replace(os.sep, "/")
         return found.rsplit("/", 1)[-1] == folder  # a bare name: every folder of that name, so a doubt is a refusal
 
@@ -534,7 +534,7 @@ def history_for(spec_dir, history=None):
 def committed_locks(spec_dir, history=None):
     """Return the lock as it was in every committed version at any path with this spec number, newest first."""
     history = history_for(spec_dir, history)
-    return [] if history is None else history.locks_of(spec_dir)
+    return [] if history is None else history.locks_of(os.path.realpath(spec_dir))
 
 
 def entries_of(locks):
@@ -622,9 +622,10 @@ def approved_drops(data, tracked=()):
 def dropped_from_lock(spec_dir, history=None, unreadable=True, repo=None):
     """Return what the lock no longer holds that a committed version of it did, bar recorded and qualifying drops."""
     history = history_for(spec_dir, history)
-    locks = [] if history is None else history.locks_of(spec_dir)
+    resolved = os.path.realpath(spec_dir)
+    locks = [] if history is None else history.locks_of(resolved)
     was = entries_of(locks)
-    cannot = [LOCK_UNREADABLE] if unreadable and history is not None and history.unreadable_in(spec_dir) else []
+    cannot = [LOCK_UNREADABLE] if unreadable and history is not None and history.unreadable_in(resolved) else []
     if not was:
         return cannot
     if not os.path.exists(lock_path(spec_dir)):
@@ -849,9 +850,13 @@ def spec_names(project_dir):
     repair items); another split's are never read.
     """
     if split_of(project_dir):
-        return sorted(name for name in os.listdir(project_dir) if not name.startswith(".")
-                      and os.path.isdir(os.path.join(project_dir, name)) and not os.path.islink(
-                          os.path.join(project_dir, name)))
+        names = sorted(name for name in os.listdir(project_dir) if not name.startswith(".")
+                       and os.path.isdir(os.path.join(project_dir, name)) and name not in loop_paths.RESERVED)
+        bad = [name for name in names if os.path.islink(os.path.join(project_dir, name))
+               or not (loop_paths.FEATURE_NAME.match(name) or REPAIR_NAME.match(name))]
+        if bad:
+            stop(f"{project_dir} holds {', '.join(bad)}: neither a feature name nor repair-N, so it is not read")
+        return names
     return [name for _, name in loop_paths.numbered(os.path.dirname(os.path.abspath(project_dir)))]
 
 
