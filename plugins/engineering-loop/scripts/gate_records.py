@@ -11,10 +11,23 @@ and is not protected. In a git folder: refs/**, packed-refs, HEAD, reftable/** a
 worktree's HEAD and refs: a write there moves a branch with no git command, so a project branch could move outside
 `project_step.py run`. A git folder is known by its name (.git, in any case), so a bare repository or a git folder
 given another name is not seen (gate-layers.md).
+
+Also here, one broad rule for these files, read with no shell grammar: a command line that names one of them
+in any word and also holds, anywhere, a program that removes or writes files is refused whole.
+
+The gate reads `rm <file>` by rm's own words. It does not follow a for loop, a function, `set --`, a variable or
+`while read` to see which file the remover inside gets, so there the file's name and the remover are two separate
+words of the line, and this rule reads only that: every word of the line (quotes dropped, braces expanded, a glob
+matched on disk, the value after an =), and whether any word is a remover or a writer. A word that a program the gate
+reads by its own grammar takes as its operand (rm, mv, cp, tee, ...) is left to that reading, so `cp <record> <copy>`
+is judged as a copy. A line that only reads (cat, ls, stat, git log, grep, a script of this plugin) holds no remover
+and passes. What still gets past it is in gate-layers.md.
 """
 import hashlib
 import os
 import re
+
+import gate_folders
 
 RECORDS = (".state.json", ".stop")
 MARK = ".session.json"
@@ -113,3 +126,126 @@ def ref_file(path, above=False):
         return None  # a write of the folder itself writes no ref
     top = os.sep.join(parts[:at]) or os.sep
     return top, "/".join(parts[at:])
+
+
+REMOVERS = ("rm", "unlink", "rmdir", "mv")
+WRITERS = (*REMOVERS, "cp", "truncate", "shred", "tee", "dd", "install", "ln")
+SPECS_NAMES = ("approval.json", "status.json")  # in a project folder of the specs repo: they say a repo has a project
+BUILT = re.compile(r"\$|`")
+NAMED_REFUSAL = ("protected record: this command names {name} and also holds {how}. The gate does not follow a loop, a "
+           "function, a variable, `set --` or `while read` to see which file a remover or a writer gets, so a command "
+           "that names one of the loop's records, or a file git keeps its refs in, together with one is refused "
+           "whole. Read the record in a command of its own (cat, ls, stat and git log pass).")
+
+
+def pieces(command):
+    """Return (the words of a command line, whether a > or >> writes to a word a variable or a substitution builds).
+
+    No grammar: quotes and backslashes are dropped, and a word ends at a blank or at one of ; | & ( ) < > and a
+    backtick, in a heredoc body and a comment too.
+    """
+    words, word, built, index, size = [], [], False, 0, len(command)
+
+    def flush():
+        if word:
+            words.append("".join(word))
+            word.clear()
+
+    while index < size:
+        char = command[index]
+        if char == "\\" and index + 1 < size:
+            word += [] if command[index + 1] == "\n" else [command[index + 1]]
+            index += 2
+        elif char == "'":
+            end = command.find("'", index + 1)
+            end = size if end < 0 else end
+            word.append(command[index + 1:end])
+            index = end + 1
+        elif char == '"':
+            index += 1
+            while index < size and command[index] != '"':
+                index += 1 if command[index] == "\\" and command[index + 1:index + 2] in ('"', "\\", "$", "`") else 0
+                word.append(command[index:index + 1])
+                index += 1
+            index += 1
+        elif char == ">":
+            flush()
+            index += 2 if command[index + 1:index + 2] in (">", "|") else 1
+            target = re.match(r"[ \t]*(\S*)", command[index:]).group(1)
+            built = built or not target.startswith("&") and bool(BUILT.search(target))
+        elif char in " \t\r\n;|&()<`":
+            flush()
+            index += 1
+        else:
+            word.append(char)
+            index += 1
+    flush()
+    return words, built
+
+
+def changes(words, built):
+    """Return what in a command line removes or writes files, in words for the refusal, or None: a remover or a
+    writer named anywhere, `while read`, or a redirect to a word a variable or a substitution builds."""
+    for at, word in enumerate(words):
+        name = re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe")
+        if name in WRITERS:
+            return f"{name}, which removes or writes files"
+        if name == "while" and words[at + 1:at + 2] == ["read"]:
+            return "`while read`, which hands each line it reads to a command"
+    return "a redirect (> or >>) to a file a variable or a substitution names" if built else None
+
+
+def spread(words):
+    """Return each word as the shell may hand it on: braces expanded, and the value after an = (of=x, --file=x, f=x)
+    beside the whole word; a word a variable or a substitution builds is left out."""
+    found = []
+    for word in words:
+        for made in gate_folders.braces(word):
+            found += [made, made.partition("=")[2]] if "=" in made else [made]
+    return [word for word in dict.fromkeys(found) if word and not BUILT.search(word)]
+
+
+def named(word, home):
+    """Say whether a word or a path may name a protected file or a folder of records, by its text alone."""
+    parts = [plain(part) for part in re.split(r"[\\/]+", word.rstrip("\\/")) if part]
+    name = parts[-1] if parts else ""
+    return name in SPECS_NAMES or name.removesuffix(".lock") == SEEN \
+        or name.endswith((*RECORDS, MARK, "-sessions")) \
+        or name in ("project-run", plain(os.path.basename(home.rstrip("\\/")))) \
+        or any(GIT_NAME.match(part) for part in parts)
+
+
+def shaped(word, home):
+    """Say whether a word is worth resolving: one that may name a protected file, or a glob that may match one."""
+    return named(word, home) or gate_folders.GLOB.search(word) is not None
+
+
+def left(words, read):
+    """Return the words of the line that no program the gate reads by its own grammar takes as an operand: each
+    word as often as the line holds it, less once for each time such a program is given it."""
+    spare, kept = {}, []
+    for word in read:
+        spare[word] = spare.get(word, 0) + 1
+    for word in words:
+        if spare.get(word):
+            spare[word] -= 1
+        else:
+            kept.append(word)
+    return kept
+
+
+def record_folder(path, home):
+    """Say whether a resolved path is the loop's home, its project-run folder or a folder of session markers in
+    it: a folder a remover takes the driver's records away with (a folder above the home is rm's and mv's own
+    reading, not this one's)."""
+    top = os.path.normcase(os.path.realpath(home))
+    run = os.path.join(top, "project-run")
+    path = os.path.normcase(path).rstrip(os.sep) or os.sep
+    return path in (top, run) or os.path.dirname(path) == run and os.path.isdir(path)
+
+
+def inside(path, home):
+    """Say whether a resolved path is the loop's home or in it."""
+    top = os.path.normcase(os.path.realpath(home))
+    path = os.path.normcase(os.path.realpath(path))
+    return path == top or path.startswith(top.rstrip(os.sep) + os.sep)

@@ -50,6 +50,27 @@ def project_mode(where, git):
                                  for line in listed.splitlines())
 
 
+def linked(root):
+    """Say whether a repo has a project under any name its link is saved by: each specs repo the environment, the
+    saved entries for this folder or this key and the saved default name, with each folder name those entries and
+    the key give. loop_paths.py set replaces the entry, so the project is looked for before it runs."""
+    try:
+        saved, key = loop_paths.load(), loop_paths.project_key(root)
+    except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
+        return True  # links the gate cannot read may hold one
+    entries = [entry for name, entry in saved["projects"].items() if name == key or entry.get("root") == root]
+    specs = [os.environ.get(loop_paths.ENV_SPECS), saved.get("default"), *(entry.get("specs") for entry in entries)]
+    names = [os.path.basename(key), *(entry.get("name") for entry in entries)]
+    home = loop_paths.home()
+    for path in dict.fromkeys(os.path.realpath(os.path.expanduser(str(value))) for value in specs if value):
+        for name in dict.fromkeys(str(name) for name in names if name):
+            base = os.path.join(path, name)
+            files = [os.path.join(base, "project", name) for name in ("approval.json", "status.json")]
+            if any(gate_records.present(file) for file in files + gate_records.project_records(base, home)):
+                return True
+    return False
+
+
 def asked(argv, **_):
     """Run one of state_of's git questions as the gate asks its own: once for each hook call, inside its time."""
     return loop_paths.asked_git(argv[2], *argv[3:])

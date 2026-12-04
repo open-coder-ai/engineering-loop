@@ -61,6 +61,13 @@ XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its in
 HOOK_CALL_REFUSAL = ("loop_gate.py hook is run by the app before a tool call, with the call as its input: a command "
                      "that runs it could record a call that was never made (hook-seen.json). To judge a command, "
                      "use loop_gate.py check.")
+LINK_REFUSAL = ("loop settings: loop_paths.py set changes which specs folder, or which folder name in it, this repo's "
+                "project is read from, and this repo has a project (its project/approval.json or status.json in the "
+                "specs folder, or the driver's record in the loop's home). While a repo has a project its link is "
+                "not changed by an agent's command: a person runs loop_paths.py set.")
+HOME_GIT_REFUSAL = ("loop settings: git {word} in the loop's home ({place}) is refused: the home holds the driver's "
+                    "records and the person's links, it is not a repository, and a git command run in it or on a "
+                    "path in it (init, clean, checkout, reset, stash) can remove them.")
 STEP_ENV = "<step-env>"  # a step script run with another loop home or specs repo than the session's (gate_step_env)
 SCRIPT = "<script>"  # the text a shell -c or an eval runs, read again for what the gate does not read
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
@@ -136,6 +143,7 @@ WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
 REDIRECTED = "<redirect>"
 WRITERS = ("cp", "ln", "install", "tee", "truncate")
 EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
+READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", *WRITERS, *EDITORS)  # judged by their own words (hook_files)
 BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
                           r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
@@ -1473,7 +1481,10 @@ def programs(command, cwd, variables=None):
         found += [([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
                   if gate_commands.env_refusal(name, value)]
         target = cd_target(tokens) if tokens[:1] in (["cd"], ["pushd"]) else None
-        if target is not None:
+        if target is None and tokens[:1] == ["cd"]:
+            found.append((tokens, cwd, text))  # a bare cd goes to the home folder; it still counts as a cd
+            cwd = moved_to(cwd, "~")
+        elif target is not None:
             built = "$(" in target or "`" in target
             if built:
                 found.append((tokens, cwd, text))
@@ -2611,6 +2622,7 @@ class Judge:
         """Return the findings for every simple command in a command text."""
         found = []
         command = current_branch_pushes(gate_lines.joined(command))
+        first = self.source is None
         self.start = self.start or cwd
         if self.source is None and any(mark in command for mark in ("$(", "`", "<(", ">(")):
             self.shadowed = gate_unread.shadowed(command)
@@ -2650,7 +2662,39 @@ class Judge:
                 found += self.hidden_run(tokens, folder, text, depth, hops, command) if hidden else []
                 found += self.quoting(tokens, folder, text) + self.simple(tokens, folder, text, depth, hops, command,
                                                                           outer=bool(hidden))
-        return found
+        return found + (self.named_records(command, cwd) if first else [])
+
+    def named_records(self, command, cwd):
+        """Return the refusal for a command line that names a protected file in any word and holds a remover or a
+        writer anywhere (gate_records): the driver's records, the session markers and hook-seen.json in the loop's
+        home, a project's approval.json and status.json, and the files git keeps its refs in where a project is.
+
+        Each word is resolved from the folder the line starts in and from every folder a cd in it leads to.
+        """
+        words, built = gate_records.pieces(command)
+        how = gate_records.changes(words, built)
+        home = loop_paths.home()
+        if not how or not any(gate_records.shaped(word, home) for word in gate_records.spread(words)):
+            return []
+        listed = programs(command, cwd)
+        read = [token for tokens, _, _ in listed for token in tokens[1:]
+                if tokens[0] == REDIRECTED or program_name(tokens[0]) in READ_BY_WORDS]
+        spare = [word for word in gate_records.spread(gate_records.left(words, read))
+                 if gate_records.shaped(word, home)]
+        removes = any(program_name(word) in gate_records.REMOVERS for word in words)
+        found = []
+        for folder in dict.fromkeys([cwd, *(folder for _, folder, _ in listed)]):
+            for word in spare:
+                for path in gate_folders.named(word, folder):
+                    path = os.path.abspath(path)
+                    ref = gate_records.ref_file(path, above=True)
+                    if not gate_records.named(path, home) or ref and "/" not in ref[1]:
+                        continue  # a glob's other matches, and the git folder itself, which a reader may name
+                    real = os.path.realpath(path)
+                    if removes and gate_records.record_folder(real, home) \
+                            or self.specs_files([path], folder, "named", above=removes):
+                        found.append(gate_records.NAMED_REFUSAL.format(name=word, how=how))
+        return list(dict.fromkeys(found))
 
     def script_text(self, script, folder):
         """Return the refusal for a construct the gate does not read in a script a shell -c, an eval or a trap runs."""
@@ -2777,6 +2821,9 @@ class Judge:
         gate_call = person_step.script_call(tokens, ("loop_gate.py",))
         if gate_call and "hook" in gate_call[1]:
             return [HOOK_CALL_REFUSAL]
+        link = person_step.script_call(tokens, ("loop_paths.py",))
+        if link and "set" in link[1] and self.linked_project(link[1], folder):
+            return [LINK_REFUSAL]
         program = program_name(tokens[0])
         program = "rm" if program in ("unlink", "rmdir") else program  # each removes what it names, as rm does
         if program.startswith("git-") and len(program) > 4:
@@ -2837,6 +2884,7 @@ class Judge:
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
         hidden += gate_trust.plugin_tree(word, rest[index + 1:], target, folder) if resolved else []
+        hidden += self.home_git(rest, index, folder, where, word)
         return (hidden + self.contain_git(rest, folder) + self.git_rules(rest, folder, text, depth, hops, trail)
                 + git_attacks(word, rest[:index], rest[index + 1:], git_folder(folder, rest[:index])[0]))
 
@@ -3042,6 +3090,27 @@ class Judge:
             found.append(HOOKS_REFUSAL + ".")
         return found
 
+    def linked_project(self, words, folder):
+        """Say whether a loop_paths.py set would change the link of a repo that has a project: the repo the command
+        runs in, or one a word of it names, looked at before the change, under every name its link is saved by."""
+        places = [folder] + [os.path.join(folder, os.path.expanduser(value)) for word in words
+                             for value in (word, word.partition("=")[2]) if value and not EXPANSION.search(value)]
+        for place in dict.fromkeys(place for place in places if os.path.isdir(place)):
+            root = loop_paths.production_root(place)
+            if root and (self.project_mode(root) or gate_project_wire.linked(root)):
+                return True
+        return False
+
+    def home_git(self, rest, index, folder, where, word):
+        """Return the refusal for a git command run in the loop's home, or on a path in it: -C, --git-dir,
+        --work-tree, the folder the command runs in, or any word of it."""
+        home = loop_paths.home()
+        values = [value for token in rest for value in (token, token.partition("=")[2])
+                  if value and not value.startswith("-") and not EXPANSION.search(value) and "\0" not in value]
+        places = [where, folder] + [os.path.join(folder, drive_path(os.path.expanduser(value))) for value in values]
+        place = next((place for place in dict.fromkeys(places) if gate_records.inside(place, home)), None)
+        return [HOME_GIT_REFUSAL.format(word=word or "", place=place)] if place else []
+
     def hook_files(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
 
@@ -3053,7 +3122,8 @@ class Judge:
         """
         if program == "chmod" and not removes_exec(args):
             return []
-        paths = [os.path.expanduser(token) for token in written_paths(program, args)]
+        paths = [os.path.expanduser(made) for token in written_paths(program, args)
+                 for made in gate_folders.braces(token)]  # as bash expands a brace word, before the paths are judged
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
         paths += [match for token in paths if gate_folders.GLOB.search(token)
                   for match in gate_folders.named(token, folder)[1:]]  # what a glob among them names on disk now
@@ -3313,7 +3383,7 @@ class Judge:
                 pass
         return found
 
-    def specs_files(self, paths, folder, how="a shell write"):
+    def specs_files(self, paths, folder, how="a shell write", above=None):
         """Return the refusal for a write to a run's engineering-loop.md or .production-key, or to its state files.
 
         A path counts under its own name and under the name of the file it resolves to (a symbolic link), by case,
@@ -3325,7 +3395,7 @@ class Judge:
             path = os.path.realpath(os.path.join(folder, token))
             where = nearest_folder(folder, token)
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
-                ref = gate_records.ref_file(place, above=how in ("rm", "mv"))
+                ref = gate_records.ref_file(place, above=how in ("rm", "mv") if above is None else above)
                 if ref and self.project_mode(ref[0]):
                     found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
                     break
