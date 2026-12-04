@@ -110,7 +110,7 @@ class Splits(Features):
         self.assertEqual(self.features("split", "add", "--single")[0], 2)
 
     def test_a_split_name_is_checked(self):
-        for bad in ("Release 1", "x" * 41, "checks", "repair-1", "-a"):
+        for bad in ("Release 1", "x" * 41, "checks", "repair-1", "-a", "2025-h1", "003-old"):
             code, _, err = self.features("split", "add", f"--name={bad}")
             self.assertEqual(code, 2, bad)
             self.assertIn("not a split name", err)
@@ -139,6 +139,63 @@ class Splits(Features):
         code, _, err = self.features("split", "add", "--name", "spare")
         self.assertEqual(code, 2)
         self.assertIn("already a split", err)
+
+
+class SplitAndFeatureNamesUpstream(Features):
+    """A name in the other clone's fetched tree counts, in both directions, before and after a refused push."""
+
+    def test_a_feature_name_is_checked_against_splits_upstream_that_are_not_pulled(self):
+        self.ok("split", "add", "--name", "release-b")
+        self.git("pull", "-q", repo=self.clone)
+        self.ok("split", "add", "--name", "pay", specs=self.clone)
+        code, _, err = self.features("add", "--name", "pay", "--split", "release-b")
+        self.assertEqual(code, 2)
+        self.assertIn("name of a split", err)
+        self.assertFalse(any("pay" in f and "feature.md" in f for f in self.remote_files()))
+
+    def test_a_split_name_is_checked_against_features_upstream_that_are_not_pulled(self):
+        self.ok("split", "add")
+        self.git("pull", "-q", repo=self.clone)
+        self.ok("add", "--name", "pay", specs=self.clone)
+        code, _, err = self.features("split", "add", "--name", "pay")
+        self.assertEqual(code, 2)
+        self.assertIn("already a split or a feature name", err)
+
+    def test_a_split_named_like_my_feature_pushed_while_i_was_pushing_reverts_my_reservation(self):
+        self.ok("split", "add")
+        self.git("pull", "-q", repo=self.clone)
+        with mock.patch.object(loop_features, "fetch"):
+            self.ok("split", "add", "--name", "csv-export", specs=self.clone)
+            code, _, err = self.features("add", "--name", "csv-export", "--split", "release-1")
+        self.assertEqual(code, 2)
+        self.assertIn("csv-export", err)
+        self.assertFalse(os.path.exists(self.where("release-1", "csv-export")))
+        self.assertEqual([f for f in self.remote_files() if "csv-export" in f], [f"{NAME}/csv-export/split.md"])
+
+    def test_recover_reverts_a_local_reservation_whose_name_became_a_split_upstream(self):
+        self.ok("split", "add")
+        self.git("pull", "-q", repo=self.clone)
+        real = loop_features.publish
+
+        def never(*_args):
+            """Stop where a crash would."""
+            raise loop_paths.Failed("the session ended")
+        with mock.patch.object(loop_features, "publish", never):
+            self.assertEqual(self.features("add", "--name", "csv-export")[0], 2)
+        self.ok("split", "add", "--name", "csv-export", specs=self.clone)
+        self.assertIn("lost csv-export", self.ok("recover"))
+        self.assertFalse(os.path.exists(self.where("release-1", "csv-export")))
+        self.assertIs(real, loop_features.publish)
+
+    def test_a_split_added_while_a_feature_of_that_name_was_pushed_reverts_the_split(self):
+        self.ok("split", "add")
+        self.git("pull", "-q", repo=self.clone)
+        with mock.patch.object(loop_features, "fetch"):
+            self.ok("add", "--name", "csv-export", specs=self.clone)
+            code, _, err = self.features("split", "add", "--name", "csv-export")
+        self.assertEqual(code, 2)
+        self.assertIn("csv-export", err)
+        self.assertFalse(os.path.exists(self.where("csv-export")))
 
 
 class Add(Features):
@@ -275,6 +332,8 @@ class Race(Features):
         self.assertEqual(self.git("show", "main:" + f"{NAME}/release-1/csv-export/claim", repo=self.remote), winner)
         self.assertEqual([name for name, _, _ in loop_paths.feature_dirs(self.paths())], ["csv-export"])
         self.assertEqual(self.read(self.where("release-1", "csv-export", "claim")).strip(), winner.strip())
+        self.assertEqual(loop_features.reservations(self.paths()), [])
+        self.assertEqual([row["state"] for row in loop_features.rows(self.paths())], ["open"])
         log = self.git("log", "--format=%s", "-3", repo=self.specs).splitlines()
         self.assertTrue(log[0].startswith("Merge") or log[0].startswith("Revert"), log)
         self.assertEqual(self.git("status", "--porcelain", "--untracked-files=no", repo=self.specs), "")

@@ -38,7 +38,7 @@ ATTEMPTS = 5
 LAYOUT, LAYOUT_LINE = ".layout", "specs-layout: 2"
 SPLIT_FILE, FEATURE_FILE, APPROVAL_FILE = "split.md", "feature.md", "approval.json"
 FEATURE_NAME = re.compile(r"^(?=.{3,48}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
-FEATURE_BRANCH = re.compile(r"^loop/((?=.{3,48}\Z)[a-z0-9]+(-[a-z0-9]+)*)\Z")
+FEATURE_BRANCH = re.compile(r"^loop/([a-z0-9]+(-[a-z0-9]+)*)\Z")  # no length cap: legacy branches stay valid
 SPLIT_NAME = re.compile(r"^(?=.{1,40}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
 SPLIT_KIND = re.compile(r"^kind:[ \t]*(project|single)[ \t]*$", re.MULTILINE)
 RESERVED = frozenset({"checks", "design", "ref", "project", "features", "shared", "con", "prn", "aux", "nul",
@@ -389,6 +389,11 @@ class Ambiguous(NotSet):
     """Two folders in different splits carry one feature name; nothing may pick one."""
 
 
+def valid_split_name(name):
+    """Say whether a name may be a new split: the split grammar, not reserved, and not a layout-1 spec folder's."""
+    return bool(SPLIT_NAME.match(name)) and not reserved_name(name) and not SPEC_FOLDER.match(name)
+
+
 def reserved_name(name):
     """Say whether a split or feature name is one the layout keeps for itself (a folder it uses, or a device name)."""
     return name in RESERVED or name.startswith("repair-")
@@ -409,7 +414,7 @@ def layout_of(folder):
         raise NotSet(f"cannot read {marker}: {error.strerror}") from error
     names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     legacy = any(os.path.isdir(os.path.join(folder, name)) and (name == "project" or SPEC_FOLDER.match(name))
-                 for name in names)
+                 and not os.path.isfile(os.path.join(folder, name, SPLIT_FILE)) for name in names)
     if text is None:
         return 1 if legacy else None
     if text != LAYOUT_LINE:

@@ -183,7 +183,7 @@ def is_dropped(folder):
 
 
 def reservations(paths):
-    """Return [(commit, split, name)] for reservation commits in @{u}..HEAD whose folder is still there."""
+    """Return [(commit, split, name)] for reservation commits in @{u}..HEAD (the claim is as it added it)."""
     if not (in_git(paths) and has_upstream(paths)):
         return []
     found = []
@@ -194,7 +194,9 @@ def reservations(paths):
         for line in listed.splitlines():
             kind, _, path = line.partition("\t")
             hit = pattern.match(path)
-            if kind == "A" and hit and os.path.isfile(os.path.join(paths["specs"], path)):
+            if kind == "A" and hit and os.path.isfile(os.path.join(paths["specs"], path)) \
+                    and git(paths["specs"], "rev-parse", f"{sha}:{path}") == git(paths["specs"], "rev-parse",
+                                                                                  f"HEAD:{path}"):
                 found.append((sha, hit.group(1), hit.group(2)))
     return found
 
@@ -269,16 +271,30 @@ def sync_down(paths):
         raise Failed(f"pulling {paths['specs']} did not merge: {why}")
 
 
-def push(paths, what):
-    """Push the specs repo's branch, merging the upstream and trying again when the remote moved; stop after 5 tries."""
+def push(paths, what, check=None):
+    """Push the branch; if the remote moved, fetch, run check (it may refuse), merge, retry (5 tries)."""
     error = ""
     for _ in range(loop_paths.ATTEMPTS):
         code, _, error = run_git(paths["specs"], "push", "-q")
         if code == 0:
             return
         loop_paths.must(paths, "fetch the specs repo after a refused push", "fetch", "-q")
+        refusal = check() if check else None
+        if refusal:
+            raise Failed(refusal)
         sync_down(paths)
     raise Failed(f"the push of {what} was refused {loop_paths.ATTEMPTS} times; it is committed locally only: {error}")
+
+
+def conflict(paths, split, name, token):
+    """Return why a reservation lost (another claim on the name, or a split of that name upstream), or None."""
+    features, splits = upstream_where(paths)
+    held = features.get(name)
+    if held and any(upstream_token(paths, other, name) != token for other in held):
+        return f"taken: {held[0]}/{name} was reserved first by another session"
+    if name in splits:
+        return f"taken: {name} is a split upstream; a feature and a split never share a name"
+    return None
 
 
 def recover(paths, strict=True):
@@ -293,16 +309,20 @@ def recover(paths, strict=True):
             notes += clear_untracked(paths)
             fetch(paths)
             theirs = upstream_where(paths)[0]
-            for sha, split, name in reservations(paths):
-                held = theirs.get(name)
-                mine = loop_paths.TOKEN.search(read_text(os.path.join(paths["folder"], split, name, "claim")))
-                if not held:
-                    push(paths, f"{split}/{name}")
-                    notes.append(f"pushed the reservation of {split}/{name}")
-                elif upstream_token(paths, held[0], name) != (mine.group(1) if mine else None):
-                    revert(paths, sha, "the name is taken upstream")
-                    sync_down(paths)
-                    notes.append(f"lost {name}: {held[0]}/{name} was reserved first; your commit was reverted")
+            def undo_losses():
+                """Revert each reservation that lost to the fetched tree and merge it in; the push goes on."""
+                for sha, split, name in reservations(paths):
+                    mine = loop_paths.TOKEN.search(read_text(os.path.join(paths["folder"], split, name, "claim")))
+                    why = conflict(paths, split, name, mine.group(1) if mine else None)
+                    if why:
+                        revert(paths, sha, "the name is taken upstream")
+                        sync_down(paths)
+                        notes.append(f"lost {name}: {why}; your commit was reverted")
+            undo_losses()
+            for _, split, name in reservations(paths):
+                notes.append(f"pushed the reservation of {split}/{name}")
+            if reservations(paths):
+                push(paths, "the reservations", undo_losses)
         finally:
             os.remove(lock)
         return notes
@@ -334,7 +354,10 @@ def check_name(paths, name):
     if held:
         split = os.path.basename(os.path.dirname(held))
         raise Failed(f"taken: {split}/{name} ({state_of(paths, split, name, held)})")
-    elsewhere = upstream_where(paths)[0].get(name)
+    features, splits = upstream_where(paths)
+    if name in splits:
+        raise Failed(f"{name} is the name of a split upstream; a feature and a split never share a name")
+    elsewhere = features.get(name)
     if elsewhere:
         raise Failed(f"taken: {elsewhere[0]}/{name} (reserved upstream)")
     if pushed_branch(paths, name):
@@ -349,8 +372,9 @@ def new_release(paths):
 
 def make_split(paths, name, kind):
     """Create and commit a split folder (the caller holds the lock); return its folder."""
-    if not loop_paths.SPLIT_NAME.match(name) or loop_paths.reserved_name(name):
-        raise Failed(f"{name!r} is not a split name: up to 40 lowercase letters, digits, single hyphens; not reserved")
+    if not loop_paths.valid_split_name(name):
+        raise Failed(f"{name!r} is not a split name: up to 40 lowercase letters, digits, single hyphens; not reserved, "
+                     "and not starting with digits and a hyphen (a layout-1 spec folder's name)")
     if os.path.exists(os.path.join(paths["folder"], name)):
         raise Failed(f"{os.path.join(paths['folder'], name)} exists already")
     features, splits = upstream_where(paths)
@@ -374,7 +398,16 @@ def split_add(args):
         name = args.name or ("single" if args.single else new_release(paths))
         folder = make_split(paths, name, kind)
         if in_git(paths) and has_upstream(paths):
-            push(paths, f"split {name}")
+            mine = run_git(paths["specs"], "rev-parse", "HEAD")[1]
+
+            def lost():
+                """Return the refusal when a feature of this name is now upstream, after reverting the split."""
+                if name in upstream_where(paths)[0]:
+                    revert(paths, mine, "the name is a feature upstream")
+                    sync_down(paths)
+                    return f"taken: {name} is a feature name upstream; the split was reverted"
+                return None
+            push(paths, f"split {name}", lost)
     finally:
         os.remove(lock)
     print(f"split: {name}")
@@ -430,22 +463,17 @@ def reserve(paths, name, wanted):
 
 
 def publish(paths, split, name, token):
-    """Push the reservation; if another session holds the name upstream, revert our commit (new commit) and refuse."""
+    """Push the reservation; if the name was won upstream, revert our commit (a new commit) and refuse."""
     mine = run_git(paths["specs"], "rev-parse", "HEAD")[1]
-    error = ""
-    for _ in range(loop_paths.ATTEMPTS):
-        code, _, error = run_git(paths["specs"], "push", "-q")
-        if code == 0:
-            return
-        loop_paths.must(paths, "fetch the specs repo after a refused push", "fetch", "-q")
-        held = upstream_where(paths)[0].get(name)
-        if held and upstream_token(paths, held[0], name) != token:
+
+    def lost():
+        """Return the refusal when the fetched tree took the name, after reverting our commit and merging it in."""
+        why = conflict(paths, split, name, token)
+        if why:
             revert(paths, mine, "the name is taken upstream")
             sync_down(paths)
-            raise Failed(f"taken: {held[0]}/{name} was reserved first by another session; yours is reverted")
-        sync_down(paths)
-    raise Failed(f"the push of {split}/{name} was refused {loop_paths.ATTEMPTS} times; it is committed locally "
-                 f"only: {error}")
+        return why and f"{why}; yours is reverted"
+    push(paths, f"{split}/{name}", lost)
 
 
 def add(args):

@@ -595,9 +595,30 @@ class Layout2Names(RepoCase):
     def test_the_feature_branch_is_loop_slash_a_feature_name_and_yields_the_name(self):
         for name in ("csv-export", "003-csv-export", "abc"):
             self.assertEqual(loop_paths.FEATURE_BRANCH.match(f"loop/{name}").group(1), name)
-        for bad in ("loop/", "loop/.x", "loop/-x", "loop/ab", "loop/a/b", "loop/abc\n", "feature/abc", "loop/ABC",
+        for bad in ("loop/", "loop/.x", "loop/-x", "loop/a/b", "loop/abc\n", "feature/abc", "loop/ABC",
                     "refs/heads/loop/abc"):
             self.assertIsNone(loop_paths.FEATURE_BRANCH.match(bad), repr(bad))
+
+    def test_the_branch_takes_every_legacy_branch_the_old_slug_took_whatever_its_length(self):
+        long_legacy = "loop/003-" + "-".join(["segment"] * 12)
+        self.assertGreater(len(long_legacy), 60)
+        self.assertEqual(loop_paths.FEATURE_BRANCH.match(long_legacy).group(1), long_legacy[5:])
+        self.assertIsNone(loop_paths.FEATURE_NAME.match(long_legacy[5:]))  # the cap is for new names only
+
+    def test_a_split_named_like_a_layout_1_spec_folder_is_not_a_valid_split_name(self):
+        for bad in ("2025-h1", "003-old", "1-x"):
+            self.assertFalse(loop_paths.valid_split_name(bad), bad)
+        for good in ("release-1", "h1-2025", "r2025"):
+            self.assertTrue(loop_paths.valid_split_name(good), good)
+
+    def test_a_folder_holding_split_md_is_never_a_layout_1_spec_folder(self):
+        write(self.folder, ".layout", "specs-layout: 2\n")
+        write(self.folder, "2025-h1/split.md", "kind: project\n")
+        self.assertEqual(loop_paths.layout_of(self.folder), 2)
+        os.remove(os.path.join(self.folder, ".layout"))
+        self.assertIsNone(loop_paths.layout_of(self.folder))
+        write(self.folder, "003-old/spec.md", "x\n")
+        self.assertEqual(loop_paths.layout_of(self.folder), 1)
 
     def test_split_names_and_reserved_names(self):
         for good in ("release-1", "r", "x" * 40, "bugs-2027-01"):
