@@ -1,0 +1,52 @@
+"""Read a repo's State for the project branch rule with git: what is checked out, and where pushes and fetches land."""
+import os
+import subprocess
+
+from gate_project_names import HEADS, State, is_project
+
+
+def state_of(repo, run=subprocess.run):
+    """Read a repo's State: the branch checked out, its project branches and aliases, push and fetch settings."""
+    def git(*args):
+        """Return (exit code, output) of a git command in the repo."""
+        try:
+            done = run(["git", "-C", repo, *args], capture_output=True, text=True, check=False, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            return 128, ""
+        return done.returncode, done.stdout.strip()
+
+    code, head = git("symbolic-ref", "--quiet", "HEAD")
+    current = HEADS.sub("", head) if code == 0 else "" if git("rev-parse", "--verify", "--quiet", "HEAD")[0] == 0 \
+        else None
+    rebasing = None
+    for folder in ("rebase-merge", "rebase-apply"):
+        code, path = git("rev-parse", "--git-path", f"{folder}/head-name")
+        try:
+            with open(path if os.path.isabs(path) else os.path.join(repo, path), encoding="utf-8") as handle:
+                rebasing = HEADS.sub("", handle.read().strip()) if code == 0 else rebasing
+        except OSError:
+            pass
+    code, listed = git("for-each-ref", "--format=%(refname:short)", "refs/heads/project/")
+    projects = tuple(listed.split()) if code == 0 else ("a branch the gate cannot list",)
+    code, links = git("for-each-ref", "--format=%(refname) %(symref)", "refs/heads/")
+    aliases = tuple(HEADS.sub("", line.split()[0]) for line in links.splitlines()
+                    if len(line.split()) > 1 and is_project(line.split()[1])) if code == 0 else ("*",)
+    read = [git("config", *args) for args in (("--get-regexp", r"^remote\..*\.push$"), ("push.default",),
+                                               ("--type=bool", "--get-regexp", r"^remote\..*\.mirror$"),
+                                               ("--get-regexp", r"^remote\..*\.fetch$"),
+                                               ("--type=bool", "rebase.updateRefs"),
+                                               ("branch.{}.merge".format(current or "."),))]
+    (pushes, mode, mirrors, fetches, updates, merge), bare = read, None
+    if current is not None and all(code <= 1 for code, _ in read):  # git config exits 1 when nothing is set
+        derived = {"nothing": "", "matching": ":", "upstream": merge[1], "tracking": merge[1]}.get(
+            mode[1] or "simple", current) if current else ""
+        bare = tuple(line.split(None, 1)[-1] for line in pushes[1].splitlines()) + tuple(
+            "--mirror" for line in mirrors[1].splitlines() if line.split()[-1] == "true") + ((derived,) if derived
+                                                                                              else ())
+    fetched = tuple(line.split(None, 1)[-1] for line in fetches[1].splitlines()) if fetches[0] <= 1 else None
+
+    def commit(word):
+        """Say whether a word names a commit in the repo (a git reset of a path moves no branch)."""
+        return git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{word}^{{commit}}")[0] == 0
+
+    return State(current, rebasing, projects, bare, fetched, updates[1] == "true" or updates[0] > 1, aliases, commit)

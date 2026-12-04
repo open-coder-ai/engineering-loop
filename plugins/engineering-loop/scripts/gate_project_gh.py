@@ -8,12 +8,13 @@ import re
 import urllib.parse
 
 import gate_options
-from gate_project import UNREAD, is_project, on_branch, refusal, words
+from gate_project_names import UNREAD, is_project, on_branch, refusal, words
 
-GRAPHQL_ANY = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|"
-                         r"updatePullRequestBranch|updateRefs?|deleteRef)\b")
-GRAPHQL_NAMED = re.compile(r"\b(?:createRef|mergeBranch|createCommitOnBranch)\b")
-REPO_PATH = re.compile(r"(?:^|/)repos/[^/]+/[^/]+/(.*)$", re.I)
+# Every GraphQL mutation that writes a ref or merges: refused by name, as most take an opaque id.
+GRAPHQL_MOVES = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|"
+                           r"updatePullRequestBranch|updateRefs?|deleteRef|createRef|mergeBranch|createCommitOnBranch|"
+                           r"createLinkedBranch|revertPullRequest)\b")
+REPO_PATH = re.compile(r"(?:^|/)(?:repos/[^/]+/[^/]+|repositories/[^/]+)/(.*)$", re.I)
 # The REST writes that move a branch: the endpoint, and the field that names the branch (None: it cannot be named).
 API_MOVES = ((re.compile(r"^pulls/\d+/(?:merge|update-branch)$", re.I), None, True),
              (re.compile(r"^merges$", re.I), "base", True), (re.compile(r"^merge-upstream$", re.I), "branch", True),
@@ -34,22 +35,35 @@ def gh_refusals(word, args, state):
         return refusal(f"gh pr create pushes the branch checked out {on_branch(state.current)} (name it with --head)")
     if word == "repo" and kind == "sync" and flag is not None and is_project(flag):
         return refusal(f"gh repo sync --branch {flag}")
-    return refusal(f"gh api {api_moves(args)}") if word == "api" and api_moves(args) else []
+    if word == "pr" and kind == "close" and ({"-d", "--delete-branch"} & set(args) or value_of(args, (
+            "--delete-branch",)) not in (None, "false")):
+        return refusal("gh pr close --delete-branch deletes the pull request's head branch, which may be one")
+    name = value_of(args, ("-n", "--name"))
+    if word == "issue" and kind == "develop" and name is not None and is_project(name):
+        return refusal(f"gh issue develop --name {name} makes a branch")
+    moved = api_moves(args, state) if word == "api" else None
+    return refusal(f"gh api {moved}") if moved else []
 
 
 def value_of(args, flags):
-    """Return the last value given to one of a gh command's flags (-b x, --branch x, --branch=x), else None."""
+    """Return the last value given to one of a gh command's flags, as pflag reads it: -b x, -bx, -b=x, --branch x,
+    --branch=x; else None."""
     found = None
     for at, token in enumerate(args):
         if token in flags and at + 1 < len(args):
             found = args[at + 1]
         elif token.startswith(tuple(flag + "=" for flag in flags if flag.startswith("--"))):
             found = token.partition("=")[2]
+        elif any(token.startswith(flag) and token != flag for flag in flags if not flag.startswith("--")):
+            found = token[2:].removeprefix("=")
     return found
 
 
-def api_moves(args):
-    """Return how a gh api call moves a project branch on the remote, else None."""
+def api_moves(args, state):
+    """Return how a gh api call moves a project branch on the remote, else None.
+
+    gh fills {branch} in the endpoint and the fields with the branch checked out, so it is read as that branch.
+    """
     options, operands = gate_options.gh_api(args)
     method = next((value.upper() for name, value in reversed(options) if name == "method" and value), None)
     fields = [value or "" for name, value in options if name in ("field", "raw-field")]
@@ -63,14 +77,14 @@ def api_moves(args):
         named.update({key: None if name == "field" and given.startswith("@") else given} if name in (
             "field", "raw-field") else {})
     if path.strip("/").endswith("graphql"):
-        text = " ".join(args)
         if files:
             return UNREAD.format(what="a GraphQL call that reads its query or values from a file or stdin")
-        if GRAPHQL_ANY.search(text):
-            return "a GraphQL merge or ref write whose branch is an opaque id"
-        named_ok = "branchName" in text or "createCommitOnBranch" not in text
-        return "a GraphQL ref write onto a project branch" if GRAPHQL_NAMED.search(text) and (
-            "project/" in text.lower() or "\\" in text or not named_ok) else None
+        return "a GraphQL mutation that writes a ref or merges" if GRAPHQL_MOVES.search(" ".join(args)) else None
+    if "{branch}" in path + "".join(value or "" for value in named.values()):
+        if not state.current:
+            return UNREAD.format(what="{branch}, the branch checked out")
+        path = path.replace("{branch}", state.current)
+        named = {key: value and value.replace("{branch}", state.current) for key, value in named.items()}
     if (method or ("POST" if fields or files else "GET")) == "GET":
         return None
     endpoint = REPO_PATH.search(path.strip("/"))

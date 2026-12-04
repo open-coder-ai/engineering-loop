@@ -74,6 +74,7 @@ REFUSED_GH = (
     "api graphql -f query=mutation{createCommitOnBranch(input:{branch:{id:X}})}", "api graphql -F query=@q.graphql",
     "api graphql -f query=mutation{createRef(input:{name:refs/heads/project/x})}",
     "api graphql -f query=mutation{enablePullRequestAutoMerge(input:{})}",
+    "api graphql -f query=mutation{createRef(input:{name:refs/heads/loop/002-x})}",
     "api repos/o/r//merges -f base=project/demo", "api repos/o/r/./MERGES -f base=project/demo",
     "api -X PATCH REPOS/o/r/git/refs/heads/project/demo -f sha=x", "api -XPUT repos/o/r/pulls/5/merge",
     "api graphql -f query=mutation{createRef(input:{name:\"refs/heads/proj\\u0065ct/x\"})}",
@@ -83,7 +84,7 @@ ALLOWED_GH = (
     "repo sync", "repo sync --branch main", "api repos/o/r/pulls/5", "api repos/o/r/git/refs/heads/project/demo",
     "api -X PATCH repos/o/r/git/refs/heads/loop/001-demo -f sha=x", "api repos/o/r/merges -f base=loop/1 -f head=y",
     "api -X PUT repos/o/r/contents/a.txt -f message=m -f content=eA==", "api graphql -f query=query{viewer{login}}",
-    "api graphql -f query=mutation{createRef(input:{name:refs/heads/loop/002-x})}", "api -X GET repos/o/r/merges",
+    "api -X GET repos/o/r/merges",
 )
 
 
