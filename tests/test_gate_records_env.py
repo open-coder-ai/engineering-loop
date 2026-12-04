@@ -104,6 +104,39 @@ class HomeRecords(StateGateBase):
         self.assertIsNone(self.file_tool("Write", os.path.join(self.repo, "demo-abc.stop")))
 
 
+class SandboxRecord(StateGateBase):
+    """dry-run-sandboxes.json in the loop's home is written by the person's own dry-run command only."""
+
+    def setUp(self):
+        super().setUp()
+        self.record = os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json")
+        write(os.path.dirname(self.record), "dry-run-sandboxes.json", "{}\n")
+
+    def record_refused(self, command, cwd=None):
+        return any("dry-run-sandboxes.json" in str(item) for item in self.refusals(command, cwd))
+
+    def test_each_write_delete_and_move_of_the_record_is_refused_from_anywhere(self):
+        for command in (f"echo '{{}}' > {self.record}", f"tee {self.record}", f"cp other.json {self.record}",
+                        f"mv other.json {self.record}", f"mv {self.record} other.json", f"rm {self.record}",
+                        f"rm -f {self.record}", f"sed -i s/a/b/ {self.record}", f"truncate -s 0 {self.record}",
+                        f"python3 -c \"open('{self.record}', 'w').write('{{}}')\""):
+            for cwd in (self.repo, self.spec):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertTrue(self.record_refused(command, cwd), self.refusals(command, cwd))
+        for tool in ("Write", "Edit"):
+            answer = self.file_tool(tool, self.record) or {}
+            self.assertIn("dry-run-sandboxes.json", answer.get("permissionDecisionReason", ""), tool)
+
+    def test_a_read_a_same_named_file_elsewhere_and_the_dry_run_commands_pass(self):
+        for command in (f"cat {self.record}", f"cp {self.record} copy.json",
+                        f"echo x > {os.path.join(self.repo, 'dry-run-sandboxes.json')}",
+                        "python3 scripts/dry_run.py start --sandbox ../sandbox", "python3 scripts/dry_run.py clean",
+                        "python3 scripts/dry_run.py report --sandbox ../sandbox",
+                        "python3 scripts/dry_run.py project --sandbox ../sandbox"):
+            self.assertEqual(self.refusals(command), [], command)
+        self.assertIsNone(self.file_tool("Write", os.path.join(self.repo, "dry-run-sandboxes.json")))
+
+
 class StepEnvironment(StateGateBase):
     """A step or driver command may not name another loop home or specs repo than the session's own."""
 

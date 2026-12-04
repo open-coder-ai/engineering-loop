@@ -3296,7 +3296,7 @@ class Judge:
                     continue
                 found.add((stat.st_dev, stat.st_ino))
         found |= gate_records.record_ids(loop_paths.home())
-        for name in ("repos.json", *person_step.GRANT_NAMES):
+        for name in ("repos.json", gate_records.SANDBOXES, *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))
@@ -3329,6 +3329,9 @@ class Judge:
                 elif name == "repos.json" and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: repos.json holds the person's links from production repos to specs "
                                  f"repos; loop_paths.py set writes it, an agent never does ({how}).")
+                elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} is the record of the sandboxes the person's own dry-run "
+                                 f"command made; dry_run.py writes it, an agent never does ({how}).")
                 elif name in person_step.GRANT_NAMES \
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the grant a person gives at the app's permission prompt "
@@ -3410,7 +3413,7 @@ class Judge:
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
-                    in (*STATE_FILES, "item.json", "run-log.jsonl")
+                    in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES)
                     or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 

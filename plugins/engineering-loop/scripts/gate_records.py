@@ -3,7 +3,8 @@ loop's home, and the files git keeps its refs in.
 
 In the loop's home, under project-run/: <project>-<tag>.state.json (the hash record), <project>-<tag>.stop (the stop
 request; `project_run.py stop` writes it in its own process) and <project>-<tag>-sessions/<item>.session.json (the
-marker of an item's live session). In a git folder: refs/**, packed-refs, HEAD, reftable/** and each linked
+marker of an item's live session); and dry-run-sandboxes.json in the home itself, which dry_run.py writes. In a
+git folder: refs/**, packed-refs, HEAD, reftable/** and each linked
 worktree's HEAD and refs: a write there moves a branch with no git command, so a project branch could move outside
 `project_step.py run`. A git folder is known by its name (.git, in any case), so a bare repository or a git folder
 given another name is not seen (gate-layers.md).
@@ -13,6 +14,7 @@ import re
 
 RECORDS = (".state.json", ".stop")
 MARK = ".session.json"
+SANDBOXES = "dry-run-sandboxes.json"  # in the loop's home: the sandboxes the person's own dry-run command made
 GIT_NAME = re.compile(r"^(?:\.git|git~\d+)\Z", re.I)
 REF_NAMES = ("refs", "packed-refs", "packed-refs.lock", "packed-refs.new", "head", "head.lock", "reftable")
 
