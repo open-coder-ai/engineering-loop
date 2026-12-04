@@ -11,6 +11,7 @@ from test_loop_gate_blind_spots import UNREADABLE
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+import loop_paths  # noqa: E402
 
 PERSON = "may only be changed by a person"
 
@@ -58,8 +59,11 @@ class Ascii(unittest.TestCase):
     """GROK-6: the branch pattern reads ASCII digits only, as the wrapper's shell pattern does."""
 
     def test_a_full_width_digit_is_not_a_loop_branch_number(self):
-        self.assertIsNone(loop_gate.BRANCH.match("loop/１-x"))
-        self.assertIsNone(loop_gate.BRANCH.match("loop/١-x"))
+        # P5a, on purpose: a name under loop/ that is no valid name is judged as a loop branch (fail closed); it is
+        # a loop branch, but a full-width or Arabic digit is still not a spec number
+        self.assertEqual(loop_gate.BRANCH.match("loop/１-x").group(1), "１-x")
+        self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/１-x"))
+        self.assertIsNone(loop_paths.FEATURE_BRANCH.match("loop/١-x"))
         self.assertEqual(loop_gate.BRANCH.match("loop/001-export").group(1), "001-export")  # P5a: the name, was "001"
 
 

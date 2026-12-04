@@ -222,7 +222,7 @@ def item_branch(folder):
         if done.returncode != 0:
             return os.path.isdir(folder)
         name = done.stdout.strip()
-        return bool(loop_paths.FEATURE_BRANCH.match(name) or name.startswith("project/"))
+        return name.startswith(("loop/", "project/"))  # any name under loop/, not only a valid feature name
     return cached(("branch", folder), compute)
 
 

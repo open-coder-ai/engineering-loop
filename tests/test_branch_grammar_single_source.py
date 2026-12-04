@@ -22,6 +22,9 @@ HOOKS = os.path.join(os.path.dirname(SCRIPTS), "hooks")
 VALID = ("csv-export", "a1", "x", "7", "payments", "release-2-fixes", "a" * 48, "export-v2")
 LEGACY = ("003-csv-export", "001-a", "000-preflight-probe", "120-long-slug-with-many-parts")
 REFUSED = ("loop/", "loop/.x", "loop/-x", "main", "project/csv-export", "loop")
+NOT_LOOP = ("main", "project/csv-export", "loop", "xloop/a", "feature/loop/a")
+# under loop/ but not a valid name: judged fail-closed, never taken for a non-loop branch
+ODD = ("loop/", "loop/.x", "loop/-x", "loop/X", "loop/003-Foo_bar", "loop/Csv-Export", "loop/１-x")
 SEARCH = re.compile(r"\\[dwsDWS]|\[0-9\]|\[a-z|\(\?|\.\+|\.\*|\[\\")  # a regex or glob class written after loop/
 REGEX_CALLS = {"compile", "match", "search", "fullmatch", "sub", "findall", "finditer", "split"}
 CASE = re.compile(r"in (loop/[^)\s]*)\) return 0;; esac")
@@ -96,9 +99,11 @@ class OneDefinition(unittest.TestCase):
 
     def test_every_site_uses_the_one_constant(self):
         """The sites the design lists hold loop_paths.FEATURE_BRANCH itself, not a copy."""
-        self.assertIs(loop_gate.BRANCH, loop_paths.FEATURE_BRANCH)
-        self.assertIs(merge_policy.BRANCH, loop_paths.FEATURE_BRANCH)
+        self.assertIs(merge_policy.BRANCH, loop_gate.BRANCH)
         self.assertIs(verify_record.BRANCH_NAME, loop_paths.FEATURE_BRANCH)
+        for name in VALID + LEGACY:  # the gate takes the grammar's name for every name the grammar takes
+            self.assertEqual(loop_gate.BRANCH.match(f"loop/{name}").group(1),
+                             loop_paths.FEATURE_BRANCH.match(f"loop/{name}").group(1))
 
 
 class ShellPatterns(unittest.TestCase):
@@ -123,17 +128,29 @@ class ShellPatterns(unittest.TestCase):
                 for name in VALID + LEGACY:
                     self.assertTrue(shell_accepts(pattern, f"loop/{name}"), f"{where}: {pattern} refuses loop/{name}")
 
-    def test_each_refuses_what_is_no_loop_branch(self):
-        """loop/ alone, loop/.x and loop/-x are no loop branch; nor is any other branch."""
-        for where, found in self.patterns().items():
-            for pattern in found:
-                for name in REFUSED:
-                    self.assertFalse(shell_accepts(pattern, name), f"{where}: {pattern} accepts {name}")
+    def test_the_plugin_hook_refuses_what_is_no_loop_branch(self):
+        """claude-hooks.json: loop/ alone, loop/.x and loop/-x are no loop branch; nor is any other branch."""
+        for pattern in self.patterns()["claude-hooks.json"]:
+            for name in REFUSED:
+                self.assertFalse(shell_accepts(pattern, name), f"{pattern} accepts {name}")
 
-    def test_the_two_patterns_are_one_pattern(self):
-        """The plugin hook and the git hook template do not drift apart."""
+    def test_the_git_hook_template_takes_everything_under_loop(self):
+        """The template is fail-closed: with no python, any name under loop/ is a loop branch; nothing else is."""
+        for pattern in self.patterns()["git hook template"]:
+            for name in ODD:
+                self.assertTrue(shell_accepts(pattern, name), f"{pattern} refuses {name}")
+            for name in NOT_LOOP:
+                self.assertFalse(shell_accepts(pattern, name), f"{pattern} accepts {name}")
+
+    def test_the_template_takes_every_name_the_plugin_hook_takes(self):
+        """The git hook template is never narrower than the plugin hook."""
         found = self.patterns()
-        self.assertEqual(set(found["claude-hooks.json"]), set(found["git hook template"]))
+        names = [f"loop/{name}" for name in VALID + LEGACY] + list(ODD)
+        for narrow in found["claude-hooks.json"]:
+            for wide in found["git hook template"]:
+                for name in names:
+                    if shell_accepts(narrow, name):
+                        self.assertTrue(shell_accepts(wide, name), name)
 
     def test_python_and_shell_agree_on_the_valid_names(self):
         """Every name the Python grammar takes is also taken by the shell pattern (the shell may take more)."""
@@ -158,10 +175,28 @@ class SitesAcceptNamedBranches(unittest.TestCase):
             self.assertTrue(loop_gate.LOOP_PREFIX.match(f"heads/{ref}"), ref)
             self.assertEqual(loop_gate.LOOP_REF.match(ref).group(1), ref)
             self.assertEqual(loop_gate.LOOP_REF.match(f"origin:{ref}").group(1), ref)
-        for ref in REFUSED:
+        for ref in NOT_LOOP:
             self.assertIsNone(loop_gate.BRANCH.match(ref), ref)
             self.assertIsNone(loop_gate.LOOP_PREFIX.match(ref), ref)
             self.assertIsNone(loop_gate.LOOP_REF.match(ref), ref)
+
+    def test_a_name_under_loop_that_is_no_valid_name_is_still_a_loop_branch(self):
+        """loop/X, loop/003-Foo_bar, loop/-x, loop/.x and loop/ alone are judged, never taken for non-loop."""
+        for ref in ODD:
+            self.assertIsNotNone(loop_gate.BRANCH.match(ref), ref)
+            self.assertEqual(loop_gate.BRANCH.match(ref).group(1), ref[len("loop/"):])
+            self.assertIsNotNone(loop_gate.LOOP_PREFIX.match(ref), ref)
+            self.assertIsNotNone(loop_gate.LOOP_PREFIX.match(f"refs/heads/{ref}"), ref)
+            self.assertEqual(loop_gate.LOOP_REF.match(f"origin:{ref}").group(1), ref)
+            self.assertIsNotNone(merge_policy.BRANCH.match(ref), ref)
+
+    def test_a_loop_name_that_is_no_valid_name_has_no_folder_so_a_change_is_refused(self):
+        """No folder is found for it (layout 1 with no such number, or layout 2), so spec first refuses code."""
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("X", "-x", "Csv-Export", ""):
+                self.assertIsNone(loop_gate.spec_folder({"folder": folder}, name), name)
+        with self.assertRaises(loop_gate.CannotCheck):
+            loop_gate.item_number("X")
 
     def test_a_legacy_branch_still_has_its_number(self):
         """A layout-1 run on loop/003-slug finds the spec folder numbered 3, as before."""
@@ -198,6 +233,17 @@ class SitesAcceptNamedBranches(unittest.TestCase):
             self.assertEqual(verify_record.BRANCH_NAME.fullmatch(f"loop/{name}").group(1), name)
         self.assertTrue(gate_trust.loop_paths.FEATURE_BRANCH.match("loop/csv-export"))
 
+    def test_verify_record_cannot_judge_a_name_under_loop_that_is_no_valid_name(self):
+        """The CI judge refuses such a branch and says why, as it refuses a branch outside loop/."""
+        class Args:
+            branch = "loop/003-Foo_bar"
+            spec_folder = None
+            production_key = "key"
+        with tempfile.TemporaryDirectory() as specs:
+            with self.assertRaises(verify_record.CannotJudge) as raised:
+                verify_record.ci_spec_folder(Args(), specs)
+        self.assertIn("not a valid name", str(raised.exception))
+
 
 class NamedBranchIsJudged(RepoCase):
     """A session on a named loop branch is judged as a legacy one is: never silence."""
@@ -225,6 +271,25 @@ class NamedBranchIsJudged(RepoCase):
         self.assertIn("spec first", out)
         self.assertNotEqual(code, 0)
 
+    def test_a_name_under_loop_that_is_no_valid_name_is_refused_too(self):
+        """Code with no spec on loop/003-Foo_bar, loop/X and loop/-x is a finding, not silence."""
+        for branch in ("loop/003-Foo_bar", "loop/X", "loop/-x"):
+            with self.subTest(branch=branch):
+                self.setUp()
+                code, out = self.check(branch)
+                self.assertIn("spec first", out)
+                self.assertNotEqual(code, 0)
+
+    def test_a_name_under_loop_that_is_no_valid_name_is_a_loop_branch_to_the_policy_and_the_trust_check(self):
+        """merge_policy and gate_trust read loop/X and loop/-x as loop branches."""
+        for branch in ("loop/X", "loop/-x"):
+            with self.subTest(branch=branch):
+                self.setUp()
+                self.git("checkout", "-q", "-b", branch)
+                self.assertTrue(merge_policy.on_loop_branch(self.repo))
+                self.assertEqual(loop_gate.loop_branch(self.repo), branch[len("loop/"):])
+                self.assertTrue(gate_trust.item_branch(self.repo))
+
     def test_a_named_branch_is_a_loop_branch_to_the_policy(self):
         """merge_policy treats the repo on loop/csv-export as on a loop branch."""
         self.git("checkout", "-q", "-b", "loop/csv-export")
@@ -250,7 +315,7 @@ class StaleHooks(RepoCase):
         for name in loop_gate.HOOK_CHECKS:
             text = loop_gate.hook_text(name)
             self.assertEqual(loop_gate.hook_version(text), str(loop_gate.HOOK_VERSION), name)
-            self.assertIn("in loop/[a-z0-9]*) return 0;; esac", text)
+            self.assertIn("in loop/*) return 0;; esac", text)
 
     def test_a_fresh_install_is_not_stale(self):
         """After git-hooks install, status says installed and names nothing stale."""
@@ -266,7 +331,7 @@ class StaleHooks(RepoCase):
             with open(path, encoding="utf-8", newline="") as handle:
                 text = handle.read()
             old = text.replace(f"# engineering-loop git hook version: {loop_gate.HOOK_VERSION}\n", "")
-            old = old.replace("loop/[a-z0-9]*) return 0", "loop/[0-9]*-*) return 0")
+            old = old.replace("loop/*) return 0", "loop/[0-9]*-*) return 0")
             with open(path, "w", encoding="utf-8", newline="") as handle:
                 handle.write(old)
         shown = self.status()

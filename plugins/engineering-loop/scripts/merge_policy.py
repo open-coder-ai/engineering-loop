@@ -14,7 +14,7 @@ import loop_gate
 import loop_paths
 from loop_md import console_replace
 
-BRANCH = loop_paths.FEATURE_BRANCH
+BRANCH = loop_gate.BRANCH  # loop/[feature], legacy loop/[nnn]-[slug], and any other name under loop/
 ITEM_POLICY = re.compile(r"^\s*-\s*Item merges:\s*(.*)$", re.MULTILINE)
 PART = re.compile(r"[A-Za-z0-9_.-]+")
 GITHUB = re.compile(r"^github\.com/([^/]+)/([^/]+)$")

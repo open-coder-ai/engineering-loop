@@ -42,37 +42,45 @@ import project_verify
 import verify_record
 from loop_md import console_replace, stdin_text
 
-BRANCH = loop_paths.FEATURE_BRANCH  # loop/[feature] and legacy loop/NNN-slug: group 1 is the name after loop/
 TESTS_COMMIT = re.compile(r"^\[\d+\] T\d+ tests:")
 LOOP_FILE = gate_folders.LOOP_FILE
 HEADS = re.compile(r"^(?:refs/heads/|heads/)")  # git reads a partial ref heads/x as refs/heads/x
 
 
 class RefMatcher:
-    """A loop branch ref, read with the one branch grammar: an optional remote or heads/ prefix, then loop/[name]."""
+    """A loop branch ref: an optional prefix, then loop/ and a name.
 
-    def __init__(self, prefix):
-        self.prefix = prefix
+    A name the one grammar (loop_paths.FEATURE_BRANCH) takes gives that grammar's name. Any other name under loop/ is
+    still a loop branch, read as the text after loop/: it is judged as strictly as one, never skipped as a non-loop
+    branch (loop/X, loop/003-Foo_bar, loop/-x, loop/ alone).
+    """
+
+    def __init__(self, prefix, whole=False):
+        self.prefix, self.whole = prefix, whole
 
     def match(self, text):
-        """Return a match with group(1) the ref (loop/[name]) when text names a loop branch, else None."""
+        """Return a match whose group(1) is the name after loop/ (the whole loop/[name] ref when whole), else None."""
         found = self.prefix.match(text)
-        named = BRANCH.match(text[found.end():]) if found else None
-        return Named(named.group(0)) if named else None
+        rest = text[found.end():] if found else ""
+        named = loop_paths.FEATURE_BRANCH.match(rest)
+        if not named and not rest.startswith("loop/"):
+            return None
+        return Named(rest if self.whole else named.group(1) if named else rest[len("loop/"):])
 
 
 class Named:
-    """What RefMatcher.match returns: group(1) is the whole loop/[name] ref."""
+    """What RefMatcher.match returns: group(1) is the name, or the whole ref."""
 
-    def __init__(self, ref):
-        self.ref = ref
+    def __init__(self, text):
+        self.text = text
 
     def group(self, number=0):
-        """Return the ref."""
-        return self.ref
+        """Return the name or ref."""
+        return self.text
 
 
-LOOP_PREFIX = RefMatcher(re.compile(r"^(?:refs/heads/|heads/)?"))
+BRANCH = RefMatcher(re.compile(r"^"))  # loop/[feature], legacy loop/[nnn]-[slug], and any other name under loop/
+LOOP_PREFIX = RefMatcher(re.compile(r"^(?:refs/heads/|heads/)?"), whole=True)
 UNREAD_REF = re.compile(r"[*?\[]|\{[^}]*(?:,|\.\.)[^}]*\}")  # a glob or a brace list bash expands in a ref word
 DEFAULT_REF = re.compile(r"^(?:refs/)?(?:heads/|remotes/[^/]+/)?(?:origin/)?")  # a ref name as git expands it
 REVIEW_ENDPOINT = re.compile(r"pulls/[^/\s]+/reviews\b")
@@ -101,7 +109,7 @@ LINK_TO_REFUSAL = ("loop settings: ln {name} makes a second name for {what}. The
                    "repo or the files git keeps its refs in is refused.")
 STEP_ENV = "<step-env>"  # a step script run with another loop home or specs repo than the session's (gate_step_env)
 SCRIPT = "<script>"  # the text a shell -c or an eval runs, read again for what the gate does not read
-LOOP_REF = RefMatcher(re.compile(r"^(?:[\w.-]+:)?"))
+LOOP_REF = RefMatcher(re.compile(r"^(?:[\w.-]+:)?"), whole=True)
 PROJECT_REF = re.compile(r"^(?:[\w.-]+:)?(project/[\w.-]+)$")
 MERGE_ENDPOINT = re.compile(r"pulls/[^/\s]+/merge\b")
 PULL_ENDPOINT = re.compile(r"repos/([^/\s]+/[^/\s]+)/pulls/(\d+)/merge\b")
@@ -161,7 +169,7 @@ SCRIPT_LIMIT = 256 * 1024
 SCRIPT_DEPTH = 3
 ALIAS_DEPTH = 5
 HOOK_MARK = "# engineering-loop git hook: written by loop_gate.py git-hooks install"
-HOOK_VERSION = 2  # 2: a loop branch is loop/[a-z0-9]*, so a named one counts; 1 (no line) knew loop/NNN-* only
+HOOK_VERSION = 2  # 2: any name under loop/ is a loop branch; 1 (no line) knew loop/NNN-* only
 HOOK_VERSION_LINE = re.compile(r"^# engineering-loop git hook version: (\S+)$", re.MULTILINE)
 UNREADABLE = "the gate cannot read this command; write git and gh out in full"
 KEYWORDS = ("if", "then", "else", "elif", "do", "while", "until", "!", "{", "}")
@@ -4379,7 +4387,7 @@ __MARK__
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_COMMON_DIR
 GATE=__GATE__
 on_loop_branch() {
-  case "$(git symbolic-ref --quiet --short HEAD 2>&1)" in loop/[a-z0-9]*) return 0;; esac
+  case "$(git symbolic-ref --quiet --short HEAD 2>&1)" in loop/*) return 0;; esac
   return 1
 }
 if [ ! -f "$GATE" ]; then

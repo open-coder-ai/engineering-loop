@@ -562,7 +562,9 @@ def ci_spec_folder(args, specs):
         raise CannotJudge("spec folder not found")
     named = BRANCH_NAME.fullmatch(args.branch)
     if named is None:
-        raise CannotJudge("the branch is not loop/[feature] or loop/NNN-slug")
+        raise CannotJudge("the branch is not loop/[feature] or loop/NNN-slug"
+                          + (": it is under loop/ but not a valid name, so nothing is judged" if args.branch.startswith(
+                              "loop/") else ""))
     key = args.production_key.strip().lower()
     projects = []
     for name in sorted(os.listdir(specs)):
