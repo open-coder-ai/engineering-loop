@@ -40,6 +40,8 @@ class Migration(RepoCase):
         self.git("init", "-q", "--bare", "-b", "main", repo=self.remote)
         self.git("remote", "add", "origin", self.remote, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
+        self.git("config", "user.name", "Test", repo=self.specs)
+        self.git("config", "user.email", "test@example.com", repo=self.specs)
         self.assertEqual(run_script("loop_paths.py", "set", "--specs", self.specs, "--name", NAME, "--repo", self.repo,
                                     env=self.env)[0], 0)
 
