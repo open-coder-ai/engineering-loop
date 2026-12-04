@@ -87,7 +87,8 @@ def matches(path, patterns):
     return False
 
 
-TEST_NAME = re.compile(r"^(test_.*|.*_test\..*|.*_spec\..*|.*\.(test|spec)\..*|[A-Z]\w*Tests?\.(java|kt|scala|cs|swift))$")
+TEST_NAME = re.compile(
+    r"^(test_.*|.*_test\..*|.*_spec\..*|.*\.(test|spec)\..*|[A-Z]\w*Tests?\.(java|kt|scala|cs|swift))$")
 
 
 def is_test(path):
