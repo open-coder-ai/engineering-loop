@@ -3,6 +3,7 @@ import io
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
@@ -109,6 +110,25 @@ class BestEffortLabels(unittest.TestCase):
     def test_both_docstrings_say_best_effort(self):
         for function in (project_trust.same_process, project_trust.adopt_orphans):
             self.assertIn("Best-effort", function.__doc__, function.__name__)
+
+
+class PinUnreadable(unittest.TestCase):
+    """C13: a plugin file that cannot be read when the plugin is pinned is a refusal, not a traceback."""
+
+    def test_start_and_accept_refuse(self):
+        broken = mock.patch.object(project_trust, "plugin_hashes", side_effect=PermissionError("denied"))
+        with broken, self.assertRaisesRegex(project_run.Refused, "cannot be read to pin them: denied"):
+            project_run.open_project({"status": "none"}, [])
+        with tempfile.TemporaryDirectory() as folder:
+            status = os.path.join(folder, "status.json")
+            with open(status, "w", encoding="utf-8") as handle:
+                handle.write("{}")
+            args = mock.Mock()
+            with broken, mock.patch.object(project_run, "person_check"), \
+                    mock.patch.object(project_run, "context", return_value={"status": status}), \
+                    mock.patch.object(project_run, "take_lock"), mock.patch.object(project_run, "drop_lock"), \
+                    self.assertRaisesRegex(project_run.Refused, "cannot be read to pin them: denied"):
+                project_run.accept(args)
 
 
 if __name__ == "__main__":

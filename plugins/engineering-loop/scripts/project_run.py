@@ -2700,12 +2700,20 @@ def start(args):
         drop_lock(ctx)
 
 
+def plugin_files_now():
+    """Return {path: sha256} of the plugin's files as they are; raise Refused when one cannot be read."""
+    try:
+        return project_trust.plugin_hashes()
+    except OSError as error:
+        raise Refused(f"the plugin's files cannot be read to pin them: {error}")
+
+
 def open_project(ctx, backlog):
     """Pin the plugin, check the approval, run the preflight, create and publish the project branch; return status.
 
     The caller holds the driver lock. A stop condition here refuses: no project starts on a failing check.
     """
-    ctx["plugin_files"] = project_trust.plugin_hashes()  # kept in the record: accept names what changed since
+    ctx["plugin_files"] = plugin_files_now()  # kept in the record: accept names what changed since
     pinned = ctx["plugin_sha256"] = project_trust.plugin_digest(hashes=ctx["plugin_files"])  # before the probe
     if os.path.exists(ctx["status"]):
         raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
@@ -2827,7 +2835,7 @@ def accept(args):
         if not isinstance(status, dict):
             raise Refused(f"{ctx['status']} is not a JSON object; correct it by hand, then accept")
         if not status.get("plugin_sha256"):  # a person's decision to trust the plugin files on disk now
-            now = ctx["plugin_files"] = project_trust.plugin_hashes()
+            now = ctx["plugin_files"] = plugin_files_now()
             before = (read_json(ctx["state"]) or {}).get("plugin_files") if ctx.get("state") else None
             status["plugin_sha256"] = project_trust.plugin_digest(hashes=now)
             write_atomic(ctx["status"], json.dumps(status, indent=2) + "\n")
