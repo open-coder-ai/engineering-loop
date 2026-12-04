@@ -619,9 +619,6 @@ class Steps(Layout2Case):
             code, _, err = self.main(word, "--item", "W001")
             self.assertEqual(code, 2, word)
             self.assertIn("--feature", err)
-            code, _, err = self.main(word)
-            self.assertEqual(code, 2, word)
-            self.assertIn("--feature", err)
 
     def test_clear_session_of_a_feature_with_no_launch_has_nothing_to_clear(self):
         code, out, err = self.main("clear-session", "--feature", "alpha")

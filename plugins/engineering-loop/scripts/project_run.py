@@ -3409,8 +3409,9 @@ def main(argv=None):
                                               "test and sandbox only; skips the real check")
         sub.add_argument("--split", help="layout 2: the split to drive (a folder of the project holding split.md)")
         if name in ("unpark", "clear-session"):
-            sub.add_argument("--item", help="layout 1: the item, as status.json names it (W001, R001)")
-            sub.add_argument("--feature", help="layout 2: the feature, as status.json names it")
+            which = sub.add_mutually_exclusive_group(required=True)
+            which.add_argument("--item", help="layout 1: the item, as status.json names it (W001, R001)")
+            which.add_argument("--feature", help="layout 2: the feature, as status.json names it")
         if name == "resume":
             sub.add_argument("--lift-stop", action="store_true", help="only lift a stop a person made, as that "
                                                                       "person; run no item")
