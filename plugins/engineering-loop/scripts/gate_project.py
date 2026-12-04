@@ -1,6 +1,6 @@
-"""Refuse every agent call that would move a project/ branch, here or on the remote: only project_step.py deliver does.
+"""Refuse every agent call that would move a project/ branch, here or on the remote: only project_step.py run does.
 
-The driver and `project_step.py deliver` move it in their own process, which no hook sees. Given a git command the
+The driver and `project_step.py run` move it in their own process, which no hook sees. Given a git command the
 gate has already parsed (subcommand, arguments, git's own options) and the repo's State, return the refusals; reads
 (log, diff, fetch into remote-tracking refs, checkout) pass. gate_project_gh reads gh commands the same way.
 """
@@ -13,7 +13,7 @@ import subprocess
 import gate_gitargs
 import gate_options
 
-STEP = "project_step.py deliver"
+STEP = "project_step.py run"
 REFUSAL = ("{what}: a project branch (project/*) moves only through `" + STEP + "`, which checks the item before it "
            "merges and pushes it. An agent never commits, merges, rewrites, deletes or pushes one any other way.")
 UNREAD = "{what}, which the gate cannot read"

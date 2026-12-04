@@ -1,4 +1,4 @@
-"""Tests for gate_project.py and gate_project_gh.py: a project branch moves only through project_step.py deliver."""
+"""Tests for gate_project.py and gate_project_gh.py: a project branch moves only through project_step.py run."""
 import os
 import shlex
 import subprocess
@@ -100,13 +100,13 @@ def gh_says(command, state=ON_LOOP):
 
 
 class Rules(unittest.TestCase):
-    """Each way to move a project branch is refused, naming deliver; reads and loop branch moves pass."""
+    """Each way to move a project branch is refused, naming project_step.py run; reads and loop branch moves pass."""
 
     def refused(self, says, command, state):
-        """Assert one command is refused with the message naming project_step.py deliver."""
+        """Assert one command is refused with the message naming project_step.py run."""
         found = says(command, state)
         self.assertEqual(len(found), 1, f"{command}: {found}")
-        self.assertIn("project_step.py deliver", found[0], command)
+        self.assertIn("project_step.py run", found[0], command)
 
     def test_every_move_is_refused_on_any_branch(self):
         for state in (ON_LOOP, ON_PROJECT):
