@@ -164,7 +164,8 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
     problems += [problem] if problem else []
     counts.append(f"origin {len(found or [])} move(s)")
     heads = subprocess.run(["git", "-C", production, "for-each-ref", "--format=%(refname:short)", "refs/heads/project"],
-                           capture_output=True, text=True, check=False).stdout.split()
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           check=False).stdout.split()
     problems += [f"the production clone has another project branch: {name}" for name in heads
                  if name != case["branch"]]
     if case["branch"] in heads:
