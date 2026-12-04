@@ -13,7 +13,7 @@ import gate_project_gh  # noqa: E402
 from gate_project import State  # noqa: E402
 
 FETCH = ("+refs/heads/*:refs/remotes/origin/*",)
-ON_LOOP = State("loop/x", None, ("project/alpha",), ("loop/x",), FETCH, False)
+ON_LOOP = State("loop/x", None, ("project/alpha",), ("loop/x",), FETCH, False, pushconf=((), False, "", ""))
 ON_PROJECT = State("project/alpha", None, ("project/alpha",), ("project/alpha",), FETCH, False)
 
 
@@ -95,7 +95,8 @@ class Review(unittest.TestCase):
     def test_9_gh_pr_close_delete_branch_and_issue_develop(self):
         self.each(gh_says, ("pr close 7 --delete-branch", "pr close 7 -d", "issue develop 5 --name project/new",
                             "issue develop 5 -n project/new"))
-        for command in ("pr close 7", "issue develop 5 --name loop/009-x", "pr close 7 --delete-branch=false"):
+        self.each(gh_says, ("pr close 7 --delete-branch=false",))  # round 2: a bool given a value is unread
+        for command in ("pr close 7", "issue develop 5 --name loop/009-x"):
             self.assertEqual(gh_says(command), [], command)
 
     def test_10_the_repositories_id_endpoint(self):
@@ -131,7 +132,9 @@ class FalseRefusals(unittest.TestCase):
 
     def test_a_push_setting_beside_a_named_refspec(self):
         self.assertEqual(git_says("push origin loop/x", ON_LOOP, ["-c", "push.default=current"]), [])
-        self.assertTrue(git_says("push origin", ON_LOOP, ["-c", "push.default=current"]))
+        self.assertEqual(git_says("push", ON_LOOP, ["-c", "push.default=current"]), [])  # round 2: bare loop push
+        self.assertTrue(git_says("push", ON_LOOP, ["-c", "push.default=upstream", "-c",
+                                                   "branch.loop/x.merge=refs/heads/project/alpha"]))
 
 
 class RealRepo(unittest.TestCase):

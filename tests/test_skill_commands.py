@@ -17,6 +17,7 @@ HELPERS = {
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py",
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
+    "gate_project_read.py",
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

@@ -1,169 +1,173 @@
 """Refuse every agent call that would move a project/ branch, here or on the remote: only project_step.py run does.
 
-The driver and `project_step.py run` move it in their own process, which no hook sees. Given a git command the
-gate has already parsed (subcommand, arguments, git's own options) and the repo's State, return the refusals; reads
-(log, diff, fetch into remote-tracking refs, checkout) pass. gate_project_gh reads gh commands the same way.
+The driver and `project_step.py run` move it in their own process, which no hook sees. Given a git command the gate
+has already parsed (subcommand, arguments, git's own options) and the repo's State, return the refusals. Every word
+of a git command that can write a ref is read first (gate_project_read); a word it cannot read refuses the command.
+Reads (log, diff, fetch into remote-tracking refs, checkout of a branch that exists) pass. gate_project_gh reads gh.
 """
-import re
+from gate_project_names import (STEP, UNREAD, HEADS, State, is_project, moves_project, on_branch,  # noqa: F401
+                                refusal)
+from gate_project_read import Unread, boolean, overrides, read
+from gate_project_state import bare_of, state_of  # noqa: F401
 
-import gate_gitargs
-import gate_options
-from gate_project_names import (STEP, UNREAD, State, is_project, moves_project, on_branch,  # noqa: F401
-                                refusal, words)
-from gate_project_state import state_of  # noqa: F401
-
-# Settings on git's command line that change where a push or fetch lands; includes may set any of them.
-BARE_PUSH = re.compile(r"^(?:remote\..+\.(?:push|mirror)|remote\.pushdefault|push\.default|"
-                       r"branch\..+\.(?:merge|remote|pushremote))$", re.IGNORECASE)
-ANYWHERE = re.compile(r"^(?:remote\..+\.fetch|rebase\.updaterefs|include\.path|includeif\..+\.path)$", re.IGNORECASE)
-FALSE = ("false", "no", "off", "0")
-ON_CURRENT = ("commit", "merge", "cherry-pick", "revert", "am", "pull", "rebase")
-LEAVES = {"merge": ("--abort", "--quit"), "rebase": ("abort", "quit", "show-current-patch", "edit-todo")}
-REWRITERS = ("filter-branch", "filter-repo", "fast-import", "replay", "receive-pack", "http-fetch", "svn", "p4",
-             "cvsimport", "archimport", "quiltimport")
-PUSHES = ("push", "send-pack", "http-push")
-STRICT = ("branch", "checkout", "switch", "worktree", "rebase")
+LEAVES = {"merge": ("abort", "quit"), "rebase": ("abort", "quit", "show-current-patch", "edit-todo"),
+          "cherry-pick": ("abort", "quit"), "revert": ("abort", "quit"), "am": ("abort", "quit", "show-current-patch")}
 LISTS = ("list", "show-current", "set-upstream-to", "unset-upstream", "edit-description", "contains", "no-contains",
          "merged", "no-merged", "points-at", "remotes", "all")  # git 2.43: -v, --sort, --format still create one
 
 
-def settings(options, bare):
-    """Return the settings git's -c or --config-env set on the command line that change where a branch goes.
-
-    Push settings count only for a push with no refspec (bare); a false rebase.updateRefs changes nothing.
-    """
-    found = []
-    for at, token in enumerate(options):
-        value = options[at + 1] if token in ("-c", "--config-env") and at + 1 < len(options) else None
-        value = token.partition("=")[2] if token.startswith("--config-env=") else value
-        value = token[2:] if token.startswith("-c") and len(token) > 2 else value
-        key, _, given = (value or "").partition("=")
-        off = key.lower() == "rebase.updaterefs" and given.lower() in FALSE and not token.startswith("--config-env")
-        found += [key] if value is not None and not off and (ANYWHERE.match(key) or bare and BARE_PUSH.match(key)) \
-            else []
-    return found
-
-
 def git_refusals(word, args, state, options=()):
     """Return the refusals for a git command that would move a project branch, else an empty list."""
-    bare = word not in PUSHES or not push_specs(args)  # beside a named refspec, push settings change nothing
-    if word in ("fetch", "pull", "rebase", "remote", *PUSHES) and settings(options, bare):
-        return refusal(UNREAD.format(what=f"git -c {settings(options, bare)[0]} {word}") + " from the repo's config")
-    if word in REWRITERS:
-        return refusal(f"git {word} rewrites or writes branches from input the gate does not read")
-    if word in STRICT and gate_gitargs.unreadable(word, args):
-        return refusal(UNREAD.format(what=f"git {word} with the option {gate_gitargs.unreadable(word, args)[0]}"))
-    moved = push_moves(args, state) if word in PUSHES else ref_moves(word, args, state) or other_moves(word, args,
-                                                                                                         state)
-    if not moved and word in ("fetch", "pull"):
-        moved = fetch_moves(word, args, state)
-    if not moved and word in ON_CURRENT:
-        moved = current_moves(word, args, state)
-    if not moved and word == "reset" and reset_moves(args, state):
-        moved = on_branch(state.current, state)
-    return refusal(f"git {word} {moved}") if moved else []
+    try:
+        found = read(word, args)
+        if found is None:
+            return []
+        state = applied(state, overrides(options), found.key)
+        moved = moves(found, state)
+    except Unread as error:
+        return refusal(UNREAD.format(what=str(error)))
+    return refusal(f"git {found.key} {moved}") if moved else []
 
 
-def current_moves(word, args, state):
-    """Return how a commit, merge, pick, revert, am, pull or rebase moves the branch it lands on, else None."""
-    if word == "merge" and set(args) & set(LEAVES["merge"]):
-        return None
-    if word == "pull" and state.update_refs:
-        return "with rebase.updateRefs on, which moves every branch that points into what a rebase rewrites"
-    if word != "rebase":
-        return on_branch(state.current, state)
-    found = gate_gitargs.read("rebase", args)
-    names = {name for name, _ in found.options}
-    if names & set(LEAVES["rebase"]):
-        return None
-    if "update-refs" in names or state.update_refs and "no-update-refs" not in names:
-        return "--update-refs (rebase.updateRefs), which moves every branch that points into what it rebases"
-    if names & {"continue", "skip"}:
-        return on_branch(state.rebasing or "", state)
-    named = found.operands[:1] if "root" in names else found.operands[1:2]
-    return on_branch(named[0] if named else state.current, state)
+def applied(state, settings, key):
+    """Return the State with the -c settings of the command applied: push and fetch settings, rebase.updateRefs.
 
-
-def reset_moves(args, state):
-    """Say whether a git reset moves HEAD's branch: a commit named before any --, other than HEAD; -p moves none.
-
-    A word that names no commit is a path (git reset f.txt); without a way to tell (state.commit) it is a commit.
+    A setting the command does not use (a push setting on a fetch) is refused: the gate reads only what applies.
     """
-    before = args[:args.index("--")] if "--" in args else args
-    if {"-p", "--patch"} & set(before):
-        return False
-    named = words(before, ("--pathspec-from-file",))
-    return bool(named) and named[0] not in ("HEAD", "@") and (state.commit is None or state.commit(named[0]))
+    uses = {"push": ("push",), "fetch": ("fetch",), "pull": ("fetch", "rebase"), "rebase": ("rebase",),
+            "remote update": ("fetch",), "remote prune": ("fetch",), "remote rename": ("fetch",)}.get(key, ())
+    for name in settings:
+        kind = "rebase" if name == "rebase.updaterefs" else "fetch" if name.endswith(".fetch") else "push"
+        if kind not in uses:
+            raise Unread(f"git -c {name} {key}, a setting git {key} does not use")
+    pushing = {key: value for key, value in settings.items() if key == "push.default" or key.endswith(
+        (".push", ".mirror")) or key == f"branch.{(state.current or '').lower()}.merge"}
+    if pushing:
+        if state.pushconf is None or state.current is None:
+            raise Unread(f"git -c {next(iter(pushing))}, beside push settings the gate has not read")
+        specs, mirror, default, merge = state.pushconf
+        specs += tuple(value for key, value in pushing.items() if key.endswith(".push"))
+        mirror = mirror or any(boolean(value) for key, value in pushing.items() if key.endswith(".mirror"))
+        default = pushing.get("push.default", default)
+        merge = next((value for key, value in pushing.items() if key.endswith(".merge")), merge)
+        state = state._replace(pushconf=(specs, mirror, default, merge))
+        state = state._replace(bare=bare_of(state.pushconf, state.current))
+    fetched = tuple(value for key, value in settings.items() if key.endswith(".fetch"))
+    if fetched:
+        if state.fetched is None:
+            raise Unread("git -c remote.<name>.fetch, beside fetch settings the gate has not read")
+        state = state._replace(fetched=state.fetched + fetched)
+    if "rebase.updaterefs" in settings:
+        state = state._replace(update_refs=boolean(settings["rebase.updaterefs"]))
+    return state
 
 
-def ref_moves(word, args, state):
-    """Return how branch, checkout, switch, worktree add, update-ref or symbolic-ref moves a project branch."""
-    hits = []
-    if word == "branch":
-        given = lambda *names: gate_gitargs.given(word, args, *names)  # noqa: E731
-        named = gate_gitargs.operands(word, args)
-        if given("delete-merged"):
-            return "--delete-merged, which may delete a project branch"
-        if given("delete", "D"):
-            hits = named
-        elif given("move", "M"):
-            hits = named + ([state.current] if len(named) == 1 else [])
-        elif given("copy", "C"):
-            hits = named[-1:]
-        elif given("force") or not given(*LISTS):
-            hits = named[:1]
-    elif word in ("checkout", "switch"):
-        hits = gate_gitargs.values(word, args, "b", "B", "create", "force-create", "orphan")
-    elif word == "worktree" and args[:1] == ["add"]:
-        hits = gate_gitargs.values(word, args, "b", "B")
-    elif word == "update-ref":
-        if "--stdin" in args:
-            return UNREAD.format(what="--stdin, refs from its input")
-        named = words(args, ("-m",))[:1]
-        hits = [state.current if named == ["HEAD"] and "--no-deref" not in args else None if name.endswith(
-            "/HEAD") else name for name in named]  # main-worktree/HEAD, worktrees/<name>/HEAD: another worktree's
-    elif word == "symbolic-ref":
-        named = words(args, ("-m",))
-        hits = named[:1] if {"-d", "--delete"} & set(args) else named[:2] if len(named) > 1 and named[0] != "HEAD" \
-            else []
-    if None in hits:
-        return UNREAD.format(what="on a branch it does not name")
-    hit = next((name for name in hits if moves_project(name, state)), None)
-    return f"moves {hit}" if hit else None
-
-
-def other_moves(word, args, state):
-    """Return how git stash branch, remote add --mirror or remote update writes a local project branch, else None."""
-    if word == "stash" and args[:1] == ["branch"]:
-        named = words(args[1:])
-        return f"branch {named[0]}" if named and moves_project(named[0], state) else None
-    if word == "remote" and args[:1] == ["add"] and any(token.startswith("--mirror") and token != "--mirror=push"
-                                                         for token in args):
-        return "add --mirror, which writes every branch the remote has, project branches too"
-    if word == "remote" and args[:1] == ["update"]:
+def moves(found, state):
+    """Return how a read git command moves a project branch, else None."""
+    key, names = found.key, {name for name, _ in found.options}
+    words = found.operands + found.paths
+    values = lambda *wanted: [value for name, value in found.options if name in wanted]  # noqa: E731
+    if key in LEAVES and names & set(LEAVES[key]):
+        return None
+    if key == "push":
+        return push_moves(found, names, state)
+    if key in ("fetch", "pull"):
+        moved = fetch_moves(found, names, state)
+        if moved or key == "fetch":
+            return moved
+        return "with rebase.updateRefs on" if state.update_refs else on_branch(state.current, state)
+    if key in ("commit", "merge", "cherry-pick", "revert", "am"):
+        return on_branch(state.current, state)
+    if key == "rebase":
+        return rebase_moves(found, names, state)
+    if key == "reset":
+        named = found.operands[:1]
+        moving = named and "patch" not in names and named[0] not in ("HEAD", "@") and (
+            state.commit is None or state.commit(named[0]))
+        return on_branch(state.current, state) if moving else None
+    if key == "branch":
+        return named_moves(branch_names(names, words, state), state)
+    if key in ("checkout", "switch"):
+        made = values("b", "B", "create", "force-create", "orphan")
+        return named_moves(made, state) if made else created(found, names, state)
+    if key == "worktree add":
+        made = values("b", "B")
+        return named_moves(made, state) if made else created(found._replace(operands=words[1:2], paths=[]), names,
+                                                              state)
+    if key == "update-ref":
+        if "stdin" in names:
+            raise Unread("git update-ref --stdin, refs from its input")
+        named = [w for w in words if not w.startswith("-")][:1]
+        hits = [state.current if w == "HEAD" and "no-deref" not in names else None if w.endswith("/HEAD") else w
+                for w in named]  # main-worktree/HEAD, worktrees/<name>/HEAD: another worktree's branch
+        return named_moves(hits, state)
+    if key == "symbolic-ref":
+        hits = words[:1] if "delete" in names else words[:2] if len(words) > 1 and words[0] != "HEAD" else []
+        return named_moves(hits, state)
+    if key == "stash branch":
+        return named_moves(words[:1], state)
+    if key == "remote add":
+        mirror = values("mirror") + [None] * ("mirror" in names and not values("mirror"))
+        return "--mirror, which writes every branch the remote has" if any(v != "push" for v in mirror) else None
+    if key in ("remote update", "remote prune", "remote rename", "remote remove", "remote rm"):
         return configured_hit(state)
     return None
 
 
-def push_specs(args):
-    """Return the refspecs a git push sends: its own, and refs/tags/* for --tags."""
-    tags = any(name == "tags" for name, _ in gate_options.read("push", args)[0])
-    return gate_options.push_refspecs(args) + (["refs/tags/*:refs/tags/*"] if tags else [])
+def named_moves(hits, state):
+    """Return "moves <name>" for the first named branch that is a project branch, or one the gate cannot read."""
+    if None in hits:
+        raise Unread("a branch it does not name")
+    hit = next((name for name in hits if moves_project(name, state)), None)
+    return f"moves {hit}" if hit else None
 
 
-def push_moves(args, state):
+def branch_names(names, words, state):
+    """Return the branches a git branch writes: deleted, renamed, copied onto, forced or created."""
+    if names & {"delete", "D"}:
+        return words
+    if names & {"move", "M"}:
+        return words + ([state.current] if len(words) == 1 else [])
+    if names & {"copy", "C"}:
+        return words[-1:]
+    return words[:1] if "force" in names or not names & set(LISTS) else []
+
+
+def created(found, names, state):
+    """Return how a checkout, switch or worktree add of one name makes a local project branch (from a remote one)."""
+    if "detach" in names or found.paths or len(found.operands) != 1 or found.key == "switch" and "no-guess" in names:
+        return None
+    name = found.operands[0]
+    if name == "-" or name.startswith("@{-"):  # the branch checked out before: it exists
+        return None
+    made = name.partition("/")[2] if "track" in names else name
+    local = {branch.lower() for branch in state.projects}
+    exists = HEADS.sub("", made).lower() in local and not ("track" in names)
+    return None if exists or not moves_project(made, state) else f"creates {made} (no such local branch)"
+
+
+def rebase_moves(found, names, state):
+    """Return how a rebase moves a project branch: the one named, the one checked out, or every one --update-refs."""
+    if "update-refs" in names or state.update_refs and "no-update-refs" not in names:
+        return "--update-refs (rebase.updateRefs), which moves every branch that points into what it rebases"
+    if names & {"continue", "skip"}:
+        return on_branch(state.rebasing or "", state)
+    words = found.operands + found.paths
+    named = words[:1] if "root" in names else words[1:2]
+    return on_branch(named[0] if named else state.current, state)
+
+
+def push_moves(found, names, state):
     """Return how a git push lands on a project branch on the remote, else None."""
-    options, _, _ = gate_options.read("push", args)
-    names = {name for name, _ in options} | ({"stdin"} if "--stdin" in args else set())  # send-pack --stdin
-    if "stdin" in names:
-        return UNREAD.format(what="--stdin, refs from its input")
     if names & {"mirror", "prune"}:
         return "--mirror or --prune, which may rewrite or delete a project branch"
     if names & {"all", "branches"} and state.projects:
         return f"--all, which sends {state.projects[0]}"
-    specs = push_specs(args)
+    words = found.operands + found.paths
+    specs = (words if "repo" in names else words[1:]) + (["refs/tags/*:refs/tags/*"] if "tags" in names else [])
     if not specs and state.bare is None:
-        return UNREAD.format(what="with no refspec, to where the push settings send it")
+        raise Unread("git push with no refspec, to where the push settings send it")
+    mapped = [spec.partition(":")[2] for spec in (state.pushconf or ((),))[0]]  # remote.<name>.push maps a bare src
     for spec in specs or state.bare:
         raw = spec.lstrip("+")
         if raw == "--mirror":
@@ -171,23 +175,22 @@ def push_moves(args, state):
         if raw == ":" and state.projects:
             return f"of the matching branches, which sends {state.projects[0]}"
         source, colon, destination = raw.partition(":")
-        target = destination if colon and destination else source
-        if target in ("HEAD", "@") or not target and "delete" not in names:
-            target = state.current
-        if target is None:
-            return UNREAD.format(what="of HEAD, onto the branch checked out")
-        if is_project(target):
-            return f"onto {target}"
+        targets = [destination] if colon and destination else [source] + (mapped if specs else [])
+        targets = [state.current if t in ("HEAD", "@") or not t and "delete" not in names else t for t in targets]
+        if None in targets:
+            raise Unread("git push of HEAD, onto the branch checked out")
+        hit = next((t for t in targets if is_project(t)), None)
+        if hit:
+            return f"onto {hit}"
     return None
 
 
-def fetch_moves(word, args, state):
+def fetch_moves(found, names, state):
     """Return how a git fetch or pull writes a local project branch through its refspecs or the configured ones."""
-    options, operands, _ = gate_options.read(word, args)
-    names = {name for name, _ in options}
     if "stdin" in names:
-        return UNREAD.format(what="--stdin, refspecs from its input")
-    specs = [] if names & {"all", "multiple"} else operands[1:]
+        raise Unread("git fetch --stdin, refspecs from its input")
+    words = found.operands + found.paths
+    specs = [] if names & {"all", "multiple"} else words[1:]
     hit = next((spec for spec in specs if fetched_onto(spec, state)), None)
     return f"writes {hit}" if hit else configured_hit(state)
 
@@ -201,6 +204,6 @@ def fetched_onto(spec, state):
 def configured_hit(state):
     """Return how the configured fetch refspecs write a project branch (they apply to every fetch), else None."""
     if state.fetched is None:
-        return UNREAD.format(what="with the fetch settings")
+        raise Unread("the fetch settings")
     hit = next((spec for spec in state.fetched if fetched_onto(spec, state)), None)
     return f"writes {hit} (remote.<name>.fetch)" if hit else None

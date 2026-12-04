@@ -36,17 +36,25 @@ def state_of(repo, run=subprocess.run):
                                                ("--get-regexp", r"^remote\..*\.fetch$"),
                                                ("--type=bool", "rebase.updateRefs"),
                                                ("branch.{}.merge".format(current or "."),))]
-    (pushes, mode, mirrors, fetches, updates, merge), bare = read, None
+    (pushes, mode, mirrors, fetches, updates, merge), conf = read, None
     if current is not None and all(code <= 1 for code, _ in read):  # git config exits 1 when nothing is set
-        derived = {"nothing": "", "matching": ":", "upstream": merge[1], "tracking": merge[1]}.get(
-            mode[1] or "simple", current) if current else ""
-        bare = tuple(line.split(None, 1)[-1] for line in pushes[1].splitlines()) + tuple(
-            "--mirror" for line in mirrors[1].splitlines() if line.split()[-1] == "true") + ((derived,) if derived
-                                                                                              else ())
+        conf = (tuple(line.split(None, 1)[-1] for line in pushes[1].splitlines()),
+                any(line.split()[-1] == "true" for line in mirrors[1].splitlines()), mode[1], merge[1])
     fetched = tuple(line.split(None, 1)[-1] for line in fetches[1].splitlines()) if fetches[0] <= 1 else None
 
     def commit(word):
         """Say whether a word names a commit in the repo (a git reset of a path moves no branch)."""
         return git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{word}^{{commit}}")[0] == 0
 
-    return State(current, rebasing, projects, bare, fetched, updates[1] == "true" or updates[0] > 1, aliases, commit)
+    return State(current, rebasing, projects, bare_of(conf, current), fetched, updates[1] == "true" or updates[0] > 1,
+                 aliases, commit, conf)
+
+
+def bare_of(conf, current):
+    """Return the refspecs a push with none sends, from (remote.<name>.push, mirror, push.default, upstream)."""
+    if conf is None or current is None:
+        return None
+    specs, mirror, default, merge = conf
+    derived = {"nothing": "", "matching": ":", "upstream": merge, "tracking": merge}.get(
+        (default or "simple").lower(), current) if current else ""
+    return tuple(specs) + (("--mirror",) if mirror else ()) + ((derived,) if derived else ())

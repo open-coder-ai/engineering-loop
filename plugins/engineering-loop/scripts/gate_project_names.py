@@ -17,9 +17,10 @@ PREFIXES = ("project/", "heads/project/", "refs/heads/project/")
 # current: the branch checked out ("" detached, None unread); rebasing: what a rebase in progress moves; projects: the
 # local project/ branches; bare, fetched: what a push or fetch with no refspec uses (None unread); update_refs:
 # rebase.updateRefs; aliases: local branches that are symbolic refs to a project branch (or ones the gate cannot
-# read); commit: says whether a word names a commit (None: unknown, so a git reset word is taken as one).
-State = collections.namedtuple("State", "current rebasing projects bare fetched update_refs aliases commit",
-                               defaults=((), None))
+# read); commit: says whether a word names a commit (None: unknown, so a git reset word is taken as one); pushconf:
+# (remote.<name>.push refspecs, remote.<name>.mirror, push.default, branch.<current>.merge), None when unread.
+State = collections.namedtuple("State", "current rebasing projects bare fetched update_refs aliases commit pushconf",
+                               defaults=((), None, None))
 
 
 def is_project(name):
