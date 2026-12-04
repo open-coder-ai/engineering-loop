@@ -141,8 +141,9 @@ def main(argv):
         print(json.dumps(derive(), indent=1))
         return 0
     if args.update_map:
+        text = render(updated(load_map(), derive()))
         with open(MAP, "w", encoding="utf-8", newline="\n") as handle:
-            handle.write(render(updated(load_map(), derive())))
+            handle.write(text)
         return 0
     if not args.event:
         parser.error("--event is required")

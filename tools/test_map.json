@@ -82,7 +82,7 @@
   "plugins/engineering-loop/scripts/verify_checkout.py": ["test_checkout_registry", "test_confirmation2_driver", "test_e2e_run", "test_final_round", "test_run_in_checkout", "test_verify_checkout", "test_verify_checkout_windows", "test_verify_sweep"],
   "plugins/engineering-loop/scripts/verify_record.py": ["test_check_coverage", "test_check_tests_locked", "test_ci_verify", "test_dry_run", "test_e2e_run", "test_headless_rules", "test_input_limits", "test_loop_gate", "test_loop_gate_blind_spots", "test_project_deliver", "test_project_item", "test_skill_commands", "test_verify_record"],
   "plugins/engineering-loop/scripts/verify_sweep.py": ["test_confirmation2_driver", "test_figure", "test_skill_commands", "test_verify_sweep"],
-  "tools/build_packaging.py": ["test_build_packaging_io", "test_ci_and_docs_drift", "test_community_files", "test_manifests", "test_repo_config", "test_version_check", "test_windows_audit"],
+  "tools/build_packaging.py": ["test_build_packaging_io", "test_ci_and_docs_drift", "test_community_files", "test_manifests", "test_repo_config", "test_select_tests", "test_version_check", "test_windows_audit"],
   "tools/gate_project_options.py": ["test_gate_project_options"],
   "tools/release_phase.json": ["test_version_check"],
   ".github/workflows/codeql.yml": ["test_workflows"],

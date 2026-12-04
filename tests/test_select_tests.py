@@ -232,6 +232,19 @@ class CommittedMapping(unittest.TestCase):
             self.assertEqual(handle.read(), select_tests.render(MAPPING))
         self.assertEqual(select_tests.updated(MAPPING, DERIVED), MAPPING)
 
+    def test_update_map_rewrites_the_file_from_what_it_held(self):
+        with tempfile.TemporaryDirectory() as folder:
+            copy = os.path.join(folder, "test_map.json")
+            with open(select_tests.MAP, encoding="utf-8") as handle, open(copy, "w", encoding="utf-8") as out:
+                out.write(handle.read())
+            before = select_tests.MAP
+            select_tests.MAP = copy
+            try:
+                self.assertEqual(select_tests.main(["--update-map"]), 0)
+            finally:
+                select_tests.MAP = before
+            self.assertEqual(select_tests.load_map(copy), MAPPING)
+
     def test_an_update_adds_a_module_that_names_a_file_and_removes_none(self):
         before = {**MAPPING, "paths": {SCRIPT: ["test_hand_added"]}}
         after = select_tests.updated(before, {SCRIPT: ["test_check_task"], "tools/new.py": ["test_new"], "x": []})
