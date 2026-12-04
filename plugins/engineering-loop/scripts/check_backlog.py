@@ -893,6 +893,23 @@ def split_documents(folder):
     return ({} if missing else {name: read_text(os.path.join(folder, name)) for name in SPLIT_FILES}), missing
 
 
+def uncovered_goals(goal_rows, goals, items):
+    """Return a finding for each goal of the brief that no feature in items names; none when there is no feature."""
+    covered = {ref for _, _, fields, _ in items for ref in words(fields.get("Goals", ""))}
+    return [f"brief.md: goal {goal} is named by no feature" for goal in goal_rows_in_order(goal_rows, goals)
+            if goal not in covered] if items else []
+
+
+def split_coverage(split):
+    """Return the findings for goals no feature of the split names, read from its brief and its features."""
+    text, missing = split_documents(split)
+    if missing:
+        return []
+    rows = table_rows(section(text["brief.md"], "Goals"))
+    items = [parse_feature(name, body) for name, _, body in read_features(split)]
+    return uncovered_goals(rows, id_findings("brief.md", "G", rows)[1], items)
+
+
 def approved_feature(folder):
     """Say whether a feature folder holds an approval that matches it and its split's approved documents."""
     try:
@@ -934,10 +951,10 @@ def check_split(folder, named=None):
     counted = [item for item in items if named is None or item[0] in named or approved_feature(folders[item[0]])]
     for name in [] if named is None else named:
         findings += spec_findings(folders[name], name)
-    if counted and (named is None or named):  # over the features approved or being approved; none named, none asked
-        covered = {ref for _, _, fields, _ in counted for ref in words(fields.get("Goals", ""))}
-        findings += [f"brief.md: goal {goal} is named by no feature" for goal in goal_rows_in_order(goal_rows, goals)
-                     if goal not in covered]
+    gaps = uncovered_goals(goal_rows, goals, items)  # every feature present counts, drafts too, on every path
+    findings += gaps
+    if counted and (named is None or named):  # of those, the ones approved or being approved must also cover each goal
+        findings += [found for found in uncovered_goals(goal_rows, goals, counted) if found not in gaps]
         findings += skeleton_finding(text, counted, "the repo has no working test command, so one feature must be a "
                                                     "'skeleton' with 'After: none'", any_item=True)
     findings += design_findings(folder, goals, items, features=True)
@@ -1164,6 +1181,10 @@ def approve_feature(path, who):
     if code:
         return code
     split, name = os.path.dirname(folder), os.path.basename(folder)
+    gaps = split_coverage(split)
+    if gaps:
+        print("REFUSED: " + "; ".join(gaps) + "; no feature of the split is approved while a goal has none")
+        return 1
     try:
         found = approval_findings(split)
     except ValueError as error:
