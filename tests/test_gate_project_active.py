@@ -42,8 +42,7 @@ class Started(Wired):
             write(os.path.dirname(self.record), os.path.basename(self.record), "{}\n")
 
     def specs_git(self, *args):
-        done = subprocess.run(["git", "-C", self.specs, *args], capture_output=True, text=True)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.git(*args, repo=self.specs)
 
     def history(self):
         """Give the specs repo two commits before the last that hold no project folder."""
