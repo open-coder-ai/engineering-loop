@@ -70,6 +70,22 @@ def accepted(spec, commit, record=None):
                 and entry.get("tests_accepted") == digest)
 
 
+def uncovered(spec, commit, names, repo):
+    """Return the files of names that the item's tests lock records no approved change to, ending in the hash they have.
+
+    A person accepts one lock for one commit. That covers an edit to an earlier item's locked test only where this
+    lock approves a change to that very file, to the content the commit holds; any other edit stays parked.
+    """
+    try:
+        with open(os.path.join(spec, LOCK_NAME), encoding="utf-8") as handle:
+            changes = check_tests_locked.parse_lock(handle.read())["changes"]
+    except (OSError, UnicodeDecodeError, check_tests_locked.InvalidLock):
+        return list(names)
+    approved = {(one["file"], one["to"]) for one in changes if "to" in one and one["reason"]
+                and check_tests_locked.approver(one["approved_by"])}
+    return [name for name in names if (name, check_tests_locked.digest_at(repo, commit, name)) not in approved]
+
+
 def approved_lock(spec, name):
     """Return (the sha256 of the item's committed tests lock, its approved changes); raise ValueError when none.
 

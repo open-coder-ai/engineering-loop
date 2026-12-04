@@ -787,9 +787,9 @@ def rule_project_lock(repo, folder, number, changed, head=None, unparked=False):
         raise CannotCheck("the project tests lock could not be checked") from error
     held = check_tests_locked.locked_files(data)
     edits = [name for name in sorted(changed) if name in held]
-    if edits and unparked and project_unpark.accepted(folder, (git(repo, "rev-parse", head or "HEAD", check=False)
-                                                               or "").strip()):
-        edits = []  # found above still holds every locked file to the hashes approved corrections lead to
+    commit = (git(repo, "rev-parse", head or "HEAD", check=False) or "").strip() if edits and unparked else ""
+    if commit and project_unpark.accepted(folder, commit):
+        edits = project_unpark.uncovered(folder, commit, edits, repo)  # only what the accepted lock approves
     return [f"tests locked: {line}." for line in found] + [
         f"tests locked: {name} is a test an earlier item locked in the project lock, and this change edits it. "
         "Restore it; a person corrects it outside an item run, and the item is parked."

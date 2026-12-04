@@ -1956,8 +1956,10 @@ def locked_test_changed(ctx, spec, tip, commit):
     if code != 0:
         raise Refused(f"cannot list the files the item changes: {output}")
     held = check_tests_locked.locked_files(lock)
-    changed = next((name for name in sorted(output.split("\0")) if name in held), None)
-    return None if changed and project_unpark.accepted(spec, commit, ctx.get("state")) else changed
+    changed = [name for name in sorted(output.split("\0")) if name in held]
+    if changed and project_unpark.accepted(spec, commit, ctx.get("state")):
+        changed = project_unpark.uncovered(spec, commit, changed, ctx["production"])  # only what that lock approves
+    return changed[0] if changed else None
 
 
 ITEM_LOCKS = "item_locks"  # in the driver's hash record: each item's locked files and the first hash recorded
