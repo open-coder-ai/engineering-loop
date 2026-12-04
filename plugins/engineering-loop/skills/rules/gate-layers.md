@@ -73,6 +73,15 @@ Each class of evasion found in the review rounds that is still open, once, with 
   deleted or rewritten in the loop home before a step reads it is never recorded as that person's stop. Its
   deletion is covered by the gate rule a later item adds, with the markers; until then it is a limit. Still holds:
   the hash record, for the launches and for a stop already read; the person.
+- **A dry-run sandbox's stand-in preflight, taken by a step.** `project_step.py` has no preflight on its command
+  line. In a dry-run sandbox led by an agent it runs `dry_run.py preflight` (the approval only; no git host, CI or
+  agent probe) in place of the real preflight, and only when the record `dry_run.py start` keeps in the person's
+  loop home (`dry-run-sandboxes.json`) holds that sandbox, the token in the sandbox's marker file and the agent as
+  its lead. A marker alone, a token that is not the recorded one, a sandbox led by the driver and a real project all
+  get the real preflight (tested). The limit: a caller that writes that record in the loop home, and a marker with
+  the same token above a specs repo, makes a step skip the real preflight there. The gate's rule for the loop home
+  does not name that file yet; a later item adds it. Still holds: every other check of the step (the approval hash,
+  the hash record, the tests locks, the merge check on a fresh checkout, the suite before each merge) and the person.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
