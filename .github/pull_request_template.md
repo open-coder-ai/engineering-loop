@@ -6,7 +6,7 @@
 
 - [ ] A test that fails before this change and passes after it is in this PR (name it below)
 - [ ] `python3 -m unittest discover -s tests` is green
-- [ ] `python3 tools/build_packaging.py --check` is clean
+- [ ] `python3 tools/build_packaging.py --check --base origin/main` is clean
 - [ ] If anything under `plugins/` changed: the generated manifests are rebuilt with
       `python3 tools/build_packaging.py`, and the plugin version in
       `plugins/engineering-loop/.claude-plugin/plugin.json` is the frozen one (or bumped, once the phase is open)

@@ -46,4 +46,4 @@ A single-maintainer project owes its users an answer to "what if you vanish":
 
 ## Changing this document
 
-Like everything else: by pull request. Governance changes are made by pull request.
+Like everything else: by pull request.

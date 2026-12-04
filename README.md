@@ -5,8 +5,9 @@
 Approve the plan once. Agents build on one branch under enforced guardrails. You review one pull request.
 
 **Status: pre-release.** Version 0.1.0, frozen until release preparation; nothing is tagged or released, and the
-plugin installs from `main`. It is built and validated for Claude Code on Linux; macOS is untested, Windows is not
-supported yet, and ten other agents are packaged but not tested. It is for developers who already use a coding agent
+plugin installs from `main`. Its test suite runs on Linux, and its live runs with Claude Code were witnessed on Windows
+with PowerShell 5.1 (see [Compatibility](docs/compatibility.md)); macOS is untested, Windows is not supported yet,
+and ten other agents are packaged but not tested. It is for developers who already use a coding agent
 and want it to take a feature or a small project to a pull request they review and merge themselves. Its limits
 are listed in [SECURITY.md](SECURITY.md) and
 [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
