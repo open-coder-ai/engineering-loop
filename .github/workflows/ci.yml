@@ -61,10 +61,11 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     # The driver tests run real git and subprocess stand-ins. As one job the suite took 47 to 53 minutes on hosted
-    # runners and was cancelled at 60, so it runs as shards: tools/test_shards.py puts every tests/test_*.py module in
-    # exactly one of them, longest first into the shard with the least time so far (tools/test_times.json). The whole
-    # suite is 16 shards; a draft runs only the modules the plan names, in as many shards as their time needs.
-    # tests/test_ci_jobs.py keeps the shards' union equal to the discovered suite and this limit above the slowest.
+    # runners and was cancelled at 60, so it runs as shards: tools/test_shards.py puts every test (not every module,
+    # so no one module bounds a shard) in exactly one of them, longest first into the shard with the least time so
+    # far (tools/test_times.json), and a shard runs its tests in one process for each CPU of the runner, each with its
+    # own HOME and temporary folder. The whole suite is 16 shards; a draft runs only the modules the plan names, in
+    # as many shards as their time needs. tests/test_ci_jobs.py keeps the shards' union equal to the discovered suite.
     timeout-minutes: 30
     strategy:
       fail-fast: false
