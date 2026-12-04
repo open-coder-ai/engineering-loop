@@ -99,7 +99,8 @@ class Migration(RepoCase):
         folder = os.path.join(self.project, "project")
         files, _ = check_backlog.tracked_files(folder)
         write(folder, "approval.json", json.dumps({"approved_by": "p", "approved_at": "t", "files": files}))
-        digest = hashlib.sha256(open(os.path.join(folder, "approval.json"), "rb").read()).hexdigest()
+        with open(os.path.join(folder, "approval.json"), "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
         write(folder, "status.json", json.dumps({
             "project": NAME, "branch": "project/demo", "approval": digest, "session": None, "stopped": None,
             "items": {"W001": {"state": states[0], "spec": "001-skeleton", "commit": SHA},
@@ -146,6 +147,7 @@ class Unstarted(Migration):
         self.assertEqual((code, err), (0, ""), out)
         self.assertIn("W001 (Skeleton) -> demo/a-package-and-one-passing-test/feature.md  [proposed]", out)
         self.assertIn("dry run: nothing changed", out)
+        self.assertIn("git fetch was run on the specs repo", out)
         self.assertEqual(self.tree(), before)
 
     def test_apply_needs_every_name_chosen_or_the_proposals_accepted(self):
@@ -249,6 +251,71 @@ class Unstarted(Migration):
         self.assertEqual(self.git("rev-parse", "main", repo=self.remote), pushed)
 
 
+class HalfMigrated(Migration):
+    """A migration that stopped part-way is never mistaken for a finished or an untouched folder."""
+
+    def stop_at(self, name):
+        """Run the migration with the step failing; return the exit code."""
+        with mock.patch.object(loop_migrate, name, side_effect=OSError("disk full")):
+            return self.migrate("--apply", *TWO)[0]
+
+    def reruns_refuse(self):
+        """Assert a dry run and an apply both refuse the folder as half migrated, changing nothing."""
+        head, before = self.git("rev-parse", "HEAD", repo=self.specs), self.tree()
+        for args in ((), ("--apply",)):
+            code, out, err = self.migrate(*args, *TWO)
+            self.assertEqual(code, 2, out)
+            self.assertIn("half migrated", err)
+            self.assertIn("revert --no-edit", err)
+            self.assertIn("log --oneline --grep 'specs layout 2'", err)
+        self.assertEqual((self.git("rev-parse", "HEAD", repo=self.specs), self.tree()), (head, before))
+
+    def test_a_failure_in_the_marker_step_is_refused_on_the_next_run(self):
+        self.layout1()
+        self.assertEqual(self.stop_at("step_marker"), 2)
+        self.reruns_refuse()
+
+    def test_a_failure_in_the_spec_folder_step_is_refused_on_the_next_run(self):
+        self.finished()
+        self.assertEqual(self.stop_at("step_specs"), 2)
+        self.reruns_refuse()
+
+    def test_the_commands_in_the_message_return_to_before_the_migration(self):
+        self.layout1()
+        before = self.tree()
+        self.assertEqual(self.stop_at("step_marker"), 2)
+        self.git("revert", "--no-edit", "HEAD", repo=self.specs)
+        self.assertEqual(self.tree(), before)
+        self.assertEqual(self.migrate("--apply", *TWO)[0], 0)
+
+
+class Legacy(Migration):
+    """A migrated finished project is a record: it is never approved or verified again."""
+
+    def refused_by(self, *args):
+        """Run check_backlog.py as a person and assert it refuses with the legacy reason."""
+        code, out, err = run_script("check_backlog.py", *args, env=PERSON)
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("legacy: yes", out)
+
+    def test_approve_and_verify_approval_refuse_a_legacy_split_and_its_features(self):
+        self.finished()
+        self.assertEqual(self.migrate("--apply")[0], 0)
+        split, feature = self.where("demo"), self.where("demo", "001-skeleton")
+        self.refused_by("approve", split, "--by", "p")
+        self.refused_by("approve", split, "--features", "001-skeleton", "--by", "p")
+        self.refused_by("approve", feature, "--by", "p")
+        self.refused_by("verify-approval", split)
+        self.refused_by("verify-approval", feature)
+        self.assertFalse(os.path.exists(os.path.join(feature, "approval.json")))
+
+    def test_a_split_that_is_not_legacy_is_approved_as_before(self):
+        self.layout1()
+        self.assertEqual(self.migrate("--apply", *TWO)[0], 0)
+        code, out, err = run_script("check_backlog.py", "approve", self.where("demo"), "--by", "p", env=PERSON)
+        self.assertEqual(code, 0, out + err)
+
+
 class Refusals(Migration):
     """Each ambiguity or run in progress is refused, and nothing changes."""
 
@@ -303,9 +370,19 @@ class Refusals(Migration):
         self.git("worktree", "add", "-q", "-b", "project/demo", os.path.join(tree.name, "w"))
         self.refused("project/demo is checked out in the work tree", *TWO)
 
-    def test_the_clone_left_on_the_project_branch_is_not_a_work_tree(self):
+    def test_the_production_clone_on_a_project_or_loop_branch_is_refused(self):
+        self.spec_folder("001-first")
+        self.save("single")
+        self.git("checkout", "-q", "-b", "loop/001-first")
+        self.refused("the production clone")
+        self.git("checkout", "-q", "main")
+        self.assertEqual(self.migrate("--apply")[0], 0)
+
+    def test_a_finished_project_with_the_clone_left_on_its_branch_is_refused_until_it_is_moved_off(self):
         self.finished()
         self.git("checkout", "-q", "-b", "project/demo")
+        self.refused("has project/demo checked out")
+        self.git("checkout", "-q", "main")
         self.assertEqual(self.migrate("--apply")[0], 0)
 
     def test_uncommitted_work_in_the_folder_is_refused(self):

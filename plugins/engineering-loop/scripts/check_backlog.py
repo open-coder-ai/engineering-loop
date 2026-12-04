@@ -1003,6 +1003,18 @@ def report(count, findings, folder):
     return 0
 
 
+LEGACY = re.compile(r"^legacy:[ \t]*yes[ \t]*$", re.MULTILINE | re.IGNORECASE)
+
+
+def legacy_refusal(scope, folder):
+    """Return why a migrated layout-1 split (split.md says 'legacy: yes') is not approved or verified, or None."""
+    split = folder if scope == "split" else os.path.dirname(folder) if scope == "feature" else None
+    if split and LEGACY.search(read_text(os.path.join(split, loop_paths.SPLIT_FILE))):
+        return (f"{split} is a project finished in layout 1 and migrated as it was (split.md says 'legacy: yes'); "
+                "it is a record, never approved again and never run again")
+    return None
+
+
 def scope_of(path):
     """Return ('split'|'feature'|'legacy', folder): split.md or feature.md decides; else a layout-1 folder."""
     full = os.path.abspath(path)
@@ -1213,6 +1225,10 @@ def approve(path, who, words=None, names=None):
     In an agent's shell it runs only on the grant the person gave at the app's permission prompt for this command
     line (words, as typed after the script; person_step).
     """
+    refused = legacy_refusal(*scope_of(path))
+    if refused:
+        print(f"REFUSED: {refused}")
+        return 1
     signal = agent_signal()
     if signal:
         line = ["approve", path, "--by", who] + (["--features", ",".join(names)] if names else [])
@@ -1319,6 +1335,10 @@ def feature_approval_findings(folder):
 def verify(path):
     """Compare the folder with approval.json; return 0 when nothing changed, 1 when something did."""
     scope, folder = scope_of(path)
+    refused = legacy_refusal(scope, folder)
+    if refused:
+        print(f"REFUSED: {refused}")
+        return 1
     try:
         if scope == "feature":
             findings = feature_approval_findings(folder)

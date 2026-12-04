@@ -140,7 +140,7 @@ def refuse_running(paths, status, finished):
 
 
 def refuse_worktrees(paths):
-    """Refuse when a work tree other than the production clone has a project/ or loop/ branch checked out."""
+    """Refuse when any work tree, the production clone included, has a project/ or loop/ branch checked out."""
     code, out, error = run_git(paths["production"], "worktree", "list", "--porcelain")
     if code != 0:
         raise Failed(f"cannot list the work trees of {paths['production']}: {error}")
@@ -148,9 +148,13 @@ def refuse_worktrees(paths):
     for block in out.split("\n\n"):
         where = re.search(r"^worktree (.+)$", block, re.MULTILINE)
         branch = re.search(r"^branch refs/heads/((?:project|loop)/\S+)$", block, re.MULTILINE)
-        if where and branch and os.path.normcase(os.path.realpath(where.group(1))) != here:
-            raise Failed(f"{branch.group(1)} is checked out in the work tree {where.group(1)}; "
-                         "finish or stop it first")
+        if not (where and branch):
+            continue
+        if os.path.normcase(os.path.realpath(where.group(1))) == here:
+            raise Failed(f"the production clone {where.group(1)} has {branch.group(1)} checked out: a run may be in "
+                         "progress there (a single run has no other sign); finish or stop it, and check out the "
+                         "default branch, first")
+        raise Failed(f"{branch.group(1)} is checked out in the work tree {where.group(1)}; finish or stop it first")
 
 
 def refuse_unsafe_folder(paths):
@@ -190,6 +194,23 @@ def read_status(folder):
     if not isinstance(status.get("items"), dict):
         raise Failed(f"{path} has no items; it cannot be told from a run in progress")
     return status
+
+
+def refuse_half_migrated(paths):
+    """Refuse a folder an earlier migration left half done: no marker, but a split (split.md) is already there."""
+    folder = paths["folder"]
+    splits = sorted(loop_paths.child_dirs(folder, loop_paths.SPLIT_FILE))
+    if os.path.exists(os.path.join(folder, loop_paths.LAYOUT)) or not splits:
+        return
+    where = f"git -C {paths['specs']}"
+    raise Failed(
+        f"{folder} is half migrated: it has {', '.join(splits)} (split.md) but no {loop_paths.LAYOUT}; an earlier "
+        "migration stopped part-way. Nothing is guessed. To go back to before it: "
+        f"1. {where} status --short -- {folder}   (remove what is untracked there by hand, keep nothing of the "
+        f"migration); 2. {where} log --oneline --grep 'specs layout 2' -- {folder}   (the migration's commits, "
+        f"newest first); 3. {where} revert --no-edit <newest>^..<oldest>   (one new commit that undoes them; "
+        "no reset); then migrate again. Or finish it by hand and write the marker "
+        f"({loop_paths.LAYOUT_LINE!r} in {loop_paths.LAYOUT}).")
 
 
 def split_name(paths, project):
@@ -497,6 +518,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         paths = loop_paths.locate(args.repo, args.specs)
+        refuse_half_migrated(paths)
         if paths["layout"] == 2:
             print(f"nothing to do: {paths['folder']} is laid out as layout 2 already")
             return 0
@@ -505,6 +527,8 @@ def main(argv=None):
             return 0
         plan = inspect(paths, args)
         print("\n".join(describe(plan, paths)))
+        if loop_features.in_git(paths) and loop_features.has_upstream(paths):
+            print("(git fetch was run on the specs repo to check it is current; nothing else was touched)")
         if not args.apply:
             print("dry run: nothing changed; run again with --apply to do it")
             return 0
