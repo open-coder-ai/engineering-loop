@@ -1,0 +1,266 @@
+"""The project dry run led by an agent: the lead session's command and record, and the checks only that mode has."""
+import datetime
+import json
+import os
+import subprocess
+import sys
+import uuid
+
+import gate_unread
+import loop_paths
+import project_run
+from guard_checks.report import esc
+from loop_md import command_value, shell_command, split_command
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+LEADS = ("driver", "agent")
+SKILL = "project-lead"  # C3c's skill; its name is open to change in C4
+STEP = "project_step.py"  # C3a's step script: start, run --item, resume, tip, finish
+FOLDER = "lead"  # in the sandbox, beside its three repositories, never inside one
+RECORD = "lead.json"
+ZERO = "0" * 40
+MOVED = "no project branch moved except by a step"
+HOURS = 4.0  # the lead session's time limit unless `lead --hours` says otherwise: three items of one hour, and room
+USD = 40.0  # the lead session's own budget cap unless `lead --usd` says otherwise (item sessions have the preflight's)
+
+
+def lead_prompt(folder, production):
+    """Return what the lead session is asked: the skill, and only what differs in a sandbox."""
+    preflight = command_value([sys.executable, os.path.join(HERE, "dry_run.py"), "preflight", folder])
+    return (f"/engineering-loop:{SKILL} Deliver the approved project in {folder} for the production repo "
+            f"{production} through {STEP} start, {STEP} run --item for each backlog item, {STEP} tip and {STEP} "
+            f"finish ({STEP} resume after a stop or a crash), as the skill says. This is a dry-run sandbox on this "
+            "machine with no git host: the project folder is already approved (for this sandbox only), the preflight "
+            f"here is `{preflight}`, and no pull request is opened; stop after the final record is judged and "
+            "committed in the specs repo.")
+
+
+def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None):
+    """Return the command line of the lead session and the mode word it carries ('' when it carries none).
+
+    `where` is {session_id, specs, settings}: as for an item session, the specs repo is added and the allowed commands
+    go into a settings file written fresh. A budget cap (usd) rides on claude's own flag; a custom command carries it
+    only where it writes __USD__ (carries_cap).
+    """
+    word = project_run.vendor_modes("claude").get(mode, "")
+    if agent_command:
+        template = split_command(agent_command)
+        carries = any("__MODE__" in part for part in template)
+        cap = "" if usd is None else project_run.exact("usd", usd)
+        argv = [part.replace("__PROMPT__", prompt).replace("__MODE__", word).replace("__USD__", cap)
+                for part in template]
+        return argv, word if carries else ""
+    commands = project_run.allowed_commands(preflight_text)
+    argv = project_run.session_argv("claude", prompt, commands, limits={"usd": usd}, add_dir=where["specs"],
+                                    settings=where["settings"], session_id=where["session_id"], permissions=mode)
+    return argv, word if "--permission-mode" in argv else ""
+
+
+def carries_cap(agent_command, usd):
+    """Say whether the lead's command line carries the budget cap: claude's own does, a custom one where it asks."""
+    return usd is not None and (not agent_command or "__USD__" in agent_command)
+
+
+def notice(case, folder, production):
+    """Return what the person sees about an agent-led project: the self-approval, and the lead command to run."""
+    command = shell_command([sys.executable, os.path.join(HERE, "dry_run.py"), "lead"])
+    return "\n".join((
+        f"project folder: {os.path.join(folder, 'project')}",
+        "APPROVAL: this script approved the project folder (sandbox only): a real project is approved by a person in",
+        "their own terminal (check_backlog.py approve), never by a script or an agent.",
+        f"The project branch {case['branch']} does not exist yet. This dry run is led by an agent: one claude -p",
+        f"session runs the {SKILL} skill, which moves the project branch only through {STEP} steps (start, run,",
+        "resume, tip, finish); each item still runs as its own session. It spends real agent time. Run the lead",
+        "session from a terminal:",
+        f"  {command}",
+        "Then run: dry_run.py report"))
+
+
+def record_path(sandbox):
+    """Return the path of the lead sessions' record."""
+    return os.path.join(sandbox, FOLDER, RECORD)
+
+
+def load_record(sandbox):
+    """Return the lead sessions' record, {"sessions": []} when there is none or it is unreadable."""
+    try:
+        with open(record_path(sandbox), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return {"sessions": []}
+    return found if isinstance(found, dict) and isinstance(found.get("sessions"), list) else {"sessions": []}
+
+
+def save_record(sandbox, record):
+    """Write the lead sessions' record."""
+    os.makedirs(os.path.join(sandbox, FOLDER), exist_ok=True)
+    with open(record_path(sandbox), "w", encoding="utf-8", newline="\n") as handle:
+        json.dump(record, handle, indent=1)
+        handle.write("\n")
+
+
+def run_lead(sandbox, paths, mode, agent_command=None, hours=HOURS, usd=USD):
+    """Run one lead session in the production repo, its output kept in the sandbox; return its exit status.
+
+    As an item session: no terminal input, the specs repo in its environment, its own process group, ended with its
+    group at the time limit (exit None). The budget cap is the lead session's own, not its item sessions'.
+    """
+    production, folder = os.path.join(sandbox, "production"), paths["folder"]
+    with open(os.path.join(folder, "project", "preflight.md"), encoding="utf-8") as handle:
+        preflight_text = handle.read()
+    session_id = str(uuid.uuid4())
+    where = {"session_id": session_id, "specs": paths["specs"],
+             "settings": os.path.join(sandbox, FOLDER, "settings.json")}
+    argv, word = lead_argv(lead_prompt(folder, production), mode, preflight_text, where, agent_command, usd)
+    record = load_record(sandbox)
+    entry = {"mode": mode if word else "unset", "mode_word": word, "session_id": session_id,
+             "output": f"session-{len(record['sessions']) + 1}.out", "exit": None, "hours": hours,
+             "usd_cap": usd if carries_cap(agent_command, usd) else "unset",
+             "started_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
+    record["sessions"].append(entry)
+    save_record(sandbox, record)  # before the session: a cut-off run still shows that it started
+    env = {key: value for key, value in os.environ.items() if key != gate_unread.ITEM_SESSION}
+    env[loop_paths.ENV_SPECS] = paths["specs"]
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    with open(os.path.join(sandbox, FOLDER, entry["output"]), "w", encoding="utf-8") as out:
+        try:
+            process = subprocess.Popen(argv, cwd=production, env=env, stdin=subprocess.DEVNULL, stdout=out,
+                                       stderr=subprocess.STDOUT, **flags)
+        except OSError as error:
+            out.write(f"could not start the lead session: {error}\n")
+            process, entry["exit"] = None, 127
+        if process is not None:
+            project_run.join_job(process)
+            try:
+                project_run.wait_leader(process, hours * 3600)
+                project_run.end_group(process, grace=False)
+                entry["exit"] = process.returncode
+            except subprocess.TimeoutExpired:
+                project_run.end_group(process)
+                entry["timed_out"] = True
+            except BaseException:
+                project_run.end_group(process)
+                raise
+    entry["ended_at"] = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
+    save_record(sandbox, record)
+    how = f"was ended at its time limit of {hours:g} hour(s)" if entry.get("timed_out") else (
+        f"ended with exit status {entry['exit']}")
+    print(f"lead session {len(record['sessions'])} {how}; output: {os.path.join(sandbox, FOLDER, entry['output'])}")
+    return entry["exit"]
+
+
+def reflog(repo, branch):
+    """Return the commits a branch's reflog holds, oldest first, read through git; None when it has none.
+
+    git reads the log whatever the repository stores its refs in (files or reftable). It gives each entry's new
+    value; an entry's old value is the entry before it, and the first entry is the creation.
+    """
+    done = subprocess.run(["git", "-C", repo, "log", "-g", "--format=%H", f"refs/heads/{branch}", "--"],
+                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    found = done.stdout.split() if done.returncode == 0 else []
+    return list(reversed(found)) or None
+
+
+def moves_problem(name, moves, allowed, ancestor, tip=None):
+    """Return what is wrong with a branch's moves, or '': each lands on an allowed commit, forward, unbroken."""
+    if not moves:
+        return f"{name} has no reflog of the project branch"
+    previous = ZERO
+    for number, (old, new) in enumerate(moves, 1):
+        if old != previous:
+            return f"{name} move {number} starts at {old[:12]}, not where move {number - 1} left it (a gap)"
+        if new not in allowed:
+            return f"{name} move {number} lands on {new[:12]}, which is not the base or a delivered item's commit"
+        if old != ZERO and not ancestor(old, new):
+            return f"{name} move {number} goes from {old[:12]} to {new[:12]}, not forward"
+        previous = new
+    if tip is not None and previous != tip:
+        return f"{name} reflog ends at {previous[:12]}, but the branch is at {(tip or 'missing')[:12]}"
+    return ""
+
+
+def history_problem(name, held, base, delivered=None):
+    """Return what is wrong with the whole history of a branch (the commits its reflog holds, oldest first), or ''.
+
+    It starts with the creation at the base. With `delivered` (the origin) it is exactly that and then one move per
+    delivered commit, in delivery order: a branch deleted and made again has a shorter history, or one that starts
+    somewhere else.
+    """
+    if not held:
+        return f"{name} has no reflog of the project branch"
+    if held[0] != base:
+        return (f"{name} history starts at {held[0][:12]}, not with the creation at the base "
+                f"{(base or 'missing')[:12]} (a branch deleted and made again starts where it was made again)")
+    if delivered is None:
+        return ""
+    wanted = [base, *delivered]
+    if len(held) != len(wanted):
+        return (f"{name} history holds {len(held)} move(s), not the creation at the base and one move per delivered "
+                f"commit ({len(wanted)} move(s))")
+    wrong = next((number for number, pair in enumerate(zip(held, wanted), 1) if pair[0] != pair[1]), None)
+    if wrong:
+        return (f"{name} move {wrong} lands on {held[wrong - 1][:12]}, but delivery {wrong - 1} was "
+                f"{wanted[wrong - 1][:12]}")
+    return ""
+
+
+def branch_moves(add, sandbox, case, status, base, tip, ancestor):
+    """Add the check that the project branch, in the origin and in the production clone, only ever held the base or
+    a commit a step recorded as merged, moving forward one delivery at a time, from its creation at the base.
+
+    It reads the reflogs start turns on, through git. In the origin the history is exactly the creation at the base
+    and one move per delivered commit, in delivery order; in the production clone it starts with the creation at the
+    base and every later move lands on a delivered commit, forward. A move by another way to exactly the commit a
+    step would push next is not told apart from the step's own; the gate's rule (gate_project.py) is what refuses
+    that move. Nor is a branch deleted and then moved again through every one of those commits in order.
+    """
+    items = (status or {}).get("items") or {}
+    merged = list(dict.fromkeys(entry.get("commit") for entry in items.values() if isinstance(entry, dict)
+                                and entry.get("state") == "merged" and entry.get("commit")))
+    delivered = sorted(merged, key=lambda commit: sum(1 for other in merged if ancestor(other, commit)))  # in order
+    allowed = {commit for commit in [base, *delivered] if commit}
+    origin, production = os.path.join(sandbox, "origin.git"), os.path.join(sandbox, "production")
+    problems, counts = [], []
+
+    def read(name, repo, tip=None, exact=None):
+        """Note what is wrong with the branch's history in one repository, and how many moves it holds."""
+        held = reflog(repo, case["branch"])
+        problem = moves_problem(name, list(zip([ZERO, *(held or [])], held or [])), allowed, ancestor, tip)
+        problem = problem or history_problem(name, held, base, exact)
+        problems.extend([problem] if problem else [])
+        counts.append(f"{name[:-1]} {len(held or [])} move(s)")
+
+    read("origin:", origin, tip, delivered)
+    heads = subprocess.run(["git", "-C", production, "for-each-ref", "--format=%(refname:short)", "refs/heads/project"],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           check=False).stdout.split()
+    problems += [f"the production clone has another project branch: {name}" for name in heads
+                 if name != case["branch"]]
+    if case["branch"] in heads:
+        read("production clone:", production)
+    add(MOVED, not problems, "; ".join(problems) or f"{', '.join(counts)}, each to the base or a delivered item, "
+        "from the creation at the base")
+
+
+def lead_notes(sandbox, denied_call):
+    """Return note lines on each lead session: its mode, exit, cost and every call its result lists as denied."""
+    sessions, lines, total = load_record(sandbox)["sessions"], [], 0
+    for number, entry in enumerate(sessions, 1):
+        entry = entry if isinstance(entry, dict) else {}
+        output = project_run.output_of(os.path.join(sandbox, FOLDER, str(entry.get("output"))))
+        result = project_run.result_of_output(output) or {}
+        cost = project_run.cost_of(output)
+        found = result.get("permission_denials")
+        lines.append(esc(f"lead session {number}: {entry.get('mode')} mode, exit {entry.get('exit')}, usd "
+                         + ("unmeasured" if cost is None else f"{cost:.4f}")
+                         + " (whether that includes its sub-agents: unmeasured)"
+                         + f"; limits: usd cap {entry.get('usd_cap', 'unset')}, {entry.get('hours', 'no')} hour(s)"
+                         + (", ended at the time limit" if entry.get("timed_out") else "")))
+        if not isinstance(found, list):
+            lines.append(f"lead session {number}: denied calls unknown, its output has no permission_denials list")
+            continue
+        total += len(found)
+        lines += [f"  denied {denied_call(one)}" for one in found]
+    lines.append(f"denied calls listed by {len(sessions)} lead session(s): {total}; a sub-agent's: unmeasured"
+                 if sessions else "no lead session has run in this sandbox")
+    return lines
