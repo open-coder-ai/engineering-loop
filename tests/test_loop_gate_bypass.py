@@ -60,7 +60,7 @@ class Ascii(unittest.TestCase):
     def test_a_full_width_digit_is_not_a_loop_branch_number(self):
         self.assertIsNone(loop_gate.BRANCH.match("loop/１-x"))
         self.assertIsNone(loop_gate.BRANCH.match("loop/١-x"))
-        self.assertEqual(loop_gate.BRANCH.match("loop/001-export").group(1), "001")
+        self.assertEqual(loop_gate.BRANCH.match("loop/001-export").group(1), "001-export")  # P5a: the name, was "001"
 
 
 class Pushes(Gate):
