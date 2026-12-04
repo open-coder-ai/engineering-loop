@@ -2708,6 +2708,15 @@ def plugin_files_now():
         raise Refused(f"the plugin's files cannot be read to pin them: {error}")
 
 
+def refuse_without_agent(ctx):
+    """Raise Refused when the program that starts an item session is not on the path (the preflight only says SKIP)."""
+    override = ctx["agent_command"]
+    program = split_command(override)[0] if override else headless_entry(ctx["agent"])["command"][0]
+    if shutil.which(program) is None:
+        raise Refused(f"no agent tool on the path: {program} was not found, so no item session could start; install "
+                      "it, or name the command with --agent-command")
+
+
 def open_project(ctx, backlog):
     """Pin the plugin, check the approval, run the preflight, create and publish the project branch; return status.
 
@@ -2718,6 +2727,7 @@ def open_project(ctx, backlog):
     if os.path.exists(ctx["status"]):
         raise Refused("a status file exists: use resume, not start (resume also retries a project branch "
                       "that was created but not yet pushed)")
+    refuse_without_agent(ctx)
     with contextlib.suppress(OSError, KeyError):
         os.remove(ctx["state"])  # a record left by an earlier project of this name does not judge the new one
     record_lock(ctx)  # before the preflight's probe session: from here on, only the driver writes the lock

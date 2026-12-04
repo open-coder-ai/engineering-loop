@@ -53,6 +53,14 @@ class IsTest(unittest.TestCase):
                      "specs/plan.md", "src/Footest.java"):
             self.assertFalse(check_sizing.is_test(path), path)
 
+    def test_a_document_in_a_spec_folder_is_not_a_test_but_a_spec_helper_still_is(self):
+        """D2: docs/spec/*.md was an unlocked test, so A10.11 parked an item that only wrote a spec document."""
+        for path in ("docs/spec/api.md", "spec/README.md", "docs/spec/notes.TXT", "app/spec/design.rst"):
+            self.assertFalse(check_sizing.is_test(path), path)
+        for path in ("spec/helper.rb", "docs/spec/example.py", "spec/fixtures/data.json", "tests/notes.md",
+                     "spec/models/user_spec.rb"):
+            self.assertTrue(check_sizing.is_test(path), path)
+
 
 class CheckSizing(RepoCase):
     """check_sizing.py against a real diff."""

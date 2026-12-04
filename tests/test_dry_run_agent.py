@@ -534,6 +534,7 @@ class History(unittest.TestCase):
         self.count += 1
         tip = self.git(self.origin, "rev-parse", f"refs/heads/{self.BRANCH}")
         self.git(self.production, "checkout", "-q", "-B", f"loop/{self.count:03d}", tip)
+        done = tip
         for number in range(commits):
             done = self.commit(f"{item} {number}")
         self.push(done)
@@ -557,6 +558,7 @@ class History(unittest.TestCase):
     def run_of_three(self):
         """Play a whole correct run of three items; return the tip."""
         self.started()
+        tip = None
         for item in ("W001", "W002", "W003"):
             tip = self.deliver(item)
         self.leave(tip)

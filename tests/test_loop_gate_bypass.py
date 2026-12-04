@@ -1,6 +1,7 @@
 """Tests for loop_gate.py fix wave 2: the push, send-pack, GraphQL, gh api, quoting, comment and secret-file bypasses."""
 import json
 import os
+import pathlib
 import sys
 import unittest
 
@@ -408,7 +409,7 @@ class Unseen(Gate):
     def test_json_escapes_in_an_input_file_are_decoded_before_matching(self):
         query = "mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { x } }"
         write(self.repo, "q.json", json.dumps({"query": query.replace("merge", "\\u006derge")}).replace("\\\\u", "\\u"))
-        self.assertIn("\\u006d", open(os.path.join(self.repo, "q.json"), encoding="utf-8").read())
+        self.assertIn("\\u006d", pathlib.Path(os.path.join(self.repo, "q.json")).read_text(encoding="utf-8"))
         self.refused(("gh api graphql --input q.json",), UNREADABLE)
         write(self.repo, "ok.json", json.dumps({"query": "{ viewer { login } }"}))
         self.silent(("gh api graphql --input ok.json", "gh api graphql -f query='{ viewer { login } }'"))
