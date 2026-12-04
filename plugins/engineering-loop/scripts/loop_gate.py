@@ -22,6 +22,7 @@ import gate_commands
 import gate_config
 import gate_folders
 import gate_gitargs
+import gate_layout2
 import gate_lines
 import gate_options
 import gate_project_names
@@ -2597,6 +2598,8 @@ def state_file(path, project, name=None):
     compare casefolded)."""
     name = (name or os.path.basename(path)).casefold()
     folder = os.path.dirname(path)
+    if gate_layout2.state_file(path, project, name):
+        return True
     if name in STATE_FILES and folder.casefold() == os.path.join(project, "project").casefold():
         return True
     if name in SPEC_STATE_FILES:
@@ -2635,6 +2638,15 @@ def number_in_use(path, projects):
             return [f"specs repo: {first} is a new spec folder, but {int(number.group(1)):03d} is already the number "
                     f"of {held[0]}: one number, one folder. Use the next spec number."]
     return []
+
+
+def name_in_use(path, projects):
+    """Return the refusal for a write that makes a second folder with a name another folder of a project has: a
+    layout-1 spec number (number_in_use) or a layout-2 feature or split name, one folder for each, over every split."""
+    found = number_in_use(path, projects)
+    for project in dict.fromkeys(projects):
+        found += gate_layout2.name_in_use(path, project)
+    return found
 
 
 def plain_name(token):
@@ -2688,6 +2700,7 @@ class Judge:
         self.modes = {}  # whether a folder's repo has a project (project_mode)
         self.project = {}  # the project branch rule's State of each folder, read once (gate_project_wire)
         self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
+        self.session = None  # the checkout of a layout-2 feature session ("" when this is none), read once
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2700,6 +2713,7 @@ class Judge:
         self.source = self.source or command
         self.feeds = self.feeds or feeds_writer(command)
         for tokens, folder, text in programs(command, cwd):
+            found += self.layout2_words(tokens, folder, text)
             if tokens[0] in ("cd", "pushd"):
                 self.lost = True
             elif tokens[0] == UNPARSED:
@@ -2735,10 +2749,38 @@ class Judge:
                                                                           outer=bool(hidden))
         if not first:
             return found
+        found += gate_layout2.grant_words([], command, cwd, "a command")  # a < file or a word no simple command holds
+        own = self.feature_session()
+        found += gate_layout2.reach_findings([], command, cwd, own, "a command") if own else []
         if gate_records.CODED_WORD.search(command):
             plain = gate_records.literal(command)
             found += self.literal_files(command, cwd) + (self.named_records(plain, cwd) if plain != command else [])
         return list(dict.fromkeys(found + self.named_records(command, cwd)))
+
+    def feature_session(self):
+        """Return the checkout of a layout-2 feature session, else None: the repo of the app's CLAUDE_PROJECT_DIR, on a
+        loop branch, whose project folder is in layout 2. Read once for each hook call."""
+        if self.session is None:
+            self.session = ""
+            root = gate_layout2.own_root(self.start)
+            try:
+                if root and loop_branch(root) is not None and known(root) \
+                        and loop_paths.locate(root, owners=False)["layout"] == 2:
+                    self.session = root
+            except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError, CannotCheck):
+                self.session = ""
+        return self.session or None
+
+    def layout2_words(self, tokens, folder, text):
+        """Return the refusals of the words of one simple command (or a redirect's files) for the folder of per-line
+        grants, which no session reads, and for another feature's work checkout, which a feature session never
+        reaches."""
+        if tokens[0].startswith("<") and tokens[0] != REDIRECTED:
+            return []
+        words = tokens[1:] if tokens[0] == REDIRECTED else tokens
+        found = gate_layout2.grant_words(words, text, folder, "a command")
+        own = self.feature_session()
+        return found + (gate_layout2.reach_findings(words, text, folder, own, "a command") if own else [])
 
     def literal_files(self, command, cwd, depth=0):
         """Return the file rules' refusals for a command line read with its $'...', $"..." and ${name:-word} words
@@ -3080,7 +3122,7 @@ class Judge:
                          "the branch).")
         if word == "push" and resolved:
             found += self.push_rules(args, target, options, text)
-        if word in ("add", "commit", "rm", "mv") and resolved:
+        if word in ("add", "commit", "rm", "mv", "stash", "reset") and resolved:
             found += self.specs_rules(word, args, target)
         if word == "add" and resolved and (refusable(target) or gate_unread.item_session()):
             self.swept[target] = sweep(args, target)
@@ -3248,8 +3290,10 @@ class Judge:
         values = [value for token in rest for value in (token, token.partition("=")[2])
                   if value and not value.startswith("-") and not EXPANSION.search(value) and "\0" not in value]
         places = [where, folder] + [os.path.join(folder, drive_path(os.path.expanduser(value))) for value in values]
+        own = self.feature_session()  # a feature session's own work checkout is a repository in the home's work folder
         place = next((place for place in dict.fromkeys(places) if gate_records.inside(place, home)
-                      and not gate_records.in_specs(place, home, gate_folders.known_specs())), None)
+                      and not gate_records.in_specs(place, home, gate_folders.known_specs())
+                      and not (own and gate_layout2.inside(os.path.realpath(place), os.path.realpath(own)))), None)
         return [HOME_GIT_REFUSAL.format(word=word or "", place=place)] if place else []
 
     def link_targets(self, args, folder):
@@ -3462,6 +3506,8 @@ class Judge:
                  and os.path.realpath(str(entry["specs"])) == top}
         roots.add(loop_paths.production_root(self.start or where))
         roots.add(loop_paths.production_root(os.environ.get("CLAUDE_PROJECT_DIR") or self.start or where))
+        session = loop_paths.production_root(os.environ["CLAUDE_PROJECT_DIR"]) \
+            if os.path.isdir(os.environ.get("CLAUDE_PROJECT_DIR") or "") else None
         runs = []
         for root in sorted(root for root in roots if root and root != top):
             branch = BRANCH.match(head_branch(root))
@@ -3475,6 +3521,10 @@ class Judge:
                     paths = None
             if paths and os.path.realpath(paths["specs"]) == top:
                 folder = os.path.realpath(paths["folder"])
+                if paths.get("layout") == 2 and branch and session and root != session:
+                    if not any_branch:
+                        continue  # another feature's checkout: the call is judged by the session's own branch
+                    branch = None
                 runs.append((top, folder, self.run_folder(paths, branch.group(1)) if branch else None))
         return runs
 
@@ -3492,8 +3542,12 @@ class Judge:
         if not runs:
             return []
         top = loop_paths.production_root(where)
+        found = self.shared_index(word, args, where, [run for _, project, run in runs
+                                                      if run and gate_layout2.is_layout2(project)])
+        if word in ("stash", "reset"):
+            return found
         if any(token.startswith("--pathspec-from-file") for token in args):
-            return [f"{UNREADABLE} (a specs repo command takes its paths from a file during a run)."]
+            return found + [f"{UNREADABLE} (a specs repo command takes its paths from a file during a run)."]
         if word == "commit":
             paths = operands(args, COMMIT_VALUES, COMMIT_LONG_VALUES)
             staged = not paths or "--include" in args or "i" in short_flags(args)
@@ -3513,7 +3567,6 @@ class Judge:
                 continue
             base = top if token.startswith(":/") else where
             chosen.append(os.path.join(base, re.sub(r"^:(?:/|\(top\))", "", os.path.expanduser(token))))
-        found = []
         for specs, project, run in runs:
             hidden = os.path.join(run, ".run")
             relative = gate_trust.relative(hidden, specs).replace(os.sep, "/")
@@ -3524,6 +3577,42 @@ class Judge:
                     found.append(f"specs repo: {relative}/ holds working files, which are never committed. Name the "
                                  "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
         return found
+
+    @staticmethod
+    def shared_index(word, args, where, owned):
+        """Return the refusals for a feature session's git command on the specs repo's index, which every session shares.
+
+        A commit without a pathspec would carry what another session staged, so a commit names its files (git then
+        commits only those and leaves the rest staged); commit -a and -i, a commit --amend, a stash, and a reset that is
+        not `reset -- <paths of the session's own folder>` are refused. Layout 2 only (owned: the run folders).
+        """
+        if not owned:
+            return []
+        if word == "stash":
+            return ["specs repo: git stash sets aside what every session staged in the one index; a feature session "
+                    "stages and commits its own files by name."]
+        if word == "reset":
+            before = args[:args.index("--")] if "--" in args else args
+            after = args[args.index("--") + 1:] if "--" in args else []
+            inside_run = bool(after) and all(any(gate_layout2.inside(
+                os.path.realpath(os.path.join(where, token)), run) for run in owned) for token in after)
+            if before and any(not token.startswith("-q") and token not in ("--quiet",) for token in before) \
+                    or not inside_run:
+                return ["specs repo: git reset changes the index every session shares; a feature session unstages "
+                        "only its own files: git reset -- <files in your feature folder>."]
+            return []
+        if word != "commit":
+            return []
+        paths = operands(args, COMMIT_VALUES, COMMIT_LONG_VALUES)
+        if "--all" in args or "--include" in args or {"a", "i"} & set(short_flags(args)):
+            return ["specs repo: git commit -a or -i takes in what another session staged or changed; name the "
+                    "files: git commit -m <message> -- <files in your feature folder>."]
+        if amends(args):
+            return ["specs repo: git commit --amend replaces a commit that may not be this run's; make a new commit."]
+        if not paths:
+            return ["specs repo: git commit with no files named commits what every session staged in the one index; "
+                    "name the files: git commit -m <message> -- <files in your feature folder>."]
+        return []
 
     def protected_ids(self, where):
         """Return the (device, inode) of each existing state file of the runs at where, to catch a hard link."""
@@ -3536,7 +3625,7 @@ class Judge:
         except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError):
             pass
         for specs, project, _ in runs:
-            names = [os.path.join(project, "project", name) for name in STATE_FILES]
+            names = [os.path.join(project, "project", name) for name in STATE_FILES] + gate_layout2.state_names(project)
             names += [os.path.join(specs, os.path.basename(project), name) for name in SPECS_FILES]
             try:
                 for entry in os.listdir(project):
@@ -3550,7 +3639,7 @@ class Judge:
                 except OSError:
                     continue
                 found.add((stat.st_dev, stat.st_ino))
-        found |= gate_records.record_ids(loop_paths.home())
+        found |= gate_records.record_ids(loop_paths.home()) | gate_layout2.grant_ids()
         for name in ("repos.json", gate_records.SANDBOXES, gate_records.SEEN, *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
@@ -3576,10 +3665,13 @@ class Judge:
                     found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
                     break
             runs = self.specs_runs(where, any_branch=True)
-            found += number_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
+            for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
+                found += gate_layout2.grant_refusal(place, how)
+            found += name_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
             for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
                 if name in SPECS_FILES:
-                    if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, run in runs if run):
+                    if any(os.path.dirname(os.path.dirname(path)) == specs or gate_layout2.split_settings(path, project)
+                           for specs, project, run in runs if run):
                         found.append(f"specs repo: {name} of a project is not changed during a run.")
                 elif name == "repos.json" and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: repos.json holds the person's links from production repos to specs "
@@ -3602,6 +3694,8 @@ class Judge:
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
                     if any(state_file(path, project, name) for _, project, _ in runs):
                         found.append(STATE_REFUSAL.format(name=name, how=how))
+            found += [line for _, project, run in runs for place in dict.fromkeys((os.path.abspath(
+                os.path.join(folder, token)), path)) for line in gate_layout2.own_folder(place, project, run, how)]
             if not found:
                 try:
                     stat = os.stat(path)
@@ -3673,7 +3767,8 @@ class Judge:
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
                     in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, gate_records.SEEN)
-                    or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))]
+                    or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))
+                    or person_step.GRANT_DIR in text]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 
     @staticmethod
@@ -4276,6 +4371,8 @@ def file_judged(tool, path, repo):
     judge_.start = repo
     target, how = os.path.expanduser(path), f"the {tool} tool"
     found = judge_.specs_files([target], repo, how) + gate_trust.protected([target], repo, how, known, hooks_folders)
+    own = judge_.feature_session()
+    found += gate_layout2.reach_findings([target], "", repo, own, how) if own else []
     return "Engineering loop: refused.\n" + "\n".join(f"- {item}" for item in found) if found else ""
 
 

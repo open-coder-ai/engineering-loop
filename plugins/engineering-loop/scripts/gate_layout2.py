@@ -1,0 +1,243 @@
+"""Gate rules for specs layout 2 and for the per-line grant folder: what a feature session may reach and write.
+
+Layout 2 puts a project's files at [project]/[split]/ and [project]/[split]/[feature]/ (loop_paths). A feature session
+works in its own checkout and its own feature folder; these rules keep it there. The grant folder holds the person's
+one-use grants (person_step.GRANT_DIR): no command or file tool reads or writes it. Best effort, as the gate is
+(gate-layers.md): a path built at run time, or a file read by the Read tool, is not seen.
+"""
+import glob
+import os
+import re
+
+import gate_trust
+import loop_paths
+import person_step
+
+WORK = "work"  # <loop home>/work/<project>/<feature>/: a feature session's own checkout
+STATE = ("status.json", "status.md", "approval.json", "tests-lock.json")
+FEATURE_STATE = ("item.json", "approval.json", "tests-lock.json")
+SPLIT_SETTINGS = "engineering-loop.md"
+OTHER_FILES = ("result.json", "plan.md", "verify.md", "spec.md", "feature.md", "claim")  # a feature's, named on top
+GRANT_REFUSAL = ("loop settings: {place} holds the grants a person gives at the app's permission prompt, one file for "
+                 "each command line; only the plugin's hook writes them and only the step that was allowed reads "
+                 "one, no session does ({how}).")
+REACH_REFUSAL = ("a feature session works only in its own checkout: {word} is in {other}, another feature's work "
+                 "folder under {work} ({how}).")
+GLOB = re.compile(r"[*?\[]")
+BUILT = re.compile(r"\$|`")
+
+
+def same(first, second):
+    """Say whether two resolved paths are one, as the file system matches them."""
+    return os.path.normcase(first) == os.path.normcase(second)
+
+
+def inside(path, folder):
+    """Say whether a resolved path is the folder or in it."""
+    path, folder = os.path.normcase(path), os.path.normcase(folder).rstrip(os.sep)
+    return path == folder or path.startswith(folder + os.sep)
+
+
+def grant_folder():
+    """Return the resolved path of the folder of per-line grants, in the person's own loop folder."""
+    return os.path.realpath(os.path.join(loop_paths.home(), person_step.GRANT_DIR))
+
+
+def in_grants(path):
+    """Say whether a resolved path is the grant folder or a file or folder in it."""
+    return inside(path, grant_folder())
+
+
+def grant_refusal(path, how):
+    """Return the refusal for a write to the grant folder or a file in it, as a list."""
+    return [GRANT_REFUSAL.format(place=person_step.GRANT_DIR + "/", how=how)] if in_grants(path) else []
+
+
+def grant_ids():
+    """Return the (device, inode) of each file in the grant folder, to catch a hard link to one."""
+    found = set()
+    try:
+        for name in os.listdir(grant_folder()):
+            stat = os.stat(os.path.join(grant_folder(), name))
+            found.add((stat.st_dev, stat.st_ino))
+    except OSError:
+        pass
+    return found
+
+
+def quoted(text):
+    """Return the quoted strings and bare words of a command text, a string read again for what it holds."""
+    found, pending = [], [text]
+    while pending and len(found) < 2000:
+        for single, double, bare in gate_trust.WORD.findall(pending.pop()):
+            word = (single or double or bare).strip()
+            if single or double:
+                pending.append(word)
+            if word and len(word) < 4096 and "\0" not in word:
+                found.append(word.lstrip("+<>|&").strip())
+    return list(dict.fromkeys(found))
+
+
+def names_of(word, folder):
+    """Return the resolved paths a word may name from a folder: itself, and what a glob in it matches on disk now."""
+    path = os.path.join(folder, os.path.expanduser(word))
+    found = [os.path.realpath(path)]
+    if GLOB.search(word):
+        found += [os.path.realpath(match) for match in sorted(glob.glob(path))[:1000]]
+    return found
+
+
+def words_reaching(tokens, text, folder, wanted, built=""):
+    """Return the words of a simple command (its tokens, and what is quoted in its text) that name a path wanted takes.
+
+    wanted(path) is asked of every resolved path a word names, a glob's matches on disk included. A word a variable
+    or a substitution builds cannot be resolved; it counts when it holds `built`, the text of the place it would go.
+    """
+    hit = []
+    for word in dict.fromkeys([*tokens, *quoted(text)]):
+        for part in dict.fromkeys([word, word.partition("=")[2]] if "=" in word else [word]):
+            if not part or "\0" in part:
+                continue
+            if BUILT.search(part):
+                if built and built in part:
+                    hit.append(part)
+            elif any(wanted(path) for path in names_of(part, folder)):
+                hit.append(part)
+    return hit
+
+
+def grant_words(tokens, text, folder, how="a command"):
+    """Return the refusal for a simple command whose words name the grant folder or a file in it: no session reads it."""
+    hit = words_reaching(tokens, text, folder, in_grants, person_step.GRANT_DIR)
+    return [GRANT_REFUSAL.format(place=word, how=how) for word in hit[:1]]
+
+
+def own_root(start=None):
+    """Return the production repo a feature session works in: the folder the app set as its project, else where it began."""
+    place = os.environ.get("CLAUDE_PROJECT_DIR") or start
+    return loop_paths.production_root(place) if place and os.path.isdir(place) else None
+
+
+def work_folder():
+    """Return the resolved folder the loop keeps its feature checkouts in."""
+    return os.path.realpath(os.path.join(loop_paths.home(), WORK))
+
+
+def reach_findings(tokens, text, folder, own, how="a command"):
+    """Return the refusal for a simple command that runs in, or whose words name, another feature's work checkout.
+
+    own is the session's own checkout (the repo of its CLAUDE_PROJECT_DIR). Any path in the work folder that is not in
+    own is another's, and so is the work folder itself: a glob or a remover there would reach every checkout.
+    """
+    work = work_folder()
+    if not own or not os.path.isdir(work):
+        return []
+    mine = os.path.realpath(own)
+
+    def other(path):
+        """Say whether a resolved path is the work folder, or in it outside the session's own checkout."""
+        return inside(path, work) and not inside(path, mine)
+    place = os.path.realpath(folder)
+    found = [REACH_REFUSAL.format(word="the command's folder", other=place, work=work, how=how)] \
+        if other(place) else []
+    hit = words_reaching(tokens, text, folder, other)
+    return found + [REACH_REFUSAL.format(word=word, other=names_of(word, folder)[0], work=work, how=how)
+                    for word in hit[:1]]
+
+
+def is_layout2(project):
+    """Say whether a project folder of a specs repo carries the layout-2 marker."""
+    return os.path.isfile(os.path.join(project, loop_paths.LAYOUT))
+
+
+def parts_of(path, project):
+    """Return the folders and file a path is below the project folder (casefolded), or None when it is not below it."""
+    relative = os.path.relpath(path, project)
+    return None if relative == "." or relative == ".." or relative.startswith(".." + os.sep) \
+        else [part.casefold() for part in relative.split(os.sep)]
+
+
+def state_file(path, project, name=None):
+    """Say whether a path is one of the loop's own state files in a layout-2 project: the status, approval and tests
+    lock files of a split, the item.json, approval.json and tests-lock.json of a feature, its .run/run-log.jsonl.
+
+    Any folder under the project folder counts as a split, and any folder in it as a feature, so a split or feature
+    that is not there yet is guarded too.
+    """
+    parts = parts_of(path, project) if is_layout2(project) else None
+    if not parts:
+        return False
+    name = (name or parts[-1]).casefold()
+    if len(parts) == 2:
+        return name in STATE
+    if len(parts) == 3:
+        return name in (*STATE, *FEATURE_STATE)
+    return len(parts) == 4 and parts[2] == ".run" and name == "run-log.jsonl"
+
+
+def split_settings(path, project):
+    """Say whether a path is a split's engineering-loop.md: its budget and stop lines, not changed during a run."""
+    parts = parts_of(path, project) if is_layout2(project) else None
+    return bool(parts) and len(parts) == 2 and parts[1] == SPLIT_SETTINGS
+
+
+def names_of_project(project):
+    """Return ({feature name: [paths]}, [split names]) of a layout-2 project folder, casefolded."""
+    paths = {"folder": project}
+    try:
+        features = loop_paths.feature_dirs(paths)
+        splits = list(loop_paths.split_dirs(paths))
+    except OSError:
+        return {}, []
+    found = {}
+    for name, _, folder in features:
+        found.setdefault(name.casefold(), []).append(folder)
+    return found, [split.casefold() for split in splits]
+
+
+def name_in_use(path, project):
+    """Return the refusal for a write that makes a folder named like a feature or a split of the project that is in
+    another place: one name, one folder, over every split. A folder that is there already is not made again."""
+    parts = parts_of(path, project) if is_layout2(project) else None
+    if not parts or parts[0].startswith("."):
+        return []
+    features, splits = names_of_project(project)
+    real = os.path.relpath(path, project).split(os.sep)
+    for depth in (0, 1):
+        if len(parts) <= depth or os.path.lexists(os.path.join(project, *real[:depth + 1])):
+            continue
+        name, held = parts[depth], features.get(parts[depth], [])
+        if name in splits or held:
+            where = os.path.join(project, *real[:depth]).rstrip(os.sep)
+            return [f"specs repo: {name} is a new folder in {os.path.relpath(where, project) if depth else 'the project'}"
+                    f", but {name} is already the name of {held[0] if held else 'a split'}: one name, one folder, "
+                    "over every split. Use another name."]
+    return []
+
+
+def own_folder(path, project, run, how):
+    """Return the refusal for a write by a feature session, in a layout-2 project, outside its own feature folder."""
+    if not run or not is_layout2(project) or not inside(path, project) or inside(path, run):
+        return []
+    mine = os.path.basename(run.rstrip(os.sep))
+    parts = parts_of(path, project)
+    if parts and len(parts) >= 3 and os.path.isfile(os.path.join(project, *os.path.relpath(path, project).split(
+            os.sep)[:2], loop_paths.FEATURE_FILE)):
+        return [f"specs repo: feature {mine} may not change feature {parts[1]} ({how})."]
+    relative = os.path.relpath(path, project).replace(os.sep, "/")
+    return [f"specs repo: {relative} is outside this run's folder {os.path.relpath(run, project)}/: a feature "
+            f"session changes only its own feature folder ({how})."]
+
+
+def state_names(project):
+    """Return the paths of the state files and of every feature's own files in a layout-2 project folder, as they are."""
+    found = []
+    try:
+        for _, folder in loop_paths.split_dirs({"folder": project}).items():
+            found += [os.path.join(folder, name) for name in (*STATE, SPLIT_SETTINGS)]
+        for _, _, folder in loop_paths.feature_dirs({"folder": project}):
+            found += [os.path.join(folder, name) for name in (*FEATURE_STATE, *OTHER_FILES)]
+            found.append(os.path.join(folder, ".run", "run-log.jsonl"))
+    except OSError:
+        pass
+    return found
