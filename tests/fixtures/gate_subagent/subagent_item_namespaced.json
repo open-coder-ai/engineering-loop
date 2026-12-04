@@ -1,0 +1,19 @@
+{
+  "_source": "as subagent_item.json, agent_type under the plugin's name (the reference does not say which form a plugin agent's type takes)",
+  "session_id": "abc123",
+  "prompt_id": "550e8400-e29b-41d4-a716-446655440000",
+  "transcript_path": "/work/.claude/projects/project/abc123.jsonl",
+  "cwd": "/work/items/W002",
+  "permission_mode": "default",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "npm test",
+    "description": "Run test suite",
+    "timeout": 120000,
+    "run_in_background": false
+  },
+  "tool_use_id": "toolu_01ABC123",
+  "agent_id": "agent-def456",
+  "agent_type": "engineering-loop:item-worker"
+}

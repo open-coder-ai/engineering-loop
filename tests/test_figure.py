@@ -26,6 +26,7 @@ LIBRARIES = (
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py",  # read by project_verify, project_run and the gate; not drawn alone
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
+    "gate_subagent.py",  # tells a sub-agent's call from the main session's; not drawn alone
 )
 
 
