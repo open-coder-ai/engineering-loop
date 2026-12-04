@@ -237,7 +237,8 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   project (its specs folder holds `project/approval.json` or `project/status.json`, the loop's own state; where
   the specs folder cannot be found, a `project/` branch there or on a remote as last fetched counts instead), on
   every branch and in every session, a `project/*` branch moves only
-  through `project_step.py run`, which moves it in its own process. The gate refuses every git command that would
+  through the project step script's `run` (the script arrives with the agent-led loop; the refusals name
+  it), which moves it in its own process. The gate refuses every git command that would
   move one here or on the remote (commit, merge, cherry-pick, revert, am, pull, rebase, reset on it; `update-ref`,
   `symbolic-ref`, `branch`, `checkout -b`, `switch -c`, `worktree add -b` naming it; a fetch or push refspec, or the
   stored push and fetch settings, landing on it) and every gh command that would (`gh pr merge`, `pr update-branch`,
@@ -265,9 +266,10 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   another name are not seen; a ref moved by another program (curl, a script that calls the GitHub API or a git
   library, `hub`, `glab`), by a script the command runs, by a hook file in a stored `core.hooksPath` folder, or on
   the server (a workflow, a bot, auto-merge set before) is not seen; the option tables follow git 2.43, and an
-  option a newer git adds is refused until they are regenerated. Still holds: `project_step.py run`'s own checks
+  option a newer git adds is refused until they are regenerated. Still holds: the step's own checks
   before it merges, the final gate, and the person who merges the final pull request.
-- **A step's own records and environment.** Everywhere, a `project_step.py` or `project_run.py` command is refused
+- **A step's own records and environment.** Everywhere, a command that runs the project step script or
+  `project_run.py` is refused
   when the command sets `ENGINEERING_LOOP_HOME` or `ENGINEERING_LOOP_SPECS` to anything but the session's own value:
   as a prefix, through `env` (`env -u` and `env -i` too), or by an earlier assignment, `export` or `unset` in the
   same command line. Not seen: a variable set by a file the shell sources, by `declare` or `set -a`, or inside a
