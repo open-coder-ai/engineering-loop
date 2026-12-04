@@ -21,7 +21,7 @@
   {"id": "challenger", "x": 300, "y": 289, "w": 290, "fill": "agent", "name": "Challenger attacks the folder", "line": "it writes nothing", "chips": [{"kind": "loop", "label": "fix what blocks: at most 2 rounds"}], "actor": ["AGENT"]},
   {"id": "folder", "x": 28, "y": 434, "w": 124, "fill": "shared", "name": "Approved folder", "line": "hashed; an edit needs a new approval", "chips": [{"kind": "script", "label": "approval check"}], "where": "specs repo", "h": 165, "actor": ["HUMAN", "SCRIPT"]},
   {"id": "preflight", "x": 196, "y": 434, "w": 116, "fill": "script", "name": "Preflight", "line": "git, CI, commands, keys, a gate probe", "chips": [{"kind": "script", "label": "preflight check"}], "h": 165, "actor": ["SCRIPT"]},
-  {"id": "lead", "x": 356, "y": 434, "w": 196, "fill": "agent", "name": "Lead agent, your session", "line": "decides which item runs next, one item at a time; reads each exit; talks to you", "chips": [{"kind": "gate", "label": "gate: it cannot move the project branch itself"}], "h": 165, "actor": ["AGENT"]},
+  {"id": "lead", "x": 356, "y": 434, "w": 196, "fill": "agent", "name": "Lead agent, your session", "line": "decides which item runs next, one item at a time; reads each exit; talks to you", "chips": [{"kind": "gate", "label": "gate: refuses its own move of the project branch"}], "h": 165, "actor": ["AGENT"]},
   {"id": "stops", "x": 594, "y": 434, "w": 118, "fill": "human", "name": "Stops, waits for you", "line": "budget, failures, a red branch, or you stop", "actor": ["HUMAN"]},
   {"id": "step", "x": 356, "y": 660, "w": 196, "fill": "script", "name": "Run step, one item a call", "line": "project_step.py run checks first, starts the item's fresh session, judges it from git and alone merges it", "chips": [{"kind": "gate", "label": "guard scan on every commit; in enforce mode a blocker parks the item"}, {"kind": "gate", "label": "merge check on a fresh checkout"}], "h": 196, "actor": ["SCRIPT"]},
   {"id": "parked", "x": 594, "y": 716, "w": 118, "fill": "human", "name": "Parked or failed", "line": "you lift a tests-lock park at the prompt; the others go on", "actor": ["HUMAN"]},
@@ -95,5 +95,5 @@
  "pills_title": "What it refuses, for example",
  "pills": ["a test changed after it was locked", "code without a spec", "loop files in your repo", "an unverified commit merged", "secret-named files"],
  "own": {"label": "+ guard scan packs", "line": "report, enforce or off"},
- "footer": "Your steps are three: approve the folder, lift a park, open and merge the one pull request. Nothing else reaches the default branch."
+ "footer": "Your steps are three: approve the folder, lift a park, open and merge the one pull request. The gate refuses a push to the default branch."
 }
