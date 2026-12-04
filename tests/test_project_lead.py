@@ -78,6 +78,23 @@ class ProjectLead(unittest.TestCase):
         self.assertNotIn("item-worker", self.text)
         self.assertFalse(os.path.exists(os.path.join(PLUGIN, "agents")))
 
+    def test_items_run_one_at_a_time_and_a_failed_item_does_not_stop_the_others(self):
+        self.assertIn("Run one item at a time, also when several are ready", self.text)
+        self.assertIn('is parked ("project branch moved")', self.text)
+        self.assertNotIn("parallel", self.text)
+        self.assertNotIn("at once", self.text)
+        self.assertIn("exit 1 with the item failed and no stop named", self.text)
+        self.assertIn("take the next ready item; the items after the failed one stay blocked", self.text)
+        with open(os.path.join(PLUGIN, "scripts", "project_run.py"), encoding="utf-8") as handle:
+            self.assertIn('return "parked", "project branch moved"', handle.read())
+
+    def test_the_park_step_is_named_as_the_figures_name_it(self):
+        self.assertIn("lift a park (the prompt)", self.text)
+        self.assertNotIn("approve a park", self.text)
+        for name in ("hero.json", "overview.json"):
+            with open(os.path.join(ROOT, "docs", "assets", name), encoding="utf-8") as handle:
+                self.assertIn("lift a park", handle.read(), name)
+
     def test_it_handles_each_exit_and_puts_unpark_to_the_person(self):
         for exit_line in ("exit 0: delivered", "exit 1, a stop it names", "exit 2: refused"):
             self.assertIn(exit_line, self.text)

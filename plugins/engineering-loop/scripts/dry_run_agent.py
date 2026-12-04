@@ -58,17 +58,20 @@ def lead_argv(prompt, mode, preflight_text, where, agent_command=None, usd=None)
     return argv, word if "--permission-mode" in argv else ""
 
 
-def step_preflight(folder):
-    """Return the sandbox's stand-in preflight for a project folder in an agent-led sandbox, else None (the real one).
+def step_preflight(folder, production):
+    """Return the sandbox's stand-in preflight for an agent-led sandbox's own project, else None (the real one).
 
     project_step.py takes no preflight on its command line, and a sandbox has no git host for the real one. The
     sandbox's own marker proves nothing, because a session there can write it: the record dry_run.py start keeps in the
-    person's loop folder must hold this sandbox, the marker's token and the agent as its lead.
+    person's loop folder must hold this sandbox, its parent, the marker's token and the agent as its lead. And the
+    step must be the sandbox's own: the project folder in its specs repo, the production repo its production clone,
+    beside its origin. Any other specs repo or production repo, in the sandbox or out of it, gets the real preflight.
     """
     done = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", check=False)
-    sandbox = os.path.dirname(os.path.realpath(done.stdout.strip())) if done.returncode == 0 else ""
-    if not sandbox or not os.path.exists(os.path.join(sandbox, MARKER)):
+    top = os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else ""
+    sandbox = os.path.dirname(top)
+    if not top or not os.path.exists(os.path.join(sandbox, MARKER)):
         return None
     import dry_run  # here, not above: dry_run imports this module
     try:
@@ -76,6 +79,10 @@ def step_preflight(folder):
     except (dry_run.Stop, OSError, ValueError, AttributeError):
         return None
     if not isinstance(entry, dict) or not token or entry.get("token") != token or entry.get("lead") != "agent":
+        return None
+    own = top == os.path.join(sandbox, "specs") and os.path.realpath(production) == os.path.join(sandbox, "production")
+    built = all(os.path.isdir(os.path.join(sandbox, name)) for name in dry_run.BUILT)
+    if not own or not built or entry.get("parent") != os.path.dirname(sandbox):
         return None
     return [*project_run.PYTHON, os.path.join(HERE, "dry_run.py"), "preflight", "__FOLDER__"]
 

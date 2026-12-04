@@ -1,6 +1,6 @@
 ---
 name: project-lead
-description: Lead an approved project from this session in place of the driver's long process. Python checks and launches; you orchestrate. `project_step.py start` opens the project, `run --item [W00N]` runs one backlog item as its own session and delivers it (one background command per ready item, in parallel where the backlog allows), `tip` checks the project branch, `resume` recovers; then a judging step and `finish`. Use after idea-to-pr intake and approval.
+description: Lead an approved project from this session in place of the driver's long process. Python checks and launches; you orchestrate. `project_step.py start` opens the project, `run --item [W00N]` runs one backlog item as its own session and delivers it (a background command, one item at a time), `tip` checks the project branch, `resume` recovers; then a judging step and `finish`. Use after idea-to-pr intake and approval.
 argument-hint: "[project folder] [--repo production repo]"
 ---
 
@@ -34,12 +34,15 @@ naming `tip` when none has.
 An item is ready when every item in its "After" line is merged in `status.json`. Take the ready items in backlog
 order. For each, run
 `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" run --item [W00N]`
-as a background command with the longest timeout your tool allows (three items took 77 minutes in dry run 12). Items
-that are ready at the same time may each have their own `run` at once; the step serialises the merges. Run nothing
-else in the production or specs repo while any `run` is going. When one ends, read its output and `status.json`:
+as a background command with the longest timeout your tool allows (three items took 77 minutes in dry run 12). Run
+one item at a time, also when several are ready: an item whose session overlapped another's delivery is parked
+("project branch moved"). Run nothing else in the production or specs repo while a `run` is going. When it ends,
+read its output and `status.json`:
 - exit 0: delivered. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" tip`, then start the items that
   are now ready. When `tip` names a repair item for a red project branch, run that item with `run --item [R00N]` the
   same way, before any other item; a second red is its stop.
+- exit 1 with the item failed and no stop named ("stopped:" is not in the output): the project goes on. Report the
+  item and its reason, run `tip`, and take the next ready item; the items after the failed one stay blocked.
 - exit 1, a stop it names. An item parked for its tests lock needs the person's `unpark`: say which item and that its
   committed lock is what they accept, then run
   `python [plugin scripts path]/project_run.py unpark --item [W00N] --repo [production repo]` yourself, every word
@@ -77,6 +80,6 @@ a file in the loop's home to get past it. Then `resume` again.
 3. Tell the person what idea-to-pr `finish` step 3 says, and print the commands of its step 4 for them to run. Only a
    person opens and merges the final pull request; you run neither.
 
-The person's steps stay three: approve the folder (the prompt), approve a park (the prompt), and open and merge the
+The person's steps stay three: approve the folder (the prompt), lift a park (the prompt), and open and merge the
 final pull request. Two more exist only for a fault: lifting a stop the person made, and clearing a killed run's
 launch.

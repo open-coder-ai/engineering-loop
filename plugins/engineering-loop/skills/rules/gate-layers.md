@@ -77,9 +77,11 @@ Each class of evasion found in the review rounds that is still open, once, with 
   line. In a dry-run sandbox led by an agent it runs `dry_run.py preflight` (the approval only; no git host, CI or
   agent probe) in place of the real preflight, and only when the record `dry_run.py start` keeps in the person's
   loop home (`dry-run-sandboxes.json`) holds that sandbox, the token in the sandbox's marker file and the agent as
-  its lead. A marker alone, a token that is not the recorded one, a sandbox led by the driver and a real project all
-  get the real preflight (tested). The limit: a caller that writes that record in the loop home, and a marker with
-  the same token above a specs repo, makes a step skip the real preflight there. The gate's rule for the loop home
+  its lead, and only for the sandbox's own project: the project folder in the sandbox's `specs` repo and the
+  production repo its `production` clone, beside its `origin.git`. A marker alone, a token that is not the recorded
+  one, a sandbox led by the driver, another specs repo inside the sandbox, a production repo outside it and a real
+  project all get the real preflight (tested). The limit: a caller that writes that record in the loop home, and
+  builds a folder of that shape with a marker of the same token, makes a step skip the real preflight there. The gate's rule for the loop home
   does not name that file yet; a later item adds it. Still holds: every other check of the step (the approval hash,
   the hash record, the tests locks, the merge check on a fresh checkout, the suite before each merge) and the person.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item

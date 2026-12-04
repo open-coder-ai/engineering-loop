@@ -7,6 +7,7 @@ step picks itself for a sandbox dry_run.py start recorded."""
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -662,7 +663,7 @@ class StepPreflight(AgentLed):
     def chosen(self):
         """Return the preflight a step would run for the sandbox's project folder, under this test's loop home."""
         with unittest.mock.patch.dict(os.environ, self.env):
-            return dry_run_agent.step_preflight(self.folder)
+            return dry_run_agent.step_preflight(self.folder, self.production)
 
     def test_a_recorded_agent_led_sandbox_gets_the_stand_in(self):
         self.assertEqual(self.chosen()[-3:], [os.path.join(SCRIPTS, "dry_run.py"), "preflight", "__FOLDER__"])
@@ -684,12 +685,12 @@ class StepPreflight(AgentLed):
         code, _, err = run_script("dry_run.py", "start", "--dir", other, "--case", project.CASE, env=self.env)
         self.assertEqual(code, 0, err)
         with unittest.mock.patch.dict(os.environ, self.env):
-            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(other, "specs", project.CASE)))
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(other, "specs", project.CASE), os.path.join(other, "production")))
 
     def test_a_project_outside_any_sandbox_gets_the_real_preflight(self):
         plain = self.enterContext(tempfile.TemporaryDirectory())
         subprocess.run(["git", "init", "-q", os.path.join(plain, "specs")], check=True)
-        self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))
+        self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))
 
     def test_a_real_project_a_forged_record_lists_as_agent_led_gets_the_real_preflight(self):
         plain = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
@@ -698,11 +699,46 @@ class StepPreflight(AgentLed):
         write(home, "dry-run-sandboxes.json", json.dumps({plain: {"token": "t", "parent": os.path.dirname(plain),
                                                                   "lead": "agent"}}))
         with unittest.mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home}):
-            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))  # no marker at all
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))  # no marker at all
             write(plain, dry_run_agent.MARKER, json.dumps({"token": "another", "lead": "agent"}))
-            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))  # not the recorded token
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))  # not the recorded token
             write(plain, dry_run_agent.MARKER, json.dumps({"lead": "agent"}))
-            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs")))  # no token
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(plain, "specs"), os.path.join(plain, "production")))  # no token
+
+    def test_another_specs_repo_in_the_sandbox_or_a_production_repo_outside_it_gets_the_real_preflight(self):
+        evil = os.path.join(self.sandbox, "evil")
+        shutil.copytree(self.specs, evil)
+        subprocess.run(["git", "-C", evil, "config", "engineeringloop.dryrun", "true"], check=True)
+        outside = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        with unittest.mock.patch.dict(os.environ, self.env):
+            self.assertIsNone(dry_run_agent.step_preflight(os.path.join(evil, project.CASE), self.production))
+            self.assertIsNone(dry_run_agent.step_preflight(self.folder, outside))
+            self.assertIsNotNone(dry_run_agent.step_preflight(self.folder, self.production))
+            os.rename(os.path.join(self.sandbox, "origin.git"), os.path.join(self.sandbox, "origin.away"))
+            self.assertIsNone(dry_run_agent.step_preflight(self.folder, self.production))  # not what start built
+
+    def test_a_step_given_a_copied_specs_repo_and_a_production_repo_outside_is_refused_and_pushes_nothing(self):
+        evil = os.path.join(self.sandbox, "evil")
+        shutil.copytree(self.specs, evil)
+        subprocess.run(["git", "-C", evil, "config", "engineeringloop.dryrun", "true"], check=True)
+        holder = os.path.realpath(self.enterContext(tempfile.TemporaryDirectory()))
+        origin, outside = os.path.join(holder, "origin.git"), os.path.join(holder, "real")
+        subprocess.run(["git", "clone", "-q", "--bare", os.path.join(self.sandbox, "origin.git"), origin], check=True)
+        subprocess.run(["git", "clone", "-q", origin, outside], check=True)
+        fail = write(holder, "fail.py", "import sys\nsys.exit(1)\n")  # the real preflight, standing in: it is red
+        wrapper = write(holder, "step.py", f"""import sys
+sys.path.insert(0, {SCRIPTS!r})
+import project_run, project_step
+project_run.PREFLIGHT = [sys.executable, {fail!r}, "__FOLDER__"]
+sys.exit(project_step.main())
+""")
+        done = subprocess.run([sys.executable, wrapper, "start", "--repo", outside, "--specs", evil],
+                              capture_output=True, text=True, check=False, env={**os.environ, **self.env}, timeout=120)
+        self.assertEqual(done.returncode, 2, done.stdout + done.stderr)
+        self.assertNotIn("started: project branch", done.stdout)
+        heads = subprocess.run(["git", "-C", origin, "for-each-ref", "refs/heads/project"], capture_output=True,
+                               text=True, check=True).stdout
+        self.assertEqual(heads, "")
 
     def test_a_real_step_starts_the_sandbox_project_with_no_override_on_its_command_line(self):
         step = [sys.executable, os.path.join(SCRIPTS, "project_step.py"), "start", "--repo", self.production]

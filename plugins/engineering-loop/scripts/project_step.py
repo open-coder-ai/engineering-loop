@@ -224,7 +224,7 @@ def main(argv=None):
     adopted = project_trust.adopt_orphans()
     try:
         ctx, backlog = run.prepare(args)
-        ctx["preflight"] = dry_run_agent.step_preflight(ctx["folder"]) or ctx["preflight"]  # a recorded sandbox's
+        ctx["preflight"] = dry_run_agent.step_preflight(ctx["folder"], ctx["production"]) or ctx["preflight"]
         sync.install(ctx)
         ctx["killed"] = listen
         return args.step(ctx, backlog, args)
