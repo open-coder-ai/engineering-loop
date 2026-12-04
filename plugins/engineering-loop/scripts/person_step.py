@@ -47,12 +47,28 @@ def script_word(name):
 def step_of(tokens):
     """Return (script, its words after the script) when a simple command runs a person's step, else None.
 
-    A python interpreter with its options, then the script's path; or the script itself as the program; or -m and
-    the module's name. The first word after the script is its command (none of them has an option before it).
+    The first word after the script is its command (none of them has an option before it).
     """
+    called = script_call(tokens, STEPS)
+    if not called or not called[1] or called[1][0] not in STEPS[called[0]]:
+        return None
+    return called
+
+
+def script_call(tokens, names):
+    """Return (script, its words after the script) when a simple command runs one of the named scripts, else None.
+
+    A python interpreter with its options, then the script's path; or the script itself as the program; or -m and
+    the module's name.
+    """
+    def named(word):
+        """Return the script a word names among the names, else None."""
+        base = re.split(r"[/\\]", word)[-1]
+        return next((script for script in names if base.casefold() == script.casefold()), None)
+
     program = re.split(r"[/\\]", tokens[0])[-1].lower()
     program = re.sub(r"\.exe$", "", program)
-    script, rest = script_word(tokens[0]), tokens[1:]
+    script, rest = named(tokens[0]), tokens[1:]
     if not script and PYTHON.fullmatch(program):
         index, module = 1, False
         while index < len(tokens) and tokens[index].startswith("-") and tokens[index] != "-":
@@ -68,11 +84,9 @@ def step_of(tokens):
                 return None  # code given inline is not a script call
             index += 2 if flag in PYTHON_VALUE_FLAGS else 1
         if index < len(tokens):
-            script = script_word(tokens[index] + ".py" if module else tokens[index])
+            script = named(tokens[index] + ".py" if module else tokens[index])
             rest = tokens[index + 1:]
-    if not script or not rest or rest[0] not in STEPS[script]:
-        return None
-    return script, list(rest)
+    return (script, list(rest)) if script else None
 
 
 def line_digest(script, words, folder):

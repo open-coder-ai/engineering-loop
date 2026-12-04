@@ -67,8 +67,12 @@ class Case(RepoCase):
     def setUp(self):
         """Build the repos, the project folder with its approval and settings, and the stand-ins."""
         super().setUp()
-        self.git("remote", "add", "origin", "https://github.com/o/demo.git")
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        production = tempfile.TemporaryDirectory()
+        self.addCleanup(production.cleanup)
+        self.origin = os.path.join(production.name, "o", "demo.git")
+        self.git("init", "-q", "--bare", "-b", "main", self.origin)
+        self.git("remote", "add", "origin", self.origin)
+        self.git("push", "-q", "-u", "origin", "main")
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
         write(self.repo, ".github/workflows/ci.yml", WORKFLOW)
         self.specs, _ = self.specs_repo()
@@ -177,6 +181,23 @@ class Repo(Case):
         self.assertEqual(self.status(preflight.check_repo, gh=[spy])[0], "PASS")
         with open(log, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "api repos/o/demo --jq .full_name")
+
+    def test_fails_when_origin_has_no_default_branch_though_a_stale_local_ref_says_it_has(self):
+        self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
+        self.assertTrue(self.git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"))
+        status, message = self.status(preflight.check_repo)
+        self.assertEqual((status, "origin has no branch main" in message), ("FAIL", True), message)
+
+    def test_fails_when_origin_cannot_be_read(self):
+        shutil.rmtree(self.origin)
+        status, message = self.status(preflight.check_repo)
+        self.assertEqual((status, "cannot read origin" in message), ("FAIL", True), message)
+
+    def test_fails_when_the_default_branch_on_origin_is_another(self):
+        self.git("symbolic-ref", "HEAD", "refs/heads/trunk", repo=self.origin)
+        self.git("push", "-q", "origin", "main:trunk")
+        status, message = self.status(preflight.check_repo)
+        self.assertEqual((status, "default branch is trunk, not main" in message), ("FAIL", True), message)
 
     def test_fails_when_the_repo_name_has_odd_characters(self):
         self.set_preflight(**{"Production repo": "o/de;mo"})
@@ -840,6 +861,64 @@ class Command(Case):
         after = subprocess.run(["git", "-C", self.repo, "status", "--porcelain"], capture_output=True,
                                text=True, check=True).stdout
         self.assertEqual((before, digest), (after, check_backlog.tracked_files(self.folder)[0]))
+
+    def test_B5_repo_runs_only_the_repository_checks_before_any_approval_or_backlog(self):
+        for name in ("approval.json", "rules.md", "decisions.md"):
+            os.remove(os.path.join(self.folder, name))
+        code, out, err = self.preflight("repo", self.folder)
+        self.assertEqual(code, 0, out + err)
+        lines = out.splitlines()
+        self.assertEqual([line.split()[1] for line in lines[:-1]], ["2", "3", "5", "6"], out)
+        self.assertTrue(all(line.startswith("PASS") for line in lines[:-1]), out)
+        self.assertEqual(lines[-1], "preflight: 4 PASS, 0 FAIL, 0 SKIP")
+
+    def test_B5_repo_fails_on_a_new_repository_with_no_default_branch_no_ci_and_no_test(self):
+        self.git("update-ref", "-d", "refs/heads/main", repo=self.origin)
+        os.remove(os.path.join(self.repo, ".github", "workflows", "ci.yml"))
+        self.set_preflight(**{"Unit tests": "`later`"})
+        code, out, _ = self.preflight("repo", self.folder)
+        self.assertEqual(code, 1, out)
+        status = {line.split()[1]: line for line in out.splitlines()[:-1]}
+        self.assertTrue(status["2"].startswith("FAIL") and "origin has no branch main" in status["2"], out)
+        self.assertTrue(status["5"].startswith("FAIL"), out)
+        self.assertTrue(status["6"].startswith("FAIL") and "bootstrap" in status["6"], out)
+
+    def test_B5_repo_fails_while_the_bootstrap_is_committed_but_not_pushed(self):
+        write(self.repo, "tests/test_one.py", "import unittest\n\n\nclass One(unittest.TestCase):\n"
+              "    def test_one(self):\n        self.assertTrue(True)\n")
+        self.commit("bootstrap")
+        code, out, _ = self.preflight("repo", self.folder)
+        self.assertEqual(code, 1, out)
+        line = next(line for line in out.splitlines() if line.split()[1] == "6")
+        self.assertIn("not origin's main", line)
+        self.git("push", "-q", "origin", "main")
+        code, out, _ = self.preflight("repo", self.folder)
+        self.assertEqual(code, 0, out)
+
+    def test_B5_intake_runs_the_repository_checks_and_drafts_the_bootstrap_before_it_writes_the_backlog(self):
+        with open(os.path.join(os.path.dirname(SCRIPTS), "skills", "idea-to-pr", "SKILL.md"), encoding="utf-8") as f:
+            skill = f.read()
+        repo = skill.find('scripts/preflight.py" repo [project]')
+        backlog = skill.find("`backlog.md`")
+        self.assertGreater(repo, 0)
+        self.assertLess(repo, backlog)
+        self.assertLess(backlog, skill.find("check_backlog.py approve"))
+        between = skill[skill.rfind("\n7. ", 0, repo):backlog]
+        for words in ("bootstrap", "CI workflow", "one passing test", "pushes it to the default branch"):
+            self.assertIn(words, " ".join(between.split()))
+
+    def test_B5_repo_is_refused_in_an_item_session_and_runs_no_command(self):
+        mark = os.path.join(self.tools, "ran")
+        self.set_preflight(**{"Unit tests": f"`{sys.executable} -c \"open(r'{mark}', 'w').close()\"`"})
+        for name, value in (("ENGINEERING_LOOP_ITEM_SESSION", "1"), ("ENGINEERING_LOOP_ALLOWED", "[]")):
+            with self.subTest(name=name):
+                code, out, err = self.preflight("repo", self.folder, env=self.env(**{name: value}))
+                self.assertEqual(code, 2, out + err)
+                self.assertIn("never in an item session", err)
+                self.assertFalse(os.path.exists(mark))
+        code, out, err = self.preflight("repo", self.folder)
+        self.assertEqual(code, 0, out + err)
+        self.assertTrue(os.path.exists(mark))
 
     def test_the_whole_run_prints_no_key_value(self):
         self.set_preflight(**{"Keys and accounts": "DEMO_API_KEY"})
