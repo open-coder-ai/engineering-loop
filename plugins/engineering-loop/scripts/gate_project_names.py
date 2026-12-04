@@ -22,9 +22,10 @@ PREFIXES = ("project/", "heads/project/", "refs/heads/project/")
 # merges: every local branch's upstream, ((branch, branch.<branch>.merge), ...), None when unread. state_of reads
 # bare and pushconf together; a State given bare alone says no remote.<name>.push and no push.default are set.
 # where: (the command's folder, the git folder, the common git folder), resolved, None when unread; template: the
-# stored init.templateDir ("" none, None unread).
+# stored init.templateDir ("" none, None unread); stored: the settings a rebase reads from a config file, ((key,
+# value), ...), None when unread (gate_project_stored).
 State = collections.namedtuple("State", "current rebasing projects bare fetched update_refs aliases commit pushconf "
-                               "merges where template", defaults=((), None, None, None, None, None))
+                               "merges where template stored", defaults=((), None, None, None, None, None, ()))
 
 
 class Unread(Exception):

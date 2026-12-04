@@ -88,7 +88,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
   (under a lock; a call waits while the lock changes hands, and is not counted, saying so on stderr, when one holder
-  keeps it 10 seconds or a quarter of the hook's time is spent), and `dry_run.py report` checks it.
+  keeps it 10 seconds or a quarter of the hook's time is spent), and `dry_run.py report` checks it. Beside the
+  totals it keeps the same counts for each `session_id` the hook input carries, so a run led by an agent can tell
+  an item session's calls from the lead's; a call with no usable `session_id` is in the totals only.
   Still holds: the driver's checks; the person.
 - **`preflight.py repo` in an item session.** It runs the commands a `preflight.md` names with no approval, so it
   is for intake in the person's own session. In an item session (the driver's item-session mark, or
@@ -269,6 +271,125 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   and as Git Bash runs it (a backslash escapes the next character, `~` is `$HOME`, where Python takes `USERPROFILE`),
   and refuses the command if either reading is refused, so `rm .git/hoo\ks/pre-commit` is judged as the hooks file it
   removes.
+- **The project branch rule** (`gate_project*.py`, read by `loop_gate.py`). In a known production repo that has a
+  project (its specs folder holds `project/approval.json` or `project/status.json`, or the loop's home holds the
+  driver's hash record or lock for it, `project-run/<project>-<tag>.state.json` or `.lock`, which the driver writes
+  when the project starts and which stay when the specs files are removed, moved or checked out of the working
+  tree; a file the gate cannot look at counts as there; where
+  the specs folder cannot be found, a `project/` branch there or on a remote as last fetched counts instead), on
+  every branch and in every session, a `project/*` branch moves only
+  through the project step script's `run` (the script arrives with the agent-led loop; the refusals name
+  it), which moves it in its own process. The gate refuses every git command that would
+  move one here or on the remote (commit, merge, cherry-pick, revert, am, pull, rebase, reset on it; `update-ref`,
+  `symbolic-ref`, `branch`, `checkout -b`, `switch -c`, `worktree add -b` naming it; a fetch or push refspec, or the
+  stored push and fetch settings, landing on it) and every gh command that would (`gh pr merge`, `pr update-branch`,
+  an api merge, ref or contents write, the GraphQL mutations that write a ref or merge). A command is judged in the
+  folder it runs in (after `git -C`), with its aliases resolved; one that follows a checkout or switch in the same
+  command line is judged on the branch checked out and on the branch switched to, and refused if either is a
+  project branch. A file a `gh api` value names (`-F x=@file`, `--input`) is read from the command's folder; one the
+  gate cannot read then (stdin, missing, written earlier in the command line) is refused. Also refused there:
+  - a git subcommand that is neither git's own command nor one the rule reads: git runs a program named
+    `git-<name>` from `PATH` for it, and that program run by its own name is refused too;
+  - a write, delete or move, by a file tool or a shell command (as the state files below), of a file git keeps refs
+    in: `.git/refs/**`, `packed-refs`, `HEAD`, `reftable/**` and a linked worktree's; a read passes;
+  - a `git config` write (set, add, replace, unset, edit, rename or remove a section) of a setting that decides
+    which ref a later command writes: `remote.*`, `branch.<name>.*`, `url.*`, `include.*`, `includeIf.*`, `alias.*`,
+    `push.default`, `rebase.updateRefs`, `rebase.instructionFormat`, `core.hooksPath`, `init.templateDir`,
+    `core.worktree`, `core.bare`, `extensions.refStorage`, and
+    `core.editor` or `sequence.editor` given anything but `true` or `:`;
+  - a change of an existing remote's address or name (the `set-url` and `rename` forms of the remote subcommand);
+    a remote added under a new name passes, as in any repo;
+  - a rebase, or a pull that may rebase, while `rebase.instructionFormat` is stored, and an interactive one while
+    a stored `sequence.editor` or `core.editor` is anything but `true` or `:` (the stored settings are read with the
+    push and fetch settings).
+
+  In project mode an item opens no pull request (`gh pr create` from a loop branch whose spec folder has an
+  `item.json` is refused); the final pull request from the project branch into the default branch keeps its rule.
+  A pathspec after `--` of a command that only reads (log, show, diff, blame, grep, status and the like) is not
+  read as a file written, so a look at the history of a path inside the git folder passes.
+  Limits: a repo with no project is not judged by this rule, so there a branch named `project/x` is a branch like
+  any other. The rule can be switched off by whoever removes both specs files and both files in the loop's home:
+  the gate refuses the removals it reads (below), not the ones it does not. The driver's lock is not protected,
+  and the hash record of a project that started in another specs folder, or under another saved name, is not
+  found. A clone of the repo made by the agent is not a known repo: a push of a project branch from inside it
+  (clone, then push from the clone) passes. A git folder is known by its name `.git`, so ref files of a bare repository or a git folder given
+  another name are not seen; a ref moved by another program (curl, a script that calls the GitHub API or a git
+  library, `hub`, `glab`), by a script the command runs, by a hook file in a stored `core.hooksPath` folder, or on
+  the server (a workflow, a bot, auto-merge set before) is not seen; the option tables follow git 2.43, and an
+  option a newer git adds is refused until they are regenerated. Still holds: the step's own checks
+  before it merges, the final gate, and the person who merges the final pull request.
+- **A step's own records and environment.** Everywhere, a command that runs the project step script or
+  `project_run.py` is refused
+  when the command sets `ENGINEERING_LOOP_HOME` or `ENGINEERING_LOOP_SPECS` to anything but the session's own value:
+  as a prefix, through `env` (`env -u` and `env -i` too), or by an earlier assignment, `export` or `unset` in the
+  same command line. Where the session sets no `ENGINEERING_LOOP_HOME`, the loop's home is a folder in the person's
+  home folder, so `HOME` (and `USERPROFILE`) set to another folder for such a command is refused the same way. Not
+  seen: a variable set by a file the shell sources, by `declare` or `set -a`, by `export -n`, by `read` or
+  `printf -v` and a later export, by `export VAR+=`, by an export whose name a variable holds; a step run through
+  xargs or from an interpreter's own code (python `-c` with exec or subprocess); a copy of the script under another
+  name; a variable set inside a script the command runs. In the loop's home, the per-item session markers
+  (`project-run/<project>-<tag>-sessions/<item>.session.json`) and the stop request
+  (`project-run/<project>-<tag>.stop`) are refused like the driver's hash record below (write, delete, move, a
+  delete or move of the folder they are in); `project_run.py stop` writes the stop request in its own process. So is
+  `dry-run-sandboxes.json` in the loop's home, the record of the sandboxes a person's own dry-run command made:
+  a step takes a dry run's stand-ins only where that record proves the sandbox, and `dry_run.py` writes it in its
+  own process. So is `hook-seen.json` (and its lock file), which only the hook writes; and a command that runs
+  `loop_gate.py hook` itself is refused everywhere, because a hook input piped into it would count a call that was
+  never made (`loop_gate.py check` is the way to judge a command). These files, and the files git keeps refs in,
+  are also refused when a glob in a redirect target or in a written path names them on disk, through `unlink` and
+  `rmdir`, and by a delete or move of the loop's home or a folder above it. Not seen, for these files and for ref
+  files alike: `find` with `-delete` or `-exec`, a name handed to xargs, an archive unpacked into the folder
+  (`tar -C`, `unzip -d`), `rsync` of a folder onto the folder, a file a program opens by itself (awk's own output,
+  `curl -o`, `wget -O`, `sort -o`, `shred`, `touch`), an interpreter that builds the path, a copy of
+  `loop_gate.py` run under another name, and anything a script the command runs does. The gate lowers how often
+  these files change outside the loop's own scripts; it does not make them unwritable: an agent that can run a
+  program can write a file. Still holds: the driver's hash record catches a changed `status.json`, and the person
+  reads the final record.
+  Four more ways to these files are read. A brace word is expanded as bash expands it before a written or removed
+  path is judged (`rm <record>.jso{n,}`, `rm -rf .git/ref{s,}`). A bare `cd` is followed to the home folder, so a
+  relative path after it is judged there (`cd && rm -rf .engineering-loop`). A git command run in the loop's home,
+  or with `-C`, `--git-dir`, `--work-tree` or any word naming a path in it, is refused whatever it does: the home is
+  not a repository, and the init subcommand there followed by the clean subcommand removes the records. A specs repo
+  kept in the home is a repository, and git there passes: the home's own `specs` folder (the setup skill's default)
+  and a specs repo the person's settings name, when it is strictly inside the home and not in `project-run`; a word
+  of the same command that names the home or another path in it is still refused. And `loop_paths.py set` in an
+  agent's command is refused while the repo has a project (looked for before the change, under every specs repo and
+  folder name its link is saved by) when it would change the link: a new specs folder, a new folder name,
+  `--default`, an option given twice or a word a variable builds; a new link would point the rule at a folder with
+  no project in it, and a person runs it. A set that names the specs folder and the folder name the repo is read by
+  now (the run skill's step 0) changes nothing and passes. One broad rule covers what the gate does not follow, a `for` loop, a function,
+  the positional parameters, a variable, `while read`: a command line is refused whole when any word of it (quotes dropped, braces
+  expanded, a glob matched on disk, the value after an `=`) names one of the driver's records, a session marker,
+  `hook-seen.json`, a project's `approval.json` or `status.json`, the folder those records are in, or, where a
+  project is, a file git keeps its refs in, and the line also holds a remover or a writer that may get that word:
+  `rm`, `unlink`, `rmdir`, `mv`, `cp`, `truncate`, `shred`, `tee`, `dd`, `install` or `ln` (as a word, so also as
+  an argument) when one of the words after it in its own simple command is not plain literal text (a variable, a
+  positional, `"$@"`, a substitution, a glob, `{}`), when it sits in a loop's or a function's body (after `do` or
+  `{`), or when xargs, parallel or find's `-exec` hands it words; `while read`; or a `>` or `>>` whose target a
+  variable or a substitution names. A remover or a writer whose words are all plain literals gets those words and
+  no others, so only they are looked at for it: a read of a record beside a removal of another file passes
+  (`cat <record> && rm -f tmp.txt`, `cat <record> | tee copy.json`). A word that `rm`, `mv`, `cp`,
+  `tee` and the other programs read by their own words take as an operand is left to that reading, so a copy of a
+  record out stays a copy. A line that only reads (`cat`, `ls`, `stat`, git's log subcommand, `grep`,
+  a script of this plugin) passes. Still not seen: `find` with `-delete` or `-exec` and a name handed to xargs when
+  the line does not also name the file (`find <home> -name '*.json' -delete`), python `-c` and any interpreter
+  that builds the path, a heredoc fed to `bash` whose words a variable builds, `shred` or any remover reached
+  through a variable that holds its name (`x=shred; $x -u ...` names no remover), a path built from parts
+  (`d=<home>; rm -rf $d/project-run`), a relative name after a `cd` into a folder a variable names, a `cd` done by
+  a function or a sourced file, a remover the list does not hold (`perl -e unlink`, git's rm subcommand, `touch`, `sed -i`
+  inside a loop), and git's checkout, switch, reset or read-tree subcommands run inside the specs repo, which take the
+  project's files out of the working tree (the driver's record then keeps the rule on).
+  Two more readings, for the file rules above and for git in the loop's home. A word written as `$'...'` (ANSI-C,
+  decoded), as `$"..."`, or as `${name:-word}`, `${name-word}`, `${name:=word}`, `${name=word}`, `${name:+word}` or
+  `${name+word}` is also read as the text it may name, in the command itself and in the text of a shell `-c` or an
+  eval, so `rm $'<record>'` is judged as `rm <record>`. And `ln` is refused when its target is the loop's home, its
+  `project-run` folder or a folder of session markers, a record or a file the loop protects, a project's folder in a
+  specs repo the settings name (or the specs repo or a folder of it above a project), or, where a project is, a file
+  or folder git keeps its refs in: a path is judged by the file it names when the command is read, so a link made
+  and used in one line (`ln -s <home> h && rm -rf h/project-run`) would not be followed; a link made by an earlier
+  command is followed. Still not seen: a link made another way in the same line (`cp -s`, `cp -l`, python's
+  `os.symlink`, a mount), a link to a folder above the loop's home, `${name/pattern/text}` and the other expansions
+  that build a word from a variable's value, and a `$'...'` word in a script file the command runs.
 - In a known production repo, on every branch, it refuses a shell write (redirect, `tee`, `sed -i`, `cp`, `mv`, `rm`, `truncate`, `dd of=`, or an interpreter command, python, node, deno, perl or ruby, whose words, heredoc body or piped-in text writes and names the file, whatever its flags; `ruby -i` like `perl -i`: best effort, a path the code builds at run time with `os.path.join`, `+` or pathlib's `/` is not seen) to the project's `status.json`, `status.md`, `approval.json` and `tests-lock.json` and to a spec folder's `item.json`, `tests-lock.json` and `.run/run-log.jsonl`; the loop's own scripts write them. For `cp`, `mv`, `ln`, `install`, `rsync` and `rm` the gate reads no option grammar: every word counts, each option value (after `=`, and each tail of a combined short flag such as `-vtDIR`) and each match of a glob on disk, and a word that is one of these files, or a folder that holds one (or the run's `engineering-loop.md` or `.production-key`), is refused as writing it, as is a glob whose literal start can reach one and a file name among the words put in a folder among them. A copy (`cp`, `ln`, `install`, or `rsync` with no `--remove…` or `--del…` option) only reads a file that a plain operand before the last names, so copying a state file out stays silent; copying a folder that holds one, in or out, and any file into such a folder, is refused. The run's files are looked up where the loop keeps them (`project/` and each `NNN-*/` folder), never by walking a folder, so a large `.git` hides nothing. Brace words are expanded as bash expands them (`{a,b}` lists and `{1..3}` sequences, nested) before they are judged, a word a substitution builds (`$(...)` or a backtick) counts from its literal start as a glob does, and a glob or a built word is matched against every run the person's settings know, so `rm -rf ~/code/*` above both repos is refused from either repo. By design, linking or copying a folder that holds a run's files is refused even when it only reads them (`ln -s <project folder> repo/specs-link`, `cp -r <project folder> <backup folder>`), and so is copying out a file whose source holds `$(...)`, because the gate loses the operands after it. The gate does not see these, and only the driver's hash record catches a changed `status.json`, `status.md` or project `tests-lock.json`: a program other than the six (`find -delete` or `-exec`, `xargs`, `unlink`, `shred`, `rmdir`, `tar -C … -x`, `unzip -d`, git's `checkout -- .` and `clean` run in the specs repo, a `perl` unlink); a substitution that builds the whole folder (`cp x $(echo <project folder>)/`); and an alias made by `ln`. The hook matcher sends Bash, PowerShell, Write, Edit, MultiEdit and NotebookEdit calls, so a file-tool write to those files, to the driver's hash record and to a specs repo's `engineering-loop.md` and `.production-key` (on a loop branch; the setup skill writes the settings file on the default branch), to the person's saved links (`repos.json` in the loop home) and to a new spec folder whose number another folder has is refused by the same check, and any other file is passed unread (the gate checks the path, not the content); The gate matches the names by case, with trailing dots and spaces dropped, and through a symbolic link or an existing hard link; it does not match an 8.3 short name, and it does not see an alias being created. A tool the hook matcher (an owner-only file) does not name is not seen, nor is the path of a tool it names other than Write, Edit, MultiEdit and NotebookEdit. A write the gate did not see is caught only by the second layer: the driver's hash record of `status.json`, `status.md` and the project `tests-lock.json` (recorded from `start`, absent or not) ("changed outside the driver"); that record covers only those three files. Within one driver run it compares them with the hashes it holds in memory, so a rewritten or deleted record stops it too; at `resume` a missing record, a lower total or another approval in `status.json` stops it. The record lives in the loop home, which the person's own programs (an item's tests included) can write: one that rewrites the files, the record and its anchors together between two runs is not caught. The project branch is not locked: the driver parks an item whose own commit is already on it, keeps any other range it did not deliver in `status.json` under `outside`, and the final record names that range until a person has read it; the run is not stopped. A process an item leaves behind under the driver (`setsid` and a fork chain included) is ended with its step on Linux: the driver is the child subreaper and kills what is under it and the groups those were in until nothing has lived for half a second, and stops for a person after 10 seconds; on Windows a job object ends it, best effort; on macOS it survives. A process started outside the driver's tree (`at`, `cron`, `systemd-run`, a service) is not seen on any platform, and a process stuck in the kernel (state D) ends the step as unsettled, which the final record names. The driver re-runs itself, and starts its Python children, with `-S -s -E -B` and no bytecode cache, so a planted `.pyc`, a user-site `usercustomize` module or `.pth` file and `PYTHON*` variables are not read; the interpreter you start it with reads them once first, a writable standard library is not covered, and the in-session hook (started by Claude Code from the owner-only `claude-hooks.json`) gets only the variables, which reaching it is unmeasured. It also refuses a shell write to the driver's own hash record (`*.state.json` in the loop home's `project-run/` folder). A person accepts a hand edit with `project_run.py accept --repo <repo>`.
 - In a known production repo it knows the repo by its saved link, not by git settings an agent could change: a renamed
   origin, a new url beside the old pushurl, or a new top from `core.worktree` keeps the repo known, and while git's top is
