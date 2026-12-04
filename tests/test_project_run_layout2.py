@@ -43,6 +43,8 @@ class Layout2Case(RepoCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         patch = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home.name, "ENGINEERING_LOOP_SPECS": "",
+                                             "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+                                             "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
                                              **PERSON})
         patch.start()
         self.addCleanup(patch.stop)
