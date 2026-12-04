@@ -102,17 +102,32 @@ def home():
     return os.environ.get(ENV_HOME) or os.path.join(os.path.expanduser("~"), ".engineering-loop")
 
 
+GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
+
+
+def asked_git(repo, *args):
+    """Run a git command and return its finished process; while the gate's hook runs, each question is asked once."""
+    def ask():
+        """Run git once."""
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
+                              errors="surrogateescape", check=False, timeout=120)
+    if GIT_CACHE is None:
+        return ask()
+    key = (repo, args)
+    if key not in GIT_CACHE:
+        GIT_CACHE[key] = ask()
+    return GIT_CACHE[key]
+
+
 def git(repo, *args):
     """Return a git command's output stripped, or None when it fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
-                            errors="surrogateescape", check=False, timeout=120)
+    result = asked_git(repo, *args)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
 def run_git(repo, *args):
     """Run a git command and return (exit code, output, error text), so a failure is never read as an empty answer."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
-                            errors="surrogateescape", check=False, timeout=120)
+    result = asked_git(repo, *args)
     return result.returncode, result.stdout.strip(), result.stderr.strip()
 
 

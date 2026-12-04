@@ -41,6 +41,7 @@ REQUIRED = {
     "spec-gap": ("task", "why"),
 }
 PLAN_GAP_LIMIT = 3
+LINE_END = re.compile(r"\r\n|\r|\n")
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
@@ -757,9 +758,14 @@ def save_findings(args):
     return 0
 
 
+def file_lines(text):
+    """Return a findings file's lines, split at line ends only; U+2028 and U+2029 stay inside their row."""
+    return LINE_END.split(text)
+
+
 def check_findings(text, name):
     """Return ((blocking, non-blocking), message) when the text is finding rows then its count line, and they match."""
-    numbered = [(number, line.rstrip()) for number, line in enumerate(text.splitlines(), 1) if line.strip()]
+    numbered = [(number, line.rstrip()) for number, line in enumerate(file_lines(text), 1) if line.strip()]
     counted = COUNT_LINE.match(numbered[-1][1]) if numbered else None
     if not counted:
         return None, f"findings: REFUSED ({name} does not end with the line 'findings: N blocking, M non-blocking')"
@@ -798,7 +804,7 @@ def findings(args):
 
 def blocking_lines(text):
     """Return the 'blocking:' rows of a findings file, whole, in order."""
-    rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in text.splitlines()]
+    rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in file_lines(text)]
     return [line for row, line in rows if row and row.group(1).lower() == "blocking"]
 
 
@@ -842,7 +848,7 @@ def recheck(args):
     done = {line for event in events if event["kind"] == "recheck" and event["task"] == args.task
             for line in event.get("lines", [])}
     withdrawn, stood = [], []
-    for number, raw in enumerate(read_text(args.reply).splitlines(), 1):
+    for number, raw in enumerate(file_lines(read_text(args.reply)), 1):
         line = raw.strip()
         if not line or COUNT_LINE.match(line):
             continue

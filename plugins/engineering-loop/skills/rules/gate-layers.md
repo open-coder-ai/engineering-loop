@@ -49,7 +49,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
-  (under a lock; a call that cannot take it within 10 seconds is not counted), and `dry_run.py report` checks it.
+  (under a lock; a call waits while the lock changes hands, and is not counted, saying so on stderr, when one holder
+  keeps it 10 seconds or a quarter of the hook's time is spent), and `dry_run.py report` checks it.
   Still holds: the driver's checks; the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
 - **A person's step taken without the person.** `check_backlog.py approve`, `project_run.py accept` and `unpark` run

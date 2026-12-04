@@ -235,8 +235,7 @@ class within:
 
 def git(repo, *args, check=True):
     """Return a git command's output, or None when it fails and check is off."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
-                            errors="surrogateescape", check=False, timeout=120)
+    result = loop_paths.asked_git(repo, *args)
     if result.returncode != 0:
         if check:
             raise CannotCheck(f"git {' '.join(args)}: {result.stderr.strip()}")
@@ -635,8 +634,10 @@ def mark_hook_seen(repo):
 
     hook_judged calls it once for every tool call the hook matcher sends whose input it can read, before the call is
     judged. Each count is read and rewritten under hook-seen.json.lock, so calls made at the same time each count
-    once. A lock older than 30 seconds is taken over; a call that cannot take the lock within 10 seconds, or within
-    the hook's time, is not counted.
+    once. A call waits while the lock changes hands, however long the queue of calls before it: a queue is not a
+    stuck lock. A lock older than 30 seconds is taken over; a call is not counted, and says so on stderr, when one
+    holder keeps the lock 10 seconds, or once it has used a quarter of the hook's time (10 of 40 seconds), which is
+    kept to judge the call.
     """
     try:
         root = loop_paths.production_root(repo)
@@ -646,14 +647,23 @@ def mark_hook_seen(repo):
         path = os.path.join(loop_paths.home(), "hook-seen.json")
         lock, owner = path + ".lock", os.urandom(16).hex()
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        give_up = min(time.monotonic() + 10, CLOCK["deadline"] or float("inf"))
+        last_holder, changed = None, time.monotonic()
         while True:
             try:
                 handle = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 break
             except OSError as error:
-                if not loop_paths.lock_busy(error) or time.monotonic() > give_up:
+                if not loop_paths.lock_busy(error):
                     return
+            holder = lock_holder(lock)
+            now = time.monotonic()
+            if holder != last_holder:
+                last_holder, changed = holder, now
+            if now - changed > 10 or now > (CLOCK["deadline"] or float("inf")) - HOOK_BUDGET * 3 / 4:
+                print("engineering loop: hook call not counted in hook-seen.json: "
+                      + ("the hook's time is needed to judge the call" if now - changed <= 10 else
+                         "one holder has kept its lock 10 seconds"), file=sys.stderr)
+                return
             try:
                 if time.time() - os.path.getmtime(lock) > 30:
                     os.remove(lock)
@@ -695,6 +705,15 @@ def mark_hook_seen(repo):
                 pass
     except OSError:
         return
+
+
+def lock_holder(lock):
+    """Return the owner a lock file names, '' while its taker has not written it yet, or None when there is none."""
+    try:
+        with open(lock, encoding="ascii", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return None
 
 
 def hook_environment(root):
@@ -3944,7 +3963,7 @@ def hook():
     try:
         return hook_judged()
     finally:
-        gate_trust.CACHE = None
+        gate_trust.CACHE = loop_paths.GIT_CACHE = None
 
 
 def hook_judged():
@@ -3972,7 +3991,7 @@ def hook_judged():
     reason = ""
     try:
         with within(HOOK_BUDGET):
-            gate_trust.CACHE = {}
+            gate_trust.CACHE, loop_paths.GIT_CACHE = {}, {}
             mark_hook_seen(repo)
             moved = gate_trust.moved_top(repo, known)
             if moved:

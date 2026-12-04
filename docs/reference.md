@@ -65,7 +65,9 @@ permission mode word; a strict run with this override is refused unless the comm
 ### `preflight.py`
 
 `python <plugin>/scripts/preflight.py check <project>`. Thirteen readiness checks, one `PASS`, `FAIL` or `SKIP` line
-each; it fixes nothing. Flags: `--repo`, `--specs`, `--gh`, `--agent`, `--agent-command`, `--timeout`. Check 11
+each; it fixes nothing. `preflight.py repo <project>` runs only the repository checks (2, 3, 5 and 6) and needs no
+approval or backlog: intake runs it before it writes the backlog. There a command marked to wait for a skeleton item
+fails, and the commands must run on the clone's HEAD as it is origin's default branch. Flags: `--repo`, `--specs`, `--gh`, `--agent`, `--agent-command`, `--timeout`. Check 11
 starts one real headless session unless no agent tool is on `PATH`.
 
 ### `project_verify.py`

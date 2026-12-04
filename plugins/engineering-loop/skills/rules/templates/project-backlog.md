@@ -1,6 +1,7 @@
 # Backlog: [project]
 <!-- Items in the order they should run. An ID is W and three digits. One item is one run.
-     In an empty repo the first item is a skeleton: Kind skeleton, After none. A repair item is made by the
+     With no working test command the first item is a skeleton: Kind skeleton, After none (intake bootstraps a new
+     repository before the backlog, so it has one). A repair item is made by the
      driver, never written here. Areas: api, ui, data, security, infra, dependencies, ai, docs, a pack in checks/, or none.
      Screens: the screen IDs of design.md the item builds (S1, S2), or none. Only when the folder has a design.md,
      where an item with Areas ui must have the line; with no design.md, delete the line. -->

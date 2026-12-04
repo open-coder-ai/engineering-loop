@@ -493,6 +493,14 @@ class Findings(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("2 blocking and 2 non-blocking", out)
 
+    def test_a_finding_with_a_line_or_paragraph_separator_inside_is_one_row(self):
+        for separator in (" ", " "):
+            with self.subTest(separator=hex(ord(separator))):
+                code, out = self.check(f"blocking: src/a.py:3 the loop never ends{separator}it spins on an empty "
+                                       "queue\nfindings: 1 blocking, 0 non-blocking\n")
+                self.assertEqual(code, 0, out)
+                self.assertIn("1 blocking and 0 non-blocking", out)
+
     def test_a_reply_with_no_findings_and_none_lines_passes(self):
         code, out = self.check("none: what the diff gets right: a, b.\n\n"
                                "none: the tests all assert.\n\nfindings: 0 blocking, 0 non-blocking\n")
