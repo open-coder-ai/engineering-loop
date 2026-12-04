@@ -41,6 +41,9 @@ REQUIRED = {
     "spec-gap": ("task", "why"),
 }
 PLAN_GAP_LIMIT = 3
+LINE_END = re.compile(r"\r\n|\r|\n")
+# a character str.splitlines breaks at but a findings file does not, then a row label: a row hidden inside another
+HIDDEN_ROW = re.compile(r"[\v\f\x1c-\x1e\x85\u2028\u2029]\s*(?:[-*]\s+)?\**(?:non-)?blocking\**\s*:", re.IGNORECASE)
 COUNT_LINE = re.compile(r"^`?findings: (\d+) blocking, (\d+) non-blocking`?\.?$")
 FINDING_ROW = re.compile(r"^(?:[-*]\s+)?\**(blocking|non-blocking)\**\s*:\**\s*\S", re.IGNORECASE)
 NONE_LINE = re.compile(r"^none:\s*\S", re.IGNORECASE)
@@ -757,15 +760,24 @@ def save_findings(args):
     return 0
 
 
+def file_lines(text):
+    """Return a findings file's lines, split at line ends only; U+2028 and U+2029 stay inside their row."""
+    return LINE_END.split(text)
+
+
 def check_findings(text, name):
     """Return ((blocking, non-blocking), message) when the text is finding rows then its count line, and they match."""
-    numbered = [(number, line.rstrip()) for number, line in enumerate(text.splitlines(), 1) if line.strip()]
+    numbered = [(number, line.rstrip()) for number, line in enumerate(file_lines(text), 1) if line.strip()]
     counted = COUNT_LINE.match(numbered[-1][1]) if numbered else None
     if not counted:
         return None, f"findings: REFUSED ({name} does not end with the line 'findings: N blocking, M non-blocking')"
     said = {"blocking": int(counted.group(1)), "non-blocking": int(counted.group(2))}
     rows = []
     for number, line in numbered[:-1]:
+        if HIDDEN_ROW.search(line):
+            return None, (f"findings: REFUSED ({name} line {number} has a 'blocking:' or 'non-blocking:' label after "
+                          f"a line or paragraph separator inside it; each finding goes on its own line: "
+                          f"{line[:80]!r})")
         row = FINDING_ROW.match(line)
         if row:
             rows.append(row.group(1).lower())
@@ -798,8 +810,8 @@ def findings(args):
 
 def blocking_lines(text):
     """Return the 'blocking:' rows of a findings file, whole, in order."""
-    rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in text.splitlines()]
-    return [line for row, line in rows if row and row.group(1).lower() == "blocking"]
+    rows = [(FINDING_ROW.match(line.strip()), line.strip()) for line in file_lines(text)]
+    return [line for row, line in rows if row and row.group(1).lower() == "blocking" or HIDDEN_ROW.search(line)]
 
 
 def reply_refusal(args, events, reply_rel, answered):
@@ -842,7 +854,7 @@ def recheck(args):
     done = {line for event in events if event["kind"] == "recheck" and event["task"] == args.task
             for line in event.get("lines", [])}
     withdrawn, stood = [], []
-    for number, raw in enumerate(read_text(args.reply).splitlines(), 1):
+    for number, raw in enumerate(file_lines(read_text(args.reply)), 1):
         line = raw.strip()
         if not line or COUNT_LINE.match(line):
             continue
