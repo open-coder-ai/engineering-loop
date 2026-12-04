@@ -14,6 +14,7 @@ from gate_project_paths import init_moves, written
 from gate_project_push import push_moves
 from gate_project_read import Unread, read
 from gate_project_state import bare_of, state_of  # noqa: F401
+from gate_project_stored import kept
 
 LEAVES = {"merge": ("abort", "quit"), "rebase": ("abort", "quit", "show-current-patch", "edit-todo"),
           "cherry-pick": ("abort", "quit"), "revert": ("abort", "quit"), "am": ("abort", "quit", "show-current-patch")}
@@ -32,7 +33,7 @@ def git_refusals(word, args, state, options=()):
         if found is None:
             return []
         state = applied(state, overrides(options), found.key)
-        moved = edited(found, editor_of(options)) or moves(found, state)
+        moved = edited(found, editor_of(options)) or kept(found, state, options) or moves(found, state)
     except Unread as error:
         return refusal(UNREAD.format(what=str(error)))
     return refusal(f"git {found.key} {moved}") if moved else []
