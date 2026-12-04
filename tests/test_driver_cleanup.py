@@ -1,5 +1,6 @@
 """Tests for the clean-up items D1 made to the driver's checks: what a check that could not run is read as."""
 import io
+import json
 import os
 import subprocess
 import sys
@@ -129,6 +130,24 @@ class PinUnreadable(unittest.TestCase):
                     mock.patch.object(project_run, "take_lock"), mock.patch.object(project_run, "drop_lock"), \
                     self.assertRaisesRegex(project_run.Refused, "cannot be read to pin them: denied"):
                 project_run.accept(args)
+
+
+class ItemFieldsNoNewline(unittest.TestCase):
+    """C15: item.json fields are matched whole: a trailing newline is not part of an item, a branch or a hash."""
+
+    GOOD = {"item": "W001", "base": "project/demo", "approval": "a" * 64}
+
+    def test_a_field_with_a_trailing_newline_is_refused(self):
+        self.assertEqual(loop_paths.parse_item(json.dumps(self.GOOD), "item.json"), self.GOOD)
+        for field in self.GOOD:
+            with self.subTest(field), self.assertRaises(loop_paths.NotSet):
+                loop_paths.parse_item(json.dumps({**self.GOOD, field: self.GOOD[field] + "\n"}), "item.json")
+
+    def test_the_slug_and_the_names_have_no_trailing_newline_either(self):
+        for pattern, value in ((loop_paths.SLUG, "demo"), (loop_paths.ITEM_ID, "R2"),
+                               (loop_paths.PROJECT_BRANCH, "project/x"), (loop_paths.APPROVAL, "0" * 64)):
+            self.assertTrue(pattern.match(value))
+            self.assertFalse(pattern.match(value + "\n"), pattern.pattern)
 
 
 if __name__ == "__main__":
