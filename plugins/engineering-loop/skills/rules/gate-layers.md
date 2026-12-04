@@ -44,8 +44,19 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `checkout`, `switch`, `restore`, `branch`, `worktree add` and `rebase`), a setting whose value git runs that is not
   on the settings list. Still holds: the driver's merge check and final gate; the person.
 - **Records rewritten together between runs.** A program that rewrites the status files, the driver's hash record
-  and its anchors in the loop home between two driver runs. Still holds: the approval hash and the tests locks in the
-  specs repo's history, the merge check on a fresh checkout; the person.
+  and its anchors in the loop home between two driver runs, or between two `project_step.py` steps. A step checks
+  the record when it starts and before each write: one edited in place since the step last wrote it (its hashes, its
+  anchor, the process it names) stops the step, and so does a status that does not fit the recorded anchor. A record
+  rewritten whole, with its write count moved on, reads as another step's write. Still holds: the approval hash and
+  the tests locks in the specs repo's history, the merge check on a fresh checkout; the person.
+- **A step or the driver pointed at another loop home.** `project_step.py`, like `project_run.py`, reads its hash
+  record, its lock and its session markers from `ENGINEERING_LOOP_HOME`, and the specs repo from
+  `ENGINEERING_LOOP_SPECS`. A caller that sets one to a folder it wrote, holding a record with the hashes and the
+  anchor of an edited `status.json`, has that status adopted: `run --item` then delivered an item whose dependency
+  never ran (reproduced). Another home is refused only while it holds no record that fits the status. No gate rule
+  refuses the variables yet. The same caller, deleting an item's session marker there, hides a session whose run was
+  killed before the status named it. Still holds: the approval hash, the tests locks, the merge check on a fresh
+  checkout and the suite before each merge; the person's review of the project branch at merge.
 - **A session without the mark.** If Claude Code does not hand the driver's launch environment to the hook, an item
   session is judged as a person's, and a repo the loop does not know is not judged. For every call the matcher sends
   on a loop branch of a production repo whose input it can read, the hook counts what it saw in `hook-seen.json`
