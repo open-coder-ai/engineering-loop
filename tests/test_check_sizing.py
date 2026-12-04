@@ -53,12 +53,15 @@ class IsTest(unittest.TestCase):
                      "specs/plan.md", "src/Footest.java"):
             self.assertFalse(check_sizing.is_test(path), path)
 
-    def test_a_document_in_a_spec_folder_is_not_a_test_but_a_spec_helper_still_is(self):
+    def test_a_document_under_a_docs_folder_in_a_spec_folder_is_not_a_test(self):
         """D2: docs/spec/*.md was an unlocked test, so A10.11 parked an item that only wrote a spec document."""
-        for path in ("docs/spec/api.md", "spec/README.md", "docs/spec/notes.TXT", "app/spec/design.rst"):
+        for path in ("docs/spec/api.md", "docs/v2/spec/design.rst", "doc/spec/notes.TXT"):
             self.assertFalse(check_sizing.is_test(path), path)
-        for path in ("spec/helper.rb", "docs/spec/example.py", "spec/fixtures/data.json", "tests/notes.md",
-                     "spec/models/user_spec.rb"):
+
+    def test_everything_else_in_a_spec_or_tests_folder_stays_a_test_whatever_its_extension(self):
+        for path in ("spec/fixtures/expected.txt", "spec/fixtures/a.md", "spec/README.md", "spec/data/x.rst",
+                     "spec/snap.markdown", "spec/helper.rb", "docs/spec/example.py", "docs/spec/fixtures/a.json",
+                     "tests/notes.md", "docs/tests/a.md", "test/golden/b.txt", "spec/models/user_spec.rb"):
             self.assertTrue(check_sizing.is_test(path), path)
 
 

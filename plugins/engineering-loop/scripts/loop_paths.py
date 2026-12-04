@@ -608,9 +608,9 @@ def waiting_out_index_lock(attempt):
     Another run committing to the same repo holds index.lock for a moment; that is waited out, any other failure
     (and a lock still held after INDEX_LOCK_TRIES tries) is returned as it is, for the caller to refuse.
     """
-    for _ in range(INDEX_LOCK_TRIES):
+    for tried in range(1, INDEX_LOCK_TRIES + 1):
         code, said = attempt()
-        if code == 0 or "index.lock" not in said:
+        if code == 0 or "index.lock" not in said or tried == INDEX_LOCK_TRIES:
             break
         time.sleep(INDEX_LOCK_PAUSE)
     return code, said

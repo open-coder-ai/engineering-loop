@@ -97,13 +97,16 @@ DOCUMENT = re.compile(r"\.(md|markdown|rst|txt|adoc)$", re.IGNORECASE)
 def is_test(path):
     """Say whether a path is a test file: in a tests folder (tests, test, __tests__, spec), or named like a test.
 
-    A document in a spec folder (docs/spec/api.md) is a spec, not a test: it needs no tests lock.
+    One exception: a document under a docs folder that only sits in a spec folder (docs/spec/api.md) is a spec, not a
+    test, so it needs no tests lock. Fixtures and documents in any other spec or tests folder stay tests.
     """
     parts = path.split("/")
-    if {"tests", "test", "__tests__"} & set(parts[:-1]):
+    folders = set(parts[:-1])
+    if folders & {"tests", "test", "__tests__"}:
         return True
-    in_spec = "spec" in parts[:-1] and not DOCUMENT.search(parts[-1])
-    return in_spec or bool(TEST_NAME.match(parts[-1]))
+    if "spec" in folders:
+        return not (DOCUMENT.search(parts[-1]) and folders & {"docs", "doc"})
+    return bool(TEST_NAME.match(parts[-1]))
 
 
 def outside_module(repo, block, files):
