@@ -1,4 +1,4 @@
-"""Make the driver's checks around one item's sub-agent: start the project, begin an item, deliver it."""
+"""Run the driver's own steps one at a time, so the lead session orchestrates and Python keeps every check."""
 import os
 import sys
 
@@ -16,55 +16,31 @@ if __name__ == "__main__":  # run only the plugin's source, as project_run.py do
     sys.dont_write_bytecode = True
 
 import argparse
-import re
-import time
-import uuid
+import contextlib
+import copy
 
-import loop_paths
 import project_run as run
+import project_sync as sync
 import project_trust
 from loop_md import console_replace
 
-MODE = "sub-agent"  # how the totals count a session the project session's sub-agent ran
-STEP = "step"  # an item's begin record in status.json: deliver needs one, and begin refuses a second
 
-
-class OutOfOrder(run.Refused):
-    """A step called out of order: refused, and the project is not marked stopped."""
-
-
-def slug_of(item, backlog):
-    """Return the spec folder slug for an item: its backlog title, lowercased, else its id."""
-    title = next((one["title"] for one in backlog if one["id"] == item), "") or ""
-    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40].strip("-")
-    return slug if loop_paths.SLUG.match(slug) else item.lower()
-
-
-def reserve(ctx, status, item, backlog):
-    """Reserve the item's spec folder and loop/ branch as `loop_paths.py reserve --item --base` does; return it."""
-    slug, token = slug_of(item, backlog), uuid.uuid4().hex
-    record = {"item": item, "base": status["branch"], "approval": loop_paths.approval_hash(ctx)}
-    try:
-        number, name = loop_paths.claim(ctx, slug, token, item=record)
-        if run.run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0:
-            number, name = loop_paths.publish(ctx, number, name, slug, token, record)
-    except loop_paths.Failed as error:
-        raise run.Refused(f"cannot reserve {item}'s spec folder: {error}")
-    return os.path.join(ctx["folder"], name)
+class NotNow(run.Refused):
+    """A step the project is not ready for: refused, and the project is not marked stopped."""
 
 
 def guarded(ctx, status, step):
     """Run a step as the driver's loop runs an item: a stop is recorded and published, a refusal recorded too."""
-    status["stopped"] = None
     try:
         return step()
-    except OutOfOrder:
+    except NotNow:
         raise
     except run.Stopped as stop:
-        status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
-        run.save(ctx, status, force=True)
-        reason, needs = status["stopped"]["reason"], status["stopped"]["needs"]
-        run.publish(ctx, f"project status: stopped, {reason}")
+        with run.synced(ctx, status):  # the specs repo commit too: one git writer at a time
+            status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+            run.save(ctx, status, force=True)
+            reason, needs = status["stopped"]["reason"], status["stopped"]["needs"]
+            run.publish(ctx, f"project status: stopped, {reason}")
         print(f"stopped: {reason}; needed: {needs}")
         return 1
     except run.Refused as error:
@@ -73,109 +49,132 @@ def guarded(ctx, status, step):
         raise
 
 
+def load(ctx, backlog):
+    """Load the status through resume's checks (hash record, anchor, plugin pin, backlog); refuse a stopped one."""
+    status = run.reopen_project(ctx, backlog, one_session=False)
+    ctx["sync_base"] = copy.deepcopy(status)
+    if status.get("stopped"):
+        raise NotNow(f"the project is stopped ({status['stopped']['reason']}); needed: "
+                     f"{status['stopped']['needs']}; then project_step.py resume")
+    return status
+
+
 def start(ctx, backlog, args):
     """Start the project as the driver's start does (pin, approval, preflight, project branch); run no item."""
-    status = run.open_project(ctx, backlog)
-    print(f"started: project branch {status['branch']}; next: project_step.py begin --item [the next item]")
+    with run.synced(ctx):
+        status = run.open_project(ctx, backlog)
+    print(f"started: project branch {status['branch']}; next: project_step.py tip")
     return 0
 
 
-def begin(ctx, backlog, args):
-    """Make every check the driver makes before an item session; record the item begun and print its folders."""
-    status = run.reopen_project(ctx, backlog)
-    held = next((name for name, entry in status["items"].items() if entry.get(STEP)), None)
-    if held:
-        raise OutOfOrder(f"{held} is begun and not delivered: run project_step.py deliver --item {held} first")
-    return guarded(ctx, status, lambda: open_step(ctx, status, backlog, args.item))
+def resume(ctx, backlog, args):
+    """Carry on after a stop or a crash, as the driver's resume does before its loop: clear the stop, check again."""
+    with run.synced(ctx):
+        status = run.reopen_project(ctx, backlog, one_session=False)
+        live = sync.live_runs(status)
+        if live:
+            raise run.Refused(f"items are still running ({', '.join(live)}): resume once their runs have ended")
+        status["stopped"] = None
+        return guarded(ctx, status, lambda: resumed(ctx, status))
 
 
-def open_step(ctx, status, backlog, item):
-    """Check, in the driver's order, that this item is the next one; count its session and record it begun."""
-    chosen, prompt = run.next_item(ctx, status, backlog)
-    if chosen is None:
-        raise OutOfOrder("no item is left to begin: run project_run.py finish for the final record")
-    if chosen != item:
-        raise OutOfOrder(f"{item} is not the next item: the driver's order begins {chosen} now")
-    entry, spec = run.open_item(ctx, status, item)
-    session = not run.result_of(spec, item)
-    if session:
-        why, spec = run.attempt_check(ctx, entry, spec)
-        if why:
-            entry.update(state="failed", reason=why)
-            run.end_item(ctx, status, item, entry, spec)
-            return 1
-        run.check_project(ctx, status["approval"])  # the agent does not check at step 0
-        run.budget_stop(ctx, status)  # what run_session checks before any launch
-        run.check_plugin(status, ctx)
-        spec = spec or reserve(ctx, status, item, backlog)
-        entry["attempts"] += 1
-        totals = status["totals"]
-        totals["sessions"] += 1
-        totals.setdefault("modes", {})[MODE] = totals.get("modes", {}).get(MODE, 0) + 1
-        entry.setdefault("session_modes", []).append(MODE)
-        ctx["last_session"] = {"item": item, "session_id": "not yet given (a sub-agent)", "number": totals["sessions"]}
-    entry[STEP] = {"at": run.now(), "clock": time.time(), "attempt": entry["attempts"], "session": session}
-    run.save(ctx, status)
-    name = os.path.basename(spec)
-    print(f"begun: {item} attempt {entry['attempts']}" + ("" if session else " (its result is in: deliver it)"))
-    print(f"spec folder: {spec}\nbranch: loop/{name}\nbase: {status['branch']} at {entry['base']}")
-    print(f"work in: {ctx['production']}\nprompt: {prompt}")
-    print(f"then: project_step.py deliver --item {item} [--session the sub-agent's session id]")
-    return 0
-
-
-def deliver(ctx, backlog, args):
-    """Make every check the driver makes after an item session, and deliver a merged result as the driver does."""
-    status = run.reopen_project(ctx, backlog)
-    entry = status["items"].get(args.item)
-    if not isinstance(entry, dict) or not entry.get(STEP):
-        raise OutOfOrder(f"{args.item} has no begin record: run project_step.py begin --item {args.item} first")
-    return guarded(ctx, status, lambda: close_step(ctx, status, args.item, entry, args.session))
-
-
-def count_step(ctx, status, item, entry, session_id):
-    """Add the item's time and, once, its session's usage: from its transcripts when given an id, else unmeasured."""
-    step = entry[STEP]
-    if step.get("counted"):
-        return
-    if step.get("session"):
-        entry["elapsed"] = (entry.get("elapsed") or 0.0) + max(0.0, time.time() - step["clock"])
-        recovered = run.recover_usage(session_id, step["clock"] - 5) if session_id else None
-        run.add_usage(status["totals"], "", recovered)  # no output: unmeasured unless the transcripts say
-        if session_id:
-            entry.setdefault("session_ids", []).append(session_id)
-            ctx["last_session"] = {"item": item, "session_id": session_id, "number": status["totals"]["sessions"]}
-    step["counted"] = True
-    run.save(ctx, status)  # a rerun after a crash from here on counts nothing twice
-
-
-def close_step(ctx, status, item, entry, session_id):
-    """Judge the item's result and deliver it through the driver's own path; return the exit code."""
-    run.check_project(ctx, status["approval"])  # what the driver's loop checks first, every time round
-    count_step(ctx, status, item, entry, session_id)
-    run.reconcile_delivery(ctx, status)  # a delivery cut off by a crash is settled first
+def resumed(ctx, status):
+    """Run resume's checks and the preflight, its probe session counted; save and say what is next."""
+    run.check_project(ctx, status["approval"])
+    run.reconcile_delivery(ctx, status)
     run.retry_locks(ctx, status)
-    if entry["state"] in run.FINAL:
-        entry.pop(STEP)
+    run.budget_stop(ctx, status)  # before the preflight: its probe is a paid session
+    run.run_preflight(ctx, status=status)
+    run.save(ctx, status)
+    print(f"resumed: {run.item_states(status)}; next: project_step.py tip")
+    return 0
+
+
+def tip(ctx, backlog, args):
+    """Run the suite on the project branch tip; red registers one repair item, red after a repair stops."""
+    with run.synced(ctx):
+        status = load(ctx, backlog)
+        return guarded(ctx, status, lambda: tipped(ctx, status))
+
+
+def tipped(ctx, status):
+    """Check the tip (run.check_tip), record a green one for run, or ready the repair item it registered."""
+    repair = (status.get("repair") or {}).get("item")
+    if repair and status["items"][repair]["state"] not in run.FINAL:
+        raise NotNow(f"the repair item {repair} has not run yet: project_step.py run --item {repair}")
+    run.check_project(ctx, status["approval"])
+    name = run.check_tip(ctx, status)
+    if name:
+        status["items"][name]["state"] = "ready"
         run.save(ctx, status)
-        print(f"{item}: {entry['state']}")
-        return 0 if entry["state"] == "merged" else 1
-    spec = run.spec_for(ctx, item, entry["floor"])
-    run.record_item_lock(ctx, spec)  # the first hash of each locked test, kept outside the specs repo
-    step, hours = entry.pop(STEP), ctx["cfg"]["hours"]
-    if not run.result_of(spec, item):
-        why, _ = run.attempt_check(ctx, entry, None)
-        if not why:
+        print(f"tip: red; repair item {name} registered; next: project_step.py run --item {name}")
+        return 1
+    status["tip_green"] = [run.project_tip(ctx, status), run.suite_of(ctx, status)]
+    run.save(ctx, status)
+    print(f"tip: green at {status['tip_green'][0][:12]}; items ready: {', '.join(ready(status)) or 'none'}")
+    return 0
+
+
+def ready(status):
+    """Return the items a run may start now: ready or running, the repair item alone while there is one."""
+    repair = (status.get("repair") or {}).get("item")
+    names = [repair] if repair else list(status["items"])
+    return [name for name in names if status["items"][name]["state"] in ("ready", "running")]
+
+
+def run_item(ctx, backlog, args):
+    """Run one item as the driver does: its checks, its own session, its delivery. One item per call."""
+    item = args.item
+    sync.install(ctx, own=[item])
+    with run.synced(ctx):
+        status = load(ctx, backlog)
+        code = guarded(ctx, status, lambda: claimed(ctx, status, backlog, item))
+        ctx["sync_base"] = copy.deepcopy(status)
+    if code:
+        return code
+    try:
+        return guarded(ctx, status, lambda: drive(ctx, status, item))
+    finally:
+        with run.synced(ctx, status):
+            (status.get(sync.RUNS) or {}).pop(item, None)
             run.save(ctx, status)
-            print(f"{item}: no result.json; begin it again (attempt {entry['attempts'] + 1} of 2)")
-            return 1
-        entry.update(state="failed", reason=why)
-    elif step.get("session") and entry["elapsed"] > hours * 3600:  # the driver ends a session there; nothing ends this
-        entry.update(state="failed", reason=f"the item's time limit of {hours:g} hours is used up: its result came "
-                                            "after it")
-    else:
-        run.judge_result(ctx, status, item, entry, spec)
-    run.end_item(ctx, status, item, entry, spec)
+
+
+def claimed(ctx, status, backlog, item):
+    """Make the checks the driver's loop makes before an item, then mark it running as this process's run."""
+    if os.path.exists(ctx["stop_file"]):
+        with contextlib.suppress(OSError):
+            os.remove(ctx["stop_file"])
+        raise run.Stopped("a stop request was left", "a person to resume")
+    if item in sync.live_runs(status):
+        raise NotNow(f"{item} is already running in another project_step.py run")
+    run.check_project(ctx, status["approval"])
+    run.reconcile_delivery(ctx, status)
+    run.retry_locks(ctx, status)
+    run.budget_stop(ctx, status)
+    if status["streak"] >= ctx["cfg"]["stop_after"]:
+        raise run.Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
+    run.settle(status, backlog)
+    if item not in ready(status):
+        state = (status["items"].get(item) or {}).get("state", "not an item of this project")
+        raise NotNow(f"{item} cannot run now ({state}); items that can: {', '.join(ready(status)) or 'none'}")
+    if item != (status.get("repair") or {}).get("item"):
+        green = status.get("tip_green") or [None, None]
+        if green != [run.project_tip(ctx, status), run.suite_of(ctx, status)]:
+            raise NotNow("the project branch tip has not been checked green since it moved: project_step.py tip")
+    sync.claim(status, item)
+    run.open_item(ctx, status, item)
+    return 0
+
+
+def drive(ctx, status, item):
+    """Drive the item through the driver's own path (drive_item); a green delivery leaves its tip checked."""
+    run.drive_item(ctx, status, item, run.item_prompt(status, item))
+    entry = status["items"][item]
+    if entry["state"] == "merged" and ctx.get("suite_green"):
+        with run.synced(ctx, status):
+            status["tip_green"] = [ctx["suite_green"][0], list(ctx["suite_green"][1])]
+            run.save(ctx, status)
     run.stop_at_park(ctx, status, item)
     return 0 if entry["state"] == "merged" else 1
 
@@ -187,29 +186,23 @@ def main(argv=None):
     commands = parser.add_subparsers(dest="command", required=True)
     for name, function, text in (
         ("start", start, "start the project as project_run.py start does, and run no item"),
-        ("begin", begin, "check that the item is the next one and record it begun; print what its sub-agent needs"),
-        ("deliver", deliver, "check the item's result and deliver it into the project branch, as the driver does"),
+        ("resume", resume, "after a stop or a crash: clear the stop and make resume's checks and preflight again"),
+        ("tip", tip, "run the suite on the project branch tip; a red tip registers one repair item"),
+        ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
     ):
         sub = commands.add_parser(name, help=text)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
-        sub.add_argument("--backlog-check", help="command line of the approval check; test and sandbox only")
-        sub.add_argument("--preflight", help="command line of the preflight check; test and sandbox only")
-        sub.add_argument("--gate-check", help="command line of the merge check; test and sandbox only")
-        if name != "start":
+        if name == "run":
             sub.add_argument("--item", required=True, help="the item, as status.json names it (W001, R001)")
-        if name == "deliver":
-            sub.add_argument("--session", help="the sub-agent's session id: its usage is read from its transcripts")
-        sub.set_defaults(run=function, agent="claude", agent_command=None, gh="gh")
+        sub.set_defaults(step=function, agent="claude", agent_command=None, gh="gh", backlog_check=None,
+                         preflight=None, gate_check=None)  # the checks are the real ones: no override here
     args = parser.parse_args(argv)
     adopted = project_trust.adopt_orphans()
     try:
         ctx, backlog = run.prepare(args)
-        run.take_lock(ctx)
-        try:
-            return args.run(ctx, backlog, args)
-        finally:
-            run.drop_lock(ctx)
+        sync.install(ctx)
+        return args.step(ctx, backlog, args)
     except run.Stopped as halt:
         print(f"stopped: {halt.reason}; needed: {halt.needs}")
         return 1

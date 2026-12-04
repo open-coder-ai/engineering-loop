@@ -17,7 +17,6 @@ HELPERS = {
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py",
 }
-UNWIRED = {"project_step.py"}  # runnable, not yet named by a skill (plan C3c); the test below fails once one is
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
 SCRIPT_IN_SPAN = re.compile(r"(\w+\.py)\"?\s*(.*)$")
@@ -153,8 +152,7 @@ class ScriptInvocations(unittest.TestCase):
 
     def test_the_extractor_finds_invocations_of_every_runnable_script(self):
         invoked = {script for _, script, words in self.found if words}
-        self.assertEqual(invoked, set(shipped_scripts()) - HELPERS - UNWIRED)
-        self.assertEqual(UNWIRED & invoked, set(), "a skill now runs it: take it out of UNWIRED")
+        self.assertEqual(invoked, set(shipped_scripts()) - HELPERS)
         self.assertGreater(len(self.found), 25)
 
     def test_every_subcommand_flag_and_fixed_word_is_accepted_by_the_script(self):

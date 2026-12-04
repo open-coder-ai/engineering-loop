@@ -991,6 +991,13 @@ def render(status):
 LOCK_NAME = "tests-lock.json"  # the project tests lock: recorded once the driver has committed it
 
 
+def synced(ctx, status=None):
+    """Return what guards one write of the status or the hash record: project_step's project lock and merge
+    (ctx["sync"]) when steps run beside each other; nothing for the driver, which is the only writer."""
+    hook = (ctx or {}).get("sync")
+    return hook(ctx, status) if hook else contextlib.nullcontext()
+
+
 def tracked(ctx):
     """Return (name, path) of each file whose hash the driver records: the status files and the project tests lock."""
     return [("status.json", ctx["status"]), ("status.md", ctx["status_md"]), (LOCK_NAME, lock_path(ctx))]
@@ -1066,7 +1073,8 @@ def keep_changed(ctx, names):
 
 def check_state(ctx, keep=True):
     """Raise StateChanged when status.json or status.md was changed by anything but the driver."""
-    names = changed_state(ctx)
+    with synced(ctx):
+        names = changed_state(ctx)
     if names:
         raise state_stop(ctx, names, keep_changed(ctx, names) if keep else
                          f"then run {accept_command(ctx)} to accept the files as they are, and resume")
@@ -1093,10 +1101,11 @@ def mark_lock_update(ctx, name):
     """Note in the hash record that the driver is adding an item's tests to the lock (None: the update is done)."""
     if not ctx.get("state"):
         return
-    state = read_json(ctx["state"]) or {}
-    state["lock_update"] = name
-    os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
-    write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+    with synced(ctx):
+        state = read_json(ctx["state"]) or {}
+        state["lock_update"] = name
+        os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+        write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
 
 def record_state(ctx, files, replace=False, anchor=None, pending=None):
@@ -1108,23 +1117,24 @@ def record_state(ctx, files, replace=False, anchor=None, pending=None):
     """
     if not ctx.get("state"):
         return
-    state = read_json(ctx["state"]) or {}
-    before = ctx.get("written")
-    if before is None:
-        before = state.get("files") if isinstance(state.get("files"), dict) else {}
-    state["files"] = {**({} if replace else before), **files}
-    ctx["written"] = dict(state["files"])
-    if anchor is not None:
-        state["anchor"] = ctx["anchor"] = anchor
-        state.pop("pending", None)
-    if pending is not None:
-        state["pending"] = pending
-    if ctx.get("last_session"):
-        state["last_session"] = ctx["last_session"]
-    if ctx.get("plugin_files"):
-        state["plugin_files"] = ctx["plugin_files"]  # the files behind the pin, by path
-    os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
-    write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+    with synced(ctx):
+        state = read_json(ctx["state"]) or {}
+        before = ctx.get("written")
+        if before is None:
+            before = state.get("files") if isinstance(state.get("files"), dict) else {}
+        state["files"] = {**({} if replace else before), **files}
+        ctx["written"] = dict(state["files"])
+        if anchor is not None:
+            state["anchor"] = ctx["anchor"] = anchor
+            state.pop("pending", None)
+        if pending is not None:
+            state["pending"] = pending
+        if ctx.get("last_session"):
+            state["last_session"] = ctx["last_session"]
+        if ctx.get("plugin_files"):
+            state["plugin_files"] = ctx["plugin_files"]  # the files behind the pin, by path
+        os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+        write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
 
 def save(ctx, status, force=False):
@@ -1133,26 +1143,27 @@ def save(ctx, status, force=False):
     A file changed since the driver's last write raises StateChanged first. With force (a stop or an error is being
     recorded) the driver's own status is written over it anyway, the changed copy is kept, and the stop says so.
     """
-    names = changed_state(ctx)
-    if names and not force:
-        raise state_stop(ctx, names, keep_changed(ctx, names))
-    if names:
-        stop = state_stop(ctx, names, keep_changed(ctx, names))
-        status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
-    totals = status["totals"]
-    totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
-    totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
-        totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
-    totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
-    texts = {"status.json": json.dumps(status, indent=2) + "\n", "status.md": render(status)}
-    hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in texts.items()}
-    before = (read_json(ctx["state"]) or {}).get("files") or {} if ctx.get("state") else {}
-    anchor = project_trust.anchor_of(status)
-    record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts},
-                 pending={**hashes, "anchor": anchor})  # a save cut off from here on is completed by resume
-    write_atomic(ctx["status"], texts["status.json"])
-    write_atomic(ctx["status_md"], texts["status.md"])
-    record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=anchor)
+    with synced(ctx, status):
+        names = changed_state(ctx)
+        if names and not force:
+            raise state_stop(ctx, names, keep_changed(ctx, names))
+        if names:
+            stop = state_stop(ctx, names, keep_changed(ctx, names))
+            status["stopped"] = {"reason": stop.reason, "needs": stop.needs}
+        totals = status["totals"]
+        totals["agent_runs"] = sum(item["agent_runs"] for item in status["items"].values())
+        totals["tokens_lower_bound"] = totals.get("sessions_measured", 0) < totals.get("sessions", 0) or bool(
+            totals.get("sessions_recovered"))  # a session killed mid-message misses its last message
+        totals["usd_lower_bound"] = totals.get("sessions_costed", 0) < totals.get("sessions", 0)
+        texts = {"status.json": json.dumps(status, indent=2) + "\n", "status.md": render(status)}
+        hashes = {name: hashlib.sha256(text.encode("utf-8")).hexdigest() for name, text in texts.items()}
+        before = (read_json(ctx["state"]) or {}).get("files") or {} if ctx.get("state") else {}
+        anchor = project_trust.anchor_of(status)
+        record_state(ctx, {name: [*(before.get(name) or [])[-1:], hashes[name]] for name in texts},
+                     pending={**hashes, "anchor": anchor})  # a save cut off from here on is completed by resume
+        write_atomic(ctx["status"], texts["status.json"])
+        write_atomic(ctx["status_md"], texts["status.md"])
+        record_state(ctx, {name: [hashes[name]] for name in texts}, anchor=anchor)
 
 
 def finish_save(ctx, status, record):
@@ -1779,15 +1790,16 @@ def record_item_lock(ctx, spec):
     with contextlib.suppress(OSError, ValueError, check_tests_locked.InvalidLock):
         with open(check_tests_locked.lock_path(spec), "rb") as handle:
             locks.append(check_tests_locked.parse_lock(handle.read()))
-    kept = project_trust.first_lock_hashes(kept_item_locks(ctx), name, [lock for lock in locks if lock])
-    if not kept[name]:
-        kept.pop(name)
-    ctx[ITEM_LOCKS] = kept
-    if ctx.get("state"):
-        state = read_json(ctx["state"]) or {}
-        state[ITEM_LOCKS] = kept
-        os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
-        write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
+    with synced(ctx):
+        kept = project_trust.first_lock_hashes(kept_item_locks(ctx), name, [lock for lock in locks if lock])
+        if not kept[name]:
+            kept.pop(name)
+        ctx[ITEM_LOCKS] = kept
+        if ctx.get("state"):
+            state = read_json(ctx["state"]) or {}
+            state[ITEM_LOCKS] = kept
+            os.makedirs(os.path.dirname(ctx["state"]), exist_ok=True)
+            write_atomic(ctx["state"], json.dumps(state, indent=2) + "\n")
 
 
 def unlocked_tests(ctx, spec, lock, tip, commit):
@@ -2107,8 +2119,12 @@ def drive_item(ctx, status, item, prompt):
             break
         save(ctx, status)
     else:
-        judge_result(ctx, status, item, entry, spec)
-    end_item(ctx, status, item, entry, spec)
+        with synced(ctx, status):  # steps: deliveries one at a time, each on the status as it is now
+            judge_result(ctx, status, item, entry, spec)
+            end_item(ctx, status, item, entry, spec)
+        return
+    with synced(ctx, status):
+        end_item(ctx, status, item, entry, spec)
 
 
 def open_item(ctx, status, item):
@@ -2353,6 +2369,31 @@ def next_item(ctx, status, backlog, preflight=False):
     repair = status.get("repair")
     if repair and status["items"][repair["item"]]["state"] == "running":
         return repair["item"], repair["prompt"]
+    name = check_tip(ctx, status)
+    if name:
+        return name, status["repair"]["prompt"]
+    settle(status, backlog)
+    ready = next((item for item in backlog if status["items"][item["id"]]["state"] in ("running", "ready")), None)
+    if ready is None:
+        save(ctx, status)
+        return None, True
+    return ready["id"], item_prompt(status, ready["id"])
+
+
+def item_prompt(status, item):
+    """Return the fixed prompt an item's session is started with: a repair item's own, else the backlog item's."""
+    repair = status.get("repair") or {}
+    if repair.get("item") == item:
+        return repair["prompt"]
+    return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
+
+
+def check_tip(ctx, status):
+    """Run the approved suite on the project branch tip; return the repair item it registers when red, else None.
+
+    A green tip clears the repair; a red one after a repair run stops: one repair run per failure.
+    """
+    repair = status.get("repair")
     check_orphans(status)
     tip = project_tip(ctx, status)
     note_tip(status, tip)
@@ -2360,21 +2401,15 @@ def next_item(ctx, status, backlog, preflight=False):
     failing = suite_state(ctx, status, tip)
     if failing is None:
         status["repair"] = None  # one repair run per failure: any green clears it, only back-to-back reds stop
-    elif repair:
+        return None
+    if repair:
         raise Stopped(f"the project branch is red ({failing}) after a repair run", "a person to fix the project branch")
-    else:
-        name = next_repair(status)
-        status["items"][name] = new_item()
-        status["repair"] = {"item": name, "prompt": (
-            f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
-            f"--base {status['branch']} --no-questions")}
-        return name, status["repair"]["prompt"]
-    settle(status, backlog)
-    ready = next((item for item in backlog if status["items"][item["id"]]["state"] in ("running", "ready")), None)
-    if ready is None:
-        save(ctx, status)
-        return None, True
-    return ready["id"], f"/engineering-loop:run --item {ready['id']} --base {status['branch']} --no-questions"
+    name = next_repair(status)
+    status["items"][name] = new_item()
+    status["repair"] = {"item": name, "prompt": (
+        f'/engineering-loop:run "Repair the red project branch: `{failing}` fails" --item {name} '
+        f"--base {status['branch']} --no-questions")}
+    return name
 
 
 def prepare(args):
@@ -2471,20 +2506,22 @@ def resume(args):
         drop_lock(ctx)
 
 
-def reopen_project(ctx, backlog):
+def reopen_project(ctx, backlog, one_session=True):
     """Load the saved status through every check resume makes before the loop runs again; return it.
 
-    The caller holds the driver lock.
+    The caller holds the driver lock. Without one_session a live item session does not refuse: project_step runs
+    items beside each other and checks each item's own run instead.
     """
     status = load_status(ctx)
     check_plugin(status, ctx)  # before anything of the plugin runs again
     record_lock(ctx, only_if_unrecorded=True)  # a record from before the lock was recorded at start
     session = status.get("session") or {}
-    if project_trust.same_process(session.get("pid"), session.get("start"), alive):
+    if one_session and project_trust.same_process(session.get("pid"), session.get("start"), alive):
         raise Refused(f"a session (process {session['pid']}) from the earlier driver is still running; if that "
                       "process is not a session of this project (the id was reused), set \"session\" in "
                       f"status.json to null, run {accept_command(ctx)}, then resume")
-    status["session"] = None
+    if one_session:
+        status["session"] = None
     unknown = [item["id"] for item in backlog if item["id"] not in status["items"]]
     if unknown:
         raise Refused(f"the backlog has items the status does not know: {', '.join(unknown)}")
