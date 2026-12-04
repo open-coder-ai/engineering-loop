@@ -50,7 +50,7 @@ Version 0.1.0.
   `tools/build_packaging.py`, a build for Antigravity and Goose, and a packaging check that the manifests are current
   and the version is the frozen one.
 - An optional Chock policy set (`guardrails/recommended.md` and `setup_guardrails.py`) that a person installs once per repo.
-- Workflows: CI (unit tests on Linux, on Windows when scripts change, packaging check and plugin validation), CodeQL,
+- Workflows: CI (unit tests on Linux, on Windows only when started by hand, packaging check and plugin validation), CodeQL,
   OpenSSF Scorecard, a security scan, a sign-off check on commits, stale issues, and a manual-only release.
 - Documentation: the plugin README and thirteen pages under `docs/` (getting started, installation, concepts,
   architecture, reference, mapping from Spec Kit, OpenSpec and BMAD commands, comparison, compatibility, dry runs, roadmap, decisions, standards, Chock integration), plus

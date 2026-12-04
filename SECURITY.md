@@ -2,30 +2,54 @@
 
 ## Supported versions
 
-The plugin is before 1.0 and has no tagged release yet: it is installed from this repository's default branch.
-Only the latest commit on `main` gets security fixes. The plugin's `version` is in
+The plugin is pre-release. Its version is 0.1.0 and stays frozen at that value until the maintainer starts release
+preparation (`tools/release_phase.json`); no version has been tagged or released. It is installed from this
+repository's default branch, so only the latest commit on `main` gets security fixes, and a fix lands there without
+a version change while the version is frozen. The plugin's `version` is in
 `plugins/engineering-loop/.claude-plugin/plugin.json`.
 
 | Version | Supported |
 |---|---|
-| latest on `main` | yes |
-| anything else | no |
+| latest commit on `main` (version 0.1.0, pre-release) | yes |
+| an older commit, a fork or a copy | no |
 
 ## Reporting a vulnerability
 
 The loop's skills tell an agent what to do, and its scripts and its hook run on your machine, in your repository,
 with your credentials. A vulnerability here can reach every project the loop is pointed at.
 
-- **Preferred:** open a private security advisory:
-  <https://github.com/open-coder-ai/engineering-loop/security/advisories/new>
-- Do **not** open a public issue for an exploitable finding.
-- Include: the affected file (a script, a skill, the hook, a manifest), reproduction steps, and the impact (for
-  example a push or merge to the default branch that the gate should have refused, a secret written to a log, a
-  path written outside the folder the script is meant to use, or an instruction in untrusted content that an
-  agent obeys).
+- **Report privately** through GitHub's private vulnerability reporting, which opens a draft security advisory that
+  only you and the maintainer can see:
+  <https://github.com/open-coder-ai/engineering-loop/security/advisories/new> (also linked as "Report a
+  vulnerability" on the repository's Security tab).
+- Do **not** open a public issue, pull request or discussion for an exploitable finding.
+- Include: the affected file (a script, a skill, the hook, a manifest, a workflow), the commit of `main` you tested,
+  reproduction steps, and the impact (for example a push or merge to the default branch that the gate should have
+  refused, a secret written to a log, a path written outside the folder the script is meant to use, or an
+  instruction in untrusted content that an agent obeys).
 
-The maintainer aims to acknowledge a report within 7 days. A confirmed vulnerability is
-fixed in a new plugin version and credited to the reporter unless they prefer otherwise.
+### In scope
+
+- The scripts under `plugins/engineering-loop/scripts/`, the hook under `plugins/engineering-loop/hooks/`, and the
+  gate's refusals, where a way round them is not already listed as a limit (see "What the gate does not cover").
+- The skills and agent files, where an instruction makes an agent take an action the loop says it never takes.
+- The marketplace and plugin manifests, `tools/`, `guardrails/setup_guardrails.py`, and this repository's own
+  workflows under `.github/workflows/`.
+
+### Out of scope
+
+- A bypass already listed under "Limits" in
+  [`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md) or below: it is a known limit of a guard
+  against mistakes, not a vulnerability.
+- Claude Code and the other agents themselves, their permission prompts and sandboxes; report those to their
+  vendors.
+- [Chock](https://github.com/open-coder-ai/chock) and its policies, which live in their own repository.
+
+### After you report
+
+The maintainer aims to acknowledge a report within 7 days. A confirmed vulnerability is fixed on `main` (in a new
+plugin version once the release phase is open) and credited to the
+reporter unless they prefer otherwise.
 
 ## What the gate does not cover
 

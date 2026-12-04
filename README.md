@@ -4,6 +4,13 @@
 
 Approve the plan once. Agents build on one branch under enforced guardrails. You review one pull request.
 
+**Status: pre-release.** Version 0.1.0, frozen until release preparation; nothing is tagged or released, and the
+plugin installs from `main`. It is built and validated for Claude Code on Linux; macOS is untested, Windows is not
+supported yet, and ten other agents are packaged but not tested. It is for developers who already use a coding agent
+and want it to take a feature or a small project to a pull request they review and merge themselves. Its limits
+are listed in [SECURITY.md](SECURITY.md) and
+[`gate-layers.md`](plugins/engineering-loop/skills/rules/gate-layers.md).
+
 <p><img src="docs/assets/overview.png" alt="From an idea to one pull request: the stages in order, and every loop with its limit. You give an idea or your own documents. Intake runs with you in your own session: requirements (the brief), then the design when the product has screens (screens, flows and mocks you open in a browser), then the stack and where it runs, then the rules, backlog and preflight; a challenger attacks the folder, with at most 2 fix rounds. You approve at the app's permission prompt when your session runs the approval (or in your own terminal); the folder is hashed and an edit needs a new approval. Preflight runs, then your session starts the driver, which stops on a reached budget, several failed or parked items in a row, a red project branch after a repair run, or your stop. Each item then runs unattended: spec (critic, at most 2 rounds), plan (challenger, at most 2 rounds), build task by task (at most 3 rounds each task) and verify (a fail goes back to plan, then build; at most 2 verify cycles). An item can end parked or failed and wait for a person. A guard scan and merge check follow, then fast-forward onto the project branch, and the driver takes the next item. With no item left a final record is written and a person opens one pull request; only a person merges it. Nothing reaches the default branch except that pull request. Each box carries a round badge for who does the work: a person icon for a human, a robot-head icon for an agent (a model session) or a terminal-prompt icon for a script (no model), as the legend names; the intake steps carry a human and an agent badge, and the stop, parked, pull request and merge boxes carry the human badge." width="100%"></p>
 
 The table follows the figure, box by box. Rows 1 to 9 run in your own session (rows 7 and 9 are scripts that session
@@ -92,9 +99,9 @@ Then, in any project:
 | `plugins/engineering-loop/` | the plugin: one skill per stage (setup, run, spec, plan, build, verify, ship, retro, rules), plus `idea-to-pr` (a project from an idea) and `dry-run` (the whole loop in a local sandbox), each stage holding its own agents |
 | `plugins/engineering-loop/scripts/` | the check scripts the stages run (Python, standard library only) |
 | `plugins/engineering-loop/skills/rules/checks/` | the check packs: one file of checks per area a change can touch |
-| `tests/` | unit tests for the scripts and the manifests: `python -m unittest discover -s tests` |
+| `tests/` | unit tests for the scripts and the manifests: `python3 -m unittest discover -s tests` |
 | `.claude-plugin/`, `.cursor-plugin/`, `.factory-plugin/` | the marketplace files (Copilot and Codex read the Claude one) |
-| `docs/assets/overview.*`, `project-loop.*`, `engineering-loop.*` | the three pictures: the overview above, and the two detailed ones in `docs/architecture.md`: their text (`.json`), the script that draws them (`.mjs`) and the images |
+| `docs/assets/` | the four pictures: the overview and the guardrails above, and the project flow and one run of the loop in `docs/architecture.md`: their text (`overview.json`, `guardrails.json`, `project-loop.json`, `engineering-loop.json`), the script that draws them all (`engineering-loop.mjs`) and the images (`.png`) |
 | `tools/build_packaging.py` | generates the other agents' manifests from the Claude Code one (`--check` in CI), and builds the folder for Antigravity or Goose (`--build`, never with `--check`). A rebuild removes only the folders it copies, under the absolute path made from `--out`, clearing read-only bits as it goes |
 | `guardrails/setup_guardrails.py` | adds the recommended Chock policies to a repo; a person runs it once (Python, any OS) |
 | `guardrails/recommended.md` | the policy set and why |
@@ -110,8 +117,8 @@ ai, docs), not by a role given to the agent; see "Check packs" in the plugin REA
 
 See `plugins/engineering-loop/README.md` for how the loop works.
 
-Linux is supported; macOS is untested; Windows is not supported yet (after the repo goes public), because its test
-suite and strict mode are not green there.
+Linux is supported; macOS is untested; Windows is not supported yet, because its test suite and strict mode are not
+green there (see [Compatibility](docs/compatibility.md)).
 
 ## Two ways to start
 
