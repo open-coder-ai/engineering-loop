@@ -4,13 +4,13 @@ what it has read.
 Each ref-writing command's options come from git's own table (gate_project_options.json, made from
 `git <command> --help-all` by tools/gate_project_options.py). An option is read only by its exact spelling: an
 abbreviation, an option the table does not have, a value where none is taken, or an option given beside its --no-
-form is unread. Words after -- are operands too. A -c setting is read only when it is known not to change where
-a ref goes, or is one the rule applies.
+form is unread. Words after -- are operands too. The -c settings are read by gate_project_config.
 """
 import collections
 import json
 import os
-import re
+
+from gate_project_names import Unread  # noqa: F401
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "gate_project_options.json"),
           encoding="utf-8") as _handle:
@@ -37,26 +37,7 @@ LFS = ("checkout", "clean", "clone", "dedup", "env", "ext", "fetch", "fsck", "in
        "push", "smudge", "standalone-file", "status", "track", "uninstall", "unlock", "untrack", "update", "version")
 # Options git takes a value for only when one follows (PARSE_OPT_LASTARG_DEFAULT): git branch --merged alone lists.
 LASTARG = {"branch": ("merged", "no-merged", "contains", "no-contains", "with", "without")}
-# Settings read on git's command line: safe ones change no ref's destination; applied ones the rule takes into State.
-# Each SAFE key is checked against git-config(1): it sets how git shows, signs, authenticates, cleans up or
-# reuses, never which ref a command writes. Keys that run a program (credential.helper, core.fsmonitor) are judged
-# by loop_gate's own -c rules; here they move no branch. An editor may rewrite a rebase's todo list (an update-ref
-# line moves any branch), so core.editor and sequence.editor are read only as an editor that changes nothing.
-SAFE = re.compile(r"^(?:user|color|advice|i18n|log|format|status|column|versionsort|gpg|http|credential|rerere)\..+$|"
-                  r"^(?:core\.(?:quotepath|abbrev|fsmonitor)|commit\.gpgsign|tag\.gpgsign|merge\.(?:conflictstyle|log)|"
-                  r"pull\.(?:rebase|ff)|rebase\.(?:autostash|autosquash|abbreviatecommands)|init\.defaultbranch|"
-                  r"protocol\.version|gc\.auto|fetch\.prune|push\.autosetupremote)$", re.I)
-EDITORS = re.compile(r"^(?:core\.editor|sequence\.editor)$", re.I)
-IDLE_EDITORS = ("true", ":")
-APPLIED = re.compile(r"^(?:push\.default|remote\.(?P<remote>.+)\.(?P<what>push|mirror|fetch)|branch\.(?P<branch>.+)\."
-                     r"merge|rebase\.updaterefs)$", re.I)
-TRUE, FALSE = ("true", "yes", "on", "1"), ("false", "no", "off", "0")
-
 Read = collections.namedtuple("Read", "key options operands paths")
-
-
-class Unread(Exception):
-    """A word the gate cannot read with certainty; the command is refused."""
 
 
 def table_key(word, args):
@@ -141,33 +122,3 @@ def finish(key, options, operands, paths):
     if clash:
         raise Unread(f"git {key} --{clash} beside --no-{clash}")
     return Read(key, options, operands, paths)
-
-
-def overrides(options):
-    """Return {key: value} of the -c and --config-env settings before a git subcommand; raises Unread for any setting
-    that is neither safe nor applied, and for --config-env (its value is in the environment)."""
-    found = {}
-    for at, token in enumerate(options):
-        if token == "--config-env" or token.startswith("--config-env="):
-            raise Unread("git --config-env, a setting from the environment")
-        value = options[at + 1] if token == "-c" and at + 1 < len(options) else token[2:] if token.startswith(
-            "-c") and len(token) > 2 else None
-        if value is None:
-            continue
-        name, _, given = value.partition("=")
-        if EDITORS.match(name) and given in IDLE_EDITORS:
-            continue
-        if APPLIED.match(name):
-            found[name.lower()] = given
-        elif not SAFE.match(name):
-            raise Unread(f"git -c {name}, a setting that may change where a ref goes")
-    return found
-
-
-def boolean(value):
-    """Return a git boolean setting's value, or raise Unread."""
-    if value.lower() in TRUE or value == "":
-        return True
-    if value.lower() in FALSE:
-        return False
-    raise Unread(f"the setting value {value}")

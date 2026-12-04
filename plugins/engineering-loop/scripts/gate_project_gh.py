@@ -4,18 +4,15 @@ The gh half of gate_project: given a gh command the gate has already parsed (its
 after it) and the repo's State, return the refusals. A gh command that can write a branch is read word by word, as
 gh's flag parser (pflag) reads it; a flag it does not know, or a bool given a value, refuses the command.
 """
+import json
 import posixpath
 import re
 import urllib.parse
 
 import gate_options
-from gate_project_names import UNREAD, is_project, on_branch, refusal
-from gate_project_read import Unread
+from gate_project_graphql import GRAPHQL_MOVES, graphql_names
+from gate_project_names import UNREAD, Unread, is_project, on_branch, refusal
 
-# Every GraphQL mutation that writes a ref or merges: refused by its field name, as most take an opaque id.
-GRAPHQL_MOVES = re.compile(r"\b(?:mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|"
-                           r"updatePullRequestBranch|updateRefs?|deleteRef|createRef|mergeBranch|createCommitOnBranch|"
-                           r"createLinkedBranch|revertPullRequest)\b")
 REPO_PATH = re.compile(r"(?:^|/)(?:repos/[^/]+/[^/]+|repositories/[^/]+)/(.*)$", re.I)
 # The REST writes that move a branch: the endpoint, the path groups and fields that name a branch (None: refused
 # whatever it names), and whether a missing field leaves the branch unread.
@@ -25,6 +22,8 @@ API_MOVES = ((re.compile(r"^pulls/\d+/(?:merge|update-branch)$", re.I), None, Tr
              (re.compile(r"^git/refs$", re.I), ("ref",), True), (re.compile(r"^git/refs/(.+)$", re.I), (1,), True),
              (re.compile(r"^branches/(.+)/rename$", re.I), (1, "new_name"), True),
              (re.compile(r"^contents/.+$", re.I), ("branch",), False))
+REPO_ROOT = re.compile(r"(?:^|/)(?:repos/[^/]+/[^/]+|repositories/[^/]+)$", re.I)  # the repository itself
+REPO_FIELDS = ("name", "default_branch")  # a PATCH of these renames the repository or moves its default branch
 REPO = {"R": "repo"}
 # gh's own flags for the commands that can write a branch: {letter: name} and {name: takes a value}.
 FLAGS = {
@@ -52,7 +51,8 @@ ALIASES = {"co": ("pr", "checkout")}  # gh's stock alias
 def gh_refusals(word, args, state, read_file=None):
     """Return the refusals for a gh command that would move a project branch: a merge, a sync, an api write.
 
-    read_file(path) returns the text of a file a value names with @ (gh api -F query=@q.graphql), else None.
+    read_file(path) returns the text of a file a value names with @ (gh api -F query=@q.graphql) or --input names,
+    else None.
     """
     word, args = (ALIASES[word][0], [ALIASES[word][1], *args]) if word in ALIASES else (word, args)
     if word == "api":
@@ -147,8 +147,12 @@ def api_moves(args, state, read_file=None):
         key, _, given = value.partition("=")
         text = (read_file(given[1:]) if read_file else None) if name == "field" and given.startswith("@") else given
         named.setdefault(key, []).append(text)
-    files = any(name == "input" for name, _ in options) or any(None in values for values in named.values())
-    written = (method or ("POST" if fields or files else "GET")) != "GET"
+    inputs = [value for name, value in options if name == "input"]
+    body = body_of(inputs, read_file) if inputs else []  # with --input the body is the file; the fields go in the query
+    for key, given in body or ():
+        named.setdefault(key, []).append(given if isinstance(given, str) else None)
+    files = body is None or any(None in values for values in named.values())
+    written = (method or ("POST" if fields or files or inputs else "GET")) != "GET"
     graph = path.rstrip("/").lower().endswith("graphql")
     unknown = [name for name, _ in options if name not in API_FLAGS]
     if unknown and (written or graph):
@@ -164,6 +168,13 @@ def api_moves(args, state, read_file=None):
         path = path.replace("{branch}", state.current)
         named = {key: [value and value.replace("{branch}", state.current) for value in values]
                  for key, values in named.items()}
+    if written and REPO_ROOT.search(path):
+        if method == "DELETE":
+            return f"api DELETE {path}, which deletes the repository, project branches too"
+        if body is None:
+            raise Unread(f"gh api {method or 'POST'} {path} with its body in a file it cannot read or stdin")
+        if any(key in named for key in REPO_FIELDS):
+            return f"api {method or 'POST'} {path}, which renames the repository or moves its default branch"
     endpoint = REPO_PATH.search(path) if written else None
     for pattern, keys, needed in API_MOVES:
         hit = pattern.match(endpoint.group(1)) if endpoint else None
@@ -173,6 +184,8 @@ def api_moves(args, state, read_file=None):
             return f"api {method or 'POST'} {path}, which merges into a branch it names by number"
         branches = [name for key in keys for name in ([hit.group(key)] if isinstance(key, int) else
                                                       named.get(key) or [None])]
+        if body is None and any(isinstance(key, str) for key in keys):
+            raise Unread(f"gh api {method or 'POST'} {path} with its body in a file it cannot read or stdin")
         if any(name is None and (files or needed) for name in branches):
             raise Unread(f"gh api {method or 'POST'} {path} with its branch in a file, stdin or not named")
         moved = next((name for name in branches if name is not None and is_project(name)), None)
@@ -181,32 +194,13 @@ def api_moves(args, state, read_file=None):
     return None
 
 
-def graphql_names(query):
-    """Return a GraphQL document with its strings and comments taken out, so only its names are left to read.
-
-    Raises Unread for a document whose strings do not close.
-    """
-    found, index = [], 0
-    while index < len(query):
-        if query.startswith('"""', index):
-            end = index + 3
-            while True:  # \""" inside a block string is an escaped quote, not its end
-                end = query.find('"""', end)
-                if end < 0:
-                    raise Unread("a GraphQL query whose block string does not close")
-                if query[end - 1] != "\\":
-                    break
-                end += 3
-            index = end + 3
-        elif query[index] == '"':
-            match = re.compile(r'"(?:[^"\\\n]|\\.)*"').match(query, index)
-            if not match:
-                raise Unread("a GraphQL query whose string does not close")
-            index = match.end()
-        elif query[index] == "#":
-            end = query.find("\n", index)
-            index = len(query) if end < 0 else end
-        else:
-            found.append(query[index])
-            index += 1
-    return "".join(found)
+def body_of(paths, read_file):
+    """Return [(key, value)] of the JSON object gh api --input sends as the request body, every value of a repeated
+    key, or None when the gate cannot read it: stdin, no reader, a file it cannot read, or no JSON object."""
+    if len(paths) != 1 or paths[0] in ("-", "", None) or read_file is None:
+        return None
+    try:
+        pairs = json.loads(read_file(paths[0]), object_pairs_hook=list)
+    except (TypeError, ValueError):
+        return None
+    return pairs if isinstance(pairs, list) and all(isinstance(pair, tuple) for pair in pairs) else None

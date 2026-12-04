@@ -18,9 +18,15 @@ PREFIXES = ("project/", "heads/project/", "refs/heads/project/")
 # local project/ branches; bare, fetched: what a push or fetch with no refspec uses (None unread); update_refs:
 # rebase.updateRefs; aliases: local branches that are symbolic refs to a project branch (or ones the gate cannot
 # read); commit: says whether a word names a commit (None: unknown, so a git reset word is taken as one); pushconf:
-# (remote.<name>.push refspecs, remote.<name>.mirror, push.default, branch.<current>.merge), None when unread.
-State = collections.namedtuple("State", "current rebasing projects bare fetched update_refs aliases commit pushconf",
-                               defaults=((), None, None))
+# (remote.<name>.push refspecs, remote.<name>.mirror, push.default, branch.<current>.merge), None when unread;
+# merges: every local branch's upstream, ((branch, branch.<branch>.merge), ...), None when unread. state_of reads
+# bare and pushconf together; a State given bare alone says no remote.<name>.push and no push.default are set.
+State = collections.namedtuple("State", "current rebasing projects bare fetched update_refs aliases commit pushconf "
+                               "merges", defaults=((), None, None, None))
+
+
+class Unread(Exception):
+    """A word the gate cannot read with certainty; the command is refused."""
 
 
 def is_project(name):

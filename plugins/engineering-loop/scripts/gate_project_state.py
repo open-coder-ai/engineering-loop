@@ -35,26 +35,33 @@ def state_of(repo, run=subprocess.run):
                                                ("--type=bool", "--get-regexp", r"^remote\..*\.mirror$"),
                                                ("--get-regexp", r"^remote\..*\.fetch$"),
                                                ("--type=bool", "rebase.updateRefs"),
-                                               ("branch.{}.merge".format(current or "."),))]
-    (pushes, mode, mirrors, fetches, updates, merge), conf = read, None
+                                               ("branch.{}.merge".format(current or "."),),
+                                               ("--get-regexp", r"^branch\..*\.merge$"))]
+    (pushes, mode, mirrors, fetches, updates, merge, tracked), conf = read, None
     if current is not None and all(code <= 1 for code, _ in read):  # git config exits 1 when nothing is set
         conf = (tuple(line.split(None, 1)[-1] for line in pushes[1].splitlines()),
                 any(line.split()[-1] == "true" for line in mirrors[1].splitlines()), mode[1], merge[1])
     fetched = tuple(line.split(None, 1)[-1] for line in fetches[1].splitlines()) if fetches[0] <= 1 else None
 
+    merges = tuple((line.split(None, 1)[0][len("branch."):-len(".merge")], line.split(None, 1)[-1])
+                   for line in tracked[1].splitlines()) if tracked[0] <= 1 else None
+
     def commit(word):
-        """Say whether a word names a commit in the repo (a git reset of a path moves no branch)."""
-        return git("rev-parse", "--verify", "--quiet", "--end-of-options", f"{word}^{{commit}}")[0] == 0
+        """Say whether git reads a word as a revision: git reset takes it as one before it tries it as a path."""
+        return git("rev-parse", "--verify", "--quiet", "--end-of-options", word)[0] == 0
 
     return State(current, rebasing, projects, bare_of(conf, current), fetched, updates[1] == "true" or updates[0] > 1,
-                 aliases, commit, conf)
+                 aliases, commit, conf, merges)
 
 
 def bare_of(conf, current):
-    """Return the refspecs a push with none sends, from (remote.<name>.push, mirror, push.default, upstream)."""
+    """Return the refspecs a push with none sends, from (remote.<name>.push, mirror, push.default, upstream).
+
+    With push.default=upstream and no upstream, git stops, or with push.autoSetupRemote sends the branch by name.
+    """
     if conf is None or current is None:
         return None
     specs, mirror, default, merge = conf
-    derived = {"nothing": "", "matching": ":", "upstream": merge, "tracking": merge}.get(
+    derived = {"nothing": "", "matching": ":", "upstream": merge or current, "tracking": merge or current}.get(
         (default or "simple").lower(), current) if current else ""
     return tuple(specs) + (("--mirror",) if mirror else ()) + ((derived,) if derived else ())
