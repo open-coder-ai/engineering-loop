@@ -26,6 +26,9 @@ LIBRARIES = (
     "project_guard.py", "project_guard_run.py", "project_guard_text.py", "project_trust.py", "suite_clone.py",
     "hidden_text.py", "project_unpark.py", "person_step.py", "project_sync.py",  # read by project_verify, project_run, project_step and the gate; not drawn alone
     "run_in_checkout.py",  # it runs the verifier's commands in the checkout; it checks nothing, so it is not drawn
+    "gate_project.py", "gate_project_config.py", "gate_project_gh.py", "gate_project_graphql.py",
+    "gate_project_names.py", "gate_project_paths.py", "gate_project_push.py", "gate_project_read.py",
+    "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
 )
 
 
