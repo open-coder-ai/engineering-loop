@@ -20,13 +20,13 @@ jobs:
     runs-on: ubuntu-24.04
     # The driver tests run real git and subprocess stand-ins. As one job the suite took 47 to 53 minutes on hosted
     # runners and was cancelled at 60, so it runs as shards: tools/test_shards.py puts every tests/test_*.py module in
-    # exactly one of them (sorted by name, every COUNT-th module). tests/test_ci_jobs.py keeps the matrix and the
+    # exactly one of them (sorted by name, every eighth module). tests/test_ci_jobs.py keeps the matrix and the
     # count the same, the shards' union equal to the discovered suite, and this limit above the slowest shard.
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -35,7 +35,7 @@ jobs:
       - name: Unit tests for the check scripts, one shard
         env:
           SHARD: ${{ matrix.shard }}
-        run: python3 tools/test_shards.py "$SHARD" 4
+        run: python3 tools/test_shards.py "$SHARD" 8
 
   script-tests:
     # The check a pull request waits on. It runs whatever the shards did (a job that is skipped would read as

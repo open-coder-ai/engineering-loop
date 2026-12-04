@@ -105,7 +105,7 @@ class Shards(unittest.TestCase):
             self.assertEqual(sorted(ran), sorted(names), count)
 
     def test_a_shard_outside_the_count_is_refused(self):
-        for index, count in ((4, 4), (-1, 4), (0, 0)):
+        for index, count in ((4, 4), (-1, 4), (0, 0), (1, -1)):
             with self.assertRaises(ValueError):
                 test_shards.shard(index, count)
         self.assertEqual(test_shards.main(["4", "4"]), 2)

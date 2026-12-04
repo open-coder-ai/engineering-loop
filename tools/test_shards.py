@@ -2,6 +2,7 @@
 import glob
 import os
 import sys
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -26,6 +27,24 @@ def suite(names, tests=TESTS):
     return unittest.TestSuite(loader.discover(tests, pattern=f"{name}.py", top_level_dir=tests) for name in names)
 
 
+class Timed(unittest.TextTestResult):
+    """A text result that also keeps, for each module, how many tests ran and the seconds they took."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.modules, self.began = {}, 0.0
+
+    def startTest(self, test):
+        self.began = time.monotonic()
+        super().startTest(test)
+
+    def stopTest(self, test):
+        super().stopTest(test)
+        entry = self.modules.setdefault(type(test).__module__, [0, 0.0])
+        entry[0] += 1
+        entry[1] += time.monotonic() - self.began
+
+
 def main(argv):
     """Run shard argv[0] of argv[1]; exit 0 only when it ran at least one test and every test passed."""
     try:
@@ -34,7 +53,9 @@ def main(argv):
         print(f"usage: test_shards.py INDEX COUNT ({error})", file=sys.stderr)
         return 2
     print(f"shard {argv[0]} of {argv[1]}: {len(names)} modules: {' '.join(names)}", file=sys.stderr)
-    result = unittest.TextTestRunner().run(suite(names))
+    result = unittest.TextTestRunner(resultclass=Timed).run(suite(names))
+    for name, (count, seconds) in sorted(result.modules.items(), key=lambda item: -item[1][1]):
+        print(f"{seconds:8.1f} s {count:5d} tests  {name}", file=sys.stderr)
     return 0 if result.wasSuccessful() and result.testsRun else 1
 
 
