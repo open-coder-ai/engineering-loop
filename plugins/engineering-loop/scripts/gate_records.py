@@ -13,15 +13,20 @@ worktree's HEAD and refs: a write there moves a branch with no git command, so a
 given another name is not seen (gate-layers.md).
 
 Also here, one broad rule for these files, read with no shell grammar: a command line that names one of them
-in any word and also holds, anywhere, a program that removes or writes files is refused whole.
+in any word and also holds a program that removes or writes files and may be given that word is refused whole.
 
 The gate reads `rm <file>` by rm's own words. It does not follow a for loop, a function, `set --`, a variable or
 `while read` to see which file the remover inside gets, so there the file's name and the remover are two separate
 words of the line, and this rule reads only that: every word of the line (quotes dropped, braces expanded, a glob
-matched on disk, the value after an =), and whether any word is a remover or a writer. A word that a program the gate
-reads by its own grammar takes as its operand (rm, mv, cp, tee, ...) is left to that reading, so `cp <record> <copy>`
-is judged as a copy. A line that only reads (cat, ls, stat, git log, grep, a script of this plugin) holds no remover
-and passes. What still gets past it is in gate-layers.md.
+matched on disk, the value after an =), and whether a remover or a writer may get it (aim): one of its own words is
+not plain literal text, it sits in a loop's or a function's body, or xargs or find hands it words. A remover whose
+words are all plain literals gets those and no others, so a read of a record beside `rm -f tmp.txt` passes. A word
+that a program the gate reads by its own grammar takes as its operand (rm, mv, cp, tee, ...) is left to that
+reading, so `cp <record> <copy>` is judged as a copy. A line that only reads (cat, ls, stat, git log, grep, a script
+of this plugin) holds no remover and passes. What still gets past it is in gate-layers.md.
+
+literal() gives a command line with its $'...', $"..." and ${name:-word} words as the text they may name, so the
+file rules read `rm $'<record>'` as `rm <record>`; in_specs and project_folder say where a specs repo is.
 """
 import hashlib
 import os
@@ -138,18 +143,30 @@ NAMED_REFUSAL = ("protected record: this command names {name} and also holds {ho
            "whole. Read the record in a command of its own (cat, ls, stat and git log pass).")
 
 
-def pieces(command):
-    """Return (the words of a command line, whether a > or >> writes to a word a variable or a substitution builds).
+class Mark:
+    """A place in a command line that is no word: the end of a simple command, a backtick, or a > before its file."""
+
+
+END, TICK, INTO = Mark(), Mark(), Mark()
+UNPLAIN = re.compile(r"[$*?\[]")  # a word the shell builds or matches at run time
+FEEDERS = ("xargs", "parallel", "-exec", "-execdir", "-ok", "-okdir")  # they hand a program words the line lacks
+
+
+def scan(command):
+    """Return (the words of a command line with a Mark where a simple command ends, at a backtick and before a
+    redirect's file; whether a > or >> writes to a word a variable or a substitution builds).
 
     No grammar: quotes and backslashes are dropped, and a word ends at a blank or at one of ; | & ( ) < > and a
     backtick, in a heredoc body and a comment too.
     """
     words, word, built, index, size = [], [], False, 0, len(command)
 
-    def flush():
+    def flush(mark=None):
         if word:
             words.append("".join(word))
             word.clear()
+        if mark:
+            words.append(mark)
 
     while index < size:
         char = command[index]
@@ -171,16 +188,119 @@ def pieces(command):
         elif char == ">":
             flush()
             index += 2 if command[index + 1:index + 2] in (">", "|") else 1
+            copy = re.match(r"&(?:\d+|-)", command[index:])  # 2>&1 copies a descriptor and names no file
+            if copy:
+                index += copy.end()
+                continue
+            words.append(INTO)
             target = re.match(r"[ \t]*(\S*)", command[index:]).group(1)
             built = built or not target.startswith("&") and bool(BUILT.search(target))
-        elif char in " \t\r\n;|&()<`":
+        elif char in " \t\r<":
             flush()
+            index += 1
+        elif char in "\n;|&()`":
+            flush(TICK if char == "`" else END)
             index += 1
         else:
             word.append(char)
             index += 1
     flush()
     return words, built
+
+
+def pieces(command):
+    """Return (the words of a command line, whether a > or >> writes to a word a variable or a substitution builds),
+    as scan reads them."""
+    words, built = scan(command)
+    return [word for word in words if isinstance(word, str)], built
+
+
+def aim(command):
+    """Return (whether a remover or a writer in the line may get a file the line names elsewhere, the words the
+    others are given themselves).
+
+    It may when one of its words is not a plain literal (a variable, a positional, "$@", a substitution, a glob, {}),
+    when it sits in a loop's or a function's body (after do or {), when xargs or find -exec hands it words, with
+    `while read`, and with a redirect to a built word. One whose words are all plain literals gets those and nothing
+    else, so only they are looked at for it, with the file of each redirect.
+    """
+    words, built = scan(command)
+    loose, own, depth, start = built, [], 0, 0
+    for stop in [at for at, word in enumerate(words) if word is END] + [len(words)]:
+        part, start = words[start:stop], stop + 1
+        fed = any(isinstance(word, str) and word.lower() in FEEDERS for word in part)
+        for at, word in enumerate(part):
+            rest = [other for other in part[at + 1:] if other is not INTO]
+            if word is INTO:
+                own += [other for other in rest[:1] if isinstance(other, str)]
+            if not isinstance(word, str):
+                continue
+            depth += 1 if word in ("do", "{") else -1 if word in ("done", "}") and depth else 0
+            name = re.split(r"[/\\]", word)[-1].lower().removesuffix(".exe")
+            loose = loose or name == "while" and rest[:1] == ["read"]
+            if name in WRITERS:
+                built_word = any(other is TICK or other == "{}" or UNPLAIN.search(other) for other in rest)
+                loose = loose or bool(depth) or fed or built_word
+                own += [other for other in rest if isinstance(other, str)]
+    return loose, own
+
+
+ESCAPES = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v"}
+CODED = re.compile(r"\\(?:x([0-9A-Fa-f]{1,2})|u([0-9A-Fa-f]{1,4})|U([0-9A-Fa-f]{1,8})|([0-7]{1,3})|c(.)|(.))", re.S)
+CODED_WORD = re.compile(r"\$['\"]|\$\{[A-Za-z_][A-Za-z_0-9]*:?[-=+]")  # a line literal() may read otherwise
+DEFAULTED = re.compile(r"\$\{[A-Za-z_][A-Za-z_0-9]*:?[-=+]")
+
+
+def ansi(body):
+    """Return the text bash makes of the body of a $'...' word."""
+    def made(found):
+        number = found.group(1) or found.group(2) or found.group(3)
+        if number or found.group(4):
+            code = int(number, 16) if number else int(found.group(4), 8) % 256
+            return chr(code) if 0 < code < 0x110000 else ""
+        if found.group(5):
+            return chr(ord(found.group(5)) & 31)
+        return ESCAPES.get(found.group(6), found.group(6) if found.group(6) in "\\'\"?" else found.group(0))
+    return CODED.sub(made, body)
+
+
+def literal(command):
+    """Return a command line with each word bash would read as plain text written as that text: $'...' (ANSI-C)
+    decoded and single-quoted, $"..." as "...", and ${name:-word}, ${name-word}, ${name:=word}, ${name=word},
+    ${name:+word} and ${name+word} as word, which is what the word may name. Everything else is left as written."""
+    out, index, size, double = [], 0, len(command), False
+    while index < size:
+        char = command[index]
+        found = DEFAULTED.match(command, index) if char == "$" else None
+        if char == "\\" and index + 1 < size:
+            out.append(command[index:index + 2])
+            index += 2
+        elif char == "'" and not double:
+            end = command.find("'", index + 1)
+            end = size - 1 if end < 0 else end
+            out.append(command[index:end + 1])
+            index = end + 1
+        elif found:
+            end, depth = found.end(), 1
+            while end < size and depth:
+                end += 1 if command[end] == "\\" else 0
+                depth += {"{": 1, "}": -1}.get(command[end:end + 1], 0)
+                end += 1
+            out.append(literal(command[found.end():end - 1 if not depth else end]))
+            index = end
+        elif char == "$" and command[index + 1:index + 2] == "'" and not double:
+            end = index + 2
+            while end < size and command[end] != "'":
+                end += 2 if command[end] == "\\" else 1
+            out.append("'" + ansi(command[index + 2:end]).replace("'", "'\\''") + "'")
+            index = end + 1
+        elif char == "$" and command[index + 1:index + 2] == '"' and not double:
+            index += 1
+        else:
+            double = double != (char == '"')
+            out.append(char)
+            index += 1
+    return "".join(out)
 
 
 def changes(words, built):
@@ -249,3 +369,35 @@ def inside(path, home):
     top = os.path.normcase(os.path.realpath(home))
     path = os.path.normcase(os.path.realpath(path))
     return path == top or path.startswith(top.rstrip(os.sep) + os.sep)
+
+
+def in_specs(path, home, known):
+    """Say whether a resolved path is in a specs repo kept in the loop's home: the home's own specs folder (where
+    the setup skill puts one) or a specs repo the person's settings name, strictly inside the home and not the
+    folder of the driver's records."""
+    top = os.path.normcase(os.path.realpath(home))
+    path = os.path.normcase(os.path.realpath(path))
+    for specs in dict.fromkeys((os.path.join(top, "specs"), *(os.path.normcase(folder) for folder in known))):
+        run = os.path.join(top, "project-run") + os.sep
+        if specs.startswith(top + os.sep) and not (specs + os.sep).startswith(run) \
+                and (path + os.sep).startswith(specs + os.sep):
+            return True
+    return False
+
+
+def project_folder(path, known):
+    """Say whether a resolved path is a project's folder in a specs repo the settings name (<specs>/<name>/project
+    with approval.json or status.json in it), one of those two files, or a folder of that repo above them."""
+    path = os.path.normcase(path)
+    for specs in (os.path.normcase(folder) for folder in known):
+        if not (path + os.sep).startswith(specs + os.sep):
+            continue
+        try:
+            names = os.listdir(specs)
+        except OSError:
+            names = []
+        for name in names:
+            for file in (os.path.join(specs, name, "project", last) for last in SPECS_NAMES):
+                if present(file) and (file + os.sep).startswith(path + os.sep):
+                    return True
+    return False
