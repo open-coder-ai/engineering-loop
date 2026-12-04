@@ -9,6 +9,7 @@ import sys
 
 import check_backlog
 import hidden_text
+import loop_paths
 import project_guard
 import project_trust
 import verify_record
@@ -63,21 +64,35 @@ def run_git(repo, *args):
     return done.returncode, done.stdout.strip()
 
 
+def is_split(folder):
+    """Say whether a folder is a layout-2 split (it holds split.md)."""
+    return os.path.isfile(os.path.join(folder, loop_paths.SPLIT_FILE))
+
+
 def folders(path):
-    """Return (the project's specs folder, its project/ folder) from either one."""
+    """Return (the specs folder holding the record, the folder holding the documents): a split is both, in layout 2.
+
+    Layout 1: (the project's specs folder, its project/ folder), from either one. A layout-2 project folder names no
+    split, so it is refused: a record belongs to one split, and nothing picks the split for the person.
+    """
     path = os.path.abspath(path)
+    if is_split(path):
+        return path, path
+    if os.path.isfile(os.path.join(path, loop_paths.LAYOUT)):
+        raise CannotCheck(f"{path} is laid out in splits: give the folder of the split whose record this is")
     if os.path.basename(path) == "project" and not os.path.isdir(os.path.join(path, "project")):
         path = os.path.dirname(path)
     return path, os.path.join(path, "project")
 
 
 def read_status(folder):
-    """Return project/status.json as a dict, or raise CannotCheck when it is missing or not a status."""
+    """Return the status.json of the project (layout 1) or the split (layout 2); CannotCheck when it is not one."""
+    path = os.path.join(folder, "status.json" if is_split(folder) else os.path.join("project", "status.json"))
     try:
-        with open(os.path.join(folder, "project", "status.json"), encoding="utf-8") as handle:
+        with open(path, encoding="utf-8") as handle:
             status = json.load(handle)
     except (OSError, ValueError) as error:
-        raise CannotCheck(f"{os.path.join(folder, 'project', 'status.json')} cannot be read: {error}") from error
+        raise CannotCheck(f"{path} cannot be read: {error}") from error
     if not (isinstance(status, dict) and isinstance(status.get("items"), dict) and isinstance(status.get("branch"), str)
             and all(isinstance(item, dict) and isinstance(item.get("state"), str)
                     for item in status["items"].values())):
@@ -110,6 +125,20 @@ def remote_tip(repo, branch):
     return found[1]
 
 
+def approved_of(inner):
+    """Return the approval as status.json records it: a layout-2 split's approved content, else the file hash.
+
+    CannotCheck when a split's approval has no files map.
+    """
+    path = os.path.join(inner, "approval.json")
+    if not is_split(inner):
+        return sha256(path)
+    try:
+        return loop_paths.approved_content(path)
+    except loop_paths.NotSet as error:
+        raise CannotCheck(str(error)) from error
+
+
 def lock_hash(inner):
     """Return the sha256 of the project's tests-lock.json, or 'none' when it has none."""
     return sha256(os.path.join(inner, "tests-lock.json")) or "none"
@@ -126,7 +155,7 @@ def stamp_lines(path, repo):
     """Return the two header lines the record must carry for the project branch as it is now."""
     folder, inner = folders(path)
     status = read_status(folder)
-    approval = sha256(os.path.join(inner, "approval.json"))
+    approval = approved_of(inner)
     if approval is None:
         raise CannotCheck(f"{os.path.join(inner, 'approval.json')} is missing: the project is not approved")
     return (f"- Commit verified: {tip(repo, status['branch'])} · Approval: sha256 {approval} · "
@@ -149,10 +178,19 @@ def rows_of(text, heading):
     return [cells for cells in table_rows(section(text, heading)) if cells and cells[0]]
 
 
+def feature_items(split):
+    """Return a split's runnable features in the shape of a backlog's items: (name, title, fields, must lines)."""
+    import project_run
+    wanted = {one["id"] for one in project_run.parse_features(split)}
+    return [check_backlog.parse_feature(name, text or "") for name, _, text in check_backlog.read_features(split)
+            if name in wanted]
+
+
 def goals_of(inner):
     """Return [(goal ID, goal text, [items naming it])] from the approved brief and backlog."""
-    brief, backlog = read(os.path.join(inner, "brief.md")) or "", read(os.path.join(inner, "backlog.md")) or ""
-    items = check_backlog.parse_items(backlog)
+    brief = read(os.path.join(inner, "brief.md")) or ""
+    items = feature_items(inner) if is_split(inner) else check_backlog.parse_items(
+        read(os.path.join(inner, "backlog.md")) or "")
     found = []
     for cells in rows_of(brief, "Goals"):
         if re.fullmatch(check_backlog.ID_FORMS["G"], cells[0]):
@@ -279,7 +317,7 @@ def header_problems(text, status, repo, inner, head=None):
         found.append(f"the record verified {commit[:12]}, but {status['branch']} is now at {head[:12]}. Verify again.")
     if not (approval and HASH.match(approval)):
         found.append("'Approval: sha256' must be followed by the 64-character hash of approval.json.")
-    elif approval != sha256(os.path.join(inner, "approval.json")) or approval != status.get("approval"):
+    elif approval != approved_of(inner) or approval != status.get("approval"):
         found.append("the approval hash is not the one of approval.json and status.json. The project was approved "
                      "again, or a file was changed; verify again.")
     if not (lock and (lock == "none" or HASH.match(lock))):
@@ -394,14 +432,19 @@ def human_problems(text, inner):
 def backlog_problems(text, status, inner):
     """Return what is missing or invented: every approved backlog item listed, extras only R### repair items."""
     import project_run
-    wanted = [item["id"] for item in project_run.parse_backlog(read(os.path.join(inner, "backlog.md")) or "")]
+    if is_split(inner):
+        wanted, repair = [one["id"] for one in project_run.parse_features(inner)], r"repair-\d+"
+    else:
+        wanted, repair = [item["id"] for item in project_run.parse_backlog(
+            read(os.path.join(inner, "backlog.md")) or "")], r"R\d+"
     found = []
     for where, names in (("status.json", list(status["items"])), ("item table", [row[0] for row in rows_of(
             text, "Every item")])):
         found += [f"{where}: {name} is in the approved backlog but is not listed." for name in wanted
                   if name not in names]
-        found += [f"{where}: {name} is not in the approved backlog and is not a repair item (R001, R002, ...)."
-                  for name in dict.fromkeys(names) if name not in wanted and not re.fullmatch(r"R\d+", name)]
+        found += [f"{where}: {name} is not in the approved backlog and is not a repair item "
+                  f"({'repair-1, repair-2' if is_split(inner) else 'R001, R002'}, ...)."
+                  for name in dict.fromkeys(names) if name not in wanted and not re.fullmatch(repair, name)]
     return found
 
 
@@ -461,8 +504,19 @@ def judged_problems(text, inner, status):
     return found
 
 
+def split_branch_problems(folder, status):
+    """Return the finding when a split's status names another branch than project/[split]: no split shares a branch."""
+    want = f"project/{os.path.basename(folder)}"
+    if is_split(folder) and status["branch"] != want:
+        return [f"status.json names the branch {status['branch']}, and the split {os.path.basename(folder)} delivers "
+                f"to {want}: no other split's branch is ever shared."]
+    return []
+
+
 def findings(path, repo, saved=True, stubs=True, remote=None):
     """Return every reason the record does not stand; saved: status.json, the record and run summaries committed.
+
+    path is the project's specs folder (layout 1) or the split's folder (layout 2).
 
     stubs: every row judged. remote (saved when not given): the branch head is fetched from origin, the head the pull
     request shows, and CannotCheck is raised when it cannot be.
@@ -483,7 +537,8 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
     if saved:
         summaries = [(f"{name}'s run-summary.md", f"{item['spec']}/run-summary.md")
                      for name, item in status["items"].items() if item.get("guard_scan") and item.get("spec")]
-        for name, relative in (("status.json", "project/status.json"), (RECORD, RECORD), *summaries):
+        status_file = "status.json" if is_split(folder) else "project/status.json"
+        for name, relative in (("status.json", status_file), (RECORD, RECORD), *summaries):
             if not is_committed(folder, relative):
                 found.append(f"{name} is not committed in the specs repo as it is on disk; commit it, then check "
                              "again.")
@@ -493,6 +548,7 @@ def findings(path, repo, saved=True, stubs=True, remote=None):
         raise CannotCheck(f"the project folder cannot be checked against its approval: {error}") from error
     found += [f"project approval: {line}." for line in approval]
     head = remote_tip(repo, status["branch"]) if (saved if remote is None else remote) else None
+    found += split_branch_problems(folder, status)
     found += header_problems(text, status, repo, inner, head) + item_problems(text, status)
     found += delivery_problems(status, repo, head)
     found += backlog_problems(text, status, inner) + judged_problems(text, inner, status) + human_problems(raw, inner)
@@ -509,7 +565,7 @@ def main(argv=None):
     for name, text in (("stamp", "print the header lines the record must carry for the project branch as it is now"),
                        ("check", "is the record well formed, current, and equal to status.json")):
         sub = commands.add_parser(name, help=text)
-        sub.add_argument("folder", help="the project's specs folder (the one holding project/)")
+        sub.add_argument("folder", help="the project's specs folder (the one holding project/), or the split's folder")
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
     args = parser.parse_args(argv)
     try:
