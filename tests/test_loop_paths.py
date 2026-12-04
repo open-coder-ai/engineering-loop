@@ -1,10 +1,18 @@
 """Tests for loop_paths.py: where a production repo's specs live."""
+import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import loop_paths  # noqa: E402
 
 
 class LoopPaths(RepoCase):
@@ -509,6 +517,169 @@ class LoopPaths(RepoCase):
         self.assertIn("refused by a hook", err)
         self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], [])
         self.assertNotIn("001-export", self.git("status", "--porcelain", repo=self.specs))
+
+
+class Layout2Names(RepoCase):
+    """Layout 2 in loop_paths: the marker, the name grammar, the folders, the run key and the approved content."""
+
+    def setUp(self):
+        """A project folder in a temporary specs repo."""
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = os.path.join(os.path.realpath(folder.name), "demo")
+        self.paths = {"project": "demo", "folder": self.folder, "specs": os.path.dirname(self.folder)}
+
+    def test_the_marker_makes_layout_2_and_legacy_folders_make_layout_1(self):
+        self.assertIsNone(loop_paths.layout_of(self.folder))
+        os.makedirs(self.folder)
+        self.assertIsNone(loop_paths.layout_of(self.folder))
+        write(self.folder, ".layout", "specs-layout: 2\n")
+        self.assertEqual(loop_paths.layout_of(self.folder), 2)
+        for legacy in ("project", "003-csv-export"):
+            other = os.path.join(os.path.dirname(self.folder), legacy.split("-")[0])
+            os.makedirs(os.path.join(other, legacy))
+            self.assertEqual(loop_paths.layout_of(other), 1, legacy)
+
+    def test_a_marker_with_other_words_or_beside_legacy_folders_is_refused_not_guessed(self):
+        os.makedirs(os.path.join(self.folder, "001-old"))
+        self.assertEqual(loop_paths.layout_of(self.folder), 1)
+        write(self.folder, ".layout", "specs-layout: 2\n")
+        with self.assertRaises(loop_paths.NotSet) as mixed:
+            loop_paths.layout_of(self.folder)
+        self.assertIn("mixed", str(mixed.exception))
+        for text in ("", "specs-layout: 3\n", "yes"):
+            other = os.path.join(os.path.dirname(self.folder), "other")
+            write(other, ".layout", text)
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.layout_of(other)
+
+    def test_locate_reports_the_layout_and_layout_1_still_resolves(self):
+        specs, project = self.specs_repo()
+        env = {"ENGINEERING_LOOP_HOME": tempfile.mkdtemp(), "ENGINEERING_LOOP_SPECS": ""}
+        self.addCleanup(shutil.rmtree, env["ENGINEERING_LOOP_HOME"], True)
+        with mock.patch.dict(os.environ, env):
+            self.assertIsNone(loop_paths.locate(self.repo, specs)["layout"])
+            write(project, "001-old/spec.md", "x\n")
+            self.assertEqual(loop_paths.locate(self.repo, specs)["layout"], 1)
+            self.assertEqual(loop_paths.resolve(self.repo, specs)["folder"], project)
+
+    def test_feature_names_take_the_slug_grammar_of_3_to_48_characters(self):
+        for good in ("csv-export", "abc", "a1b", "003-csv-export", "x" * 48, "bug-12"):
+            self.assertTrue(loop_paths.FEATURE_NAME.match(good), good)
+        for bad in ("ab", "x" * 49, "-abc", "abc-", "a--b", "Abc", "a_b", "a b", "a.b", "a/b", "é-ab", "abc\n", ""):
+            self.assertFalse(loop_paths.FEATURE_NAME.match(bad), repr(bad))
+
+    def test_the_feature_branch_is_loop_slash_a_feature_name_and_yields_the_name(self):
+        for name in ("csv-export", "003-csv-export", "abc"):
+            self.assertEqual(loop_paths.FEATURE_BRANCH.match(f"loop/{name}").group(1), name)
+        for bad in ("loop/", "loop/.x", "loop/-x", "loop/ab", "loop/a/b", "loop/abc\n", "feature/abc", "loop/ABC",
+                    "refs/heads/loop/abc"):
+            self.assertIsNone(loop_paths.FEATURE_BRANCH.match(bad), repr(bad))
+
+    def test_split_names_and_reserved_names(self):
+        for good in ("release-1", "r", "x" * 40, "bugs-2027-01"):
+            self.assertTrue(loop_paths.SPLIT_NAME.match(good), good)
+        for bad in ("x" * 41, "", "Release", "a--b", "a_b"):
+            self.assertFalse(loop_paths.SPLIT_NAME.match(bad), bad)
+        for name in ("checks", "design", "ref", "project", "features", "shared", "repair-1", "repair-x", "con", "prn",
+                     "aux", "nul", "com1", "com9", "lpt1", "lpt9"):
+            self.assertTrue(loop_paths.reserved_name(name), name)
+        for name in ("release-1", "com10", "repairs", "console"):
+            self.assertFalse(loop_paths.reserved_name(name), name)
+
+    def lay(self):
+        """Make two splits, one with two features, and a stray folder, a dot folder and a symlink."""
+        for split in ("release-1", "release-2"):
+            write(self.folder, f"{split}/split.md", "kind: project\n")
+        write(self.folder, "release-1/csv-export/feature.md", "x\n")
+        write(self.folder, "release-1/dark-mode/feature.md", "x\n")
+        write(self.folder, "release-2/bug-fix/feature.md", "x\n")
+        write(self.folder, "release-1/notes/readme.md", "x\n")
+        write(self.folder, "notes/split.md.txt", "x\n")
+        write(self.folder, ".hidden/split.md", "x\n")
+
+    def test_splits_and_features_are_found_by_their_marker_files(self):
+        self.lay()
+        self.assertEqual(sorted(loop_paths.split_dirs(self.paths)), ["release-1", "release-2"])
+        found = loop_paths.feature_dirs(self.paths)
+        self.assertEqual([(name, split) for name, split, _ in found],
+                         [("csv-export", "release-1"), ("dark-mode", "release-1"), ("bug-fix", "release-2")])
+        self.assertEqual(loop_paths.feature_dir(self.paths, "bug-fix"), os.path.join(self.folder, "release-2", "bug-fix"))
+        self.assertIsNone(loop_paths.feature_dir(self.paths, "nothing"))
+        self.assertIsNone(loop_paths.feature_dir(self.paths, "notes"))
+
+    @unittest.skipIf(os.name == "nt", "symlinks need rights on Windows")
+    def test_a_symlinked_folder_is_not_a_split_or_a_feature(self):
+        self.lay()
+        os.symlink(os.path.join(self.folder, "release-1"), os.path.join(self.folder, "linked"))
+        os.symlink(os.path.join(self.folder, "release-1", "csv-export"), os.path.join(self.folder, "release-2", "ln-it"))
+        self.assertEqual(sorted(loop_paths.split_dirs(self.paths)), ["release-1", "release-2"])
+        self.assertNotIn("ln-it", [name for name, _, _ in loop_paths.feature_dirs(self.paths)])
+
+    def test_one_name_in_two_splits_raises_ambiguous_naming_both_folders(self):
+        self.lay()
+        write(self.folder, "release-2/csv-export/feature.md", "x\n")
+        with self.assertRaises(loop_paths.Ambiguous) as caught:
+            loop_paths.feature_dir(self.paths, "csv-export")
+        self.assertIsInstance(caught.exception, loop_paths.NotSet)
+        for split in ("release-1", "release-2"):
+            self.assertIn(os.path.join(self.folder, split, "csv-export"), str(caught.exception))
+        self.assertEqual(loop_paths.feature_dir(self.paths, "dark-mode"),
+                         os.path.join(self.folder, "release-1", "dark-mode"))
+
+    def test_the_split_kind_is_read_from_split_md(self):
+        write(self.folder, "a/split.md", "kind: single\n")
+        write(self.folder, "b/split.md", "kind: project  \n")
+        write(self.folder, "c/split.md", "kind: other\n")
+        self.assertEqual(loop_paths.split_kind(os.path.join(self.folder, "a")), "single")
+        self.assertEqual(loop_paths.split_kind(os.path.join(self.folder, "b")), "project")
+        for bad in ("c", "missing"):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.split_kind(os.path.join(self.folder, bad))
+
+    def test_the_run_key_is_the_project_the_split_and_a_tag_of_the_split_folder(self):
+        key = loop_paths.run_key(self.paths, "release-1")
+        tag = hashlib.sha256(os.path.join(self.folder, "release-1").encode("utf-8")).hexdigest()[:10]
+        self.assertEqual(key, f"demo-release-1-{tag}")
+        self.assertEqual(key, loop_paths.run_key(self.paths, "release-1"))
+        self.assertNotEqual(key, loop_paths.run_key(self.paths, "release-2"))
+        other = {**self.paths, "folder": os.path.join(os.path.dirname(self.folder), "elsewhere", "demo")}
+        self.assertNotEqual(key, loop_paths.run_key(other, "release-1"))
+        for bad in ("", "../x", "Release", "a/b"):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_key(self.paths, bad)
+
+    def approval(self, files, **more):
+        """Write an approval.json and return its path."""
+        return write(self.folder, "approval.json", json.dumps({"files": files, **more}))
+
+    def test_approved_content_is_the_files_map_and_not_who_or_when(self):
+        files = {"brief.md": "a" * 64, "rules.md": "b" * 64}
+        first = loop_paths.approved_content(self.approval(files, by="x", at="1"))
+        self.assertRegex(first, r"^[0-9a-f]{64}$")
+        self.assertEqual(first, loop_paths.approved_content(self.approval(files, by="y", at="2", note="z")))
+        self.assertEqual(first, loop_paths.approved_content(self.approval(dict(reversed(list(files.items()))))))
+        self.assertNotEqual(first, loop_paths.approved_content(self.approval({**files, "rules.md": "c" * 64})))
+        self.assertNotEqual(first, loop_paths.approved_content(self.approval({**files, "extra.md": "c" * 64})))
+        canonical = json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        self.assertEqual(first, hashlib.sha256(canonical).hexdigest())
+
+    def test_approved_content_is_none_when_there_is_no_file_and_refuses_a_malformed_one(self):
+        self.assertIsNone(loop_paths.approved_content(os.path.join(self.folder, "approval.json")))
+        os.makedirs(self.folder, exist_ok=True)
+        for text in ("{", "[]", "{}", '{"files": []}', '{"files": {"a": "short"}}', '{"files": {"a": 5}}', "null"):
+            path = write(self.folder, "approval.json", text)
+            with self.assertRaises(loop_paths.NotSet, msg=text):
+                loop_paths.approved_content(path)
+
+    def test_the_layout_1_names_are_unchanged(self):
+        self.assertTrue(loop_paths.ITEM_ID.match("W012") and loop_paths.ITEM_ID.match("R001"))
+        self.assertFalse(loop_paths.ITEM_ID.match("csv-export"))
+        self.assertEqual(loop_paths.SPEC_FOLDER.match("003-csv-export").group(1), "003")
+        self.assertIsNone(loop_paths.SPEC_FOLDER.match("csv-export"))
+        for name in ("reserve", "numbered", "spec_folders", "spec_dir", "claim", "renumber", "read_item", "item_of"):
+            self.assertTrue(callable(getattr(loop_paths, name)), name)
 
 
 if __name__ == "__main__":

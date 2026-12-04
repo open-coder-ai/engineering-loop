@@ -34,6 +34,14 @@ WORKING = ".run/"
 RETRIES, RETRY_WAIT = 4, 0.3
 TOKEN = re.compile(r"^Reservation: (\S+)$", re.MULTILINE)
 ATTEMPTS = 5
+LAYOUT, LAYOUT_LINE = ".layout", "specs-layout: 2"
+SPLIT_FILE, FEATURE_FILE, APPROVAL_FILE = "split.md", "feature.md", "approval.json"
+FEATURE_NAME = re.compile(r"^(?=.{3,48}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
+FEATURE_BRANCH = re.compile(r"^loop/((?=.{3,48}\Z)[a-z0-9]+(-[a-z0-9]+)*)\Z")
+SPLIT_NAME = re.compile(r"^(?=.{1,40}\Z)[a-z0-9]+(-[a-z0-9]+)*\Z")
+SPLIT_KIND = re.compile(r"^kind:[ \t]*(project|single)[ \t]*$", re.MULTILINE)
+RESERVED = frozenset({"checks", "design", "ref", "project", "features", "shared", "con", "prn", "aux", "nul",
+                      *(f"com{n}" for n in range(1, 10)), *(f"lpt{n}" for n in range(1, 10))})
 
 
 class NotSet(Exception):
@@ -291,7 +299,7 @@ def locate(repo, specs=None, owners=True):
             )
     return {
         "production": root, "key": key, "project": name, "specs": path, "folder": folder,
-        "settings": settings, "source": source,
+        "settings": settings, "source": source, "layout": layout_of(folder),
     }
 
 
@@ -364,6 +372,110 @@ def spec_dir(paths, number):
     wanted = int(number)
     name = next((name for found, name in spec_folders(paths["folder"]).items() if int(found) == wanted), None)
     return os.path.join(paths["folder"], name) if name else None
+
+
+class Ambiguous(NotSet):
+    """Two folders in different splits carry one feature name; nothing may pick one."""
+
+
+def reserved_name(name):
+    """Say whether a split or feature name is one the layout keeps for itself (a folder it uses, or a device name)."""
+    return name in RESERVED or name.startswith("repair-")
+
+
+def layout_of(folder):
+    """Return 2 for a project folder with the layout marker, 1 for one with a project/ or NNN-* folder, else None.
+
+    A folder with the marker and a layout-1 folder too is mixed: it raises NotSet, never a guess.
+    """
+    marker = os.path.join(folder, LAYOUT)
+    try:
+        with open(marker, encoding="utf-8") as handle:
+            text = handle.read().strip()
+    except FileNotFoundError:
+        text = None
+    except OSError as error:
+        raise NotSet(f"cannot read {marker}: {error.strerror}") from error
+    names = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
+    legacy = any(os.path.isdir(os.path.join(folder, name)) and (name == "project" or SPEC_FOLDER.match(name))
+                 for name in names)
+    if text is None:
+        return 1 if legacy else None
+    if text != LAYOUT_LINE:
+        raise NotSet(f"{marker} says {text!r}; this loop reads only {LAYOUT_LINE!r}")
+    if legacy:
+        raise NotSet(f"{folder} has the layout-2 marker and also a project/ or NNN-* folder (layout 1); "
+                     "it is a mixed folder and nothing guesses which layout is meant")
+    return 2
+
+
+def child_dirs(folder, marker):
+    """Return {name: path} for the real direct child folders of folder that hold a file named marker."""
+    if not os.path.isdir(folder):
+        return {}
+    found = {}
+    for name in sorted(os.listdir(folder)):
+        path = os.path.join(folder, name)
+        if not name.startswith(".") and os.path.isdir(path) and not os.path.islink(path) \
+                and os.path.isfile(os.path.join(path, marker)):
+            found[name] = path
+    return found
+
+
+def split_dirs(paths):
+    """Return {split name: folder} for every direct child of the project folder that holds split.md."""
+    return child_dirs(paths["folder"], SPLIT_FILE)
+
+
+def feature_dirs(paths):
+    """Return [(feature name, split name, folder)] for every folder with a feature.md in a split, duplicates too."""
+    return [(name, split, path) for split, folder in split_dirs(paths).items()
+            for name, path in child_dirs(folder, FEATURE_FILE).items()]
+
+
+def feature_dir(paths, name):
+    """Return the one folder of the feature with this name, None when there is none; two of them raise Ambiguous."""
+    found = [path for found_name, _, path in feature_dirs(paths) if found_name == name]
+    if len(found) > 1:
+        raise Ambiguous(f"duplicate feature name {name}: {', '.join(found)}; keep one of them")
+    return found[0] if found else None
+
+
+def split_kind(folder):
+    """Return 'project' or 'single', the kind split.md in this split folder names; anything else raises NotSet."""
+    path = os.path.join(folder, SPLIT_FILE)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            found = SPLIT_KIND.search(handle.read())
+    except OSError as error:
+        raise NotSet(f"cannot read {path}: {error.strerror}") from error
+    if not found:
+        raise NotSet(f"{path} must hold a line 'kind: project' or 'kind: single'")
+    return found.group(1)
+
+
+def run_key(paths, split):
+    """Return the one name the driver's lock, hash record, session folder and stop file of a split are filed under."""
+    if not SPLIT_NAME.match(split):
+        raise NotSet(f"{split!r} is not a split name (lowercase letters, digits and single hyphens)")
+    tag = hashlib.sha256(os.path.join(paths["folder"], split).encode("utf-8")).hexdigest()[:10]
+    return f"{paths['project']}-{split}-{tag}"
+
+
+def approved_content(path):
+    """Return the sha256 of the files map in an approval.json (what was approved, not who or when); None if missing."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            approval = json.load(handle)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        raise NotSet(f"cannot read {path}: {error}") from error
+    files = approval.get("files") if isinstance(approval, dict) else None
+    if not isinstance(files, dict) or not all(isinstance(key, str) and isinstance(value, str)
+                                              and APPROVAL.match(value) for key, value in files.items()):
+        raise NotSet(f"{path} holds no files map of file names to sha256 hashes")
+    return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
 def show(args):
