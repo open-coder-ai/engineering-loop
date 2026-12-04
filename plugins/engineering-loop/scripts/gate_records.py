@@ -1,20 +1,25 @@
-"""The files an agent never writes, deletes or moves by a file tool or a shell command: the driver's records in the
-loop's home, and the files git keeps its refs in.
+"""The files the gate refuses a write, delete or move of, by a file tool or a shell command it reads:
+the driver's records in the loop's home, and the files git keeps its refs in.
 
 In the loop's home, under project-run/: <project>-<tag>.state.json (the hash record), <project>-<tag>.stop (the stop
 request; `project_run.py stop` writes it in its own process) and <project>-<tag>-sessions/<item>.session.json (the
-marker of an item's live session); and dry-run-sandboxes.json in the home itself, which dry_run.py writes. In a
-git folder: refs/**, packed-refs, HEAD, reftable/** and each linked
+marker of an item's live session); and in the home itself
+dry-run-sandboxes.json, which dry_run.py writes, and hook-seen.json, which the hook writes. The hash record is
+written when a project starts and stays until the next one of that name starts, so it also says a repo has a project
+(project_records, present); the driver's lock beside it, <project>-<tag>.lock, says so too while a driver runs,
+and is not protected. In a git folder: refs/**, packed-refs, HEAD, reftable/** and each linked
 worktree's HEAD and refs: a write there moves a branch with no git command, so a project branch could move outside
 `project_step.py run`. A git folder is known by its name (.git, in any case), so a bare repository or a git folder
 given another name is not seen (gate-layers.md).
 """
+import hashlib
 import os
 import re
 
 RECORDS = (".state.json", ".stop")
 MARK = ".session.json"
 SANDBOXES = "dry-run-sandboxes.json"  # in the loop's home: the sandboxes the person's own dry-run command made
+SEEN = "hook-seen.json"  # in the loop's home: the hook's own counts of what it saw, by repo and session
 GIT_NAME = re.compile(r"^(?:\.git|git~\d+)\Z", re.I)
 REF_NAMES = ("refs", "packed-refs", "packed-refs.lock", "packed-refs.new", "head", "head.lock", "reftable")
 
@@ -38,10 +43,32 @@ def home_record(path, home):
 
 
 def holds_records(path, home):
-    """Say whether a resolved path is a folder the driver's records are in: project-run or one of its folders."""
-    run = os.path.normcase(os.path.realpath(os.path.join(home, "project-run")))
-    path = os.path.normcase(path).rstrip(os.sep)
-    return path == run or os.path.dirname(path) == run and os.path.isdir(path)
+    """Say whether a resolved path is a folder the driver's records are in: project-run or one of its folders, or
+    the loop's home, or a folder above it, while the home exists."""
+    top = os.path.normcase(os.path.realpath(home))
+    run = os.path.join(top, "project-run")
+    path = os.path.normcase(path).rstrip(os.sep) or os.sep
+    above = os.path.isdir(top) and (top + os.sep).startswith(path.rstrip(os.sep) + os.sep)
+    return path == run or above or os.path.dirname(path) == run and os.path.isdir(path)
+
+
+def project_records(folder, home):
+    """Return the paths of the hash record and the lock the driver keeps in the loop's home for the project whose
+    folder in the specs repo this is, as project_run.context names them."""
+    tag = hashlib.sha256(folder.encode("utf-8")).hexdigest()[:10]
+    start = os.path.join(home, "project-run", f"{os.path.basename(folder)}-{tag}")
+    return [start + ".state.json", start + ".lock"]
+
+
+def present(path, lstat=os.lstat):
+    """Say whether a file is there, or cannot be told: only a path that names nothing counts as absent."""
+    try:
+        lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except (OSError, ValueError):
+        return True
+    return True
 
 
 def record_ids(home):

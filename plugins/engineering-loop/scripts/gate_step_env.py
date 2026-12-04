@@ -4,8 +4,12 @@ the session's own.
 A step reads its records (state.json, status.json) from ENGINEERING_LOOP_HOME and the specs repo. A command that
 sets either to a folder the caller wrote could hand a step a forged record. So the variable may not be set for a
 step: as a prefix (VAR=x python project_step.py ...), through env (env VAR=x ..., env -u VAR, env -i), or by an
-earlier assignment, export or unset in the same command line. A value equal to the session's own passes. Not seen:
-a variable set by a file the shell sources, by `declare` or `set -a`, or inside a script the command runs.
+earlier assignment, export or unset in the same command line. A value equal to the session's own passes. Where the
+session sets no ENGINEERING_LOOP_HOME the loop's home is a folder in the person's home folder, so HOME (and
+USERPROFILE) may not be set for a step either. Not seen: a variable set by a file the shell sources, by `declare`
+or `set -a`, by `export -n`, `read` or `printf -v` and a later export, by `export VAR+=` or an export whose name a
+variable holds, a step run through xargs or from an interpreter's own code, a copy of the script under another
+name, or a variable set inside a script the command runs (gate-layers.md).
 """
 import os
 
@@ -14,6 +18,7 @@ import person_step
 
 SCRIPTS = ("project_step.py", "project_run.py")
 NAMES = ("ENGINEERING_LOOP_HOME", loop_paths.ENV_SPECS)
+HOME_NAMES = ("HOME", "USERPROFILE")  # where the loop's home is when ENGINEERING_LOOP_HOME is not set
 NOTED = "<step-env>"  # in the gate's variables: {name: value or None} of each earlier assignment, export or unset
 REFUSAL = ("{script} with {name} set in the command: a step reads its records from the session's own loop home and "
            "specs repo. Run it without setting {name} (as a prefix, through env, or by an earlier export, "
@@ -25,6 +30,8 @@ def same(name, value):
     own = os.environ.get(name)
     if value is None or "$" in value or "`" in value:
         return False
+    if name in HOME_NAMES:
+        return own is not None and os.path.realpath(value) == os.path.realpath(own)
     if own is None:
         return name == NAMES[0] and os.path.realpath(os.path.expanduser(value)) == os.path.realpath(loop_paths.home())
     return value == own or os.path.realpath(os.path.expanduser(value)) == os.path.realpath(os.path.expanduser(own))
@@ -33,8 +40,8 @@ def same(name, value):
 def noted(variables, setting=None, unset=()):
     """Note in the gate's variables each of the two names an assignment, an export or an unset changes."""
     kept = dict(variables.get(NOTED) or {})
-    kept.update({name: value for name, value in (setting or {}).items() if name in NAMES})
-    kept.update({name: None for name in unset if name in NAMES})
+    kept.update({name: value for name, value in (setting or {}).items() if name in NAMES + HOME_NAMES})
+    kept.update({name: None for name in unset if name in NAMES + HOME_NAMES})
     if kept:
         variables[NOTED] = kept
 
@@ -50,8 +57,9 @@ def changed(raw, tokens, env, variables):
         called = None
     if not called:
         return None
-    given = {**(variables.get(NOTED) or {}), **{name: value for name, value in env.items() if name in NAMES}}
-    for name in NAMES:
+    names = NAMES if NAMES[0] in os.environ else NAMES + HOME_NAMES
+    given = {**(variables.get(NOTED) or {}), **{name: value for name, value in env.items() if name in names}}
+    for name in names:
         if name in given and not same(name, given[name]):
             return called[0], name
     if raw and os.path.basename(raw[0]).lower() in ("env", "env.exe"):
@@ -60,8 +68,10 @@ def changed(raw, tokens, env, variables):
                 return called[0], NAMES[0]
             named = raw[at + 1] if word in ("-u", "--unset") and at + 1 < len(raw) else word.partition("=")[2] \
                 if word.startswith("--unset=") else word[2:] if word.startswith("-u") and len(word) > 2 else None
-            if named in NAMES:
+            if named in names:
                 return called[0], named
+            if word.partition("=")[0] in names and not same(*word.partition("=")[::2]):
+                return called[0], word.partition("=")[0]
             if not word.startswith("-") and "=" not in word:
                 break
     return None

@@ -58,6 +58,9 @@ UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
 XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
+HOOK_CALL_REFUSAL = ("loop_gate.py hook is run by the app before a tool call, with the call as its input: a command "
+                     "that runs it could record a call that was never made (hook-seen.json). To judge a command, "
+                     "use loop_gate.py check.")
 STEP_ENV = "<step-env>"  # a step script run with another loop home or specs repo than the session's (gate_step_env)
 SCRIPT = "<script>"  # the text a shell -c or an eval runs, read again for what the gate does not read
 LOOP_REF = re.compile(r"^(?:[\w.-]+:)?(loop/\d+-[\w.-]+)$")
@@ -2771,7 +2774,11 @@ class Judge:
         preflight = person_step.script_call(tokens, ("preflight.py",))
         if preflight and "repo" in preflight[1] and gate_unread.item_session():
             return [PREFLIGHT_REPO_REFUSAL]
+        gate_call = person_step.script_call(tokens, ("loop_gate.py",))
+        if gate_call and "hook" in gate_call[1]:
+            return [HOOK_CALL_REFUSAL]
         program = program_name(tokens[0])
+        program = "rm" if program in ("unlink", "rmdir") else program  # each removes what it names, as rm does
         if program.startswith("git-") and len(program) > 4:
             return self.git([program[4:], *tokens[1:]], folder, text, depth, hops, ())
         if program == "git":
@@ -3048,6 +3055,8 @@ class Judge:
             return []
         paths = [os.path.expanduser(token) for token in written_paths(program, args)]
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
+        paths += [match for token in paths if gate_folders.GLOB.search(token)
+                  for match in gate_folders.named(token, folder)[1:]]  # what a glob among them names on disk now
         how = "a redirect" if program == "redirect" else program
         found = self.specs_files(paths, folder, how) + gate_trust.protected(paths, folder, how, known, hooks_folders) \
             if program != "chmod" else []
@@ -3296,7 +3305,7 @@ class Judge:
                     continue
                 found.add((stat.st_dev, stat.st_ino))
         found |= gate_records.record_ids(loop_paths.home())
-        for name in ("repos.json", gate_records.SANDBOXES, *person_step.GRANT_NAMES):
+        for name in ("repos.json", gate_records.SANDBOXES, gate_records.SEEN, *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))
@@ -3332,6 +3341,10 @@ class Judge:
                 elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the record of the sandboxes the person's own dry-run "
                                  f"command made; dry_run.py writes it, an agent never does ({how}).")
+                elif name.removesuffix(".lock") == gate_records.SEEN \
+                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} holds the hook's own counts of the calls it saw: the plugin's "
+                                 f"hook writes it, and a write by a command or a file tool is refused ({how}).")
                 elif name in person_step.GRANT_NAMES \
                         and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the grant a person gives at the app's permission prompt "
@@ -3413,7 +3426,7 @@ class Judge:
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
-                    in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES)
+                    in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, gate_records.SEEN)
                     or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 

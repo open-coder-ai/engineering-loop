@@ -15,12 +15,14 @@ import gate_config
 from gate_project_config import EDITORS, FALSE, IDLE_EDITORS, MOVING, settings
 from gate_project_names import Unread
 
-SECTIONS = re.compile(r"^(?:remote|url|include|includeif|alias|branch|push|rebase|core|init|sequence)(?:\..*)?\Z",
-                      re.I | re.S)
+SECTIONS = re.compile(r"^(?:remote|url|include|includeif|alias|branch|push|rebase|core|init|sequence|extensions)"
+                      r"(?:\..*)?\Z", re.I | re.S)
+PLACES = re.compile(r"^(?:core\.worktree|core\.bare|extensions\.refstorage)\Z", re.I)  # where git keeps its refs
 INTERACTIVE = ("interactive", "i")
 WRITE = ("git config {what} changes a setting that decides which ref a later command writes (remotes, upstreams, "
          "url.*, include.*, alias.*, push.default, rebase.updateRefs, rebase.instructionFormat, core.hooksPath, "
-         "init.templateDir, an editor a rebase hands its todo list): where a project branch (project/*) moves only "
+         "init.templateDir, an editor a rebase hands its todo list, core.worktree, core.bare, "
+         "extensions.refStorage): where a project branch (project/*) moves only "
          "through `project_step.py run`, only a person changes it.")
 
 
@@ -72,4 +74,5 @@ def config_write(args, other_file):
         return [WRITE.format(what=f"{parsed.action} {name}")] if SECTIONS.match(name) else []
     value = parsed.names[1] if len(parsed.names) > 1 and parsed.action in (None, "set") else None
     idle = EDITORS.match(name) and (value is None or value.strip() in IDLE_EDITORS)  # unset, or one that runs nothing
-    return [WRITE.format(what=name)] if MOVING.match(name) or EDITORS.match(name) and not idle else []
+    moves = MOVING.match(name) or PLACES.match(name) or EDITORS.match(name) and not idle
+    return [WRITE.format(what=name)] if moves else []

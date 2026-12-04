@@ -13,6 +13,7 @@ import gate_project
 import gate_project_gh
 import gate_project_read
 import gate_project_stored
+import gate_records
 import loop_paths
 from gate_project_names import HEADS, State, refusal
 from gate_project_state import bare_of
@@ -22,18 +23,26 @@ EXTERNAL = ("git {word} runs git-{word}, a program outside git (an external subc
 # Every field unread, or read as the widest it can be: no command the real State refuses passes under this one.
 UNREAD = State(None, None, ("a branch the gate cannot list",), None, None, True, ("*",), None, None, None, None, None,
                None)
+REMOTE = "git remote {word} changes where a later push or fetch of this repo goes"
+REMOTE_WORDS = ("set-url", "rename")  # a remote under a new name (remote add) is an ordinary command, and passes
+# Commands that only read the paths after `--`: a pathspec there names what to show, and writes no file.
+READERS = ("log", "show", "diff", "blame", "grep", "status", "shortlog", "whatchanged", "ls-files", "ls-tree",
+           "rev-list", "diff-tree", "diff-index", "diff-files")
 ITEM_PR = ("item base: in project mode an item opens no pull request: `project_step.py run` checks the item and "
            "merges it into the project branch {base}.")
 
 
 def project_mode(where, git):
-    """Say whether a repo has a project: its specs folder holds project/approval.json or project/status.json, the
-    loop's own state, which no agent writes or removes. Without one a branch named project/x is a branch like any
-    other, and the rule judges nothing. Where the specs folder cannot be found, a project/ branch here, or on a
-    remote as last fetched, counts instead (and so does a repo whose branches cannot be listed)."""
+    """Say whether a repo has a project: its specs folder holds project/approval.json or project/status.json, or
+    the loop's home holds the driver's hash record or lock for it (gate_records.project_records), which stays when
+    the specs files are removed, moved or checked out of the working tree. A file the gate cannot look at counts as
+    there. Without any of them a branch named project/x is a branch like any other, and the rule judges nothing.
+    Where the specs folder cannot be found, a project/ branch here, or on a remote as last fetched, counts instead
+    (and so does a repo whose branches cannot be listed)."""
     try:
-        folder = os.path.join(loop_paths.locate(where, owners=False)["folder"], "project")
-        return any(os.path.exists(os.path.join(folder, name)) for name in ("approval.json", "status.json"))
+        base = loop_paths.locate(where, owners=False)["folder"]
+        files = [os.path.join(base, "project", name) for name in ("approval.json", "status.json")]
+        return any(gate_records.present(path) for path in files + gate_records.project_records(base, loop_paths.home()))
     except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     listed = git(where, "for-each-ref", "--format=%(refname)", "refs/heads/project/", "refs/remotes/", check=False)
@@ -97,6 +106,9 @@ def git_found(word, args, options, where, cache, switched, builtins, other_file)
         return refusal(EXTERNAL.format(word=word))
     found = gate_project_stored.config_write(args, other_file) if word == "config" else []
     args = last_file(args) if word == "config" else args
+    named = [token for token in args if not token.startswith("-")][:1]
+    found += refusal(REMOTE.format(word=named[0])) if word == "remote" and named and named[0] in REMOTE_WORDS else []
+    args = args[:args.index("--")] if word in READERS and "--" in args else args
     if gate_project.git_refusals(word, args, first_look(word, args, where), options):
         for state in states(cache, where, switched):
             found += gate_project.git_refusals(word, args, state, options)
