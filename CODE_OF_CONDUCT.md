@@ -63,7 +63,8 @@ reported to the maintainer, GitHub user
 [`jothimani-rajendran`](https://github.com/jothimani-rajendran). Reports can be
 sent as a GitHub private security advisory on this repository
 (<https://github.com/open-coder-ai/engineering-loop/security/advisories/new>),
-which is visible only to maintainers.
+which is visible only to maintainers. The maintainer is the only community leader today; a complaint
+about the maintainer can go to GitHub through "Report abuse" on their profile or on the content in question.
 
 All complaints will be reviewed and investigated promptly and fairly. All
 community leaders are obligated to respect the privacy and security of the

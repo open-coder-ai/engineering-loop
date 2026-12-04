@@ -143,11 +143,11 @@ which is the list to read before you decide a refusal that did not happen is a v
   one hash), and no change below explains it; when a recorded file is no longer in the lock; or when the item's commits add or change a test file (a file in a
   `tests`, `test` or `__tests__` folder, or named like a test, as `check_sizing.py` reads one) that neither its lock
   nor the project lock holds, an item with no committed lock included. Within one run the record is also held in
-  memory, so a record rewritten under the driver stops it. A person accepts that lock by setting the item's
-  `tests_accepted` to the hash the park reason names and its state to `running` in `status.json`, then running
-  `project_run.py accept --repo <repo>` and `resume`.
+  memory, so a record rewritten under the driver stops it. A person accepts that lock with
+  `project_run.py unpark --item W<nnn>` (allowed at the app's prompt, or run in their own terminal), which saves the
+  committed lock's sha256 as the item's `tests_accepted` and sets it `running`; the person then runs `resume`.
   **A test change a reviewing agent approved is reviewed at merge, not parked** (the owner's choice on 2026-12-03,
-  reversing the park review 3 (Grok 2) added for agent approvals): when every change the lock records keeps its test,
+  reversing an earlier rule that parked agent approvals): when every change the lock records keeps its test,
   has a reason and names `reviewer-agent`, `security-reviewer-agent` or `verifier-agent` (as `check_tests_locked.py`
   reads an approver), and each file's changes chain through the hash the driver first recorded (and the content the
   item first committed) to the hash the lock holds now, the item is delivered. Each such change (item, file, reason,

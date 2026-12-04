@@ -22,7 +22,7 @@ better than the rule it challenges.
 ## Roles and responsibilities
 
 - **Maintainer**: reviews and merges pull requests, triages issues, decides when a version is tagged or released,
-  and holds the security-report inbox.
+  and receives the private security advisories.
 - **Contributors**: anyone via pull request. Requirements are in [CONTRIBUTING.md](CONTRIBUTING.md) (DCO sign-off,
   a test that fails before a fix, and the plugin version left at its frozen value while the release phase is
   frozen). Sustained, high-quality contributors may be offered triage or commit rights; that decision is the maintainer's and will be recorded here when it first
