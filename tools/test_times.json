@@ -117,6 +117,7 @@
   "test_merge_policy": 1.2,
   "test_models": 0.0,
   "test_person_step": 33.1,
+  "test_specs_hooks": 1.0,
   "test_preflight": 30.8,
   "test_project_accept": 84.2,
   "test_project_children": 2.9,
