@@ -23,7 +23,7 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    `--no-questions` record the proposed name as assumed. Never add a suffix or number to a taken name.
    A standalone run belongs to a single split, never a project split: when none exists, create one with
    python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" split add --single. Reserve the feature with
-   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split [split]`. It creates and pushes the spec
+   `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_features.py" add --name [feature] --split single`. It creates and pushes the spec
    folder and prints the folder and the branch. Never choose the name silently and never create the folder by hand. Create that branch,
    `loop/[feature]`, in the production repo from its up-to-date default branch (a feature run in a project split: its project branch, `project-mode.md`; the driver has already cut it), and render progress.md with
    `... collect_run_summary.py" progress [spec-folder] --stage spec`.
