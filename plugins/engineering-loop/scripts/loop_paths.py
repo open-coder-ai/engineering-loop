@@ -121,11 +121,89 @@ def is_home_or_records(path):
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
 
 
+HOOKS_FOLDER = "empty-hooks"  # an empty folder the loop owns in its home: core.hooksPath of git in a specs repo
+ANCHORS = {}  # specs repo -> hash of its .git/config and .git/hooks, taken at the process's first git command there
+CHANGED = ("specs repo: .git/config or .git/hooks of {top} changed after this step began, so no git runs in it. "
+           "Something wrote a hook or a setting there (git runs them as you). To restore: look at `git -C {top} config "
+           "--local --list` and `ls -la {top}/.git/hooks`, remove what you did not put there, then run the step again. "
+           "Nothing is restored for you.")
+
+
+def specs_roots():
+    """Return the real paths of the specs repos the environment and the person's settings name."""
+    values = [os.environ.get(ENV_SPECS)]
+    try:
+        saved = load()
+        values += [entry.get("specs") for entry in saved["projects"].values() if isinstance(entry, dict)]
+        values.append(saved.get("default"))
+    except (NotSet, OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return sorted({os.path.realpath(os.path.expanduser(str(value))) for value in values if value})
+
+
+def anchor_of(specs):
+    """Return a hash of a specs repo's .git/config and its whole .git/hooks tree: names, types, modes and contents."""
+    digest, base = hashlib.sha256(), os.path.join(specs, ".git")
+
+    def feed(label, path):
+        """Add one entry (its name, type, mode and contents, or the target of a link) to the hash."""
+        try:
+            info = os.lstat(path)
+        except OSError:
+            digest.update(f"{label}\0missing\0".encode("utf-8", "surrogateescape"))
+            return
+        digest.update(f"{label}\0{stat.S_IFMT(info.st_mode)}\0{stat.S_IMODE(info.st_mode)}\0".encode(
+            "utf-8", "surrogateescape"))
+        if stat.S_ISLNK(info.st_mode):
+            digest.update(os.readlink(path).encode("utf-8", "surrogateescape"))
+        elif stat.S_ISREG(info.st_mode):
+            with open(path, "rb") as handle:
+                digest.update(handle.read())
+    feed("config", os.path.join(base, "config"))
+    hooks = os.path.join(base, "hooks")
+    feed("hooks", hooks)
+    for folder, names, files in os.walk(hooks):
+        names.sort()
+        for name in sorted([*names, *files]):
+            feed(os.path.relpath(os.path.join(folder, name), hooks), os.path.join(folder, name))
+    return digest.hexdigest()
+
+
+def hooks_folder():
+    """Return the empty folder git's hooks path is pointed at in a specs repo, made if missing; refuse a link or a
+    folder that holds anything."""
+    folder = os.path.join(home(), HOOKS_FOLDER)
+    if os.path.islink(folder):
+        raise NotSet(f"{folder} is a link; it must be an empty folder the loop owns. Remove it and run the step again.")
+    os.makedirs(folder, exist_ok=True)
+    if os.listdir(folder):
+        raise NotSet(f"{folder} is not empty; it must hold nothing (git's hooks path for the specs repo). Empty it and "
+                     "run the step again.")
+    return folder
+
+
+def specs_guard(repo):
+    """Return git's leading arguments for a command in a repo: hooks off in a specs repo, nothing elsewhere.
+
+    The first command of the process in a specs repo takes the hash of its .git/config and .git/hooks; a later one that
+    finds either changed raises NotSet (never restored for the person). A feature's own checkout is no specs repo.
+    """
+    real = os.path.realpath(repo)
+    top = next((place for place in specs_roots() if real == place or real.startswith(place + os.sep)), None)
+    if top is None:
+        return []
+    now = anchor_of(top)
+    if ANCHORS.setdefault(top, now) != now:
+        raise NotSet(CHANGED.format(top=top))
+    return ["-c", f"core.hooksPath={hooks_folder()}"]
+
+
 def asked_git(repo, *args):
     """Run a git command and return its finished process; while the gate's hook runs, each question is asked once."""
     def ask():
-        """Run git once."""
-        return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
+        """Run git once (with hooks off in a specs repo, outside the gate's own questions)."""
+        lead = specs_guard(repo) if GIT_CACHE is None else []
+        return subprocess.run(["git", "-C", repo, *lead, *args], capture_output=True, text=True, encoding="utf-8",
                               errors="surrogateescape", check=False, timeout=120)
     if GIT_CACHE is None:
         return ask()

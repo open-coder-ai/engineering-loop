@@ -109,11 +109,15 @@ Each class of evasion found in the review rounds that is still open, once, with 
   database, never from `$HOME`, which a command can set. What the gate refuses, as far as it can read a command: a word
   that names the folder or a file in it (a glob that matches into it, a word built at run time that holds its name, a
   hard link to a grant), a write by the file tools, any command but a few that only look at names (`ls`, `cd`, `stat`,
-  `du` and the like) that names the loop home or a folder above it (a search, an archive, a copy, a `find` piped to
-  another program, a path fused to a flag such as `-o<path>`), and a command that sets, unsets or builds the name of
+  `du` and the like) that names the loop home or a folder above it, or runs in it (a search, an archive, a copy, a
+  `find` piped to another program, `cd <home> && rg x`, a path fused to a flag such as `-o<path>`, a `file://` URL, an
+  `@<path>` of curl), a glob with more than 20000 matches that starts in or above a guarded folder (never judged from
+  some of its matches), and a command that sets, unsets or builds the name of
   `ENGINEERING_LOOP_HOME`, or sets `HOME` where a person's step is named. Not
-  seen: code run from a script file, a path a program builds at run time (a name joined from pieces in python, perl or
-  node), a read by the Read tool (it is not sent to the hook), and a grant not deleted when the person denies the
+  seen, and still held only by the person's prompt and the account's file permissions: code run from a script file; a
+  path or an environment a program builds at run time (a python, perl or node program that sets
+  `ENGINEERING_LOOP_HOME` in its own environment and runs a step script, or joins a path from pieces); a read by the
+  Read, Grep or Glob tools (they are not sent to the hook); and a grant not deleted when the person denies the
   prompt (whether Claude Code reports a denied prompt to any hook is unmeasured, and the plugin registers none). A
   session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant, runs the step
   where the hook does not see it within ten minutes of a prompt the person denied, or unsets `CLAUDECODE`, `AI_AGENT`
@@ -131,9 +135,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
   unstage of its own files; every other git command there (a checkout or restore of files, `apply`, `cherry-pick`,
   `merge`, `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
   names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
-  staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by hand by any
-  session, and its `fetch` and `push` are the plain forms (no forced, deleted or locally written ref) and `grep` runs no
-  program. The driver's `.lock` and `.lock.break` are not created or deleted by `touch`, `mkdir` or an acting `find`
+  staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by any session:
+  a command that names it, or the specs repo or a folder above it, or runs in it, is refused unless it only reads
+  (`cat`, `ls`, `grep`, `rg` without `--pre`, a `find` that acts only through such a program) or is git,
+  which is judged by its own words (no list of writers: an unpacker, patch, download, editor,
+  `awk` or `sed` that writes is refused with the rest). Its `fetch` and
+  `push` are the plain forms (no forced, deleted or locally written ref, options read as git reads them: a cluster of
+  short ones, an abbreviated long one) and `grep` runs no program. Not seen: an archive unpacked into the specs repo
+  that carries a `.git/hooks` member, and a path built at run time; the driver does not yet run its own git with hooks
+  off or compare the hooks and config at the start of a step (unmeasured, not built here). The driver's `.lock` and
+  `.lock.break` are not created or deleted by `touch`, `mkdir` or an acting `find`
   either. Best effort: a path or an alias built at run time (a git alias, the index file named in the environment), a
   file the Read tool opens, and a program the gate does not read are not seen; the main clone is no work checkout, so a
   feature session that names it is judged as it was. A run's tests lock (`[split]/tests-lock.json`, keyed by feature)

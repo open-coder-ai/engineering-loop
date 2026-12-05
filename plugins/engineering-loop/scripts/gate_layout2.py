@@ -13,6 +13,7 @@ import re
 import subprocess
 import tempfile
 
+import gate_folders
 import gate_trust
 import loop_paths
 import person_step
@@ -82,39 +83,87 @@ def quoted(text):
     return list(dict.fromkeys(found))
 
 
-def names_of(word, folder):
-    """Return the resolved paths a word may name from a folder: itself, and what a glob in it matches on disk now."""
+GLOB_LIMIT = 20000  # matches of one glob read; past it a glob is judged by where it starts, not by what it found
+
+
+def names_of(word, folder, over=None):
+    """Return the resolved paths a word may name from a folder: itself, and what a glob in it matches on disk now.
+
+    A glob with more than GLOB_LIMIT matches is never judged from some of them: the folder it starts in (its literal
+    part) is added to `over` when that list is given, for the caller to judge.
+    """
     path = os.path.join(folder, os.path.expanduser(word))
     found = [os.path.realpath(path)]
     if GLOB.search(word):
-        found += [os.path.realpath(match) for match in sorted(glob.glob(path))[:1000]]
+        matches = []
+        for match in glob.iglob(path):
+            if len(matches) >= GLOB_LIMIT:
+                start = GLOB.split(path)[0].rpartition(os.sep)[0] or os.sep
+                if over is not None:
+                    over.append(os.path.realpath(start))
+                break
+            matches.append(match)
+        found += [os.path.realpath(match) for match in sorted(matches)]
     return found
 
 
-def words_reaching(tokens, text, folder, wanted, built=None):
+def anchors():
+    """Return the resolved places the rules guard that a glob too large to read may reach: the loop's homes, the grant
+    folder, the folder of feature checkouts and the specs repos."""
+    return [*homes(), grant_folder(), work_folder(), *gate_folders.known_specs()]
+
+
+def spelled(part):
+    """Return the paths a word may spell besides itself: a file:// URL's path, an @path of curl's -d, -F and -T."""
+    found = []
+    for form in dict.fromkeys([part, re.sub(r"^file://(?:localhost)?", "", part, flags=re.IGNORECASE)]):
+        form = form.lstrip("@")
+        found += [form, form.split(";")[0].split(",")[0]]
+    return [word for word in dict.fromkeys(found) if word]
+
+
+def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False, skip=None):
     """Return the words of a simple command (its tokens, and what is quoted in its text) that name a path wanted takes.
 
     wanted(path) is asked of every resolved path a word names, a glob's matches on disk included. A word a variable
     or a substitution builds cannot be resolved; it counts when `built` (a pattern) finds the place it would go in it.
+    A glob with more than GLOB_LIMIT matches counts when the folder it starts in is, or holds, a guarded place
+    (anchors), unless the command only looks at names (unbounded_ok) or skip(that folder) says it is not a risk.
     """
     hit = []
     for word in dict.fromkeys([*tokens, *quoted(text)]):
         fused = [word[2:]] if re.match(r"-[A-Za-z]", word) and len(word) > 2 else []  # -o/path, -C/path
         for part in dict.fromkeys([word, *([word.partition("=")[2]] if "=" in word else []), *fused]):
-            if not part or "\0" in part:
-                continue
-            if BUILT.search(part):
-                if built is not None and built.search(part):
+            for form in spelled(part):
+                if "\0" in form:
+                    continue
+                if BUILT.search(form):
+                    if built is not None and built.search(form):
+                        hit.append(part)
+                    continue
+                over = []
+                if any(wanted(path) for path in names_of(form, folder, over)):
                     hit.append(part)
-            elif any(wanted(path) for path in names_of(part, folder)):
-                hit.append(part)
-    return hit
+                elif over and not unbounded_ok and not (skip and skip(over[0])) \
+                        and any(inside(place, over[0]) or inside(over[0], place) for place in anchors()):
+                    hit.append(part)
+    return list(dict.fromkeys(hit))
+
+
+def names_only(tokens):
+    """Say whether a simple command only looks at names (cd, ls...), or is a whole command line (no one command)."""
+    return not tokens or program_of(tokens) in SAFE_HOME_PROGRAMS
+
+
+def program_of(tokens):
+    """Return the lower-cased program name of a simple command, without its folder or .exe."""
+    return re.sub(r"\.exe$", "", re.split(r"[/\\]", tokens[0])[-1].lower()) if tokens else ""
 
 
 def grant_words(tokens, text, folder, how="a command"):
     """Return the refusal for a simple command whose words name the grant folder or a file in it."""
     named = re.compile(rf"(?:^|[/\\]){re.escape(person_step.GRANT_DIR)}(?:[/\\]|$)", re.IGNORECASE)
-    hit = words_reaching(tokens, text, folder, in_grants, named)
+    hit = words_reaching(tokens, text, folder, in_grants, named, unbounded_ok=names_only(tokens))
     return [GRANT_REFUSAL.format(place=word, how=how) for word in hit[:1]]
 
 
@@ -151,7 +200,8 @@ def reach_findings(tokens, text, folder, own, how="a command"):
     place = os.path.realpath(folder)
     found = [REACH_REFUSAL.format(word="the command's folder", other=place, work=work, how=how)] \
         if other(place) else []
-    hit = words_reaching(tokens, text, folder, other)
+    hit = words_reaching(tokens, text, folder, other, unbounded_ok=names_only(tokens),
+                         skip=lambda path: inside(path, mine))
     return found + [REACH_REFUSAL.format(word=word, other=names_of(word, folder)[0], work=work, how=how)
                     for word in hit[:1]]
 
@@ -450,32 +500,115 @@ def specs_git_refusal(path, specs, how):
     return []
 
 
+def spelled_long(flag, names):
+    """Say whether a long option is one of names, or an abbreviation of one (git takes `--forc` for `--force`)."""
+    name = flag.split("=")[0]
+    return name.startswith("--") and len(name) > 2 and any(full.startswith(name) for full in names)
+
+
+def short_cluster(flag, letters, takes=""):
+    """Say whether a short option, or a cluster of them (-nOsh), holds one of the letters before one that takes a value
+    (the rest of the cluster is then that value)."""
+    if not re.match(r"-[A-Za-z0-9]", flag):
+        return False
+    for letter in flag[1:]:
+        if letter in letters:
+            return True
+        if letter in takes:
+            return False
+    return False
+
+
 def network_or_pager(word, args):
     """Return the refusal for a fetch, push or grep of a feature session that moves a local ref, deletes or forces a
-    remote one, or runs a pager program: allowed only in the plain forms."""
+    remote one, or runs a pager program: allowed only in the plain forms (options read as git reads them: clusters of
+    short ones, an abbreviated long one)."""
     flags = [token for token in args if token.startswith("-")]
     plain = [token for token in args if not token.startswith("-")]
     if word == "grep":
-        bad = [flag for flag in flags if flag == "-O" or flag.startswith(("-O", "--open-files-in-pager"))]
+        bad = [flag for flag in flags if short_cluster(flag, "O", "ABCefm") or spelled_long(flag, ("--open-files-in-pager",))]
         return [f"specs repo: git grep {bad[0]} runs a program on the files it finds."] if bad else []
     if word == "fetch":
         refused = ("--update-head-ok", "--refmap", "--force", "--prune", "--prune-tags", "--tags", "--set-upstream",
-                   "--negotiation-tip")
-        bad = [flag for flag in flags
-               if flag.split("=")[0] in refused or re.fullmatch(r"-[A-Za-z]*[fptu][A-Za-z]*", flag)]
+                   "--negotiation-tip", "--upload-pack")
+        bad = [flag for flag in flags if spelled_long(flag, refused) or short_cluster(flag, "fptu", "jo")]
         written = [spec for spec in plain[1:] if ":" in spec]
         if bad or written:
             return ["specs repo: git fetch of a refspec that writes a local branch, or with force, prune, tags or "
                     "update-head-ok, moves a ref the sessions share; fetch the remote, or a branch, plainly."]
         return []
     refused = ("--force", "--force-with-lease", "--force-if-includes", "--delete", "--mirror", "--prune", "--all",
-               "--tags", "--receive-pack", "--exec", "--set-upstream")
-    bad = [flag for flag in flags if flag.split("=")[0] in refused or re.fullmatch(r"-[A-Za-z]*[fdu][A-Za-z]*", flag)]
+               "--tags", "--receive-pack", "--exec", "--set-upstream", "--repo", "--signed", "--push-option")
+    bad = [flag for flag in flags if spelled_long(flag, refused) or short_cluster(flag, "fdu", "o")]
     forced = [spec for spec in plain[1:] if spec.startswith(("+", ":")) or ":+" in spec]
     if bad or forced:
         return ["specs repo: git push with force, delete, mirror, all, tags, or a refspec that forces or deletes, "
                 "rewrites or removes a branch the sessions share; push a branch plainly."]
     return []
+
+
+SPECS_GIT_READERS = frozenset({
+    "cat", "head", "tail", "ls", "stat", "wc", "file", "grep", "egrep", "fgrep", "rg", "diff", "cmp", "sha1sum",
+    "sha256sum", "md5sum", "shasum", "du", "readlink", "realpath", "dirname", "basename", "test", "[", "[[", "echo",
+    "printf", "pwd", "cd", "pushd", "popd", "which", "type", "true", "false", "od", "strings", "git"})
+SPECS_GIT_NAMED = (
+    "specs repo: {word} is the .git folder of the specs repo, a path in it, or the folder that holds it, and {program} "
+    "is not one of the few commands that only read ({how}): what is unpacked, copied, patched, fetched or written "
+    "there can plant a hook or change the config every git command runs.")
+EXEC_ACTS = ("-exec", "-execdir", "-ok", "-okdir")
+WRITING_ACTS = ("-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
+
+
+def reads_only(tokens):
+    """Say whether a simple command is one that only reads (an allow-list of programs; rg without --pre; a find whose
+    every action is such a program or none)."""
+    program = program_of(tokens)
+    if program == "find":
+        if any(token in WRITING_ACTS for token in tokens[1:]):
+            return False
+        for index, token in enumerate(tokens):
+            if token in EXEC_ACTS:
+                run = [word for word in tokens[index + 1:index + 2] if word not in (";", "+")]
+                if not run or not reads_only(run) or program_of(run) == "git":
+                    return False
+        return True
+    return program in SPECS_GIT_READERS and not (program == "rg" and any(t.startswith("--pre") for t in tokens))
+
+
+def specs_git_named(tokens, text, folder, specs, how="a command"):
+    """Return the refusal for a simple command that is not a plain reader (or git, judged by its own words) and names,
+    or runs in, the .git folder of a specs repo, or names the specs repo or a folder above it: an archive, a patch, a
+    download, an editor, a split, an awk or sed that writes, a find that acts, all write there by words no list of
+    writers could name."""
+    if not tokens or not specs or reads_only(tokens):
+        return []
+    program = program_of(tokens)
+    if program in LAUNCHERS or program.startswith("<"):
+        return []
+    gits = [os.path.join(place, ".git") for place in specs]
+
+    def in_git(path):
+        """Say whether a resolved path is a specs repo's .git folder or in it."""
+        return any(inside(path, git) for git in gits)
+
+    def wanted(path):
+        """Say whether a resolved path is in a .git folder, or is a specs repo or a folder above one."""
+        return in_git(path) or any(inside(place, path) for place in specs)
+    hit = words_reaching(tokens[1:], text, folder, wanted)
+    if not hit and in_git(os.path.realpath(folder)):
+        hit = ["the command's folder"]
+    return [SPECS_GIT_NAMED.format(word=word, program=program, how=how) for word in hit[:1]]
+
+
+def find_reaches_git(tokens, folder, specs):
+    """Return the root of a find that acts (not only reads) when it is, holds or sits in a specs repo's .git folder."""
+    if program_of(tokens) != "find" or reads_only(tokens):
+        return ""
+    for root in find_roots(tokens) or ["."]:
+        place = os.path.realpath(os.path.join(folder, os.path.expanduser(root)))
+        if any(inside(place, os.path.join(top, ".git")) or inside(os.path.join(top, ".git"), place) for top in specs):
+            return root
+    return ""
 
 
 def find_roots(tokens):
@@ -504,12 +637,11 @@ def homes():
 
 def home_named(tokens, folder, how="a command"):
     """Return the refusal for a command, other than the few that only look at names, with a word that is the loop's home
-    or a folder above it: whatever it reads, copies, packs or runs under it reaches the grants (a search, a pipe from
-    find, a substitution, an archive with the path fused to its flag)."""
+    or a folder above it, or that runs in one: whatever it reads, copies, packs or runs there reaches the grants (a
+    search, a pipe from find, a substitution, an archive with the path fused to its flag, `cd <home> && rg x`)."""
     if not tokens:
         return []
-    program = re.split(r"[/\\]", tokens[0])[-1].lower()
-    program = re.sub(r"\.exe$", "", program)
+    program = program_of(tokens)
     if program in SAFE_HOME_PROGRAMS or program in LAUNCHERS or program.startswith("<"):
         return []  # git and gh read no tree by a path; a launcher runs a command whose own words are judged
     places = homes()
@@ -519,6 +651,10 @@ def home_named(tokens, folder, how="a command"):
         return any(same(path, home) or os.path.normcase(home).startswith(os.path.normcase(path).rstrip(os.sep) + os.sep)
                    for home in places)
     hit = words_reaching(tokens[1:], "", folder, wanted)
+    place = os.path.realpath(folder)
+    if not hit and any(inside(place, home) for home in places) and not inside(place, work_folder()) \
+            and not any(inside(place, specs) for specs in gate_folders.known_specs()):
+        hit = ["the command's folder"]  # `cd <home> && rg x` reads the grants with no word naming the home
     return [HOME_NAMED_REFUSAL.format(word=word, program=program, how=how) for word in hit[:1]]
 
 
