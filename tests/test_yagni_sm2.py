@@ -194,6 +194,10 @@ class DependencyManifests(RepoCase):
         for path, package, text in cases:
             with self.subTest(path=path):
                 self.assertEqual(check_dependencies.parse_dependencies(path, text), {package})
+        deep = "[" + ".".join(["a"] * 1500) + ".dependencies]\nnamed-package = \"1\"\n"
+        self.assertEqual(check_dependencies.parse_dependencies("Cargo.toml", deep), {"named-package"})
+        self.assertEqual(
+            check_dependencies.parse_dependencies("Gemfile", "gemspec\ngem 'named-package'\n"), {"named-package"})
 
     def test_a_plan_may_name_the_version_but_a_longer_package_name_does_not_count(self):
         import check_dependencies

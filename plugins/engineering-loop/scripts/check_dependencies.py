@@ -175,15 +175,17 @@ def parse_pyproject(text):
 
 def cargo_dependencies(node):
     """Return dependency names in every dependencies table of parsed Cargo TOML."""
-    found = set()
-    if not isinstance(node, dict):
-        return found
-    for key, value in node.items():
-        if key.endswith("dependencies") and isinstance(value, dict):
-            for crate, spec in value.items():
-                renamed = spec.get("package") if isinstance(spec, dict) else None
-                found.add(renamed if isinstance(renamed, str) else crate)
-        found.update(cargo_dependencies(value))
+    found, stack = set(), [node]
+    while stack:
+        current = stack.pop()
+        if not isinstance(current, dict):
+            continue
+        for key, value in current.items():
+            if key.endswith("dependencies") and isinstance(value, dict):
+                for crate, spec in value.items():
+                    renamed = spec.get("package") if isinstance(spec, dict) else None
+                    found.add(renamed if isinstance(renamed, str) else crate)
+            stack.append(value)
     return found
 
 
@@ -223,7 +225,7 @@ def parse_gemfile(text):
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
-        if stripped.startswith("gem"):
+        if re.match(r"gem\s", stripped):
             found_match = re.match(r"gem\s+['\"]([^'\"]+)['\"]", stripped)
             if not found_match:
                 raise CannotCheck(f"Gemfile gem line is not parseable: {stripped[:80]}")
