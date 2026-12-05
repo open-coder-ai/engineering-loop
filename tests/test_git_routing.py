@@ -20,7 +20,7 @@ TOOLS = os.path.join(ROOT, "tools")
 # A new start goes through loop_paths.run_in/harden, or is added here with a reason a reviewer can check.
 ALLOWED = {
     ("loop_paths.py", "<module>"): "binds RAW_RUN to the process runner; each call of it is listed below by function",
-    ("loop_paths.py", "config_entries"): "git config --file <path> --list reads one file with a cleaned environment; "
+    ("loop_paths.py", "parsed_config"): "git config --file <path> --list reads one file with a cleaned environment; "
                                          "it is how the specs config is checked before any command runs there",
     ("loop_paths.py", "account_args"): "git config --global --list lists the account's files in a cleaned environment "
                                        "(hooks, fsmonitor and the specs repo's own config checked first); it runs nothing",

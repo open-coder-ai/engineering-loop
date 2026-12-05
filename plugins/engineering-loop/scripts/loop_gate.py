@@ -279,7 +279,9 @@ def run_in_time(*args, **kwargs):
     def end(ok=True):
         """Nothing to end: no snapshot was made."""
     if isinstance(command, (list, tuple)) and command:  # git, or a program run in a specs repo, only as loop_paths says
-        argv, env, end = loop_paths.harden_run(command, kwargs.get("cwd"), kwargs.get("env"))
+        made = set(loop_paths.SNAPSHOTS)
+        argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"), snapshot=True)
+        end = loop_paths.ender(made)
         args, kwargs = (argv, *args[1:]) if args else args, {**kwargs, "env": env, **({} if args else {"args": argv})}
     try:
         done = RUN_PROCESS(*args, **kwargs)

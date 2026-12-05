@@ -992,18 +992,16 @@ class Snapshot:
         shutil.rmtree(self.folder, ignore_errors=True)
 
 
-def harden_run(argv, cwd=None, env=None, extra=None):
-    """Like harden, and also return end(ok): the call that syncs back (ok) or drops the snapshot this call made, a no-op
-    when it made none. A caller runs the process, then calls end(True), or end(False) when it failed."""
-    made = set(SNAPSHOTS)
-    argv, full = harden(argv, cwd, env, extra, snapshot=True)
+def ender(made):
+    """Return end(ok): the call that syncs back (ok) or drops the snapshots made since `made` (the SNAPSHOTS keys taken
+    before harden ran), a no-op when none was made. A caller runs the process, then calls end(True) or end(False)."""
     mine = [SNAPSHOTS[key] for key in set(SNAPSHOTS) - made]
 
     def end(ok=True):
         """End the command: apply what it changed to the repository, or discard it."""
         for snapshot in mine:
             snapshot.finish() if ok else snapshot.discard()
-    return argv, full, end
+    return end
 
 
 atexit.register(lambda: [snapshot.discard() for snapshot in list(SNAPSHOTS.values())])
@@ -1031,7 +1029,9 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
     hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
     folder, so git never re-opens the repository's own config. `flags` go before -C; `env` replaces the environment;
     `extra` is added to it after the cleaning. A refusal raises NotSet."""
-    argv, full, end = harden_run(["git", *flags, "-C", repo, *args], None, env, extra)
+    made = set(SNAPSHOTS)
+    argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
+    end = ender(made)
     if driver_checkout(repo) is not None or specs_top(repo) is not None:
         options.setdefault("timeout", GIT_LIMIT)  # a pipe where git reads HEAD, the index or info/* must not hang it
     try:
