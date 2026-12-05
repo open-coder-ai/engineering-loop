@@ -367,6 +367,18 @@ class FailClosed(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(text, "![](u) " * 0 + "![](u) " * 50000)
 
+    def test_reference_lines_scale_linearly(self):
+        unit = "[x]: # (\n"
+        size = 128 << 10
+        times = []
+        for scale in (1, 4):
+            data = (unit * (size * scale // len(unit) + 1)).encode("utf-8")[:size * scale]
+            started = time.monotonic()
+            code, _, _ = scrub(data)
+            times.append(time.monotonic() - started)
+            self.assertEqual(code, 0)
+        self.assertLess(times[1], times[0] * 8)
+
     def test_the_script_imports_nothing_that_fetches_or_runs(self):
         with open(SCRIPT, encoding="utf-8") as handle:
             source = handle.read()
