@@ -4,6 +4,7 @@ import io
 import json
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -184,7 +185,7 @@ class CompareTest(unittest.TestCase):
         """The status line shows four files and a count, the split, and the lock."""
         one = {"feature": "b", "split": "two", "same_split": False, "files": [f"f{n}" for n in range(6)],
                "locked": {"f1": ["two"]}}
-        self.assertEqual(feature_overlap.summary(one), "b [two]: f0, f1, f2, f3 (+2 more); f1 locked in two")
+        self.assertEqual(feature_overlap.summary(one), "b [two]: `f0`, `f1`, `f2`, `f3` (+2 more); `f1` locked in two")
 
 
 class ReportTest(OverlapCase):
@@ -228,7 +229,7 @@ class ReportTest(OverlapCase):
         found = feature_overlap.compute(self.paths, self.repo)
         status = {"items": {"alpha": {"state": "running"}, "x": {"state": "running", "overlaps": ["old"]}}}
         self.assertTrue(feature_overlap.apply(status, found))
-        self.assertEqual(status["items"]["alpha"]["overlaps"], ["beta [two]: shared.py"])
+        self.assertEqual(status["items"]["alpha"]["overlaps"], ["beta [two]: `shared.py`"])
         self.assertEqual(status["items"]["x"]["overlaps"], ["old"])  # not covered by the report: untouched
         self.assertFalse(feature_overlap.apply(status, found))
         quiet = {"items": {"gamma": {"state": "running"}}}
@@ -245,7 +246,7 @@ class ReportTest(OverlapCase):
         status = {"items": {"beta": {"state": "running"}, "gamma": {"state": "running"}}}
         found = feature_overlap.update(ctx, status)
         self.assertEqual(sorted(found), ["beta", "gamma"])
-        self.assertEqual(status["items"]["beta"]["overlaps"], ["alpha [one]: shared.py"])
+        self.assertEqual(status["items"]["beta"]["overlaps"], ["alpha [one]: `shared.py`"])
         self.assertNotIn("overlaps", status["items"]["gamma"])
 
     def test_command_prints_the_report_and_json(self):
@@ -259,8 +260,8 @@ class ReportTest(OverlapCase):
         code, out, err = self.main()
         self.assertEqual((code, err), (0, ""))
         self.assertIn("alpha and beta [two] change the same files (different splits", out)
-        self.assertIn("  tests/test_shared.py  (locked in two)\n", out + "\n")
-        self.assertIn("  tests/test_shared.py\n", out + "\n")
+        self.assertIn("  `tests/test_shared.py`  (locked in two)\n", out + "\n")
+        self.assertIn("  `tests/test_shared.py`\n", out + "\n")
         self.assertNotIn("gamma and", out)
         code, out, _ = self.main("--feature", "beta", "--json")
         self.assertEqual(code, 0)
@@ -287,6 +288,158 @@ class ReportTest(OverlapCase):
         lines = feature_overlap.record_lines({"items": {"a": {"overlaps": ["b [s]: x|y.py"]}}})
         self.assertEqual(lines[1], "## Overlaps")
         self.assertIn("| a | b [s]: x/y.py |", lines)
+        escaped = feature_overlap.record_lines({"items": {"a": {"overlaps": ["b [s]: x\x1by.py"]}}})
+        self.assertIn("| a | b [s]: x?y.py |", escaped)
+
+
+class HardeningTest(OverlapCase):
+    """Git in a work checkout does not run programs from repository config or hooks."""
+
+    def program(self, name):
+        """Write an executable marker program inside .git and return (marker, program)."""
+        marker = os.path.join(self.repo, "marker-" + name.replace("/", "-"))
+        script = os.path.join(self.repo, ".git", name)
+        os.makedirs(os.path.dirname(script), exist_ok=True)
+        with open(script, "w", encoding="utf-8") as handle:
+            handle.write(f"#!{sys.executable}\nopen({marker!r}, 'a').write('ran')\n")
+        os.chmod(script, os.stat(script).st_mode | stat.S_IXUSR)
+        return marker, script
+
+    def test_fetch_runs_no_fsmonitor_or_reference_transaction_hook(self):
+        """The review's high-severity markers: fsmonitor and reference-transaction stay silent in fetch."""
+        self.branch("alpha", {"src/a.py": "a\n"})
+        marker, script = self.program("hook-program.py")
+        self.git("config", "core.fsmonitor", script)
+        hook_marker, _hook_program = self.program("hooks/reference-transaction")
+        feature_overlap.fetch(self.repo)
+        self.assertFalse(os.path.exists(marker), "fetch ran core.fsmonitor")
+        self.assertFalse(os.path.exists(hook_marker), "fetch ran reference-transaction")
+
+    def test_checkout_hooks_and_include_config_run_no_program(self):
+        """Checkout hooks and an include.path's fsmonitor are inert through the module's git."""
+        self.git("checkout", "-q", "-b", "merge-source")
+        write(self.repo, "merge.txt", "merged\n")
+        self.commit("merge source")
+        self.git("checkout", "-q", "main")
+        marker, script = self.program("hook-program.py")
+        checkout_marker, _ = self.program("hooks/post-checkout")
+        merge_marker, _ = self.program("hooks/post-merge")
+        included = os.path.join(self.repo, "included-config")
+        with open(included, "w", encoding="utf-8") as handle:
+            handle.write(f"[core]\n\tfsmonitor = {script}\n")
+        self.git("config", "include.path", included)
+        feature_overlap.git(self.repo, "checkout", "-q", "-b", "hook-check")
+        feature_overlap.git(self.repo, "merge", "-q", "--no-edit", "merge-source")
+        self.assertFalse(os.path.exists(marker))
+        self.assertFalse(os.path.exists(checkout_marker))
+        self.assertFalse(os.path.exists(merge_marker))
+
+    def test_ssh_pager_alias_and_include_config_run_no_program(self):
+        """Program-shaped settings do not run through fetch or branch_files."""
+        self.branch("alpha", {"src/a.py": "a\n"})
+        marker, script = self.program("program.py")
+        self.git("config", "core.sshCommand", script)
+        self.git("config", "core.pager", script)
+        self.git("config", "alias.diff", f"!{script}")
+        self.git("config", "alias.fetch", f"!{script}")
+        self.git("remote", "set-url", "origin", "ssh://git@localhost/repo")
+        with self.assertRaises(feature_overlap.Unreadable):
+            feature_overlap.fetch(self.repo)
+        self.assertFalse(os.path.exists(marker), "fetch ran sshCommand or an alias")
+        self.git("remote", "set-url", "origin", self.origin)
+        feature_overlap.fetch(self.repo)
+        feature_overlap.branch_files(self.repo, feature_overlap.default_base(self.repo), "alpha")
+        self.assertFalse(os.path.exists(marker), "branch_files ran pager or an alias")
+
+
+class SafetyShapeTest(OverlapCase):
+    """Unsafe file names, option-shaped refs, bad status shapes, cut-offs and lock problems are reported safely."""
+
+    def test_file_names_are_escaped_capped_and_inline_code(self):
+        """Control and format characters become ?, long names cap, and report structure cannot come from a name."""
+        self.assertEqual(feature_overlap.safe_name("a\nb.py"), "`a?b.py`")
+        self.assertEqual(feature_overlap.safe_name("a\u202eb.py"), "`a?b.py`")
+        self.assertEqual(feature_overlap.safe_name("a\x1bb.py"), "`a?b.py`")
+        self.assertEqual(feature_overlap.safe_name("<!-- x"), "`<!-- x`")
+        self.assertEqual(feature_overlap.safe_name("Guard scan: x"), "`Guard scan: x`")
+        long = feature_overlap.safe_name("x" * 250)
+        self.assertIn("...", long)
+        self.assertLessEqual(len(long.strip("`")), 200)
+
+    def test_overlap_output_and_status_use_safe_file_names(self):
+        """A newline and U+202E in a shared file name never reach the report, status field or JSON."""
+        evil = "evil\n\u202e.py"
+        self.split("one", ["alpha"])
+        self.split("two", ["beta"])
+        self.branch("alpha", {evil: "a\n"})
+        self.branch("beta", {evil: "b\n"})
+        found = feature_overlap.compute(self.paths, self.repo)
+        status = {"items": {"alpha": {"state": "running"}}}
+        feature_overlap.apply(status, found)
+        written = status["items"]["alpha"]["overlaps"][0]
+        self.assertIn("`evil??.py`", written)
+        self.assertNotIn(evil, written)
+        code, out, _ = self.main("--json")
+        self.assertEqual(code, 0)
+        self.assertIn("`evil??.py`", out)
+        self.assertNotIn(evil, out)
+
+    def test_option_shaped_base_is_refused_without_writing_output_file(self):
+        """--base '--output=path' is a ref error and never reaches diff as an output option."""
+        self.split("one", ["alpha"])
+        self.branch("alpha", {"x.py": "x\n"})
+        target = os.path.join(self.repo, "attacker-output")
+        code, _, err = self.main("--base=--output=" + target)
+        self.assertEqual(code, 2)
+        self.assertIn("starts with '-'", err)
+        self.assertFalse(os.path.exists(target))
+
+    def test_timeout_is_unreadable_not_a_traceback(self):
+        """A git timeout becomes the module's controlled unreadable result."""
+        def timed_out(*args, **kwargs):
+            raise subprocess.TimeoutExpired(["git"], 1)
+        with mock.patch.object(loop_paths, "run_in", side_effect=timed_out):
+            with self.assertRaisesRegex(feature_overlap.Unreadable, "timed out"):
+                feature_overlap.default_base(self.repo)
+
+    def test_non_dict_status_items_are_unreadable_not_a_traceback(self):
+        """A status.json whose items is not an object is reported as unreadable."""
+        folder = self.split("one", ["alpha"])
+        write(folder, "status.json", json.dumps({"items": [1]}))
+        with self.assertRaisesRegex(feature_overlap.Unreadable, "unreadable"):
+            feature_overlap.compute(self.paths, self.repo)
+
+    def test_file_cap_marks_the_result_partial(self):
+        """More files than the cap are cut off, reported partial, and never reported as no overlap."""
+        files = {f"f{n}.py": "x\n" for n in range(5)}
+        self.split("one", ["alpha"])
+        self.branch("alpha", files)
+        with mock.patch.object(feature_overlap, "MAX_FILES", 3):
+            found = feature_overlap.compute(self.paths, self.repo)
+        self.assertIn(feature_overlap.PARTIAL_KEY, found)
+        self.assertIn("cut off at 3 files", found[feature_overlap.PARTIAL_KEY][0])
+        self.assertIn("partial", "\n".join(feature_overlap.report_lines(found)))
+        self.assertNotEqual(feature_overlap.report_lines(found), ["no two running features change the same files"])
+
+    def test_unreadable_lock_is_in_the_result(self):
+        """A malformed tests-lock.json is reported with its split rather than silently ignored."""
+        folder = self.split("one", ["alpha"])
+        write(folder, "tests-lock.json", "not json\n")
+        self.branch("alpha", {"x.py": "x\n"})
+        found = feature_overlap.compute(self.paths, self.repo)
+        self.assertEqual(found[feature_overlap.LOCKS_KEY], ["lock file unreadable: one"])
+        self.assertIn("lock file unreadable: one", "\n".join(feature_overlap.report_lines(found)))
+
+    def test_update_mutates_but_does_not_write_status_json(self):
+        """The module has no status.json write to make atomic: update only mutates the caller's dict."""
+        self.split("one", ["alpha"])
+        self.branch("alpha", {"x.py": "x\n"})
+        folder = os.path.join(self.folder, "one")
+        path = os.path.join(folder, "status.json")
+        before = open(path, encoding="utf-8").read()
+        ctx = {**self.paths, "production": self.repo, "split": "one"}
+        feature_overlap.update(ctx, {"items": {"alpha": {"state": "running"}}})
+        self.assertEqual(open(path, encoding="utf-8").read(), before)
 
 
 if __name__ == "__main__":
