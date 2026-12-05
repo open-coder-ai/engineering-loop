@@ -113,9 +113,11 @@ def merge(base, mine, disk, own):
         elif key == "totals":
             out[key] = merge_totals(base.get(key) or {}, value, disk.get(key) or {})
         elif key == RUNS:  # each run records its item's live session too, so no second run starts beside it
+            # layout 2: a run keeps the session it made itself; the slot below is one for the whole split, and a process
+            # with none of its own takes the other's there (design 4.2, measured)
             out[key] = {**{name: one for name, one in (disk.get(key) or {}).items() if name not in own},
-                        **{name: {**one, "session": mine.get("session")} for name, one in value.items()
-                           if name in own}}
+                        **{name: {**one, "session": one.get("session") if "ended" in mine else mine.get("session")}
+                           for name, one in value.items() if name in own}}
         elif key == "ended":  # layout 2: every process's endings, kept; the streak is derived from them below
             out[key] = merge_ended(disk.get(key) or [], value)
         elif key == "session":  # one slot: a session this process ended clears only its own record
@@ -123,6 +125,10 @@ def merge(base, mine, disk, own):
                 out[key] = value
         elif value != base.get(key):
             out[key] = value
+    if "ended" in mine:  # layout 2: the one slot names a session some run holds, else none (never a dead one)
+        live = [one["session"] for one in (out.get(RUNS) or {}).values()
+                if isinstance(one, dict) and isinstance(one.get("session"), dict)]
+        out["session"] = mine.get("session") if mine.get("session") in live else (live[0] if live else None)
     if isinstance(out.get("ended"), list) and project_trust.ended_ok(out["ended"]):
         out["streak"] = project_trust.derived_streak(out["ended"])  # never the last writer's counter
     if "closed" in base and "closed" not in mine and disk.get("closed") == base["closed"]:

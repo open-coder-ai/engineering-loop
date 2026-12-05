@@ -18,13 +18,18 @@ if __name__ == "__main__":  # run only the plugin's source, as project_run.py do
 import argparse
 import contextlib
 import copy
+import json
 import signal
 import traceback
 
+import check_backlog
 import dry_run_agent
+import loop_paths
+import person_step
 import project_run as run
 import project_sync as sync
 import project_trust
+import suite_clone
 from loop_md import console_replace
 
 
@@ -67,6 +72,10 @@ def load(ctx, backlog):
 
 def start(ctx, backlog, args):
     """Start the project as the driver's start does (pin, approval, preflight, project branch); run no item."""
+    if run.layout2(ctx) and run.run_git(ctx["production"], "remote", "get-url", "origin")[0] != 0:
+        raise run.Refused("a split runs its features in checkouts of their own, made from the production repo's origin "
+                          "(design OQ-8): this repo has no origin, so parallel runs cannot start; add one "
+                          "(git remote add origin <address>), push the default branch, then start")
     with run.synced(ctx):
         status = run.open_project(ctx, backlog)
     print(f"started: project branch {status['branch']}; next: project_step.py tip")
@@ -111,13 +120,13 @@ def tipped(ctx, status, backlog):
     after start names them), or ready the repair item it registered."""
     repair = (status.get("repair") or {}).get("item")
     if repair and status["items"][repair]["state"] not in run.FINAL:
-        raise NotNow(f"the repair item {repair} has not run yet: project_step.py run --item {repair}")
+        raise NotNow(f"the repair item {repair} has not run yet: project_step.py run {run.item_words(ctx, repair)}")
     run.check_project(ctx, status["approval"])
     name = run.check_tip(ctx, status)
     if name:
         status["items"][name]["state"] = "ready"
         run.save(ctx, status)
-        print(f"tip: red; repair item {name} registered; next: project_step.py run --item {name}")
+        print(f"tip: red; repair item {name} registered; next: project_step.py run {run.item_words(ctx, name)}")
         return 1
     status["tip_green"] = [ctx["tip_checked"], run.suite_of(ctx, status)]  # the commit the suite ran on
     run.settle(status, backlog)  # as run does before an item: waiting, ready and blocked as the backlog has them
@@ -133,9 +142,157 @@ def ready(status):
     return [name for name in names if status["items"][name]["state"] in ("ready", "running")]
 
 
+BRANCH_MOVED = "project branch moved"  # the park reason of a feature whose delivery found the branch ahead of it
+
+
+def catch_up(status, item):
+    """Say whether a feature parked only because the project branch moved: run --feature then starts a catch-up
+    session (design 4.5), which merges the branch into the feature's and delivers it again."""
+    entry = status["items"].get(item) or {}
+    return entry.get("state") == "parked" and str(entry.get("reason") or "").endswith(BRANCH_MOVED)
+
+
+def work_folder(ctx, feature):
+    """Return the feature's own checkout: <loop home>/work/<project>/<feature>, outside both repos."""
+    return os.path.join(loop_paths.home(), "work", ctx["project"], feature)
+
+
+def remove_work(folder):
+    """Remove a feature's checkout; a folder that is gone is nothing to do."""
+    with contextlib.suppress(FileNotFoundError):
+        loop_paths.rmtree(folder)
+
+
+def git_in(folder, *args):
+    """Run hardened git in a work checkout (suite_clone.git: loop_paths.run_in, no GIT_* variable); raise on failure."""
+    code, output = suite_clone.git(folder, *args)
+    if code != 0:
+        raise run.Refused(f"git {' '.join(args[:2])} failed in the work checkout: {output}")
+    return output
+
+
+def make_work(ctx, status, feature):
+    """Make the feature's checkout: a clone of the production repo's origin on loop/[feature], cut from the feature's
+    own pushed branch when it has one (a rerun), else from origin/project/[split]. Return its folder.
+
+    A folder left by an earlier run is removed first: whatever the session did there that was not pushed is not the
+    run's result. Nothing of the production clone's working tree is shared.
+    """
+    code, url = run.run_git(ctx["production"], "remote", "get-url", "origin")
+    if code != 0:
+        raise run.Refused("the production repo has no origin: a feature runs in a checkout cloned from it")
+    folder = work_folder(ctx, feature)
+    remove_work(folder)
+    os.makedirs(os.path.dirname(folder), exist_ok=True)
+    if os.path.exists(url):
+        loop_paths.trust_local(url)  # a local origin this process was told about
+    git_in(os.path.dirname(folder), "clone", "--quiet", "--no-checkout", "--no-hardlinks", url, folder)
+    loop_paths.trust_checkout(folder)  # a driver's checkout: made here, by this process
+    own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
+    start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
+    git_in(folder, "checkout", "--quiet", "-B", f"loop/{feature}", start)
+    return folder
+
+
+def write_item(ctx, status, feature):
+    """Write and commit the feature's item.json (feature, base, both approved contents) before its session starts."""
+    folder = run.spec_dir(ctx, feature)
+    try:
+        content = loop_paths.approved_content(os.path.join(folder, loop_paths.APPROVAL_FILE))
+    except loop_paths.NotSet as error:
+        raise run.Refused(str(error))
+    item = {"feature": feature, "base": status["branch"], "split_content": status["approval"],
+            "feature_content": content}
+    path = os.path.join(folder, loop_paths.ITEM)
+    if run.read_json(path) != item:
+        loop_paths.write_item(folder, item)
+    names = [os.path.relpath(path, ctx["specs"])]
+    if run.stage(ctx["specs"], names, "item.json"):
+        code, output = run.run_git_waiting(ctx["specs"], "commit", "-m", f"{feature}: item.json", "--", *names)
+        if code != 0:
+            raise run.Refused(f"cannot commit item.json of {feature} to the specs repo: {output}")
+        if run.run_git(ctx["specs"], "rev-parse", "--abbrev-ref", "@{u}")[0] == 0:
+            run.run_git(ctx["specs"], "push")
+
+
+def prepare_feature(ctx, status, feature):
+    """Layout 2, before a feature's session: its item.json is committed, its own checkout is made, and a catch-up
+    (a feature parked because the branch moved) is marked for the session's prompt."""
+    write_item(ctx, status, feature)
+    if status["items"][feature].get("catch_up"):  # the earlier session's result is not the catch-up's
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(run.spec_dir(ctx, feature), "result.json"))
+    ctx["work"] = make_work(ctx, status, feature)
+
+
+def split_to_drive(args):
+    """Return the split a layout-2 command works on; tip, resume and finish take the only started one when none is
+    named, and refuse and list them otherwise. None in layout 1 (and for a run, whose feature names its split)."""
+    try:
+        paths = loop_paths.resolve(args.repo, args.specs)
+    except loop_paths.NotSet as error:
+        raise run.Refused(str(error))
+    if paths.get("layout") != 2:
+        return None
+    if getattr(args, "feature", None):
+        try:
+            folder = loop_paths.feature_dir(paths, args.feature)
+        except loop_paths.NotSet as error:
+            raise run.Refused(str(error))
+        if not folder:
+            raise run.Refused(f"there is no feature {args.feature!r} in {paths['folder']}")
+        return os.path.basename(os.path.dirname(folder))
+    started = []
+    for name, folder in sorted(loop_paths.split_dirs(paths).items()):
+        status = run.read_json(os.path.join(folder, "status.json"))
+        if isinstance(status, dict) and not status.get("shipped"):
+            started.append(name)
+    if len(started) != 1:
+        raise run.Refused("name the split with --split: " + (
+            f"{len(started)} splits are started ({', '.join(started)})" if started else "no split is started"))
+    return started[0]
+
+
+def person_change(script, word, args, change, note):
+    """Run a person's step on a split (reopen, ship): refused in an agent's shell without the person's Allow of this
+    exact command line, then under the lock: load, change, save and publish."""
+    signal_name = check_backlog.agent_signal()
+    if signal_name:
+        why = person_step.use_grant(script, getattr(args, "words", None) or [word])
+        if why:
+            raise run.Refused(person_step.refusal(word, signal_name, why))
+    ctx = run.context(args)
+    if not run.layout2(ctx):
+        raise run.Refused(f"{word} is for a split of a layout-2 specs folder; this project is not laid out in splits")
+    run.take_lock(ctx)
+    try:
+        status = run.load_status(ctx)
+        run.refuse_live(ctx, status, word)
+        change(ctx, status)
+        run.save(ctx, status)
+        run.publish(ctx, f"project status: {note}")
+    finally:
+        run.drop_lock(ctx)
+    print(f"{word}: the split {ctx['split']} is now {run.split_state(status)}")
+    return 0
+
+
+def reopen(args):
+    """Reverse a finish, as a person: the split takes runs again, and the next finish writes a new record."""
+    return person_change("project_step.py", "reopen", args, run.reopen_split, "split reopened by a person")
+
+
+def ship(args, script="loop_features.py"):
+    """Record, as a person, that the split's final pull request merged: the split takes no feature or run again."""
+    return person_change(script, "ship", args, lambda ctx, status: run.ship_split(status),
+                         "split shipped, its pull request merged")
+
+
 def run_item(ctx, backlog, args):
-    """Run one item as the driver does: its checks, its own session, its delivery. One item per call."""
-    item = args.item
+    """Run one item (layout 1) or feature (layout 2) as the driver does: its checks, its own session, its delivery."""
+    item = args.feature or args.item
+    if run.layout2(ctx) != bool(args.feature):
+        raise run.Refused("name the feature with --feature in a split, the item with --item in a layout-1 project")
     sync.install(ctx, own=[item])
     with run.synced(ctx):
         status = load(ctx, backlog)
@@ -144,12 +301,16 @@ def run_item(ctx, backlog, args):
     if code:
         return code
     try:
+        if run.layout2(ctx):
+            guarded(ctx, status, lambda: prepare_feature(ctx, status, item))  # outside the lock: it clones
         return guarded(ctx, status, lambda: drive(ctx, status, item))
     finally:
         listen()  # the session's kill is over: a signal ends the wait for the lock below
         with run.synced(ctx, status):
             (status.get(sync.RUNS) or {}).pop(item, None)
             run.save(ctx, status)
+        if ctx.get("work") and status["items"][item]["state"] == "merged":
+            remove_work(ctx["work"])  # delivered: nothing of the checkout is needed again
 
 
 def claimed(ctx, status, backlog, item):
@@ -164,7 +325,8 @@ def claimed(ctx, status, backlog, item):
     if status["streak"] >= ctx["cfg"]["stop_after"]:
         raise run.Stopped(f"{status['streak']} items in a row are failed or parked", "a person to read the reasons")
     run.settle(status, backlog)
-    if item not in ready(status):
+    catching = run.layout2(ctx) and catch_up(status, item)
+    if item not in ready(status) and not catching:
         state = (status["items"].get(item) or {}).get("state", "not an item of this project")
         raise NotNow(f"{item} cannot run now ({state}); items that can: {', '.join(ready(status)) or 'none'}")
     if item != (status.get("repair") or {}).get("item"):
@@ -172,6 +334,8 @@ def claimed(ctx, status, backlog, item):
         if green != [run.project_tip(ctx, status), run.suite_of(ctx, status)]:
             raise NotNow("the project branch tip has not been checked green since it moved: project_step.py tip")
     sync.claim(status, item)
+    if catching:
+        status["items"][item]["catch_up"] = True  # drive_item starts a session though a result.json is there
     run.open_item(ctx, status, item)
     return 0
 
@@ -180,6 +344,7 @@ def drive(ctx, status, item):
     """Drive the item through the driver's own path (drive_item); a green delivery leaves its tip checked."""
     run.drive_item(ctx, status, item, run.item_prompt(status, item))
     entry = status["items"][item]
+    entry.pop("catch_up", None)
     if entry["state"] == "merged" and ctx.get("suite_green"):
         with run.synced(ctx, status):
             status["tip_green"] = [ctx["suite_green"][0], list(ctx["suite_green"][1])]
@@ -213,18 +378,29 @@ def main(argv=None):
         ("tip", tip, "run the suite on the project branch tip; a red tip registers one repair item"),
         ("run", run_item, "run one item: its checks, its own agent session, its delivery into the project branch"),
         ("finish", finish, "write the final record and print the pull request command; it starts no session"),
+        ("reopen", reopen, "a person's step: reverse a finish of a layout-2 split so it takes runs again"),
     ):
         sub = commands.add_parser(name, help=text, epilog=EXITS, allow_abbrev=False)
         sub.add_argument("--repo", default=".", help="the production repo (default: current directory)")
         sub.add_argument("--specs", help="use this specs repo instead of the saved one")
+        sub.add_argument("--split", help="layout 2: the split to drive (start and reopen name it; a run finds it from "
+                                         "the feature; tip, resume and finish take the only started one)")
         if name == "run":
-            sub.add_argument("--item", required=True, help="the item, as status.json names it (W001, R001)")
+            which = sub.add_mutually_exclusive_group(required=True)
+            which.add_argument("--item", help="layout 1: the item, as status.json names it (W001, R001)")
+            which.add_argument("--feature", help="layout 2: the feature, as status.json names it")
         sub.set_defaults(step=function, agent="claude", agent_command=None, gh="gh", backlog_check=None,
                          preflight=None, gate_check=None)  # the checks are the real ones: no override here
     args = parser.parse_args(argv)
+    args.words = list(sys.argv[1:] if argv is None else argv)  # the command line a person's grant names
+    args.feature = getattr(args, "feature", None)
     listen()  # ended from outside: the item session's group ends too, as on Ctrl-C
     adopted = project_trust.adopt_orphans()
     try:
+        if args.step is reopen:
+            return reopen(args)
+        if not args.split:
+            args.split = split_to_drive(args) if args.command != "start" else None
         ctx, backlog = run.prepare(args)
         ctx["preflight"] = dry_run_agent.step_preflight(ctx["folder"], ctx["production"]) or ctx["preflight"]
         sync.install(ctx)

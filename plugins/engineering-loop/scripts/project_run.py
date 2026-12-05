@@ -93,6 +93,9 @@ MIN_USD = 0.01  # a session is never started with less than this left of the pro
 NO_PROBE = "ENGINEERING_LOOP_NO_PROBE"  # set to the reason when the preflight must start no session
 
 
+FEATURE_ENV = "ENGINEERING_LOOP_FEATURE"  # layout 2: the feature a session is run for (best-effort for the gate)
+
+
 class Refused(Exception):
     """The driver could not run or could not tell: exit 2."""
 
@@ -1815,6 +1818,19 @@ def new_item():
             "attempts": 0, "elapsed": 0.0, "floor": None, "base": None}
 
 
+def session_folder(ctx):
+    """Return the folder an item session starts in: its own work checkout (layout 2), else the production clone."""
+    return ctx.get("work") or ctx["production"]
+
+
+def session_names(ctx, feature):
+    """Return the variables that name a feature's session: its feature, and the app's project folder, which is its
+    work checkout (the gate judges every call by it). Nothing in layout 1, or with no work checkout."""
+    if not (layout2(ctx) and ctx.get("work")):
+        return {}
+    return {FEATURE_ENV: feature or "", "CLAUDE_PROJECT_DIR": os.path.realpath(ctx["work"])}
+
+
 def run_session(ctx, status, prompt, entry=None):
     """Start one session in its own process group, wait up to what is left of the item's time; return whether it ended.
 
@@ -1846,10 +1862,11 @@ def run_session(ctx, status, prompt, entry=None):
         noted = hold_signals()  # a signal during the launch waits for the try below, where it ends the group
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
-                process = subprocess.Popen(argv, cwd=ctx["production"], stdin=subprocess.DEVNULL, stdout=out,
+                process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
                                            stderr=err, env={**os.environ, loop_paths.ENV_SPECS: ctx["specs"],
                                                             run_in_checkout.ALLOWED: json.dumps(ctx["commands"]),
-                                                            gate_unread.ITEM_SESSION: "1"}, **flags)
+                                                            gate_unread.ITEM_SESSION: "1",
+                                                            **session_names(ctx, held)}, **flags)
         except BaseException as error:
             release_signals(noted, act=False)
             if not isinstance(error, OSError):
@@ -2290,6 +2307,11 @@ def deliver(ctx, status, item, result, spec):
     if not ctx["cfg"]["suite"] and not ctx["cfg"].get("later"):
         raise Refused("preflight.md names no test command, so an item cannot be delivered without running a suite")
     tip = project_tip(ctx, status)
+    if layout2(ctx):  # the session pushed from its own checkout: this clone has not seen the branch
+        code, output = run_git(repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "origin",
+                               f"+refs/heads/loop/{name}:refs/remotes/origin/loop/{name}")
+        if code != 0:
+            return "failed", f"the item branch loop/{name} is not pushed"
     code, pushed = run_git(repo, "rev-parse", "--verify", "--quiet", f"origin/loop/{name}")
     if code != 0:
         return "failed", f"the item branch loop/{name} is not pushed"
@@ -2926,7 +2948,8 @@ def item_prompt(status, item):
     if repair.get("item") == item:
         return repair["prompt"]
     if status.get("ended") is not None:  # layout 2: the feature is named, never numbered
-        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions"
+        catch = " --catch-up" if (status["items"].get(item) or {}).get("catch_up") else ""
+        return f"/engineering-loop:run --feature {item} --base {status['branch']} --no-questions{catch}"
     return f"/engineering-loop:run --item {item} --base {status['branch']} --no-questions"
 
 
