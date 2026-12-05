@@ -140,7 +140,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
   staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by any session: a
   command that names a path in it, or runs in it (`cd <specs>/.git && git ...` is a command on the `.git`, as
-  `git -C <specs>/.git` is), is refused unless it only reads (`cat`, `ls`, `grep`, `rg` without `--pre`, a `find` that
+  a git run with -C into it is), is refused unless it only reads (`cat`, `ls`, `grep`, `rg` without `--pre`, a `find` that
   acts only through such a program); there is no list of writers. The same holds for a path written as `$PWD/.git`, as
   a `${VAR:-default}` or `${VAR-default}`, inside a longer word, behind a glob in a `cd` target (one match), or inside
   a `sh -c` or `bash -c` string. A program that xargs, parallel or a `while read` loop runs on input the gate cannot
@@ -156,7 +156,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `merge.*.driver`, `credential.helper`, `gpg.program`, `uploadpack.packObjectsHook`, `remote.*.uploadpack`,
   `receivepack`, `include`, `includeIf`, `pager.*`, the tools' `cmd`, a `!` alias (a deny-list, as an allow-list of
   the keys the loop writes would refuse the ordinary settings a person keeps there); later commands refuse when
-  `.git/config` or `.git/hooks` differ from their hash at that first command. The driver's `.lock` and `.lock.break`
+  `.git/config` or `.git/hooks` differ from their hash at that first command. A person who keeps the git identity in
+  `GIT_CONFIG_GLOBAL` keeps it in `~/.gitconfig` or the XDG file for these commands. The driver's `.lock` and `.lock.break`
   are not created or deleted by `touch`, `mkdir` or an acting `find` either. A run's tests lock
   (`[split]/tests-lock.json`, keyed by feature) is judged only for a split that never had a lock and has no feature
   merged; any other is refused until `check_tests_locked` reads one. A final pull request of a split is judged by

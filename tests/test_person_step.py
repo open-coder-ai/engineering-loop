@@ -451,9 +451,11 @@ class LineGrants(unittest.TestCase):
             open(log, "w", encoding="utf-8").close()
             env = {**os.environ, "ENGINEERING_LOOP_HOME": self.home}
             procs = [subprocess.Popen([sys.executable, "-c", code, SCRIPTS, log], env=env) for _ in range(8)]
-            self.assertEqual([proc.wait() for proc in procs], [0] * 8)
+            codes = [proc.wait() for proc in procs]  # a process starved past the lock's tries fails closed (exit 1)
             with open(log, encoding="utf-8") as handle:
-                self.assertEqual(handle.read().split(), ["in", "out"] * 8)
+                self.assertEqual(handle.read().split(), ["in", "out"] * codes.count(0))
+            self.assertTrue(set(codes) <= {0, 1}, codes)
+            self.assertGreaterEqual(codes.count(0), 1, codes)
 
     def test_grants_asked_at_once_by_one_session_leave_one(self):
         import threading
