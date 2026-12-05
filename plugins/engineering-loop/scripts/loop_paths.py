@@ -152,6 +152,8 @@ SPECIAL = ("specs repo: {path}, part of the git folder of {top}, is {what}; the 
            "config files regular files inside the repository (never a link, a pipe, a socket or a device), so no git "
            "runs in it. To restore: look at it (`ls -la {path}`), put back what git itself wrote there (a person "
            "repairs it), then run the step again. Nothing is removed for you.")
+# open for reading without blocking on a pipe and without following a link (the two flags do not exist on Windows)
+READ_FLAGS = os.O_RDONLY | (0 if os.name == "nt" else os.O_NONBLOCK | os.O_NOFOLLOW)
 READ_LIMIT = 1 << 20  # the most of a git config file or gitfile that is read; a larger one is refused
 
 
@@ -180,7 +182,7 @@ def regular_bytes(path, top):
     if not stat.S_ISREG(info.st_mode):
         raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
     try:
-        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+        descriptor = os.open(path, READ_FLAGS)
     except OSError as error:
         what = f"changed while it was read ({error.strerror})"
         raise NotSet(SPECIAL.format(path=path, top=top, what=what)) from error

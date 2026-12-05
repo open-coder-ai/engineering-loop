@@ -210,7 +210,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
     pinned to that checkout's own `.git`. Git in every one of them, wherever it is, runs as git in the specs repo
     does: before the process's first git there, `loop_paths.guard` reads its config as a file and refuses (with
     restore steps, nothing removed) a key outside the allow-list, an address that runs a helper, a config it cannot
-    read or a `.git` that leaves the checkout, and, for the specs repo, takes a hash of its config and its hooks tree, which a later
+    read or a `.git` that leaves the checkout, and a git file that is not what git needs: a `.git`, gitfile, `commondir`,
+    `config` or `config.worktree` that is a link, a named pipe, a socket or a device (checked with lstat, read bounded
+    and opened without following a link or blocking, so a pipe fed live cannot make git read what the check did not),
+    and, for the specs repo, takes a hash of its config and its hooks tree, which a later
     command that finds changed refuses (a checkout's config is read again at every command instead, because the loop
     writes allow-listed keys there itself); the hooks path is the empty folder, fsmonitor is off, the environment is
     cleaned and the account's config is not read. The loop itself writes only allow-listed keys there (the clone's
