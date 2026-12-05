@@ -191,7 +191,10 @@ def trust_checkout(path):
 
 def driver_checkouts():
     """Return the real paths of the verify checkouts the driver made: this process's own and the loop home's record
-    (a session cannot write the home), empty when the record is absent or unreadable."""
+    (the gate refuses a session's write to it), empty when the record is absent or unreadable.
+
+    The record is a list of places to look at, never a grant: git in any of them runs only after `guard` has read its
+    config against ALLOWED_KEYS and taken its hooks anchor, so a place a session listed by hand runs nothing."""
     try:
         with open(os.path.join(home(), CHECKOUT_RECORD), encoding="utf-8") as handle:
             found = json.load(handle)["checkouts"]
@@ -210,8 +213,9 @@ def driver_checkout(folder):
 
 def nested_repo(top):
     """Return the path of a .git entry anywhere under a specs repo other than its own .git, or None. The driver's own
-    verify checkouts (made under the specs repo's .run/verify) are repositories on purpose and are not looked into."""
-    checkouts = driver_checkouts()
+    verify checkouts (made under the specs repo's .run/verify) are repositories on purpose and are not looked into,
+    but only while their config holds nothing outside ALLOWED_KEYS: a recorded repository that does is a nested one."""
+    checkouts = {place for place in driver_checkouts() if place.startswith(top + os.sep) and not config_refusal(place)}
     for folder, names, files in os.walk(top):
         if folder == top and ".git" in names:
             names.remove(".git")  # the specs repo's own git folder (a gitfile is in files, and is its own)
@@ -429,31 +433,78 @@ VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super
                  "--attr-source")
 
 
-def specs_git(repo, hooks=True):
-    """Return (leading git arguments, environment) for a command in a repo: hooks and fsmonitor off and a cleaned
-    environment in a specs repo, ([], None) elsewhere.
-
-    The first command of the process in a specs repo reads its config as a file and refuses (NotSet) when it holds a
-    setting the loop does not write; it also takes the hash of the config and the hooks and a later command that finds
-    either changed raises NotSet (never restored for the person). A feature's own checkout is no specs repo. With
-    hooks False the hooks path is left as configured (for `git config`, which asks what it is).
-    """
-    top = specs_top(repo)
-    if top is None:
-        return [], None
+def guard(top, nested=True):
+    """Refuse (NotSet) a repo whose config holds a setting outside ALLOWED_KEYS, or (nested) that holds a nested repo, at
+    the process's first look at it, and one whose config or hooks changed since: the checks of a specs repo, which the
+    driver's verify checkouts get as well. The hash is taken before the checks, so a change during them is a change."""
+    first = anchor_of(top)
     if top not in ANCHORS:
         planted = config_refusal(top)
         if planted:
             raise NotSet(planted)
-        nested = nested_repo(top)
-        if nested:
-            raise NotSet(NESTED.format(place=nested, top=top))
-    now = anchor_of(top)
-    if ANCHORS.setdefault(top, now) != now:
+        place = nested_repo(top) if nested else None
+        if place:
+            raise NotSet(NESTED.format(place=place, top=top))
+        if anchor_of(top) != first:
+            raise NotSet(CHANGED.format(top=top))
+    if ANCHORS.setdefault(top, first) != first:
         raise NotSet(CHANGED.format(top=top))
+
+
+def reguard(folder):
+    """Take the config and hooks of a driver checkout as they are now, after the loop itself changed its config (cut
+    points origin at a place that cannot exist), when they still hold only ALLOWED_KEYS; a no-op for any other folder."""
+    place = driver_checkout(folder)
+    if place is not None:
+        ANCHORS.pop(place, None)
+        guard(place, nested=False)
+
+
+def specs_git(repo, hooks=True, fresh=False):
+    """Return (leading git arguments, environment) for a command in a repo: hooks and fsmonitor off and a cleaned
+    environment in a specs repo or a driver verify checkout, ([], None) elsewhere.
+
+    The first command of the process in one reads its config as a file and refuses (NotSet) when it holds a setting the
+    loop does not write; it also takes the hash of the config and the hooks and a later command that finds either
+    changed raises NotSet (never restored for the person). A verify checkout is guarded as itself, wherever it is (under
+    the specs repo, in `--into`, in the temp dir). A feature's own checkout is no specs repo. With hooks False the hooks
+    path is left as configured (for `git config`, which asks what it is). With fresh, the folder is a checkout being
+    cloned into: it has no config yet, so nothing is read.
+    """
+    place = driver_checkout(repo)
+    top = place or specs_top(repo)
+    if top is None:
+        return [], None
+    if not fresh:
+        guard(top, nested=place is None)
     lead = [*FSMONITOR_OFF, *UNSIGNED, *account_args(top),
             *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])]
     return lead, {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER)}
+
+
+CLONE_VALUES = ("-b", "--branch", "--depth", "-o", "--origin", "--reference", "--reference-if-able", "--template",
+                "--config", "-c", "--filter", "-j", "--jobs", "--separate-git-dir", "--shallow-since",
+                "--shallow-exclude", "-u", "--upload-pack", "--server-option", "--bundle-uri", "--ref-format")
+
+
+def clone_destination(argv, folder):
+    """Return the folder a `git clone` argv writes into (made absolute from `folder`), or None."""
+    at = 1
+    while at < len(argv) and str(argv[at]).startswith("-"):
+        word = str(argv[at])
+        at += 2 if word == "-C" or word == "-c" or word in ("--git-dir", "--work-tree") else 1
+    if at >= len(argv) or argv[at] != "clone":
+        return None
+    rest, positional, skip = argv[at + 1:], [], False
+    for word in rest:
+        word = str(word)
+        if skip:
+            skip = False
+        elif word.startswith("-"):
+            skip = word in CLONE_VALUES
+        else:
+            positional.append(word)
+    return os.path.join(folder, positional[-1]) if len(positional) >= 2 else None
 
 
 def git_target(argv, cwd):
@@ -604,6 +655,9 @@ def harden(argv, cwd=None, env=None, extra=None):
         if argv[1:3] == HARDENED:  # run_in did it already
             return argv, plain_env(env, extra, argv, cwd)
         lead, cleaned = specs_git(folder, hooks=word != "config")
+        into = clone_destination(argv, folder) if word == "clone" else None
+        if cleaned is None and into is not None and driver_checkout(into) is not None:
+            lead, cleaned = specs_git(into, fresh=True)  # a verify checkout being cloned: hardened from its first git
         if cleaned is None:
             return argv, plain_env(env, extra, argv, cwd)
         pin = pinned_in(folder) if word not in ("init", "clone") else []

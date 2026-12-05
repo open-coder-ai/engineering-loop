@@ -768,6 +768,147 @@ def specs_git_named(tokens, text, folder, specs, how="a command"):
     return [SPECS_GIT_NAMED.format(word=word, program=program, how=how) for word in hit[:1]]
 
 
+VERIFY_MARKER = ".git/engineering-loop-verify-checkout"  # what verify_checkout.py prepare writes in a checkout
+VERIFY_INTO = ("verify checkout: {word} is, or holds, a git repository, and {program} would put it in {place}, where the "
+               "driver keeps the verify checkouts it made; the driver's git runs there as the person, with the config "
+               "that repository carries, so no session copies, moves or unpacks one in ({how}). `verify_checkout.py "
+               "prepare` makes a checkout.")
+VERIFY_EXTRACT = ("verify checkout: {program} unpacks into {place}, where the driver keeps the verify checkouts it "
+                  "made, and what it unpacks may hold a git repository whose config the driver's git would run as "
+                  "the person; no session unpacks there ({how}).")
+VERIFY_REMOVE = ("verify checkout: {word} is a verify checkout the driver made (or a folder that holds them) and "
+                 "{program} would remove or move it, so a copy could take its place; `verify_checkout.py clean` "
+                 "removes one ({how}).")
+COPIERS = frozenset({"cp", "mv", "rsync", "install", "scp"})
+UNPACKERS = frozenset({"tar", "bsdtar", "gtar", "unzip", "pax", "cpio", "7z", "7za", "7zr"})
+UNPACK_FLAG = re.compile(r"^-[A-Za-z]*x[A-Za-z]*$|^--(?:extract|get)$")
+TARGET_FLAGS = ("-C", "--directory", "-d", "-D", "-o")  # where an unpacker writes: tar -C, unzip -d, cpio -D, 7z -o
+REMOVERS = frozenset({"rm", "unlink", "rmdir", "mv", "shred"})
+TREE_LIMIT = 5000  # folders looked through for a .git in a source; a bigger tree counts as holding one
+
+
+def verify_places(specs):
+    """Return the resolved `.run/verify` folders of the specs repos, where the driver makes its checkouts by default."""
+    return [os.path.realpath(os.path.join(top, ".run", "verify")) for top in specs]
+
+
+def recorded_checkouts(specs):
+    """Return the resolved verify checkouts the loop home's record lists, and any folder under a specs repo's
+    `.run/verify` that carries the marker `verify_checkout.py prepare` writes."""
+    found = set(loop_paths.driver_checkouts())
+    for place in verify_places(specs):
+        try:
+            names = os.listdir(place)
+        except OSError:
+            continue
+        found |= {os.path.realpath(os.path.join(place, name)) for name in names
+                  if os.path.isfile(os.path.join(place, name, *VERIFY_MARKER.split("/")))}
+    return found
+
+
+def holds_repo(path):
+    """Say whether a resolved path is a .git folder, or a folder with a .git entry at or below it (a tree too big to look
+    through counts as holding one)."""
+    if GIT_FOLDER.match(os.path.basename(path.rstrip(os.sep)).rstrip(" .")):
+        return True
+    seen = 0
+    for _, names, files in os.walk(path):
+        if any(GIT_FOLDER.match(name.rstrip(" .")) for name in [*names, *files]):
+            return True
+        seen += 1
+        if seen > TREE_LIMIT:
+            return True
+    return False
+
+
+def unpacks(program, args):
+    """Say whether a simple command of an unpacking program unpacks (rather than lists, tests or makes an archive)."""
+    if program in ("unzip",):
+        return not any(re.match(r"^-[A-Za-z]*[lptvz]", word) for word in args if word.startswith("-"))
+    if program in ("7z", "7za", "7zr"):
+        return args[:1] in (["x"], ["e"])
+    if program == "cpio":
+        return any(re.match(r"^-[A-Za-z]*i|^--extract$", word) for word in args)
+    if program == "pax":
+        return any(re.match(r"^-[A-Za-z]*r", word) for word in args)
+    return any(UNPACK_FLAG.match(word) for word in args) or bool(args and re.match(r"^[A-Za-z]*x[A-Za-z]*$", args[0]))
+
+
+def unpack_target(args):
+    """Return the folder an unpacker is told to write in (-C, --directory, -d, -D, -o), or None for the current one."""
+    for index, word in enumerate(args):
+        if word in TARGET_FLAGS[:4] and index + 1 < len(args):
+            return args[index + 1]
+        if word.startswith("--directory="):
+            return word.split("=", 1)[1]
+        if word.startswith(("-C", "-d", "-D", "-o")) and not word.startswith("--") and len(word) > 2:
+            return word[2:]
+    return None
+
+
+def verify_refusal(tokens, folder, specs, how="a command"):
+    """Return the refusal for a command that puts a git repository into `<specs>/.run/verify` (a copy, a move, a sync, an
+    unpacking: the folder where the driver's verify checkouts are, whose git runs as the person) or that removes or moves
+    a verify checkout the driver made (so that a copy could take its place). For every kind of session. Whatever a
+    session writes inside a checkout, `.gitattributes` too, stays allowed: the config check before the driver's git
+    there (loop_paths.guard) makes it harmless."""
+    if not tokens or not specs or tokens[0].startswith("<"):
+        return []
+    program = program_of(tokens)
+    args = [word for arg in tokens[1:] for word in gate_folders.braces(arg)]
+    places = verify_places(specs)
+
+    def under(path):
+        """Say whether a resolved path is a verify folder or in one."""
+        return any(inside(path, place) for place in places)
+
+    def reaches(word):
+        """Say whether a word names a place in a verify folder; a word built at run time counts when it spells it."""
+        if BUILT.search(word):
+            return bool(re.search(r"verify|\.run", word))
+        return any(under(path) for path in names_of(word, folder))
+
+    plain = [word for word in args if not word.startswith("-")]
+    if program in UNPACKERS and unpacks(program, args):
+        target = unpack_target(args)
+        if (reaches(target) if target else under(os.path.realpath(folder))):
+            return [VERIFY_EXTRACT.format(program=program, place=target or folder, how=how)]
+    if program in COPIERS and plain:
+        given = next((word for index, flag in enumerate(args) if index + 1 < len(args) and flag in ("-t",
+                      "--target-directory") for word in [args[index + 1]]), None)
+        given = given or next((word.split("=", 1)[1] for word in args if word.startswith("--target-directory=")), None)
+        target = given or plain[-1]
+        sources = plain if given else plain[:-1]
+        if reaches(target):
+            for word in sources:
+                if BUILT.search(word) or any(holds_repo(path) for path in names_of(word, folder)):
+                    return [VERIFY_INTO.format(word=word, program=program, place=target, how=how)]
+    kept = recorded_checkouts(specs)
+    inside_verify = {check for check in kept if under(check)}
+
+    def removed(path):
+        """Say whether a resolved path is a recorded checkout, or a folder above one in a verify folder."""
+        return any(same(path, check) for check in kept) or any(same(path, place) or same(path, os.path.dirname(place))
+                                                               for place in places) \
+            or any(inside(check, path) for check in inside_verify)
+    words = plain
+    if program in REMOVERS:
+        words = plain[:-1] if program == "mv" and len(plain) > 1 and not any(
+            flag in ("-t", "--target-directory") or flag.startswith("--target-directory=") for flag in args) else plain
+    elif program == "find" and any(word in ("-delete", "-exec", "-execdir", "-ok", "-okdir") for word in args):
+        words = find_roots(tokens)
+    else:
+        return []
+    for word in words:
+        if BUILT.search(word):
+            if re.search(r"verify|\.run|engineering-loop-verify", word):
+                return [VERIFY_REMOVE.format(word=word, program=program, how=how)]
+            continue
+        if any(removed(path) for path in names_of(word, folder)):
+            return [VERIFY_REMOVE.format(word=word, program=program, how=how)]
+    return []
+
+
 CARRIED_REFUSAL = ("specs repo: {program} runs on words {how} hands it that the gate cannot read, and a word of the "
                    "command line names {place} (or it runs in {where}); a program that writes is not given paths that "
                    "way next to the specs repo's .git, the grants or the loop's home.")

@@ -244,6 +244,8 @@ def changes(checkout):
 def status(checkout):
     """Exit 0 when the checkout still holds the recorded commit and nothing but build output was added."""
     recorded, _ = recorded_commit(checkout)
+    if loop_paths.driver_checkout(checkout) is None:
+        stop(f"{checkout} is not a checkout this machine's verify_checkout.py prepared (not in the record): left alone")
     head = run_git(checkout, "rev-parse", "HEAD").strip()
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
     more, built = changes(checkout)

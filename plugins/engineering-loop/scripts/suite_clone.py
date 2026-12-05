@@ -82,6 +82,7 @@ def checkout(repo, folder, commit, steps=None):
     The checkout's HEAD must be the commit, so a ref that moved meanwhile changes nothing that runs.
     """
     tree = os.path.join(folder, "tree")
+    loop_paths.trust_checkout(tree)  # made here, by this process: guarded as a verify checkout (config, hooks) at once
     loop_paths.trust_local(repo)  # the production repo this process was told to copy
     code, output = git(folder, "clone", "--quiet", "--no-checkout", "--no-hardlinks", repo, tree)
     if code != 0:
@@ -124,6 +125,10 @@ def cut(tree):
         code, output = git(tree, *command)
         if code != 0:
             raise Failed(f"cannot cut the checkout's origin before the tests run: {output}")
+        try:
+            loop_paths.reguard(tree)  # the config is the loop's own again: it is the one later commands are held to
+        except loop_paths.NotSet as error:
+            raise Failed(str(error)) from error
     for name in TRACES:
         path = os.path.join(folder, name)
         try:
