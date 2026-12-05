@@ -489,6 +489,14 @@ def local_path(word, base):
     return os.path.realpath(os.path.join(base, word))
 
 
+def is_empty_folder(path):
+    """Say whether a path is an existing folder with nothing in it."""
+    try:
+        return os.path.isdir(path) and not os.listdir(path)
+    except OSError:
+        return False
+
+
 def transport_list(argv, cwd):
     """Return GIT_ALLOW_PROTOCOL for a git argv: https and ssh, plus file only when every local path the command or
     the repo's remote settings name is one this process trusts or the loop home's record lists."""
@@ -499,6 +507,8 @@ def transport_list(argv, cwd):
             folder = os.path.join(folder, str(argv[at + 1]))
         at += 2 if word in VALUE_OPTIONS else 1
     words = [str(word) for word in argv[at + 1:] if not str(word).startswith("-")]
+    if argv[at:at + 1] == ["clone"]:  # the empty folder a clone writes into is its destination, not a remote
+        words = [word for word in words if not is_empty_folder(os.path.join(folder, word))]
     places = {local_path(word, folder) for word in words if os.path.exists(os.path.join(folder, word))
               or word.startswith("file://")}
     done = RAW_RUN(["git", "-C", folder, "config", "--local", "-z", "--get-regexp", ERE_REMOTE_VALUES],

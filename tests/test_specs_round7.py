@@ -148,6 +148,16 @@ class LocalRemotes(RepoCase):
         self.git("remote", "set-url", "origin", os.path.join(self.root, "another.git"), repo=self.specs)
         self.assertEqual(loop_paths.transport_list(argv, None), "https:ssh")
 
+    def test_a_clones_empty_destination_is_not_a_remote_but_its_source_still_is(self):
+        into = os.path.join(self.root, "into")
+        os.mkdir(into)
+        argv = ["git", "clone", "--quiet", "--no-local", self.evil, into]
+        self.assertEqual(loop_paths.transport_list(argv, self.root), "https:ssh")  # the source is not listed
+        loop_paths.trust_local(self.evil)
+        self.assertEqual(loop_paths.transport_list(argv, self.root), "https:ssh:file")  # the empty folder did not stop it
+        full = ["git", "clone", "--quiet", self.evil, self.specs]  # a destination holding files is judged as a path
+        self.assertEqual(loop_paths.transport_list(full, self.root), "https:ssh")
+
     def test_repo_config_cannot_grant_the_file_transport(self):
         self.git("config", "engineeringloop.localremotes", self.evil, repo=self.specs)
         self.git("config", "protocol.file.allow", "always", repo=self.specs)
