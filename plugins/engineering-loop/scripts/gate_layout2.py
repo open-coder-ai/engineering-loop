@@ -12,6 +12,7 @@ import os
 import re
 import tempfile
 
+import gate_config
 import gate_folders
 import gate_trust
 import loop_paths
@@ -508,6 +509,71 @@ def specs_git_refusal(path, specs, how):
             top = os.sep.join(parts[:index]) or os.sep
             if any(same(top, place) for place in specs):
                 return [GIT_REFUSAL.format(place=os.sep.join(parts[index:]) or ".git", how=how)]
+    return []
+
+
+ACCOUNT_REFUSAL = ("account git config: {word} is the person's own git config (~/.gitconfig, ~/.config/git, "
+                   "$XDG_CONFIG_HOME/git) and {program} is not one of the few commands that only read ({how}): what is "
+                   "written there (a filter, an alias, a hook path, a credential helper) is run by git as the person in "
+                   "every repository, so a session never writes it.")
+ACCOUNT_GIT_REFUSAL = ("account git config: `git config {scope}` writes the person's own git config, which decides what "
+                       "git runs in every repository ({how}); a session never changes it. A person runs it.")
+
+
+def account_places():
+    """Return the resolved files and folders that are the account's own git config: ~/.gitconfig, ~/.config/git,
+    $XDG_CONFIG_HOME/git and $GIT_CONFIG_GLOBAL, for the home the environment names and the home of the account in
+    the password database (a session may set HOME, never the second)."""
+    homes_ = {os.path.expanduser("~"), os.environ.get("HOME") or ""}
+    try:
+        import pwd
+        homes_.add(pwd.getpwuid(os.getuid()).pw_dir)
+    except (ImportError, KeyError, OSError):
+        pass
+    places = {os.environ.get("GIT_CONFIG_GLOBAL") or ""}
+    for home in homes_ - {""}:
+        places |= {os.path.join(home, ".gitconfig"), os.path.join(home, ".config", "git")}
+    if os.environ.get("XDG_CONFIG_HOME"):
+        places.add(os.path.join(os.environ["XDG_CONFIG_HOME"], "git"))
+    return sorted({os.path.realpath(place) for place in places - {""}} | {os.path.abspath(place) for place in places - {""}})
+
+
+def in_account_config(path):
+    """Say whether a resolved path is the account's git config, or a file in its git folder."""
+    return any(inside(path, place) for place in account_places())
+
+
+def account_refusal(path, how):
+    """Return the refusal for a file-tool or find-action write to the account's git config, as a list."""
+    return [ACCOUNT_REFUSAL.format(word=path, program="the " + how, how=how)] if in_account_config(path) else []
+
+
+def account_named(tokens, text, folder, how="a command"):
+    """Return the refusal for a simple command that is not a plain reader and names the account's git config, or
+    runs in its folder: a write (a redirect, tee, cp, mv, sed -i, an editor, an archive) by any word."""
+    if not tokens or reads_only(tokens):
+        return []
+    program = program_of(tokens)
+    if program in LAUNCHERS or program.startswith("<") or program == "git":
+        return []
+    places = account_places()
+    hit = words_reaching(tokens[1:], text, folder, in_account_config, contains=places)
+    if not hit and in_account_config(os.path.realpath(folder)):
+        hit = ["the command's folder"]
+    return [ACCOUNT_REFUSAL.format(word=word, program=program, how=how) for word in hit[:1]]
+
+
+def account_git_config(tokens, folder, how="a command"):
+    """Return the refusal for `git config` that writes the account's own config: --global, or a --file that names one
+    of its files (also `git -C x config`)."""
+    if not tokens or program_of(tokens) != "git" or "config" not in tokens:
+        return []
+    parsed = gate_config.parse(tokens[tokens.index("config") + 1:])
+    if not gate_config.writes(parsed) and parsed.action != "edit":
+        return []
+    named = [os.path.realpath(os.path.join(folder, gate_trust.home_path(name))) for name in parsed.files[-1:]]
+    if "global" in parsed.scopes and not named or any(in_account_config(path) for path in named):
+        return [ACCOUNT_GIT_REFUSAL.format(scope="--global" if "global" in parsed.scopes else "--file", how=how)]
     return []
 
 

@@ -2991,6 +2991,8 @@ class Judge:
         found += gate_layout2.home_named(real, folder, "a command") if words else []
         specs = gate_folders.known_specs()
         found += gate_layout2.specs_git_named(real, text, folder, specs, "a command") if words else []
+        found += gate_layout2.account_named(real, text, folder, "a command") if words else []
+        found += gate_layout2.account_git_config(real, folder, "a command") if words else []
         if real and program_name(real[0]) == "find" and any(token in gate_layout2.FIND_ACTS for token in real[1:]):
             for root in gate_layout2.find_roots(real):  # a find that deletes or runs a command acts on what it searches
                 place = os.path.realpath(os.path.join(folder, os.path.expanduser(root)))
@@ -2998,6 +3000,7 @@ class Judge:
                     refusal = STATE_REFUSAL.format(name=root, how="find")
                     found.append(refusal.replace("specs repo: ", "driver record: ", 1))
                 found += gate_layout2.specs_git_refusal(place, specs, "find")
+                found += gate_layout2.account_refusal(place, "find")
             root = gate_layout2.find_reaches_git(real, folder, specs)
             found += [gate_layout2.SPECS_GIT_NAMED.format(word=root, program="find", how="a command")] if root else []
         own = self.feature_session()
@@ -3952,6 +3955,7 @@ class Judge:
             for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
                 found += gate_layout2.grant_refusal(place, how)
                 found += gate_layout2.specs_git_refusal(place, gate_folders.known_specs(), how)
+                found += gate_layout2.account_refusal(place, how)
             found += name_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
             for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
                 if name in SPECS_FILES:
