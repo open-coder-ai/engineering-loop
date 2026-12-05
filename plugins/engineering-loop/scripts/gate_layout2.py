@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import tempfile
 
 import gate_folders
@@ -390,10 +389,13 @@ def lock_untouched(split, specs):
     nothing to judge. A lock that was committed once, or a status.json that cannot be read, says no."""
     if os.path.lexists(os.path.join(split, "tests-lock.json")):
         return False
-    done = subprocess.run(["git", "-C", specs, "log", "-1", "--all", "--format=%H", "--",
-                           os.path.relpath(os.path.join(split, "tests-lock.json"), specs)],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                          timeout=60)
+    try:
+        done = loop_paths.run_in(specs, ["log", "-1", "--all", "--format=%H", "--",
+                                         os.path.relpath(os.path.join(split, "tests-lock.json"), specs)],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                                 timeout=60)
+    except loop_paths.NotSet:  # a specs repo whose config or hooks are refused cannot be read: not untouched
+        return False
     if done.returncode != 0 or done.stdout.strip():
         return False
     try:

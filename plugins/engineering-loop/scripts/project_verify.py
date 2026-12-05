@@ -56,10 +56,8 @@ def sha256(path):
 def run_git(repo, *args):
     """Return (exit code, stdout) of a git command in a repo; (2, '') when git cannot run."""
     try:
-        lead, env = loop_paths.specs_git(repo)
-        done = subprocess.run(["git", "-C", repo, *lead, *args], capture_output=True, text=True, env=env,
-                              encoding="utf-8", errors="replace", check=False,
-                              timeout=GIT_TIMEOUT)
+        done = loop_paths.run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 check=False, timeout=GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return 2, ""
     return done.returncode, done.stdout.strip()
@@ -292,9 +290,7 @@ def build(path, repo, commands):
 def git_out(folder, *args):
     """Return git's stdout for a command run in the specs repo, or None when it fails."""
     try:
-        lead, env = loop_paths.specs_git(folder)
-        done = subprocess.run(["git", "-C", folder, *lead, *args], capture_output=True, env=env,
-                              check=False, timeout=GIT_TIMEOUT)
+        done = loop_paths.run_in(folder, args, capture_output=True, check=False, timeout=GIT_TIMEOUT)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None

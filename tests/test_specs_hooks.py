@@ -7,6 +7,7 @@ in a specs repo with core.hooksPath at an empty folder the loop owns, and take a
 own checkout is no specs repo: its hooks (the project's own, Chock and pre-commit) still run.
 """
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -15,6 +16,8 @@ from unittest import mock
 from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
+import check_tests_locked  # noqa: E402
+import gate_layout2  # noqa: E402
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
 import project_verify  # noqa: E402
@@ -176,6 +179,144 @@ class SpecsHooks(RepoCase):
         os.symlink(self.repo, folder)
         with self.assertRaises(loop_paths.NotSet):
             loop_paths.run_git(self.specs, "status", "-s")
+
+    def refused_through_all(self, args, why):
+        """Assert every runner refuses (NotSet naming `why` and the restore steps) and no program ran."""
+        for name, runner in self.runners():
+            getattr(loop_paths, "ANCHORS", {}).clear()
+            with self.subTest(runner=name, why=why):
+                with self.assertRaises(loop_paths.NotSet) as caught:
+                    runner(self.specs, *args)
+                self.assertIn(why.lower(), str(caught.exception).lower())
+                self.assertIn("restore", str(caught.exception))
+                self.assertFalse(os.path.exists(self.marker), "the planted program ran")
+
+    def test_a_setting_the_deny_list_missed_is_refused_by_name_and_nothing_runs(self):
+        program = self.script()
+        alternates = os.path.join(self.specs, ".git", "objects", "info", "alternates")
+        write(os.path.dirname(alternates), "alternates", os.path.join(self.repo, ".git", "objects") + "\n")
+        for key, text in (("gpg.ssh.defaultKeyCommand", f"[commit]\n\tgpgsign = true\n[gpg]\n\tformat = ssh\n"
+                                                         f"[gpg \"ssh\"]\n\tdefaultKeyCommand = {program}\n"),
+                          ("trailer.x.command", f"[trailer \"x\"]\n\tcommand = {program}\n"),
+                          ("core.alternateRefsCommand", f"[core]\n\talternateRefsCommand = {program}\n"),
+                          ("credential.helper", f"[credential]\n\thelper = !{program}\n"),
+                          ("insteadOf", "[url \"/tmp/x\"]\n\tinsteadOf = y\n"),
+                          ("core.worktree", "[core]\n\tworktree = /tmp\n"),
+                          ("remote.origin.url", f"[remote \"origin\"]\n\turl = ext::{program} x\n"),
+                          ("branch.main.remote", f"[branch \"main\"]\n\tremote = ext::{program}\n"),
+                          ("some.unknown", "[some]\n\tunknown = 1\n")):
+            config = os.path.join(self.specs, ".git", "config")
+            with open(config, encoding="utf-8") as handle:
+                before = handle.read()
+            with open(config, "a", encoding="utf-8") as handle:
+                handle.write(text)
+            try:
+                self.refused_through_all(["status", "-s"], key)
+            finally:
+                with open(config, "w", encoding="utf-8") as handle:
+                    handle.write(before)
+
+    def test_the_settings_the_loop_and_git_write_pass(self):
+        config = os.path.join(self.specs, ".git", "config")
+        with open(config, "a", encoding="utf-8") as handle:
+            handle.write(f"[user]\n\tname = T\n\temail = t@e.x\n[remote \"origin\"]\n\turl = {self.repo}\n"
+                         "\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n"
+                         "\tmerge = refs/heads/main\n[core]\n\tautocrlf = false\n[extensions]\n"
+                         "\tworktreeConfig = true\n[commit]\n\tgpgsign = false\n")
+        for name, runner in self.runners():
+            getattr(loop_paths, "ANCHORS", {}).clear()
+            for args in (("status", "-s"), ("fetch", "-q", "origin"), ("config", "--get", "user.name")):
+                with self.subTest(runner=name, args=args):
+                    self.assertEqual(runner(self.specs, *args), 0, args)
+
+    def move_git(self, name, common=False):
+        """Make .git of the specs repo a gitfile naming a folder inside it; return that folder."""
+        moved = os.path.join(self.specs, name)
+        os.rename(os.path.join(self.specs, ".git"), moved)
+        with open(os.path.join(self.specs, ".git"), "w", encoding="utf-8") as handle:
+            handle.write(f"gitdir: {name}\n")
+        return moved
+
+    def test_a_gitfile_is_followed_and_its_config_is_checked(self):
+        moved = self.move_git(".gitdata")
+        self.assertEqual(loop_paths.run_git(self.specs, "status", "-s")[0], 0)
+        with open(os.path.join(moved, "config"), "a", encoding="utf-8") as handle:
+            handle.write(f"[core]\n\tfsmonitor = {self.script()}\n")
+        self.refused_through_all(["status", "-s"], "core.fsmonitor")
+
+    def test_a_gitfile_to_a_folder_outside_the_specs_repo_is_refused(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        elsewhere = os.path.join(os.path.realpath(outside.name), "git")
+        shutil.copytree(os.path.join(self.specs, ".git"), elsewhere)
+        shutil.rmtree(os.path.join(self.specs, ".git"))
+        with open(os.path.join(self.specs, ".git"), "w", encoding="utf-8") as handle:
+            handle.write(f"gitdir: {elsewhere}\n")
+        self.refused_through_all(["status", "-s"], "outside the specs repo")
+
+    def test_commondir_and_config_worktree_are_checked_and_commondir_outside_is_refused(self):
+        common = self.move_git(".common")
+        gitdir = os.path.join(self.specs, ".gitdata")
+        os.makedirs(gitdir)
+        write(gitdir, "HEAD", "ref: refs/heads/main\n")
+        write(gitdir, "commondir", "../.common\n")
+        with open(os.path.join(self.specs, ".git"), "w", encoding="utf-8") as handle:
+            handle.write("gitdir: .gitdata\n")
+        self.assertEqual(loop_paths.run_git(self.specs, "status", "-s")[0], 0)
+        for where in (common, gitdir):
+            name = "config" if where == common else "config.worktree"
+            path = os.path.join(where, name)
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(f"[core]\n\tfsmonitor = {self.script()}\n")
+            self.refused_through_all(["status", "-s"], "core.fsmonitor")
+            os.remove(path) if name == "config.worktree" else None
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        write(gitdir, "commondir", os.path.join(os.path.realpath(outside.name), "x") + "\n")
+        self.refused_through_all(["status", "-s"], "outside the specs repo")
+
+    def test_the_repository_is_never_taken_from_the_environment(self):
+        other = os.path.join(self.repo, ".git")
+        elsewhere = tempfile.TemporaryDirectory()
+        self.addCleanup(elsewhere.cleanup)
+        env = {"GIT_DIR": other, "GIT_WORK_TREE": self.repo, "GIT_INDEX_FILE": os.path.join(elsewhere.name, "index"),
+               "GIT_OBJECT_DIRECTORY": os.path.join(elsewhere.name, "objects"),
+               "GIT_ALTERNATE_OBJECT_DIRECTORIES": os.path.join(self.repo, ".git", "objects"),
+               "GIT_COMMON_DIR": other, "GIT_NAMESPACE": "x"}
+        with mock.patch.dict(os.environ, env):
+            for name, runner in self.runners():
+                with self.subTest(runner=name):
+                    code, out, _ = loop_paths.run_git(self.specs, "rev-parse", "--show-toplevel")
+                    self.assertEqual((code, os.path.realpath(out)), (0, self.specs))
+            self.assertTrue(os.path.realpath(project_run.run_git(self.specs, "rev-parse", "--show-toplevel")[1])
+                            == self.specs)
+            self.assertEqual(loop_paths.specs_env()["GIT_CONFIG_NOSYSTEM"], "1")
+            self.assertFalse(set(env) & set(loop_paths.specs_env()))
+
+    def test_the_other_git_calls_on_a_specs_repo_are_hardened_too(self):
+        write(self.specs, ".gitattributes", "*.txt filter=x\n")
+        write(self.specs, "f.txt", "a\n")
+        with open(os.path.join(self.specs, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(f"[filter \"x\"]\n\tclean = {self.script()}\n[core]\n\tfsmonitor = {self.script()}\n")
+        self.assertEqual(check_tests_locked.stored_bytes(self.specs, ["f.txt"]), {})
+        self.assertFalse(os.path.exists(self.marker), "git ran the planted clean filter")
+        folder = os.path.join(self.specs, "proj")
+        os.makedirs(os.path.join(folder, "spec"))
+        with self.assertRaises(check_tests_locked.GitFailed):
+            check_tests_locked.committed_lock_bytes(folder, "spec")
+        with self.assertRaises(check_tests_locked.HistoryUnreadable):
+            check_tests_locked.history_of(os.path.join(folder, "spec"))
+        with self.assertRaises(check_tests_locked.HistoryUnreadable):
+            check_tests_locked.mode_and_blob_at(self.specs, "HEAD", "README.md")
+        self.assertFalse(gate_layout2.lock_untouched(os.path.join(self.specs, "proj", "s"), self.specs))
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_the_other_git_calls_run_when_the_config_is_ordinary(self):
+        folder = os.path.join(self.specs, "proj")
+        os.makedirs(folder)
+        self.assertIsNone(check_tests_locked.committed_lock_bytes(folder, "spec"))
+        self.assertEqual(check_tests_locked.mode_and_blob_at(self.specs, "HEAD", "README.md")[0], "100644")
+        self.assertEqual(len(check_tests_locked.stored_bytes(self.specs, ["README.md"])), 1)
 
 
 if __name__ == "__main__":

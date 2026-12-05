@@ -118,6 +118,7 @@ def is_home_or_records(path):
     return path == top or path == run or path.startswith(run + os.sep)
 
 
+RAW_RUN = subprocess.run  # the process runner as imported: the gate swaps subprocess.run for its bounded one
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
 
 
@@ -141,9 +142,39 @@ def specs_roots():
     return sorted({os.path.realpath(os.path.expanduser(str(value))) for value in values if value})
 
 
+OUTSIDE = ("specs repo: the git folder of {top} is {where}, outside the specs repo, so no git runs in it. To restore: "
+           "put the repository's own .git folder back in {top} (a person repairs it), then run the step again.")
+
+
+def git_dirs(top):
+    """Return the real git folders of a specs repo: its .git (a folder, or a `gitdir:` file followed to its target) and
+    that folder's `commondir`; NotSet when one of them is outside the specs repo."""
+    dot, found = os.path.join(top, ".git"), []
+    where = os.path.realpath(dot)
+    try:
+        if os.path.isfile(dot):
+            with open(dot, encoding="utf-8", errors="replace") as handle:
+                line = handle.readline().strip()
+            if not line.startswith("gitdir:"):
+                raise NotSet(OUTSIDE.format(top=top, where="a file that names no git folder"))
+            where = os.path.realpath(os.path.join(top, line[len("gitdir:"):].strip()))
+        found.append(where)
+        common = os.path.join(where, "commondir")
+        if os.path.isfile(common):
+            with open(common, encoding="utf-8", errors="replace") as handle:
+                found.append(os.path.realpath(os.path.join(where, handle.readline().strip())))
+    except OSError as error:
+        raise NotSet(OUTSIDE.format(top=top, where=f"unreadable ({error})")) from error
+    for place in found:
+        if place != top and not place.startswith(top + os.sep):
+            raise NotSet(OUTSIDE.format(top=top, where=place))
+    return list(dict.fromkeys(found))
+
+
 def anchor_of(specs):
-    """Return a hash of a specs repo's .git/config and its whole .git/hooks tree: names, types, modes and contents."""
-    digest, base = hashlib.sha256(), os.path.join(specs, ".git")
+    """Return a hash of a specs repo's config files and its whole hooks tree (in its git folders, a gitfile's target
+    and commondir included): names, types, modes and contents."""
+    digest = hashlib.sha256()
 
     def feed(label, path):
         """Add one entry (its name, type, mode and contents, or the target of a link) to the hash."""
@@ -159,14 +190,17 @@ def anchor_of(specs):
         elif stat.S_ISREG(info.st_mode):
             with open(path, "rb") as handle:
                 digest.update(handle.read())
-    feed("config", os.path.join(base, "config"))
-    feed("config.worktree", os.path.join(base, "config.worktree"))
-    hooks = os.path.join(base, "hooks")
-    feed("hooks", hooks)
-    for folder, names, files in os.walk(hooks):
-        names.sort()
-        for name in sorted([*names, *files]):
-            feed(os.path.relpath(os.path.join(folder, name), hooks), os.path.join(folder, name))
+    feed(".git", os.path.join(specs, ".git"))
+    for base in git_dirs(specs):
+        feed(f"{base}/config", os.path.join(base, "config"))
+        feed(f"{base}/config.worktree", os.path.join(base, "config.worktree"))
+        feed(f"{base}/objects/info/alternates", os.path.join(base, "objects", "info", "alternates"))
+        hooks = os.path.join(base, "hooks")
+        feed(f"{base}/hooks", hooks)
+        for folder, names, files in os.walk(hooks):
+            names.sort()
+            for name in sorted([*names, *files]):
+                feed(os.path.relpath(os.path.join(folder, name), hooks), os.path.join(folder, name))
     return digest.hexdigest()
 
 
@@ -183,59 +217,82 @@ def hooks_folder():
     return folder
 
 
-RUNS_A_PROGRAM = re.compile(
-    r"^(?:core\.(?:fsmonitor|sshcommand|pager|editor|askpass|hookspath|gitproxy)|sequence\.editor|diff\.external"
-    r"|diff\..+\.(?:textconv|command)|filter\..+\.(?:clean|smudge|process)|merge\..+\.driver"
-    r"|credential\.(?:.+\.)?helper|gpg\.program|gpg\..+\.program|uploadpack\.packobjectshook"
-    r"|remote\..+\.(?:uploadpack|receivepack|vcs)|include\..*|includeif\..*|pager\..+|difftool\..+\.cmd"
-    r"|mergetool\..+\.cmd|trailer\..+\.cmd|web\.browser|browser\..+\.cmd|man\..+\.cmd|protocol\..*allow)$",
+# The settings the loop itself writes or git writes by itself (init, clone, remote add, push -u, the person's setup of
+# user.name and user.email). Everything else in a specs repo's config is refused, by name, with the steps to restore.
+ALLOWED_KEYS = re.compile(
+    r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks"
+    r"|autocrlf|eol|safecrlf|longpaths)"
+    r"|remote\..+\.(?:url|fetch|pushurl|tagopt|prune|promisor|partialclonefilter)"
+    r"|branch\..+\.(?:remote|merge|pushremote|rebase|description)"
+    r"|user\.(?:name|email|signingkey)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+)$",
     re.IGNORECASE)
+LOCATES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote))$", re.IGNORECASE)
+HELPER = re.compile(r"(?:^|[\s'\"])[A-Za-z0-9+._-]+::")  # `ext::sh -c ...` or any `<helper>::` address
 CONFIG_FILES = ("config", "config.worktree")
 CLEARED = ("GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
            "GIT_EXEC_PATH", "GIT_PAGER", "GIT_EDITOR", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_PROXY_COMMAND",
-           "GIT_EXTERNAL_DIFF", "GIT_SEQUENCE_EDITOR")
+           "GIT_EXTERNAL_DIFF", "GIT_SEQUENCE_EDITOR", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
+           "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "EDITOR",
+           "VISUAL", "PAGER", "GIT_CONFIG_NOSYSTEM")
 CLEARED_PREFIXES = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", "GIT_SSH")
-PLANTED = ("specs repo: {config} of {top} sets {key}, which makes git run a program or read another file, so no git "
-           "command runs in it. To restore: remove that line (`git config --file {config} --unset {key}` for a key, or "
-           "edit the file), look at `ls -la {top}/.git/hooks`, then run the step again. Nothing is restored for you.")
+PLANTED = ("specs repo: {config} of {top} sets {key}, which the loop does not write and git does not write by itself "
+           "(a setting can make git run a program or read another file), so no git command runs in it. To restore: "
+           "remove that setting (`git config --file {config} --unset {key}`, or edit the file), look at `ls -la "
+           "{hooks}`, then run the step again. If you need this setting, say so to whoever maintains the loop; "
+           "nothing is restored for you.")
 
 
-def specs_env():
-    """Return the environment for git in a specs repo: no config, program, pager, editor, askpass or ssh from it."""
-    return {name: value for name, value in os.environ.items()
-            if name not in CLEARED and not name.startswith(CLEARED_PREFIXES)}
+def specs_env(source=None):
+    """Return the environment (the process's, or `source`) for git in a specs repo: no config, program, pager, editor,
+    askpass, ssh or repository redirection from it, and no system config."""
+    env = {name: value for name, value in (os.environ if source is None else source).items()
+           if name not in CLEARED and not name.startswith(CLEARED_PREFIXES)}
+    env["GIT_CONFIG_NOSYSTEM"] = "1"
+    return env
 
 
 def config_refusal(top):
-    """Return the refusal text for a specs repo's .git/config (or config.worktree) that holds a key that runs a program
-    or reads another file (core.fsmonitor, a filter, an include, a `!` alias, ...), or None. The file is read on its
-    own, with no repo context, so nothing in it runs."""
-    for name in CONFIG_FILES:
-        path = os.path.join(top, ".git", name)
-        if not os.path.isfile(path):
-            continue
-        done = subprocess.run(["git", "config", "--file", path, "--list", "-z"], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, timeout=60, env=specs_env())
-        if done.returncode != 0:
-            return PLANTED.format(config=path, top=top, key="(a setting it cannot read)")
-        for entry in done.stdout.split("\0"):
-            key, _, value = entry.partition("\n")
-            shell_alias = key.lower().startswith("alias.") and value.lstrip().startswith("!")
-            if key and (RUNS_A_PROGRAM.match(key) or shell_alias):
-                return PLANTED.format(config=path, top=top, key=key)
+    """Return the refusal text for a specs repo's config (and config.worktree, in its git folder and its commondir)
+    that holds a setting outside ALLOWED_KEYS, or an address that runs a helper, or None. Each file is read on its own,
+    with no repo context, so nothing in it runs."""
+    for base in git_dirs(top):
+        for name in CONFIG_FILES:
+            path = os.path.join(base, name)
+            if not os.path.isfile(path):
+                continue
+            done = RAW_RUN(["git", "config", "--file", path, "--list", "-z"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", check=False, timeout=30, env=specs_env())
+            if done.returncode != 0:
+                return PLANTED.format(config=path, top=top, key="(a setting it cannot read)", hooks=f"{base}/hooks")
+            for entry in done.stdout.split("\0"):
+                key, _, value = entry.partition("\n")
+                if key and (not ALLOWED_KEYS.match(key) or (LOCATES.match(key) and HELPER.search(value))):
+                    return PLANTED.format(config=path, top=top, key=key, hooks=f"{base}/hooks")
     return None
 
 
-def specs_git(repo):
+def specs_top(repo):
+    """Return the real path of the specs repo a folder is in (or is), None when it is in none."""
+    real = os.path.realpath(repo)
+    return next((place for place in specs_roots() if real == place or real.startswith(place + os.sep)), None)
+
+
+HARDENED = ["-c", "loop.hardened=1"]  # git ignores it; it marks an argv that was hardened already
+FSMONITOR_OFF = [*HARDENED, "-c", "core.fsmonitor=false"]
+VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env", "--exec-path",
+                 "--attr-source")
+
+
+def specs_git(repo, hooks=True):
     """Return (leading git arguments, environment) for a command in a repo: hooks and fsmonitor off and a cleaned
     environment in a specs repo, ([], None) elsewhere.
 
-    The first command of the process in a specs repo reads its .git/config as a file and refuses (NotSet) when a key
-    can run a program; it also takes the hash of .git/config and .git/hooks, and a later command that finds either
-    changed raises NotSet (never restored for the person). A feature's own checkout is no specs repo.
+    The first command of the process in a specs repo reads its config as a file and refuses (NotSet) when it holds a
+    setting the loop does not write; it also takes the hash of the config and the hooks and a later command that finds
+    either changed raises NotSet (never restored for the person). A feature's own checkout is no specs repo. With
+    hooks False the hooks path is left as configured (for `git config`, which asks what it is).
     """
-    real = os.path.realpath(repo)
-    top = next((place for place in specs_roots() if real == place or real.startswith(place + os.sep)), None)
+    top = specs_top(repo)
     if top is None:
         return [], None
     if top not in ANCHORS:
@@ -245,16 +302,68 @@ def specs_git(repo):
     now = anchor_of(top)
     if ANCHORS.setdefault(top, now) != now:
         raise NotSet(CHANGED.format(top=top))
-    return ["-c", f"core.hooksPath={hooks_folder()}", "-c", "core.fsmonitor=false"], specs_env()
+    return [*FSMONITOR_OFF, *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])], specs_env()
+
+
+def git_target(argv, cwd):
+    """Return (folder git acts in, the subcommand) for a git argv."""
+    folder, at = os.path.abspath(cwd or os.getcwd()), 1
+    while at < len(argv) and str(argv[at]).startswith("-"):
+        word = str(argv[at])
+        if word == "-C" and at + 1 < len(argv):
+            folder = os.path.join(folder, str(argv[at + 1]))
+        at += 2 if word in VALUE_OPTIONS else 1
+    return folder, (str(argv[at]) if at < len(argv) else "")
+
+
+def plain_env(env, extra):
+    """Return the environment to pass when nothing is hardened: what the caller gave and added, None for the
+    process's own."""
+    if env is None and not extra:
+        return None
+    return {**(os.environ if env is None else env), **(extra or {})}
+
+
+def harden(argv, cwd=None, env=None, extra=None):
+    """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
+    git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
+    process's) filtered, then `extra`, which the caller sets on purpose. Anything else comes back as it was given.
+    Raises NotSet when the specs repo's config or hooks are refused."""
+    argv = list(argv)
+    named = os.path.basename(str(argv[0])).lower() if argv else ""
+    if named in ("git", "git.exe"):
+        if argv[1:3] == HARDENED:  # run_in did it already
+            return argv, plain_env(env, extra)
+        folder, word = git_target(argv, cwd)
+        lead, cleaned = specs_git(folder, hooks=word != "config")
+        if cleaned is None:
+            return argv, plain_env(env, extra)
+        return [argv[0], *lead, *argv[1:]], {**specs_env(env), **(extra or {})}
+    where = os.path.abspath(cwd or os.getcwd())
+    if argv and specs_top(where):
+        lead, _ = specs_git(where)
+        settings = (("core.fsmonitor", "false"), ("core.hooksPath", lead[-1].split("=", 1)[1]))
+        values = {"GIT_CONFIG_COUNT": str(len(settings))}
+        for number, (key, value) in enumerate(settings):
+            values[f"GIT_CONFIG_KEY_{number}"], values[f"GIT_CONFIG_VALUE_{number}"] = key, value
+        return argv, {**specs_env(env), **values, **(extra or {})}
+    return argv, plain_env(env, extra)
+
+
+def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
+    """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo hardened as harden says: no
+    hooks, no program, a cleaned environment. `flags` go before -C; `env` replaces the environment; `extra` is added to
+    it after the cleaning. A refusal raises NotSet."""
+    argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra)
+    return subprocess.run(argv, env=full, **options)
 
 
 def asked_git(repo, *args):
     """Run a git command and return its finished process; while the gate's hook runs, each question is asked once."""
     def ask():
         """Run git once (with hooks off in a specs repo, outside the gate's own questions)."""
-        lead, env = specs_git(repo) if GIT_CACHE is None else ([], None)
-        return subprocess.run(["git", "-C", repo, *lead, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="surrogateescape", check=False, timeout=120, env=env)
+        return run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="surrogateescape",
+                      check=False, timeout=120)
     if GIT_CACHE is None:
         return ask()
     key = (repo, args)

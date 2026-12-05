@@ -269,6 +269,10 @@ def run_in_time(*args, **kwargs):
             CLOCK["expired"] = True
             raise OutOfTime("the hook's time is used up")
         kwargs["timeout"] = min(kwargs.get("timeout") or left, left)
+    command = args[0] if args else kwargs.get("args")
+    if isinstance(command, (list, tuple)) and command:  # git, or a program run in a specs repo, only as loop_paths says
+        argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"))
+        args, kwargs = (argv, *args[1:]) if args else args, {**kwargs, "env": env, **({} if args else {"args": argv})}
     try:
         return RUN_PROCESS(*args, **kwargs)
     except subprocess.TimeoutExpired:
@@ -366,8 +370,7 @@ def read(path):
 def committed_file(folder, name):
     """Return the bytes of a file of the specs repo as committed at HEAD (name is relative to folder), else None."""
     try:
-        done = subprocess.run(["git", "-C", folder, "show", f"HEAD:./{name}"], capture_output=True, check=False,
-                              timeout=60)
+        done = loop_paths.run_in(folder, ["show", f"HEAD:./{name}"], capture_output=True, check=False, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout if done.returncode == 0 else None

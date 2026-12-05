@@ -531,12 +531,11 @@ class LoopPaths(RepoCase):
 
     def test_a_commit_that_fails_is_reported_and_not_passed_over(self):
         self.paths("set", "--specs", self.specs)
-        self.git("config", "commit.cleanup", "bogus", repo=self.specs)  # a hook cannot fail it: the driver runs hooks off
-        code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
-                                                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"})
-        self.assertEqual(code, 2)
+        code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "", "GIT_AUTHOR_EMAIL": "t@example.com",
+                                                    "GIT_COMMITTER_NAME": "", "GIT_COMMITTER_EMAIL": "t@example.com"})
+        self.assertEqual(code, 2)  # an empty identity fails the commit: no hook can, and the config is not the place
         self.assertIn("could not commit the reservation", err)
-        self.assertIn("Invalid cleanup mode", err)
+        self.assertIn("empty ident name", err)
         self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], [])
         self.assertNotIn("001-export", self.git("status", "--porcelain", repo=self.specs))
 

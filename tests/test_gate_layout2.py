@@ -1232,5 +1232,33 @@ class RunTimePathForms(Layout2Base):
                 self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
 
 
+class ExecutionPaths(Layout2Base):
+    """Round 5: a write into a specs .git cannot make the gate or the driver run a program (marker-file tests)."""
+
+    def setUp(self):
+        """Name a marker file, and a program that writes it, in the loop home."""
+        super().setUp()
+        self.marker = os.path.join(self.home, "marker")
+        self.program = os.path.join(self.home, "runs.sh")
+        write(self.home, "runs.sh", "#!/bin/sh\necho ran > \"%s\"\n" % self.marker)
+        os.chmod(self.program, 0o755)
+        self.config = os.path.join(self.specs, ".git", "config")
+
+    def plant(self, text):
+        """Append text to the specs repo's config (as a write the gate did not see)."""
+        with open(self.config, "a", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_the_gate_hook_runs_no_program_a_planted_fsmonitor_names(self):
+        self.plant(f"[core]\n\tfsmonitor = {self.program}\n")
+        for command in ("git commit -am x", "git status", "git commit -m x -- a", "git log"):
+            with self.subTest(command=command):
+                self.answer("Bash", {"command": command}, cwd=self.specs, session=self.mine)
+                found = os.path.exists(self.marker)
+                if found:
+                    os.remove(self.marker)
+                self.assertFalse(found, "the gate's own git ran the planted program")
+
+
 if __name__ == "__main__":
     unittest.main()
