@@ -192,6 +192,10 @@ READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", *WRITERS, *EDITORS)  # 
 BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
                           r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
+UNRESOLVED_REFUSAL = ("{word} is written by {how}, and the gate cannot tell where it points (a variable, a "
+                      "substitution "
+                      "or a built word); this line is in, or names, a specs repo, the loop's home or the grants "
+                      "folder, so it is refused. Write the path out plainly.")
 OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at the changes writes none."
 EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
@@ -1609,7 +1613,7 @@ def stdin_push(run):
     return program == "git" and subcommand(run[1:], GIT_VALUE_FLAGS)[1] in (None, "push", "send-pack", "http-push")
 
 
-PREVIOUS_FOLDER = re.compile(r"\$\{OLDPWD\}|\$OLDPWD\b|(?<![^\s=:'\"(])~-(?=[/\s'\")]|$)")
+PREVIOUS_FOLDER = re.compile(r"\$\{OLDPWD(?::?[-=+?][^}]*)?\}|\$OLDPWD\b|(?<![^\s=:'\"(])~-(?=[/\s'\")]|$)")
 CD_SEARCH = re.compile(r"""\bCDPATH=(?:"([^"]*)"|'([^']*)'|([^\s;&|)]*))""")
 
 
@@ -1691,10 +1695,11 @@ def programs(command, cwd, variables=None, moves=None):
 
     def step(cwd, old, text, written):
         """Judge one simple command run in one folder; return the (folder, previous folder) pairs it leaves behind."""
-        if PREVIOUS_FOLDER.search(text):  # ~-, $OLDPWD and ${OLDPWD}: the folder before; unknown, any folder visited
-            left = []
+        if PREVIOUS_FOLDER.search(text) or any(PREVIOUS_FOLDER.search(name) for name in written):
+            left = []  # ~-, $OLDPWD, ${OLDPWD} and ${OLDPWD:?}: the folder before (in a redirect's target too)
             for place in previous(old):
-                left += step(cwd, old, PREVIOUS_FOLDER.sub(lambda _: place, text), written)
+                left += step(cwd, old, PREVIOUS_FOLDER.sub(lambda _: place, text),
+                             [PREVIOUS_FOLDER.sub(lambda _: place, name) for name in written])
             return left
         variables["PWD"] = cwd  # $PWD and ${PWD} are the command's own folder, never the hook process's
         if written:
@@ -2895,6 +2900,7 @@ class Judge:
         self.project = {}  # the project branch rule's State of each folder, read once (gate_project_wire)
         self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
         self.session = None  # the checkout of a layout-2 feature session ("" when this is none), read once
+        self.visited = set()  # every folder the line's commands run in (the start, each cd's folder)
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2908,6 +2914,8 @@ class Judge:
         self.feeds = self.feeds or feeds_writer(command)
         moves = []
         listing = programs(command, cwd, moves=moves)
+        if first:
+            self.visited = {cwd, *(folder for _, folder, _ in [*listing, *moves])}
         reading = any(program_name(tokens[0]) == "read" for tokens, _, _ in listing)  # a loop that feeds on its input
         for tokens, folder, text in moves:  # the words of a cd, judged from the folder it runs in
             found += self.layout2_words(tokens, folder, text)
@@ -3551,6 +3559,25 @@ class Judge:
                 found += [LINK_TO_REFUSAL.format(name=token, what=what)] if what else []
         return list(dict.fromkeys(found))
 
+    def protected_line(self, folder):
+        """Say whether the line being judged is in, or names, a specs repo, the loop's home or the grant folder: its
+        start, a folder any of its commands runs in, or any of its words (a feature session's own checkout in the home
+        is no such place)."""
+        places = [*gate_folders.known_specs(), *gate_layout2.homes(), gate_layout2.grant_folder()]
+        work = gate_layout2.work_folder()
+
+        def wanted(path):
+            """Say whether a resolved path is in a protected place and not in a feature checkout."""
+            return not gate_layout2.inside(path, work) and any(gate_layout2.inside(path, place) for place in places)
+        folders = {os.path.realpath(place) for place in (folder, self.start or folder, *self.visited)}
+        if any(wanted(place) for place in folders):
+            return True
+        try:
+            words = split_words(self.source or "")
+        except ValueError:
+            words = (self.source or "").split()
+        return bool(gate_layout2.words_reaching(words, self.source or "", folder, wanted, contains=places))
+
     def hook_files(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
 
@@ -3564,12 +3591,15 @@ class Judge:
             return []
         paths = [os.path.expanduser(made) for token in written_paths(program, args)
                  for made in gate_folders.braces(token)]  # as bash expands a brace word, before the paths are judged
+        unresolved = [token for token in paths if EXPANSION.search(token) and not token.startswith("/dev/")]
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
         paths += [match for token in paths if gate_folders.GLOB.search(token)
                   for match in gate_folders.named(token, folder)[1:]]  # what a glob among them names on disk now
         how = "a redirect" if program == "redirect" else program
-        found = self.specs_files(paths, folder, how) + gate_trust.protected(paths, folder, how, known, hooks_folders) \
-            if program != "chmod" else []
+        pending = [UNRESOLVED_REFUSAL.format(word=token, how=how) for token in unresolved[:1]
+                   if program != "chmod" and self.protected_line(folder)]
+        found = pending + self.specs_files(paths, folder, how) \
+            + gate_trust.protected(paths, folder, how, known, hooks_folders) if program != "chmod" else []
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
             found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
         found += self.link_targets(args, folder) if program == "ln" else []

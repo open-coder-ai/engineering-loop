@@ -101,6 +101,7 @@ def names_of(word, folder, over=None):
                 start = GLOB.split(path)[0].rpartition(os.sep)[0] or os.sep
                 if over is not None:
                     over.append(os.path.realpath(start))
+                matches = []  # never judged from some of them: the file system's order would decide
                 break
             matches.append(match)
         found += [os.path.realpath(match) for match in sorted(matches)]
@@ -514,10 +515,10 @@ def specs_git_refusal(path, specs, how):
 
 ACCOUNT_REFUSAL = ("account git config: {word} is the person's own git config (~/.gitconfig, ~/.config/git, "
                    "$XDG_CONFIG_HOME/git) and {program} is not one of the few commands that only read ({how}): what is "
-                   "written there (a filter, an alias, a hook path, a credential helper) is run by git as the person in "
-                   "every repository, so a session never writes it.")
-ACCOUNT_GIT_REFUSAL = ("account git config: `git config {scope}` writes the person's own git config, which decides what "
-                       "git runs in every repository ({how}); a session never changes it. A person runs it.")
+                   "written there (a filter, an alias, a hook path, a credential helper) is run by git as the person "
+                   "in every repository, so a session never writes it.")
+ACCOUNT_GIT_REFUSAL = ("account git config: `git config {scope}` writes the person's own git config, which decides "
+                       "what git runs in every repository ({how}); a session never changes it. A person runs it.")
 
 
 def account_places():
@@ -535,7 +536,8 @@ def account_places():
         places |= {os.path.join(home, ".gitconfig"), os.path.join(home, ".config", "git")}
     if os.environ.get("XDG_CONFIG_HOME"):
         places.add(os.path.join(os.environ["XDG_CONFIG_HOME"], "git"))
-    return sorted({os.path.realpath(place) for place in places - {""}} | {os.path.abspath(place) for place in places - {""}})
+    named = places - {""}
+    return sorted({os.path.realpath(place) for place in named} | {os.path.abspath(place) for place in named})
 
 
 def in_account_config(path):

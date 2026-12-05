@@ -179,10 +179,23 @@ Each class of evasion found in the review rounds that is still open, once, with 
   - Still holds: a file the Read tool opens, and a program the gate does not read (a script file), are not seen.
   - Still holds: an archive unpacked into the specs repo that carries a `.git/hooks` member is not seen; the driver
     never runs such a hook (hooks are off for it) and refuses the changed `.git/hooks`.
-  - Still holds: a person's own git in the specs repo runs its hooks and config. The person's global config
-    (`~/.gitconfig`, the XDG file) is read as theirs, not checked: a key there that runs a program (a credential
-    helper, `gpg.ssh.defaultKeyCommand`, `trailer.*.command`, a `!` alias) runs in the driver's git too, and the gate
-    does not guard writes to those files. The system config is off for these commands (`GIT_CONFIG_NOSYSTEM`).
+  - Still holds: a person's own git in the specs repo runs its hooks and config. The driver's and the step scripts' git
+    there never reads the account's config: `GIT_CONFIG_GLOBAL` is the null device, `XDG_CONFIG_HOME` an empty folder of
+    the loop's home, the system config is off. What of `~/.gitconfig` and the XDG file reaches it is passed as `-c`
+    options, listed by git as files and cut by an allow-list: `user.name`, `email`, `signingKey`, `useConfigOnly`,
+    `commit.gpgSign`, `tag.gpgSign`, `gpg.format`, the line-end and file-mode settings, and credential helpers only as
+    the bare name of a built-in one (`store`, `cache`, `osxkeychain`, `manager`, `manager-core`, `libsecret`, in the
+    order given, an empty reset included) or as `!gh auth git-credential`. A key the specs repo's own config sets wins.
+    Every other key is dropped and named once on stderr: a person whose https push to the specs remote needs another
+    helper, a `url.*.insteadOf` or an `http.*` setting must use ssh or a built-in helper for it.
+  - Still holds: the gate refuses a session's write to `~/.gitconfig`, `~/.config/git/**` and `$XDG_CONFIG_HOME/git/**`
+    by Write and Edit and by the words of a command it can read (a redirect, a writer, `git config --global` or
+    `--file` naming one); it does not see code in a script file or a path a program builds at run time, and the
+    person's own terminal is not gated.
+  - Still holds: a write target the gate cannot resolve (a variable, a substitution, a built word) is refused only
+    where the line is in, or names, a specs repo, the loop's home or the grant folder; elsewhere it passes.
+  - Still holds: a dry run's sandbox is the one `dry_run.py start` recorded in the loop's home; a repo's own
+    `engineeringloop.*` settings decide nothing for the gate.
   - Still holds: the folder before the line began (the shell's own `OLDPWD`, from an earlier command line) is not
     known to the hook, a `CDPATH` set in a startup file or built at run time is not read, and the directory stack of
     `pushd` and `popd` is not tracked (any folder the line visited is judged).

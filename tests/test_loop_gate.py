@@ -1014,15 +1014,16 @@ class LoopGate(RepoCase):
 
     def dry_run(self):
         """Mark the repository as a dry run whose sandbox holds a local origin, and return the sandbox."""
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        sandbox = os.path.realpath(holder.name)
+        sandbox = os.path.realpath(self.repo)  # the driver's record names this folder; the repo is in it, with its origin
         origin = os.path.join(sandbox, "origin.git")
         self.git("init", "-q", "--bare", origin)
         self.git("remote", "add", "origin", origin)
         self.git("remote", "add", "real", "https://github.com/example/app.git")
         self.git("config", "engineeringloop.dryrun", "true")
         self.git("config", "engineeringloop.sandbox", sandbox)
+        os.makedirs(self.env["ENGINEERING_LOOP_HOME"], exist_ok=True)  # the gate reads the driver's record of sandboxes
+        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), "w", encoding="utf-8") as out:
+            out.write(json.dumps({sandbox: {"token": "t", "parent": os.path.dirname(sandbox), "lead": "driver"}}))
         return sandbox
 
     def test_a_dry_run_refuses_everything_that_would_leave_the_machine(self):
@@ -1633,8 +1634,9 @@ class LoopGate(RepoCase):
                         "git config --get include.path", "git config user.name x", "git config --get core.editor"):
             self.assertIsNone(self.hook(command), command)
         self.git("checkout", "-q", "main")
-        for command in ("git config --global user.name x", "git config include.path /tmp/x.cfg"):
-            self.assertIsNone(self.hook(command), command)
+        self.assertIsNone(self.hook("git config include.path /tmp/x.cfg"))
+        # round 6 (B2): a write to the account's own config is refused on main too
+        self.assertIn("account git config", self.hook("git config --global user.name x")["permissionDecisionReason"])
 
     def hooks_file(self):
         """Create a hook in the loop's hooks folder and return its path."""

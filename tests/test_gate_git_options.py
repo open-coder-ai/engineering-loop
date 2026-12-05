@@ -93,12 +93,13 @@ class ConfigForms(base.Blind):
 
     def dry_run(self):
         """Mark the repository as a dry run whose sandbox holds a local origin."""
-        holder = tempfile.TemporaryDirectory()
-        self.addCleanup(holder.cleanup)
-        sandbox = os.path.realpath(holder.name)
+        sandbox = os.path.realpath(self.repo)  # the driver's record names this folder; the repo is in it, with its origin
         self.git("init", "-q", "--bare", os.path.join(sandbox, "origin.git"))
         self.git("config", "engineeringloop.dryrun", "true")
         self.git("config", "engineeringloop.sandbox", sandbox)
+        os.makedirs(self.env["ENGINEERING_LOOP_HOME"], exist_ok=True)  # the gate reads the driver's record of sandboxes
+        with open(os.path.join(self.env["ENGINEERING_LOOP_HOME"], "dry-run-sandboxes.json"), "w", encoding="utf-8") as out:
+            out.write(json.dumps({sandbox: {"token": "t", "parent": os.path.dirname(sandbox), "lead": "driver"}}))
 
     def test_a_dry_runs_mark_is_not_lifted_by_a_subcommand(self):
         self.dry_run()
@@ -195,8 +196,12 @@ class ItemSessionConfig(ItemBase):
     def test_a_config_write_is_refused_in_any_repo(self):
         for command in ("git config set core.hooksPath /var/h", "git config include.path ./evil.cfg",
                         "git config core.fsmonitor 'sh x'", "git config core.sshCommand 'sh x'",
-                        "git config --global core.pager cat", "git config remote.origin.push +HEAD:main"):
+                        "git config remote.origin.push +HEAD:main"):
             self.refused(command, cwd=self.plain)
+        # round 6 (B2): a write to the account's own config is refused in a person's own session too (the hook cannot
+        # tell it from an agent's; the person runs it in their own terminal)
+        self.assertIsNotNone(self.hook("git config --global core.pager cat", cwd=self.plain))
+        self.assertIsNotNone(self.hook("git config --global core.pager cat", cwd=self.plain, env=self.person))
 
     def test_a_worktree_made_on_the_default_branch_is_refused(self):
         self.git("commit", "-q", "--allow-empty", "-m", "start", repo=self.plain)

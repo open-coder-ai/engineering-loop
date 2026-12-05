@@ -298,15 +298,26 @@ ACCOUNT_KEYS = re.compile(
     r"^(?:core\.(?:filemode|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|longpaths)"
     r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format)$", re.IGNORECASE)
 ACCOUNT = {}  # (top, HOME, XDG_CONFIG_HOME) -> the -c options of the account's identity, one process's answer
+REPORTED = set()  # the names of the account's settings reported as not passed, once for the process
+CREDENTIAL_KEY = re.compile(r"^credential\.(?:.+\.)?helper$", re.IGNORECASE)
+CREDENTIAL_HELPERS = frozenset({"store", "cache", "osxkeychain", "manager", "manager-core", "libsecret", ""})
+GH_HELPERS = ("!gh auth git-credential", "!gh auth git-credential ")  # what `gh auth setup-git` writes
+NOT_PASSED = ("loop: the account's git setting {name} is not passed to git in the specs repo (a credential helper is "
+              "passed by the name of a built-in one or as `gh auth git-credential`; url.*, http.* and the rest are not "
+              "passed): use ssh or a built-in helper for the specs repo's remote.")
 
 
 def account_args(top):
-    """Return the leading git arguments (-c key=value pairs) that carry the account's identity and ACCOUNT_KEYS
-    settings into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
+    """Return the leading git arguments (-c key=value pairs) that carry the account's identity, ACCOUNT_KEYS settings
+    and credential helpers into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
 
-    The account's global files are listed by git itself (`config --global --list --includes`, so an includeIf for the
-    clone counts, as it does for any repo) and nothing else of them is read: a key outside ACCOUNT_KEYS, or one the
-    specs repo's own config sets (that config wins in git too), is dropped. Nothing is run by listing."""
+    The account's global files (and only those: never the specs repo's config) are listed by git itself
+    (`config --global --list --includes`, so an includeIf for the clone counts, as it does for any repo) and nothing
+    else of them is read. A key outside ACCOUNT_KEYS, or one the specs repo's own config sets (that config wins in git
+    too), is dropped. A credential helper (`credential.helper`, `credential.<url>.helper`) is passed in the order the
+    account gives them, an empty reset included, only as the bare name of a built-in helper or as one of GH_HELPERS;
+    a path, a program or arguments are dropped. Each dropped key is named once on stderr, never its value. Listing runs
+    nothing."""
     key = (top, os.environ.get("HOME"), os.environ.get("XDG_CONFIG_HOME"))
     if key not in ACCOUNT:
         env = {name: value for name, value in specs_env().items() if name != "GIT_CONFIG_GLOBAL"}
@@ -314,12 +325,26 @@ def account_args(top):
                         "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
                        timeout=30, env=env)
         local = {entry[2].lower() for entry in config_entries(top)[0]}
-        values = {}
+        values, helpers, dropped = {}, [], []
         for entry in done.stdout.split("\0") if done.returncode == 0 else []:
             name, _, value = entry.partition("\n")
-            if name and ACCOUNT_KEYS.match(name) and name.lower() not in local:
+            if not name:
+                continue
+            if CREDENTIAL_KEY.match(name):
+                if value in CREDENTIAL_HELPERS or value in GH_HELPERS:
+                    helpers.append(("-c", f"{name}={value}"))
+                else:
+                    dropped.append(name)
+            elif ACCOUNT_KEYS.match(name) and name.lower() not in local:
                 values[name.lower()] = value  # the last one wins, as in git
-        ACCOUNT[key] = [word for name, value in values.items() for word in ("-c", f"{name}={value}")]
+            elif not ACCOUNT_KEYS.match(name):
+                dropped.append(name)
+        for name in dict.fromkeys(dropped):
+            if name.lower() not in REPORTED:
+                REPORTED.add(name.lower())
+                print(NOT_PASSED.format(name=name), file=sys.stderr)
+        ACCOUNT[key] = [word for name, value in values.items() for word in ("-c", f"{name}={value}")] \
+            + [word for pair in helpers for word in pair]
     return ACCOUNT[key]
 
 

@@ -158,6 +158,8 @@ class AccountConfig(RepoCase):
         self.addCleanup(loop_paths.ANCHORS.clear)
         getattr(loop_paths, "ACCOUNT", {}).clear()
         self.addCleanup(getattr(loop_paths, "ACCOUNT", {}).clear)
+        getattr(loop_paths, "REPORTED", set()).clear()
+        self.addCleanup(getattr(loop_paths, "REPORTED", set()).clear)
         write(self.specs, ".gitattributes", "*.txt filter=x\n")
         write(self.specs, "f.txt", "a\n")
 

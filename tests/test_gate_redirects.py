@@ -16,7 +16,7 @@ WRITER = re.compile(r"cp a (\S+)")
 
 def redirect_forms(command):
     """Return the command with its `cp a TARGET` written as each kind of redirect to TARGET, [] when it has none."""
-    if not WRITER.search(command):
+    if not WRITER.search(command) or "env -C" in command:  # a redirect is made by the shell, in its own folder, not env's
         return []
     return [WRITER.sub(lambda found: f"echo x {operator} {found.group(1)}", command)
             for operator in (">>", ">", "2>>", "&>")] + [

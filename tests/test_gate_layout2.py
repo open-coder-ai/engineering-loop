@@ -4,6 +4,7 @@ files at [split]/ and [split]/[feature]/, one name for one folder, and the commi
 Every fixture is a main clone, two work checkouts of one origin (the way the driver makes them), and a specs repo in
 layout 2 with a project split holding two features.
 """
+import glob
 import hashlib
 import json
 import os
@@ -1095,12 +1096,33 @@ class GlobPastTheLimit(Layout2Base):
                             f"cat {self.home}/[a-z]*/*"):
                 with self.subTest(command=command):
                     self.assertTrue(self.refusals(command, self.repo, self.mine), command)
+            for command in (f"ls {self.home}/*", f"echo {self.home}/*", f"cat {self.mine}/*"):
+                with self.subTest(command=command, kind="names only, or a folder of the session's own"):
+                    self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
             big = os.path.join(self.mine, "big")  # a folder of the session's own, past the limit, that holds no guard
             for index in range(12):
                 os.makedirs(os.path.join(big, f"d{index:02d}"))
             for command in (f"ls {big}/*", f"echo {big}/*", f"cat {big}/*/x", f"cat {self.mine}/big/d0*"):
                 with self.subTest(command=command):
                     self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
+
+    def test_a_names_only_glob_past_the_limit_passes_whatever_order_the_file_system_lists(self):
+        for index in range(12):
+            os.makedirs(os.path.join(self.home, f"aa{index:02d}"))
+        os.makedirs(os.path.join(self.home, person_step.GRANT_DIR))
+        real = glob.iglob
+        for order in (lambda names: names, lambda names: list(reversed(names))):
+            with mock.patch.object(gate_layout2, "GLOB_LIMIT", 5), \
+                    mock.patch.object(glob, "iglob", lambda pattern, order=order: iter(order(sorted(real(pattern))))):
+                for command in (f"ls {self.home}/*", f"echo {self.home}/*"):
+                    with self.subTest(command=command):
+                        self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
+
+    def test_a_glob_under_the_limit_that_matches_the_grant_folder_is_refused_even_for_ls_and_echo(self):
+        os.makedirs(os.path.join(self.home, person_step.GRANT_DIR))
+        for command in (f"ls {self.home}/*", f"echo {self.home}/*"):
+            with self.subTest(command=command):
+                self.assertTrue(any(GRANTS in item for item in self.refusals(command, self.repo, self.mine)), command)
 
     def test_the_decoys_of_a_large_folder_do_not_hide_the_grant_folder(self):
         for index in range(30):
