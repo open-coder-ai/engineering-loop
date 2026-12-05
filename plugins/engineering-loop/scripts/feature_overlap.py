@@ -48,6 +48,7 @@ def git(repo, *args, stdout=None):
     flags = ["-c", "core.fsmonitor=", "-c", f"core.hooksPath={hooks}",
              "-c", "credential.helper=", "-c", "core.askPass=", "-c", "remote.origin.uploadpack=",
              "-c", "remote.origin.receivepack=", "-c", "core.sshCommand=", "-c", "core.pager=",
+             "-c", "fetch.recurseSubmodules=false", "-c", "submodule.recurse=false",
              "-c", "protocol.ext.allow=never"]
     extra = {"GIT_ASKPASS": "true", "GIT_TERMINAL_PROMPT": "0"}
     try:
@@ -89,12 +90,18 @@ def origin_url(repo):
     code, out = git(repo, "config", "--get", "remote.origin.url")
     if code != 0 or not out.strip():
         raise Unreadable(f"{repo} has no readable remote.origin.url")
-    return out.strip()
+    url = out.strip()
+    if url.startswith("-"):
+        shown = clean_text(url)
+        if len(shown) > 200:
+            shown = shown[:197] + "..."
+        raise Unreadable(f"remote.origin.url {shown!r} starts with '-', so it is not a URL to fetch")
+    return url
 
 
 def fetch(repo):
     """Fetch every loop/* branch of origin into the work checkout's remote-tracking refs; a failure is Unreadable."""
-    code, _ = git(repo, "fetch", "--quiet", "--no-tags", origin_url(repo), FETCH)
+    code, _ = git(repo, "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", "--", origin_url(repo), FETCH)
     if code != 0:
         raise Unreadable(f"git fetch origin 'refs/heads/loop/*' failed in {repo}; the overlap report needs the "
                          "branches")

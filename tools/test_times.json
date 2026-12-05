@@ -1052,6 +1052,8 @@
   "test_feature_overlap.HardeningTest.test_checkout_hooks_and_include_config_run_no_program": 0.06,
   "test_feature_overlap.HardeningTest.test_fetch_runs_no_core_askpass_on_https_401": 0.83,
   "test_feature_overlap.HardeningTest.test_fetch_runs_no_credential_helper_on_https_401": 0.92,
+  "test_feature_overlap.HardeningTest.test_fetch_does_not_recurse_into_submodules": 0.17,
+  "test_feature_overlap.HardeningTest.test_option_shaped_origin_url_is_refused_without_running_uploadpack": 0.05,
   "test_feature_overlap.HardeningTest.test_fetch_runs_no_uploadpack_or_receivepack_program": 0.07,
   "test_feature_overlap.HardeningTest.test_fixed_config_and_prompt_environment_are_passed": 0.03,
   "test_feature_overlap.HardeningTest.test_fetch_runs_no_fsmonitor_or_reference_transaction_hook": 0.08,

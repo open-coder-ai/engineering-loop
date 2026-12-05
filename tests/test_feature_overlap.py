@@ -355,7 +355,7 @@ class HardeningTest(OverlapCase):
         flags, env, extra = calls[0]
         for key in ("credential.helper=", "core.askPass=", "remote.origin.uploadpack=",
                     "remote.origin.receivepack=", "core.sshCommand=", "core.fsmonitor=", "core.pager=",
-                    "protocol.ext.allow=never"):
+                    "fetch.recurseSubmodules=false", "submodule.recurse=false", "protocol.ext.allow=never"):
             self.assertIn(key, flags)
         self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
         self.assertEqual(env["GIT_CONFIG_GLOBAL"], os.devnull)
@@ -425,6 +425,54 @@ class HardeningTest(OverlapCase):
         self.main()
         self.assertFalse(os.path.exists(upload_marker), "fetch ran remote.origin.uploadpack")
         self.assertFalse(os.path.exists(receive_marker), "fetch ran remote.origin.receivepack")
+
+    def test_option_shaped_origin_url_is_refused_without_running_uploadpack(self):
+        """A remote.origin.url beginning with '-' is named in the refusal and never reaches fetch as an option."""
+        marker = os.path.join(self.repo, "optrel")
+        evil = "--upload-pack=sh -c 'echo hit >> optrel' #"
+        self.git("config", "remote.origin.url", evil)
+        self.git("config", "remote.origin.pushurl", self.origin)
+        with self.assertRaises(feature_overlap.Unreadable) as raised:
+            feature_overlap.fetch(self.repo)
+        self.assertFalse(os.path.exists(marker), "fetch ran the option-shaped upload-pack")
+        self.assertIn("starts with '-'", str(raised.exception))
+        self.assertIn(evil, str(raised.exception))
+        code, _, err = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn("starts with '-'", err)
+        self.assertFalse(os.path.exists(marker), "the CLI ran the option-shaped upload-pack")
+
+    def test_fetch_does_not_recurse_into_submodules(self):
+        """A submodule's upload-pack program is inert when the superproject checkout enables recursive fetch."""
+        source = tempfile.TemporaryDirectory()
+        self.addCleanup(source.cleanup)
+        subsource = os.path.realpath(source.name)
+        self.git("init", "-q", "-b", "main", repo=subsource)
+        write(subsource, "sub.txt", "sub\n")
+        self.git("add", "sub.txt", repo=subsource)
+        self.git("commit", "-q", "-m", "submodule content", repo=subsource)
+        bare = tempfile.TemporaryDirectory()
+        self.addCleanup(bare.cleanup)
+        suborigin = os.path.realpath(bare.name)
+        self.git("init", "-q", "--bare", "-b", "main", repo=suborigin)
+        self.git("push", "-q", suborigin, "main", repo=subsource)
+        allow_remote(suborigin)
+        self.git("-c", "protocol.file.allow=always", "submodule", "add", suborigin, "sub")
+        self.commit("add a submodule")
+        self.git("push", "-q", "origin", "main")
+        marker, script = self.program("submodule-upload-pack.py")
+        self.git("config", "remote.origin.uploadpack", script, repo=os.path.join(self.repo, "sub"))
+        self.git("config", "fetch.recurseSubmodules", "true")
+        problem = None
+        try:
+            feature_overlap.fetch(self.repo)
+        except feature_overlap.Unreadable as error:
+            problem = error
+        self.assertFalse(os.path.exists(marker), "fetch recursed into the submodule upload-pack")
+        self.assertIsNone(problem)
+        code, _, _ = self.main()
+        self.assertEqual(code, 0)
+        self.assertFalse(os.path.exists(marker), "the CLI recursed into the submodule upload-pack")
 
     def test_ssh_pager_alias_and_include_config_run_no_program(self):
         """Program-shaped settings do not run through fetch or branch_files."""
