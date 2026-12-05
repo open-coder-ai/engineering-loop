@@ -354,6 +354,20 @@ class Snapshot(Special):
         loop_paths.specs_git(checkout, fresh=True)  # the driver cloned it again
         self.assertEqual(self.gitrun(checkout, "status", "--porcelain").returncode, 0)
 
+    def test_a_merge_that_stops_on_a_conflict_is_refused_and_applies_nothing(self):
+        checkout = self.prepare()
+        who = ["-c", "user.name=T", "-c", "user.email=t@e.x"]
+        self.gitrun(checkout, "checkout", "-q", "-b", "left")
+        write(checkout, "README.md", "left\n")
+        self.gitrun(checkout, *who, "commit", "-qam", "left")
+        self.gitrun(checkout, "checkout", "-q", "-b", "right", "HEAD~1")
+        write(checkout, "README.md", "right\n")
+        self.gitrun(checkout, *who, "commit", "-qam", "right")
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            self.gitrun(checkout, *who, "merge", "left")
+        self.assertIn("in progress", str(caught.exception))
+        self.assertFalse(os.path.exists(os.path.join(checkout, ".git", "MERGE_HEAD")))
+
     def test_git_is_given_a_private_git_dir_not_the_checkouts(self):
         checkout = self.prepare()
         seen = self.gitrun(checkout, "rev-parse", "--absolute-git-dir").stdout.strip()

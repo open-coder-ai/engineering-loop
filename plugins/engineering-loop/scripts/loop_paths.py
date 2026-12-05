@@ -838,8 +838,10 @@ CHANGED_WHILE = ("a config of the repository was replaced while git ran in it; t
                  "driver clones it again (a program may have run if the replacement held a setting).")
 QUARANTINED = set()  # repositories whose config was replaced during a command: refused until cloned again
 SNAPSHOTS = {}  # private git folder -> the Snapshot a hardened command runs on, until finish or discard
-UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "rebase", "merge", "pull",
-                         "stash", "cherry-pick", "revert", "am", "bisect", "replace", "filter-branch"})
+UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "stash", "bisect", "replace",
+                         "filter-branch"})
+IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
+               "sequencer")
 INDEX_WRITERS = frozenset({"add", "commit", "checkout", "switch", "restore", "reset", "rm", "mv", "update-index",
                            "read-tree", "apply", "clean"})
 LOOSE = re.compile(r"^[0-9a-f]{2}/[0-9a-f]{38,62}$")
@@ -855,12 +857,9 @@ class Snapshot:
     def __init__(self, top, word):
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
         folders = git_dirs(top)
-        if len(folders) != 1:
-            what = "a linked worktree (a commondir)"
-            raise NotSet(SPECIAL.format(path=os.path.join(top, ".git"), top=top, what=what))
-        self.top, self.word, self.real = top, word, folders[0]
-        self.config = regular_bytes(os.path.join(self.real, "config"), top) or b""
-        planted = bytes_refusal(self.config, os.path.join(self.real, "config"), top, self.real)
+        self.top, self.word, self.real, self.common = top, word, folders[0], folders[-1]
+        self.config = regular_bytes(os.path.join(self.common, "config"), top) or b""
+        planted = bytes_refusal(self.config, os.path.join(self.common, "config"), top, self.common)
         if planted:
             raise NotSet(planted)
         self.signature = config_signature(top)
@@ -876,27 +875,32 @@ class Snapshot:
         """Copy what git needs into the private folder and remember each file as it was."""
         self.put_private("config", self.config)
         for name in SNAP_FILES:
-            data = regular_bytes(os.path.join(self.real, name), self.top)
+            data = regular_bytes(os.path.join(self.base(name), name), self.top)
             self.originals[name] = data
             if data is not None:
                 self.put_private(name, data)
-        must_be_folder(os.path.join(self.real, "objects"), self.top)
+        must_be_folder(os.path.join(self.common, "objects"), self.top)
         os.makedirs(os.path.join(self.folder, "objects", "info"))
         with open(os.path.join(self.folder, "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
-            handle.write(os.path.join(self.real, "objects") + "\n")
+            handle.write(os.path.join(self.common, "objects") + "\n")
         for kind in ("heads", "tags"):
             os.makedirs(os.path.join(self.folder, "refs", kind), exist_ok=True)
-        refs = os.path.join(self.real, "refs")
+        refs = os.path.join(self.common, "refs")
         must_be_folder(refs, self.top)
         for folder, names, files in os.walk(refs):
             for name in names:
                 must_be_folder(os.path.join(folder, name), self.top)
             for name in files:
                 path = os.path.join(folder, name)
-                rel = os.path.relpath(path, self.real)
+                rel = os.path.relpath(path, self.common)
                 data = regular_bytes(path, self.top)
                 self.originals[rel] = data
                 self.put_private(rel, data or b"")
+
+    def base(self, rel):
+        """Return the real folder a file of the private folder belongs to: HEAD and the index to the git folder, the
+        rest (config, refs, objects) to the common folder (the same unless a `commondir` names another)."""
+        return self.real if rel in ("HEAD", "index") else self.common
 
     def put_private(self, rel, data):
         """Write one file of the private folder."""
@@ -927,7 +931,7 @@ class Snapshot:
 
     def sync(self, rel, new):
         """Write what the command changed in one file back to the real git folder, never over a newer change."""
-        path = os.path.join(self.real, rel)
+        path = os.path.join(self.base(rel), rel)
         before = self.originals.get(rel)
         if new == before:
             return
@@ -953,7 +957,7 @@ class Snapshot:
                 rel = os.path.relpath(path, root).replace(os.sep, "/")
                 if rel.startswith("info/") or not (LOOSE.match(rel) or PACKED.match(rel)):
                     continue
-                target = os.path.join(self.real, "objects", *rel.split("/"))
+                target = os.path.join(self.common, "objects", *rel.split("/"))
                 if os.path.lexists(target) or not stat.S_ISREG(os.lstat(path).st_mode):
                     continue
                 os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -966,12 +970,17 @@ class Snapshot:
         """Apply what the command changed (config only if the new bytes pass the allow-list), then delete the folder."""
         try:
             replaced = config_signature(self.top) != self.signature
+            left = [name for name in IN_PROGRESS if os.path.lexists(os.path.join(self.folder, name))]
+            if left:
+                raise NotSet(f"git {self.word} in {self.top} stopped with {left[0]} in progress, state the loop's "
+                             "private copy of the git folder cannot carry back, so nothing it did is applied. Run it "
+                             "yourself.")
             new = self.read_private("config") or b""
             if replaced:
                 QUARANTINED.add(self.top)
                 raise NotSet(f"{CHANGED_WHILE} {self.top}")
             if new != self.config:
-                planted = bytes_refusal(new, os.path.join(self.real, "config"), self.top, self.real)
+                planted = bytes_refusal(new, os.path.join(self.common, "config"), self.top, self.common)
                 if planted:
                     raise NotSet(planted)
                 self.originals["config"] = self.config

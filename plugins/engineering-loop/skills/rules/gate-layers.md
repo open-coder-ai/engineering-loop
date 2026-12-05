@@ -242,12 +242,12 @@ Each class of evasion found in the review rounds that is still open, once, with 
     allow-list, HEAD, packed-refs, the index, `shallow`, `info/exclude` and the refs tree, each read as a regular file only
     (a link, pipe, socket or device is refused naming it), and a private object folder that reaches the real objects
     read-only through `objects/info/alternates`; the `.git` gitfile, `commondir` and `config.worktree` are never read by
-    git; a linked worktree (a `commondir`) is refused. After the command what it changed is applied to the real git
+    git; a linked worktree's `commondir` is followed (HEAD and the index are the git folder's, config, refs and objects the common folder's). After the command what it changed is applied to the real git
     folder: new objects, refs, HEAD, index, and a config only when its new bytes pass the allow-list, each only if the real
     file is unchanged since the copy (else the command is refused and the file named). A config replaced during the
     command quarantines the repository (every later command refuses until the driver clones it again; per process).
-    Commands that keep state in the git folder (`worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`, `rebase`,
-    `merge`, `pull`, `stash`, `cherry-pick`, `revert`, `am`, `bisect`) are refused there. Measured: a writer started
+    Commands that keep state in the git folder (`worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`,
+    `stash`, `bisect`) are refused there, and one that stops mid-way (a conflict: a rebase or merge in progress) is refused with nothing applied. Measured: a writer started
     detached (`setsid`) from a script written into the work tree, swapping `.git/config` between a clean and a planted
     file by atomic rename as fast as it can (and, in a second run, HEAD, `config.worktree` and `commondir` too), against
     100 driver git commands each, for a verify checkout and for the specs repo: the planted program ran in 0 of 100 on this
