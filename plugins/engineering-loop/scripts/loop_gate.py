@@ -4008,7 +4008,8 @@ class Judge:
                 elif name == loop_paths.LOCAL_REMOTES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} lists the local paths git may use as a remote (its hooks run "
                                  f"on this machine); the driver writes it, an agent never does ({how}).")
-                elif name == loop_paths.CHECKOUT_RECORD and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                elif name == loop_paths.CHECKOUT_RECORD \
+                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} lists the verify checkouts the driver made (git runs in them "
                                  f"as the person); verify_checkout.py writes it, an agent never does ({how}).")
                 elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):

@@ -434,9 +434,9 @@ VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super
 
 
 def guard(top, nested=True):
-    """Refuse (NotSet) a repo whose config holds a setting outside ALLOWED_KEYS, or (nested) that holds a nested repo, at
-    the process's first look at it, and one whose config or hooks changed since: the checks of a specs repo, which the
-    driver's verify checkouts get as well. The hash is taken before the checks, so a change during them is a change."""
+    """Refuse (NotSet) a repo whose config holds a setting outside ALLOWED_KEYS, or (nested) that holds a nested repo,
+    at the process's first look at it, and one whose config or hooks changed since: the checks of a specs repo, which
+    the driver's verify checkouts get as well. The hash is taken before the checks, so a change during them counts."""
     first = anchor_of(top)
     if top not in ANCHORS:
         planted = config_refusal(top)
@@ -453,7 +453,8 @@ def guard(top, nested=True):
 
 def reguard(folder):
     """Take the config and hooks of a driver checkout as they are now, after the loop itself changed its config (cut
-    points origin at a place that cannot exist), when they still hold only ALLOWED_KEYS; a no-op for any other folder."""
+    points origin at a place that cannot exist), when they still hold only ALLOWED_KEYS; a no-op for any other
+    folder."""
     place = driver_checkout(folder)
     if place is not None:
         ANCHORS.pop(place, None)

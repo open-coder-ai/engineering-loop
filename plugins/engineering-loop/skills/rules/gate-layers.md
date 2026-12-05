@@ -204,11 +204,34 @@ Each class of evasion found in the review rounds that is still open, once, with 
     repo is never discovered, whichever folder git is told to work in. A `.git` entry found anywhere under a specs repo
     (other than its own) makes the first git command of a process refuse, with restore steps and nothing removed for
     the person. The scan of a specs repo by `guard_scan.py` and its blob readers are routed the same way. The one nested repository
-    that is allowed is the driver's own verify checkout (made under the specs repo's `.run/verify`): the folders this
-    process made in `verify_checkout.py prepare` or that `verify-checkouts.json` in the loop's home lists (a session
-    cannot write it) are not looked into, and git in one is pinned to that checkout's own `.git`. Still holds: the
-    checkout's own config is not checked (a session's tests run there; the driver's git in it has hooks and fsmonitor
-    off but reads its other keys).
+    that is allowed is the driver's own verify checkout (`verify_checkout.py prepare` and `suite_clone.checkout`: under
+    the specs repo's `.run/verify` by default, else in the `--into` folder or the temp dir): the folders this process
+    made, or that `verify-checkouts.json` in the loop's home lists, are not looked into by that scan, and git in one is
+    pinned to that checkout's own `.git`. Git in every one of them, wherever it is, runs as git in the specs repo
+    does: before the process's first git there, `loop_paths.guard` reads its config as a file and refuses (with
+    restore steps, nothing removed) a key outside the allow-list, an address that runs a helper, a config it cannot
+    read or a `.git` that leaves the checkout, and takes a hash of its config and its hooks tree, which a later
+    command that finds changed refuses; the hooks path is the empty folder, fsmonitor is off, the environment is
+    cleaned and the account's config is not read. The loop itself writes only allow-listed keys there (the clone's
+    core, remote and branch keys; the cut of origin is taken as the loop's own change). The record is a list of
+    places, never a grant: a place a session listed by hand is checked the same way, one whose config holds a filter
+    or any other key outside the allow-list is refused, and a listed repository that fails the check inside a specs
+    repo is a nested repository for that scan. The gate also refuses every session kind's write to the record
+    (as for `local-remotes.json`). It was kept, not dropped, because `verify_checkout.py status` and `clean` and the
+    verifier's `run_in_checkout.py` run in other processes than `prepare`, which a process-local list cannot serve; the
+    config check, not the record, is what keeps a program from running. `verify_checkout.py status` also refuses a
+    folder the record does not list.
+  - The gate refuses, for every session kind, a `cp`, `mv`, `rsync`, `install` or `scp` of a directory that is or holds
+    a `.git` into or under `<specs>/.run/verify`, any unpacking (`tar -x`, `bsdtar`, `unzip`, `cpio -i`, `pax -r`,
+    `7z x`) whose target (`-C`, `--directory`, `-d`, `-o`, else the current folder) is there, and any `rm`, `rmdir`,
+    `unlink`, `shred`, `mv` or acting `find` of a recorded checkout (or a folder holding one under `.run/verify`:
+    `.run`, `.run/verify`, the specs repo). A write of `.gitattributes` or any other file inside a checkout stays
+    allowed, on purpose: with no filter, hook or program-running key in the config, which the check above guarantees,
+    it runs nothing. Still holds: a test run that changes a checkout's own config to a key outside the allow-list
+    (a hooks path, a filter) makes the driver's next git there stop with restore steps; the gate does not
+    see a swap or a removal done by code in a script file, `python -c` over a built path or a word built at run time
+    (the config check holds then), nor a write in the instant between the check and git's start (the next command of
+    the process refuses it); Windows was not run.
   - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
     session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
     `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,

@@ -769,10 +769,10 @@ def specs_git_named(tokens, text, folder, specs, how="a command"):
 
 
 VERIFY_MARKER = ".git/engineering-loop-verify-checkout"  # what verify_checkout.py prepare writes in a checkout
-VERIFY_INTO = ("verify checkout: {word} is, or holds, a git repository, and {program} would put it in {place}, where the "
-               "driver keeps the verify checkouts it made; the driver's git runs there as the person, with the config "
-               "that repository carries, so no session copies, moves or unpacks one in ({how}). `verify_checkout.py "
-               "prepare` makes a checkout.")
+VERIFY_INTO = ("verify checkout: {word} is, or holds, a git repository, and {program} would put it in {place}, where "
+               "the driver keeps the verify checkouts it made; the driver's git runs there as the person, with the "
+               "config that repository carries, so no session copies, moves or unpacks one in ({how}). "
+               "`verify_checkout.py prepare` makes a checkout.")
 VERIFY_EXTRACT = ("verify checkout: {program} unpacks into {place}, where the driver keeps the verify checkouts it "
                   "made, and what it unpacks may hold a git repository whose config the driver's git would run as "
                   "the person; no session unpacks there ({how}).")
@@ -807,8 +807,8 @@ def recorded_checkouts(specs):
 
 
 def holds_repo(path):
-    """Say whether a resolved path is a .git folder, or a folder with a .git entry at or below it (a tree too big to look
-    through counts as holding one)."""
+    """Say whether a resolved path is a .git folder, or a folder with a .git entry at or below it (a tree too big to
+    look through counts as holding one)."""
     if GIT_FOLDER.match(os.path.basename(path.rstrip(os.sep)).rstrip(" .")):
         return True
     seen = 0
@@ -847,9 +847,9 @@ def unpack_target(args):
 
 
 def verify_refusal(tokens, folder, specs, how="a command"):
-    """Return the refusal for a command that puts a git repository into `<specs>/.run/verify` (a copy, a move, a sync, an
-    unpacking: the folder where the driver's verify checkouts are, whose git runs as the person) or that removes or moves
-    a verify checkout the driver made (so that a copy could take its place). For every kind of session. Whatever a
+    """Return the refusal for a command that puts a git repository into `<specs>/.run/verify` (a copy, a move, a sync,
+    an unpacking: the folder where the driver's verify checkouts are, whose git runs as the person) or that removes or
+    moves a verify checkout the driver made (so that a copy could take its place). For every kind of session. Whatever a
     session writes inside a checkout, `.gitattributes` too, stays allowed: the config check before the driver's git
     there (loop_paths.guard) makes it harmless."""
     if not tokens or not specs or tokens[0].startswith("<"):
