@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import uuid
 
 from loop_md import console_replace, stop, write_atomic
@@ -216,6 +217,27 @@ def must_be_folder(path, top):
         raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
 
 
+def plain_path(data, prefix, path, top):
+    """Return the one path a gitfile (prefix `gitdir: `) or a `commondir` file names, read as git reads the whole file.
+
+    Only `<prefix><path>` with at most one newline after it, valid UTF-8, no control character and no space (an NBSP
+    included) at either end of the path is accepted; any other form, where git and this reader could take different
+    paths, is refused (NotSet), never normalised."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        text = None
+    named = text[len(prefix):] if text is not None and text.startswith(prefix) else None
+    if named is not None and named.endswith("\n"):
+        named = named[:-1]
+    if (named is None or not named or named != named.strip()
+            or any(unicodedata.category(char) == "Cc" for char in named)):
+        raise NotSet(SPECIAL.format(path=path, top=top, what="not a single plain line naming a folder (no extra line, "
+                                    "blank at either end, control character or byte git and the loop could read "
+                                    "differently)"))
+    return named
+
+
 def git_dirs(top):
     """Return the real git folders of a specs repo: its .git (a folder, or a `gitdir:` file followed to its target) and
     that folder's `commondir`; NotSet when one of them is outside the specs repo, or is not what git needs: a .git that
@@ -229,16 +251,15 @@ def git_dirs(top):
         except OSError:
             info = None
         if info is not None and stat.S_ISREG(info.st_mode):
-            line = (regular_bytes(dot, top) or b"").decode("utf-8", "replace").partition("\n")[0].strip()
-            if not line.startswith("gitdir:"):
+            raw = regular_bytes(dot, top) or b""
+            if not raw.startswith(b"gitdir:"):
                 raise NotSet(OUTSIDE.format(top=top, where="a file that names no git folder"))
-            where = os.path.realpath(os.path.join(top, line[len("gitdir:"):].strip()))
+            where = os.path.realpath(os.path.join(top, plain_path(raw, "gitdir: ", dot, top)))
         found.append(where)
         common = os.path.join(where, "commondir")
         data = regular_bytes(common, top)
         if data is not None:
-            named = data.decode("utf-8", "replace").partition("\n")[0].strip()
-            found.append(os.path.realpath(os.path.join(where, named)))
+            found.append(os.path.realpath(os.path.join(where, plain_path(data, "", common, top))))
     except OSError as error:
         raise NotSet(OUTSIDE.format(top=top, where=f"unreadable ({error})")) from error
     for place in found:
@@ -498,9 +519,13 @@ def account_args(top):
     if key not in ACCOUNT:
         account_files_regular(top)
         env = {name: value for name, value in specs_env().items() if name != "GIT_CONFIG_GLOBAL"}
-        done = RAW_RUN(["git", "-C", top, "-c", "core.fsmonitor=false", "config", "--global", "--includes", "--list",
-                        "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                       timeout=30, env=env)
+        try:
+            done = RAW_RUN(["git", "-C", top, "-c", "core.fsmonitor=false", "config", "--global", "--includes",
+                            "--list", "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           check=False, timeout=10, env=env)
+        except subprocess.TimeoutExpired as error:  # a pipe reached through an include.path of the account's config
+            raise NotSet(SPECIAL.format(path="the account's git config", top=top,
+                                        what="not readable in 10 seconds (a pipe in an include?)")) from error
         local = {entry[2].lower() for entry in config_entries(top)[0]}
         values, helpers, dropped = {}, [], []
         for entry in done.stdout.split("\0") if done.returncode == 0 else []:
@@ -777,12 +802,53 @@ def harden(argv, cwd=None, env=None, extra=None):
     return argv, plain_env(env, extra)
 
 
+GIT_LIMIT = 900  # seconds a driver git command may run when its caller sets no timeout
+CHANGED_WHILE = ("a config of the repository was replaced while git ran in it and now holds a setting the loop does "
+                 "not write; a program may have run in that window.")
+
+
+CHANGED_WHILE_CLEAN = ("a config of the repository was replaced while a git command that writes no config ran in it; "
+                       "if the replacement held a program setting, it may have run. Look at the repository's config "
+                       "and its writer (`ls -la` of its .git), then run the step again:")
+CONFIG_WRITERS = frozenset({"config", "remote", "branch", "checkout", "switch", "clone", "init", "fetch", "push",
+                            "pull", "worktree", "submodule", "gc", "maintenance", "reset", "merge", "rebase"})
+
+
+def config_signature(top):
+    """Return what identifies a repository's config files on disk (inode, size, times), to compare before and after."""
+    found = []
+    try:
+        folders = git_dirs(top)
+    except NotSet:
+        return None
+    for base in folders:
+        for name in CONFIG_FILES:
+            try:
+                info = os.lstat(os.path.join(base, name))
+                found.append((base, name, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+            except OSError:
+                found.append((base, name, None))
+    return found
+
+
 def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
     """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo hardened as harden says: no
     hooks, no program, a cleaned environment. `flags` go before -C; `env` replaces the environment; `extra` is added to
     it after the cleaning. A refusal raises NotSet."""
     argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra)
-    return subprocess.run(argv, env=full, **options)
+    watched = driver_checkout(repo) or specs_top(repo)
+    if watched is None:
+        return subprocess.run(argv, env=full, **options)
+    options.setdefault("timeout", GIT_LIMIT)  # a pipe where git reads HEAD, the index or info/* must not hang it
+    before = config_signature(watched)
+    done = subprocess.run(argv, env=full, **options)
+    if config_signature(watched) != before:
+        planted = config_refusal(watched)
+        if planted:
+            raise NotSet(f"{CHANGED_WHILE} {planted}")
+        if not args or args[0] not in CONFIG_WRITERS:  # a command that writes no config found it replaced anyway
+            raise NotSet(f"{CHANGED_WHILE_CLEAN} {watched}")
+    return done
 
 
 def asked_git(repo, *args):

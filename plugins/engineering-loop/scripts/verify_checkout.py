@@ -26,9 +26,11 @@ def git(folder, *args):
     finished process, or stop when git is missing."""
     try:  # loop_paths.run_in: in a specs repo no hook, no program, and the config is checked first
         return loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 check=False, env=suite_clone.git_environment())
+                                 check=False, timeout=600, env=suite_clone.git_environment())
     except loop_paths.NotSet as error:
         stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop("git did not finish in 600 seconds (a pipe where git reads a file of the checkout?)")
     except OSError:
         stop("git is not available")
 

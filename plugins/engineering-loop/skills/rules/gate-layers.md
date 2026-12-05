@@ -234,8 +234,19 @@ Each class of evasion found in the review rounds that is still open, once, with 
     it runs nothing. Still holds: a test run that changes a checkout's own config to a key outside the allow-list
     (a hooks path, a filter) makes the driver's next git there stop with restore steps; the gate does not
     see a swap or a removal done by code in a script file, `python -c` over a built path or a word built at run time
-    (the config check holds then), nor a write in the instant between the check and git's start (the next command of
-    the process refuses it); Windows was not run.
+    (the config check holds then); Windows was not run. A gitfile and a `commondir` are read as git reads them: one
+    plain `gitdir: <path>` (or `<path>`) line, at most one newline after it, UTF-8, no control character, no blank at
+    either end of the path; any other form is refused, never normalised. Still holds, and is NOT closed: git re-opens
+    the config path itself, so a writer that replaces `.git/config` by atomic rename, concurrently with the driver's
+    git, between a clean and a planted file can make that command run the planted program (measured, 100 commands
+    against a writer swapping as fast as it can: the program ran in 23 in a verify checkout and in 15 in the specs
+    repo; the count varies run to run with timing, 17 and 8 on the commit before). The precondition is a concurrent writer to a repository's
+    `.git`. The driver now compares the config files' inode, size and times across each git command it runs in a
+    checkout or the specs repo, and refuses the command's result (NotSet, naming the repository) when they changed
+    in a command that writes no config, or when the config now holds a key outside the allow-list; all 200 swapped
+    commands of that measurement were refused after the fact, none answered as if nothing happened. That tells the
+    person; it does not stop the program. Every driver git also has a timeout (900 s; 600 s in `verify_checkout.py`;
+    10 s for the read of the account's config), so a pipe where git reads HEAD, the index or `info/*` cannot hang it.
   - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
     session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
     `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,

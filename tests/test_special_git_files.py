@@ -8,9 +8,11 @@ program, asserts the marker is absent and that the refusal names the path, throu
 target or as `.git` itself, and the original regular-file swap are covered too.
 """
 import os
+import shutil
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, write
 from test_verify_checkouts_p5c import FILTER, SHOW, Base
@@ -220,6 +222,136 @@ class SpecsRepo(Special):
         with self.assertRaises(loop_paths.NotSet) as caught:
             loop_paths.guard(self.specs)
         self.assertIn(config, str(caught.exception))
+
+
+FORMS = (("commondir", "safe \n"), ("commondir", " safe\n"), ("commondir", "benign\nx\n"),
+         ("gitfile", "gitdir: safe \n"), ("gitfile", "gitdir:  safe\n"), ("gitfile", "gitdir: safe\nx\n"),
+         ("commondir", "safe\u00a0\n"), ("gitfile", "gitdir: safe\u00a0\n"))
+
+
+class Forms(Special):
+    """A gitfile or commondir written so that git reads another folder than a reader that strips blanks and keeps
+    the first line: the guard checks the benign folder, git uses the hostile one. Every such form is refused."""
+
+    def plant(self, folder, kind, content):
+        """Lay out a benign folder (what a lenient parse names) and a hostile copy (what git reads); write the file."""
+        git = os.path.join(folder, ".git")
+        named = content[len("gitdir: "):] if kind == "gitfile" else content
+        seen_by_git = named[:-1] if named.endswith("\n") else named
+        lenient = named.partition("\n")[0].strip()
+        base = git if kind == "commondir" else folder
+        hostile = os.path.join(base, seen_by_git)
+        benign = os.path.join(base, lenient)
+        shutil.copytree(git, hostile, symlinks=True)
+        with open(os.path.join(hostile, "config"), "a", encoding="utf-8") as handle:
+            handle.write(WORKTREE + FILTER.format(program=self.program))
+        if kind == "gitfile":
+            os.rename(git, benign)
+            write(folder, ".git", content)
+        else:
+            if not os.path.exists(benign):
+                shutil.copytree(git, benign, symlinks=True)
+            write(git, "commondir", content)
+        return os.path.join(git, "commondir") if kind == "commondir" else git
+
+    def refuse_in_checkout(self, kind, content):
+        """Plant a form in a fresh verify checkout and assert the refusal and that nothing ran."""
+        checkout = self.prepare()
+        where = self.plant(checkout, kind, content)
+        self.arm(checkout)
+        self.refused(checkout, where, *self.driver_git(checkout))
+
+    def refuse_in_specs(self, kind, content):
+        """Plant a form in the specs repo and assert the refusal and that nothing ran."""
+        where = self.plant(self.specs, kind, content)
+        self.arm(self.specs)
+        self.refused(self.specs, where, *self.driver_git(self.specs))
+
+    def test_a_nul_in_the_gitfile_is_a_refusal_not_a_crash(self):
+        checkout = self.prepare()
+        os.rename(os.path.join(checkout, ".git"), os.path.join(self.scratch, "moved-git"))
+        with open(os.path.join(checkout, ".git"), "wb") as handle:
+            handle.write(b"gitdir: a\0b\n")
+        code, out, err = self.driver_git(checkout)
+        self.assertEqual(code, 2, out + err)
+        self.assertNotIn("Traceback", err)
+        self.assertIn("To restore", err)
+
+    def test_a_plain_gitfile_and_commondir_are_still_read(self):
+        checkout = self.prepare()
+        self.assertEqual(loop_paths.git_dirs(checkout), [os.path.join(checkout, ".git")])
+        moved = os.path.join(checkout, "real-git")
+        os.rename(os.path.join(checkout, ".git"), moved)
+        write(checkout, ".git", "gitdir: real-git\n")
+        self.assertEqual(loop_paths.git_dirs(checkout), [moved])
+
+
+class ReplacedWhileGitRuns(Special):
+    """A concurrent writer replaces the config while git runs: git re-opens the path, so a program may run before
+    anything can stop it. What the driver does is refuse the command (it never answers as if nothing happened)."""
+
+    def swapped_run(self, checkout, then):
+        """Return a stand-in for subprocess.run that replaces the checkout's config (a new file, as a rename does)
+        with a clean copy before it returns, then calls `then`."""
+        config = os.path.join(checkout, ".git", "config")
+        real = subprocess.run
+
+        def run(*args, **options):
+            done = real(*args, **options)
+            with open(config, encoding="utf-8") as handle:
+                text = handle.read()
+            os.replace(write(checkout, ".git/tmp-config", text), config)
+            return then(done)
+        return run
+
+    def test_a_config_replaced_during_a_command_that_writes_none_is_refused(self):
+        checkout = self.prepare()
+        with mock.patch.object(loop_paths.subprocess, "run", self.swapped_run(checkout, lambda done: done)):
+            with self.assertRaises(loop_paths.NotSet) as caught:
+                loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        self.assertIn("replaced while", str(caught.exception))
+
+    def test_a_config_rewritten_by_a_command_that_writes_config_is_not_refused(self):
+        checkout = self.prepare()
+        with mock.patch.object(loop_paths.subprocess, "run", self.swapped_run(checkout, lambda done: done)):
+            done = loop_paths.run_in(checkout, ["config", "--get", "core.bare"], capture_output=True, check=False)
+        self.assertEqual(done.returncode, 0)
+
+
+class NeverHangs(Special):
+    """A pipe where git reads a file the guard does not (HEAD), or in the account's config includes, cannot hang."""
+
+    def test_a_pipe_as_head_times_out_instead_of_hanging_the_driver_git(self):
+        checkout = self.prepare()
+        loop_paths.account_args(checkout)  # asked while HEAD is whole: that read is bounded on its own (10 seconds)
+        head = os.path.join(checkout, ".git", "HEAD")
+        os.remove(head)
+        os.mkfifo(head)
+        with mock.patch.object(loop_paths, "GIT_LIMIT", 3):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+
+    def test_a_pipe_reached_through_an_include_of_the_account_config_is_a_refusal(self):
+        checkout = self.prepare()
+        account = os.path.join(self.scratch, "account")
+        os.makedirs(account)
+        pipe = os.path.join(account, "inc")
+        os.mkfifo(pipe)
+        write(account, ".gitconfig", f"[include]\n\tpath = {pipe}\n")
+        loop_paths.ACCOUNT.clear()
+        self.addCleanup(loop_paths.ACCOUNT.clear)
+        with mock.patch.dict(os.environ, {"HOME": account, "XDG_CONFIG_HOME": os.path.join(account, "x")}):
+            with self.assertRaises(loop_paths.NotSet) as caught:
+                loop_paths.account_args(checkout)
+        self.assertIn("account", str(caught.exception))
+
+
+for number, (form_kind, form_content) in enumerate(FORMS):
+    setattr(Forms, f"test_form_{number}_{form_kind}_is_refused_in_a_verify_checkout",
+            lambda self, k=form_kind, c=form_content: self.refuse_in_checkout(k, c))
+    if form_kind == "commondir":
+        setattr(Forms, f"test_form_{number}_{form_kind}_is_refused_in_the_specs_repo",
+                lambda self, k=form_kind, c=form_content: self.refuse_in_specs(k, c))
 
 
 if __name__ == "__main__":
