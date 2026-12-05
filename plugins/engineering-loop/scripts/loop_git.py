@@ -5,6 +5,7 @@ import re
 import subprocess
 import sys
 
+import loop_paths
 from loop_md import console_replace, stop
 
 REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
@@ -15,9 +16,12 @@ DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color")
 def git(repo, *args):
     """Run git in a folder with no GIT_* variable and a fixed argv; return the finished process or stop without git."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    try:
-        return subprocess.run([*SAFE, "-C", repo, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, env=env)
+    try:  # in a specs repo: no hook, no program, the config checked first (loop_paths.harden); elsewhere as it was
+        argv, env = loop_paths.harden([*SAFE, "-C", repo, *args], None, env)
+        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                              env=env)
+    except loop_paths.NotSet as error:
+        stop(str(error))
     except OSError:
         stop("git is not available")
 

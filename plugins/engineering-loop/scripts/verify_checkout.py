@@ -24,9 +24,11 @@ CHECKOUT_NAME = re.compile(r"^engineering-loop-verify-[a-z0-9_]{8}$")
 def git(folder, *args):
     """Run git in a folder with no GIT_* variable (suite_clone.git_environment, as cut's own git calls) and return the
     finished process, or stop when git is missing."""
-    try:
-        return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, env=suite_clone.git_environment())
+    try:  # loop_paths.run_in: in a specs repo no hook, no program, and the config is checked first
+        return loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 check=False, env=suite_clone.git_environment())
+    except loop_paths.NotSet as error:
+        stop(str(error))
     except OSError:
         stop("git is not available")
 

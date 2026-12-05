@@ -147,17 +147,28 @@ Each class of evasion found in the review rounds that is still open, once, with 
   read is refused when any word of the command line names a specs repo, its `.git`, the loop home or the grant folder,
   or when it runs in a specs repo or the loop home. Its `fetch` and `push` are the plain forms (no forced, deleted or
   locally written ref; options read as git reads them: a cluster of short ones, an abbreviated long one) and `grep`
-  runs no program. The driver's and the step scripts' own git in a specs repo runs with `core.hooksPath` at an empty
-  folder of the loop home and `core.fsmonitor=false`, with `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH*`, `GIT_PAGER`,
-  `GIT_EDITOR` and `GIT_ASKPASS` removed from its environment. Before its first git command there it reads
-  `.git/config` as a file and refuses (restore steps printed, nothing restored) when it holds a key that runs a
-  program or reads a file: `core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, `core.askPass`,
-  `core.hooksPath`, `sequence.editor`, `diff.external`, `diff.*.textconv` and `.command`, `filter.*` programs,
-  `merge.*.driver`, `credential.helper`, `gpg.program`, `uploadpack.packObjectsHook`, `remote.*.uploadpack`,
-  `receivepack`, `include`, `includeIf`, `pager.*`, the tools' `cmd`, a `!` alias (a deny-list, as an allow-list of
-  the keys the loop writes would refuse the ordinary settings a person keeps there); later commands refuse when
-  `.git/config` or `.git/hooks` differ from their hash at that first command. A person who keeps the git identity in
-  `GIT_CONFIG_GLOBAL` keeps it in `~/.gitconfig` or the XDG file for these commands. The driver's `.lock` and `.lock.break`
+  runs no program. Every git call on a specs repo goes through one runner (`loop_paths.run_in`, `harden`): the driver's, the step
+  scripts', `check_tests_locked`'s, `verify_checkout`'s, `project_guard`'s, `loop_git`'s, the gate hook's own, and each git
+  (or a program run in a specs folder that may run git, such as gh) any gate script starts during a hook
+  (`loop_gate.run_in_time`). It runs with `core.hooksPath` at an empty folder of the loop home and
+  `core.fsmonitor=false`, with `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH*`, `GIT_PAGER`, `GIT_EDITOR`, `GIT_ASKPASS`,
+  `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`,
+  `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `EDITOR`, `VISUAL` and `PAGER` removed from its environment and
+  `GIT_CONFIG_NOSYSTEM=1`. Before its first git command there it reads the config files (`config` and `config.worktree`
+  of the git folder, of a gitfile's target and of its `commondir`) as files and refuses, with restore steps printed and
+  nothing restored, any key outside an allow-list: `core.repositoryformatversion`, `filemode`, `bare`,
+  `logallrefupdates`, `ignorecase`, `precomposeunicode`, `symlinks`, `autocrlf`, `eol`, `safecrlf`, `longpaths`;
+  `remote.<name>.url`, `fetch`, `pushurl`, `tagopt`, `prune`, `promisor`, `partialclonefilter`; `branch.<name>.remote`,
+  `merge`, `pushRemote`, `rebase`, `description`; `user.name`, `email`, `signingKey`; `commit.gpgSign`, `tag.gpgSign`,
+  `gpg.format`; `extensions.*`. A remote address, or a branch's remote, that names a helper (`ext::...`) is refused. A
+  `.git` that is a gitfile is followed; a git folder or `commondir` outside the specs repo is refused. Later commands
+  refuse when the config files, the alternates file or the hooks differ from their hash at that first command. The
+  previous folder is followed with the folder (`~-`, `$OLDPWD`, `${OLDPWD}`, `cd -`); when it is not known (before any
+  `cd` on the line) it names every folder the line visited and the start, and so do `popd` and a bare `pushd`.
+  `$PWD` and `${PWD}` are the command's folder, never the hook process's. A relative `cd` target is also judged under
+  every `CDPATH` entry the line or the environment gives. `<(...)` and `>(...)` are read as commands of their own and
+  are one word of the command they are in, so `xargs -a <(...) rm` is an xargs run on unknown input. A `cd` target
+  is judged from the folder the `cd` runs in. The driver's `.lock` and `.lock.break`
   are not created or deleted by `touch`, `mkdir` or an acting `find` either. A run's tests lock
   (`[split]/tests-lock.json`, keyed by feature) is judged only for a split that never had a lock and has no feature
   merged; any other is refused until `check_tests_locked` reads one. A final pull request of a split is judged by
@@ -168,8 +179,13 @@ Each class of evasion found in the review rounds that is still open, once, with 
   - Still holds: a file the Read tool opens, and a program the gate does not read (a script file), are not seen.
   - Still holds: an archive unpacked into the specs repo that carries a `.git/hooks` member is not seen; the driver
     never runs such a hook (hooks are off for it) and refuses the changed `.git/hooks`.
-  - Still holds: a person's own git in the specs repo runs its hooks and config; and a key that runs a program that is
-    not in the deny-list above.
+  - Still holds: a person's own git in the specs repo runs its hooks and config. The person's global config
+    (`~/.gitconfig`, the XDG file) is read as theirs, not checked: a key there that runs a program (a credential
+    helper, `gpg.ssh.defaultKeyCommand`, `trailer.*.command`, a `!` alias) runs in the driver's git too, and the gate
+    does not guard writes to those files. The system config is off for these commands (`GIT_CONFIG_NOSYSTEM`).
+  - Still holds: the folder before the line began (the shell's own `OLDPWD`, from an earlier command line) is not
+    known to the hook, a `CDPATH` set in a startup file or built at run time is not read, and the directory stack of
+    `pushd` and `popd` is not tracked (any folder the line visited is judged).
   - Still holds: the driver's checks; the person's review at merge.
 
 ## The three layers

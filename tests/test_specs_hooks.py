@@ -8,6 +8,7 @@ own checkout is no specs repo: its hooks (the project's own, Chock and pre-commi
 """
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -17,6 +18,8 @@ from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
 import check_tests_locked  # noqa: E402
+import project_guard  # noqa: E402
+import verify_checkout  # noqa: E402
 import gate_layout2  # noqa: E402
 import loop_paths  # noqa: E402
 import project_run  # noqa: E402
@@ -317,6 +320,36 @@ class SpecsHooks(RepoCase):
         self.assertIsNone(check_tests_locked.committed_lock_bytes(folder, "spec"))
         self.assertEqual(check_tests_locked.mode_and_blob_at(self.specs, "HEAD", "README.md")[0], "100644")
         self.assertEqual(len(check_tests_locked.stored_bytes(self.specs, ["README.md"])), 1)
+
+    def plant_filter(self):
+        """Commit a file a clean filter applies to, change it, and plant the filter (a program that records it ran)."""
+        write(self.specs, ".gitattributes", "*.txt filter=x\n")
+        write(self.specs, "f.txt", "a\n")
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "f", repo=self.specs)
+        write(self.specs, "f.txt", "changed\n")
+        with open(os.path.join(self.specs, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(f"[filter \"x\"]\n\tclean = {self.script()}\n")
+
+    def test_loop_git_verify_checkout_and_project_guard_run_no_program_in_a_specs_repo(self):
+        self.plant_filter()
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_git.py"), "status", self.specs],
+                                  capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("restore", done.stderr)
+        self.assertFalse(os.path.exists(self.marker), "loop_git.py ran the planted clean filter")
+        with self.assertRaises(SystemExit):
+            verify_checkout.git(self.specs, "status", "-s")
+        self.assertFalse(os.path.exists(self.marker), "verify_checkout ran the planted clean filter")
+        with self.assertRaises(loop_paths.NotSet):
+            project_guard.committed_outside(self.specs, os.path.join(self.specs, "README.md"))
+
+    def test_the_same_three_still_work_in_a_feature_checkout_and_on_an_ordinary_specs_repo(self):
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "loop_git.py"), "status", self.repo],
+                                  capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(verify_checkout.git(self.specs, "status", "-s").returncode, 0)
+        self.assertIsNotNone(project_guard.committed_outside(self.specs, os.path.join(self.specs, "README.md")))
 
 
 if __name__ == "__main__":
