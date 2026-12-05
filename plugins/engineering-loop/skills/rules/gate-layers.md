@@ -160,7 +160,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `logallrefupdates`, `ignorecase`, `precomposeunicode`, `symlinks`, `autocrlf`, `eol`, `safecrlf`, `longpaths`;
   `remote.<name>.url`, `fetch`, `pushurl`, `tagopt`, `prune`, `promisor`, `partialclonefilter`; `branch.<name>.remote`,
   `merge`, `pushRemote`, `rebase`, `description`; `user.name`, `email`, `signingKey`; `commit.gpgSign`, `tag.gpgSign`,
-  `gpg.format`; `extensions.*`. A remote address, or a branch's remote, that names a helper (`ext::...`) is refused. A
+  `gpg.format`; `extensions.*`; `engineeringloop.*` (the dry run's own marks). A remote address, or a branch's remote, that names a helper (`ext::...`) is refused. A
   `.git` that is a gitfile is followed; a git folder or `commondir` outside the specs repo is refused. Later commands
   refuse when the config files, the alternates file or the hooks differ from their hash at that first command. The
   previous folder is followed with the folder (`~-`, `$OLDPWD`, `${OLDPWD}`, `cd -`); when it is not known (before any

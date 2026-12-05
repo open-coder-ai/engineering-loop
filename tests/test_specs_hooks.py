@@ -225,7 +225,7 @@ class SpecsHooks(RepoCase):
             handle.write(f"[user]\n\tname = T\n\temail = t@e.x\n[remote \"origin\"]\n\turl = {self.repo}\n"
                          "\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n"
                          "\tmerge = refs/heads/main\n[core]\n\tautocrlf = false\n[extensions]\n"
-                         "\tworktreeConfig = true\n[commit]\n\tgpgsign = false\n")
+                         "\tworktreeConfig = true\n[commit]\n\tgpgsign = false\n[engineeringloop]\n\tdryrun = true\n")
         for name, runner in self.runners():
             getattr(loop_paths, "ANCHORS", {}).clear()
             for args in (("status", "-s"), ("fetch", "-q", "origin"), ("config", "--get", "user.name")):

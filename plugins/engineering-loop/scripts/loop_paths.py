@@ -224,7 +224,8 @@ ALLOWED_KEYS = re.compile(
     r"|autocrlf|eol|safecrlf|longpaths)"
     r"|remote\..+\.(?:url|fetch|pushurl|tagopt|prune|promisor|partialclonefilter)"
     r"|branch\..+\.(?:remote|merge|pushremote|rebase|description)"
-    r"|user\.(?:name|email|signingkey)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+)$",
+    r"|user\.(?:name|email|signingkey)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+"
+    r"|engineeringloop\..+)$",  # the loop's own marks of a dry run (dry_run.py): a flag and a sandbox path
     re.IGNORECASE)
 LOCATES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote))$", re.IGNORECASE)
 HELPER = re.compile(r"(?:^|[\s'\"])[A-Za-z0-9+._-]+::")  # `ext::sh -c ...` or any `<helper>::` address
