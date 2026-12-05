@@ -179,11 +179,43 @@ NESTED = ("specs repo: {place} is a git repository (or a .git entry) inside {top
           "the step again. Nothing is removed for you.")
 
 
+CHECKOUT_RECORD = "verify-checkouts.json"  # in the loop's home: the verify checkouts the driver made (verify_checkout)
+TRUSTED_CHECKOUTS = set()  # real paths of checkouts this process made itself, before they reach the record
+
+
+def trust_checkout(path):
+    """Say that this process made a verify checkout at a path, a clone in a folder it created; return the path."""
+    TRUSTED_CHECKOUTS.add(os.path.realpath(path))
+    return path
+
+
+def driver_checkouts():
+    """Return the real paths of the verify checkouts the driver made: this process's own and the loop home's record
+    (a session cannot write the home), empty when the record is absent or unreadable."""
+    try:
+        with open(os.path.join(home(), CHECKOUT_RECORD), encoding="utf-8") as handle:
+            found = json.load(handle)["checkouts"]
+    except (OSError, ValueError, KeyError, TypeError):
+        found = {}
+    recorded = {os.path.realpath(path) for path in found} if isinstance(found, dict) else set()
+    return TRUSTED_CHECKOUTS | recorded
+
+
+def driver_checkout(folder):
+    """Return the driver's verify checkout a folder is, or is in, else None."""
+    real = os.path.realpath(folder)
+    return next((place for place in sorted(driver_checkouts()) if real == place or real.startswith(place + os.sep)),
+                None)
+
+
 def nested_repo(top):
-    """Return the path of a .git entry anywhere under a specs repo other than its own .git, or None."""
+    """Return the path of a .git entry anywhere under a specs repo other than its own .git, or None. The driver's own
+    verify checkouts (made under the specs repo's .run/verify) are repositories on purpose and are not looked into."""
+    checkouts = driver_checkouts()
     for folder, names, files in os.walk(top):
         if folder == top and ".git" in names:
             names.remove(".git")  # the specs repo's own git folder (a gitfile is in files, and is its own)
+        names[:] = [name for name in names if os.path.realpath(os.path.join(folder, name)) not in checkouts]
         for name in sorted([*names, *files]):
             if NESTED_NAME.match(name) and not (folder == top and name == ".git"):
                 return os.path.join(folder, name)
@@ -194,6 +226,15 @@ def pinned(top):
     """Return the leading git options that tie git to the specs repo's own git folder and work tree, so that it never
     discovers a repository nested in the specs repo (whose config the loop does not check)."""
     return [f"--git-dir={git_dirs(top)[0]}", f"--work-tree={top}"]
+
+
+def pinned_in(folder):
+    """Return the options that tie git to one repository: the driver's verify checkout the folder is in (its own .git,
+    which git would find anyway but is named here), else the specs repo."""
+    place = driver_checkout(folder)
+    if place is None:
+        return pinned(specs_top(folder))
+    return [f"--git-dir={os.path.join(place, '.git')}", f"--work-tree={place}"]
 
 
 def anchor_of(specs):
@@ -497,6 +538,26 @@ def is_empty_folder(path):
         return False
 
 
+def remote_settings(folder):
+    """Return the real local paths the repo's own remote settings name (asked once in one gate hook call)."""
+    key = ("remote settings", folder)
+    if GIT_CACHE is not None and key in GIT_CACHE:
+        return GIT_CACHE[key]
+    argv = ["git", "-C", folder, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}",
+            "--no-replace-objects", "config", "--local", "-z", "--get-regexp", ERE_REMOTE_VALUES]
+    done = RAW_RUN(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
+                   stdin=subprocess.DEVNULL,  # --local reads this repo's file only
+                   env={name: value for name, value in os.environ.items() if not name.upper().startswith("GIT_")})
+    found = set()
+    for entry in done.stdout.split("\0") if done.returncode == 0 else []:
+        key_, _, value = entry.partition("\n")
+        if key_ and REMOTE_VALUES.match(key_):
+            found.add(local_path(value, folder))
+    if GIT_CACHE is not None:
+        GIT_CACHE[key] = found
+    return found
+
+
 def transport_list(argv, cwd):
     """Return GIT_ALLOW_PROTOCOL for a git argv: https and ssh, plus file only when every local path the command or
     the repo's remote settings name is one this process trusts or the loop home's record lists."""
@@ -511,13 +572,7 @@ def transport_list(argv, cwd):
         words = [word for word in words if not is_empty_folder(os.path.join(folder, word))]
     places = {local_path(word, folder) for word in words if os.path.exists(os.path.join(folder, word))
               or word.startswith("file://")}
-    done = RAW_RUN(["git", "-C", folder, "config", "--local", "-z", "--get-regexp", ERE_REMOTE_VALUES],
-                   capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
-                   env=specs_env(), stdin=subprocess.DEVNULL)
-    for entry in done.stdout.split("\0") if done.returncode == 0 else []:
-        key, _, value = entry.partition("\n")
-        if key and REMOTE_VALUES.match(key):
-            places.add(local_path(value, folder))
+    places |= remote_settings(folder)
     places.discard(None)
     if places and all(place in TRUSTED_LOCAL or place in local_remote_record() for place in places):
         return TRANSPORTS + ":file"
@@ -551,7 +606,7 @@ def harden(argv, cwd=None, env=None, extra=None):
         lead, cleaned = specs_git(folder, hooks=word != "config")
         if cleaned is None:
             return argv, plain_env(env, extra, argv, cwd)
-        pin = pinned(specs_top(folder)) if word not in ("init", "clone") else []
+        pin = pinned_in(folder) if word not in ("init", "clone") else []
         return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
                                              **(extra or {}), "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
     where = os.path.abspath(cwd or os.getcwd())

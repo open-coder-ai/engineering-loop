@@ -48,7 +48,7 @@ class SpecsInHome(Round4):
         self.addCleanup(mine.cleanup)
         self.mine = os.path.realpath(mine.name)
         self.inside = os.path.join(self.mine, ".engineering-loop", "specs")
-        self.homed = {"HOME": self.mine}
+        self.homed = {"HOME": self.mine, "GIT_CONFIG_GLOBAL": os.path.join(self.mine, ".gitconfig")}
         write(self.mine, ".gitconfig", "[user]\n\tname = T\n\temail = t@example.com\n")
         code, out, err = run_script("loop_paths.py", "set", "--specs", "~/.engineering-loop/specs", "--init",
                                     "--repo", self.repo, env=self.environment(self.homed))

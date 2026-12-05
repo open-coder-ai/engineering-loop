@@ -9,7 +9,7 @@ import textwrap
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, write
+from helpers import SCRIPTS, RepoCase, write, allow_remote
 from test_project_deliver import DeliverCase
 from test_project_run import ProjectHarness
 
@@ -132,6 +132,7 @@ class RecordAndStatus(ProjectHarness):
         code, out, err = self.driver("finish")
         self.assertIn("moved outside the driver", out + err)
         self.assertEqual(self.status()["outside"], [{"from": delivered, "to": extra}])
+        allow_remote(self.origin)  # findings runs in this process, whose loop home is not the driver's
         found = project_verify.findings(self.folder, self.prod, stubs=False)
         self.assertTrue(any("commits no item delivered" in line for line in found), found)
 

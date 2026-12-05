@@ -14,7 +14,7 @@ import suite_clone
 from loop_md import console_replace, is_build_output, stop
 
 MARKER = "engineering-loop-verify-checkout"
-RECORD = "verify-checkouts.json"
+RECORD = loop_paths.CHECKOUT_RECORD
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 PYC = (".pyc", ".pyo")
 PREFIX = "engineering-loop-verify-"
@@ -164,6 +164,7 @@ def prepare(repo, commit, into):
     except OSError as error:
         stop(f"a checkout cannot be created in {parent}: {error.strerror}")
     token = secrets.token_hex(16)
+    loop_paths.trust_checkout(target)  # made here, in a folder this process just created: its own repository
     loop_paths.trust_local(top)  # the driver's own repo: its local path is a remote this process chose
     try:
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)

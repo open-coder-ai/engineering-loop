@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -101,6 +101,7 @@ class LoopPaths(RepoCase):
             for key, value in keys.items():
                 subprocess.run(["git", "-C", folder, "config", key, value], check=True)
         return self.paths("identity", env={**self.NO_IDENTITY, "HOME": home.name, "XDG_CONFIG_HOME": home.name,
+                                                  "GIT_CONFIG_GLOBAL": os.path.join(home.name, ".gitconfig"),
                                                   **(env or {})})
 
     BOTH = {"user.name": "A", "user.email": "a@example.com"}
@@ -296,6 +297,7 @@ class LoopPaths(RepoCase):
         remote = tempfile.TemporaryDirectory()
         self.addCleanup(remote.cleanup)
         self.git("init", "-q", "--bare", "-b", "main", repo=remote.name)
+        allow_remote(remote.name, self.env["ENGINEERING_LOOP_HOME"])
         self.git("remote", "add", "origin", remote.name, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
         clone = tempfile.TemporaryDirectory()

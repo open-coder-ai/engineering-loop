@@ -123,7 +123,10 @@ class InheritedGitDir(RepoCase):
             tree = suite_clone.checkout(self.repo, self.outside, self.base)
             suite_clone.cut(tree)
         self.assertGreater(len(seen), 3)
-        self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")], [])
+        # round 7 (A1): GIT_ALLOW_PROTOCOL is the one git variable every call now sets, on purpose; no other is allowed
+        self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")
+                          and name != "GIT_ALLOW_PROTOCOL"], [])
+        self.assertTrue(all(call["env"]["GIT_ALLOW_PROTOCOL"].startswith("https:ssh") for call in seen))
 
     def test_a_normal_prepare_says_only_the_checkout_and_the_commit(self):
         code, out, err = run_script("verify_checkout.py", "prepare", "--repo", self.repo, "--into", self.outside)

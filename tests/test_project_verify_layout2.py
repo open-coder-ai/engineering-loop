@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, run_script, write
+from helpers import SCRIPTS, run_script, write, allow_remote
 from test_project_run_layout2 import ALLOWED, Layout2Case
 
 sys.path.insert(0, SCRIPTS)
@@ -34,6 +34,7 @@ class SplitRecord(Layout2Case):
         origin = tempfile.TemporaryDirectory()
         self.addCleanup(origin.cleanup)
         self.git("init", "-q", "--bare", origin.name)
+        allow_remote(origin.name)
         self.git("remote", "add", "origin", origin.name)
         self.git("push", "-q", "origin", self.branch)
         self.ctx_ = self.ctx("release-1")

@@ -8,7 +8,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import loop_features  # noqa: E402
@@ -32,6 +32,7 @@ class Features(RepoCase):
         self.addCleanup(remote.cleanup)
         self.remote = os.path.realpath(remote.name)
         self.git("init", "-q", "--bare", "-b", "main", repo=self.remote)
+        allow_remote(self.remote, home.name)
         self.git("remote", "add", "origin", self.remote, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
         clone = tempfile.TemporaryDirectory()
@@ -84,6 +85,7 @@ class Features(RepoCase):
         origin = tempfile.TemporaryDirectory()
         self.addCleanup(origin.cleanup)
         self.git("init", "-q", "--bare", "-b", "main", repo=origin.name)
+        allow_remote(origin.name, self.env["ENGINEERING_LOOP_HOME"])
         self.git("remote", "add", "origin", origin.name)
         self.git("push", "-q", "origin", f"main:refs/heads/loop/{name}")
 

@@ -6,7 +6,7 @@ import shutil
 import tempfile
 import unittest
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
 
 LOOP_FILE = re.compile(r"^(\.engineering-loop\.md$|specs/)")
 SETTINGS = """# engineering-loop.md: settings for the project
@@ -188,6 +188,7 @@ class Run:
         bare = os.path.join(remote.name, os.path.basename(self.repo))
         os.mkdir(bare)
         self.case.git("init", "-q", "--bare", repo=bare)
+        allow_remote(bare, self.env["ENGINEERING_LOOP_HOME"])
         self.case.git("remote", "add", "origin", bare)
         self.case.git("push", "-q", "-u", "origin", "main")
         self.ok("loop_paths.py", "set", "--specs", self.specs)

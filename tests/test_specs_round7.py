@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from guard_fixtures import INDEX
 from helpers import SCRIPTS, RepoCase, write
 
 sys.path.insert(0, SCRIPTS)
@@ -196,7 +197,7 @@ class GuardScanSpecs(RepoCase):
         """Run guard_scan over the specs repo's last commit with every pack; return (exit code, output, error)."""
         from helpers import run_script
         return run_script("guard_scan.py", "scan", "--repo", self.specs, "--base", "HEAD~1", "--head", "HEAD",
-                          "--packs", "loop-basics", env=self.env)
+                          "--packs", next(iter(INDEX)), env=self.env)
 
     def test_a_scan_of_a_specs_repo_refuses_a_planted_config_and_runs_no_program(self):
         config = os.path.join(self.specs, ".git", "config")
