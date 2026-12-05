@@ -261,7 +261,21 @@ def parse_pom(text):
 
 def without_strings(line):
     """Return a Gradle line with quoted strings replaced, for counting braces outside them."""
-    return re.sub(r"(['\"])(?:\\.|(?!\1).)*\1", "''", line)
+    result, quote, escaped = [], None, False
+    for char in line:
+        if quote is None:
+            if char in "'\"":
+                quote = char
+                result.append("''")
+            else:
+                result.append(char)
+        elif escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == quote:
+            quote = None
+    return "".join(result)
 
 
 def gradle_package(line):
