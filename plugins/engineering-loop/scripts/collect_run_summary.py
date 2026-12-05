@@ -9,6 +9,7 @@ import re
 import sys
 import time
 
+import check_sizing
 import loop_paths
 from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
 
@@ -58,7 +59,7 @@ FIELDS = (
     "stage", "agent", "task", "why", "blocking", "non_blocking", "tokens", "wrong_report", "policy", "where",
     "rounds", "needed_person", "path", "declared", "actual", "commit", "policies", "count", "model", "findings_file",
     "fingerprint", "test", "output", "total", "fix", "leave", "reproduced", "security_routed", "sent_back",
-    "withdrawn", "stood", "lines", "reply",
+    "withdrawn", "stood", "lines", "reply", "code_added", "code_removed", "test_added", "test_removed",
 )
 
 
@@ -176,6 +177,42 @@ def finding_check_refusal(args):
     return ""
 
 
+COMMIT_HASH = re.compile(r"[0-9a-fA-F]{4,64}\Z")
+
+
+def commit_line_counts(repo, commit):
+    """Return code and test lines added and removed in one commit from git diff --numstat, or None."""
+    if not COMMIT_HASH.fullmatch(commit or ""):
+        return None
+    code, out, _ = loop_paths.run_git(
+        repo, "diff", "--no-ext-diff", "--numstat", "-z", "--no-renames", f"{commit}^", commit)
+    if code != 0:
+        return None
+    counts = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
+    for record_line in out.split("\0"):
+        parts = record_line.split("\t", 2)
+        if len(parts) != 3 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        prefix = "test" if check_sizing.is_test(parts[2]) else "code"
+        counts[prefix + "_added"] += int(parts[0])
+        counts[prefix + "_removed"] += int(parts[1])
+    return counts
+
+
+def task_line_counts(repo, commits):
+    """Return the summed line counts of a task's commits, or None when any one cannot be diffed."""
+    if not commits:
+        return None
+    totals = {"code_added": 0, "code_removed": 0, "test_added": 0, "test_removed": 0}
+    for commit in commits:
+        counts = commit_line_counts(repo, commit)
+        if counts is None:
+            return None
+        for name, value in counts.items():
+            totals[name] += value
+    return totals
+
+
 def record(args):
     """Append one event to the run log; a red record must be one line that shows a failure."""
     if args.kind == "finding-check":
@@ -189,7 +226,10 @@ def record(args):
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
-    add_event(args.spec_dir, args.kind, given(args))
+    values = given(args)
+    if args.kind == "task":
+        values.update(task_line_counts(args.repo, args.commit) or {})
+    add_event(args.spec_dir, args.kind, values)
     print(f"recorded: {args.kind}")
     if args.kind == "plan-gap":
         count = sum(1 for event in load_or_empty(args.spec_dir) if event["kind"] == "plan-gap"
@@ -282,6 +322,12 @@ def models_line(events):
     return "- Models: " + " · ".join(parts)
 
 
+def line_cell(event, prefix):
+    """Return added / removed for one kind of file, or unmeasured when the diff could not be read."""
+    added, removed = event.get(prefix + "_added"), event.get(prefix + "_removed")
+    return f"{added} / {removed}" if added is not None and removed is not None else "unmeasured"
+
+
 def task_rows(events):
     """Return the task table rows: the last 'task' event per task, with its fix rounds."""
     tasks = {}
@@ -293,7 +339,10 @@ def task_rows(events):
         event = tasks[name]
         rounds = sum(1 for other in events if other["kind"] == "fix-round" and other.get("task") == name)
         commits = ", ".join(event.get("commit", []))
-        rows.append(f"| {name} | {event['path']} | {event['declared']} / {event['actual']} | {rounds} | {commits} |")
+        rows.append(
+            f"| {name} | {event['path']} | {event['declared']} / {event['actual']} | {line_cell(event, 'code')} | "
+            f"{line_cell(event, 'test')} | {rounds} | {commits} |"
+        )
     return rows
 
 
@@ -373,8 +422,9 @@ def summary(spec_dir, events, result, ci, left_open):
         "",
         models_line(events),
         "",
-        "| Task | Path (small / full / escalated: why) | Files declared / actual | Rounds | Commit(s) |",
-        "| --- | --- | --- | --- | --- |",
+        ("| Task | Path (small / full / escalated: why) | Files declared / actual | Code lines added / removed "
+         "| Test lines added / removed | Rounds | Commit(s) |"),
+        "| --- | --- | --- | --- | --- | --- | --- |",
         *task_rows(events),
         "",
         f"- Guardrails: {policies[-1] if policies else 'not recorded'}",
@@ -1119,6 +1169,7 @@ def main(argv=None):
     rec.add_argument("--declared", type=int, help="task: files in the sizing block")
     rec.add_argument("--actual", type=int, help="task: files the diff changed")
     rec.add_argument("--commit", action="append", help="task: a commit hash; repeat for more")
+    rec.add_argument("--repo", default=".", help="task: the production repo (default: current directory)")
     rec.add_argument("--policies", help="guardrails: the armed policies, or 'none (instructions only)'")
     rec.add_argument("--test", help="red: the locked test, file and name")
     rec.add_argument("--output", help="red: the runner's own failing line for that test, observed in step 3")
