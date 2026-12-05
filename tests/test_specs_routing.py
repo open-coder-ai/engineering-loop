@@ -216,7 +216,7 @@ class AccountConfig(RepoCase):
         self.assertTrue(done.stdout.startswith("Included <included@example.com>"), done.stdout)
 
     def test_nothing_but_the_allow_list_of_the_account_reaches_git(self):
-        self.account_config(f"[user]\n\tname = A\n\temail = a@example.com\n[credential]\n\thelper = store\n"
+        self.account_config(f"[user]\n\tname = A\n\temail = a@example.com\n[credential]\n\thelper = /x/helper\n"
                             f"[core]\n\teditor = {self.program}\n\tautocrlf = input\n"
                             f"[engineeringloop]\n\tdryrun = true\n\tsandbox = /\n[http]\n\tproxy = http://x.invalid\n"
                             f"[url \"file:///x/\"]\n\tinsteadOf = file:///y/\n")
@@ -224,6 +224,58 @@ class AccountConfig(RepoCase):
         self.assertEqual(sorted(passed[1::2]), ["core.autocrlf=input", "user.email=a@example.com", "user.name=A"])
         for key in ("credential.helper", "core.editor", "engineeringloop.dryrun", "http.proxy", "url."):
             self.assertEqual(loop_paths.run_git(self.specs, "config", "--get-regexp", f"^{key}")[0], 1, key)
+
+
+    def test_a_built_in_credential_helper_and_the_gh_form_pass_in_the_order_given(self):
+        self.account_config("[credential]\n\thelper = store\n\thelper =\n\thelper = cache\n"
+                            "\thelper = !gh auth git-credential\n\thelper = osxkeychain\n"
+                            "[credential \"https://example.invalid\"]\n\thelper = manager\n\thelper = libsecret\n")
+        passed = loop_paths.account_args(loop_paths.specs_top(self.specs))
+        self.assertEqual(passed[1::2], ["credential.helper=store", "credential.helper=", "credential.helper=cache",
+                                        "credential.helper=!gh auth git-credential", "credential.helper=osxkeychain",
+                                        "credential.https://example.invalid.helper=manager",
+                                        "credential.https://example.invalid.helper=libsecret"])
+        self.assertEqual(loop_paths.run_git(self.specs, "config", "--get-all", "credential.helper")[1].splitlines(),
+                         ["store", "", "cache", "!gh auth git-credential", "osxkeychain"])
+
+    def test_a_path_helper_a_program_and_a_shell_helper_are_dropped_and_run_nothing(self):
+        for helper in (self.program, f"!{self.program}", "!sh -c 'echo ran > \"$MARKER\"'", "store --file=/x", "!gh auth x",
+                       "manager-extra", f"{self.program} get"):
+            with self.subTest(helper=helper):
+                self.account_config(f"[credential]\n\thelper = {helper}\n[user]\n\tname = A\n\temail = a@example.com\n")
+                loop_paths.ACCOUNT.clear()
+                loop_paths.REPORTED.clear()
+                passed = loop_paths.account_args(loop_paths.specs_top(self.specs))
+                self.assertEqual([word for word in passed if word.startswith("credential")], [])
+                self.assertEqual(loop_paths.run_git(self.specs, "config", "--get-all", "credential.helper")[0], 1)
+                done = loop_paths.run_in(self.specs, ["credential", "fill"], input="protocol=https\nhost=example.invalid\n\n",
+                                         capture_output=True, text=True, check=False,
+                                         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                self.assertNotEqual(done.returncode, 0)
+                self.assertFalse(os.path.exists(self.marker), "a credential helper ran")
+
+    def test_the_gh_helper_form_with_a_trailing_space_passes_as_given(self):
+        self.account_config("[credential]\n\thelper = \"!gh auth git-credential \"\n")
+        passed = loop_paths.account_args(loop_paths.specs_top(self.specs))
+        self.assertEqual(passed[1::2], ["credential.helper=!gh auth git-credential "])
+
+    def test_every_dropped_key_is_reported_once_by_name_without_its_value(self):
+        import io
+        self.account_config("[credential]\n\thelper = /secret/path/helper\n[http]\n\tproxy = http://user:pw@x.invalid\n"
+                            "[url \"ssh://x/\"]\n\tinsteadOf = https://x/\n")
+        for _ in range(2):
+            loop_paths.ACCOUNT.clear()
+            seen = io.StringIO()
+            with mock.patch.object(sys, "stderr", seen):
+                loop_paths.account_args(loop_paths.specs_top(self.specs))
+            text = seen.getvalue()
+            if _ == 0:
+                for name in ("credential.helper", "http.proxy", "url.ssh://x/.insteadof"):
+                    self.assertIn(name, text)
+                self.assertNotIn("secret", text)
+                self.assertNotIn("pw", text)
+            else:
+                self.assertEqual(text, "")  # once for the process
 
 
 if __name__ == "__main__":

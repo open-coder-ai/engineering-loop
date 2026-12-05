@@ -1274,20 +1274,23 @@ class PreviousFolderAndCdpath(Layout2Base):
         self.addCleanup(env.stop)
         os.environ.pop("OLDPWD", None)
 
+    FOLLOWED = ("cd .. && cp a ~-/.git/hooks/x", "cd .. && cp a $OLDPWD/.git/hooks/x",
+                "cd .. && cp a ${OLDPWD}/.git/hooks/x", "cd .. && cd - && cp a .git/hooks/x",
+                "cd .. && git -C ~- reset --hard", "cd .. && git -C $OLDPWD reset --hard",
+                "cd .. && env -C $OLDPWD cp a .git/hooks/x", "cd .. && export GIT_DIR=$OLDPWD/.git; git reset --hard",
+                "cd /tmp && cd - && cp a .git/hooks/x", "cd .. && cd - >/dev/null && cp a .git/hooks/x",
+                "cd /tmp && cd ~-/.git && cp a hooks/x")
+    UNKNOWN = ("cp a ~-/.git/hooks/x", "cp a $OLDPWD/.git/hooks/x", "cp a ${OLDPWD}/.git/hooks/x",
+               "cd - && cp a .git/hooks/x", "git -C ~- reset --hard", "env -C $OLDPWD cp a .git/hooks/x",
+               "export GIT_DIR=$OLDPWD/.git; git reset --hard", "pushd /tmp; popd; cp a .git/hooks/x")
+
     def test_every_form_of_the_previous_folder_is_followed(self):
-        for command in ("cd .. && cp a ~-/.git/hooks/x", "cd .. && cp a $OLDPWD/.git/hooks/x",
-                        "cd .. && cp a ${OLDPWD}/.git/hooks/x", "cd .. && cd - && cp a .git/hooks/x",
-                        "cd .. && git -C ~- reset --hard", "cd .. && git -C $OLDPWD reset --hard",
-                        "cd .. && env -C $OLDPWD cp a .git/hooks/x", "cd .. && export GIT_DIR=$OLDPWD/.git; git reset --hard",
-                        "cd /tmp && cd - && cp a .git/hooks/x", "cd .. && cd - >/dev/null && cp a .git/hooks/x",
-                        "cd /tmp && cd ~-/.git && cp a hooks/x"):
+        for command in self.FOLLOWED:
             with self.subTest(command=command, start="specs"):
                 self.assertTrue(self.refusals(command, self.specs, self.mine), command)
 
     def test_an_unknown_previous_folder_is_every_folder_the_line_visited_and_the_start(self):
-        for command in ("cp a ~-/.git/hooks/x", "cp a $OLDPWD/.git/hooks/x", "cp a ${OLDPWD}/.git/hooks/x",
-                        "cd - && cp a .git/hooks/x", "git -C ~- reset --hard", "env -C $OLDPWD cp a .git/hooks/x",
-                        "export GIT_DIR=$OLDPWD/.git; git reset --hard", "pushd /tmp; popd; cp a .git/hooks/x"):
+        for command in self.UNKNOWN:
             with self.subTest(command=command, start="specs"):
                 self.assertTrue(self.refusals(command, self.specs, self.mine), command)
         with self.subTest(command="a folder visited, not the start"):

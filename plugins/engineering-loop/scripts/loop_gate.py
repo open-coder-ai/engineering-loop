@@ -4564,11 +4564,35 @@ def judge(command, cwd):
     return list(dict.fromkeys(found))
 
 
+DRY_RUN_RECORD = "dry-run-sandboxes.json"  # dry_run.SANDBOXES: the private record `start` keeps in the loop's home
+
+
+def recorded_sandboxes():
+    """Return the sandboxes dry_run.py start made, from its private record in the loop's home ({} when there is
+    none or it cannot be read). The record is where the driver says what a sandbox is: a session cannot write the
+    home, as it can the engineeringloop.* settings of a repo's own config, which therefore decide nothing here."""
+    def read():
+        """Return the real paths the record names."""
+        try:
+            with open(os.path.join(loop_paths.home(), DRY_RUN_RECORD), encoding="utf-8") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError, loop_paths.NotSet):
+            return []
+        return [os.path.realpath(name) for name in found if isinstance(name, str) and name] \
+            if isinstance(found, dict) else []
+    cache = loop_paths.GIT_CACHE
+    if cache is None:
+        return read()
+    return cache.setdefault(("dry-run record", loop_paths.home()), read())
+
+
 def dry_run_sandbox(folder):
-    """Return the sandbox folder when the repository is marked as a dry run, else None."""
-    if (git(folder, "config", "--get", "engineeringloop.dryrun", check=False) or "").strip() != "true":
-        return None
-    return (git(folder, "config", "--get", "engineeringloop.sandbox", check=False) or "").strip() or os.sep
+    """Return the sandbox folder when the folder is in one dry_run.py start made (its private record in the loop's
+    home), else None. The repo's own engineeringloop.dryrun and .sandbox settings are not read: a session can write
+    them, and a planted `sandbox=/` would widen what a dry run's push may reach."""
+    real = os.path.realpath(folder)
+    return next((place for place in recorded_sandboxes() if place != os.sep
+                 and (real == place or real.startswith(place + os.sep))), None)
 
 
 def inside(sandbox, url):
