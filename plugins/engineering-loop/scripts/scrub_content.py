@@ -17,11 +17,13 @@ A scrub reduces the surface; it does not remove prompt injection.
 """
 import argparse
 import bisect
+import functools
 import html
 import re
 import sys
 import time
 import unicodedata
+from collections import Counter
 
 MAX_BYTES = 1 << 20
 MAX_PASSES = 50
@@ -102,14 +104,13 @@ def char_kind(char):
 
 def drop_characters(text, found):
     """Remove every hidden character from the text, counting each by kind."""
-    kept = []
-    for char in text:
+    hidden = {}
+    for char, count in Counter(text).items():
         kind = char_kind(char)
         if kind:
-            found[kind] = found.get(kind, 0) + 1
-        else:
-            kept.append(char)
-    return "".join(kept)
+            found[kind] = found.get(kind, 0) + count
+            hidden[ord(char)] = None
+    return text.translate(hidden) if hidden else text
 
 
 def drop_entities(text, found):
@@ -273,6 +274,7 @@ def code_spans(chunk, base, spans, escaped):
             index = run
 
 
+@functools.lru_cache(maxsize=8)
 def markdown_reading(text, by_line=False):
     """Return (sorted literal spans, sorted html spans): text Markdown shows as written, and raw HTML blocks.
 
@@ -444,6 +446,8 @@ def drop_image_alt(text, labels=frozenset()):
     """Return (text with the alt text of each ![alt](url), ![alt][ref] or defined ![ref] image removed, count).
 
     The alt text ends at the bracket that balances its own, so nested [x] and escaped \\] stay inside it."""
+    if "![" not in text:
+        return text, 0
     out, position, alts, pairs = [], 0, 0, bracket_pairs(text)
     for found in re.finditer(r"!\[", text):
         start = found.start()
@@ -480,6 +484,8 @@ def drop_definitions(text, found_lines):
     """Return (text without the link reference definitions no link or image uses, count): Markdown shows none.
 
     A label written inside code is not a use."""
+    if not found_lines:
+        return text, 0
     pieces, last = [], 0
     for start, end, _ in found_lines:
         pieces.append(text[last:start])
@@ -501,8 +507,10 @@ def drop_definitions(text, found_lines):
 def drop_markdown(text, found):
     """Remove markdown comments ([//]: # (x)), unused link definitions and the alt text of images."""
     text, hits = COMMENT_LINE.subn("", text)
-    text, alts = drop_image_alt(text, {name for _, _, name in definitions(text)})
-    text, unused = drop_definitions(text, definitions(text))
+    found_lines = definitions(text)
+    text, alts = drop_image_alt(text, {name for _, _, name in found_lines})
+    found_lines = definitions(text) if alts else found_lines
+    text, unused = drop_definitions(text, found_lines)
     hits += unused
     for kind, count in (("markdown_comment", hits), ("image_alt_text", alts)):
         if count:
