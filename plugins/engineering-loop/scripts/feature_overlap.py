@@ -46,27 +46,42 @@ def fetch(repo):
     """Fetch every loop/* branch of origin into the work checkout's remote-tracking refs; a failure is Unreadable."""
     code, _ = git(repo, "fetch", "--quiet", "--no-tags", "origin", FETCH)
     if code != 0:
-        raise Unreadable(f"git fetch origin 'refs/heads/loop/*' failed in {repo}; the overlap report needs the branches")
+        raise Unreadable(f"git fetch origin 'refs/heads/loop/*' failed in {repo}; the overlap report needs the "
+                         "branches")
 
 
 def branch_files(repo, base, feature):
     """Return the set of paths the feature's branch changed since its merge-base with `base`; None with no branch.
 
     Branch contents only: --no-ext-diff and --no-textconv keep a diff driver, textconv or external diff in the repo's
-    config or attributes from running a program, and --no-renames lists both ends of a move.
+    config or attributes from running a program, and --no-renames lists both ends of a move. The patch half of the diff
+    makes those flags load-bearing (a name-only diff never starts the programs); its leading raw records name the files.
     """
     ref = f"{REMOTE}/loop/{feature}"
     if not loop_paths.FEATURE_NAME.match(feature) or git(repo, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}")[0]:
         return None
-    code, out = git(repo, "diff", "--name-only", "--no-ext-diff", "--no-textconv", "--no-renames", "-z",
+    code, out = git(repo, "diff", "--patch-with-raw", "--no-ext-diff", "--no-textconv", "--no-renames", "-z",
                     f"{base}...{ref}", "--")
     if code != 0:
         raise Unreadable(f"git diff of {base} and {ref} failed in {repo}")
-    return {name for name in out.split("\0") if name}
+    found, at = set(), 0
+    try:
+        while out.startswith(":", at):
+            meta_end = out.index("\0", at)
+            path_end = out.index("\0", meta_end + 1)
+            if len(out[at:meta_end].split()) != 5 or not out[meta_end + 1:path_end]:
+                raise ValueError("a raw record is not metadata and one path")
+            found.add(out[meta_end + 1:path_end])
+            at = path_end + 1
+        if out[at:] and not out[at:].startswith(("\0diff --git ", "diff --git ")):
+            raise ValueError("the raw records are not followed by the patch")
+    except ValueError as error:
+        raise Unreadable(f"git diff of {base} and {ref} in {repo} did not print raw records") from error
+    return found
 
 
 def live_features(paths, only_split=None):
-    """Return [(feature, split)] for every feature a split's status.json lists that is not merged, dropped or shipped."""
+    """Return [(feature, split)] for each feature a split's status.json lists that is not merged, dropped or shipped."""
     found = []
     for split, folder in sorted(loop_paths.split_dirs(paths).items()):
         status = loop_features.status_of(folder)

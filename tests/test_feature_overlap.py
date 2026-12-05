@@ -19,6 +19,15 @@ SHA = "a" * 64
 TEST_HOME = {"ENGINEERING_LOOP_SPECS": ""}
 
 
+class ModuleShapeTest(unittest.TestCase):
+    """feature_overlap.py runs every git question through loop_paths.run_in, never a raw process."""
+
+    def test_the_module_has_no_subprocess_reference(self):
+        """A grep of the module finds no subprocess import or call."""
+        with open(os.path.join(SCRIPTS, "feature_overlap.py"), encoding="utf-8") as handle:
+            self.assertNotIn("subprocess", handle.read())
+
+
 class OverlapCase(RepoCase):
     """A production repo with an origin that holds loop/* branches, and a layout-2 project folder of splits."""
 
@@ -129,8 +138,7 @@ class NoProgramTest(OverlapCase):
         marker = os.path.realpath(os.path.dirname(self.repo)) + os.sep + "marker-" + os.path.basename(self.repo)
         script = os.path.join(self.repo, ".git", "hook.py")
         with open(script, "w", encoding="utf-8") as handle:
-            handle.write(f"#!{sys.executable}\nimport sys\nopen({marker!r}, 'a').write('ran')\n"
-                         "sys.stdout.write(open(sys.argv[1]).read() if len(sys.argv) > 1 else '')\n")
+            handle.write(f"#!{sys.executable}\nopen({marker!r}, 'a').write('ran')\n")
         os.chmod(script, os.stat(script).st_mode | stat.S_IXUSR)
         self.git("config", "diff.external", script)
         self.git("config", "diff.evil.textconv", script)
@@ -243,9 +251,15 @@ class ReportTest(OverlapCase):
     def test_command_prints_the_report_and_json(self):
         """overlap prints each pair with every file, the lock mark, and exits 0; --feature narrows it."""
         self.two_splits()
+        self.git("checkout", "-q", "-b", "loop/beta", "refs/remotes/origin/loop/beta")
+        write(self.repo, "tests/test_shared.py", "beta\n")
+        self.commit("beta touches the locked test")
+        self.git("push", "-q", "origin", "loop/beta")
+        self.git("checkout", "-q", "main")
         code, out, err = self.main()
         self.assertEqual((code, err), (0, ""))
         self.assertIn("alpha and beta [two] change the same files (different splits", out)
+        self.assertIn("  tests/test_shared.py  (locked in two)\n", out + "\n")
         self.assertIn("  tests/test_shared.py\n", out + "\n")
         self.assertNotIn("gamma and", out)
         code, out, _ = self.main("--feature", "beta", "--json")
