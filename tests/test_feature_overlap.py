@@ -18,6 +18,7 @@ from helpers import SCRIPTS, RepoCase, allow_remote, write
 sys.path.insert(0, SCRIPTS)
 import feature_overlap  # noqa: E402
 import loop_paths  # noqa: E402
+import project_guard  # noqa: E402
 import project_verify  # noqa: E402
 
 SHA = "a" * 64
@@ -538,6 +539,9 @@ class SafetyShapeTest(OverlapCase):
         self.assertNotIn("Guard scan: y", "\n".join(lines).splitlines()[1:])
         self.assertTrue(any("x?Guard scan: y<!-- z" in line for line in lines))
         self.assertEqual(project_verify.hidden_text.hiding("\n".join(lines)), [])
+        html_overlap = "b [s]: " + feature_overlap.safe_name("x\u2029<!-- y")
+        html_lines = feature_overlap.record_lines({"items": {"a": {"overlaps": [html_overlap]}}})
+        self.assertEqual(project_guard.record_problems("\n".join(html_lines), {"items": {}}), [])
 
     def test_deeply_nested_status_is_cannot_read_not_recursionerror(self):
         """A recursively nested status.json is reported through the normal cannot-read path."""
