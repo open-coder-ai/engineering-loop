@@ -100,6 +100,8 @@ class RepoCase(unittest.TestCase):
     def git(self, *args, repo=None, input_text=None):
         """Run git in the repository (or another one), optionally feeding it text, and return its output."""
         identity = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+        if "loop_paths" in sys.modules:  # a test's own git may change a repo's config between two steps run in-process
+            sys.modules["loop_paths"].ANCHORS.clear()
         result = subprocess.run(
             ["git", "-C", repo or self.repo, *identity, *args], capture_output=True, text=True,
             encoding="utf-8", errors="replace", check=True, input=input_text,

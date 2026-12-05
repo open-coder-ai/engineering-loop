@@ -136,14 +136,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `merge`, `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
   names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
   staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by any session:
-  a command that names it, or the specs repo or a folder above it, or runs in it, is refused unless it only reads
+  a command that names it, or runs in it, is refused unless it only reads
   (`cat`, `ls`, `grep`, `rg` without `--pre`, a `find` that acts only through such a program) or is git,
   which is judged by its own words (no list of writers: an unpacker, patch, download, editor,
   `awk` or `sed` that writes is refused with the rest). Its `fetch` and
   `push` are the plain forms (no forced, deleted or locally written ref, options read as git reads them: a cluster of
   short ones, an abbreviated long one) and `grep` runs no program. Not seen: an archive unpacked into the specs repo
-  that carries a `.git/hooks` member, and a path built at run time; the driver does not yet run its own git with hooks
-  off or compare the hooks and config at the start of a step (unmeasured, not built here). The driver's `.lock` and
+  that carries a `.git/hooks` member, and a path built at run time. The driver's and the step scripts' own git in a
+  specs repo runs with `core.hooksPath` at an empty folder of the loop home, and refuses (restore steps printed, nothing
+  restored) when `.git/config` or `.git/hooks` differ from their hash at the process's first git command there, so
+  a planted hook is never run by them; a person's own git in the specs repo is not covered. The driver's `.lock` and
   `.lock.break` are not created or deleted by `touch`, `mkdir` or an acting `find`
   either. Best effort: a path or an alias built at run time (a git alias, the index file named in the environment), a
   file the Read tool opens, and a program the gate does not read are not seen; the main clone is no work checkout, so a

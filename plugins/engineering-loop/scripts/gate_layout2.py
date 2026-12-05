@@ -526,7 +526,8 @@ def network_or_pager(word, args):
     flags = [token for token in args if token.startswith("-")]
     plain = [token for token in args if not token.startswith("-")]
     if word == "grep":
-        bad = [flag for flag in flags if short_cluster(flag, "O", "ABCefm") or spelled_long(flag, ("--open-files-in-pager",))]
+        bad = [flag for flag in flags
+               if short_cluster(flag, "O", "ABCefm") or spelled_long(flag, ("--open-files-in-pager",))]
         return [f"specs repo: git grep {bad[0]} runs a program on the files it finds."] if bad else []
     if word == "fetch":
         refused = ("--update-head-ok", "--refmap", "--force", "--prune", "--prune-tags", "--tags", "--set-upstream",
@@ -552,9 +553,9 @@ SPECS_GIT_READERS = frozenset({
     "sha256sum", "md5sum", "shasum", "du", "readlink", "realpath", "dirname", "basename", "test", "[", "[[", "echo",
     "printf", "pwd", "cd", "pushd", "popd", "which", "type", "true", "false", "od", "strings", "git"})
 SPECS_GIT_NAMED = (
-    "specs repo: {word} is the .git folder of the specs repo, a path in it, or the folder that holds it, and {program} "
-    "is not one of the few commands that only read ({how}): what is unpacked, copied, patched, fetched or written "
-    "there can plant a hook or change the config every git command runs.")
+    "specs repo: {word} is the .git folder of the specs repo or a path in it, and {program} is not one of the few "
+    "commands that only read ({how}): what is unpacked, copied, patched, fetched or written there can plant a hook or "
+    "change the config every git command runs.")
 EXEC_ACTS = ("-exec", "-execdir", "-ok", "-okdir")
 WRITING_ACTS = ("-delete", "-fprint", "-fprint0", "-fprintf", "-fls")
 
@@ -577,9 +578,9 @@ def reads_only(tokens):
 
 def specs_git_named(tokens, text, folder, specs, how="a command"):
     """Return the refusal for a simple command that is not a plain reader (or git, judged by its own words) and names,
-    or runs in, the .git folder of a specs repo, or names the specs repo or a folder above it: an archive, a patch, a
-    download, an editor, a split, an awk or sed that writes, a find that acts, all write there by words no list of
-    writers could name."""
+    or runs in, the .git folder of a specs repo: an archive, a patch, a download, an editor, a split, an awk or sed that
+    writes, a find that acts, all write there by words no list of writers could name. (An archive unpacked into the
+    specs repo with a .git member is not seen; the driver runs its git there with hooks off.)"""
     if not tokens or not specs or reads_only(tokens):
         return []
     program = program_of(tokens)
@@ -591,10 +592,7 @@ def specs_git_named(tokens, text, folder, specs, how="a command"):
         """Say whether a resolved path is a specs repo's .git folder or in it."""
         return any(inside(path, git) for git in gits)
 
-    def wanted(path):
-        """Say whether a resolved path is in a .git folder, or is a specs repo or a folder above one."""
-        return in_git(path) or any(inside(place, path) for place in specs)
-    hit = words_reaching(tokens[1:], text, folder, wanted)
+    hit = words_reaching(tokens[1:], text, folder, in_git)
     if not hit and in_git(os.path.realpath(folder)):
         hit = ["the command's folder"]
     return [SPECS_GIT_NAMED.format(word=word, program=program, how=how) for word in hit[:1]]

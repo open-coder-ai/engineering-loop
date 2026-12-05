@@ -530,13 +530,12 @@ class LoopPaths(RepoCase):
 
     def test_a_commit_that_fails_is_reported_and_not_passed_over(self):
         self.paths("set", "--specs", self.specs)
-        hook = write(self.specs, ".git/hooks/pre-commit", "#!/bin/sh\necho refused by a hook >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
+        self.git("config", "commit.cleanup", "bogus", repo=self.specs)  # a hook cannot fail it: the driver runs hooks off
         code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
                                                     "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"})
         self.assertEqual(code, 2)
         self.assertIn("could not commit the reservation", err)
-        self.assertIn("refused by a hook", err)
+        self.assertIn("Invalid cleanup mode", err)
         self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], [])
         self.assertNotIn("001-export", self.git("status", "--porcelain", repo=self.specs))
 
