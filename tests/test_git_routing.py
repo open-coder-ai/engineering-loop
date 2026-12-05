@@ -24,8 +24,8 @@ ALLOWED = {
                                          "it is how the specs config is checked before any command runs there",
     ("loop_paths.py", "account_args"): "git config --global --list lists the account's files in a cleaned environment "
                                        "(hooks, fsmonitor and the specs repo's own config checked first); it runs nothing",
-    ("loop_paths.py", "transport_list"): "git config --local --get-regexp only reads remote settings from the repo's own "
-                                         "config in a cleaned environment; it runs nothing and writes nothing",
+    ("loop_paths.py", "remote_settings"): "git config --local --get-regexp only reads remote settings from the repo's own "
+                                          "config in a cleaned environment; it runs nothing and writes nothing",
     ("loop_gate.py", "<module>"): "binds RUN_PROCESS to the process runner; the hook swaps it for run_in_time",
     ("loop_gate.py", "run_in_time"): "the gate's bounded runner: it calls loop_paths.harden on every argv list before "
                                      "RUN_PROCESS (EveryListedStartHolds checks that it does)",

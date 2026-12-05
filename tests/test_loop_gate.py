@@ -1635,8 +1635,9 @@ class LoopGate(RepoCase):
             self.assertIsNone(self.hook(command), command)
         self.git("checkout", "-q", "main")
         self.assertIsNone(self.hook("git config include.path /tmp/x.cfg"))
-        # round 6 (B2): a write to the account's own config is refused on main too
-        self.assertIn("account git config", self.hook("git config --global user.name x")["permissionDecisionReason"])
+        # round 6 (B2): a write to the account's own config is refused on main too; round 7 (F): except the identity keys
+        self.assertIn("account git config", self.hook("git config --global core.pager x")["permissionDecisionReason"])
+        self.assertIsNone(self.hook("git config --global user.name x"))
 
     def hooks_file(self):
         """Create a hook in the loop's hooks folder and return its path."""

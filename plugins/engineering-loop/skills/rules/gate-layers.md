@@ -203,7 +203,12 @@ Each class of evasion found in the review rounds that is still open, once, with 
     `GIT_DIR` and `GIT_WORK_TREE` for a program such as `gh` run there), so a repository nested in a folder of the specs
     repo is never discovered, whichever folder git is told to work in. A `.git` entry found anywhere under a specs repo
     (other than its own) makes the first git command of a process refuse, with restore steps and nothing removed for
-    the person. The scan of `guard_scan.py --repo` and its blob readers are routed the same way.
+    the person. The scan of a specs repo by `guard_scan.py` and its blob readers are routed the same way. The one nested repository
+    that is allowed is the driver's own verify checkout (made under the specs repo's `.run/verify`): the folders this
+    process made in `verify_checkout.py prepare` or that `verify-checkouts.json` in the loop's home lists (a session
+    cannot write it) are not looked into, and git in one is pinned to that checkout's own `.git`. Still holds: the
+    checkout's own config is not checked (a session's tests run there; the driver's git in it has hooks and fsmonitor
+    off but reads its other keys).
   - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
     session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
     `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,
