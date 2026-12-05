@@ -490,7 +490,9 @@ def find_roots(tokens):
 
 SAFE_HOME_PROGRAMS = frozenset({"cd", "pushd", "popd", "ls", "pwd", "echo", "printf", "stat", "test", "[", "[[",
                                 "dirname", "basename", "realpath", "readlink", "which", "type", "command", "df", "du",
-                                "true", "false", "mkdir", "touch"})
+                                "true", "false", "mkdir", "touch", "git", "gh"})
+LAUNCHERS = frozenset({"chroot", "unshare", "nsenter", "env", "strace", "ltrace", "setpriv", "runuser", "nohup", "nice",
+                       "time", "timeout", "stdbuf", "ionice", "prlimit", "setsid", "sudo", "exec", "xargs", "parallel"})
 HOME_NAMED_REFUSAL = ("loop settings: {word} is the loop's home or a folder above it, which holds the person's grants; "
                       "{program} is not one of the few commands that only look at a folder's name ({how}).")
 
@@ -508,8 +510,8 @@ def home_named(tokens, folder, how="a command"):
         return []
     program = re.split(r"[/\\]", tokens[0])[-1].lower()
     program = re.sub(r"\.exe$", "", program)
-    if program in SAFE_HOME_PROGRAMS or program.startswith("<"):
-        return []
+    if program in SAFE_HOME_PROGRAMS or program in LAUNCHERS or program.startswith("<"):
+        return []  # git and gh read no tree by a path; a launcher runs a command whose own words are judged
     places = homes()
 
     def wanted(path):

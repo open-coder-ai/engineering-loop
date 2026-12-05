@@ -2897,8 +2897,12 @@ class Judge:
         found += gate_layout2.recursion_words(real, folder, "a command") if words else []
         found += gate_layout2.home_named(real, folder, "a command") if words else []
         if real and program_name(real[0]) == "find" and any(token in gate_layout2.FIND_ACTS for token in real[1:]):
-            roots = gate_layout2.find_roots(real)  # a find that deletes or runs a command acts on what it searches
-            found += self.hook_files("rm", roots, folder) if roots else []
+            for root in gate_layout2.find_roots(real):  # a find that deletes or runs a command acts on what it searches
+                place = os.path.realpath(os.path.join(folder, os.path.expanduser(root)))
+                if gate_records.holds_records(place, loop_paths.home()):
+                    refusal = STATE_REFUSAL.format(name=root, how="find")
+                    found.append(refusal.replace("specs repo: ", "driver record: ", 1))
+                found += gate_layout2.specs_git_refusal(place, gate_folders.known_specs(), "find")
         own = self.feature_session()
         return found + (gate_layout2.reach_findings(words, text, folder, own, "a command") if own else [])
 
