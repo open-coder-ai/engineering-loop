@@ -2,6 +2,8 @@
 import re
 import subprocess
 
+import loop_paths
+
 SHA = re.compile(r"^[0-9a-f]{40}$|^[0-9a-f]{64}$")
 
 
@@ -11,9 +13,15 @@ class Blobs:
     def __init__(self, prefix, repo, env):
         """Start the size process and the read process with the caller's hardened argv prefix and environment."""
         self.read = []  # the objects asked of the read process: a blob over the limit is never in it
-        self.size, self.body = (subprocess.Popen([*prefix, "-C", repo, "cat-file", flag], stdin=subprocess.PIPE,
-                                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
-                                for flag in ("--batch-check", "--batch"))
+        self.size, self.body = (self.start(prefix, repo, env, flag) for flag in ("--batch-check", "--batch"))
+
+    @staticmethod
+    def start(prefix, repo, env, flag):
+        """Start one cat-file process; in a specs repo it is hardened (loop_paths.harden: the config checked, git
+        pinned to the repo itself) like every other git there, and a refused config stops the scan."""
+        argv, full = loop_paths.harden([*prefix, "-C", repo, "cat-file", flag], None, env)
+        return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                env=full)
 
     def ask(self, process, sha):
         """Send one object name to a process and return its header line (the name, the type, the size) as words."""

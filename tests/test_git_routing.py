@@ -1,129 +1,161 @@
-"""Every script that starts git or gh starts it through loop_paths.run_in or loop_paths.harden, or is listed here."""
+"""Every process any script starts is routed through loop_paths.run_in/harden or listed here with a reason.
+
+The scan (tests/routing_scan.py) follows the syntax tree: aliased imports, names bound to subprocess.run, a program in
+a constant or built list, shutil.which, os.exec*, os.spawn*, os.posix_spawn*, os.system, os.popen, pty.spawn and
+asyncio.create_subprocess_*. It does not look at the argv: a start is routed only when its first argument is a name
+bound from loop_paths.harden(...) in the same function; every other start must be listed, whatever it runs.
+"""
 import ast
-import glob
 import os
 import unittest
 
+import helpers  # noqa: F401  (sets the suite's own HOME and git config)
+import routing_scan
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPTS = os.path.join(ROOT, "plugins", "engineering-loop", "scripts")
-ATTRIBUTES = {"run", "call", "check_call", "check_output", "Popen", "system", "popen", "RAW_RUN", "RUN_PROCESS",
-              "execv", "execvp", "execve", "execl", "execlp", "spawnl", "spawnv", "spawnvp", "spawnlp"}
-BARE = {"Popen", "check_output", "check_call", "RAW_RUN", "RUN_PROCESS", "execv", "execvp", "system", "popen"}
-MODULES = {"subprocess", "_subprocess", "os", "loop_paths", "loop_gate"}
-PROGRAMS = {"git", "gh", "git.exe", "gh.exe"}
+TOOLS = os.path.join(ROOT, "tools")
 
-# (file, function) -> why that call can never reach a specs repo. A new call starting git or gh must go through
-# loop_paths.run_in/harden, or be added here with a reason a reviewer can check.
+# (file, function) -> why that start can never run git or a program in a specs repo with a repo-controlled config.
+# A new start goes through loop_paths.run_in/harden, or is added here with a reason a reviewer can check.
 ALLOWED = {
-    ("loop_gate.py", "builtins"): "git --list-cmds=builtins names no repository and reads none",
+    ("loop_paths.py", "<module>"): "binds RAW_RUN to the process runner; each call of it is listed below by function",
     ("loop_paths.py", "config_entries"): "git config --file <path> --list reads one file with a cleaned environment; "
                                          "it is how the specs config is checked before any command runs there",
     ("loop_paths.py", "account_args"): "git config --global --list lists the account's files in a cleaned environment "
                                        "(hooks, fsmonitor and the specs repo's own config checked first); it runs nothing",
-    ("loop_paths.py", "run_in"): "the one runner: harden() has already hardened argv",
+    ("loop_paths.py", "transport_list"): "git config --local --get-regexp only reads remote settings from the repo's own "
+                                         "config in a cleaned environment; it runs nothing and writes nothing",
+    ("loop_gate.py", "<module>"): "binds RUN_PROCESS to the process runner; the hook swaps it for run_in_time",
+    ("loop_gate.py", "run_in_time"): "the gate's bounded runner: it calls loop_paths.harden on every argv list before "
+                                     "RUN_PROCESS (EveryListedStartHolds checks that it does)",
+    ("loop_gate.py", "__enter__"): "saves subprocess.run so run_in_time can stand in for it for one hook call",
+    ("loop_gate.py", "builtins"): "git --list-cmds=builtins names no repository and reads none",
+    ("loop_gate.py", "head_of"): "gh pr view in the hook: a loop script's own call, inside run_in_time (so hardened "
+                                 "when the folder is in a specs repo) and bounded by the hook's deadline",
+    ("loop_gate.py", "base_of"): "same as head_of: gh pr view run through the hook's bounded, hardened runner",
     ("project_guard_run.py", "commits_of"): "runs in the throwaway checkout project_guard.py makes of the production "
                                             "repo, with the scan's own environment; never a specs repo",
     ("project_guard_run.py", "git"): "same checkout, same environment (the scan's fixed identity)",
+    ("project_guard_run.py", "call"): "starts guard_scan.py (python) on that same throwaway checkout of the production "
+                                      "repo; guard_scan's own git is routed (guard_checks/gitchange.py, blobs.py)",
     ("check_author.py", "main"): "gh api asks GitHub about a login on a repo name; it runs in no folder",
+    ("check_task.py", "run"): "starts one of this plugin's own python scripts with its argv; no git, no folder of a repo",
     ("build_packaging.py", "git"): "a tool for this repository's own packaging; no specs repo is named",
     ("gate_project_options.py", "help_text"): "git <command> --help-all names no repository",
     ("gate_project_options.py", "main"): "git --version names no repository",
+    ("merge_policy.py", "gh_json"): "gh api <path> with an explicit path and no folder: no repository is read, so no git",
+    ("project_trust.py", "ps_start"): "ps -o lstart= -p <pid> names a process, no repository",
+    ("run_in_checkout.py", "main"): "runs a command the person gave in a feature's work checkout with a cleaned "
+                                    "environment; the work checkout is no specs repo",
+    ("dry_run.py", "script"): "starts one of this plugin's own python scripts (no git itself) in a dry run's sandbox",
+    ("dry_run.py", "cli_run"): "starts python on a case's own step in the sandbox's production folder",
+    ("dry_run.py", "checks"): "the case's own test command in the sandbox's production folder",
+    ("dry_run_agent.py", "run_lead"): "the dry run's lead agent in the sandbox's production folder; the sandbox's "
+                                      "specs repo is reached only through the loop's scripts, which route their git",
+    ("project_run.py", "<module>"): "re-executes the interpreter on this script's own argv (python -B); no git",
+    ("project_run.py", "end_group"): "taskkill of a process group the driver started; names no repository",
+    ("project_run.py", "run_command"): "runs the project's own configured command (test, lint, build) in the feature's "
+                                       "checkout or the production repo, as the person set it; never in a specs repo",
+    ("project_run.py", "run_suite"): "runs the project's own test suite in the feature's checkout (a clone of the "
+                                     "production repo); never in a specs repo",
+    ("project_run.py", "run_session"): "starts the agent in the production repo's feature checkout; the specs repo is "
+                                       "reached only through the loop's scripts, which route their git",
+    ("project_step.py", "<module>"): "re-executes the interpreter on this script's own argv (python -B); no git",
+    ("test_shards.py", "launch"): "a development tool that starts this repository's own test workers",
 }
 
 
-def starter(function):
-    """Say whether a call's function starts a process: subprocess.run, os.system, Popen, RAW_RUN and the like."""
-    if isinstance(function, ast.Attribute):
-        return function.attr in ATTRIBUTES and isinstance(function.value, ast.Name) and function.value.id in MODULES
-    return isinstance(function, ast.Name) and function.id in BARE
-
-
-def name_of(function):
-    """Return the name a call is made by: the attribute or the plain name."""
-    if isinstance(function, ast.Attribute):
-        return function.attr
-    return function.id if isinstance(function, ast.Name) else ""
-
-
-def literal_program(node):
-    """Say whether a node holds a list or string that starts git or gh."""
-    for sub in ast.walk(node):
-        if isinstance(sub, (ast.List, ast.Tuple)) and sub.elts and isinstance(sub.elts[0], ast.Constant) \
-                and isinstance(sub.elts[0].value, str) and os.path.basename(sub.elts[0].value) in PROGRAMS:
-            return True
-        if isinstance(sub, ast.Constant) and isinstance(sub.value, str) \
-                and sub.value.split(" ")[0] in PROGRAMS and " " in sub.value:
-            return True
-    return False
-
-
-def hardened_names(function):
-    """Return the names a function binds from loop_paths.harden(...)."""
-    found = set()
-    for node in ast.walk(function):
-        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Call) and name_of(node.value.func) == "harden":
-            for target in node.targets:
-                found |= {n.id for n in ast.walk(target) if isinstance(n, ast.Name)}
-    return found
-
-
 def scanned_files():
-    """Return every Python script of the plugin and of tools/."""
-    files = glob.glob(os.path.join(SCRIPTS, "**", "*.py"), recursive=True) + glob.glob(os.path.join(ROOT, "tools", "*.py"))
-    return sorted(files)
+    """Return every Python script of the plugin (at any depth) and of tools/."""
+    return routing_scan.files(ROOT, SCRIPTS, TOOLS)
 
 
-def starts(path):
-    """Return [(function name, line, routed)] for every call in a file that starts a process and may start git/gh."""
-    with open(path, encoding="utf-8") as handle:
-        tree = ast.parse(handle.read())
+def loose():
+    """Return ['file:line in function (what)'] for every start that is neither routed nor listed."""
     found = []
-
-    def visit(node, function):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            function = node
-        if isinstance(node, ast.Call) and starter(node.func):
-            first = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "args"), None)
-            scope = function if function is not None else tree
-            reaches = first is not None and (literal_program(first) or (
-                function is not None and not isinstance(first, (ast.List, ast.Tuple, ast.Constant))
-                and literal_program(scope)))
-            if reaches:
-                names = hardened_names(scope)
-                routed = isinstance(first, ast.Name) and first.id in names
-                found.append((function.name if function is not None else "<module>", node.lineno, routed))
-        for child in ast.iter_child_nodes(node):
-            visit(child, function)
-
-    visit(tree, None)
+    for path in scanned_files():
+        base = os.path.basename(path)
+        for function, line, routed, what in routing_scan.starts(path):
+            if not routed and (base, function) not in ALLOWED:
+                found.append(f"{os.path.relpath(path, ROOT)}:{line} in {function} ({what})")
     return found
 
 
-class EveryGitStartIsRouted(unittest.TestCase):
-    """No script starts git or gh outside loop_paths.run_in/harden unless the list above says why it is safe."""
+PLANTED = {
+    "constant argv": "import subprocess\n\n\ndef f():\n    subprocess.run(['echo', 'x'])\n",
+    "shutil.which": "import shutil, subprocess\n\n\ndef f():\n    subprocess.run([shutil.which('git'), 'log'])\n",
+    "os.execvp": "import os\n\n\ndef f():\n    os.execvp('git', ['git', 'log'])\n",
+    "starred list": "import subprocess\n\n\ndef f(base):\n    subprocess.check_output([*base, 'log'])\n",
+    "asyncio": "import asyncio\n\n\nasync def f():\n    await asyncio.create_subprocess_exec('git', 'log')\n",
+    "asyncio shell": "import asyncio\n\n\nasync def f():\n    await asyncio.create_subprocess_shell('git log')\n",
+    "pty": "import pty\n\n\ndef f():\n    pty.spawn(['git', 'log'])\n",
+    "aliased module": "import subprocess as sp\n\n\ndef f():\n    sp.Popen(['git', 'log'])\n",
+    "aliased function": "from subprocess import run as go\n\n\ndef f():\n    go(['git', 'log'])\n",
+    "name bound to run": "import subprocess\nRUNNER = subprocess.run\n\n\ndef f():\n    RUNNER(['git', 'log'])\n",
+    "os.system": "import os\n\n\ndef f():\n    os.system('git log')\n",
+    "os.popen": "import os\n\n\ndef f():\n    os.popen('git log')\n",
+    "os.spawnv": "import os\n\n\ndef f():\n    os.spawnv(os.P_WAIT, '/usr/bin/git', ['git'])\n",
+    "os.posix_spawn": "import os\n\n\ndef f():\n    os.posix_spawn('/usr/bin/git', ['git'], {})\n",
+    "aliased os": "import os as _o\n\n\ndef f():\n    _o.execv('/usr/bin/git', ['git'])\n",
+    "from os import": "from os import execvp as go\n\n\ndef f():\n    go('git', ['git'])\n",
+    "dynamic import": "def f():\n    mod = __import__('subprocess')\n    mod.run(['git'])\n",
+    "getattr": "import subprocess\n\n\ndef f():\n    getattr(subprocess, 'run')(['git'])\n",
+    "star import": "from subprocess import *\n\n\ndef f():\n    run(['git'])\n",
+    "status": "import subprocess\n\n\ndef status(repo):\n    return subprocess.run(['git', '-C', repo, 'status'])\n",
+    "reassigned argv": "import subprocess\n\n\ndef clone(repo, argv):\n    argv = ['git', 'log']\n"
+                       "    return subprocess.Popen(argv)\n",
+    "event loop": "def f(loop):\n    loop.subprocess_exec(None, 'git')\n",
+}
+ROUTED = ("import subprocess\nimport loop_paths\n\n\ndef f(repo):\n"
+          "    argv, env = loop_paths.harden(['git', '-C', repo, 'status'])\n    subprocess.run(argv, env=env)\n")
 
-    def test_every_call_that_starts_git_or_gh_is_routed_or_listed(self):
-        loose = []
-        for path in scanned_files():
-            base = os.path.basename(path)
-            for function, line, routed in starts(path):
-                if not routed and (base, function) not in ALLOWED:
-                    loose.append(f"{os.path.relpath(path, ROOT)}:{line} in {function}")
-        self.assertEqual(loose, [], "git or gh started outside loop_paths.run_in/harden; route it or list it with a reason")
 
-    def test_every_listed_call_still_exists(self):
-        present = {(os.path.basename(path), function) for path in scanned_files() for function, _, _ in starts(path)}
-        self.assertEqual(sorted(set(ALLOWED) - present), [], "a listed entry no longer starts git: remove it")
+class EveryStartIsRouted(unittest.TestCase):
+    """No script starts a process outside loop_paths.run_in/harden unless the list above says why it is safe."""
 
-    def test_the_scan_sees_a_planted_unrouted_call(self):
-        import tempfile
-        with tempfile.TemporaryDirectory() as folder:
-            path = os.path.join(folder, "planted.py")
-            with open(path, "w", encoding="utf-8") as handle:
-                handle.write("import subprocess\n\n\ndef status(repo):\n"
-                             "    return subprocess.run(['git', '-C', repo, 'status'], check=False)\n\n\n"
-                             "def clone(repo, argv):\n    argv = ['git', 'log']\n    return subprocess.Popen(argv)\n")
-            self.assertEqual([(f, r) for f, _, r in starts(path)], [("status", False), ("clone", False)])
+    def test_every_process_start_is_routed_or_listed(self):
+        self.assertEqual(loose(), [], "a process is started outside loop_paths.run_in/harden; route it or list it "
+                                      "with a reason")
+
+    def test_every_listed_entry_still_starts_a_process(self):
+        present = {(os.path.basename(path), function) for path in scanned_files()
+                   for function, _, routed, _ in routing_scan.starts(path) if not routed}
+        self.assertEqual(sorted(set(ALLOWED) - present), [], "a listed entry no longer starts a process: remove it")
+
+    def test_every_listed_entry_has_a_reason(self):
+        self.assertEqual([key for key, reason in ALLOWED.items() if len(reason) < 20], [])
+
+    def test_the_scan_sees_every_planted_start(self):
+        for name, source in PLANTED.items():
+            with self.subTest(planted=name):
+                seen = routing_scan.starts(source=source)
+                self.assertTrue(seen, f"the scan missed: {name}")
+                self.assertFalse(all(routed for _, _, routed, _ in seen), f"{name} counted as routed")
+
+    def test_a_start_with_an_argv_from_harden_is_routed(self):
+        self.assertEqual([routed for _, _, routed, _ in routing_scan.starts(source=ROUTED)], [True])
+
+    def test_the_scan_sees_the_starts_in_this_repository_it_was_built_for(self):
+        known = {(os.path.basename(path), function) for path in scanned_files()
+                 for function, _, _, _ in routing_scan.starts(path)}
+        for key in (("loop_paths.py", "run_in"), ("project_run.py", "run_command"), ("loop_git.py", "git"),
+                    ("gitchange.py", "run_git"), ("blobs.py", "start"), ("loop_gate.py", "run_in_time")):
+            self.assertIn(key, known)
+
+    def test_the_guard_scan_git_is_routed_not_listed(self):
+        for key in (("gitchange.py", "run_git"), ("blobs.py", "start")):
+            self.assertNotIn(key, ALLOWED, "guard_scan's git can be pointed at a specs repo: it must be hardened")
+
+    def test_the_gates_bounded_runner_hardens_every_argv_before_it_starts_a_process(self):
+        with open(os.path.join(SCRIPTS, "loop_gate.py"), encoding="utf-8") as handle:
+            tree = ast.parse(handle.read())
+        function = next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "run_in_time")
+        harden = [node.lineno for node in ast.walk(function) if isinstance(node, ast.Call)
+                  and getattr(node.func, "attr", "") == "harden"]
+        start = [node.lineno for node in ast.walk(function) if isinstance(node, ast.Call)
+                 and getattr(node.func, "id", "") == "RUN_PROCESS"]
+        self.assertTrue(harden and start and min(harden) < min(start))
 
 
 if __name__ == "__main__":

@@ -1569,7 +1569,9 @@ def with_git_env(tokens, env, variables):
              for name, flag in GIT_ENV if env.get(name) or variables.get(name)]
     sets = [word for name in CONFIG_ENV if env.get(name) or variables.get(name)
             for word in ("-c", f"engineeringloop.envset={name}")]
-    return [tokens[0], *given, *config_options({**variables, **env}, variables), *sets, *tokens[1:]]
+    values = [word for name in gate_layout2.GLOBAL_NAMES if env.get(name)
+              for word in ("-c", f"engineeringloop.envvalue={name}={env[name]}")]  # read by account_git_config
+    return [tokens[0], *given, *config_options({**variables, **env}, variables), *sets, *values, *tokens[1:]]
 
 
 def moved_to(cwd, target):
@@ -1745,7 +1747,10 @@ def programs(command, cwd, variables=None, moves=None):
             return [(place, cwd) for place in cd_destinations(cwd, target, cdpath)]
         if tokens:
             if program_name(tokens[0]) == "git":
-                if any(name not in PLAIN_ENV and not gate_commands.quiet(name, value) for name, value in env.items()) \
+                moves_global = bool(env) and set(env) <= set(gate_layout2.GLOBAL_NAMES) and "--global" in tokens[1:] \
+                    and "config" in tokens[1:]  # HOME= or GIT_CONFIG_GLOBAL= on `git config --global`: judged by file
+                if (not moves_global and any(name not in PLAIN_ENV and not gate_commands.quiet(name, value)
+                                             for name, value in env.items())) \
                         or any(name.startswith("GIT_") and name not in PLAIN_ENV
                                and not gate_commands.quiet(name, value) for name, value in variables.items()):
                     found.append(([ENV_SET], cwd, text))
@@ -2994,13 +2999,14 @@ class Judge:
             return []
         words = tokens[1:] if tokens[0] == REDIRECTED else tokens
         found = gate_layout2.grant_words(words, text, folder, "a command")
-        real = unwrapped(words) or words if words else []
+        assigned = {}
+        real = unwrapped(words, assigned) or words if words else []
         found += gate_layout2.recursion_words(real, folder, "a command") if words else []
         found += gate_layout2.home_named(real, folder, "a command") if words else []
         specs = gate_folders.known_specs()
         found += gate_layout2.specs_git_named(real, text, folder, specs, "a command") if words else []
         found += gate_layout2.account_named(real, text, folder, "a command") if words else []
-        found += gate_layout2.account_git_config(real, folder, "a command") if words else []
+        found += gate_layout2.account_git_config(real, folder, "a command", assigned) if words else []
         if real and program_name(real[0]) == "find" and any(token in gate_layout2.FIND_ACTS for token in real[1:]):
             for root in gate_layout2.find_roots(real):  # a find that deletes or runs a command acts on what it searches
                 place = os.path.realpath(os.path.join(folder, os.path.expanduser(root)))
@@ -3355,6 +3361,8 @@ class Judge:
                          "the branch).")
         if word == "push" and resolved:
             found += self.push_rules(args, target, options, text)
+        if resolved:
+            found += gate_layout2.specs_command_refusal(word, args, target, gate_folders.known_specs())
         if resolved and (word in ("add", "commit", "rm", "mv", "stash", "reset")
                          or gate_layout2.is_specs_repo(target, gate_folders.known_specs())):
             found += self.specs_rules(word, args, target)
@@ -3957,7 +3965,8 @@ class Judge:
                     continue
                 found.add((stat.st_dev, stat.st_ino))
         found |= gate_records.record_ids(loop_paths.home()) | gate_layout2.grant_ids()
-        for name in ("repos.json", gate_records.SANDBOXES, gate_records.SEEN, *person_step.GRANT_NAMES):
+        for name in ("repos.json", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES, gate_records.SEEN,
+                     *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))
@@ -3995,6 +4004,9 @@ class Judge:
                 elif name == "repos.json" and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: repos.json holds the person's links from production repos to specs "
                                  f"repos; loop_paths.py set writes it, an agent never does ({how}).")
+                elif name == loop_paths.LOCAL_REMOTES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} lists the local paths git may use as a remote (its hooks run "
+                                 f"on this machine); the driver writes it, an agent never does ({how}).")
                 elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the record of the sandboxes the person's own dry-run "
                                  f"command made; dry_run.py writes it, an agent never does ({how}).")
@@ -4085,7 +4097,8 @@ class Judge:
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
-                    in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, gate_records.SEEN)
+                    in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES,
+                           gate_records.SEEN)
                     or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))
                     or person_step.GRANT_DIR in text]
         return self.specs_files(literals, folder, "python -c opens it for writing")

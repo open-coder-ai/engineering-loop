@@ -226,6 +226,7 @@ class SpecsHooks(RepoCase):
                          "\tfetch = +refs/heads/*:refs/remotes/origin/*\n[branch \"main\"]\n\tremote = origin\n"
                          "\tmerge = refs/heads/main\n[core]\n\tautocrlf = false\n[extensions]\n"
                          "\tworktreeConfig = true\n[commit]\n\tgpgsign = false\n[engineeringloop]\n\tdryrun = true\n")
+        loop_paths.allow_local_remote(self.repo)  # round 7: a local path is a remote only when the loop home lists it
         for name, runner in self.runners():
             getattr(loop_paths, "ANCHORS", {}).clear()
             for args in (("status", "-s"), ("fetch", "-q", "origin"), ("config", "--get", "user.name")):

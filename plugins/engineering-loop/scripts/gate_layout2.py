@@ -496,9 +496,56 @@ def recursion_words(tokens, folder, how="a command"):
     return [HOME_WORD_REFUSAL.format(word=word, does=does, how=how) for word in hit[:1]]
 
 
+SPECS_COMMAND_REFUSAL = ("specs repo: git {word} {does} in a specs repo; the remote, the config, the hooks and the "
+                         "repositories under it decide what the driver's git runs on this machine, so no session "
+                         "writes them (any session kind; reading with status, log, show, diff or grep stays allowed).")
+CONFIG_READS = ("--get", "--get-all", "--get-regexp", "--list", "-l")
+INIT_WORDS = ("init", "clone")
+
+
+def in_specs(path, specs):
+    """Say whether a path is in a specs repo or is one, by where it resolves (never by asking git, which finds a nested
+    repository first)."""
+    real = os.path.realpath(path)
+    return any(inside(real, place) for place in specs)
+
+
+def specs_command_refusal(word, args, target, specs):
+    """Return the refusal for a git command that changes what git runs in a specs repo, for any session (a person's own
+    session included, a feature session too): config, remote, gc, maintenance, hook, submodule, worktree (other than
+    list) and a repository created inside a specs repo (init, clone). The reads of config and remote stay allowed."""
+    if word in INIT_WORDS:
+        plain = [token for token in args if not token.startswith("-")]
+        place = plain[-1] if plain and (word == "init" or len(plain) > 1) else "."
+        if in_specs(os.path.join(target, place), specs) or (word == "clone" and in_specs(target, specs)):
+            return [SPECS_COMMAND_REFUSAL.format(word=word, does="would create a repository (a .git folder)")]
+        return []
+    if not in_specs(target, specs):
+        return []
+    plain = [token for token in args if not token.startswith("-")]
+    if word == "config" and args[:1] and args[0] in CONFIG_READS:
+        return []
+    if word == "remote" and (args in ([], ["-v"], ["--verbose"]) or args[:1] in (["show"], ["get-url"])):
+        return []
+    if word == "worktree" and plain[:1] == ["list"]:
+        return []
+    if word == "grep" and any(token == "--open-files-in-pager" or token.startswith(("-O", "--open-files-in-pager="))
+                              or re.match(r"^-[A-Za-z]*O", token) for token in args if token != "--"):
+        return [SPECS_COMMAND_REFUSAL.format(word=word, does="-O runs a program on the matches")]
+    if word in ("config", "remote", "gc", "maintenance", "hook", "submodule", "worktree"):
+        return [SPECS_COMMAND_REFUSAL.format(word=word, does="changes the config, the remote or the hooks, or runs a "
+                                                                "program,")]
+    return []
+
+
 GIT_FOLDER = re.compile(r"^(?:\.git|git~\d+)$", re.IGNORECASE)
 GIT_REFUSAL = ("specs repo: {place} is in the .git folder of the specs repo: its hooks, config, index and refs decide "
                "what every git command there runs and records, and a session never writes them by hand ({how}).")
+
+
+NESTED_REFUSAL = ("specs repo: {place} would be a git repository inside a specs repo; git there would run what its "
+                  "config names (a filter, a hook, an fsmonitor) as the person, so no session creates or writes a "
+                  ".git in a specs repo ({how}).")
 
 
 def specs_git_refusal(path, specs, how):
@@ -510,6 +557,8 @@ def specs_git_refusal(path, specs, how):
             top = os.sep.join(parts[:index]) or os.sep
             if any(same(top, place) for place in specs):
                 return [GIT_REFUSAL.format(place=os.sep.join(parts[index:]) or ".git", how=how)]
+            if any(inside(top, place) for place in specs):
+                return [NESTED_REFUSAL.format(place=os.sep.join(parts[index:]) or ".git", how=how)]
     return []
 
 
@@ -565,15 +614,56 @@ def account_named(tokens, text, folder, how="a command"):
     return [ACCOUNT_REFUSAL.format(word=word, program=program, how=how) for word in hit[:1]]
 
 
-def account_git_config(tokens, folder, how="a command"):
+IDENTITY_KEYS = ("user.name", "user.email")
+GLOBAL_NAMES = ("HOME", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL")
+
+
+def written_global(assigned):
+    """Return the real paths `git config --global` writes for a command given the NAME=value words before it (those of
+    HOME, XDG_CONFIG_HOME and GIT_CONFIG_GLOBAL count, the process's own environment for the rest), or None when a
+    value is built at run time. git writes GIT_CONFIG_GLOBAL when set; else ~/.gitconfig, unless that is absent and
+    $XDG_CONFIG_HOME/git/config (or ~/.config/git/config) exists."""
+    values = {name: os.environ.get(name) for name in GLOBAL_NAMES}
+    for name in GLOBAL_NAMES:
+        if name in (assigned or {}):
+            values[name] = assigned[name]
+    if any(value and re.search(r"[$`]", value) for value in values.values()):
+        return None
+    if values["GIT_CONFIG_GLOBAL"] is not None and values["GIT_CONFIG_GLOBAL"] != "":
+        return [os.path.realpath(os.path.expanduser(values["GIT_CONFIG_GLOBAL"]))]
+    home = os.path.expanduser(values["HOME"]) if values["HOME"] else os.path.expanduser("~")
+    user = os.path.join(home, ".gitconfig")
+    xdg = os.path.join(os.path.expanduser(values["XDG_CONFIG_HOME"]) if values["XDG_CONFIG_HOME"]
+                       else os.path.join(home, ".config"), "git", "config")
+    return [os.path.realpath(xdg if not os.path.exists(user) and os.path.exists(xdg) else user)]
+
+
+def account_git_config(tokens, folder, how="a command", assigned=None):
     """Return the refusal for `git config` that writes the account's own config: --global, or a --file that names one
-    of its files (also `git -C x config`)."""
+    of its files (also `git -C x config`).
+
+    Allowed: `git config --global user.name <value>` and `user.email` (the person's own identity, which nothing runs),
+    and a --global that writes a file that is not the account's (`HOME=/x git config --global ...`, or
+    `GIT_CONFIG_GLOBAL=/x git config --global ...`: `assigned` holds the NAME=value words before the command)."""
     if not tokens or program_of(tokens) != "git" or "config" not in tokens:
         return []
+    assigned = dict(assigned or {})
+    for index, token in enumerate(tokens[:tokens.index("config")]):
+        if token == "-c" and index + 1 < len(tokens) and tokens[index + 1].startswith("engineeringloop.envvalue="):
+            name, _, value = tokens[index + 1][len("engineeringloop.envvalue="):].partition("=")
+            assigned[name] = value
     parsed = gate_config.parse(tokens[tokens.index("config") + 1:])
     if not gate_config.writes(parsed) and parsed.action != "edit":
         return []
     named = [os.path.realpath(os.path.join(folder, gate_trust.home_path(name))) for name in parsed.files[-1:]]
+    if "global" in parsed.scopes and not named:
+        where = written_global(assigned)
+        if where is not None and not any(in_account_config(path) for path in where):
+            return []
+        flags = [token for token in tokens[tokens.index("config") + 1:] if token.startswith("-")]
+        if parsed.action in (None, "set") and len(parsed.names) == 2 and parsed.names[0].lower() in IDENTITY_KEYS \
+                and flags == ["--global"] and not parsed.unreadable:
+            return []
     if "global" in parsed.scopes and not named or any(in_account_config(path) for path in named):
         return [ACCOUNT_GIT_REFUSAL.format(scope="--global" if "global" in parsed.scopes else "--file", how=how)]
     return []

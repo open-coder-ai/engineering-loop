@@ -11,6 +11,7 @@ SKILL = os.path.join(PLUGIN, "skills", "project-lead", "SKILL.md")
 sys.path.insert(0, os.path.join(PLUGIN, "scripts"))
 import dry_run_agent  # noqa: E402
 import person_step  # noqa: E402
+import helpers  # noqa: F401  (sets the suite's own HOME and git config)
 STEP = 'project_step.py" '
 
 

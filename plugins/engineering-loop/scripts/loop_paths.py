@@ -172,6 +172,30 @@ def git_dirs(top):
     return list(dict.fromkeys(found))
 
 
+NESTED_NAME = re.compile(r"^(?:\.git|git~\d+)$", re.IGNORECASE)
+NESTED = ("specs repo: {place} is a git repository (or a .git entry) inside {top}, whose config could run a program "
+          "(a filter, a hook, an fsmonitor) for git there, so no git runs in the specs repo. To restore: look at it "
+          "(`ls -la {place}`), remove it if you did not put it there (`rm -r {place}` when it is a folder), then run "
+          "the step again. Nothing is removed for you.")
+
+
+def nested_repo(top):
+    """Return the path of a .git entry anywhere under a specs repo other than its own .git, or None."""
+    for folder, names, files in os.walk(top):
+        if folder == top and ".git" in names:
+            names.remove(".git")  # the specs repo's own git folder (a gitfile is in files, and is its own)
+        for name in sorted([*names, *files]):
+            if NESTED_NAME.match(name) and not (folder == top and name == ".git"):
+                return os.path.join(folder, name)
+    return None
+
+
+def pinned(top):
+    """Return the leading git options that tie git to the specs repo's own git folder and work tree, so that it never
+    discovers a repository nested in the specs repo (whose config the loop does not check)."""
+    return [f"--git-dir={git_dirs(top)[0]}", f"--work-tree={top}"]
+
+
 def anchor_of(specs):
     """Return a hash of a specs repo's config files and its whole hooks tree (in its git folders, a gitfile's target
     and commondir included): names, types, modes and contents."""
@@ -291,12 +315,16 @@ def config_refusal(top):
 
 
 # What of the person's account config a specs repo's git is given, as -c options: the settings of ALLOWED_KEYS that
-# name the person or how their commits are signed or their line ends kept. Left out: what belongs to one repository
-# (remote.*, branch.*, extensions.*, core.bare and the like) and the loop's own marks (engineeringloop.*), which an
-# account file must never set.
+# name the person or how their line ends are kept. Never how commits are signed: a specs commit is made unsigned,
+# because the signing program is the account's own and is not passed, so signing would fail. Left out: what belongs
+# to one repository (remote.*, branch.*, extensions.*, core.bare and the like) and the loop's own marks
+# (engineeringloop.*), which an account file must never set.
 ACCOUNT_KEYS = re.compile(
     r"^(?:core\.(?:filemode|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|longpaths)"
-    r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format)$", re.IGNORECASE)
+    r"|user\.(?:name|email|useconfigonly))$", re.IGNORECASE)
+# never passed, and not reported: a specs commit is unsigned
+SIGNING = re.compile(r"^(?:user\.signingkey|commit\.gpgsign|tag\.gpgsign|gpg\..+)$", re.IGNORECASE)
+UNSIGNED = ["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"]  # a specs commit or tag is never signed
 ACCOUNT = {}  # (top, HOME, XDG_CONFIG_HOME) -> the -c options of the account's identity, one process's answer
 REPORTED = set()  # the names of the account's settings reported as not passed, once for the process
 CREDENTIAL_KEY = re.compile(r"^credential\.(?:.+\.)?helper$", re.IGNORECASE)
@@ -337,7 +365,7 @@ def account_args(top):
                     dropped.append(name)
             elif ACCOUNT_KEYS.match(name) and name.lower() not in local:
                 values[name.lower()] = value  # the last one wins, as in git
-            elif not ACCOUNT_KEYS.match(name):
+            elif not ACCOUNT_KEYS.match(name) and not SIGNING.match(name):
                 dropped.append(name)
         for name in dict.fromkeys(dropped):
             if name.lower() not in REPORTED:
@@ -376,10 +404,14 @@ def specs_git(repo, hooks=True):
         planted = config_refusal(top)
         if planted:
             raise NotSet(planted)
+        nested = nested_repo(top)
+        if nested:
+            raise NotSet(NESTED.format(place=nested, top=top))
     now = anchor_of(top)
     if ANCHORS.setdefault(top, now) != now:
         raise NotSet(CHANGED.format(top=top))
-    lead = [*FSMONITOR_OFF, *account_args(top), *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])]
+    lead = [*FSMONITOR_OFF, *UNSIGNED, *account_args(top),
+            *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])]
     return lead, {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER)}
 
 
@@ -394,35 +426,130 @@ def git_target(argv, cwd):
     return folder, (str(argv[at]) if at < len(argv) else "")
 
 
-def plain_env(env, extra):
-    """Return the environment to pass when nothing is hardened: what the caller gave and added, None for the
-    process's own."""
-    if env is None and not extra:
+LOCAL_REMOTES = "local-remotes.json"  # in the loop's home: the local paths git may use as a remote (driver-written)
+TRANSPORTS = "https:ssh"  # GIT_ALLOW_PROTOCOL of the loop's git: no local or file:// remote (its hooks run here)
+TRUSTED_LOCAL = set()  # real paths this process itself chose to fetch or clone from (a production repo, a checkout)
+REMOTE_VALUES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote)|remote\.pushdefault)$",
+                           re.IGNORECASE)
+ERE_REMOTE_VALUES = r"^(remote\..+\.(url|pushurl)|branch\..+\.(remote|pushremote)|remote\.pushdefault)$"
+SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
+SCP = re.compile(r"^[^/\\:]+:")
+
+
+def trust_local(path):
+    """Say that this process itself fetches or clones from a local path (a repo or checkout it chose); return it."""
+    TRUSTED_LOCAL.add(os.path.realpath(path))
+    return path
+
+
+def local_remote_record():
+    """Return the set of real paths in the loop home's record of local remotes (empty when absent or unreadable)."""
+    try:
+        with open(os.path.join(home(), LOCAL_REMOTES), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except (OSError, ValueError):
+        return set()
+    return {item for item in found if isinstance(item, str)} if isinstance(found, list) else set()
+
+
+def allow_local_remote(path):
+    """Record a local path as a remote git may use (for a test or a dry run that needs a local bare remote); return it.
+
+    Only the driver and the tests call this. The file is in the loop home and the gate refuses a session's write to
+    it; repo config never grants it."""
+    real = os.path.realpath(path)
+    os.makedirs(home(), exist_ok=True)
+    with exclusive(home(), "the local remote record"):
+        found = local_remote_record()
+        if real not in found:
+            replace_record(os.path.join(home(), LOCAL_REMOTES), json.dumps(sorted(found | {real}), indent=1) + "\n")
+    return path
+
+
+def forget_local_remote(path):
+    """Take a path out of the loop home's record of local remotes (a dry run's sandbox is gone)."""
+    real = os.path.realpath(path)
+    if real not in local_remote_record():
+        return
+    with exclusive(home(), "the local remote record"):
+        found = local_remote_record()
+        replace_record(os.path.join(home(), LOCAL_REMOTES), json.dumps(sorted(found - {real}), indent=1) + "\n")
+
+
+def local_path(word, base):
+    """Return the real path a remote address names when it is a local path or file:// URL, else None."""
+    if word.startswith("file://"):
+        word = word[len("file://"):].split("?", 1)[0]
+        word = word[word.index("/"):] if "/" in word else word
+        return os.path.realpath(os.path.join(base, word))
+    if SCHEME.match(word) or (SCP.match(word) and not re.match(r"^[A-Za-z]:[\\/]", word)):
         return None
-    return {**(os.environ if env is None else env), **(extra or {})}
+    if os.sep not in word and "/" not in word and not word.startswith("."):
+        return None  # a remote's name
+    return os.path.realpath(os.path.join(base, word))
+
+
+def transport_list(argv, cwd):
+    """Return GIT_ALLOW_PROTOCOL for a git argv: https and ssh, plus file only when every local path the command or
+    the repo's remote settings name is one this process trusts or the loop home's record lists."""
+    folder, at = os.path.abspath(cwd or os.getcwd()), 1
+    while at < len(argv) and str(argv[at]).startswith("-"):
+        word = str(argv[at])
+        if word == "-C" and at + 1 < len(argv):
+            folder = os.path.join(folder, str(argv[at + 1]))
+        at += 2 if word in VALUE_OPTIONS else 1
+    words = [str(word) for word in argv[at + 1:] if not str(word).startswith("-")]
+    places = {local_path(word, folder) for word in words if os.path.exists(os.path.join(folder, word))
+              or word.startswith("file://")}
+    done = RAW_RUN(["git", "-C", folder, "config", "--local", "-z", "--get-regexp", ERE_REMOTE_VALUES],
+                   capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
+                   env=specs_env(), stdin=subprocess.DEVNULL)
+    for entry in done.stdout.split("\0") if done.returncode == 0 else []:
+        key, _, value = entry.partition("\n")
+        if key and REMOTE_VALUES.match(key):
+            places.add(local_path(value, folder))
+    places.discard(None)
+    if places and all(place in TRUSTED_LOCAL or place in local_remote_record() for place in places):
+        return TRANSPORTS + ":file"
+    return TRANSPORTS
+
+
+def plain_env(env, extra, argv=None, cwd=None):
+    """Return the environment to pass when nothing is hardened: what the caller gave and added, plus the transports
+    for a git argv; None for the process's own when there is nothing to add."""
+    if argv is None and env is None and not extra:
+        return None
+    full = {**(os.environ if env is None else env), **(extra or {})}
+    if argv is not None:
+        full["GIT_ALLOW_PROTOCOL"] = transport_list(argv, cwd)
+    return full
 
 
 def harden(argv, cwd=None, env=None, extra=None):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
-    process's) filtered, then `extra`, which the caller sets on purpose. Anything else comes back as it was given.
+    process's) filtered, then `extra`, which the caller sets on purpose. Every git, in a specs repo or not, runs with
+    GIT_ALLOW_PROTOCOL at https and ssh (file only for a path in TRUSTED_LOCAL or the loop home's record), so a remote
+    that is a local path, whose hooks would run here, is refused. Anything else comes back as it was given.
     Raises NotSet when the specs repo's config or hooks are refused."""
     argv = list(argv)
     named = os.path.basename(str(argv[0])).lower() if argv else ""
     if named in ("git", "git.exe"):
-        if argv[1:3] == HARDENED:  # run_in did it already
-            return argv, plain_env(env, extra)
         folder, word = git_target(argv, cwd)
+        if argv[1:3] == HARDENED:  # run_in did it already
+            return argv, plain_env(env, extra, argv, cwd)
         lead, cleaned = specs_git(folder, hooks=word != "config")
         if cleaned is None:
-            return argv, plain_env(env, extra)
-        return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
-                                             **(extra or {})}
+            return argv, plain_env(env, extra, argv, cwd)
+        pin = pinned(specs_top(folder)) if word not in ("init", "clone") else []
+        return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
+                                             **(extra or {}), "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
     where = os.path.abspath(cwd or os.getcwd())
     if argv and specs_top(where):
         lead, _ = specs_git(where)
         settings = (("core.fsmonitor", "false"), ("core.hooksPath", lead[-1].split("=", 1)[1]))
-        values = {"GIT_CONFIG_COUNT": str(len(settings))}
+        top = specs_top(where)
+        values = {"GIT_CONFIG_COUNT": str(len(settings)), "GIT_DIR": git_dirs(top)[0], "GIT_WORK_TREE": top}
         for number, (key, value) in enumerate(settings):
             values[f"GIT_CONFIG_KEY_{number}"], values[f"GIT_CONFIG_VALUE_{number}"] = key, value
         return argv, {**specs_env(env), **values, **(extra or {})}

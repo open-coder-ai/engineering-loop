@@ -7,6 +7,7 @@ import unittest
 import unittest.mock
 
 from guard_fixtures import AWS, GitCase, guard_scan
+import helpers  # noqa: F401  (sets the suite's own HOME and git config)
 
 SECRET = f'k = "{AWS}"\n'
 BIG = b"x" * 5_000_001

@@ -1,12 +1,34 @@
 """Shared helpers for the script tests: run a script, build a spec folder, build a git repo."""
+import atexit
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 import unittest
 
+def hermetic_environment():
+    """Give this process its own HOME, XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL (an empty file) and GIT_CONFIG_NOSYSTEM, and
+    drop every other git setting from its environment, so the person's own git config (signing, helpers, aliases) can
+    never change a test's result. Every test imports this module, so every test process runs under it."""
+    root = tempfile.mkdtemp(prefix="el-test-home-")
+    atexit.register(shutil.rmtree, root, True)
+    config = os.path.join(root, ".gitconfig")
+    with open(config, "w", encoding="utf-8"):
+        pass
+    for name in [name for name in os.environ if name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))]:
+        del os.environ[name]
+    for name in ("GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_SYSTEM", "GIT_DIR",
+                 "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ALLOW_PROTOCOL"):
+        os.environ.pop(name, None)
+    os.environ.update({"HOME": root, "USERPROFILE": root, "XDG_CONFIG_HOME": os.path.join(root, ".config"),
+                       "GIT_CONFIG_GLOBAL": config, "GIT_CONFIG_NOSYSTEM": "1"})
+    return root
+
+
+TEST_HOME = hermetic_environment()
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop", "scripts")
 
 

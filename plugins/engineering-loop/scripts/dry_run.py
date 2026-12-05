@@ -133,10 +133,13 @@ def record_sandbox(sandbox, token, lead="driver"):
     sandbox's marker file, so the report reads the lead from here."""
     with loop_paths.exclusive(loop_paths.home(), "the dry-run sandbox record"):
         found = sandbox_record()
+        origin = os.path.join(sandbox, "origin.git")
         if token is None:
             found.pop(sandbox, None)
+            loop_paths.forget_local_remote(origin)
         else:
             found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox), "lead": lead}
+            loop_paths.allow_local_remote(origin)  # the sandbox's own bare origin: the one local remote git may use
         loop_paths.replace_record(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
 
 
@@ -355,9 +358,14 @@ def sandbox_preflight(args):
     folder = os.path.realpath(args.folder)
     top = loop_paths.run_in(folder, ["rev-parse", "--show-toplevel"], capture_output=True, text=True,
                             encoding="utf-8", errors="replace", check=False).stdout.strip()
-    mark = loop_paths.run_in(top or folder, ["config", "engineeringloop.dryrun"], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", check=False).stdout.strip()
-    if not top or mark != "true" or not os.path.exists(os.path.join(os.path.dirname(top), MARKER)):
+    sandbox = os.path.dirname(os.path.realpath(top)) if top else ""
+    try:
+        with open(os.path.join(sandbox, MARKER), encoding="utf-8") as handle:
+            token = json.load(handle).get("token")
+    except (OSError, ValueError, AttributeError):
+        token = None
+    entry = sandbox_record().get(sandbox)  # the record in the loop home; the repo's own config decides nothing here
+    if not top or not isinstance(entry, dict) or not isinstance(token, str) or not token or entry.get("token") != token:
         raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
     found = check_backlog.approval_findings(check_backlog.folder_of(folder))
     for line in found:

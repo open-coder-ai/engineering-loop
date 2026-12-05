@@ -19,7 +19,7 @@ WRITES = ("echo x >> ~/.gitconfig", "cp a ~/.gitconfig", "printf x > $HOME/.gitc
           "tee ~/.config/git/config", "tee -a ~/.config/git/ignore", "sed -i s/a/b/ ~/.gitconfig",
           "mv a ~/.config/git/ignore", "install a ~/.gitconfig", "ln -s a ~/.gitconfig", "rm ~/.gitconfig",
           "{ echo x; } >> ~/.gitconfig", "cd ~ && echo x >> .gitconfig", "cd ~/.config/git && echo x > config",
-          "cp a ~/.*itconfig", "git config --global user.name x", "git config --global --unset user.name",
+          "cp a ~/.*itconfig", "git config --global --unset user.name",
           "git config --global --edit", "git -C . config --global alias.st '!sh'",
           "git config --file ~/.gitconfig filter.x.clean prog", "git config set --global core.pager prog",
           "git config --global --add include.path /x", "sh -c 'echo x >> ~/.gitconfig'",

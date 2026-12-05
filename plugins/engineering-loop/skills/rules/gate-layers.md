@@ -182,16 +182,47 @@ Each class of evasion found in the review rounds that is still open, once, with 
   - Still holds: a person's own git in the specs repo runs its hooks and config. The driver's and the step scripts' git
     there never reads the account's config: `GIT_CONFIG_GLOBAL` is the null device, `XDG_CONFIG_HOME` an empty folder of
     the loop's home, the system config is off. What of `~/.gitconfig` and the XDG file reaches it is passed as `-c`
-    options, listed by git as files and cut by an allow-list: `user.name`, `email`, `signingKey`, `useConfigOnly`,
-    `commit.gpgSign`, `tag.gpgSign`, `gpg.format`, the line-end and file-mode settings, and credential helpers only as
+    options, listed by git as files and cut by an allow-list: `user.name`, `email`, `useConfigOnly`, the line-end and
+    file-mode settings, and credential helpers only as
     the bare name of a built-in one (`store`, `cache`, `osxkeychain`, `manager`, `manager-core`, `libsecret`, in the
     order given, an empty reset included) or as `!gh auth git-credential`. A key the specs repo's own config sets wins.
     Every other key is dropped and named once on stderr: a person whose https push to the specs remote needs another
     helper, a `url.*.insteadOf` or an `http.*` setting must use ssh or a built-in helper for it.
+  - Commits and tags the driver or a step script makes in a specs repo are unsigned: it passes `commit.gpgsign=false`
+    and `tag.gpgsign=false` and never passes `user.signingkey`, `gpg.format` or any `gpg.*` program, because the signing
+    program belongs to the account and is not passed (a person who signs everywhere else still gets their identity on
+    a specs commit, and the commit does not fail with "cannot run ssh-keygen"). The settings are not reported as dropped.
+  - Every git the loop's scripts run (a specs repo or the production repo: the driver's fetch, pull and push, the
+    gate's own calls) has `GIT_ALLOW_PROTOCOL=https:ssh`, so a remote that is a local path or a `file://` address, whose
+    hooks (pre-receive, update, post-receive) would run on this machine, is refused. `file` is added only when every
+    local path the command or the repo's remote settings (`remote.*.url`, `pushurl`, `branch.*.remote`, `pushremote`,
+    `remote.pushDefault`) name is in `local-remotes.json` in the loop's home, which the driver writes (a dry run lists
+    its sandbox's own origin, and removes it when the sandbox is cleaned) or in the process's own list of a repo it
+    fetches from itself; the repo's config grants nothing, and the gate refuses a session's write to the record.
+  - The driver's git in a specs repo is pinned to the repo itself (`--git-dir` and `--work-tree` of the specs repo, and
+    `GIT_DIR` and `GIT_WORK_TREE` for a program such as `gh` run there), so a repository nested in a folder of the specs
+    repo is never discovered, whichever folder git is told to work in. A `.git` entry found anywhere under a specs repo
+    (other than its own) makes the first git command of a process refuse, with restore steps and nothing removed for
+    the person. The scan of `guard_scan.py --repo` and its blob readers are routed the same way.
+  - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
+    session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
+    `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,
+    `submodule`, `worktree` (other than `list`) and `grep` with `-O`; and a repository made anywhere inside a specs repo
+    (`init`, `clone`, `mkdir` or a write of any `.git` path below its top). The reads (`status`, `log`, `show`, `diff`,
+    `grep`) stay allowed. The path is judged by where it resolves, never by asking git, which would find the nested
+    repository first.
   - Still holds: the gate refuses a session's write to `~/.gitconfig`, `~/.config/git/**` and `$XDG_CONFIG_HOME/git/**`
     by Write and Edit and by the words of a command it can read (a redirect, a writer, `git config --global` or
     `--file` naming one); it does not see code in a script file or a path a program builds at run time, and the
-    person's own terminal is not gated.
+    person's own terminal is not gated. Allowed on purpose: `git config --global user.name <value>` and `user.email`
+    (nothing runs from them), and a `--global` write that goes to a file that is not the account's (a `HOME=` or
+    `GIT_CONFIG_GLOBAL=` word before the command, with a value the gate can read). Every other `--global` key and
+    every raw write to the files stays refused.
+  - Still holds: the forms of a write to the account's config that the gate cannot read ahead of time: a path built by
+    a substitution (`$(echo ~/.gitconfig)`, `~/.git$(echo config)`), a glob over the folder (`cp a ~/.config/g*/config`),
+    and a link made first and written through (`ln -s ~ h; echo >> h/.gitconfig`). Harmless to the loop's own git: the
+    runner reads nothing of the account's files but `user.name`, `user.email`, `useConfigOnly`, the line-end and
+    file-mode settings and built-in credential helper names, as `-c` options.
   - Still holds: a write target the gate cannot resolve (a variable, a substitution, a built word) is refused only
     where the line is in, or names, a specs repo, the loop's home or the grant folder; elsewhere it passes.
   - Still holds: a dry run's sandbox is the one `dry_run.py start` recorded in the loop's home; a repo's own
