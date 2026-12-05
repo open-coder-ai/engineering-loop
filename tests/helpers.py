@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 def hermetic_environment():
     """Give this process its own HOME, XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL (an empty file) and GIT_CONFIG_NOSYSTEM, and
@@ -30,6 +31,20 @@ def hermetic_environment():
 
 TEST_HOME = hermetic_environment()
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "engineering-loop", "scripts")
+
+
+def allow_remote(path, home=None):
+    """List a local bare remote in the loop home's record of local remotes (the driver's own mechanism); return path.
+
+    The loop's git allows no file transport except for a path in that record, so a test that builds a local bare
+    origin for the driver, a script or the gate to fetch from or push to lists it here, once, in the loop home that
+    code will see (home, or the process's own when none is given). Nothing in the scripts is relaxed for tests."""
+    if SCRIPTS not in sys.path:
+        sys.path.insert(0, SCRIPTS)
+    import loop_paths
+    with mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home} if home else {}):
+        loop_paths.allow_local_remote(path)
+    return path
 
 
 def run_script(name, *args, cwd=None, env=None, stdin=None):
