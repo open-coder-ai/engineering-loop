@@ -315,9 +315,11 @@ def diff(args):
     declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
     files = changed_files(args.repo, args.base, args.head)
-    packages, cannot, checked = check_dependencies.check_manifests(
+    packages, cannot, checked, notes = check_dependencies.check_manifests(
         args.repo, args.base, args.head, files, plan_text, args.task)
-    if checked and not packages and not cannot:
+    for note in notes:
+        print(f"not checked: {note}")
+    if checked and not packages and not cannot and "limit" not in notes:
         print(f"dependency check: every added package is named in {args.task}")
     for path, name in packages:
         print(f"UNDECLARED dependency in {path}: {name} is not named in the plan for {args.task}")
