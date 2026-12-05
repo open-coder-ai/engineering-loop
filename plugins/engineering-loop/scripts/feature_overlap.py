@@ -21,6 +21,7 @@ MAX_FILES = 20000
 MAX_BYTES = 8 * 1024 * 1024
 PARTIAL_KEY = "_partial"
 LOCKS_KEY = "_lock_problems"
+CUT_OFF = "cut off: the overlap check is partial; earlier overlaps kept"
 
 
 class Unreadable(Exception):
@@ -44,10 +45,13 @@ def git(repo, *args, stdout=None):
     else:
         options["stdout"] = stdout
     hooks = tempfile.mkdtemp(prefix="feature-overlap-hooks-")
-    flags = ["-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks}",
-             "-c", "core.sshCommand=", "-c", "core.pager="]
+    flags = ["-c", "core.fsmonitor=", "-c", f"core.hooksPath={hooks}",
+             "-c", "credential.helper=", "-c", "core.askPass=", "-c", "remote.origin.uploadpack=",
+             "-c", "remote.origin.receivepack=", "-c", "core.sshCommand=", "-c", "core.pager=",
+             "-c", "protocol.ext.allow=never"]
+    extra = {"GIT_ASKPASS": "true", "GIT_TERMINAL_PROMPT": "0"}
     try:
-        done = loop_paths.run_in(repo, args, flags=flags, env=loop_paths.specs_env(), **options)
+        done = loop_paths.run_in(repo, args, flags=flags, env=loop_paths.specs_env(), extra=extra, **options)
     except (OSError, ValueError, loop_paths.NotSet) as error:
         raise Unreadable(f"git could not run in {repo}: {error}") from error
     except Exception as error:
@@ -80,9 +84,17 @@ def default_base(repo):
     raise Unreadable(f"{repo} has no origin default branch (origin/HEAD, origin/main or origin/master) to compare with")
 
 
+def origin_url(repo):
+    """Return origin's URL read as data; fetch uses the URL, never the remote name its config can redefine."""
+    code, out = git(repo, "config", "--get", "remote.origin.url")
+    if code != 0 or not out.strip():
+        raise Unreadable(f"{repo} has no readable remote.origin.url")
+    return out.strip()
+
+
 def fetch(repo):
     """Fetch every loop/* branch of origin into the work checkout's remote-tracking refs; a failure is Unreadable."""
-    code, _ = git(repo, "fetch", "--quiet", "--no-tags", "origin", FETCH)
+    code, _ = git(repo, "fetch", "--quiet", "--no-tags", origin_url(repo), FETCH)
     if code != 0:
         raise Unreadable(f"git fetch origin 'refs/heads/loop/*' failed in {repo}; the overlap report needs the "
                          "branches")
@@ -144,7 +156,10 @@ def locked_by_split(paths):
     """Return ({split: set of files its tests-lock.json holds}, [problem lines]); an unreadable lock is a problem."""
     held, problems = {}, []
     for split, folder in sorted(loop_paths.split_dirs(paths).items()):
-        lock, problem = check_tests_locked.project_lock(folder)
+        try:
+            lock, problem = check_tests_locked.project_lock(folder)
+        except SystemExit as error:
+            raise Unreadable(f"cannot read lock file of {split}: status {error.code}") from error
         if problem:
             problems.append(f"lock file unreadable: {split}")
         held[split] = set(check_tests_locked.locked_files(lock)) if lock else set()
@@ -190,7 +205,7 @@ def inline_code(text):
 
 def clean_text(text):
     """Return text with control and format characters escaped as ?."""
-    return "".join("?" if unicodedata.category(char) in ("Cc", "Cf") else char for char in str(text))
+    return "".join("?" if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") else char for char in str(text))
 
 
 def safe_name(path):
@@ -253,7 +268,14 @@ def apply(status, found):
         if not isinstance(entry, dict):
             continue
         lines = [summary(one) for one in overlaps]
-        if lines or "overlaps" in entry:
+        if found.get(PARTIAL_KEY):
+            before = entry.get("overlaps") if isinstance(entry.get("overlaps"), list) else []
+            lines = before + [line for line in lines if line not in before]
+            if CUT_OFF not in lines:
+                lines.append(CUT_OFF)
+            changed = changed or entry.get("overlaps") != lines
+            entry["overlaps"] = lines
+        elif lines or "overlaps" in entry:
             changed = changed or entry.get("overlaps") != lines
             entry["overlaps"] = lines
     return changed

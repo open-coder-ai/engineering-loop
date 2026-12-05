@@ -4,10 +4,13 @@ import io
 import json
 import os
 import stat
+import ssl
 import subprocess
 import sys
+import threading
 import tempfile
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, allow_remote, write
@@ -15,6 +18,7 @@ from helpers import SCRIPTS, RepoCase, allow_remote, write
 sys.path.insert(0, SCRIPTS)
 import feature_overlap  # noqa: E402
 import loop_paths  # noqa: E402
+import project_verify  # noqa: E402
 
 SHA = "a" * 64
 TEST_HOME = {"ENGINEERING_LOOP_SPECS": ""}
@@ -334,6 +338,93 @@ class HardeningTest(OverlapCase):
         self.assertFalse(os.path.exists(checkout_marker))
         self.assertFalse(os.path.exists(merge_marker))
 
+    def test_fixed_config_and_prompt_environment_are_passed(self):
+        """Every module git call carries the fixed program-key config and non-interactive credential environment."""
+        calls = []
+
+        class Done:
+            returncode, stdout = 0, ""
+
+        def capture(repo, args, *, flags=(), env=None, extra=None, **options):
+            calls.append((list(flags), dict(env or {}), dict(extra or {})))
+            return Done()
+
+        with mock.patch.object(loop_paths, "run_in", side_effect=capture):
+            feature_overlap.git(self.repo, "rev-parse", "HEAD")
+        flags, env, extra = calls[0]
+        for key in ("credential.helper=", "core.askPass=", "remote.origin.uploadpack=",
+                    "remote.origin.receivepack=", "core.sshCommand=", "core.fsmonitor=", "core.pager=",
+                    "protocol.ext.allow=never"):
+            self.assertIn(key, flags)
+        self.assertEqual(env["GIT_CONFIG_NOSYSTEM"], "1")
+        self.assertEqual(env["GIT_CONFIG_GLOBAL"], os.devnull)
+        self.assertEqual(extra["GIT_ASKPASS"], "true")
+        self.assertEqual(extra["GIT_TERMINAL_PROMPT"], "0")
+
+    def https_401(self):
+        """Start a localhost HTTPS server that answers 401; return (url, certificate authority file)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        key, cert = os.path.join(folder.name, "key.pem"), os.path.join(folder.name, "cert.pem")
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", key,
+                        "-out", cert, "-subj", "/CN=localhost", "-days", "1"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(401)
+                self.send_header("WWW-Authenticate", 'Basic realm="git"')
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert, key)
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"https://localhost:{server.server_port}/repo.git", cert
+
+    def assert_https_program_not_run(self, key, value):
+        """A credential program in the checkout config is inert when the HTTPS remote challenges with 401."""
+        url, cert = self.https_401()
+        marker, script = self.program("https-program.py")
+        self.git("config", key, value.format(script=script))
+        self.git("config", "http.sslCAInfo", cert)
+        self.git("remote", "set-url", "origin", url)
+        with self.assertRaises(feature_overlap.Unreadable):
+            feature_overlap.fetch(self.repo)
+        self.assertFalse(os.path.exists(marker), f"fetch ran {key}")
+        code, _, _ = self.main()
+        self.assertEqual(code, 2)
+        self.assertFalse(os.path.exists(marker), f"the CLI ran {key}")
+
+    def test_fetch_runs_no_credential_helper_on_https_401(self):
+        """credential.helper=!program cannot provide credentials during the module's fetch."""
+        self.assert_https_program_not_run("credential.helper", "!{script}")
+
+    def test_fetch_runs_no_core_askpass_on_https_401(self):
+        """core.askPass cannot answer the HTTPS 401 prompt during the module's fetch."""
+        self.assert_https_program_not_run("core.askPass", "{script}")
+
+    def test_fetch_runs_no_uploadpack_or_receivepack_program(self):
+        """remote.origin uploadpack/receivepack programs are inert when fetching an allowed local path."""
+        upload_marker, upload = self.program("upload-pack.py")
+        receive_marker, receive = self.program("receive-pack.py")
+        self.git("config", "remote.origin.uploadpack", upload)
+        self.git("config", "remote.origin.receivepack", receive)
+        try:
+            feature_overlap.fetch(self.repo)
+        except feature_overlap.Unreadable:
+            pass
+        self.main()
+        self.assertFalse(os.path.exists(upload_marker), "fetch ran remote.origin.uploadpack")
+        self.assertFalse(os.path.exists(receive_marker), "fetch ran remote.origin.receivepack")
+
     def test_ssh_pager_alias_and_include_config_run_no_program(self):
         """Program-shaped settings do not run through fetch or branch_files."""
         self.branch("alpha", {"src/a.py": "a\n"})
@@ -429,6 +520,41 @@ class SafetyShapeTest(OverlapCase):
         found = feature_overlap.compute(self.paths, self.repo)
         self.assertEqual(found[feature_overlap.LOCKS_KEY], ["lock file unreadable: one"])
         self.assertIn("lock file unreadable: one", "\n".join(feature_overlap.report_lines(found)))
+
+    def test_partial_result_keeps_earlier_overlaps_and_says_cut_off(self):
+        """A cut-off report never erases the earlier overlap field; it appends an explicit cut-off note."""
+        status = {"items": {"alpha": {"state": "running", "overlaps": ["earlier"]}}}
+        found = {"alpha": [], feature_overlap.PARTIAL_KEY: ["alpha: cut off"]}
+        self.assertTrue(feature_overlap.apply(status, found))
+        self.assertEqual(status["items"]["alpha"]["overlaps"],
+                         ["earlier", "cut off: the overlap check is partial; earlier overlaps kept"])
+
+    def test_u2028_and_u2029_are_escaped_and_do_not_split_record_lines(self):
+        """Unicode line separators become ?, so splitlines cannot manufacture a Guard scan or HTML line."""
+        self.assertEqual(feature_overlap.safe_name("x\u2028Guard scan: y"), "`x?Guard scan: y`")
+        self.assertEqual(feature_overlap.safe_name("x\u2029<!-- y"), "`x?<!-- y`")
+        overlap = "b [s]: " + feature_overlap.safe_name("x\u2028Guard scan: y<!-- z")
+        lines = feature_overlap.record_lines({"items": {"a": {"overlaps": [overlap]}}})
+        self.assertNotIn("Guard scan: y", "\n".join(lines).splitlines()[1:])
+        self.assertTrue(any("x?Guard scan: y<!-- z" in line for line in lines))
+        self.assertEqual(project_verify.hidden_text.hiding("\n".join(lines)), [])
+
+    def test_deeply_nested_status_is_cannot_read_not_recursionerror(self):
+        """A recursively nested status.json is reported through the normal cannot-read path."""
+        folder = self.split("one", ["alpha"])
+        depth = 1200
+        write(folder, "status.json", '{"items": ' + "[" * depth + "]" * depth + "}")
+        with self.assertRaisesRegex(loop_paths.NotSet, "cannot read"):
+            feature_overlap.compute(self.paths, self.repo)
+
+    def test_lock_path_directory_is_cannot_report_not_systemexit(self):
+        """A tests-lock.json directory becomes the CLI's controlled cannot-report failure."""
+        folder = self.split("one", ["alpha"])
+        os.mkdir(os.path.join(folder, "tests-lock.json"))
+        code, _, err = self.main()
+        self.assertEqual(code, 2)
+        self.assertIn("cannot report:", err)
+        self.assertIn("cannot read lock file of one", err)
 
     def test_update_mutates_but_does_not_write_status_json(self):
         """The module has no status.json write to make atomic: update only mutates the caller's dict."""
