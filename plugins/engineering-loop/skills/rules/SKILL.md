@@ -94,8 +94,8 @@ output back to the **same agent** to fix; it counts as one of the fix rounds.
 
 ## Check scripts
 Python scripts (standard library only) in `scripts/` at the plugin root, two folders above each stage's
-`SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go and reserves a run's number,
-`select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
+`SKILL.md`, do the work that is exact: `loop_paths.py` says where the specs go, `loop_features.py` reserves a
+feature name, `select_checks.py` picks the check packs for a task, `merge_policy.py` prints the merge policy, and
 `check_coverage.py`, `check_sizing.py`, `check_tests_locked.py`, `verify_record.py`, `collect_run_summary.py` and
 `loop_gate.py` do the checks. Each stage names the one to run and when; `--help` lists the arguments. The stages write
 the path as `${CLAUDE_SKILL_DIR}/../../scripts/`; where your tool does not fill that in, `${CLAUDE_SKILL_DIR}` is the
@@ -231,7 +231,7 @@ Two repos, never mixed:
   there, in this project's folder. One specs repo can serve many projects.
 
 `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" show`, run in the production repo, prints the specs repo,
-the project folder, the settings file, the production key and the next spec number. If it says no specs repo is
+the project folder, the settings file and the production key. If it says no specs repo is
 set, follow the setup skill. If it says the folder belongs to another production repo, or that two spec folders
 share a number, stop and tell the user: never pick one. In the specs repo:
 - `[project]` is the production repo's name: the last part of its `origin` address, or its folder name when it
@@ -275,8 +275,8 @@ share a number, stop and tell the user: never pick one. In the specs repo:
   [spec-folder]/verify.md [spec-folder]/run-summary.md [spec-folder]/claim` (only the ones that exist; never
   `[project]/.production-key`), then
   `git -C [specs repo] commit -m "[project] [feature]: [stage]" -- [the same files]`, `push`. Never `commit` without
-  the `--` and the files, never `commit -a` or `--amend`, never `add [project]`, `add .` or `add -A`, never
-  `stash` or `reset` in the specs repo, never write or stage a file outside `[spec-folder]`, and never stage `.run/`.
+  the `--` and the files, never `commit -a` or `--amend`. Never `add [project]` or `add -A`, and never stage `.run/`;
+  also never `add .`, never `stash` or `reset` in the specs repo, and never write or stage a file outside `[spec-folder]`.
   If the push is refused because the remote moved,
   `git -C [specs repo] pull --no-rebase` and push again; never force-push. With no remote,
   commit only. Direct commits are the person's choice for the specs repo; the hard stop about the default branch is

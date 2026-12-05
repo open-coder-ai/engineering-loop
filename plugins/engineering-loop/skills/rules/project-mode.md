@@ -17,8 +17,8 @@ change nothing else. As its last act, in every outcome, an item run writes `[spe
 (`reason` is one line when the state is not merged; `commit` is null when nothing was pushed). Anything
 that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
-A split is started from the production repo with `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start
---split [split]` by the project lead (its skill), or with `project_run.py start --split [split]`, the driver's own
+A split is started from the production repo with python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start
+--split [split] by the project lead (its skill), or with project_run.py start --split [split], the driver's own
 loop, which a person runs in their own terminal; when a background command ends before the driver, `status` then
 `resume` carries on. The driver starts one fresh session per feature
 and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`, each with
@@ -68,6 +68,7 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   what an approved feature's Must line requires, that feature and line (for example `csv-export Must`). Never cite a
   Must line that is not this feature's, as `spec.md` states it, and never cite one whose text does not require the
   decision, or cite one for a decision that goes beyond it: it needs an ID in `decisions.md`, or the item parks.
+  Layout 1 only, migrated by P8: Never mark a decision "architectural impact: yes" without citing an ID in `decisions.md` or, when its only effect is what an approved backlog item's Must line requires, that item and line (for example `W003 Must`). Never cite a Must line that is not this item's, as `spec.md` states it, and never cite one whose text does not require the decision, or cite one for a decision that goes beyond it: it needs an ID in `decisions.md`, or the item parks. In layout 2 the feature rule above replaces both sentences.
 - **SPEC GAP.** A finding that a requirement cannot be met as written parks the item: `result.json` `parked`, the
   finding as the reason. Never re-spec unattended.
 - **Build.** `select_checks.py` also reads `[split]/checks/`. A guardrail refusal that asks for a person parks that
@@ -123,8 +124,8 @@ What these do and do not prove, plainly:
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
 - The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [split folder]` prints its header, `check [split folder]` refuses it when stale or unequal to `status.json`.
   `finish` writes its header lines and closes the split at the branch head, so no feature runs until a person's
-  `project_step.py reopen --split [split]` (the next `finish` writes a new record); after the final pull request
-  merges, a person's `loop_features.py ship [split]` ends the split. The record is outside the approval hash. `check`
+  project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull request
+  merges, a person's loop_features.py ship [split] ends the split. The record is outside the approval hash. `check`
   vouches for the head, the approval and lock hashes, the feature table against the approved feature files and `status.json`,
   the merged commits on the branch and the human-check table against the approved `human-checks.md`; the command, goal
   and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the feature rows and the
