@@ -842,8 +842,6 @@ UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack",
                          "filter-branch"})
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                "sequencer")
-INDEX_WRITERS = frozenset({"add", "commit", "checkout", "switch", "restore", "reset", "rm", "mv", "update-index",
-                           "read-tree", "apply", "clean"})
 LOOSE = re.compile(r"^[0-9a-f]{2}/[0-9a-f]{38,62}$")
 PACKED = re.compile(r"^pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)$")
 SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow", os.path.join("info", "exclude"))
@@ -986,8 +984,6 @@ class Snapshot:
                 self.originals["config"] = self.config
                 self.sync("config", new)
             for rel, data in self.private_now().items():
-                if rel == "index" and self.word not in INDEX_WRITERS:
-                    continue
                 self.sync(rel, data)
             for rel in set(self.originals) - set(self.private_now()) - {"config"}:
                 self.sync(rel, None)
