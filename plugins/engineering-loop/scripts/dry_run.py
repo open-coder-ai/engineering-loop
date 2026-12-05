@@ -136,11 +136,13 @@ def record_sandbox(sandbox, token, lead="driver"):
         origin = os.path.join(sandbox, "origin.git")
         if token is None:
             found.pop(sandbox, None)
-            loop_paths.forget_local_remote(origin)
         else:
             found[sandbox] = {"token": token, "parent": os.path.dirname(sandbox), "lead": lead}
-            loop_paths.allow_local_remote(origin)  # the sandbox's own bare origin: the one local remote git may use
         loop_paths.replace_record(os.path.join(loop_paths.home(), SANDBOXES), json.dumps(found, indent=1) + "\n")
+    if token is None:  # after the lock above is let go: these take the same lock
+        loop_paths.forget_local_remote(origin)
+    else:
+        loop_paths.allow_local_remote(origin)  # the sandbox's own bare origin: the one local remote git may use
 
 
 def refuse_unproven(sandbox):

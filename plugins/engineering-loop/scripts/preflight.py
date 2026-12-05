@@ -652,6 +652,7 @@ def check_hooks(ctx):
 def probe_clone(root, where):
     """Make a bare-bones clone of the production repo on a loop branch, with the same origin; return its path."""
     clone = os.path.join(where, "clone")
+    loop_paths.trust_local(root)  # the repo under check: its local path is the driver's own
     done = loop_paths.run_in(where, ["clone", "-q", "--shared", "--no-checkout", root, clone], capture_output=True,
                              text=True, encoding="utf-8", errors="replace", check=False, timeout=300)
     if done.returncode != 0:

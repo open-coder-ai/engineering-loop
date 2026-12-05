@@ -164,6 +164,7 @@ def prepare(repo, commit, into):
     except OSError as error:
         stop(f"a checkout cannot be created in {parent}: {error.strerror}")
     token = secrets.token_hex(16)
+    loop_paths.trust_local(top)  # the driver's own repo: its local path is a remote this process chose
     try:
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)
         if git(target, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:

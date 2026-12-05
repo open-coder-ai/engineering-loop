@@ -82,6 +82,7 @@ def checkout(repo, folder, commit, steps=None):
     The checkout's HEAD must be the commit, so a ref that moved meanwhile changes nothing that runs.
     """
     tree = os.path.join(folder, "tree")
+    loop_paths.trust_local(repo)  # the production repo this process was told to copy
     code, output = git(folder, "clone", "--quiet", "--no-checkout", "--no-hardlinks", repo, tree)
     if code != 0:
         raise Failed(f"cannot make a fresh checkout: {output}")
