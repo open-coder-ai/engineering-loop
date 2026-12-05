@@ -275,14 +275,21 @@ def run_in_time(*args, **kwargs):
             raise OutOfTime("the hook's time is used up")
         kwargs["timeout"] = min(kwargs.get("timeout") or left, left)
     command = args[0] if args else kwargs.get("args")
+
+    def end(ok=True):
+        """Nothing to end: no snapshot was made."""
     if isinstance(command, (list, tuple)) and command:  # git, or a program run in a specs repo, only as loop_paths says
-        argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"))
+        argv, env, end = loop_paths.harden_run(command, kwargs.get("cwd"), kwargs.get("env"))
         args, kwargs = (argv, *args[1:]) if args else args, {**kwargs, "env": env, **({} if args else {"args": argv})}
     try:
-        return RUN_PROCESS(*args, **kwargs)
-    except subprocess.TimeoutExpired:
-        CLOCK["expired"] = True
+        done = RUN_PROCESS(*args, **kwargs)
+    except BaseException as error:
+        end(False)
+        if isinstance(error, subprocess.TimeoutExpired):
+            CLOCK["expired"] = True
         raise
+    end(True)
+    return done
 
 
 class within:

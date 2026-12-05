@@ -112,13 +112,12 @@ def cut(tree):
     Nothing is changed unless the git folder and the common git folder git resolves for the tree both lie inside the
     tree (a .git/commondir can name another repository's): never another repository.
     """
-    code, folder = git(tree, "rev-parse", "--absolute-git-dir")
-    if code != 0:
-        raise Failed(f"cannot find the checkout's .git: {folder}")
-    code, common = git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    if code != 0:
-        raise Failed(f"cannot find the checkout's common git folder: {common}")
-    for name, path in (("git folder", folder), ("common git folder", common)):
+    try:  # the real git folder, as the loop's own reader validated it (git itself answers with its private copy)
+        found = loop_paths.git_dirs(tree)
+    except loop_paths.NotSet as error:
+        raise Failed(str(error)) from error
+    folder = found[0]
+    for name, path in (("git folder", folder), ("common git folder", found[-1])):
         if not within(path, tree):
             raise Failed(f"the checkout's {name} {path} is outside the checkout {tree}; nothing was changed")
     for command in (("remote", "set-url", "origin", NO_REMOTE), ("remote", "set-url", "--push", "origin", NO_REMOTE)):

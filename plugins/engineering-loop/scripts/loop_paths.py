@@ -1,5 +1,6 @@
 """Say where a production repo's specs live: the specs repo the person chose, outside the production repo."""
 import argparse
+import atexit
 import contextlib
 import json
 import os
@@ -427,6 +428,31 @@ def specs_env(source=None):
     return env
 
 
+def parsed_config(data, name="config"):
+    """Return [(key, value)] of the config bytes given (git lists them from a private copy, so nothing in them runs and
+    git reads exactly these bytes), None when git cannot read them."""
+    with tempfile.TemporaryDirectory() as scratch:
+        copy = os.path.join(scratch, name)
+        with open(copy, "wb") as handle:
+            handle.write(data)
+        done = RAW_RUN(["git", "config", "--file", copy, "--list", "-z"], capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", check=False, timeout=30, env=specs_env())
+    if done.returncode != 0:
+        return None
+    return [tuple(entry.partition("\n")[::2]) for entry in done.stdout.split("\0") if entry.partition("\n")[0]]
+
+
+def bytes_refusal(data, path, top, base):
+    """Return the refusal text for config bytes (a key outside ALLOWED_KEYS, a helper address, unreadable), or None."""
+    pairs = parsed_config(data)
+    if pairs is None:
+        return PLANTED.format(config=path, top=top, key="(a setting it cannot read)", hooks=f"{base}/hooks")
+    for key, value in pairs:
+        if not ALLOWED_KEYS.match(key) or (LOCATES.match(key) and HELPER.search(value)):
+            return PLANTED.format(config=path, top=top, key=key, hooks=f"{base}/hooks")
+    return None
+
+
 def config_entries(top):
     """Return ([(config file, its git folder, key, value)] of the specs repo's config and config.worktree in its git
     folder and its commondir, the (file, folder) that could not be read or None). Each file is read on its own, with
@@ -438,18 +464,10 @@ def config_entries(top):
             data = regular_bytes(path, top)  # a link, pipe or other special file is refused here, never read
             if data is None:
                 continue
-            with tempfile.TemporaryDirectory() as scratch:  # git reads the bytes checked here, not the path again
-                copy = os.path.join(scratch, name)
-                with open(copy, "wb") as handle:
-                    handle.write(data)
-                done = RAW_RUN(["git", "config", "--file", copy, "--list", "-z"], capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", check=False, timeout=30, env=specs_env())
-            if done.returncode != 0:
+            pairs = parsed_config(data, name)
+            if pairs is None:
                 return found, (path, base)
-            for entry in done.stdout.split("\0"):
-                key, _, value = entry.partition("\n")
-                if key:
-                    found.append((path, base, key, value))
+            found.extend((path, base, key, value) for key, value in pairs)
     return found, None
 
 
@@ -568,6 +586,8 @@ def guard(top, nested=True):
     written by the loop after the first command. A driver verify checkout (not nested) is read again at every command,
     because the loop itself writes allow-listed keys there (a branch's upstream, a remote) and a session's tests run in
     it: what is refused is a key outside the list, whenever it was written, never a change as such."""
+    if top in QUARANTINED:
+        raise NotSet(f"{top}: {CHANGED_WHILE} Remove it and run the step again (the driver clones it afresh).")
     if not nested:
         planted = config_refusal(top)
         if planted:
@@ -602,7 +622,9 @@ def specs_git(repo, hooks=True, fresh=False):
     top = place or specs_top(repo)
     if top is None:
         return [], None
-    if not fresh:
+    if fresh:
+        QUARANTINED.discard(top)  # cloned afresh: what was refused is gone
+    else:
         guard(top, nested=place is None)
     lead = [*FSMONITOR_OFF, *UNSIGNED, *account_args(top),
             *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])]
@@ -768,7 +790,7 @@ def plain_env(env, extra, argv=None, cwd=None):
     return full
 
 
-def harden(argv, cwd=None, env=None, extra=None):
+def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
     process's) filtered, then `extra`, which the caller sets on purpose. Every git, in a specs repo or not, runs with
@@ -787,9 +809,18 @@ def harden(argv, cwd=None, env=None, extra=None):
             lead, cleaned = specs_git(into, fresh=True)  # a verify checkout being cloned: hardened from its first git
         if cleaned is None:
             return argv, plain_env(env, extra, argv, cwd)
-        pin = pinned_in(folder) if word not in ("init", "clone") else []
+        top = driver_checkout(folder) or specs_top(folder)
+        snap = None
+        if snapshot and word not in ("init", "clone") and top is not None:
+            if word in UNSUPPORTED:
+                raise NotSet(f"git {word} is not run in {top} (a specs repo or a verify checkout): it keeps state in "
+                             "the git folder that the loop's private copy of it cannot carry back. Run it yourself.")
+            snap = Snapshot(top, word)
+            SNAPSHOTS[snap.folder] = snap
+        pin = pinned_in(folder) if word not in ("init", "clone") and snap is None else []
         return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
-                                             **(extra or {}), "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
+                                             **(extra or {}), **(snap.env() if snap else {}),
+                                             "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
     where = os.path.abspath(cwd or os.getcwd())
     if argv and specs_top(where):
         lead, _ = specs_git(where)
@@ -803,15 +834,179 @@ def harden(argv, cwd=None, env=None, extra=None):
 
 
 GIT_LIMIT = 900  # seconds a driver git command may run when its caller sets no timeout
-CHANGED_WHILE = ("a config of the repository was replaced while git ran in it and now holds a setting the loop does "
-                 "not write; a program may have run in that window.")
+CHANGED_WHILE = ("a config of the repository was replaced while git ran in it; the repository is refused until the "
+                 "driver clones it again (a program may have run if the replacement held a setting).")
+QUARANTINED = set()  # repositories whose config was replaced during a command: refused until cloned again
+SNAPSHOTS = {}  # private git folder -> the Snapshot a hardened command runs on, until finish or discard
+UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "rebase", "merge", "pull",
+                         "stash", "cherry-pick", "revert", "am", "bisect", "replace", "filter-branch"})
+INDEX_WRITERS = frozenset({"add", "commit", "checkout", "switch", "restore", "reset", "rm", "mv", "update-index",
+                           "read-tree", "apply", "clean"})
+LOOSE = re.compile(r"^[0-9a-f]{2}/[0-9a-f]{38,62}$")
+PACKED = re.compile(r"^pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)$")
+SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow", os.path.join("info", "exclude"))
 
 
-CHANGED_WHILE_CLEAN = ("a config of the repository was replaced while a git command that writes no config ran in it; "
-                       "if the replacement held a program setting, it may have run. Look at the repository's config "
-                       "and its writer (`ls -la` of its .git), then run the step again:")
-CONFIG_WRITERS = frozenset({"config", "remote", "branch", "checkout", "switch", "clone", "init", "fetch", "push",
-                            "pull", "worktree", "submodule", "gc", "maintenance", "reset", "merge", "rebase"})
+class Snapshot:
+    """One git command's private git folder: the checked config bytes, HEAD, refs, index and a private object folder
+    that reaches the real objects read-only. Git never opens a repository-controlled config path; what the command
+    changed is synced back (never over a file that changed meanwhile) by `finish`."""
+
+    def __init__(self, top, word):
+        """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
+        folders = git_dirs(top)
+        if len(folders) != 1:
+            what = "a linked worktree (a commondir)"
+            raise NotSet(SPECIAL.format(path=os.path.join(top, ".git"), top=top, what=what))
+        self.top, self.word, self.real = top, word, folders[0]
+        self.config = regular_bytes(os.path.join(self.real, "config"), top) or b""
+        planted = bytes_refusal(self.config, os.path.join(self.real, "config"), top, self.real)
+        if planted:
+            raise NotSet(planted)
+        self.signature = config_signature(top)
+        self.folder = tempfile.mkdtemp(prefix="loop-git-")
+        self.originals = {}
+        try:
+            self.fill()
+        except BaseException:
+            shutil.rmtree(self.folder, ignore_errors=True)
+            raise
+
+    def fill(self):
+        """Copy what git needs into the private folder and remember each file as it was."""
+        self.put_private("config", self.config)
+        for name in SNAP_FILES:
+            data = regular_bytes(os.path.join(self.real, name), self.top)
+            self.originals[name] = data
+            if data is not None:
+                self.put_private(name, data)
+        must_be_folder(os.path.join(self.real, "objects"), self.top)
+        os.makedirs(os.path.join(self.folder, "objects", "info"))
+        with open(os.path.join(self.folder, "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
+            handle.write(os.path.join(self.real, "objects") + "\n")
+        for kind in ("heads", "tags"):
+            os.makedirs(os.path.join(self.folder, "refs", kind), exist_ok=True)
+        refs = os.path.join(self.real, "refs")
+        must_be_folder(refs, self.top)
+        for folder, names, files in os.walk(refs):
+            for name in names:
+                must_be_folder(os.path.join(folder, name), self.top)
+            for name in files:
+                path = os.path.join(folder, name)
+                rel = os.path.relpath(path, self.real)
+                data = regular_bytes(path, self.top)
+                self.originals[rel] = data
+                self.put_private(rel, data or b"")
+
+    def put_private(self, rel, data):
+        """Write one file of the private folder."""
+        path = os.path.join(self.folder, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
+
+    def env(self):
+        """Return the environment variables that point git at the private folder."""
+        return {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
+                os.path.join(self.folder, "objects"), "GIT_OPTIONAL_LOCKS": "0"}
+
+    def private_now(self):
+        """Return {relative name: bytes} of every file git may have changed in the private folder (config excepted)."""
+        now = {}
+        for name in SNAP_FILES:
+            now[name] = self.read_private(name)
+        for folder, _names, files in os.walk(os.path.join(self.folder, "refs")):
+            for name in files:
+                rel = os.path.relpath(os.path.join(folder, name), self.folder)
+                now[rel] = self.read_private(rel)
+        return now
+
+    def read_private(self, rel):
+        """Return one private file's bytes (None when absent); NotSet when it is not a regular file."""
+        return regular_bytes(os.path.join(self.folder, rel), self.top)
+
+    def sync(self, rel, new):
+        """Write what the command changed in one file back to the real git folder, never over a newer change."""
+        path = os.path.join(self.real, rel)
+        before = self.originals.get(rel)
+        if new == before:
+            return
+        if regular_bytes(path, self.top) != before:
+            raise NotSet(f"{path} changed while git ran in {self.top}, so what the command did to it is not applied; "
+                         "run the step again.")
+        if new is None:
+            os.remove(path)
+            return
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        must_be_folder(os.path.dirname(path), self.top)
+        temporary = f"{path}.loop-{uuid.uuid4().hex[:8]}"
+        with open(temporary, "wb") as handle:
+            handle.write(new)
+        os.replace(temporary, path)
+
+    def objects(self):
+        """Copy the objects the command wrote into the real object folder (names checked, an existing file kept)."""
+        root = os.path.join(self.folder, "objects")
+        for folder, _names, files in os.walk(root):
+            for name in sorted(files, key=lambda item: item.endswith(".idx")):
+                path = os.path.join(folder, name)
+                rel = os.path.relpath(path, root).replace(os.sep, "/")
+                if rel.startswith("info/") or not (LOOSE.match(rel) or PACKED.match(rel)):
+                    continue
+                target = os.path.join(self.real, "objects", *rel.split("/"))
+                if os.path.lexists(target) or not stat.S_ISREG(os.lstat(path).st_mode):
+                    continue
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                temporary = f"{target}.loop-{uuid.uuid4().hex[:8]}"
+                shutil.copyfile(path, temporary)
+                os.chmod(temporary, 0o444)
+                os.replace(temporary, target)
+
+    def finish(self):
+        """Apply what the command changed (config only if the new bytes pass the allow-list), then delete the folder."""
+        try:
+            replaced = config_signature(self.top) != self.signature
+            new = self.read_private("config") or b""
+            if replaced:
+                QUARANTINED.add(self.top)
+                raise NotSet(f"{CHANGED_WHILE} {self.top}")
+            if new != self.config:
+                planted = bytes_refusal(new, os.path.join(self.real, "config"), self.top, self.real)
+                if planted:
+                    raise NotSet(planted)
+                self.originals["config"] = self.config
+                self.sync("config", new)
+            for rel, data in self.private_now().items():
+                if rel == "index" and self.word not in INDEX_WRITERS:
+                    continue
+                self.sync(rel, data)
+            for rel in set(self.originals) - set(self.private_now()) - {"config"}:
+                self.sync(rel, None)
+            self.objects()
+        finally:
+            self.discard()
+
+    def discard(self):
+        """Delete the private folder."""
+        SNAPSHOTS.pop(self.folder, None)
+        shutil.rmtree(self.folder, ignore_errors=True)
+
+
+def harden_run(argv, cwd=None, env=None, extra=None):
+    """Like harden, and also return end(ok): the call that syncs back (ok) or drops the snapshot this call made, a no-op
+    when it made none. A caller runs the process, then calls end(True), or end(False) when it failed."""
+    made = set(SNAPSHOTS)
+    argv, full = harden(argv, cwd, env, extra, snapshot=True)
+    mine = [SNAPSHOTS[key] for key in set(SNAPSHOTS) - made]
+
+    def end(ok=True):
+        """End the command: apply what it changed to the repository, or discard it."""
+        for snapshot in mine:
+            snapshot.finish() if ok else snapshot.discard()
+    return argv, full, end
+
+
+atexit.register(lambda: [snapshot.discard() for snapshot in list(SNAPSHOTS.values())])
 
 
 def config_signature(top):
@@ -832,22 +1027,19 @@ def config_signature(top):
 
 
 def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
-    """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo hardened as harden says: no
-    hooks, no program, a cleaned environment. `flags` go before -C; `env` replaces the environment; `extra` is added to
-    it after the cleaning. A refusal raises NotSet."""
-    argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra)
-    watched = driver_checkout(repo) or specs_top(repo)
-    if watched is None:
-        return subprocess.run(argv, env=full, **options)
-    options.setdefault("timeout", GIT_LIMIT)  # a pipe where git reads HEAD, the index or info/* must not hang it
-    before = config_signature(watched)
-    done = subprocess.run(argv, env=full, **options)
-    if config_signature(watched) != before:
-        planted = config_refusal(watched)
-        if planted:
-            raise NotSet(f"{CHANGED_WHILE} {planted}")
-        if not args or args[0] not in CONFIG_WRITERS:  # a command that writes no config found it replaced anyway
-            raise NotSet(f"{CHANGED_WHILE_CLEAN} {watched}")
+    """Run git (subprocess.run) on a repo with `args` after `-C repo`; in a specs repo or a driver verify checkout it is
+    hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
+    folder, so git never re-opens the repository's own config. `flags` go before -C; `env` replaces the environment;
+    `extra` is added to it after the cleaning. A refusal raises NotSet."""
+    argv, full, end = harden_run(["git", *flags, "-C", repo, *args], None, env, extra)
+    if driver_checkout(repo) is not None or specs_top(repo) is not None:
+        options.setdefault("timeout", GIT_LIMIT)  # a pipe where git reads HEAD, the index or info/* must not hang it
+    try:
+        done = subprocess.run(argv, env=full, **options)
+    except BaseException:
+        end(False)
+        raise
+    end(True)
     return done
 
 

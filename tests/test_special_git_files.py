@@ -41,7 +41,8 @@ class Special(Base):
         if os.path.lexists(path):
             os.remove(path)
         os.mkfifo(path)
-        writer = subprocess.Popen([sys.executable, "-c", FEED, path, text], stderr=subprocess.DEVNULL)
+        writer = subprocess.Popen([sys.executable, "-c", FEED, path, text], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
         self.addCleanup(writer.wait)
         self.addCleanup(writer.kill)
 
@@ -286,50 +287,108 @@ class Forms(Special):
         self.assertEqual(loop_paths.git_dirs(checkout), [moved])
 
 
-class ReplacedWhileGitRuns(Special):
-    """A concurrent writer replaces the config while git runs: git re-opens the path, so a program may run before
-    anything can stop it. What the driver does is refuse the command (it never answers as if nothing happened)."""
+class Snapshot(Special):
+    """git runs on a private copy of the git folder: what the command did is applied to the real one, a config only
+    when it passes the allow-list, and a repository whose config was replaced during a command is refused afterwards."""
 
-    def swapped_run(self, checkout, then):
-        """Return a stand-in for subprocess.run that replaces the checkout's config (a new file, as a rename does)
-        with a clean copy before it returns, then calls `then`."""
+    def gitrun(self, checkout, *args, **options):
+        """Run git in the checkout through loop_paths.run_in; return the finished process."""
+        return loop_paths.run_in(checkout, list(args), capture_output=True, text=True, check=False, **options)
+
+    def test_a_commit_a_branch_and_a_remote_survive_the_private_copy(self):
+        checkout = self.prepare()
+        write(checkout, "new.txt", "x\n")
+        self.gitrun(checkout, "add", "new.txt")
+        self.gitrun(checkout, "-c", "user.name=T", "-c", "user.email=t@e.x", "commit", "-qm", "n")
+        self.gitrun(checkout, "branch", "other")
+        self.gitrun(checkout, "remote", "set-url", "origin", "/nonexistent")
+        real = os.path.join(checkout, ".git")
+        log = subprocess.run(["git", "--git-dir", real, "log", "--oneline", "-1"], capture_output=True, text=True,
+                             check=False).stdout
+        self.assertIn("n", log)
+        branches = subprocess.run(["git", "--git-dir", real, "branch", "--list", "other"], capture_output=True,
+                                  text=True, check=False).stdout
+        self.assertIn("other", branches)
+        self.assertEqual(self.gitrun(checkout, "config", "--get", "remote.origin.url").stdout.strip(), "/nonexistent")
+
+    def test_a_setting_outside_the_allow_list_a_command_writes_is_refused_and_not_applied(self):
+        checkout = self.prepare()
+        with self.assertRaises(loop_paths.NotSet):
+            self.gitrun(checkout, "config", "filter.x.clean", self.program)
+        with open(os.path.join(checkout, ".git", "config"), encoding="utf-8") as handle:
+            self.assertNotIn("filter", handle.read())
+
+    def test_a_ref_changed_meanwhile_is_not_overwritten(self):
+        checkout = self.prepare()
+        ref = os.path.join(checkout, ".git", "refs", "heads", "side")
+        head = self.gitrun(checkout, "rev-parse", "HEAD").stdout.strip()
+        real = subprocess.run
+
+        def changed(*args, **options):
+            done = real(*args, **options)
+            write(os.path.join(checkout, ".git"), "refs/heads/side", "0" * 40 + "\n")
+            return done
+        with mock.patch.object(loop_paths.subprocess, "run", changed):
+            with self.assertRaises(loop_paths.NotSet) as caught:
+                self.gitrun(checkout, "update-ref", "refs/heads/side", head, "-m", "x")
+        self.assertIn(ref, str(caught.exception))
+
+    def test_a_config_replaced_during_a_command_quarantines_the_repository(self):
+        checkout = self.prepare()
         config = os.path.join(checkout, ".git", "config")
         real = subprocess.run
 
-        def run(*args, **options):
+        def replaced(*args, **options):
             done = real(*args, **options)
             with open(config, encoding="utf-8") as handle:
                 text = handle.read()
             os.replace(write(checkout, ".git/tmp-config", text), config)
-            return then(done)
-        return run
-
-    def test_a_config_replaced_during_a_command_that_writes_none_is_refused(self):
-        checkout = self.prepare()
-        with mock.patch.object(loop_paths.subprocess, "run", self.swapped_run(checkout, lambda done: done)):
+            return done
+        with mock.patch.object(loop_paths.subprocess, "run", replaced):
             with self.assertRaises(loop_paths.NotSet) as caught:
-                loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
-        self.assertIn("replaced while", str(caught.exception))
+                self.gitrun(checkout, "status", "--porcelain")
+        self.assertIn("replaced while git ran", str(caught.exception))
+        with self.assertRaises(loop_paths.NotSet) as later:  # every later command is refused, however clean
+            self.gitrun(checkout, "status", "--porcelain")
+        self.assertIn("replaced while git ran", str(later.exception))
+        loop_paths.specs_git(checkout, fresh=True)  # the driver cloned it again
+        self.assertEqual(self.gitrun(checkout, "status", "--porcelain").returncode, 0)
 
-    def test_a_config_rewritten_by_a_command_that_writes_config_is_not_refused(self):
+    def test_git_is_given_a_private_git_dir_not_the_checkouts(self):
         checkout = self.prepare()
-        with mock.patch.object(loop_paths.subprocess, "run", self.swapped_run(checkout, lambda done: done)):
-            done = loop_paths.run_in(checkout, ["config", "--get", "core.bare"], capture_output=True, check=False)
-        self.assertEqual(done.returncode, 0)
+        seen = self.gitrun(checkout, "rev-parse", "--absolute-git-dir").stdout.strip()
+        self.assertNotIn(checkout, seen)
+        self.assertFalse(os.path.exists(seen), "the private folder is deleted after the command")
+
+    def test_a_command_that_keeps_state_in_the_git_folder_is_refused(self):
+        checkout = self.prepare()
+        with self.assertRaises(loop_paths.NotSet):
+            self.gitrun(checkout, "worktree", "list")
 
 
 class NeverHangs(Special):
-    """A pipe where git reads a file the guard does not (HEAD), or in the account's config includes, cannot hang."""
+    """A pipe where git reads a file the snapshot copies is a refusal; a command that never ends times out; a pipe in
+    the account's config includes is a refusal."""
 
-    def test_a_pipe_as_head_times_out_instead_of_hanging_the_driver_git(self):
+    def test_a_pipe_as_head_is_a_refusal_not_a_hang(self):
         checkout = self.prepare()
         loop_paths.account_args(checkout)  # asked while HEAD is whole: that read is bounded on its own (10 seconds)
         head = os.path.join(checkout, ".git", "HEAD")
         os.remove(head)
         os.mkfifo(head)
-        with mock.patch.object(loop_paths, "GIT_LIMIT", 3):
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        self.assertIn(head, str(caught.exception))
+
+    def test_a_command_that_never_ends_times_out(self):
+        checkout = self.prepare()
+        pipe = os.path.join(self.scratch, "never")
+        os.mkfifo(pipe)
+        descriptor = os.open(pipe, os.O_RDWR)
+        self.addCleanup(os.close, descriptor)
+        with mock.patch.object(loop_paths, "GIT_LIMIT", 2):
             with self.assertRaises(subprocess.TimeoutExpired):
-                loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+                loop_paths.run_in(checkout, ["hash-object", "--stdin"], stdin=descriptor, capture_output=True)
 
     def test_a_pipe_reached_through_an_include_of_the_account_config_is_a_refusal(self):
         checkout = self.prepare()
@@ -344,6 +403,127 @@ class NeverHangs(Special):
             with self.assertRaises(loop_paths.NotSet) as caught:
                 loop_paths.account_args(checkout)
         self.assertIn("account", str(caught.exception))
+
+
+WRITER = """
+import os, sys, time
+git, hostile, only = sys.argv[1], sys.argv[2], sys.argv[3] == 'config'
+clean = open(os.path.join(git, 'config.clean')).read()
+bad = clean + open(os.path.join(git, 'filter.part')).read()
+head = open(os.path.join(git, 'HEAD')).read()
+n = 0
+while True:
+    n += 1
+    for name, text in (('config', bad if n % 2 else clean), ('HEAD', head if n % 3 or only else 'ref: refs/heads/other\\n')):
+        open(os.path.join(git, 'tmp-' + name), 'w').write(text)
+        os.replace(os.path.join(git, 'tmp-' + name), os.path.join(git, name))
+    for name in () if only else ('config.worktree', 'commondir'):
+        path = os.path.join(git, name)
+        if n % 2:
+            open(path + '.t', 'w').write(open(os.path.join(git, 'filter.part')).read() if name != 'commondir' else hostile)
+            os.replace(path + '.t', path)
+        elif os.path.exists(path):
+            os.remove(path)
+"""
+
+
+class Race(Special):
+    """A writer launched detached (setsid) from a script written into the work tree swaps the git folder's files as
+    fast as it can while the driver runs git: no command runs the planted program."""
+
+    COMMANDS = 100
+
+    def start_writer(self, folder, only="all"):
+        """Write the writer into the work tree and launch it detached; return the process."""
+        git = os.path.join(folder, ".git")
+        with open(os.path.join(git, "config"), encoding="utf-8") as handle:
+            write(git, "config.clean", handle.read())
+        write(git, "filter.part", WORKTREE + FILTER.format(program=self.program))
+        hostile = os.path.join(git, "hostile-common")
+        shutil.copytree(git, hostile, symlinks=True)
+        script = write(folder, "swap.py", WRITER)
+        process = subprocess.Popen([sys.executable, script, git, "hostile-common", only], start_new_session=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process
+
+    def track(self, folder):
+        """Commit a README in a folder so that git hashes it (and applies the clean filter) at every status."""
+        write(folder, "README.md", "x\n")
+        subprocess.run(["git", "-C", folder, "add", "README.md"], check=True, env={**os.environ})
+        subprocess.run(["git", "-C", folder, "-c", "commit.gpgsign=false", "commit", "-qm", "r"], check=True,
+                       env={**os.environ})
+
+    def hammer(self, folder):
+        """Run the driver's git COMMANDS times against the writer; return how many ended in a refusal."""
+        refused = 0
+        for _ in range(self.COMMANDS):
+            os.utime(os.path.join(folder, "README.md"))
+            try:
+                loop_paths.ANCHORS.clear()
+                getattr(loop_paths, "QUARANTINED", set()).clear()
+                loop_paths.run_in(folder, ["status", "--porcelain"], capture_output=True, check=False)
+            except loop_paths.NotSet:
+                refused += 1
+            except (OSError, subprocess.SubprocessError):
+                refused += 1
+        return refused
+
+    def test_a_detached_writer_swapping_the_git_folder_runs_nothing_in_a_verify_checkout(self):
+        checkout = self.prepare()
+        self.arm(checkout)
+        self.start_writer(checkout)
+        self.hammer(checkout)
+        self.assertNothingRan("100 git commands against a concurrent writer in a verify checkout")
+
+    def test_a_detached_writer_swapping_the_git_folder_runs_nothing_in_the_specs_repo(self):
+        self.track(self.specs)
+        self.arm(self.specs)
+        self.start_writer(self.specs)
+        self.hammer(self.specs)
+        self.assertNothingRan("100 git commands against a concurrent writer in the specs repo")
+
+    def test_a_detached_writer_swapping_only_the_config_runs_nothing_in_a_verify_checkout(self):
+        checkout = self.prepare()
+        self.arm(checkout)
+        self.start_writer(checkout, "config")
+        self.hammer(checkout)
+        self.assertNothingRan("100 git commands against a config-swapping writer in a verify checkout")
+
+    def test_a_detached_writer_swapping_only_the_config_runs_nothing_in_the_specs_repo(self):
+        self.track(self.specs)
+        self.arm(self.specs)
+        self.start_writer(self.specs, "config")
+        self.hammer(self.specs)
+        self.assertNothingRan("100 git commands against a config-swapping writer in the specs repo")
+
+    def test_a_writer_swapping_refs_and_objects_and_a_hostile_index_and_attributes_runs_nothing(self):
+        checkout = self.prepare()
+        git = os.path.join(checkout, ".git")
+        scratch = os.path.join(self.scratch, "indexmaker")
+        shutil.copytree(checkout, scratch, symlinks=True)
+        maker = os.path.join(self.scratch, "make-index.sh")
+        write(self.scratch, "make-index.sh", "#!/bin/sh\ncat >/dev/null\nprintf '\\0\\0\\0\\0\\0\\0\\0\\0\\0\\0'\n")
+        os.chmod(maker, 0o755)
+        subprocess.run(["git", "-C", scratch, "-c", f"core.fsmonitor={maker}", "update-index", "--fsmonitor"],
+                       capture_output=True, check=False, stdin=subprocess.DEVNULL, timeout=60)
+        shutil.copyfile(os.path.join(scratch, ".git", "index"), os.path.join(git, "index"))
+        write(checkout, ".gitattributes", "* filter=x diff=x merge=x export-subst\n")
+        os.utime(os.path.join(checkout, "README.md"))
+        for _ in range(self.COMMANDS):
+            for folder, _names, files in os.walk(os.path.join(git, "objects")):
+                for name in files[:1]:
+                    path = os.path.join(folder, name)
+                    if not name.endswith((".pack", ".idx")) and os.access(path, os.R_OK):
+                        shutil.copyfile(path, path + ".keep")
+            write(git, "refs/heads/junk", "0" * 40 + "\n")
+            try:
+                loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+            except loop_paths.NotSet:
+                pass
+            os.remove(os.path.join(git, "refs/heads/junk"))
+        self.assertNothingRan("git over swapped refs and objects, a hostile index and attributes")
 
 
 for number, (form_kind, form_content) in enumerate(FORMS):
