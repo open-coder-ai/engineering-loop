@@ -122,13 +122,15 @@ def spelled(part):
     return [word for word in dict.fromkeys(found) if word]
 
 
-def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False, skip=None):
+def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False, skip=None, contains=()):
     """Return the words of a simple command (its tokens, and what is quoted in its text) that name a path wanted takes.
 
     wanted(path) is asked of every resolved path a word names, a glob's matches on disk included. A word a variable
     or a substitution builds cannot be resolved; it counts when `built` (a pattern) finds the place it would go in it.
     A glob with more than GLOB_LIMIT matches counts when the folder it starts in is, or holds, a guarded place
     (anchors), unless the command only looks at names (unbounded_ok) or skip(that folder) says it is not a risk.
+    A word is read with $PWD as the command's folder, and counts when its text holds one of `contains` (a protected
+    path written inside a longer word, or after a variable).
     """
     hit = []
     for word in dict.fromkeys([*tokens, *quoted(text)]):
@@ -137,7 +139,10 @@ def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False,
             for form in spelled(part):
                 if "\0" in form:
                     continue
-                if BUILT.search(form):
+                form = re.sub(r"\$(?:PWD\b|\{PWD\})", lambda _: os.path.realpath(folder), form)
+                if any(place in form for place in contains):
+                    hit.append(part)
+                elif BUILT.search(form):
                     if built is not None and built.search(form):
                         hit.append(part)
                     continue
@@ -163,7 +168,8 @@ def program_of(tokens):
 def grant_words(tokens, text, folder, how="a command"):
     """Return the refusal for a simple command whose words name the grant folder or a file in it."""
     named = re.compile(rf"(?:^|[/\\]){re.escape(person_step.GRANT_DIR)}(?:[/\\]|$)", re.IGNORECASE)
-    hit = words_reaching(tokens, text, folder, in_grants, named, unbounded_ok=names_only(tokens))
+    hit = words_reaching(tokens, text, folder, in_grants, named, unbounded_ok=names_only(tokens),
+                         contains=[grant_folder()])
     return [GRANT_REFUSAL.format(place=word, how=how) for word in hit[:1]]
 
 
@@ -551,7 +557,7 @@ def network_or_pager(word, args):
 SPECS_GIT_READERS = frozenset({
     "cat", "head", "tail", "ls", "stat", "wc", "file", "grep", "egrep", "fgrep", "rg", "diff", "cmp", "sha1sum",
     "sha256sum", "md5sum", "shasum", "du", "readlink", "realpath", "dirname", "basename", "test", "[", "[[", "echo",
-    "printf", "pwd", "cd", "pushd", "popd", "which", "type", "true", "false", "od", "strings", "git"})
+    "printf", "pwd", "cd", "pushd", "popd", "which", "type", "true", "false", "od", "strings"})
 SPECS_GIT_NAMED = (
     "specs repo: {word} is the .git folder of the specs repo or a path in it, and {program} is not one of the few "
     "commands that only read ({how}): what is unpacked, copied, patched, fetched or written there can plant a hook or "
@@ -578,7 +584,8 @@ def reads_only(tokens):
 
 def specs_git_named(tokens, text, folder, specs, how="a command"):
     """Return the refusal for a simple command that is not a plain reader (or git, judged by its own words) and names,
-    or runs in, the .git folder of a specs repo: an archive, a patch, a download, an editor, a split, an awk or sed that
+    or runs in, the .git folder of a specs repo (git too: `cd <specs>/.git && git config ...` is a command on the .git
+    folder, as `git -C <specs>/.git` is): an archive, a patch, a download, an editor, a split, an awk or sed that
     writes, a find that acts, all write there by words no list of writers could name. (An archive unpacked into the
     specs repo with a .git member is not seen; the driver runs its git there with hooks off.)"""
     if not tokens or not specs or reads_only(tokens):
@@ -592,10 +599,40 @@ def specs_git_named(tokens, text, folder, specs, how="a command"):
         """Say whether a resolved path is a specs repo's .git folder or in it."""
         return any(inside(path, git) for git in gits)
 
-    hit = words_reaching(tokens[1:], text, folder, in_git)
+    hit = words_reaching(tokens[1:], text, folder, in_git, contains=gits)
     if not hit and in_git(os.path.realpath(folder)):
         hit = ["the command's folder"]
     return [SPECS_GIT_NAMED.format(word=word, program=program, how=how) for word in hit[:1]]
+
+
+CARRIED_REFUSAL = ("specs repo: {program} runs on words {how} hands it that the gate cannot read, and a word of the "
+                   "command line names {place} (or it runs in {where}); a program that writes is not given paths that "
+                   "way next to the specs repo's .git, the grants or the loop's home.")
+
+
+def carried_findings(run, folder, whole, specs, how="a command"):
+    """Return the refusal for a program that xargs, parallel or a `while read` loop runs on words from its input: they
+    are not known, so it is refused when any word of the whole command line names a protected path (a specs repo, its
+    .git, the loop's home, the grant folder), or when its folder is in a specs repo or in the loop's home (but not in
+    a feature checkout). A program that only reads is not refused."""
+    if not run or reads_only(run) or program_of(run) in LAUNCHERS:
+        return []
+    gits = [os.path.join(place, ".git") for place in specs]
+    places = homes()
+
+    def wanted(path):
+        """Say whether a resolved path is in a .git folder, a specs repo itself, a loop home, or in the grant folder."""
+        return any(inside(path, git) for git in gits) or any(same(path, top) for top in specs) \
+            or any(same(path, home) for home in places) or in_grants(path)
+    program = program_of(run)
+    hit = words_reaching([], whole, folder, wanted, contains=[*gits, grant_folder()])
+    if hit:
+        return [CARRIED_REFUSAL.format(program=program, how=how, place=hit[0], where="a protected folder")]
+    place = os.path.realpath(folder)
+    in_home = any(inside(place, home) for home in places) and not inside(place, work_folder())
+    if in_home or any(inside(place, top) for top in specs):
+        return [CARRIED_REFUSAL.format(program=program, how=how, place="a protected path", where=place)]
+    return []
 
 
 def find_reaches_git(tokens, folder, specs):

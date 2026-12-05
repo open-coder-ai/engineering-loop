@@ -476,6 +476,7 @@ class Recover(Features):
         self.ok("split", "add")
         self.local_only("csv-export")
         self.git("remote", "set-url", "origin", os.path.join(self.remote, "gone"), repo=self.specs)
+        loop_paths.ANCHORS.clear()  # the person changed the config on purpose; the steps run in this one process
         code, out, err = self.features("list")
         self.assertEqual(code, 0, err)
         self.assertIn("csv-export", out)

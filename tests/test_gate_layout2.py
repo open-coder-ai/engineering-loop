@@ -1155,5 +1155,79 @@ class GitOptionForms(Layout2Base):
                 self.assertEqual(self.in_specs(command), [], command)
 
 
+class RunFromInsideTheGitFolder(Layout2Base):
+    """Round 4: a command run with its folder in the specs repo's .git is a command on that .git, git included."""
+
+    def test_git_and_every_other_program_run_there_are_refused(self):
+        git = os.path.join(self.specs, ".git")
+        for command in (f"cd {git} && git config core.fsmonitor 'sh -c id'", f"cd {git}/hooks && git config a b",
+                        f"(cd {git} && git config a b)", f"pushd {git} && git gc", f"cd {git} && git hash-object -w x",
+                        f"cd {git} && git update-ref refs/x HEAD", f"cd {git} && git init", f"cd {git} && git config -e",
+                        f"cd {git} && git log", f"cd {git} && tar -xf a.tar", f"cd {self.specs} && cd .git && git status",
+                        f"cd {self.specs} && cd .gi? && git config a b", f"cd {git} && sh -c 'git config a b'"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command, "specs repo:", self.repo, self.mine), command)
+
+    def test_git_in_the_specs_repo_itself_and_reads_in_the_git_folder_pass(self):
+        git = os.path.join(self.specs, ".git")
+        for command in (f"cd {self.specs} && git log -1", f"git -C {self.specs} status", f"cd {git} && cat config",
+                        f"cd {git} && ls hooks", f"cd {self.specs} && cd {self.name} && git log -1"):
+            with self.subTest(command=command):
+                self.assertFalse(self.refused(command, "the .git folder of the specs repo", self.repo, self.mine),
+                                 self.refusals(command, self.repo, self.mine))
+
+
+class PathsCarriedThroughInput(Layout2Base):
+    """Round 4: xargs, parallel and a `while read` loop hand a program words the gate cannot read."""
+
+    def test_a_writer_fed_by_input_is_refused_next_to_a_protected_path(self):
+        git, hook = os.path.join(self.specs, ".git"), os.path.join(self.specs, ".git", "hooks", "pre-commit")
+        for command in (f"echo {git}/hooks | xargs -I{{}} tar -xf a.tar -C {{}}",
+                        f"echo {self.specs} | xargs -I{{}} cp a {{}}/.git/hooks/pre-commit", f"echo {hook} | xargs chmod +x",
+                        f"find {git} -print0 | xargs -0 rm", f"echo {git} | parallel cp a {{}}/hooks/x",
+                        f"echo {git}/hooks | while read d; do tar -xf a.tar -C $d; done",
+                        f"find {git} | while read f; do rm $f; done"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refused(command, "specs repo:", self.repo, self.mine), command)
+
+    def test_a_writer_fed_by_input_is_refused_when_it_runs_in_the_specs_repo_or_the_home(self):
+        for where in (self.specs, self.folder, self.home):
+            for command in ("ls .git | xargs rm", "find . -name hooks | xargs -I{} cp a {}/x", "ls | while read f; do rm $f; done"):
+                with self.subTest(command=command, where=where):
+                    self.assertTrue(self.refusals(command, where, self.mine), command)
+
+    def test_readers_and_the_session_checkout_pass(self):
+        for command in (f"find {self.mine} -name x | xargs grep y", "ls | xargs cat", "git ls-files | xargs grep -l x",
+                        "echo a b | xargs echo", "ls | while read f; do cat $f; done", "find . -name '*.py' | xargs wc -l",
+                        f"cd {self.mine} && ls | xargs rm -f"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+
+
+class RunTimePathForms(Layout2Base):
+    """Round 4: $PWD, ${VAR:-default}, a path inside a longer word, a glob in a cd target, and a shell -c string."""
+
+    def test_each_form_that_names_the_git_folder_is_refused(self):
+        git = os.path.join(self.specs, ".git")
+        for command, where in ((f"tar -xf a.tar -C ${{G:-{git}}}", self.mine), (f"tar -xf a.tar -C ${{G-{git}}}", self.mine),
+                               ("cp a $PWD/.git/hooks/x", self.specs), ("cp a ${PWD}/.git/hooks/x", self.specs),
+                               ("sh -c 'cd .g*; echo x > config'", self.specs),
+                               ("bash -c 'cd .g* && cp a hooks/x'", self.specs), (f"cp a x{git}/hooks/y", self.mine),
+                               (f"sh -c \"sh -c 'cp a {git}/hooks/x'\"", self.mine),
+                               (f"cp a ${{HOOKS:-{git}/hooks}}/x", self.mine), (f"cat ${{X}}{git}/config > y", self.mine)):
+            with self.subTest(command=command):
+                self.assertTrue(self.refusals(command, where, self.mine), command)
+
+    def test_the_default_of_a_variable_names_the_grants(self):
+        grants = os.path.join(self.home, person_step.GRANT_DIR)
+        for command in (f"cat ${{G:-{grants}}}/x", f"cp ${{G-{grants}}}/x y"):
+            self.assertTrue(self.refusals(command, self.mine, self.mine), command)
+
+    def test_plain_uses_of_the_same_forms_pass(self):
+        for command in ("cp a $PWD/x", "tar -xf a.tar -C ${OUT:-build}", "sh -c 'cd src*; ls'", "cd .gi?; ls"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+
+
 if __name__ == "__main__":
     unittest.main()

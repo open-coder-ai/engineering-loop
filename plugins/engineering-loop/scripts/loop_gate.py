@@ -3,6 +3,7 @@ import argparse
 import datetime
 import fnmatch
 import functools
+import glob
 import hashlib
 import json
 import os
@@ -92,6 +93,7 @@ COMMAND_ENV = "<command-env>"  # a variable that names a command git or a progra
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
+CARRIED = "<carried>"  # a program xargs or parallel runs on words from its input
 XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
 HOOK_CALL_REFUSAL = ("loop_gate.py hook is run by the app before a tool call, with the call as its input: a command "
                      "that runs it could record a call that was never made (hook-seen.json). To judge a command, "
@@ -1557,9 +1559,18 @@ def with_git_env(tokens, env, variables):
 
 
 def moved_to(cwd, target):
-    """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set."""
+    """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set.
+
+    A target with a glob goes where the glob leads when it matches one folder (bash hands cd the matches: two or more
+    are an error and it stays where it is)."""
     path = drive_path(os.path.expanduser(os.path.expandvars(target)))
-    return cwd if "$" in path else os.path.join(cwd, path)
+    if "$" in path:
+        return cwd
+    where = os.path.join(cwd, path)
+    if gate_layout2.GLOB.search(path):
+        matches = glob.glob(where)
+        return matches[0] if len(matches) == 1 else cwd
+    return where
 
 
 def named_branches(kind, args):
@@ -1622,6 +1633,8 @@ def programs(command, cwd, variables=None):
                 found.append((tokens, folder, text))  # its own words still name what -exec or -delete acts on
             for run in carried(tokens):
                 run = settled(run, variables)
+                if run and program_name(tokens[0]) in ("xargs", "parallel"):
+                    found.append(([CARRIED, *run], folder, text))
                 if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_push(run):
                     found.append(([STDIN_PUSH], folder, text))
                 if run and program_name(tokens[0]) == "xargs" and gate_unread.runs_shell(run, program_name):
@@ -2824,9 +2837,16 @@ class Judge:
             self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command
         self.feeds = self.feeds or feeds_writer(command)
-        for tokens, folder, text in programs(command, cwd):
+        listing = programs(command, cwd)
+        reading = any(program_name(tokens[0]) == "read" for tokens, _, _ in listing)  # a loop that feeds on its input
+        for tokens, folder, text in listing:
             found += self.layout2_words(tokens, folder, text)
-            if tokens[0] in ("cd", "pushd"):
+            if reading and tokens[0] not in (CARRIED, REDIRECTED) and not tokens[0].startswith("<") \
+                    and program_name(tokens[0]) not in ("read", "while", "do", "done"):
+                found += gate_layout2.carried_findings(tokens, folder, command, gate_folders.known_specs())
+            if tokens[0] == CARRIED:
+                found += gate_layout2.carried_findings(tokens[1:], folder, command, gate_folders.known_specs())
+            elif tokens[0] in ("cd", "pushd"):
                 self.lost = True
             elif tokens[0] == UNPARSED:
                 found += self.unreadable(folder, "its quoting cannot be read") if GITWORD.search(tokens[1]) else []
@@ -2916,6 +2936,7 @@ class Judge:
         the loop's home, behind the wrappers and shells the gate reads."""
         found, command = [], gate_records.literal(command)
         for tokens, folder, text in programs(command, cwd):
+            found += self.layout2_words(tokens, folder, text)  # the protected-path rules, with the defaults filled in
             if tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
             if tokens[0] == SCRIPT:  # the shell -c or eval itself, as the shell hands its text on

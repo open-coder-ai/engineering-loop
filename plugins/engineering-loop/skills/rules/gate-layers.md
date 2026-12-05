@@ -112,17 +112,20 @@ Each class of evasion found in the review rounds that is still open, once, with 
   `du` and the like) that names the loop home or a folder above it, or runs in it (a search, an archive, a copy, a
   `find` piped to another program, `cd <home> && rg x`, a path fused to a flag such as `-o<path>`, a `file://` URL, an
   `@<path>` of curl), a glob with more than 20000 matches that starts in or above a guarded folder (never judged from
-  some of its matches), and a command that sets, unsets or builds the name of
-  `ENGINEERING_LOOP_HOME`, or sets `HOME` where a person's step is named. Not
-  seen, and still held only by the person's prompt and the account's file permissions: code run from a script file; a
-  path or an environment a program builds at run time (a python, perl or node program that sets
-  `ENGINEERING_LOOP_HOME` in its own environment and runs a step script, or joins a path from pieces); a read by the
-  Read, Grep or Glob tools (they are not sent to the hook); and a grant not deleted when the person denies the
-  prompt (whether Claude Code reports a denied prompt to any hook is unmeasured, and the plugin registers none). A
-  session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant, runs the step
-  where the hook does not see it within ten minutes of a prompt the person denied, or unsets `CLAUDECODE`, `AI_AGENT`
-  and `CHOCK_AGENT_COMMIT`, takes the step without the person; so does a person's own allow rule that Claude Code
-  applies over the hook's `ask` (undocumented). Still holds: the person's review of the project branch at merge.
+  some of its matches), and a command that sets, unsets or builds the name of `ENGINEERING_LOOP_HOME`, or sets `HOME`
+  where a person's step is named. The residuals, each held by the person's prompt and the account's file permissions
+  only:
+  - Still holds: code run from a script file is not read.
+  - Still holds: a python, perl or node program that sets `ENGINEERING_LOOP_HOME` in its own environment and runs a
+    step script, or joins a path from pieces at run time, is not seen.
+  - Still holds: a read by the Read, Grep or Glob tools is not sent to the hook.
+  - Still holds: a grant is not deleted when the person denies the prompt (whether Claude Code reports a denied prompt
+    to any hook is unmeasured, and the plugin registers none).
+  - Still holds: a session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant,
+    runs the step where the hook does not see it within ten minutes of a prompt the person denied, or unsets
+    `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT`, takes the step without the person; so does a person's own allow
+    rule that Claude Code applies over the hook's `ask` (undocumented).
+  - Still holds: the person's review of the project branch at merge.
 - **A feature session in specs layout 2.** The driver runs each feature in its own checkout
   (`<loop home>/work/<project>/<feature>/`) and the app's `CLAUDE_PROJECT_DIR` names it. The gate judges a call as that
   feature's, by the checkout's place and not its branch, so leaving the branch does not end the session; and in that
@@ -135,24 +138,38 @@ Each class of evasion found in the review rounds that is still open, once, with 
   unstage of its own files; every other git command there (a checkout or restore of files, `apply`, `cherry-pick`,
   `merge`, `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
   names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
-  staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by any session:
-  a command that names it, or runs in it, is refused unless it only reads
-  (`cat`, `ls`, `grep`, `rg` without `--pre`, a `find` that acts only through such a program) or is git,
-  which is judged by its own words (no list of writers: an unpacker, patch, download, editor,
-  `awk` or `sed` that writes is refused with the rest). Its `fetch` and
-  `push` are the plain forms (no forced, deleted or locally written ref, options read as git reads them: a cluster of
-  short ones, an abbreviated long one) and `grep` runs no program. Not seen: an archive unpacked into the specs repo
-  that carries a `.git/hooks` member, and a path built at run time. The driver's and the step scripts' own git in a
-  specs repo runs with `core.hooksPath` at an empty folder of the loop home, and refuses (restore steps printed, nothing
-  restored) when `.git/config` or `.git/hooks` differ from their hash at the process's first git command there, so
-  a planted hook is never run by them; a person's own git in the specs repo is not covered. The driver's `.lock` and
-  `.lock.break` are not created or deleted by `touch`, `mkdir` or an acting `find`
-  either. Best effort: a path or an alias built at run time (a git alias, the index file named in the environment), a
-  file the Read tool opens, and a program the gate does not read are not seen; the main clone is no work checkout, so a
-  feature session that names it is judged as it was. A run's tests lock (`[split]/tests-lock.json`, keyed by feature)
-  is judged only for a split that never had a lock and has no feature merged; any other is refused until
-  `check_tests_locked` reads one. A final pull request of a split is judged by `project_verify` on the split's folder.
-  Still holds: the driver's checks; the person's review at merge.
+  staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by any session: a
+  command that names a path in it, or runs in it (`cd <specs>/.git && git ...` is a command on the `.git`, as
+  `git -C <specs>/.git` is), is refused unless it only reads (`cat`, `ls`, `grep`, `rg` without `--pre`, a `find` that
+  acts only through such a program); there is no list of writers. The same holds for a path written as `$PWD/.git`, as
+  a `${VAR:-default}` or `${VAR-default}`, inside a longer word, behind a glob in a `cd` target (one match), or inside
+  a `sh -c` or `bash -c` string. A program that xargs, parallel or a `while read` loop runs on input the gate cannot
+  read is refused when any word of the command line names a specs repo, its `.git`, the loop home or the grant folder,
+  or when it runs in a specs repo or the loop home. Its `fetch` and `push` are the plain forms (no forced, deleted or
+  locally written ref; options read as git reads them: a cluster of short ones, an abbreviated long one) and `grep`
+  runs no program. The driver's and the step scripts' own git in a specs repo runs with `core.hooksPath` at an empty
+  folder of the loop home and `core.fsmonitor=false`, with `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH*`, `GIT_PAGER`,
+  `GIT_EDITOR` and `GIT_ASKPASS` removed from its environment. Before its first git command there it reads
+  `.git/config` as a file and refuses (restore steps printed, nothing restored) when it holds a key that runs a
+  program or reads a file: `core.fsmonitor`, `core.sshCommand`, `core.pager`, `core.editor`, `core.askPass`,
+  `core.hooksPath`, `sequence.editor`, `diff.external`, `diff.*.textconv` and `.command`, `filter.*` programs,
+  `merge.*.driver`, `credential.helper`, `gpg.program`, `uploadpack.packObjectsHook`, `remote.*.uploadpack`,
+  `receivepack`, `include`, `includeIf`, `pager.*`, the tools' `cmd`, a `!` alias (a deny-list, as an allow-list of
+  the keys the loop writes would refuse the ordinary settings a person keeps there); later commands refuse when
+  `.git/config` or `.git/hooks` differ from their hash at that first command. The driver's `.lock` and `.lock.break`
+  are not created or deleted by `touch`, `mkdir` or an acting `find` either. A run's tests lock
+  (`[split]/tests-lock.json`, keyed by feature) is judged only for a split that never had a lock and has no feature
+  merged; any other is refused until `check_tests_locked` reads one. A final pull request of a split is judged by
+  `project_verify` on the split's folder. The main clone is no work checkout, so a feature session that names it is
+  judged as it was. The residuals:
+  - Still holds: a path or an alias a program builds at run time (a git alias, the index file named in the
+    environment, a python or node program that joins a path) is not seen.
+  - Still holds: a file the Read tool opens, and a program the gate does not read (a script file), are not seen.
+  - Still holds: an archive unpacked into the specs repo that carries a `.git/hooks` member is not seen; the driver
+    never runs such a hook (hooks are off for it) and refuses the changed `.git/hooks`.
+  - Still holds: a person's own git in the specs repo runs its hooks and config; and a key that runs a program that is
+    not in the deny-list above.
+  - Still holds: the driver's checks; the person's review at merge.
 
 ## The three layers
 

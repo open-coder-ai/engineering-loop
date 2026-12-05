@@ -905,7 +905,8 @@ def run_command(argv, folder, env=None, base="", timeout=600, cwd=None):
 
 def run_git(repo, *args):
     """Run a git command and return (exit code, output)."""
-    result = subprocess.run(["git", "-C", repo, *loop_paths.specs_guard(repo), *args], capture_output=True, text=True,
+    lead, env = loop_paths.specs_git(repo)
+    result = subprocess.run(["git", "-C", repo, *lead, *args], capture_output=True, text=True, env=env,
                             encoding="utf-8", errors="replace", check=False, timeout=300)
     return result.returncode, (result.stdout if result.returncode == 0 else result.stdout + result.stderr).strip()
 

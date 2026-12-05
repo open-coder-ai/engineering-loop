@@ -68,6 +68,68 @@ class SpecsHooks(RepoCase):
                 self.assertEqual(self.commit_through(runner, self.specs, f"{name}.md"), 0)
                 self.assertFalse(os.path.exists(self.marker), "the planted pre-commit hook ran")
 
+    def script(self, name="runs.sh"):
+        """Write an executable program into the loop home that records that it ran, and return its path."""
+        path = os.path.join(self.home, name)
+        write(self.home, name, "#!/bin/sh\necho ran > \"$MARKER\"\n")
+        os.chmod(path, 0o755)
+        return path
+
+    def plant_config(self, kind):
+        """Plant one config that makes git run a program or read a file, before any step began; return the git
+        arguments that would trigger it."""
+        config = os.path.join(self.specs, ".git", "config")
+        program = self.script()
+        text = {"fsmonitor": f"[core]\n\tfsmonitor = {program}\n",
+                "include": f"[include]\n\tpath = {os.path.join(self.home, 'extra.cfg')}\n",
+                "smudge": f"[filter \"x\"]\n\tsmudge = {program}\n",
+                "alias": f"[alias]\n\tst = !{program}\n"}[kind]
+        if kind == "include":
+            write(self.home, "extra.cfg", f"[core]\n\tfsmonitor = {program}\n")
+        if kind == "smudge":
+            if not os.path.exists(os.path.join(self.specs, ".gitattributes")):
+                write(self.specs, ".gitattributes", "*.txt filter=x\n")
+                write(self.specs, "f.txt", "a\n")
+                self.git("add", "-A", repo=self.specs)
+                self.git("commit", "-q", "-m", "f", repo=self.specs)
+            if os.path.exists(os.path.join(self.specs, "f.txt")):
+                os.remove(os.path.join(self.specs, "f.txt"))
+        with open(config, "a", encoding="utf-8") as handle:
+            handle.write(text)
+        return {"smudge": ["checkout", "--", "f.txt"], "alias": ["st"]}.get(kind, ["status", "-s"])
+
+    def test_a_config_that_runs_a_program_is_refused_before_any_command_and_nothing_runs(self):
+        for kind in ("fsmonitor", "include", "smudge", "alias"):
+            for name, runner in self.runners():
+                with self.subTest(kind=kind, runner=name):
+                    getattr(loop_paths, "ANCHORS", {}).clear()
+                    config = os.path.join(self.specs, ".git", "config")
+                    with open(config, encoding="utf-8") as handle:
+                        before = handle.read()
+                    args = self.plant_config(kind)
+                    try:
+                        with self.assertRaises(loop_paths.NotSet) as caught:
+                            runner(self.specs, *args)
+                        self.assertIn("restore", str(caught.exception))
+                        self.assertFalse(os.path.exists(self.marker), "the planted program ran")
+                    finally:
+                        with open(config, "w", encoding="utf-8") as handle:
+                            handle.write(before)
+
+    def test_a_setting_from_the_environment_or_the_account_config_does_not_run_a_program(self):
+        program = self.script("env.sh")
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        write(home.name, ".gitconfig", f"[core]\n\tfsmonitor = {program}\n")
+        for name, env in (("GIT_CONFIG_COUNT", {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.fsmonitor",
+                                                 "GIT_CONFIG_VALUE_0": program}),
+                          ("the account's .gitconfig", {"HOME": home.name, "XDG_CONFIG_HOME": home.name}),
+                          ("GIT_CONFIG_GLOBAL", {"GIT_CONFIG_GLOBAL": os.path.join(home.name, ".gitconfig")})):
+            for runner_name, runner in self.runners():
+                with self.subTest(source=name, runner=runner_name), mock.patch.dict(os.environ, env):
+                    self.assertEqual(runner(self.specs, "status", "-s"), 0)
+                    self.assertFalse(os.path.exists(self.marker), "the program ran")
+
     def test_a_hook_of_a_feature_checkout_still_runs(self):
         self.plant(self.repo)
         for name, runner in self.runners():
