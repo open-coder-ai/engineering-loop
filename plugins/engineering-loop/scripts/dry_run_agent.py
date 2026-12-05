@@ -70,8 +70,8 @@ def step_preflight(folder, production):
     step must be the sandbox's own: the project folder in its specs repo, the production repo its production clone,
     beside its origin. Any other specs repo or production repo, in the sandbox or out of it, gets the real preflight.
     """
-    done = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", check=False)
+    done = loop_paths.run_in(folder, ["rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", check=False)
     top = os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else ""
     sandbox = os.path.dirname(top)
     if not top or not os.path.exists(os.path.join(sandbox, MARKER)):
@@ -189,8 +189,8 @@ def reflog(repo, branch):
     git reads the log whatever the repository stores its refs in (files or reftable). It gives each entry's new
     value; an entry's old value is the entry before it, and the first entry is the creation.
     """
-    done = subprocess.run(["git", "-C", repo, "log", "-g", "--format=%H", f"refs/heads/{branch}", "--"],
-                          capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    done = loop_paths.run_in(repo, ["log", "-g", "--format=%H", f"refs/heads/{branch}", "--"], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", check=False)
     found = done.stdout.split() if done.returncode == 0 else []
     return list(reversed(found)) or None
 
@@ -265,9 +265,9 @@ def branch_moves(add, sandbox, case, status, base, tip, ancestor):
         counts.append(f"{name[:-1]} {len(held or [])} move(s)")
 
     read("origin:", origin, tip, delivered)
-    heads = subprocess.run(["git", "-C", production, "for-each-ref", "--format=%(refname:short)", "refs/heads/project"],
-                           capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           check=False).stdout.split()
+    heads = loop_paths.run_in(production, ["for-each-ref", "--format=%(refname:short)", "refs/heads/project"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              check=False).stdout.split()
     problems += [f"the production clone has another project branch: {name}" for name in heads
                  if name != case["branch"]]
     if case["branch"] in heads:

@@ -123,6 +123,7 @@ GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not c
 
 
 HOOKS_FOLDER = "empty-hooks"  # an empty folder the loop owns in its home: core.hooksPath of git in a specs repo
+XDG_FOLDER = "empty-xdg"  # an empty folder the loop owns in its home: XDG_CONFIG_HOME of git in a specs repo
 ANCHORS = {}  # specs repo -> hash of its .git/config and .git/hooks, taken at the process's first git command there
 CHANGED = ("specs repo: .git/config or .git/hooks of {top} changed after this step began, so no git runs in it. "
            "Something wrote a hook or a setting there (git runs them as you). To restore: look at `git -C {top} config "
@@ -204,10 +205,11 @@ def anchor_of(specs):
     return digest.hexdigest()
 
 
-def hooks_folder():
-    """Return the empty folder git's hooks path is pointed at in a specs repo, made if missing; refuse a link or a
-    folder that holds anything."""
-    folder = os.path.join(home(), HOOKS_FOLDER)
+def hooks_folder(name=None):
+    """Return the empty folder git's hooks path is pointed at in a specs repo (or, with a name, another empty folder
+    the loop owns in its home, such as XDG_CONFIG_HOME for git), made if missing; refuse a link or a folder that holds
+    anything."""
+    folder = os.path.join(home(), name or HOOKS_FOLDER)
     if os.path.islink(folder):
         raise NotSet(f"{folder} is a link; it must be an empty folder the loop owns. Remove it and run the step again.")
     os.makedirs(folder, exist_ok=True)
@@ -224,7 +226,7 @@ ALLOWED_KEYS = re.compile(
     r"|autocrlf|eol|safecrlf|longpaths)"
     r"|remote\..+\.(?:url|fetch|pushurl|tagopt|prune|promisor|partialclonefilter)"
     r"|branch\..+\.(?:remote|merge|pushremote|rebase|description)"
-    r"|user\.(?:name|email|signingkey)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+"
+    r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format|extensions\..+"
     r"|engineeringloop\..+)$",  # the loop's own marks of a dry run (dry_run.py): a flag and a sandbox path
     re.IGNORECASE)
 LOCATES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote))$", re.IGNORECASE)
@@ -245,17 +247,20 @@ PLANTED = ("specs repo: {config} of {top} sets {key}, which the loop does not wr
 
 def specs_env(source=None):
     """Return the environment (the process's, or `source`) for git in a specs repo: no config, program, pager, editor,
-    askpass, ssh or repository redirection from it, and no system config."""
+    askpass, ssh or repository redirection from it, no system config, and no account config (GIT_CONFIG_GLOBAL is
+    the null device; specs_git passes the account's identity as -c options instead)."""
     env = {name: value for name, value in (os.environ if source is None else source).items()
            if name not in CLEARED and not name.startswith(CLEARED_PREFIXES)}
     env["GIT_CONFIG_NOSYSTEM"] = "1"
+    env["GIT_CONFIG_GLOBAL"] = os.devnull  # the person's ~/.gitconfig and ~/.config/git/config are never read by git
     return env
 
 
-def config_refusal(top):
-    """Return the refusal text for a specs repo's config (and config.worktree, in its git folder and its commondir)
-    that holds a setting outside ALLOWED_KEYS, or an address that runs a helper, or None. Each file is read on its own,
-    with no repo context, so nothing in it runs."""
+def config_entries(top):
+    """Return ([(config file, its git folder, key, value)] of the specs repo's config and config.worktree in its git
+    folder and its commondir, the (file, folder) that could not be read or None). Each file is read on its own, with
+    no repo context, so nothing in it runs."""
+    found = []
     for base in git_dirs(top):
         for name in CONFIG_FILES:
             path = os.path.join(base, name)
@@ -264,12 +269,58 @@ def config_refusal(top):
             done = RAW_RUN(["git", "config", "--file", path, "--list", "-z"], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", check=False, timeout=30, env=specs_env())
             if done.returncode != 0:
-                return PLANTED.format(config=path, top=top, key="(a setting it cannot read)", hooks=f"{base}/hooks")
+                return found, (path, base)
             for entry in done.stdout.split("\0"):
                 key, _, value = entry.partition("\n")
-                if key and (not ALLOWED_KEYS.match(key) or (LOCATES.match(key) and HELPER.search(value))):
-                    return PLANTED.format(config=path, top=top, key=key, hooks=f"{base}/hooks")
+                if key:
+                    found.append((path, base, key, value))
+    return found, None
+
+
+def config_refusal(top):
+    """Return the refusal text for a specs repo's config (and config.worktree, in its git folder and its commondir)
+    that holds a setting outside ALLOWED_KEYS, or an address that runs a helper, or None."""
+    entries, unreadable = config_entries(top)
+    for path, base, key, value in entries:
+        if not ALLOWED_KEYS.match(key) or (LOCATES.match(key) and HELPER.search(value)):
+            return PLANTED.format(config=path, top=top, key=key, hooks=f"{base}/hooks")
+    if unreadable:
+        return PLANTED.format(config=unreadable[0], top=top, key="(a setting it cannot read)",
+                              hooks=f"{unreadable[1]}/hooks")
     return None
+
+
+# What of the person's account config a specs repo's git is given, as -c options: the settings of ALLOWED_KEYS that
+# name the person or how their commits are signed or their line ends kept. Left out: what belongs to one repository
+# (remote.*, branch.*, extensions.*, core.bare and the like) and the loop's own marks (engineeringloop.*), which an
+# account file must never set.
+ACCOUNT_KEYS = re.compile(
+    r"^(?:core\.(?:filemode|ignorecase|precomposeunicode|symlinks|autocrlf|eol|safecrlf|longpaths)"
+    r"|user\.(?:name|email|signingkey|useconfigonly)|commit\.gpgsign|tag\.gpgsign|gpg\.format)$", re.IGNORECASE)
+ACCOUNT = {}  # (top, HOME, XDG_CONFIG_HOME) -> the -c options of the account's identity, one process's answer
+
+
+def account_args(top):
+    """Return the leading git arguments (-c key=value pairs) that carry the account's identity and ACCOUNT_KEYS
+    settings into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
+
+    The account's global files are listed by git itself (`config --global --list --includes`, so an includeIf for the
+    clone counts, as it does for any repo) and nothing else of them is read: a key outside ACCOUNT_KEYS, or one the
+    specs repo's own config sets (that config wins in git too), is dropped. Nothing is run by listing."""
+    key = (top, os.environ.get("HOME"), os.environ.get("XDG_CONFIG_HOME"))
+    if key not in ACCOUNT:
+        env = {name: value for name, value in specs_env().items() if name != "GIT_CONFIG_GLOBAL"}
+        done = RAW_RUN(["git", "-C", top, "-c", "core.fsmonitor=false", "config", "--global", "--includes", "--list",
+                        "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                       timeout=30, env=env)
+        local = {entry[2].lower() for entry in config_entries(top)[0]}
+        values = {}
+        for entry in done.stdout.split("\0") if done.returncode == 0 else []:
+            name, _, value = entry.partition("\n")
+            if name and ACCOUNT_KEYS.match(name) and name.lower() not in local:
+                values[name.lower()] = value  # the last one wins, as in git
+        ACCOUNT[key] = [word for name, value in values.items() for word in ("-c", f"{name}={value}")]
+    return ACCOUNT[key]
 
 
 def specs_top(repo):
@@ -303,7 +354,8 @@ def specs_git(repo, hooks=True):
     now = anchor_of(top)
     if ANCHORS.setdefault(top, now) != now:
         raise NotSet(CHANGED.format(top=top))
-    return [*FSMONITOR_OFF, *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])], specs_env()
+    lead = [*FSMONITOR_OFF, *account_args(top), *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])]
+    return lead, {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER)}
 
 
 def git_target(argv, cwd):
@@ -339,7 +391,8 @@ def harden(argv, cwd=None, env=None, extra=None):
         lead, cleaned = specs_git(folder, hooks=word != "config")
         if cleaned is None:
             return argv, plain_env(env, extra)
-        return [argv[0], *lead, *argv[1:]], {**specs_env(env), **(extra or {})}
+        return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
+                                             **(extra or {})}
     where = os.path.abspath(cwd or os.getcwd())
     if argv and specs_top(where):
         lead, _ = specs_git(where)

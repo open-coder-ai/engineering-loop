@@ -40,9 +40,9 @@ def git_environment():
 def git(folder, *args):
     """Run git in a folder with git_environment() and return (exit code, output)."""
     try:
-        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=600, env=git_environment())
-    except (OSError, subprocess.TimeoutExpired) as error:
+        done = loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", check=False, timeout=600, env=git_environment())
+    except (OSError, subprocess.TimeoutExpired, loop_paths.NotSet) as error:
         return 1, str(error)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()
 

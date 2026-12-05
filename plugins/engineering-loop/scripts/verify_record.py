@@ -156,9 +156,8 @@ def same_text(stamped, path, hashed_text):
 
 def head(repo, rev="HEAD"):
     """Return the production repo's current commit, or the commit a revision names."""
-    result = subprocess.run(["git", "-C", repo, "rev-parse", "--verify", f"{rev}^{{commit}}"],
-                            capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False, timeout=NET_TIMEOUT)
+    result = loop_paths.run_in(repo, ["rev-parse", "--verify", f"{rev}^{{commit}}"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", check=False, timeout=NET_TIMEOUT)
     if result.returncode != 0:
         raise CannotCheck(f"git rev-parse {rev} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()
@@ -166,8 +165,8 @@ def head(repo, rev="HEAD"):
 
 def in_repo(repo):
     """Say whether the folder is inside a git repository that has a commit."""
-    return subprocess.run(["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, check=False,
-                          timeout=NET_TIMEOUT).returncode == 0
+    return loop_paths.run_in(repo, ["rev-parse", "HEAD"], capture_output=True, check=False,
+                             timeout=NET_TIMEOUT).returncode == 0
 
 
 def lock_hash(spec_dir):
@@ -197,8 +196,8 @@ def rows(text):
 
 def tracked(repo, rev="HEAD"):
     """Return the paths the production repo has at HEAD, or at the given commit."""
-    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", rev], capture_output=True,
-                            check=False, timeout=NET_TIMEOUT)
+    result = loop_paths.run_in(repo, ["ls-tree", "-r", "--name-only", "-z", rev], capture_output=True,
+                               check=False, timeout=NET_TIMEOUT)
     names = result.stdout.decode("utf-8", "surrogateescape").split("\0")
     return [name for name in names if name] if result.returncode == 0 else []
 

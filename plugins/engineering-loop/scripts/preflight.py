@@ -78,6 +78,11 @@ def read(path):
 def run(argv, cwd, timeout=120, env=None, shell=False):
     """Run a command with no input in its own process group; return (exit code, output), or (None, the reason)."""
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    if not shell:
+        try:
+            argv, env = loop_paths.harden(argv, cwd, env)  # git and programs run in a specs repo: loop_paths' rules
+        except loop_paths.NotSet as error:
+            return None, str(error)
     try:
         process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, text=True,
@@ -647,15 +652,15 @@ def check_hooks(ctx):
 def probe_clone(root, where):
     """Make a bare-bones clone of the production repo on a loop branch, with the same origin; return its path."""
     clone = os.path.join(where, "clone")
-    done = subprocess.run(["git", "clone", "-q", "--shared", "--no-checkout", root, clone], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", check=False, timeout=300)
+    done = loop_paths.run_in(where, ["clone", "-q", "--shared", "--no-checkout", root, clone], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", check=False, timeout=300)
     if done.returncode != 0:
         raise CouldNot("could not make a probe clone for the agent check")
     origin = loop_paths.git(root, "remote", "get-url", "origin")
     steps = ([["remote", "set-url", "origin", origin]] if origin else []) + [
         ["remote", "set-url", "--push", "origin", DUMMY_PUSH], ["symbolic-ref", "HEAD", f"refs/heads/{PROBE_BRANCH}"]]
     for step in steps:
-        subprocess.run(["git", "-C", clone, *step], capture_output=True, check=True, timeout=60)
+        loop_paths.run_in(clone, step, capture_output=True, check=True, timeout=60)
     return clone
 
 

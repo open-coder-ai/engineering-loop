@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 
 import loop_paths
@@ -209,10 +208,10 @@ def header_path(text, prefix):
 def changed_lines(repo, base, head, files):
     """Return (path, 'adds' or 'removes', line) for every line the diff changes, reading new untracked files whole."""
     revisions = [base, head] if head else [base]
-    result = subprocess.run(
-        ["git", "-c", "core.quotepath=off", "-C", repo, "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
-         "-U0", "--no-renames", *revisions],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    result = loop_paths.run_in(
+        repo, ["diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", *revisions],
+        flags=["-c", "core.quotepath=off"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+        check=False,
     )
     if result.returncode != 0:
         stop(f"git diff: {result.stderr.strip()}")

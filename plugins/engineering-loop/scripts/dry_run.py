@@ -68,8 +68,8 @@ class Stop(Exception):
 
 def git(repo, *args):
     """Run git in a sandbox repository with the dry run's own identity, or stop with what git said."""
-    result = subprocess.run(["git", "-C", repo, *IDENTITY, *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False)
+    result = loop_paths.run_in(repo, args, flags=IDENTITY, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", check=False)
     if result.returncode != 0:
         raise Stop(f"git {' '.join(args)} in {repo}: {result.stderr.strip()}")
     return result.stdout.strip()
@@ -353,11 +353,10 @@ def driver_notice(case, paths, production):
 def sandbox_preflight(args):
     """Stand in for preflight.py inside a dry-run sandbox: pass only when the approval holds."""
     folder = os.path.realpath(args.folder)
-    top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                         encoding="utf-8", errors="replace",
-                         check=False).stdout.strip()
-    mark = subprocess.run(["git", "-C", top or folder, "config", "engineeringloop.dryrun"], capture_output=True,
-                          text=True, encoding="utf-8", errors="replace", check=False).stdout.strip()
+    top = loop_paths.run_in(folder, ["rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                            encoding="utf-8", errors="replace", check=False).stdout.strip()
+    mark = loop_paths.run_in(top or folder, ["config", "engineeringloop.dryrun"], capture_output=True, text=True,
+                             encoding="utf-8", errors="replace", check=False).stdout.strip()
     if not top or mark != "true" or not os.path.exists(os.path.join(os.path.dirname(top), MARKER)):
         raise Stop(f"{folder} is not in a dry-run sandbox; the real preflight is for real projects")
     found = check_backlog.approval_findings(check_backlog.folder_of(folder))
@@ -503,15 +502,15 @@ def checks(sandbox, lead=None):
 
 def probe(repo, *args):
     """Return a git command's output in a sandbox repository, or None when it fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False)
+    result = loop_paths.run_in(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               check=False)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
 def is_ancestor(repo, older, newer):
     """Say whether a commit is the other commit or one of its ancestors."""
-    return subprocess.run(["git", "-C", repo, "merge-base", "--is-ancestor", older, newer], capture_output=True,
-                          check=False).returncode == 0
+    return loop_paths.run_in(repo, ["merge-base", "--is-ancestor", older, newer], capture_output=True,
+                             check=False).returncode == 0
 
 
 def project_facts(add, sandbox, case, paths, status, tip):
