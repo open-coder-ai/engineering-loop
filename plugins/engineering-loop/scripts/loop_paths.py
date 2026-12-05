@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 
@@ -147,28 +148,104 @@ OUTSIDE = ("specs repo: the git folder of {top} is {where}, outside the specs re
            "put the repository's own .git folder back in {top} (a person repairs it), then run the step again.")
 
 
+SPECIAL = ("specs repo: {path}, part of the git folder of {top}, is {what}; the git folder must be a folder and its "
+           "config files regular files inside the repository (never a link, a pipe, a socket or a device), so no git "
+           "runs in it. To restore: look at it (`ls -la {path}`), put back what git itself wrote there (a person "
+           "repairs it), then run the step again. Nothing is removed for you.")
+READ_LIMIT = 1 << 20  # the most of a git config file or gitfile that is read; a larger one is refused
+
+
+def _kind(mode):
+    """Return a few words naming the file type of a stat mode."""
+    for test, name in ((stat.S_ISLNK, "a symbolic link"), (stat.S_ISFIFO, "a named pipe"), (stat.S_ISSOCK, "a socket"),
+                       (stat.S_ISBLK, "a block device"), (stat.S_ISCHR, "a character device"),
+                       (stat.S_ISDIR, "a folder"), (stat.S_ISREG, "a regular file")):
+        if test(mode):
+            return name
+    return "a special file"
+
+
+def regular_bytes(path, top):
+    """Return the contents of a regular file inside a repository (at most READ_LIMIT bytes), None when it is missing.
+
+    The file is checked with lstat and opened with O_NOFOLLOW and O_NONBLOCK, then checked again on the open handle, so
+    a link, a named pipe, a socket or a device (which git would read live, or hang on) is refused (NotSet) naming the
+    path, and a pipe swapped in after the check can never block the loop."""
+    try:
+        info = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as error:
+        raise NotSet(SPECIAL.format(path=path, top=top, what=f"unreadable ({error.strerror})")) from error
+    if not stat.S_ISREG(info.st_mode):
+        raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
+    try:
+        descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0))
+    except OSError as error:
+        what = f"changed while it was read ({error.strerror})"
+        raise NotSet(SPECIAL.format(path=path, top=top, what=what)) from error
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            what = f"{_kind(opened.st_mode)} (swapped in after the check)"
+            raise NotSet(SPECIAL.format(path=path, top=top, what=what))
+        data = os.read(descriptor, READ_LIMIT + 1)
+        while 0 < len(data) <= READ_LIMIT:
+            more = os.read(descriptor, READ_LIMIT + 1 - len(data))
+            if not more:
+                break
+            data += more
+    except OSError as error:
+        raise NotSet(SPECIAL.format(path=path, top=top, what=f"unreadable ({error.strerror})")) from error
+    finally:
+        os.close(descriptor)
+    if len(data) > READ_LIMIT:
+        raise NotSet(SPECIAL.format(path=path, top=top, what=f"larger than {READ_LIMIT} bytes"))
+    return data
+
+
+def must_be_folder(path, top):
+    """Refuse (NotSet) a path that exists and is not a folder (lstat: a link to one is refused too); missing is fine."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return
+    if not stat.S_ISDIR(info.st_mode):
+        raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
+
+
 def git_dirs(top):
     """Return the real git folders of a specs repo: its .git (a folder, or a `gitdir:` file followed to its target) and
-    that folder's `commondir`; NotSet when one of them is outside the specs repo."""
+    that folder's `commondir`; NotSet when one of them is outside the specs repo, or is not what git needs: a .git that
+    is a link, a pipe or another special file, a gitfile or commondir that is not a regular file, a target that is not
+    a folder."""
     dot, found = os.path.join(top, ".git"), []
     where = os.path.realpath(dot)
     try:
-        if os.path.isfile(dot):
-            with open(dot, encoding="utf-8", errors="replace") as handle:
-                line = handle.readline().strip()
+        try:
+            info = os.lstat(dot)
+        except OSError:
+            info = None
+        if info is not None and stat.S_ISREG(info.st_mode):
+            line = (regular_bytes(dot, top) or b"").decode("utf-8", "replace").partition("\n")[0].strip()
             if not line.startswith("gitdir:"):
                 raise NotSet(OUTSIDE.format(top=top, where="a file that names no git folder"))
             where = os.path.realpath(os.path.join(top, line[len("gitdir:"):].strip()))
         found.append(where)
         common = os.path.join(where, "commondir")
-        if os.path.isfile(common):
-            with open(common, encoding="utf-8", errors="replace") as handle:
-                found.append(os.path.realpath(os.path.join(where, handle.readline().strip())))
+        data = regular_bytes(common, top)
+        if data is not None:
+            named = data.decode("utf-8", "replace").partition("\n")[0].strip()
+            found.append(os.path.realpath(os.path.join(where, named)))
     except OSError as error:
         raise NotSet(OUTSIDE.format(top=top, where=f"unreadable ({error})")) from error
     for place in found:
         if place != top and not place.startswith(top + os.sep):
             raise NotSet(OUTSIDE.format(top=top, where=place))
+    if info is not None and not stat.S_ISDIR(info.st_mode) and not stat.S_ISREG(info.st_mode):
+        raise NotSet(SPECIAL.format(path=dot, top=top, what=_kind(info.st_mode)))
+    for place in found:
+        must_be_folder(place, top)
     return list(dict.fromkeys(found))
 
 
@@ -258,8 +335,10 @@ def anchor_of(specs):
         if stat.S_ISLNK(info.st_mode):
             digest.update(os.readlink(path).encode("utf-8", "surrogateescape"))
         elif stat.S_ISREG(info.st_mode):
-            with open(path, "rb") as handle:
-                digest.update(handle.read())
+            try:
+                digest.update(regular_bytes(path, specs) or b"")
+            except NotSet:
+                digest.update(b"special")  # swapped for a pipe or a link while it was read
     feed(".git", os.path.join(specs, ".git"))
     for base in git_dirs(specs):
         feed(f"{base}/config", os.path.join(base, "config"))
@@ -333,10 +412,15 @@ def config_entries(top):
     for base in git_dirs(top):
         for name in CONFIG_FILES:
             path = os.path.join(base, name)
-            if not os.path.isfile(path):
+            data = regular_bytes(path, top)  # a link, pipe or other special file is refused here, never read
+            if data is None:
                 continue
-            done = RAW_RUN(["git", "config", "--file", path, "--list", "-z"], capture_output=True, text=True,
-                           encoding="utf-8", errors="replace", check=False, timeout=30, env=specs_env())
+            with tempfile.TemporaryDirectory() as scratch:  # git reads the bytes checked here, not the path again
+                copy = os.path.join(scratch, name)
+                with open(copy, "wb") as handle:
+                    handle.write(data)
+                done = RAW_RUN(["git", "config", "--file", copy, "--list", "-z"], capture_output=True, text=True,
+                               encoding="utf-8", errors="replace", check=False, timeout=30, env=specs_env())
             if done.returncode != 0:
                 return found, (path, base)
             for entry in done.stdout.split("\0"):
@@ -349,7 +433,10 @@ def config_entries(top):
 def config_refusal(top):
     """Return the refusal text for a specs repo's config (and config.worktree, in its git folder and its commondir)
     that holds a setting outside ALLOWED_KEYS, or an address that runs a helper, or None."""
-    entries, unreadable = config_entries(top)
+    try:
+        entries, unreadable = config_entries(top)
+    except NotSet as error:
+        return str(error)
     for path, base, key, value in entries:
         if not ALLOWED_KEYS.match(key) or (LOCATES.match(key) and HELPER.search(value)):
             return PLANTED.format(config=path, top=top, key=key, hooks=f"{base}/hooks")
@@ -380,6 +467,20 @@ NOT_PASSED = ("loop: the account's git setting {name} is not passed to git in th
               "passed): use ssh or a built-in helper for the specs repo's remote.")
 
 
+def account_files_regular(top):
+    """Refuse (NotSet) an account git config file (~/.gitconfig, the XDG one) that is a pipe, socket or device: git
+    would read live content from it. A link to a regular file (dotfiles managers make them) is fine."""
+    home_dir = os.environ.get("HOME") or os.path.expanduser("~")
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home_dir, ".config")
+    for path in (os.path.join(home_dir, ".gitconfig"), os.path.join(xdg, "git", "config")):
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
+
+
 def account_args(top):
     """Return the leading git arguments (-c key=value pairs) that carry the account's identity, ACCOUNT_KEYS settings
     and credential helpers into git in a specs repo, whose GIT_CONFIG_GLOBAL is the null device.
@@ -393,6 +494,7 @@ def account_args(top):
     nothing."""
     key = (top, os.environ.get("HOME"), os.environ.get("XDG_CONFIG_HOME"))
     if key not in ACCOUNT:
+        account_files_regular(top)
         env = {name: value for name, value in specs_env().items() if name != "GIT_CONFIG_GLOBAL"}
         done = RAW_RUN(["git", "-C", top, "-c", "core.fsmonitor=false", "config", "--global", "--includes", "--list",
                         "-z"], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
