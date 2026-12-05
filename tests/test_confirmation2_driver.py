@@ -67,18 +67,15 @@ class InheritedGitDir(RepoCase):
         self.assertEqual(self.git("remote", "get-url", "origin", repo=folder), suite_clone.NO_REMOTE)
 
     def test_cut_changes_nothing_when_git_resolves_a_git_folder_outside_the_tree(self):
+        # P5c round 4: git runs on a private copy of the git folder and would answer `rev-parse --absolute-git-dir` with
+        # that copy, so cut asks loop_paths.git_dirs for the real one; a gitfile that leaves the tree is refused there
         logs = os.path.join(self.victim, ".git", "logs")
-        calls = []
-
-        def fake(folder, *args):
-            calls.append(args)
-            return (0, os.path.join(self.victim, ".git")) if args[0] == "rev-parse" else (0, "")
-
-        with mock.patch.object(suite_clone, "git", side_effect=fake):
-            with self.assertRaises(suite_clone.Failed) as raised:
-                suite_clone.cut(self.outside)
-        self.assertIn("outside the checkout", str(raised.exception))
-        self.assertEqual({args[0] for args in calls}, {"rev-parse"})
+        tree = suite_clone.checkout(self.repo, self.outside, self.base)
+        os.rename(os.path.join(tree, ".git"), os.path.join(self.outside, "moved-git"))
+        write(tree, ".git", f"gitdir: {os.path.join(self.victim, '.git')}\n")
+        with self.assertRaises(suite_clone.Failed) as raised:
+            suite_clone.cut(tree)
+        self.assertRegex(str(raised.exception), "outside")
         self.assertTrue(os.path.isdir(logs))
 
     def test_cut_changes_nothing_when_the_common_git_folder_is_another_repos(self):
@@ -127,8 +124,13 @@ class InheritedGitDir(RepoCase):
         self.assertGreater(len(seen), 3)
         # round 7 (A1): GIT_ALLOW_PROTOCOL is the one git variable every call now sets, on purpose; P5c: a verify checkout's
         # git is hardened like the specs repo's, so GIT_CONFIG_GLOBAL (the null device) and GIT_CONFIG_NOSYSTEM are set too
+        # P5c round 4: git runs on a private copy of the git folder, so the loop sets GIT_DIR, GIT_WORK_TREE,
+        # GIT_OBJECT_DIRECTORY and GIT_OPTIONAL_LOCKS itself; nothing inherited ("x", "y") reaches git
+        loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_WORK_TREE",
+                     "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS")
         self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")
-                          and name not in ("GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")], [])
+                          and name not in loops_own], [])
+        self.assertNotIn("x", [call["env"].get("GIT_DIR") for call in seen])
         self.assertTrue(all(call["env"]["GIT_ALLOW_PROTOCOL"].startswith("https:ssh") for call in seen))
 
     def test_a_normal_prepare_says_only_the_checkout_and_the_commit(self):

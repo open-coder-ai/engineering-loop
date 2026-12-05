@@ -877,6 +877,8 @@ class Snapshot:
             self.originals[name] = data
             if data is not None:
                 self.put_private(name, data)
+                kept = os.lstat(os.path.join(self.base(name), name))  # git's racy check compares entries to this time
+                os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
         must_be_folder(os.path.join(self.common, "objects"), self.top)
         os.makedirs(os.path.join(self.folder, "objects", "info"))
         with open(os.path.join(self.folder, "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
