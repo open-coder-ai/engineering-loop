@@ -125,10 +125,6 @@ def cut(tree):
         code, output = git(tree, *command)
         if code != 0:
             raise Failed(f"cannot cut the checkout's origin before the tests run: {output}")
-        try:
-            loop_paths.reguard(tree)  # the config is the loop's own again: it is the one later commands are held to
-        except loop_paths.NotSet as error:
-            raise Failed(str(error)) from error
     for name in TRACES:
         path = os.path.join(folder, name)
         try:

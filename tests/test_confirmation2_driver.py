@@ -86,7 +86,9 @@ class InheritedGitDir(RepoCase):
         write(os.path.join(tree, ".git"), "commondir", os.path.join(self.victim, ".git") + "\n")
         with self.assertRaises(suite_clone.Failed) as raised:
             suite_clone.cut(tree)
-        self.assertIn("common git folder", str(raised.exception))
+        # P5c: the guard every verify checkout gets before any git runs there refuses a git folder that leaves the checkout
+        # first, so the message is the guard's; nothing is changed either way
+        self.assertRegex(str(raised.exception), "common git folder|outside the specs repo")
         self.assert_victim_untouched()
 
     def test_the_suite_commands_get_no_inherited_git_variable(self):
@@ -123,9 +125,10 @@ class InheritedGitDir(RepoCase):
             tree = suite_clone.checkout(self.repo, self.outside, self.base)
             suite_clone.cut(tree)
         self.assertGreater(len(seen), 3)
-        # round 7 (A1): GIT_ALLOW_PROTOCOL is the one git variable every call now sets, on purpose; no other is allowed
+        # round 7 (A1): GIT_ALLOW_PROTOCOL is the one git variable every call now sets, on purpose; P5c: a verify checkout's
+        # git is hardened like the specs repo's, so GIT_CONFIG_GLOBAL (the null device) and GIT_CONFIG_NOSYSTEM are set too
         self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")
-                          and name != "GIT_ALLOW_PROTOCOL"], [])
+                          and name not in ("GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")], [])
         self.assertTrue(all(call["env"]["GIT_ALLOW_PROTOCOL"].startswith("https:ssh") for call in seen))
 
     def test_a_normal_prepare_says_only_the_checkout_and_the_commit(self):

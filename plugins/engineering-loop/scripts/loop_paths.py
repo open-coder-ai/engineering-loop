@@ -434,31 +434,28 @@ VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super
 
 
 def guard(top, nested=True):
-    """Refuse (NotSet) a repo whose config holds a setting outside ALLOWED_KEYS, or (nested) that holds a nested repo,
-    at the process's first look at it, and one whose config or hooks changed since: the checks of a specs repo, which
-    the driver's verify checkouts get as well. The hash is taken before the checks, so a change during them counts."""
+    """Refuse (NotSet) a repo whose config holds a setting outside ALLOWED_KEYS. A specs repo (nested) is refused at the
+    process's first look at it for a nested repo too, and for a config or hooks that changed since: its config is not
+    written by the loop after the first command. A driver verify checkout (not nested) is read again at every command,
+    because the loop itself writes allow-listed keys there (a branch's upstream, a remote) and a session's tests run in
+    it: what is refused is a key outside the list, whenever it was written, never a change as such."""
+    if not nested:
+        planted = config_refusal(top)
+        if planted:
+            raise NotSet(planted)
+        return
     first = anchor_of(top)
     if top not in ANCHORS:
         planted = config_refusal(top)
         if planted:
             raise NotSet(planted)
-        place = nested_repo(top) if nested else None
+        place = nested_repo(top)
         if place:
             raise NotSet(NESTED.format(place=place, top=top))
         if anchor_of(top) != first:
             raise NotSet(CHANGED.format(top=top))
     if ANCHORS.setdefault(top, first) != first:
         raise NotSet(CHANGED.format(top=top))
-
-
-def reguard(folder):
-    """Take the config and hooks of a driver checkout as they are now, after the loop itself changed its config (cut
-    points origin at a place that cannot exist), when they still hold only ALLOWED_KEYS; a no-op for any other
-    folder."""
-    place = driver_checkout(folder)
-    if place is not None:
-        ANCHORS.pop(place, None)
-        guard(place, nested=False)
 
 
 def specs_git(repo, hooks=True, fresh=False):
