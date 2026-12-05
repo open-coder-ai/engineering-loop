@@ -169,7 +169,7 @@ def grant_words(tokens, text, folder, how="a command"):
     """Return the refusal for a simple command whose words name the grant folder or a file in it."""
     named = re.compile(rf"(?:^|[/\\]){re.escape(person_step.GRANT_DIR)}(?:[/\\]|$)", re.IGNORECASE)
     hit = words_reaching(tokens, text, folder, in_grants, named, unbounded_ok=names_only(tokens),
-                         contains=[grant_folder()])
+                         contains=[grant_folder()], skip=lambda path: inside(path, work_folder()))
     return [GRANT_REFUSAL.format(place=word, how=how) for word in hit[:1]]
 
 
@@ -685,7 +685,7 @@ def home_named(tokens, folder, how="a command"):
         """Say whether a resolved path is a loop home or a folder above one."""
         return any(same(path, home) or os.path.normcase(home).startswith(os.path.normcase(path).rstrip(os.sep) + os.sep)
                    for home in places)
-    hit = words_reaching(tokens[1:], "", folder, wanted)
+    hit = words_reaching(tokens[1:], "", folder, wanted, skip=lambda path: inside(path, work_folder()))
     place = os.path.realpath(folder)
     if not hit and any(inside(place, home) for home in places) and not inside(place, work_folder()) \
             and not any(inside(place, specs) for specs in gate_folders.known_specs()):

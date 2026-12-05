@@ -1095,7 +1095,10 @@ class GlobPastTheLimit(Layout2Base):
                             f"cat {self.home}/[a-z]*/*"):
                 with self.subTest(command=command):
                     self.assertTrue(self.refusals(command, self.repo, self.mine), command)
-            for command in (f"ls {self.home}/*", f"echo {self.home}/*", f"cat {self.mine}/*"):
+            big = os.path.join(self.mine, "big")  # a folder of the session's own, past the limit, that holds no guard
+            for index in range(12):
+                os.makedirs(os.path.join(big, f"d{index:02d}"))
+            for command in (f"ls {big}/*", f"echo {big}/*", f"cat {big}/*/x", f"cat {self.mine}/big/d0*"):
                 with self.subTest(command=command):
                     self.assertEqual(self.refusals(command, self.repo, self.mine), [], command)
 
