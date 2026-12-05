@@ -433,8 +433,9 @@ def ran_verdict(cell):
         return "it names a nonzero exit status"
     cases, without = case_passes(text) if "passed" in text and "::" in text else (0, text)
     goes = len(GO_OK.findall(text)) if "ok" in text else 0
-    text = GO_OK.sub(" ", without) if goes else without
-    filtered = not (cargo or maven or units or cases or goes)
+    go_replaced = "ok" in without and GO_OK.search(without) is not None
+    text = GO_OK.sub(" ", without) if go_replaced else without
+    filtered = not (cargo or maven or units or cases or go_replaced)
     if "/" in text or "\\" in text or "::" in text or "." in text or not filtered:
         text = " ".join(word for word in text.split()
                         if FAILURE_TOKEN.search(word) or not re.search(r"[/\\]|\w\.\w|::", word))
