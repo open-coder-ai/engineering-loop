@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from test_workflows import ROOT, read, strip_comments
+import helpers  # noqa: F401  (sets the suite's own HOME and git config)
 
 CI = os.path.join(ROOT, ".github", "workflows", "ci.yml")
 # The slowest of the eight shards of the first split on a hosted runner: 1007 s for 456 tests (job 144817360917,

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, stand_in, write
+from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
@@ -89,6 +89,8 @@ class Case(RepoCase):
         self.agent = stand_in(self.tools, "agent", AGENT.replace("__GATE__", os.path.join(SCRIPTS, "loop_gate.py")))
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
+        allow_remote(self.origin, home.name)
+        allow_remote(remote.name, home.name)
         env = mock.patch.dict(os.environ, {"ENGINEERING_LOOP_HOME": home.name, "FAKE_AGENT": "hook"})
         env.start()
         self.addCleanup(env.stop)

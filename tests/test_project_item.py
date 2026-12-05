@@ -7,7 +7,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, stand_in, write
+from helpers import SCRIPTS, RepoCase, run_script, stand_in, write, allow_remote
 from test_loop_gate import SPEC, VERIFY
 from test_merge_policy import FAKE_GH as POLICY_GH
 
@@ -75,6 +75,7 @@ class ItemRepo(RepoCase):
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
         self.home = home.name
+        allow_remote(self.bare, self.home)
         self.env = {"ENGINEERING_LOOP_SPECS": self.specs, "ENGINEERING_LOOP_HOME": self.home}
         self.approval = write(self.folder, "project/approval.json", APPROVAL)
         write(self.folder, "project/preflight.md", PREFLIGHT)
@@ -222,6 +223,7 @@ class ReserveItem(ItemRepo):
         remote = tempfile.TemporaryDirectory()
         self.addCleanup(remote.cleanup)
         self.git("init", "-q", "--bare", "-b", "main", repo=remote.name)
+        allow_remote(remote.name, self.home)
         self.git("remote", "add", "origin", remote.name, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
         other = tempfile.TemporaryDirectory()

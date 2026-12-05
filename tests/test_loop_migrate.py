@@ -9,7 +9,7 @@ import sys
 import tempfile
 from unittest import mock
 
-from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write
+from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write, allow_remote
 from test_check_backlog import BACKLOG, PERSON, VALID, edit
 
 sys.path.insert(0, SCRIPTS)
@@ -38,6 +38,7 @@ class Migration(RepoCase):
         self.addCleanup(remote.cleanup)
         self.remote = os.path.realpath(remote.name)
         self.git("init", "-q", "--bare", "-b", "main", repo=self.remote)
+        allow_remote(self.remote, home.name)
         self.git("remote", "add", "origin", self.remote, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
         self.git("config", "user.name", "Test", repo=self.specs)
@@ -455,6 +456,7 @@ class Refusals(Migration):
         origin = tempfile.TemporaryDirectory()
         self.addCleanup(origin.cleanup)
         self.git("init", "-q", "--bare", "-b", "main", repo=origin.name)
+        allow_remote(origin.name, self.env["ENGINEERING_LOOP_HOME"])
         self.git("remote", "add", "origin", origin.name)
         self.git("push", "-q", "origin", "main:refs/heads/loop/lock-key")
         self.refused("loop/lock-key exists on origin", *TWO)

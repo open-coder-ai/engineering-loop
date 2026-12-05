@@ -33,8 +33,9 @@ import os
 import re
 
 import gate_folders
+import gate_layout2
 
-RECORDS = (".state.json", ".stop")
+RECORDS = (".state.json", ".stop", ".lock", ".lock.break")  # hash record, stop request, driver lock and its breaker
 MARK = ".session.json"
 SANDBOXES = "dry-run-sandboxes.json"  # in the loop's home: the sandboxes the person's own dry-run command made
 SEEN = "hook-seen.json"  # in the loop's home: the hook's own counts of what it saw, by repo and session
@@ -398,7 +399,9 @@ def project_folder(path, known):
         except OSError:
             names = []
         for name in names:
-            for file in (os.path.join(specs, name, "project", last) for last in SPECS_NAMES):
+            files = [os.path.join(specs, name, "project", last) for last in SPECS_NAMES]
+            files += gate_layout2.project_files(os.path.join(specs, name))  # layout 2: [split]/approval, status
+            for file in files:
                 if present(file) and (file + os.sep).startswith(path + os.sep):
                     return True
     return False

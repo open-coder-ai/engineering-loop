@@ -40,9 +40,9 @@ def git_environment():
 def git(folder, *args):
     """Run git in a folder with git_environment() and return (exit code, output)."""
     try:
-        done = subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", check=False, timeout=600, env=git_environment())
-    except (OSError, subprocess.TimeoutExpired) as error:
+        done = loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8",
+                                 errors="replace", check=False, timeout=600, env=git_environment())
+    except (OSError, subprocess.TimeoutExpired, loop_paths.NotSet) as error:
         return 1, str(error)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stdout + done.stderr).strip()
 
@@ -82,6 +82,7 @@ def checkout(repo, folder, commit, steps=None):
     The checkout's HEAD must be the commit, so a ref that moved meanwhile changes nothing that runs.
     """
     tree = os.path.join(folder, "tree")
+    loop_paths.trust_local(repo)  # the production repo this process was told to copy
     code, output = git(folder, "clone", "--quiet", "--no-checkout", "--no-hardlinks", repo, tree)
     if code != 0:
         raise Failed(f"cannot make a fresh checkout: {output}")

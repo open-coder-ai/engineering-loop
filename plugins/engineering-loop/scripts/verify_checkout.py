@@ -14,7 +14,7 @@ import suite_clone
 from loop_md import console_replace, is_build_output, stop
 
 MARKER = "engineering-loop-verify-checkout"
-RECORD = "verify-checkouts.json"
+RECORD = loop_paths.CHECKOUT_RECORD
 FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 PYC = (".pyc", ".pyo")
 PREFIX = "engineering-loop-verify-"
@@ -24,9 +24,11 @@ CHECKOUT_NAME = re.compile(r"^engineering-loop-verify-[a-z0-9_]{8}$")
 def git(folder, *args):
     """Run git in a folder with no GIT_* variable (suite_clone.git_environment, as cut's own git calls) and return the
     finished process, or stop when git is missing."""
-    try:
-        return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, env=suite_clone.git_environment())
+    try:  # loop_paths.run_in: in a specs repo no hook, no program, and the config is checked first
+        return loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 check=False, env=suite_clone.git_environment())
+    except loop_paths.NotSet as error:
+        stop(str(error))
     except OSError:
         stop("git is not available")
 
@@ -162,6 +164,8 @@ def prepare(repo, commit, into):
     except OSError as error:
         stop(f"a checkout cannot be created in {parent}: {error.strerror}")
     token = secrets.token_hex(16)
+    loop_paths.trust_checkout(target)  # made here, in a folder this process just created: its own repository
+    loop_paths.trust_local(top)  # the driver's own repo: its local path is a remote this process chose
     try:
         run_git(os.getcwd(), "clone", "--quiet", "--no-local", "--no-checkout", top, target)
         if git(target, "cat-file", "-e", f"{sha}^{{commit}}").returncode != 0:

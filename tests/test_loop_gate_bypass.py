@@ -101,13 +101,16 @@ class Pushes(Gate):
 
     def test_the_push_settings_cannot_be_written(self):
         commands = ("git config remote.origin.push refs/heads/main:refs/heads/main", "git config push.default matching",
-                    "git config --add remote.origin.push HEAD:main", "git config --global push.default matching",
+                    "git config --add remote.origin.push HEAD:main",
                     "git config --local remote.origin.push main", "git config --unset remote.origin.push",
                     "git config --replace-all remote.origin.push x", "git -C . config remote.upstream.push main",
                     "git config remote.origin.mirror true", "git config push.default current")
         for branch in ("loop/001-export", "main"):
             self.git("checkout", "-q", branch)
             self.refused(commands, PERSON)
+            # round 6 (B2): the account's own config is refused wherever the hook runs, not only where the loop judges
+            for env in (None, self.unknown()):
+                self.assertIn("account git config", self.said("git config --global push.default matching", env=env))
 
     def test_pushes_that_stay_on_the_branch_pass(self):
         self.git("config", "push.default", "simple")

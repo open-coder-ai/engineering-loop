@@ -296,10 +296,13 @@ class Parsing(base.Blind):
     def test_an_alias_defined_in_the_same_command_is_expanded(self):
         self.dirty()
         for command in ("git config alias.ci commit && git ci -m x",
-                        "git config --global alias.zz 'commit -am' ; git zz x",
                         "git config alias.sc '!git commit -am' && git sc x", "git config alias.m merge; git m feature",
                         "git -c user.name=a config alias.ci commit; git ci"):
             self.refused_from(command)
+        # round 6 (B2): the account's config is refused wherever the hook runs, and the alias still counts here
+        command = "git config --global alias.zz 'commit -am' ; git zz x"
+        self.assertIn("spec first", self.hook(command) or "", command)
+        self.assertIn("account git config", self.hook(command, cwd=self.plain, env=self.unknown()) or "", command)
         self.git("config", "alias.old", "commit")
         self.assertIn("spec first", self.hook("git old -m x"))
         for command in ("git config alias.st status && git st", "git config alias.ci commit", "git config alias.ci",
@@ -321,7 +324,10 @@ class Parsing(base.Blind):
 
     def test_the_loops_git_hooks_may_only_be_changed_by_a_person(self):
         says = "may only be changed by a person"
-        for command in ("git config core.hooksPath /dev/null", "git config --global core.hooksPath .githooks",
+        command = "git config --global core.hooksPath .githooks"  # round 6 (B2): refused elsewhere too, as the account's
+        self.assertIn(says, self.hook(command) or "", command)
+        self.assertIn("account git config", self.hook(command, cwd=self.plain, env=self.unknown()) or "", command)
+        for command in ("git config core.hooksPath /dev/null",
                         "git config --local core.hookspath x", "git config --unset core.hooksPath",
                         "git -C . config core.hooksPath x", "git config --add core.hooksPath x"):
             self.refused_from(command, says=says)

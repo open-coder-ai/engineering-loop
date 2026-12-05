@@ -3,6 +3,7 @@ import argparse
 import datetime
 import fnmatch
 import functools
+import glob
 import hashlib
 import json
 import os
@@ -22,6 +23,7 @@ import gate_commands
 import gate_config
 import gate_folders
 import gate_gitargs
+import gate_layout2
 import gate_lines
 import gate_options
 import gate_project_names
@@ -91,6 +93,7 @@ COMMAND_ENV = "<command-env>"  # a variable that names a command git or a progra
 UNPARSED = "<unparsed>"
 STDIN_PUSH = "<stdin-push>"
 POSITIONAL = "<positional>"
+CARRIED = "<carried>"  # a program xargs or parallel runs on words from its input
 XARGS_SHELL = "<xargs-shell>"  # xargs runs a shell or eval on words from its input, which the gate does not read
 HOOK_CALL_REFUSAL = ("loop_gate.py hook is run by the app before a tool call, with the call as its input: a command "
                      "that runs it could record a call that was never made (hook-seen.json). To judge a command, "
@@ -182,12 +185,17 @@ WINDOWS = os.name == "nt"
 PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
 WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
 REDIRECTED = "<redirect>"
-WRITERS = ("cp", "ln", "install", "tee", "truncate")
+PROCESS_FILE = "/dev/fd/63"  # the file bash gives a <(...) or >(...) word
+WRITERS = ("cp", "ln", "install", "tee", "truncate", "touch", "mkdir", "mkfifo", "mknod")
 EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", *WRITERS, *EDITORS)  # judged by their own words (hook_files)
 BOUNDARY_KEY = re.compile(r"^(?:url\..*|remote\..*|include\..*|includeif\..*|branch\..*\.(?:push)?remote"
                           r"|core\.sshcommand|credential\..*|http\..*proxy)$", re.IGNORECASE)
 INCLUDE_KEY = re.compile(r"^include(?:if\..+)?\.path$", re.IGNORECASE)
+UNRESOLVED_REFUSAL = ("{word} is written by {how}, and the gate cannot tell where it points (a variable, a "
+                      "substitution "
+                      "or a built word); this line is in, or names, a specs repo, the loop's home or the grants "
+                      "folder, so it is refused. Write the path out plainly.")
 OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at the changes writes none."
 EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
@@ -266,6 +274,10 @@ def run_in_time(*args, **kwargs):
             CLOCK["expired"] = True
             raise OutOfTime("the hook's time is used up")
         kwargs["timeout"] = min(kwargs.get("timeout") or left, left)
+    command = args[0] if args else kwargs.get("args")
+    if isinstance(command, (list, tuple)) and command:  # git, or a program run in a specs repo, only as loop_paths says
+        argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"))
+        args, kwargs = (argv, *args[1:]) if args else args, {**kwargs, "env": env, **({} if args else {"args": argv})}
     try:
         return RUN_PROCESS(*args, **kwargs)
     except subprocess.TimeoutExpired:
@@ -363,8 +375,7 @@ def read(path):
 def committed_file(folder, name):
     """Return the bytes of a file of the specs repo as committed at HEAD (name is relative to folder), else None."""
     try:
-        done = subprocess.run(["git", "-C", folder, "show", f"HEAD:./{name}"], capture_output=True, check=False,
-                              timeout=60)
+        done = loop_paths.run_in(folder, ["show", f"HEAD:./{name}"], capture_output=True, check=False, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout if done.returncode == 0 else None
@@ -408,6 +419,83 @@ def rule_project_approved(paths):
             for line in found]
 
 
+def approval_of(folder, label):
+    """Return (the committed approval.json's bytes, its approved content, findings) for a layout-2 split or feature."""
+    path = os.path.join(folder, "approval.json")
+    committed, working = committed_file(folder, "approval.json"), working_file(path)
+    if committed is None:
+        return None, None, [f"item approval: {label}'s approval.json is not committed in the specs repo; a person "
+                            "approves and commits it."]
+    found = [f"item approval: {path} has uncommitted changes. Restore it from the specs repo."] \
+        if working != committed else []
+    return committed, gate_layout2.content_of(committed), found
+
+
+def rule_item_approval2(folder, item):
+    """Rule 5 for layout 2: item.json's split_content and feature_content are the approved content of the committed
+    split and feature approval.json (what was approved, not who or when)."""
+    found = []
+    for scope, where, key in (("the split", os.path.dirname(folder), "split_content"), ("the feature", folder,
+                                                                                         "feature_content")):
+        _, content, more = approval_of(where, scope)
+        found += more
+        if content is not None and content != item[key]:
+            found.append(f"item approval: item.json's {key} is not the approved content of {scope}'s committed "
+                         "approval.json. It was approved again with other content, or item.json was changed; "
+                         "park the feature.")
+        elif content is None and not more:
+            found.append(f"item approval: {scope}'s committed approval.json holds no files map. Park the feature.")
+    return found
+
+
+def rule_project_approved2(folder):
+    """Rule 5 for layout 2: the split's documents and the feature's files are as they were approved."""
+    found = []
+    try:
+        found += [f"split approval: {os.path.basename(os.path.dirname(folder))}/{line}. A person approves and commits "
+                  "the split; park the feature." for line in check_backlog.approval_findings(os.path.dirname(folder))]
+        found += [f"feature approval: {os.path.basename(folder)}/{line}. A person approves and commits the feature; "
+                  "park it." for line in check_backlog.feature_approval_findings(folder)]
+    except ValueError as error:
+        return [f"project approval: {error}."]
+    except SystemExit:
+        return ["project approval: the split or feature folder or its approval.json cannot be read. Park the feature."]
+    return found
+
+
+def rule_project_lock2(paths, folder):
+    """The project tests lock of a layout-2 split is keyed by feature (check_tests_locked, a later piece reads it): a
+    split that never had a lock and has no feature merged has nothing to judge, and any other is not judged yet."""
+    split = os.path.dirname(folder)
+    try:
+        untouched = gate_layout2.lock_untouched(split, paths["specs"])
+    except (OSError, subprocess.SubprocessError) as error:
+        raise CannotCheck("the split's tests lock could not be looked up") from error
+    if not untouched:
+        raise CannotCheck(f"the split {os.path.basename(split)} has a project tests lock or a merged feature: its "
+                          "lock is judged once check_tests_locked reads one keyed by feature")
+    return []
+
+
+def read_item2(folder):
+    """Return a feature folder's item.json as a dict, None when it has none; a malformed one raises NotSet."""
+    path = os.path.join(folder, loop_paths.ITEM)
+    if not os.path.exists(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return gate_layout2.parse_item(handle.read(), path, folder)
+    except (OSError, ValueError) as error:
+        raise loop_paths.NotSet(f"cannot read {path}: {error}") from error
+
+
+def project_split(folder):
+    """Say whether the split a feature folder sits in is a project split: it holds an approval.json, as committed or
+    in the working tree (a single split never has one)."""
+    split = os.path.dirname(folder)
+    return os.path.exists(os.path.join(split, "approval.json")) or committed_file(split, "approval.json") is not None
+
+
 def item_of(folder, paths, history=None):
     """Return (item, findings): item mode is decided by the specs repo's history, never by the working file.
 
@@ -416,14 +504,23 @@ def item_of(folder, paths, history=None):
     """
     if folder is None:
         return None, []
+    layout2 = paths.get("layout") == 2
     try:
-        working = loop_paths.read_item(folder)
+        if layout2:
+            working = read_item2(folder)
+        else:
+            working = loop_paths.read_item(folder)
         versions = history.items_of(folder) if history is not None else []
         if not versions:
+            if layout2 and project_split(folder):
+                return None, [f"{FIXED}: {os.path.basename(folder)} has no committed {loop_paths.ITEM}, and its split "
+                              "is a project split: the driver writes and commits it before the session starts."]
             if working is None:
                 return None, []
             return None, [f"{FIXED}: {os.path.join(folder, loop_paths.ITEM)} was never committed by reserve."]
-        first = loop_paths.parse_item(versions[0].decode("utf-8", "replace"), f"the first committed {loop_paths.ITEM}")
+        text = versions[0].decode("utf-8", "replace")
+        first = gate_layout2.parse_item(text, f"the first committed {loop_paths.ITEM}", folder) if layout2 \
+            else loop_paths.parse_item(text, f"the first committed {loop_paths.ITEM}")
     except loop_paths.NotSet as error:
         raise CannotCheck(str(error)) from error
     path, found = os.path.join(folder, loop_paths.ITEM), []
@@ -434,7 +531,7 @@ def item_of(folder, paths, history=None):
         found.append(f"{FIXED}: {path} is gone. Restore it from the specs repo.")
     elif now != versions[0]:
         found.append(f"{FIXED}: {path} differs from the first committed version. Restore it from the specs repo.")
-    return first, found + rule_item_approval(paths, first)
+    return first, found + (rule_item_approval2(folder, first) if layout2 else rule_item_approval(paths, first))
 
 
 def base_commit(repo, paths, head="HEAD", item=None):
@@ -551,9 +648,13 @@ def rule_no_secret_files(repo, base=None, head="HEAD"):
     return secret_refusal(secret_paths(sorted(added)), "would be added by this commit")
 
 
-def rule_no_loop_files(changed):
-    """Loop files never enter the production repo: specs, plans, settings and working files live in the specs repo."""
-    found = sorted(name for name in changed if gate_folders.loop_file(name))
+def rule_no_loop_files(changed, paths=None):
+    """Loop files never enter the production repo: specs, plans, settings and working files live in the specs repo.
+
+    In layout 2 a path is also a loop file when it is a file of a split or a feature of this project, named as the
+    project's own split and feature folders are (gate_folders.loop_file with names)."""
+    names = gate_layout2.loop_names(paths) if paths and paths.get("layout") == 2 else ((), (), ())
+    found = sorted(name for name in changed if gate_folders.loop_file(name, *names))
     if found:
         return [
             f"loop files: {', '.join(found)} must not be in the production repo. "
@@ -867,11 +968,28 @@ def project_branch(repo, branch=None):
     return current if loop_paths.PROJECT_BRANCH.match(current or "") else None
 
 
+def rule_final_pr2(repo, paths, branch):
+    """Rule 7 for layout 2: a pull request from project/[split] needs a current [split]/project-verify.md, judged by
+    project_verify on the split's folder, and about this branch."""
+    split = os.path.join(paths["folder"], branch.split("/", 1)[1])
+    if not os.path.isfile(os.path.join(split, loop_paths.SPLIT_FILE)):
+        return [f"final pull request: {branch} is the branch of no split of this project ({split} has no split.md)."]
+    try:
+        found = project_verify.findings(split, repo)
+        wrong = project_verify.read_status(split)["branch"] != branch
+    except project_verify.CannotCheck as error:
+        raise CannotCheck(str(error)) from error
+    found = [f"the record is about another branch than {branch}."] * wrong + found
+    return [f"final pull request: {line}" for line in found]
+
+
 def rule_final_pr(repo, branch, target):
     """Rule 7: a pull request from a project/ branch into the default branch needs a current project-verify.md."""
     bases = named_bases(target)
     if bases and all(base not in default_names(repo) for base in bases):
         return []
+    if specs_paths(repo).get("layout") == 2:
+        return rule_final_pr2(repo, specs_paths(repo), branch)
     try:
         found = project_verify.findings(specs_paths(repo)["folder"], repo)
         wrong = project_verify.read_status(specs_paths(repo)["folder"])["branch"] != branch
@@ -908,8 +1026,9 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     except check_tests_locked.HistoryUnreadable as error:
         raise CannotCheck(str(error)) from error
     item, fixed = item_of(folder, paths, history)
+    layout2 = paths.get("layout") == 2
     if item:
-        fixed += rule_project_approved(paths)
+        fixed += rule_project_approved2(folder) if layout2 else rule_project_approved(paths)
     if event == "base":
         ref = default_remote_ref(repo, paths)
         return fixed + rule_base_change(item, target, ref.split("/", 1)[1] if ref else None)
@@ -917,11 +1036,12 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     if event == "commit":
         pending = names(git(repo, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
         pending += names(git(repo, "ls-files", "--others", "--exclude-standard", "-z"))
-        findings = fixed + rule_no_loop_files(pending) + rule_spec_first(folder, number, pending)
+        findings = fixed + rule_no_loop_files(pending, paths) + rule_spec_first(folder, number, pending)
         findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
-            findings += rule_project_lock(repo, folder, item_number(name), pending)
+            findings += rule_project_lock2(paths, folder) if layout2 else rule_project_lock(
+                repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
@@ -931,11 +1051,12 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings = fixed + rule_lock_kept(folder, history, repo=repo)
     findings += (rule_lock_file(repo, folder, True, head) if has_lock(folder)
                  else rule_tests_locked(repo, base, True, head))
-    findings += rule_no_loop_files(changed)
+    findings += rule_no_loop_files(changed, paths)
     findings += rule_no_secret_files(repo, base, head)
     findings += rule_spec_first(folder, number, changed)
     if item:
-        findings += rule_project_lock(repo, folder, item_number(name), changed, head, unparked=True)
+        findings += rule_project_lock2(paths, folder) if layout2 else rule_project_lock(
+            repo, folder, item_number(name), changed, head, unparked=True)
     if event == "push":
         return findings
     if event == "merge" and not item:
@@ -1122,6 +1243,12 @@ def simple_commands(command):
         elif comment_at(command, index):
             end = command.find("\n", index)
             index = len(command) if end < 0 else end
+            continue
+        elif char in "<>" and command[index + 1:index + 2] == "(" and command[index - 1:index] != char:
+            end = closing(command, index + 2)  # <(...) and >(...): commands of their own, one word of this command
+            pieces += [(1, "", []), *simple_commands(command[index + 2:end]), (-1, "", [])]
+            text += "" if command[:index].rstrip()[-1:] in ("<", ">") else PROCESS_FILE  # `< <(..)` is no word
+            index = end + 1
             continue
         elif char in "<>" or char == "&" and command[index + 1:index + 2] == ">" and command[index - 1:index] != "&":
             text = re.sub(r"(?<!\S)\d+$", "", text)
@@ -1442,13 +1569,24 @@ def with_git_env(tokens, env, variables):
              for name, flag in GIT_ENV if env.get(name) or variables.get(name)]
     sets = [word for name in CONFIG_ENV if env.get(name) or variables.get(name)
             for word in ("-c", f"engineeringloop.envset={name}")]
-    return [tokens[0], *given, *config_options({**variables, **env}, variables), *sets, *tokens[1:]]
+    values = [word for name in gate_layout2.GLOBAL_NAMES if env.get(name)
+              for word in ("-c", f"engineeringloop.envvalue={name}={env[name]}")]  # read by account_git_config
+    return [tokens[0], *given, *config_options({**variables, **env}, variables), *sets, *values, *tokens[1:]]
 
 
 def moved_to(cwd, target):
-    """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set."""
+    """Return the folder a cd or pushd leads to; the same folder when the target holds a variable that is not set.
+
+    A target with a glob goes where the glob leads when it matches one folder (bash hands cd the matches: two or more
+    are an error and it stays where it is)."""
     path = drive_path(os.path.expanduser(os.path.expandvars(target)))
-    return cwd if "$" in path else os.path.join(cwd, path)
+    if "$" in path:
+        return cwd
+    where = os.path.join(cwd, path)
+    if gate_layout2.GLOB.search(path):
+        matches = glob.glob(where)
+        return matches[0] if len(matches) == 1 else cwd
+    return where
 
 
 def named_branches(kind, args):
@@ -1477,12 +1615,38 @@ def stdin_push(run):
     return program == "git" and subcommand(run[1:], GIT_VALUE_FLAGS)[1] in (None, "push", "send-pack", "http-push")
 
 
-def programs(command, cwd, variables=None):
+PREVIOUS_FOLDER = re.compile(r"\$\{OLDPWD(?::?[-=+?][^}]*)?\}|\$OLDPWD\b|(?<![^\s=:'\"(])~-(?=[/\s'\")]|$)")
+CD_SEARCH = re.compile(r"""\bCDPATH=(?:"([^"]*)"|'([^']*)'|([^\s;&|)]*))""")
+
+
+def cd_search_path(command, variables):
+    """Return the CDPATH a cd may search: the line's own assignments, the environment's, as one list of folders."""
+    found = [value for value in (variables.get("CDPATH"), os.environ.get("CDPATH")) if value]
+    found += [next(part for part in match.groups() if part is not None) for match in CD_SEARCH.finditer(command)]
+    return [entry for value in found for entry in value.split(os.pathsep)] if found else []
+
+
+def cd_destinations(cwd, target, cdpath):
+    """Return the folders a cd to target may reach: where it points from cwd, and, when CDPATH is set and the target is
+    a plain relative name (not /x, ./x, ../x or ~), the same name under every CDPATH entry (an empty one is cwd)."""
+    first = moved_to(cwd, target)
+    if not cdpath or target.startswith(("/", "~", "./", "../")) or target in (".", ".."):
+        return [first]
+    places = [first]
+    for entry in cdpath:
+        base = os.path.join(cwd, os.path.expanduser(entry)) if entry else cwd
+        places.append(moved_to(base, target))
+    return list(dict.fromkeys(places))
+
+
+def programs(command, cwd, variables=None, moves=None):
     """Return (words, folder, text) for each simple command, following cd, pushd, subshells, shell -c and launchers.
 
     The files an output redirection writes come as a command of their own: REDIRECTED followed by the files.
     A cd whose folder a command substitution builds is returned too, with its words, so the caller can say it lost the
     folder. A command substitution inside a piece is read as a command of its own, in the folder the piece runs in.
+    `moves`, when a list is given, gets (["cd", target], folder it runs in, text) of every cd and pushd (nested ones
+    too), so their words are judged where they are written, not from the folder the line began in.
     """
     found, stack = [], []
     variables = {} if variables is None else variables
@@ -1494,7 +1658,7 @@ def programs(command, cwd, variables=None):
             found.append(([SCRIPT, tokens[1]], folder, text))  # a trap's string is a script, run later
             if only_expansions(tokens[1]):
                 found.append(([BUILT, tokens[1]], folder, text))
-            found.extend(programs(tokens[1], folder, variables))
+            found.extend(programs(tokens[1], folder, variables, moves))
         inner = inner_command(tokens)
         if inner:
             if gate_unread.positional(tokens, program_name):
@@ -1502,15 +1666,17 @@ def programs(command, cwd, variables=None):
             found.append(([SCRIPT, inner], folder, text))
             if only_expansions(inner):
                 found.append(([BUILT, inner], folder, text))
-            found.extend(programs(inner, folder, variables))
+            found.extend(programs(inner, folder, variables, moves))
         elif program_name(tokens[0]) == "parallel" and ":::" in tokens:
             for line in gate_wrappers.parallel_commands(tokens[1:], PARALLEL_VALUES):
-                found.extend(programs(line, folder, variables))
+                found.extend(programs(line, folder, variables, moves))
         elif carried(tokens):
             if program_name(tokens[0]) == "find":
                 found.append((tokens, folder, text))  # its own words still name what -exec or -delete acts on
             for run in carried(tokens):
                 run = settled(run, variables)
+                if run and program_name(tokens[0]) in ("xargs", "parallel"):
+                    found.append(([CARRIED, *run], folder, text))
                 if run and program_name(tokens[0]) in ("xargs", "parallel") and stdin_push(run):
                     found.append(([STDIN_PUSH], folder, text))
                 if run and program_name(tokens[0]) == "xargs" and gate_unread.runs_shell(run, program_name):
@@ -1520,17 +1686,28 @@ def programs(command, cwd, variables=None):
         else:
             found.append((tokens, folder, text))
 
-    for depth, text, written in simple_commands(without_heredocs(command)):
-        if depth == 1:
-            stack.append(cwd)
-            continue
-        if depth == -1:
-            cwd = stack.pop() if stack else cwd
-            continue
+    states, seen = {cwd: None}, [cwd]  # folder -> the folder before it (OLDPWD) or None; every folder visited
+    cdpath = cd_search_path(command, variables)
+
+    def previous(old):
+        """Return the folders OLDPWD may be: the one tracked, else every folder the line has been in and the
+        environment's own OLDPWD."""
+        listed = [os.environ["OLDPWD"]] if os.environ.get("OLDPWD") else []
+        return [old] if old else list(dict.fromkeys([*seen, *listed]))
+
+    def step(cwd, old, text, written):
+        """Judge one simple command run in one folder; return the (folder, previous folder) pairs it leaves behind."""
+        if PREVIOUS_FOLDER.search(text) or any(PREVIOUS_FOLDER.search(name) for name in written):
+            left = []  # ~-, $OLDPWD, ${OLDPWD} and ${OLDPWD:?}: the folder before (in a redirect's target too)
+            for place in previous(old):
+                left += step(cwd, old, PREVIOUS_FOLDER.sub(lambda _: place, text),
+                             [PREVIOUS_FOLDER.sub(lambda _: place, name) for name in written])
+            return left
+        variables["PWD"] = cwd  # $PWD and ${PWD} are the command's own folder, never the hook process's
         if written:
             found.append(([REDIRECTED, *(expand(name, variables, home=True) for name in written)], cwd, text))
         for inside in substitutions(text):
-            found.extend(programs(inside, cwd, dict(variables)))
+            found.extend(programs(inside, cwd, dict(variables), moves))
         try:
             raw = split_words(text)
         except ValueError:
@@ -1538,11 +1715,11 @@ def programs(command, cwd, variables=None):
             found.append(([UNPARSED, text], cwd, text))
         setting = assigned(raw)
         if setting:
-            found += [([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
-                      if gate_commands.env_refusal(name, value)]
+            found.extend([([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
+                          if gate_commands.env_refusal(name, value)])
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
             gate_step_env.noted(variables, setting)
-            continue
+            return [(cwd, old)]
         env = {}
         tokens = settled(raw, variables, env)
         if tokens[:1] == ["unset"]:
@@ -1550,20 +1727,30 @@ def programs(command, cwd, variables=None):
         stepped = gate_step_env.changed(raw, tokens, env, variables)
         if stepped:
             found.append(([STEP_ENV, *stepped], cwd, text))
-        found += [([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
-                  if gate_commands.env_refusal(name, value)]
+        found.extend([([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
+                      if gate_commands.env_refusal(name, value)])
         target = cd_target(tokens) if tokens[:1] in (["cd"], ["pushd"]) else None
+        if tokens[:1] == ["popd"] or (tokens[:1] == ["pushd"] and target is None):
+            return [(place, None) for place in seen]  # the directory stack is not tracked: any folder visited
         if target is None and tokens[:1] == ["cd"]:
             found.append((tokens, cwd, text))  # a bare cd goes to the home folder; it still counts as a cd
-            cwd = moved_to(cwd, "~")
-        elif target is not None:
+            return [(moved_to(cwd, "~"), cwd)]
+        if target is not None:
             built = "$(" in target or "`" in target
             if built:
                 found.append((tokens, cwd, text))
-            cwd = cwd if target == "-" or built else moved_to(cwd, target)
-        elif tokens:
+                return [(cwd, old)]
+            if moves is not None:
+                moves.append((["cd", target], cwd, text))
+            if target == "-":
+                return [(place, cwd) for place in previous(old)]
+            return [(place, cwd) for place in cd_destinations(cwd, target, cdpath)]
+        if tokens:
             if program_name(tokens[0]) == "git":
-                if any(name not in PLAIN_ENV and not gate_commands.quiet(name, value) for name, value in env.items()) \
+                moves_global = bool(env) and set(env) <= set(gate_layout2.GLOBAL_NAMES) and "--global" in tokens[1:] \
+                    and "config" in tokens[1:]  # HOME= or GIT_CONFIG_GLOBAL= on `git config --global`: judged by file
+                if (not moves_global and any(name not in PLAIN_ENV and not gate_commands.quiet(name, value)
+                                             for name, value in env.items())) \
                         or any(name.startswith("GIT_") and name not in PLAIN_ENV
                                and not gate_commands.quiet(name, value) for name, value in variables.items()):
                     found.append(([ENV_SET], cwd, text))
@@ -1572,6 +1759,22 @@ def programs(command, cwd, variables=None):
                 named = env.get("GH_REPO") or variables.get("GH_REPO") or os.environ.get("GH_REPO")
                 tokens = [tokens[0], "-R", named, *tokens[1:]] if named else tokens
             add(tokens, cwd, text)
+        return [(cwd, old)]
+
+    for depth, text, written in simple_commands(without_heredocs(command)):
+        if depth == 1:
+            stack.append(dict(states))
+            continue
+        if depth == -1:
+            states = stack.pop() if stack else states
+            continue
+        moved = {}
+        for here, before in list(states.items()):
+            for place, last in step(here, before, text, written):
+                moved[place] = last if moved.get(place, last) == last else None
+                if place not in seen:
+                    seen.append(place)
+        states = moved
     return found
 
 
@@ -2388,6 +2591,8 @@ def written_paths(program, args):
         return operands(args)[-1:]
     if program in ("rm", "mv", "chmod"):
         return [token for token in args if token[:1] != "-" and not (program == "chmod" and MODE_WORD.fullmatch(token))]
+    if program in ("touch", "mkdir", "mkfifo", "mknod"):
+        return [token for token in args if token[:1] != "-"]
     shorts, longs = WRITE_VALUES[program]
     given = operands(args, shorts, longs)
     if program in ("tee", "truncate"):
@@ -2597,6 +2802,8 @@ def state_file(path, project, name=None):
     compare casefolded)."""
     name = (name or os.path.basename(path)).casefold()
     folder = os.path.dirname(path)
+    if gate_layout2.state_file(path, project, name):
+        return True
     if name in STATE_FILES and folder.casefold() == os.path.join(project, "project").casefold():
         return True
     if name in SPEC_STATE_FILES:
@@ -2635,6 +2842,15 @@ def number_in_use(path, projects):
             return [f"specs repo: {first} is a new spec folder, but {int(number.group(1)):03d} is already the number "
                     f"of {held[0]}: one number, one folder. Use the next spec number."]
     return []
+
+
+def name_in_use(path, projects):
+    """Return the refusal for a write that makes a second folder with a name another folder of a project has: a
+    layout-1 spec number (number_in_use) or a layout-2 feature or split name, one folder for each, over every split."""
+    found = number_in_use(path, projects)
+    for project in dict.fromkeys(projects):
+        found += gate_layout2.name_in_use(path, project)
+    return found
 
 
 def plain_name(token):
@@ -2688,6 +2904,8 @@ class Judge:
         self.modes = {}  # whether a folder's repo has a project (project_mode)
         self.project = {}  # the project branch rule's State of each folder, read once (gate_project_wire)
         self.steps = []  # (script, words, folder) of each person's step the command runs (person_step)
+        self.session = None  # the checkout of a layout-2 feature session ("" when this is none), read once
+        self.visited = set()  # every folder the line's commands run in (the start, each cd's folder)
 
     def run(self, command, cwd, depth=0, hops=0):
         """Return the findings for every simple command in a command text."""
@@ -2699,8 +2917,21 @@ class Judge:
             self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command
         self.feeds = self.feeds or feeds_writer(command)
-        for tokens, folder, text in programs(command, cwd):
-            if tokens[0] in ("cd", "pushd"):
+        moves = []
+        listing = programs(command, cwd, moves=moves)
+        if first:
+            self.visited = {cwd, *(folder for _, folder, _ in [*listing, *moves])}
+        reading = any(program_name(tokens[0]) == "read" for tokens, _, _ in listing)  # a loop that feeds on its input
+        for tokens, folder, text in moves:  # the words of a cd, judged from the folder it runs in
+            found += self.layout2_words(tokens, folder, text)
+        for tokens, folder, text in listing:
+            found += self.layout2_words(tokens, folder, text)
+            if reading and tokens[0] not in (CARRIED, REDIRECTED) and not tokens[0].startswith("<") \
+                    and program_name(tokens[0]) not in ("read", "while", "do", "done"):
+                found += gate_layout2.carried_findings(tokens, folder, command, gate_folders.known_specs())
+            if tokens[0] == CARRIED:
+                found += gate_layout2.carried_findings(tokens[1:], folder, command, gate_folders.known_specs())
+            elif tokens[0] in ("cd", "pushd"):
                 self.lost = True
             elif tokens[0] == UNPARSED:
                 found += self.unreadable(folder, "its quoting cannot be read") if GITWORD.search(tokens[1]) else []
@@ -2735,10 +2966,59 @@ class Judge:
                                                                           outer=bool(hidden))
         if not first:
             return found
+        covered = {word for tokens, _, _ in [*moves, *listing] for word in tokens}  # judged where they are written
+        found += gate_layout2.grant_words([], command, cwd, "a command", covered)  # a < file, a word no command holds
+        found += gate_layout2.home_override(command)
+        own = self.feature_session()
+        found += gate_layout2.reach_findings([], command, cwd, own, "a command", covered) if own else []
         if gate_records.CODED_WORD.search(command):
             plain = gate_records.literal(command)
             found += self.literal_files(command, cwd) + (self.named_records(plain, cwd) if plain != command else [])
         return list(dict.fromkeys(found + self.named_records(command, cwd)))
+
+    def feature_session(self):
+        """Return the checkout of a layout-2 feature session, else None: the app's CLAUDE_PROJECT_DIR repo when it is
+        a work checkout of a feature (work/<project>/<feature>) of a layout-2 project, on whatever branch. Read once
+        for each hook call."""
+        if self.session is None:
+            self.session = ""
+            root = gate_layout2.own_root(self.start)
+            try:
+                if root and gate_layout2.checkout_feature(root) and known(root) \
+                        and loop_paths.locate(root, owners=False)["layout"] == 2:
+                    self.session = root
+            except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError, AttributeError, CannotCheck):
+                self.session = ""
+        return self.session or None
+
+    def layout2_words(self, tokens, folder, text):
+        """Return the refusals of the words of one simple command (or a redirect's files) for the folder of per-line
+        grants, which no session reads, and for another feature's work checkout, which a feature session never
+        reaches."""
+        if tokens[0].startswith("<") and tokens[0] != REDIRECTED:
+            return []
+        words = tokens[1:] if tokens[0] == REDIRECTED else tokens
+        found = gate_layout2.grant_words(words, text, folder, "a command")
+        assigned = {}
+        real = unwrapped(words, assigned) or words if words else []
+        found += gate_layout2.recursion_words(real, folder, "a command") if words else []
+        found += gate_layout2.home_named(real, folder, "a command") if words else []
+        specs = gate_folders.known_specs()
+        found += gate_layout2.specs_git_named(real, text, folder, specs, "a command") if words else []
+        found += gate_layout2.account_named(real, text, folder, "a command") if words else []
+        found += gate_layout2.account_git_config(real, folder, "a command", assigned) if words else []
+        if real and program_name(real[0]) == "find" and any(token in gate_layout2.FIND_ACTS for token in real[1:]):
+            for root in gate_layout2.find_roots(real):  # a find that deletes or runs a command acts on what it searches
+                place = os.path.realpath(os.path.join(folder, os.path.expanduser(root)))
+                if gate_records.holds_records(place, loop_paths.home()):
+                    refusal = STATE_REFUSAL.format(name=root, how="find")
+                    found.append(refusal.replace("specs repo: ", "driver record: ", 1))
+                found += gate_layout2.specs_git_refusal(place, specs, "find")
+                found += gate_layout2.account_refusal(place, "find")
+            root = gate_layout2.find_reaches_git(real, folder, specs)
+            found += [gate_layout2.SPECS_GIT_NAMED.format(word=root, program="find", how="a command")] if root else []
+        own = self.feature_session()
+        return found + (gate_layout2.reach_findings(words, text, folder, own, "a command") if own else [])
 
     def literal_files(self, command, cwd, depth=0):
         """Return the file rules' refusals for a command line read with its $'...', $"..." and ${name:-word} words
@@ -2746,6 +3026,7 @@ class Judge:
         the loop's home, behind the wrappers and shells the gate reads."""
         found, command = [], gate_records.literal(command)
         for tokens, folder, text in programs(command, cwd):
+            found += self.layout2_words(tokens, folder, text)  # the protected-path rules, with the defaults filled in
             if tokens[0] == REDIRECTED:
                 found += self.hook_files("redirect", tokens[1:], folder)
             if tokens[0] == SCRIPT:  # the shell -c or eval itself, as the shell hands its text on
@@ -3080,8 +3361,13 @@ class Judge:
                          "the branch).")
         if word == "push" and resolved:
             found += self.push_rules(args, target, options, text)
-        if word in ("add", "commit", "rm", "mv") and resolved:
+        if resolved:
+            found += gate_layout2.specs_command_refusal(word, args, target, gate_folders.known_specs())
+        if resolved and (word in ("add", "commit", "rm", "mv", "stash", "reset")
+                         or gate_layout2.is_specs_repo(target, gate_folders.known_specs())):
             found += self.specs_rules(word, args, target)
+        if resolved:
+            found += self.checkout_rules(word, args, target)
         if word == "add" and resolved and (refusable(target) or gate_unread.item_session()):
             self.swept[target] = sweep(args, target)
         if event and not resolved:
@@ -3248,8 +3534,10 @@ class Judge:
         values = [value for token in rest for value in (token, token.partition("=")[2])
                   if value and not value.startswith("-") and not EXPANSION.search(value) and "\0" not in value]
         places = [where, folder] + [os.path.join(folder, drive_path(os.path.expanduser(value))) for value in values]
+        own = self.feature_session()  # a feature session's own work checkout is a repository in the home's work folder
         place = next((place for place in dict.fromkeys(places) if gate_records.inside(place, home)
-                      and not gate_records.in_specs(place, home, gate_folders.known_specs())), None)
+                      and not gate_records.in_specs(place, home, gate_folders.known_specs())
+                      and not (own and gate_layout2.inside(os.path.realpath(place), os.path.realpath(own)))), None)
         return [HOME_GIT_REFUSAL.format(word=word or "", place=place)] if place else []
 
     def link_targets(self, args, folder):
@@ -3279,6 +3567,25 @@ class Judge:
                 found += [LINK_TO_REFUSAL.format(name=token, what=what)] if what else []
         return list(dict.fromkeys(found))
 
+    def protected_line(self, folder):
+        """Say whether the line being judged is in, or names, a specs repo, the loop's home or the grant folder: its
+        start, a folder any of its commands runs in, or any of its words (a feature session's own checkout in the home
+        is no such place)."""
+        places = [*gate_folders.known_specs(), *gate_layout2.homes(), gate_layout2.grant_folder()]
+        work = gate_layout2.work_folder()
+
+        def wanted(path):
+            """Say whether a resolved path is in a protected place and not in a feature checkout."""
+            return not gate_layout2.inside(path, work) and any(gate_layout2.inside(path, place) for place in places)
+        folders = {os.path.realpath(place) for place in (folder, self.start or folder, *self.visited)}
+        if any(wanted(place) for place in folders):
+            return True
+        try:
+            words = split_words(self.source or "")
+        except ValueError:
+            words = (self.source or "").split()
+        return bool(gate_layout2.words_reaching(words, self.source or "", folder, wanted, contains=places))
+
     def hook_files(self, program, args, folder):
         """Return the refusal for a change to a file in the hooks folder of a repo the loop judges.
 
@@ -3292,12 +3599,15 @@ class Judge:
             return []
         paths = [os.path.expanduser(made) for token in written_paths(program, args)
                  for made in gate_folders.braces(token)]  # as bash expands a brace word, before the paths are judged
+        unresolved = [token for token in paths if EXPANSION.search(token) and not token.startswith("/dev/")]
         paths = [token for token in paths if not EXPANSION.search(token) and not token.startswith("/dev/")]
         paths += [match for token in paths if gate_folders.GLOB.search(token)
                   for match in gate_folders.named(token, folder)[1:]]  # what a glob among them names on disk now
         how = "a redirect" if program == "redirect" else program
-        found = self.specs_files(paths, folder, how) + gate_trust.protected(paths, folder, how, known, hooks_folders) \
-            if program != "chmod" else []
+        pending = [UNRESOLVED_REFUSAL.format(word=token, how=how) for token in unresolved[:1]
+                   if program != "chmod" and self.protected_line(folder)]
+        found = pending + self.specs_files(paths, folder, how) \
+            + gate_trust.protected(paths, folder, how, known, hooks_folders) if program != "chmod" else []
         if program in ("cp", "mv", "ln", "install", "rsync", "rm"):
             found = list(dict.fromkeys(found + self.words_reach(program, args, folder)))
         found += self.link_targets(args, folder) if program == "ln" else []
@@ -3462,11 +3772,15 @@ class Judge:
                  and os.path.realpath(str(entry["specs"])) == top}
         roots.add(loop_paths.production_root(self.start or where))
         roots.add(loop_paths.production_root(os.environ.get("CLAUDE_PROJECT_DIR") or self.start or where))
+        session = loop_paths.production_root(os.environ["CLAUDE_PROJECT_DIR"]) \
+            if os.path.isdir(os.environ.get("CLAUDE_PROJECT_DIR") or "") else None
         runs = []
         for root in sorted(root for root in roots if root and root != top):
             branch = BRANCH.match(head_branch(root))
             paths = None
-            for read in ((loop_paths.resolve,) if branch else ()) + ((loop_paths.locate,) if any_branch else ()):
+            checkout = gate_layout2.checkout_feature(root)  # a feature's work checkout is that feature's, on any branch
+            for read in ((loop_paths.resolve,) if branch else ()) + ((loop_paths.locate,) if any_branch or checkout
+                                                                      else ()):
                 try:
                     paths = (read(root) if read is loop_paths.resolve else read(root, owners=False)) \
                         if known(root) else None
@@ -3475,6 +3789,19 @@ class Judge:
                     paths = None
             if paths and os.path.realpath(paths["specs"]) == top:
                 folder = os.path.realpath(paths["folder"])
+                if paths.get("layout") == 2 and checkout:
+                    if session and root != session:
+                        if not any_branch:
+                            continue  # another feature's checkout: the call is judged by the session's own checkout
+                        branch = None
+                    else:
+                        branch = Named(checkout)
+                elif paths.get("layout") == 2 and branch and session and root != session:
+                    if not any_branch:
+                        continue
+                    branch = None
+                if not branch and not any_branch:
+                    continue
                 runs.append((top, folder, self.run_folder(paths, branch.group(1)) if branch else None))
         return runs
 
@@ -3492,8 +3819,12 @@ class Judge:
         if not runs:
             return []
         top = loop_paths.production_root(where)
+        owned = [run for _, project, run in runs if run and gate_layout2.is_layout2(project)]
+        found = self.shared_index(word, args, where, owned) + self.specs_allowed(word, args, where, owned)
+        if word not in ("add", "commit", "rm", "mv"):
+            return found
         if any(token.startswith("--pathspec-from-file") for token in args):
-            return [f"{UNREADABLE} (a specs repo command takes its paths from a file during a run)."]
+            return found + [f"{UNREADABLE} (a specs repo command takes its paths from a file during a run)."]
         if word == "commit":
             paths = operands(args, COMMIT_VALUES, COMMIT_LONG_VALUES)
             staged = not paths or "--include" in args or "i" in short_flags(args)
@@ -3513,7 +3844,6 @@ class Judge:
                 continue
             base = top if token.startswith(":/") else where
             chosen.append(os.path.join(base, re.sub(r"^:(?:/|\(top\))", "", os.path.expanduser(token))))
-        found = []
         for specs, project, run in runs:
             hidden = os.path.join(run, ".run")
             relative = gate_trust.relative(hidden, specs).replace(os.sep, "/")
@@ -3524,6 +3854,90 @@ class Judge:
                     found.append(f"specs repo: {relative}/ holds working files, which are never committed. Name the "
                                  "files to stage: spec.md, plan.md, tests-lock.json, verify.md, run-summary.md.")
         return found
+
+    @staticmethod
+    def specs_allowed(word, args, where, owned):
+        """Return the refusal for a git command in the specs repo that a feature session (layout 2) may not run.
+
+        An allow-list: the reads, fetch and push, add, commit, rm and mv (their paths are judged by specs_rules), a
+        branch listing, and an unstage of its own files. Anything else writes the tree, the index or a ref the
+        sessions share (checkout, restore of files, apply, cherry-pick, merge, pull, rebase, clean, update-index,
+        read-tree, revert, am, update-ref, symbolic-ref, worktree, a branch made or deleted) and is refused.
+        """
+        if not owned:
+            return []
+        if word in ("fetch", "push", "grep"):
+            return gate_layout2.network_or_pager(word, args)
+        if word in gate_layout2.SPECS_READS or word in gate_layout2.SPECS_WRITES:
+            return []
+        plain = [token for token in args if not token.startswith("-")]
+        if word == "branch" and not plain and all(token in gate_layout2.BRANCH_LISTING for token in args):
+            return []
+        if word == "remote" and (args in ([], ["-v"]) or args[:1] in (["show"], ["get-url"])):
+            return []
+        if word == "config" and args[:1] in (["--get"], ["--get-all"], ["--list"], ["-l"]):
+            return []
+        if word == "restore" and "--staged" in args and "--" in args and not {"--worktree", "-W"} & set(args) \
+                and not any(token.startswith("--source") for token in args) and all(
+                    any(gate_layout2.inside(os.path.realpath(os.path.join(where, token)), run) for run in owned)
+                    for token in args[args.index("--") + 1:]) and args[args.index("--") + 1:]:
+            return []
+        if word in ("stash", "reset"):
+            return []  # shared_index judges them
+        return [f"specs repo: git {word} writes the work tree, the index or a ref that every session shares; a "
+                "feature session reads, stages and commits its own files by name, and pushes."]
+
+    def checkout_rules(self, word, args, target):
+        """Return the refusal for a git command in a feature session's own checkout that moves it off its branch or
+        writes a ref: a feature's checkout stays that feature's, whatever it is told (checkout or switch of a branch,
+        -b, -c, --detach, update-ref, symbolic-ref with a value, branch -m/-M/-c/-C)."""
+        own = self.feature_session()
+        if not own or not gate_layout2.inside(os.path.realpath(target), os.path.realpath(own)):
+            return []
+        moves = word in ("update-ref",) or word == "symbolic-ref" and len(
+            [token for token in args if not token.startswith("-")]) > 1 or word == "symbolic-ref" and "-d" in args \
+            or word == "branch" and gate_gitargs.given(word, args, "move", "M", "copy", "C", "set-upstream-to", "u") \
+            or word in ("checkout", "switch") and branch_switch(word, args, target) is not None
+        if not moves:
+            return []
+        return [f"feature checkout: git {word} here changes the branch or a ref of this feature's checkout; a feature "
+                "session stays on its own branch (restore files with git restore, or checkout -- <paths>)."]
+
+    @staticmethod
+    def shared_index(word, args, where, owned):
+        """Return the refusals for a feature session's git command on the specs index, which every session shares.
+
+        A commit without a pathspec would carry what another session staged, so a commit names its files (git then
+        commits only those and leaves the rest staged); commit -a and -i, a commit --amend, a stash, and a reset that is
+        not `reset -- <paths of the session's own folder>` are refused. Layout 2 only (owned: the run folders).
+        """
+        if not owned:
+            return []
+        if word == "stash":
+            return ["specs repo: git stash sets aside what every session staged in the one index; a feature session "
+                    "stages and commits its own files by name."]
+        if word == "reset":
+            before = args[:args.index("--")] if "--" in args else args
+            after = args[args.index("--") + 1:] if "--" in args else []
+            inside_run = bool(after) and all(any(gate_layout2.inside(
+                os.path.realpath(os.path.join(where, token)), run) for run in owned) for token in after)
+            if before and any(not token.startswith("-q") and token not in ("--quiet",) for token in before) \
+                    or not inside_run:
+                return ["specs repo: git reset changes the index every session shares; a feature session unstages "
+                        "only its own files: git reset -- <files in your feature folder>."]
+            return []
+        if word != "commit":
+            return []
+        paths = operands(args, COMMIT_VALUES, COMMIT_LONG_VALUES)
+        if "--all" in args or "--include" in args or {"a", "i"} & set(short_flags(args)):
+            return ["specs repo: git commit -a or -i takes in what another session staged or changed; name the "
+                    "files: git commit -m <message> -- <files in your feature folder>."]
+        if amends(args):
+            return ["specs repo: git commit --amend replaces a commit that may not be this run's; make a new commit."]
+        if not paths:
+            return ["specs repo: git commit with no files named commits what every session staged in the one index; "
+                    "name the files: git commit -m <message> -- <files in your feature folder>."]
+        return []
 
     def protected_ids(self, where):
         """Return the (device, inode) of each existing state file of the runs at where, to catch a hard link."""
@@ -3536,7 +3950,7 @@ class Judge:
         except (loop_paths.NotSet, OSError, ValueError, KeyError, TypeError):
             pass
         for specs, project, _ in runs:
-            names = [os.path.join(project, "project", name) for name in STATE_FILES]
+            names = [os.path.join(project, "project", name) for name in STATE_FILES] + gate_layout2.state_names(project)
             names += [os.path.join(specs, os.path.basename(project), name) for name in SPECS_FILES]
             try:
                 for entry in os.listdir(project):
@@ -3550,8 +3964,9 @@ class Judge:
                 except OSError:
                     continue
                 found.add((stat.st_dev, stat.st_ino))
-        found |= gate_records.record_ids(loop_paths.home())
-        for name in ("repos.json", gate_records.SANDBOXES, gate_records.SEEN, *person_step.GRANT_NAMES):
+        found |= gate_records.record_ids(loop_paths.home()) | gate_layout2.grant_ids()
+        for name in ("repos.json", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES, gate_records.SEEN,
+                     *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))
@@ -3576,14 +3991,22 @@ class Judge:
                     found += gate_project_names.refusal(f"{how} on {ref[1]}, where git keeps its refs")
                     break
             runs = self.specs_runs(where, any_branch=True)
-            found += number_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
+            for place in dict.fromkeys((os.path.abspath(os.path.join(folder, token)), path)):
+                found += gate_layout2.grant_refusal(place, how)
+                found += gate_layout2.specs_git_refusal(place, gate_folders.known_specs(), how)
+                found += gate_layout2.account_refusal(place, how)
+            found += name_in_use(path, [project for _, project, _ in runs] + specs_projects(path))
             for name in dict.fromkeys((os.path.basename(token).casefold(), os.path.basename(path).casefold())):
                 if name in SPECS_FILES:
-                    if any(os.path.dirname(os.path.dirname(path)) == specs for specs, _, run in runs if run):
+                    if any(os.path.dirname(os.path.dirname(path)) == specs or gate_layout2.split_settings(path, project)
+                           for specs, project, run in runs if run):
                         found.append(f"specs repo: {name} of a project is not changed during a run.")
                 elif name == "repos.json" and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: repos.json holds the person's links from production repos to specs "
                                  f"repos; loop_paths.py set writes it, an agent never does ({how}).")
+                elif name == loop_paths.LOCAL_REMOTES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} lists the local paths git may use as a remote (its hooks run "
+                                 f"on this machine); the driver writes it, an agent never does ({how}).")
                 elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the record of the sandboxes the person's own dry-run "
                                  f"command made; dry_run.py writes it, an agent never does ({how}).")
@@ -3602,6 +4025,8 @@ class Judge:
                 elif name in (*STATE_FILES, "item.json", "run-log.jsonl"):
                     if any(state_file(path, project, name) for _, project, _ in runs):
                         found.append(STATE_REFUSAL.format(name=name, how=how))
+            found += [line for _, project, run in runs for place in dict.fromkeys((os.path.abspath(
+                os.path.join(folder, token)), path)) for line in gate_layout2.own_folder(place, project, run, how)]
             if not found:
                 try:
                     stat = os.stat(path)
@@ -3672,8 +4097,10 @@ class Judge:
             return []
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
-                    in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, gate_records.SEEN)
-                    or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))]
+                    in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES,
+                           gate_records.SEEN)
+                    or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))
+                    or person_step.GRANT_DIR in text]
         return self.specs_files(literals, folder, "python -c opens it for writing")
 
     @staticmethod
@@ -4180,11 +4607,35 @@ def judge(command, cwd):
     return list(dict.fromkeys(found))
 
 
+DRY_RUN_RECORD = "dry-run-sandboxes.json"  # dry_run.SANDBOXES: the private record `start` keeps in the loop's home
+
+
+def recorded_sandboxes():
+    """Return the sandboxes dry_run.py start made, from its private record in the loop's home ({} when there is
+    none or it cannot be read). The record is where the driver says what a sandbox is: a session cannot write the
+    home, as it can the engineeringloop.* settings of a repo's own config, which therefore decide nothing here."""
+    def read():
+        """Return the real paths the record names."""
+        try:
+            with open(os.path.join(loop_paths.home(), DRY_RUN_RECORD), encoding="utf-8") as handle:
+                found = json.load(handle)
+        except (OSError, ValueError, loop_paths.NotSet):
+            return []
+        return [os.path.realpath(name) for name in found if isinstance(name, str) and name] \
+            if isinstance(found, dict) else []
+    cache = loop_paths.GIT_CACHE
+    if cache is None:
+        return read()
+    return cache.setdefault(("dry-run record", loop_paths.home()), read())
+
+
 def dry_run_sandbox(folder):
-    """Return the sandbox folder when the repository is marked as a dry run, else None."""
-    if (git(folder, "config", "--get", "engineeringloop.dryrun", check=False) or "").strip() != "true":
-        return None
-    return (git(folder, "config", "--get", "engineeringloop.sandbox", check=False) or "").strip() or os.sep
+    """Return the sandbox folder when the folder is in one dry_run.py start made (its private record in the loop's
+    home), else None. The repo's own engineeringloop.dryrun and .sandbox settings are not read: a session can write
+    them, and a planted `sandbox=/` would widen what a dry run's push may reach."""
+    real = os.path.realpath(folder)
+    return next((place for place in recorded_sandboxes() if place != os.sep
+                 and (real == place or real.startswith(place + os.sep))), None)
 
 
 def inside(sandbox, url):
@@ -4276,6 +4727,8 @@ def file_judged(tool, path, repo):
     judge_.start = repo
     target, how = os.path.expanduser(path), f"the {tool} tool"
     found = judge_.specs_files([target], repo, how) + gate_trust.protected([target], repo, how, known, hooks_folders)
+    own = judge_.feature_session()
+    found += gate_layout2.reach_findings([target], "", repo, own, how) if own else []
     return "Engineering loop: refused.\n" + "\n".join(f"- {item}" for item in found) if found else ""
 
 

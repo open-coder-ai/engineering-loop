@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import helpers  # noqa: F401  (sets the suite's own HOME and git config)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISSUE_FORMS = ("bug-report.yml", "i-ran-the-loop.yml")

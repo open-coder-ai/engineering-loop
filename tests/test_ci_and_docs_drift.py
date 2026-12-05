@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+import helpers  # noqa: F401  (sets the suite's own HOME and git config)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PLUGIN = os.path.join(ROOT, "plugins", "engineering-loop")

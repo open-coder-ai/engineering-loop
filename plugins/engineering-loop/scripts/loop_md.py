@@ -6,7 +6,6 @@ import os
 import re
 import shlex
 import stat
-import subprocess
 import sys
 import tempfile
 
@@ -74,10 +73,19 @@ def read_text(path):
         stop(f"cannot read {path}: {error.strerror}")
 
 
+def run_git(repo, args, **options):
+    """Run git on a repo through loop_paths.run_in (hooks, programs and config of a specs repo kept out); a refusal
+    stops the script with its text."""
+    import loop_paths  # loop_paths imports this module
+    try:
+        return loop_paths.run_in(repo, args, **options)
+    except loop_paths.NotSet as error:
+        stop(str(error))
+
+
 def git(repo, *args):
     """Return the NUL-separated output of a git command as a list, or stop when git fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False)
+    result = run_git(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
         stop(f"git {' '.join(args)}: {result.stderr.strip()}")
     return [item for item in result.stdout.split("\0") if item]
@@ -187,8 +195,8 @@ def is_build_output(path, patterns=None, tracked=()):
 
 def tracked_at(repo, revision="HEAD"):
     """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet)."""
-    result = subprocess.run(["git", "-C", repo, "ls-tree", "-r", "--name-only", "-z", revision],
-                            capture_output=True, check=False, timeout=120)
+    result = run_git(repo, ["ls-tree", "-r", "--name-only", "-z", revision], capture_output=True, check=False,
+                     timeout=120)
     if result.returncode != 0:
         return set()
     return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}

@@ -15,7 +15,7 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, run_script, stand_in, write
+from helpers import SCRIPTS, run_script, stand_in, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
@@ -951,6 +951,7 @@ class ProjectHarness(unittest.TestCase):
         self.run_git(self.tmp, "init", "-q", "--bare", "-b", "main", self.origin)
         self.run_git(self.tmp, "init", "-q", "-b", "main", self.prod)
         self.run_git(self.prod, "remote", "add", "origin", self.origin)
+        allow_remote(self.origin, os.path.join(self.tmp, "home"))
         self.set_identity(self.prod)
         write(self.prod, "check.py", "import os, sys\nsys.exit(1 if os.path.exists('BROKEN') else 0)\n")
         self.run_git(self.prod, "add", "-A")

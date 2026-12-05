@@ -5,6 +5,7 @@ import re
 import subprocess
 
 import loop_git
+import loop_paths
 from loop_md import stop
 
 from guard_checks.base import ChangedFile, data
@@ -19,9 +20,11 @@ RAW = re.compile(r"^:(\d+) (\d+) ([0-9a-f]+) ([0-9a-f]+) ([A-Z])\d*$")
 def run_git(repo, *args, check=True):
     """Return a hardened git command's finished process (stdout as bytes) with no GIT_* variable, or stop on failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    try:
-        done = subprocess.run([*HARDENED, "-C", repo, *args], stdin=subprocess.DEVNULL, capture_output=True,
-                              check=False, env=env)
+    try:  # in a specs repo: the config checked, git pinned to the repo itself (loop_paths.harden); elsewhere as it was
+        argv, env = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env)
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=env)
+    except loop_paths.NotSet as error:
+        stop(str(error))
     except OSError as error:
         stop(f"git cannot run: {error}")
     if check and done.returncode != 0:

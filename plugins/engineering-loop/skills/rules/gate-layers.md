@@ -98,13 +98,144 @@ Each class of evasion found in the review rounds that is still open, once, with 
   refuses itself. A session that unsets both, or reaches the script in a way the gate does not read, is not stopped.
   Still holds: the person.
 - **A secret split or encoded** past the secret-file names and the guard scan's patterns. Still holds: the person.
-- **A person's step taken without the person.** `check_backlog.py approve`, and `project_run.py` `accept`, `unpark`,
-  `clear-session` and `resume --lift-stop`, run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
-  permission prompt (`person_step.py`). An agent that writes the grant file another way (a write the gate does not
-  see, or `ENGINEERING_LOOP_HOME` pointed at a folder of its own), runs the step where the hook does not see it within
-  ten minutes of a prompt the person denied, or unsets `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT`, takes the
-  step without the person; so does a person's own allow rule that Claude Code applies over the hook's `ask`
-  (undocumented). Still holds: the person's review of the project branch at merge.
+- **A person's step taken without the person.** `check_backlog.py approve`, the `ship` step of `loop_features.py`, the
+  `reopen` step of `project_step.py`, and `project_run.py` `accept`, `unpark`, `clear-session` and `resume --lift-stop`,
+  run in an agent's shell only on a grant the plugin's hook writes when it sends that exact command to the app's
+  permission prompt (`person_step.py`). A grant is one file for each command line in `person-step-grants/` of the loop
+  home, one live grant for each session (a session's earlier unused grant is deleted when it asks again, under a lock),
+  and valid only for the session whose id the hook payload carried (`CLAUDE_CODE_SESSION_ID` in the step's shell,
+  measured on Claude Code 2.1.337); a shell with no session id has no grant to use, and the old global grant file is no
+  longer read. The steps read grants from `ENGINEERING_LOOP_HOME`, else from the account's home folder in the password
+  database, never from `$HOME`, which a command can set. What the gate refuses, as far as it can read a command: a word
+  that names the folder or a file in it (a glob that matches into it, a word built at run time that holds its name, a
+  hard link to a grant), a write by the file tools, any command but a few that only look at names (`ls`, `cd`, `stat`,
+  `du` and the like) that names the loop home or a folder above it, or runs in it (a search, an archive, a copy, a
+  `find` piped to another program, `cd <home> && rg x`, a path fused to a flag such as `-o<path>`, a `file://` URL, an
+  `@<path>` of curl), a glob with more than 20000 matches that starts in or above a guarded folder (never judged from
+  some of its matches), and a command that sets, unsets or builds the name of `ENGINEERING_LOOP_HOME`, or sets `HOME`
+  where a person's step is named. The residuals, each held by the person's prompt and the account's file permissions
+  only:
+  - Still holds: code run from a script file is not read.
+  - Still holds: a python, perl or node program that sets `ENGINEERING_LOOP_HOME` in its own environment and runs a
+    step script, or joins a path from pieces at run time, is not seen.
+  - Still holds: a read by the Read, Grep or Glob tools is not sent to the hook.
+  - Still holds: a grant is not deleted when the person denies the prompt (whether Claude Code reports a denied prompt
+    to any hook is unmeasured, and the plugin registers none).
+  - Still holds: a session that sets `CLAUDE_CODE_SESSION_ID` to another session's value and finds that session's grant,
+    runs the step where the hook does not see it within ten minutes of a prompt the person denied, or unsets
+    `CLAUDECODE`, `AI_AGENT` and `CHOCK_AGENT_COMMIT`, takes the step without the person; so does a person's own allow
+    rule that Claude Code applies over the hook's `ask` (undocumented).
+  - Still holds: the person's review of the project branch at merge.
+- **A feature session in specs layout 2.** The driver runs each feature in its own checkout
+  (`<loop home>/work/<project>/<feature>/`) and the app's `CLAUDE_PROJECT_DIR` names it. The gate judges a call as that
+  feature's, by the checkout's place and not its branch, so leaving the branch does not end the session; and in that
+  checkout it refuses a checkout or switch of a branch, `update-ref`, `symbolic-ref` with a value, `branch -m`. It
+  refuses a command whose folder or words name another feature's checkout (or the work folder, which a glob or a
+  remover would take whole), a write in the specs repo outside its own feature folder (another feature's `plan.md`,
+  `result.json`, `verify.md`, `spec.md`, `feature.md`, `claim`, a split's documents), the state files at `[split]/` and
+  `[split]/[feature]/`, and a second folder with a feature or split name in use. In the specs repo it runs from an
+  allow-list: the reads, `fetch`, `push`, `add`, `commit` with its files named, `rm`, `mv`, a listing of branches and an
+  unstage of its own files; every other git command there (a checkout or restore of files, `apply`, `cherry-pick`,
+  `merge`, `pull`, `rebase`, `clean`, `update-index`, a stash, a reset of anything else) is refused, as is a commit that
+  names no file, `commit -a`, `-i` or `--amend`. A commit that names its own files leaves what another session staged
+  staged. The `.git` folder of the specs repo (hooks, config, HEAD, index, refs) is not written by any session: a
+  command that names a path in it, or runs in it (`cd <specs>/.git && git ...` is a command on the `.git`, as
+  a git run with -C into it is), is refused unless it only reads (`cat`, `ls`, `grep`, `rg` without `--pre`, a `find` that
+  acts only through such a program); there is no list of writers. The same holds for a path written as `$PWD/.git`, as
+  a `${VAR:-default}` or `${VAR-default}`, inside a longer word, behind a glob in a `cd` target (one match), or inside
+  a `sh -c` or `bash -c` string. A program that xargs, parallel or a `while read` loop runs on input the gate cannot
+  read is refused when any word of the command line names a specs repo, its `.git`, the loop home or the grant folder,
+  or when it runs in a specs repo or the loop home. Its `fetch` and `push` are the plain forms (no forced, deleted or
+  locally written ref; options read as git reads them: a cluster of short ones, an abbreviated long one) and `grep`
+  runs no program. Every git call on a specs repo goes through one runner (`loop_paths.run_in`, `harden`): the driver's, the step
+  scripts', `check_tests_locked`'s, `verify_checkout`'s, `project_guard`'s, `loop_git`'s, the gate hook's own, and each git
+  (or a program run in a specs folder that may run git, such as gh) any gate script starts during a hook
+  (`loop_gate.run_in_time`). It runs with `core.hooksPath` at an empty folder of the loop home and
+  `core.fsmonitor=false`, with `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH*`, `GIT_PAGER`, `GIT_EDITOR`, `GIT_ASKPASS`,
+  `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`,
+  `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `EDITOR`, `VISUAL` and `PAGER` removed from its environment and
+  `GIT_CONFIG_NOSYSTEM=1`. Before its first git command there it reads the config files (`config` and `config.worktree`
+  of the git folder, of a gitfile's target and of its `commondir`) as files and refuses, with restore steps printed and
+  nothing restored, any key outside an allow-list: `core.repositoryformatversion`, `filemode`, `bare`,
+  `logallrefupdates`, `ignorecase`, `precomposeunicode`, `symlinks`, `autocrlf`, `eol`, `safecrlf`, `longpaths`;
+  `remote.<name>.url`, `fetch`, `pushurl`, `tagopt`, `prune`, `promisor`, `partialclonefilter`; `branch.<name>.remote`,
+  `merge`, `pushRemote`, `rebase`, `description`; `user.name`, `email`, `signingKey`; `commit.gpgSign`, `tag.gpgSign`,
+  `gpg.format`; `extensions.*`; `engineeringloop.*` (the dry run's own marks). A remote address, or a branch's remote, that names a helper (`ext::...`) is refused. A
+  `.git` that is a gitfile is followed; a git folder or `commondir` outside the specs repo is refused. Later commands
+  refuse when the config files, the alternates file or the hooks differ from their hash at that first command. The
+  previous folder is followed with the folder (`~-`, `$OLDPWD`, `${OLDPWD}`, `cd -`); when it is not known (before any
+  `cd` on the line) it names every folder the line visited and the start, and so do `popd` and a bare `pushd`.
+  `$PWD` and `${PWD}` are the command's folder, never the hook process's. A relative `cd` target is also judged under
+  every `CDPATH` entry the line or the environment gives. `<(...)` and `>(...)` are read as commands of their own and
+  are one word of the command they are in, so `xargs -a <(...) rm` is an xargs run on unknown input. A `cd` target
+  is judged from the folder the `cd` runs in. The driver's `.lock` and `.lock.break`
+  are not created or deleted by `touch`, `mkdir` or an acting `find` either. A run's tests lock
+  (`[split]/tests-lock.json`, keyed by feature) is judged only for a split that never had a lock and has no feature
+  merged; any other is refused until `check_tests_locked` reads one. A final pull request of a split is judged by
+  `project_verify` on the split's folder. The main clone is no work checkout, so a feature session that names it is
+  judged as it was. The residuals:
+  - Still holds: a path or an alias a program builds at run time (a git alias, the index file named in the
+    environment, a python or node program that joins a path) is not seen.
+  - Still holds: a file the Read tool opens, and a program the gate does not read (a script file), are not seen.
+  - Still holds: an archive unpacked into the specs repo that carries a `.git/hooks` member is not seen; the driver
+    never runs such a hook (hooks are off for it) and refuses the changed `.git/hooks`.
+  - Still holds: a person's own git in the specs repo runs its hooks and config. The driver's and the step scripts' git
+    there never reads the account's config: `GIT_CONFIG_GLOBAL` is the null device, `XDG_CONFIG_HOME` an empty folder of
+    the loop's home, the system config is off. What of `~/.gitconfig` and the XDG file reaches it is passed as `-c`
+    options, listed by git as files and cut by an allow-list: `user.name`, `email`, `useConfigOnly`, the line-end and
+    file-mode settings, and credential helpers only as
+    the bare name of a built-in one (`store`, `cache`, `osxkeychain`, `manager`, `manager-core`, `libsecret`, in the
+    order given, an empty reset included) or as `!gh auth git-credential`. A key the specs repo's own config sets wins.
+    Every other key is dropped and named once on stderr: a person whose https push to the specs remote needs another
+    helper, a `url.*.insteadOf` or an `http.*` setting must use ssh or a built-in helper for it.
+  - Commits and tags the driver or a step script makes in a specs repo are unsigned: it passes `commit.gpgsign=false`
+    and `tag.gpgsign=false` and never passes `user.signingkey`, `gpg.format` or any `gpg.*` program, because the signing
+    program belongs to the account and is not passed (a person who signs everywhere else still gets their identity on
+    a specs commit, and the commit does not fail with "cannot run ssh-keygen"). The settings are not reported as dropped.
+  - Every git the loop's scripts run (a specs repo or the production repo: the driver's fetch, pull and push, the
+    gate's own calls) has `GIT_ALLOW_PROTOCOL=https:ssh`, so a remote that is a local path or a `file://` address, whose
+    hooks (pre-receive, update, post-receive) would run on this machine, is refused. `file` is added only when every
+    local path the command or the repo's remote settings (`remote.*.url`, `pushurl`, `branch.*.remote`, `pushremote`,
+    `remote.pushDefault`) name is in `local-remotes.json` in the loop's home, which the driver writes (a dry run lists
+    its sandbox's own origin, and removes it when the sandbox is cleaned) or in the process's own list of a repo it
+    fetches from itself; the repo's config grants nothing, and the gate refuses a session's write to the record.
+  - The driver's git in a specs repo is pinned to the repo itself (`--git-dir` and `--work-tree` of the specs repo, and
+    `GIT_DIR` and `GIT_WORK_TREE` for a program such as `gh` run there), so a repository nested in a folder of the specs
+    repo is never discovered, whichever folder git is told to work in. A `.git` entry found anywhere under a specs repo
+    (other than its own) makes the first git command of a process refuse, with restore steps and nothing removed for
+    the person. The scan of a specs repo by `guard_scan.py` and its blob readers are routed the same way. The one nested repository
+    that is allowed is the driver's own verify checkout (made under the specs repo's `.run/verify`): the folders this
+    process made in `verify_checkout.py prepare` or that `verify-checkouts.json` in the loop's home lists (a session
+    cannot write it) are not looked into, and git in one is pinned to that checkout's own `.git`. Still holds: the
+    checkout's own config is not checked (a session's tests run there; the driver's git in it has hooks and fsmonitor
+    off but reads its other keys).
+  - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
+    session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
+    `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,
+    `submodule`, `worktree` (other than `list`) and `grep` with `-O`; and a repository made anywhere inside a specs repo
+    (`init`, `clone`, `mkdir` or a write of any `.git` path below its top). The reads (`status`, `log`, `show`, `diff`,
+    `grep`) stay allowed. The path is judged by where it resolves, never by asking git, which would find the nested
+    repository first.
+  - Still holds: the gate refuses a session's write to `~/.gitconfig`, `~/.config/git/**` and `$XDG_CONFIG_HOME/git/**`
+    by Write and Edit and by the words of a command it can read (a redirect, a writer, `git config --global` or
+    `--file` naming one); it does not see code in a script file or a path a program builds at run time, and the
+    person's own terminal is not gated. Allowed on purpose: `git config --global user.name <value>` and `user.email`
+    (nothing runs from them), and a `--global` write that goes to a file that is not the account's (a `HOME=` or
+    `GIT_CONFIG_GLOBAL=` word before the command, with a value the gate can read). Every other `--global` key and
+    every raw write to the files stays refused.
+  - Still holds: the forms of a write to the account's config that the gate cannot read ahead of time: a path built by
+    a substitution (`$(echo ~/.gitconfig)`, `~/.git$(echo config)`), a glob over the folder (`cp a ~/.config/g*/config`),
+    and a link made first and written through (`ln -s ~ h; echo >> h/.gitconfig`). Harmless to the loop's own git: the
+    runner reads nothing of the account's files but `user.name`, `user.email`, `useConfigOnly`, the line-end and
+    file-mode settings and built-in credential helper names, as `-c` options.
+  - Still holds: a write target the gate cannot resolve (a variable, a substitution, a built word) is refused only
+    where the line is in, or names, a specs repo, the loop's home or the grant folder; elsewhere it passes.
+  - Still holds: a dry run's sandbox is the one `dry_run.py start` recorded in the loop's home; a repo's own
+    `engineeringloop.*` settings decide nothing for the gate.
+  - Still holds: the folder before the line began (the shell's own `OLDPWD`, from an earlier command line) is not
+    known to the hook, a `CDPATH` set in a startup file or built at run time is not read, and the directory stack of
+    `pushd` and `popd` is not tracked (any folder the line visited is judged).
+  - Still holds: the driver's checks; the person's review at merge.
 
 ## The three layers
 

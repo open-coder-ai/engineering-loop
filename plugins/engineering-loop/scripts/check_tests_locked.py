@@ -65,6 +65,16 @@ def raw_digest(repo, name):
         return None
 
 
+def git_run(repo, args, flags=(), **options):
+    """Run git on a repo through the one hardened runner (loop_paths.run_in): in a specs repo no hook, no program and a
+    cleaned environment. A specs repo whose config or hooks are refused is an unreadable one (HistoryUnreadable)."""
+    options.setdefault("timeout", GIT_TIMEOUT)
+    try:
+        return loop_paths.run_in(repo, args, flags=flags, capture_output=True, check=False, **options)
+    except loop_paths.NotSet as error:
+        raise HistoryUnreadable(str(error)) from error
+
+
 def stored_bytes(repo, names):
     """Return {name: the bytes git would store for it}, through git's clean filters and line-ending rules.
 
@@ -73,17 +83,15 @@ def stored_bytes(repo, names):
     if not names or any("\n" in name or "\r" in name for name in names):
         return {}
     with tempfile.TemporaryDirectory() as objects:
-        env = {**os.environ, "GIT_OBJECT_DIRECTORY": objects}
+        scratch = {"GIT_OBJECT_DIRECTORY": objects}
         try:
-            hashed = subprocess.run(["git", "-C", repo, "hash-object", "-w", "--stdin-paths"], capture_output=True,
-                                    input="\n".join(names).encode("utf-8", "surrogateescape") + b"\n", env=env,
-                                    check=False, timeout=GIT_TIMEOUT)
+            hashed = git_run(repo, ["hash-object", "-w", "--stdin-paths"], extra=scratch,
+                             input="\n".join(names).encode("utf-8", "surrogateescape") + b"\n")
             ids = hashed.stdout.decode().split()
             if hashed.returncode != 0 or len(ids) != len(names):
                 return {}
-            read = subprocess.run(["git", "-C", repo, "cat-file", "--batch"], capture_output=True,
-                                  input="\n".join(ids).encode() + b"\n", env=env, check=False, timeout=GIT_TIMEOUT)
-        except (OSError, subprocess.TimeoutExpired):
+            read = git_run(repo, ["cat-file", "--batch"], extra=scratch, input="\n".join(ids).encode() + b"\n")
+        except (OSError, subprocess.TimeoutExpired, HistoryUnreadable):
             return {}
     if read.returncode != 0:
         return {}
@@ -328,8 +336,7 @@ def locked_files(data):
 
 def mode_and_blob_at(repo, revision, name):
     """Return (git mode, blob id) of a path at a commit, or (None, None) when that commit does not have it."""
-    result = subprocess.run(["git", "--literal-pathspecs", "-C", repo, "ls-tree", "-z", revision, "--", name],
-                            capture_output=True, check=False, timeout=GIT_TIMEOUT)
+    result = git_run(repo, ["ls-tree", "-z", revision, "--", name], flags=["--literal-pathspecs"])
     fields = result.stdout.split(b"\0")[0].partition(b"\t")[0].split()
     if result.returncode != 0 or len(fields) != 3:
         return None, None
@@ -341,8 +348,7 @@ def digest_at(repo, revision, name):
     mode, blob = mode_and_blob_at(repo, revision, name)
     if mode not in REGULAR_MODES:
         return None
-    result = subprocess.run(["git", "-C", repo, "cat-file", "blob", blob], capture_output=True, check=False,
-                            timeout=GIT_TIMEOUT)
+    result = git_run(repo, ["cat-file", "blob", blob])
     return hashlib.sha256(result.stdout).hexdigest() if result.returncode == 0 else None
 
 
@@ -406,8 +412,8 @@ class History:
         if left <= 0:
             raise HistoryUnreadable(UNREADABLE)
         try:
-            done = subprocess.run(["git", "-c", "core.quotepath=off", "--literal-pathspecs", "-C", self.root, *args],
-                                  input=data, capture_output=True, check=False, timeout=left)
+            done = git_run(self.root, args, flags=["-c", "core.quotepath=off", "--literal-pathspecs"], input=data,
+                           timeout=left)
         except (subprocess.TimeoutExpired, OSError) as error:
             raise HistoryUnreadable(UNREADABLE) from error
         if done.returncode != 0:
@@ -509,9 +515,7 @@ def history_of(spec_dir):
     if not os.path.isdir(folder):
         return None
     try:
-        top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                             encoding="utf-8",
-                             errors="surrogateescape", check=False, timeout=GIT_TIMEOUT)
+        top = git_run(folder, ["rev-parse", "--show-toplevel"], text=True, encoding="utf-8", errors="surrogateescape")
     except subprocess.TimeoutExpired as error:
         raise HistoryUnreadable(UNREADABLE) from error
     if top.returncode != 0:
@@ -879,31 +883,35 @@ class GitFailed(UnreadableLock):
 
 
 def committed_lock_bytes(folder, spec):
+    """Return the committed bytes of a spec folder's tests lock (see read_committed_lock); GitFailed when git cannot."""
+    try:
+        return read_committed_lock(folder, spec)
+    except HistoryUnreadable as error:  # a specs repo whose config or hooks are refused
+        raise GitFailed(str(error)) from error
+
+
+def read_committed_lock(folder, spec):
     """Return the bytes of a spec folder's tests lock as committed in the specs repo's HEAD, None when there is none.
 
     No repository, no commit yet and no such file read as none; a git that fails any other way raises GitFailed, so a
     failure is never read as "no committed lock".
     """
-    top = subprocess.run(["git", "-C", folder, "rev-parse", "--show-toplevel"], capture_output=True, text=True,
-                         encoding="utf-8", errors="replace", check=False, timeout=GIT_TIMEOUT)
+    top = git_run(folder, ["rev-parse", "--show-toplevel"], text=True, encoding="utf-8", errors="replace")
     if top.returncode != 0:
         return None
     root = os.path.realpath(top.stdout.strip())
     relative = os.path.relpath(os.path.join(os.path.realpath(folder), spec, LOCK), root).replace(os.sep, "/")
-    head = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", "HEAD"], capture_output=True,
-                          check=False, timeout=GIT_TIMEOUT)
+    head = git_run(root, ["rev-parse", "--verify", "--quiet", "HEAD"])
     if head.returncode != 0:
         if head.stdout or head.stderr:
             raise GitFailed(f"git could not read HEAD of {root}")
         return None  # --quiet: nothing printed and exit 1 is a repository with no commit
-    tree = subprocess.run(["git", "-C", root, "ls-tree", "-z", "HEAD", "--", relative], capture_output=True,
-                          check=False, timeout=GIT_TIMEOUT)
+    tree = git_run(root, ["ls-tree", "-z", "HEAD", "--", relative])
     if tree.returncode != 0:
         raise GitFailed(f"git could not list {relative} at HEAD of {root}")
     if not tree.stdout:
         return None
-    shown = subprocess.run(["git", "-C", root, "show", f"HEAD:{relative}"], capture_output=True, check=False,
-                           timeout=GIT_TIMEOUT)
+    shown = git_run(root, ["show", f"HEAD:{relative}"])
     if shown.returncode != 0:
         raise GitFailed(f"git could not read {relative} at HEAD of {root}")
     return shown.stdout
@@ -926,10 +934,8 @@ def committed_lock(folder, spec, strict=False):
 def reached(repo, head, files):
     """Say whether any (path, sha256) of a lock is the content of that path in a commit reachable from head."""
     for name, value in sorted(files.items()):
-        log = subprocess.run(["git", "--literal-pathspecs", "-C", repo, "log", f"--max-count={HISTORY_COMMITS}",
-                              "--format=%H", head or "HEAD", "--", name], capture_output=True, text=True,
-                             encoding="utf-8", errors="replace",
-                             check=False, timeout=GIT_TIMEOUT)
+        log = git_run(repo, ["log", f"--max-count={HISTORY_COMMITS}", "--format=%H", head or "HEAD", "--", name],
+                      flags=["--literal-pathspecs"], text=True, encoding="utf-8", errors="replace")
         if any(digest_at(repo, commit, name) == value for commit in log.stdout.split()):
             return True
     return False

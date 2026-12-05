@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import SCRIPTS, RepoCase, run_script, write
+from helpers import SCRIPTS, RepoCase, run_script, write, allow_remote
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
@@ -87,20 +87,22 @@ class LoopPaths(RepoCase):
         self.paths("set", "--specs", self.specs, "--name", "billing")
         self.assertEqual(self.shown(self.paths("show")[1])["project folder"], os.path.join(self.specs, "billing"))
 
-    NO_IDENTITY = {"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "user.useConfigOnly",
-                   "GIT_CONFIG_VALUE_0": "true"}
+    NO_IDENTITY = {"GIT_CONFIG_NOSYSTEM": "1"}  # the account's config is a temporary HOME's .gitconfig (git in a specs
+    # repo takes no GIT_CONFIG_* from the environment), with user.useConfigOnly so that nothing is guessed
 
     def check_identity(self, production=None, specs=None, global_config="", env=None):
         """Set the specs repo, give each clone the repo config given, and run the identity check with no guessing."""
         self.paths("set", "--specs", self.specs)
         home = tempfile.TemporaryDirectory()
         self.addCleanup(home.cleanup)
-        global_path = os.path.join(home.name, "gitconfig")
-        write(home.name, "gitconfig", global_config.replace("__REPO__", self.repo).replace("__SPECS__", self.specs))
+        write(home.name, ".gitconfig", "[user]\n\tuseConfigOnly = true\n"
+              + global_config.replace("__REPO__", self.repo).replace("__SPECS__", self.specs))
         for folder, keys in ((self.repo, production or {}), (self.specs, specs or {})):
             for key, value in keys.items():
                 subprocess.run(["git", "-C", folder, "config", key, value], check=True)
-        return self.paths("identity", env={**self.NO_IDENTITY, "GIT_CONFIG_GLOBAL": global_path, **(env or {})})
+        return self.paths("identity", env={**self.NO_IDENTITY, "HOME": home.name, "XDG_CONFIG_HOME": home.name,
+                                                  "GIT_CONFIG_GLOBAL": os.path.join(home.name, ".gitconfig"),
+                                                  **(env or {})})
 
     BOTH = {"user.name": "A", "user.email": "a@example.com"}
 
@@ -295,6 +297,7 @@ class LoopPaths(RepoCase):
         remote = tempfile.TemporaryDirectory()
         self.addCleanup(remote.cleanup)
         self.git("init", "-q", "--bare", "-b", "main", repo=remote.name)
+        allow_remote(remote.name, self.env["ENGINEERING_LOOP_HOME"])
         self.git("remote", "add", "origin", remote.name, repo=self.specs)
         self.git("push", "-q", "-u", "origin", "main", repo=self.specs)
         clone = tempfile.TemporaryDirectory()
@@ -530,13 +533,11 @@ class LoopPaths(RepoCase):
 
     def test_a_commit_that_fails_is_reported_and_not_passed_over(self):
         self.paths("set", "--specs", self.specs)
-        hook = write(self.specs, ".git/hooks/pre-commit", "#!/bin/sh\necho refused by a hook >&2\nexit 1\n")
-        os.chmod(hook, 0o755)
-        code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
-                                                    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com"})
-        self.assertEqual(code, 2)
+        code, _, err = self.reserve("export", env={"GIT_AUTHOR_NAME": "", "GIT_AUTHOR_EMAIL": "t@example.com",
+                                                    "GIT_COMMITTER_NAME": "", "GIT_COMMITTER_EMAIL": "t@example.com"})
+        self.assertEqual(code, 2)  # an empty identity fails the commit: no hook can, and the config is not the place
         self.assertIn("could not commit the reservation", err)
-        self.assertIn("refused by a hook", err)
+        self.assertIn("empty ident name", err)
         self.assertEqual([entry for entry in os.listdir(self.project) if entry[:3].isdigit()], [])
         self.assertNotIn("001-export", self.git("status", "--porcelain", repo=self.specs))
 
