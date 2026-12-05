@@ -1260,5 +1260,91 @@ class ExecutionPaths(Layout2Base):
                 self.assertFalse(found, "the gate's own git ran the planted program")
 
 
+class PreviousFolderAndCdpath(Layout2Base):
+    """Round 5: the folder before (~-, $OLDPWD, cd -), $PWD, CDPATH, process substitution and xargs -a."""
+
+    def setUp(self):
+        """Make folders to move between."""
+        super().setUp()
+        for name in ("build", "src", "sub"):
+            os.makedirs(os.path.join(self.mine, name), exist_ok=True)
+        self.hooks = os.path.join(self.specs, ".git", "hooks")
+
+    def test_every_form_of_the_previous_folder_is_followed(self):
+        for command in ("cd .. && cp a ~-/.git/hooks/x", "cd .. && cp a $OLDPWD/.git/hooks/x",
+                        "cd .. && cp a ${OLDPWD}/.git/hooks/x", "cd .. && cd - && cp a .git/hooks/x",
+                        "cd .. && git -C ~- commit -m x", "cd .. && git -C $OLDPWD commit -am x",
+                        "cd .. && env -C $OLDPWD cp a .git/hooks/x", "cd .. && export GIT_DIR=$OLDPWD/.git; git commit -am x",
+                        "cd /tmp && cd - && cp a .git/hooks/x", "cd .. && cd - >/dev/null && cp a .git/hooks/x",
+                        "cd /tmp && cd ~-/.git && cp a hooks/x"):
+            with self.subTest(command=command, start="specs"):
+                self.assertTrue(self.refusals(command, self.specs, self.mine), command)
+
+    def test_an_unknown_previous_folder_is_every_folder_the_line_visited_and_the_start(self):
+        for command in ("cp a ~-/.git/hooks/x", "cp a $OLDPWD/.git/hooks/x", "cp a ${OLDPWD}/.git/hooks/x",
+                        "cd - && cp a .git/hooks/x", "git -C ~- commit -am x", "env -C $OLDPWD cp a .git/hooks/x",
+                        "export GIT_DIR=$OLDPWD/.git; git commit -am x", "pushd /tmp; popd; cp a .git/hooks/x"):
+            with self.subTest(command=command, start="specs"):
+                self.assertTrue(self.refusals(command, self.specs, self.mine), command)
+        with self.subTest(command="a folder visited, not the start"):
+            self.assertTrue(self.refusals(f"cd {self.specs} && cd /tmp && cp a ~-/.git/hooks/x", self.mine, self.mine))
+
+    def test_the_previous_folder_in_the_feature_checkout_is_plain(self):
+        for command in ("cd src && ls ~- && cd - && ls", "cd build; cmake ..; cd $OLDPWD; make", "ls ~-", "cd -",
+                        "cd src; cd -; cd -; git status", "git -C ~- status", "cp a $OLDPWD/x"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+
+    def test_pwd_is_the_commands_folder_whatever_the_process_environment_says(self):
+        git = f"cp a ${{PWD}}/.git/hooks/x"
+        for value in (None, "/nonexistent", self.mine, self.specs):
+            env = {k: v for k, v in os.environ.items() if k != "PWD"}
+            if value:
+                env["PWD"] = value
+            with mock.patch.dict(os.environ, env, clear=True):
+                for command in (git, "cp a $PWD/.git/hooks/x"):
+                    with self.subTest(pwd=value, command=command):
+                        self.assertTrue(self.refusals(command, self.specs, self.mine), command)
+                        self.assertEqual(self.refusals(command.replace(".git/hooks/x", "x"), self.mine, self.mine), [])
+
+    def test_a_relative_target_is_judged_against_every_cdpath_entry_and_the_folder(self):
+        git = os.path.join(self.specs, ".git")
+        for command in (f"CDPATH={git} cd hooks && cp a x", f"export CDPATH={git}; cd hooks; cp a x",
+                        f"export CDPATH=/nonexistent:{git}; cd hooks; cp a x", f"CDPATH=:{git} cd hooks && cp a x",
+                        f'export CDPATH="{git}"; cd hooks; cp a x'):
+            with self.subTest(command=command):
+                self.assertTrue(self.refusals(command, self.mine, self.mine), command)
+        with mock.patch.dict(os.environ, {"CDPATH": git}):
+            self.assertTrue(self.refusals("cd hooks && cp a x", self.mine, self.mine))
+        for command in (f"CDPATH={git} cd ./src && ls", f"CDPATH={git} cd ../mine; ls", "cd src && ls",
+                        f"CDPATH={git} cd /{os.path.relpath(self.mine, os.sep)}/src && cp a x",
+                        f"CDPATH=/nonexistent cd src && cp a x"):
+            with self.subTest(command=command, kind="no CDPATH search"):
+                self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+
+    def test_a_dotdot_is_judged_against_the_folder_the_line_has_moved_to(self):
+        for command in ("mkdir -p build && cd build && cmake ..", "cd src; ls; cd ..; pytest", "cd build && cmake .. && make",
+                        "cd src; cd ..; ls", "sh -c 'cd src; ls; cd ..; pytest'", "(cd build; cmake ..); ls",
+                        "cd build; cd ../src; ls ../build"):
+            with self.subTest(command=command):
+                self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+        for command in ("cd .. && ls", "ls ..", "cd src; cd ../..; ls", "cd ../.."):
+            with self.subTest(command=command, kind="out of the checkout"):
+                self.assertTrue(self.refusals(command, self.mine, self.mine), command)
+
+    def test_a_process_substitution_is_read_and_is_one_word_of_the_command_it_is_in(self):
+        for command in (f"cd {self.specs} && xargs -a <(printf '.git/hooks/x') rm", f"cd {self.specs} && xargs -a list.txt rm",
+                        f"cd {self.specs} && xargs --arg-file=list.txt rm",
+                        f"cd {self.specs} && parallel -a list.txt rm", f"xargs -a <(echo y) cp a {self.hooks}/x",
+                        f"cat <(cp a {self.hooks}/x)", f"cd {self.specs} && diff <(ls) >(cp a .git/hooks/x)",
+                        f"while read f; do rm $f; done < <(cd {self.specs}; ls)"):
+            with self.subTest(command=command):
+                self.assertTrue(self.refusals(command, self.mine, self.mine), command)
+        for command in ("xargs -a list.txt wc -l", "diff <(ls src) <(ls build)", "xargs -a <(ls src) wc -l",
+                        "while read f; do wc -l $f; done < <(ls src)"):
+            with self.subTest(command=command, kind="pass"):
+                self.assertEqual(self.refusals(command, self.mine, self.mine), [], command)
+
+
 if __name__ == "__main__":
     unittest.main()

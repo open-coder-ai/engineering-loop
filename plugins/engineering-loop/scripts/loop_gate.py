@@ -185,6 +185,7 @@ WINDOWS = os.name == "nt"
 PROGRAM_SUFFIX = re.compile(r"\.(?:exe|cmd|bat)$", re.IGNORECASE)
 WINDOWS_PATH_CHAR = re.compile(r"[\w.@%+=:,-]")
 REDIRECTED = "<redirect>"
+PROCESS_FILE = "/dev/fd/63"  # the file bash gives a <(...) or >(...) word
 WRITERS = ("cp", "ln", "install", "tee", "truncate", "touch", "mkdir", "mkfifo", "mknod")
 EDITORS = ("sed", "perl", "ruby", "dd", "rsync")
 READ_BY_WORDS = ("rm", "unlink", "rmdir", "mv", "chmod", *WRITERS, *EDITORS)  # judged by their own words (hook_files)
@@ -1239,6 +1240,12 @@ def simple_commands(command):
             end = command.find("\n", index)
             index = len(command) if end < 0 else end
             continue
+        elif char in "<>" and command[index + 1:index + 2] == "(" and command[index - 1:index] != char:
+            end = closing(command, index + 2)  # <(...) and >(...): commands of their own, one word of this command
+            pieces += [(1, "", []), *simple_commands(command[index + 2:end]), (-1, "", [])]
+            text += "" if command[:index].rstrip()[-1:] in ("<", ">") else PROCESS_FILE  # `< <(..)` is no word
+            index = end + 1
+            continue
         elif char in "<>" or char == "&" and command[index + 1:index + 2] == ">" and command[index - 1:index] != "&":
             text = re.sub(r"(?<!\S)\d+$", "", text)
             found, end = REDIRECT.match(command, index), redirect_end(command, index)
@@ -1602,12 +1609,38 @@ def stdin_push(run):
     return program == "git" and subcommand(run[1:], GIT_VALUE_FLAGS)[1] in (None, "push", "send-pack", "http-push")
 
 
-def programs(command, cwd, variables=None):
+PREVIOUS_FOLDER = re.compile(r"\$\{OLDPWD\}|\$OLDPWD\b|(?<![^\s=:'\"(])~-(?=[/\s'\")]|$)")
+CD_SEARCH = re.compile(r"""\bCDPATH=(?:"([^"]*)"|'([^']*)'|([^\s;&|)]*))""")
+
+
+def cd_search_path(command, variables):
+    """Return the CDPATH a cd may search: the line's own assignments, the environment's, as one list of folders."""
+    found = [value for value in (variables.get("CDPATH"), os.environ.get("CDPATH")) if value]
+    found += [next(part for part in match.groups() if part is not None) for match in CD_SEARCH.finditer(command)]
+    return [entry for value in found for entry in value.split(os.pathsep)] if found else []
+
+
+def cd_destinations(cwd, target, cdpath):
+    """Return the folders a cd to target may reach: where it points from cwd, and, when CDPATH is set and the target is
+    a plain relative name (not /x, ./x, ../x or ~), the same name under every CDPATH entry (an empty one is cwd)."""
+    first = moved_to(cwd, target)
+    if not cdpath or target.startswith(("/", "~", "./", "../")) or target in (".", ".."):
+        return [first]
+    places = [first]
+    for entry in cdpath:
+        base = os.path.join(cwd, os.path.expanduser(entry)) if entry else cwd
+        places.append(moved_to(base, target))
+    return list(dict.fromkeys(places))
+
+
+def programs(command, cwd, variables=None, moves=None):
     """Return (words, folder, text) for each simple command, following cd, pushd, subshells, shell -c and launchers.
 
     The files an output redirection writes come as a command of their own: REDIRECTED followed by the files.
     A cd whose folder a command substitution builds is returned too, with its words, so the caller can say it lost the
     folder. A command substitution inside a piece is read as a command of its own, in the folder the piece runs in.
+    `moves`, when a list is given, gets (["cd", target], folder it runs in, text) of every cd and pushd (nested ones
+    too), so their words are judged where they are written, not from the folder the line began in.
     """
     found, stack = [], []
     variables = {} if variables is None else variables
@@ -1619,7 +1652,7 @@ def programs(command, cwd, variables=None):
             found.append(([SCRIPT, tokens[1]], folder, text))  # a trap's string is a script, run later
             if only_expansions(tokens[1]):
                 found.append(([BUILT, tokens[1]], folder, text))
-            found.extend(programs(tokens[1], folder, variables))
+            found.extend(programs(tokens[1], folder, variables, moves))
         inner = inner_command(tokens)
         if inner:
             if gate_unread.positional(tokens, program_name):
@@ -1627,10 +1660,10 @@ def programs(command, cwd, variables=None):
             found.append(([SCRIPT, inner], folder, text))
             if only_expansions(inner):
                 found.append(([BUILT, inner], folder, text))
-            found.extend(programs(inner, folder, variables))
+            found.extend(programs(inner, folder, variables, moves))
         elif program_name(tokens[0]) == "parallel" and ":::" in tokens:
             for line in gate_wrappers.parallel_commands(tokens[1:], PARALLEL_VALUES):
-                found.extend(programs(line, folder, variables))
+                found.extend(programs(line, folder, variables, moves))
         elif carried(tokens):
             if program_name(tokens[0]) == "find":
                 found.append((tokens, folder, text))  # its own words still name what -exec or -delete acts on
@@ -1647,17 +1680,27 @@ def programs(command, cwd, variables=None):
         else:
             found.append((tokens, folder, text))
 
-    for depth, text, written in simple_commands(without_heredocs(command)):
-        if depth == 1:
-            stack.append(cwd)
-            continue
-        if depth == -1:
-            cwd = stack.pop() if stack else cwd
-            continue
+    states, seen = {cwd: None}, [cwd]  # folder -> the folder before it (OLDPWD) or None; every folder visited
+    cdpath = cd_search_path(command, variables)
+
+    def previous(old):
+        """Return the folders OLDPWD may be: the one tracked, else every folder the line has been in and the
+        environment's own OLDPWD."""
+        listed = [os.environ["OLDPWD"]] if os.environ.get("OLDPWD") else []
+        return [old] if old else list(dict.fromkeys([*seen, *listed]))
+
+    def step(cwd, old, text, written):
+        """Judge one simple command run in one folder; return the (folder, previous folder) pairs it leaves behind."""
+        if PREVIOUS_FOLDER.search(text):  # ~-, $OLDPWD and ${OLDPWD}: the folder before; unknown, any folder visited
+            left = []
+            for place in previous(old):
+                left += step(cwd, old, PREVIOUS_FOLDER.sub(lambda _: place, text), written)
+            return left
+        variables["PWD"] = cwd  # $PWD and ${PWD} are the command's own folder, never the hook process's
         if written:
             found.append(([REDIRECTED, *(expand(name, variables, home=True) for name in written)], cwd, text))
         for inside in substitutions(text):
-            found.extend(programs(inside, cwd, dict(variables)))
+            found.extend(programs(inside, cwd, dict(variables), moves))
         try:
             raw = split_words(text)
         except ValueError:
@@ -1665,11 +1708,11 @@ def programs(command, cwd, variables=None):
             found.append(([UNPARSED, text], cwd, text))
         setting = assigned(raw)
         if setting:
-            found += [([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
-                      if gate_commands.env_refusal(name, value)]
+            found.extend([([COMMAND_ENV, name, value], cwd, text) for name, value in setting.items()
+                          if gate_commands.env_refusal(name, value)])
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
             gate_step_env.noted(variables, setting)
-            continue
+            return [(cwd, old)]
         env = {}
         tokens = settled(raw, variables, env)
         if tokens[:1] == ["unset"]:
@@ -1677,18 +1720,25 @@ def programs(command, cwd, variables=None):
         stepped = gate_step_env.changed(raw, tokens, env, variables)
         if stepped:
             found.append(([STEP_ENV, *stepped], cwd, text))
-        found += [([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
-                  if gate_commands.env_refusal(name, value)]
+        found.extend([([COMMAND_ENV, name, value], cwd, text) for name, value in env.items()
+                      if gate_commands.env_refusal(name, value)])
         target = cd_target(tokens) if tokens[:1] in (["cd"], ["pushd"]) else None
+        if tokens[:1] == ["popd"] or (tokens[:1] == ["pushd"] and target is None):
+            return [(place, None) for place in seen]  # the directory stack is not tracked: any folder visited
         if target is None and tokens[:1] == ["cd"]:
             found.append((tokens, cwd, text))  # a bare cd goes to the home folder; it still counts as a cd
-            cwd = moved_to(cwd, "~")
-        elif target is not None:
+            return [(moved_to(cwd, "~"), cwd)]
+        if target is not None:
             built = "$(" in target or "`" in target
             if built:
                 found.append((tokens, cwd, text))
-            cwd = cwd if target == "-" or built else moved_to(cwd, target)
-        elif tokens:
+                return [(cwd, old)]
+            if moves is not None:
+                moves.append((["cd", target], cwd, text))
+            if target == "-":
+                return [(place, cwd) for place in previous(old)]
+            return [(place, cwd) for place in cd_destinations(cwd, target, cdpath)]
+        if tokens:
             if program_name(tokens[0]) == "git":
                 if any(name not in PLAIN_ENV and not gate_commands.quiet(name, value) for name, value in env.items()) \
                         or any(name.startswith("GIT_") and name not in PLAIN_ENV
@@ -1699,6 +1749,22 @@ def programs(command, cwd, variables=None):
                 named = env.get("GH_REPO") or variables.get("GH_REPO") or os.environ.get("GH_REPO")
                 tokens = [tokens[0], "-R", named, *tokens[1:]] if named else tokens
             add(tokens, cwd, text)
+        return [(cwd, old)]
+
+    for depth, text, written in simple_commands(without_heredocs(command)):
+        if depth == 1:
+            stack.append(dict(states))
+            continue
+        if depth == -1:
+            states = stack.pop() if stack else states
+            continue
+        moved = {}
+        for here, before in list(states.items()):
+            for place, last in step(here, before, text, written):
+                moved[place] = last if moved.get(place, last) == last else None
+                if place not in seen:
+                    seen.append(place)
+        states = moved
     return found
 
 
@@ -2840,8 +2906,11 @@ class Judge:
             self.shadowed = gate_unread.shadowed(command)
         self.source = self.source or command
         self.feeds = self.feeds or feeds_writer(command)
-        listing = programs(command, cwd)
+        moves = []
+        listing = programs(command, cwd, moves=moves)
         reading = any(program_name(tokens[0]) == "read" for tokens, _, _ in listing)  # a loop that feeds on its input
+        for tokens, folder, text in moves:  # the words of a cd, judged from the folder it runs in
+            found += self.layout2_words(tokens, folder, text)
         for tokens, folder, text in listing:
             found += self.layout2_words(tokens, folder, text)
             if reading and tokens[0] not in (CARRIED, REDIRECTED) and not tokens[0].startswith("<") \
@@ -2884,10 +2953,11 @@ class Judge:
                                                                           outer=bool(hidden))
         if not first:
             return found
-        found += gate_layout2.grant_words([], command, cwd, "a command")  # a < file or a word no simple command holds
+        covered = {word for tokens, _, _ in [*moves, *listing] for word in tokens}  # judged where they are written
+        found += gate_layout2.grant_words([], command, cwd, "a command", covered)  # a < file, a word no command holds
         found += gate_layout2.home_override(command)
         own = self.feature_session()
-        found += gate_layout2.reach_findings([], command, cwd, own, "a command") if own else []
+        found += gate_layout2.reach_findings([], command, cwd, own, "a command", covered) if own else []
         if gate_records.CODED_WORD.search(command):
             plain = gate_records.literal(command)
             found += self.literal_files(command, cwd) + (self.named_records(plain, cwd) if plain != command else [])

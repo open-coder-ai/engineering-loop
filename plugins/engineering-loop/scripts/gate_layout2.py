@@ -121,7 +121,7 @@ def spelled(part):
     return [word for word in dict.fromkeys(found) if word]
 
 
-def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False, skip=None, contains=()):
+def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False, skip=None, contains=(), covered=()):
     """Return the words of a simple command (its tokens, and what is quoted in its text) that name a path wanted takes.
 
     wanted(path) is asked of every resolved path a word names, a glob's matches on disk included. A word a variable
@@ -129,10 +129,13 @@ def words_reaching(tokens, text, folder, wanted, built=None, unbounded_ok=False,
     A glob with more than GLOB_LIMIT matches counts when the folder it starts in is, or holds, a guarded place
     (anchors), unless the command only looks at names (unbounded_ok) or skip(that folder) says it is not a risk.
     A word is read with $PWD as the command's folder, and counts when its text holds one of `contains` (a protected
-    path written inside a longer word, or after a variable).
+    path written inside a longer word, or after a variable). A word in `covered` is judged elsewhere, where its own
+    command runs, and is left out here.
     """
     hit = []
     for word in dict.fromkeys([*tokens, *quoted(text)]):
+        if word in covered:
+            continue
         fused = [word[2:]] if re.match(r"-[A-Za-z]", word) and len(word) > 2 else []  # -o/path, -C/path
         for part in dict.fromkeys([word, *([word.partition("=")[2]] if "=" in word else []), *fused]):
             for form in spelled(part):
@@ -164,11 +167,11 @@ def program_of(tokens):
     return re.sub(r"\.exe$", "", re.split(r"[/\\]", tokens[0])[-1].lower()) if tokens else ""
 
 
-def grant_words(tokens, text, folder, how="a command"):
+def grant_words(tokens, text, folder, how="a command", covered=()):
     """Return the refusal for a simple command whose words name the grant folder or a file in it."""
     named = re.compile(rf"(?:^|[/\\]){re.escape(person_step.GRANT_DIR)}(?:[/\\]|$)", re.IGNORECASE)
     hit = words_reaching(tokens, text, folder, in_grants, named, unbounded_ok=names_only(tokens),
-                         contains=[grant_folder()], skip=lambda path: inside(path, work_folder()))
+                         contains=[grant_folder()], skip=lambda path: inside(path, work_folder()), covered=covered)
     return [GRANT_REFUSAL.format(place=word, how=how) for word in hit[:1]]
 
 
@@ -183,7 +186,7 @@ def work_folder():
     return os.path.realpath(os.path.join(loop_paths.home(), WORK))
 
 
-def reach_findings(tokens, text, folder, own, how="a command"):
+def reach_findings(tokens, text, folder, own, how="a command", covered=()):
     """Return the refusal for a simple command that runs in, or whose words name, another feature's work checkout.
 
     own is the session's own checkout (the repo of its CLAUDE_PROJECT_DIR). Any path in the work folder that is not in
@@ -206,7 +209,7 @@ def reach_findings(tokens, text, folder, own, how="a command"):
     found = [REACH_REFUSAL.format(word="the command's folder", other=place, work=work, how=how)] \
         if other(place) else []
     hit = words_reaching(tokens, text, folder, other, unbounded_ok=names_only(tokens),
-                         skip=lambda path: inside(path, mine))
+                         skip=lambda path: inside(path, mine), covered=covered)
     return found + [REACH_REFUSAL.format(word=word, other=names_of(word, folder)[0], work=work, how=how)
                     for word in hit[:1]]
 
