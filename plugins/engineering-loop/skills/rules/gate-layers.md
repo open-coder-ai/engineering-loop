@@ -210,8 +210,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
     pinned to that checkout's own `.git`. Git in every one of them, wherever it is, runs as git in the specs repo
     does: before the process's first git there, `loop_paths.guard` reads its config as a file and refuses (with
     restore steps, nothing removed) a key outside the allow-list, an address that runs a helper, a config it cannot
-    read or a `.git` that leaves the checkout, and takes a hash of its config and its hooks tree, which a later
-    command that finds changed refuses; the hooks path is the empty folder, fsmonitor is off, the environment is
+    read or a `.git` that leaves the checkout, and, for the specs repo, takes a hash of its config and its hooks tree, which a later
+    command that finds changed refuses (a checkout's config is read again at every command instead, because the loop
+    writes allow-listed keys there itself); the hooks path is the empty folder, fsmonitor is off, the environment is
     cleaned and the account's config is not read. The loop itself writes only allow-listed keys there (the clone's
     core, remote and branch keys; the cut of origin is taken as the loop's own change). The record is a list of
     places, never a grant: a place a session listed by hand is checked the same way, one whose config holds a filter
@@ -219,8 +220,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
     repo is a nested repository for that scan. The gate also refuses every session kind's write to the record
     (as for `local-remotes.json`). It was kept, not dropped, because `verify_checkout.py status` and `clean` and the
     verifier's `run_in_checkout.py` run in other processes than `prepare`, which a process-local list cannot serve; the
-    config check, not the record, is what keeps a program from running. `verify_checkout.py status` also refuses a
-    folder the record does not list.
+    config check, not the record, is what keeps a program from running. `verify_checkout.py status` guards a folder that
+    carries `prepare`'s marker as a checkout whether or not the record lists it.
   - The gate refuses, for every session kind, a `cp`, `mv`, `rsync`, `install` or `scp` of a directory that is or holds
     a `.git` into or under `<specs>/.run/verify`, any unpacking (`tar -x`, `bsdtar`, `unzip`, `cpio -i`, `pax -r`,
     `7z x`) whose target (`-C`, `--directory`, `-d`, `-o`, else the current folder) is there, and any `rm`, `rmdir`,
