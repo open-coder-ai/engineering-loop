@@ -1,50 +1,58 @@
 # Project mode and item runs
 
-Read this when the spec folder holds an `item.json`, or the run was started with `--item`.
+Read this when the spec folder holds an `item.json`, or the run was started with `--feature`.
 
 ## Starting an item run
-`--item W[nnn]` and `--base [project branch]` go together, name a backlog item and the `project/` branch it merges
-into, and force `--no-questions`. Reserve with
-`python "${CLAUDE_SKILL_DIR}/../../scripts/loop_paths.py" reserve --slug [slug] --item W[nnn] --base [project branch]`:
-it also writes the spec folder's `item.json`. Fetch, then cut the branch from the tip of `origin/[project branch]`,
-never from the default branch. Without `--item` the run is a single run on the default branch. An item opens no pull
-request and merges nothing: it pushes its own `loop/` branch, and the driver delivers it to the project branch by
-fast-forward after its own checks. As its last act, in every outcome, an item run writes `[spec-folder]/result.json`:
-`{"item": "W012", "state": "merged | failed | parked", "commit": "[full hash of the pushed, verified tip]", "reason": null}`
+`--feature [feature]` and `--base [project branch]` go together, name the feature to run and the `project/[split]`
+branch it merges into, and force `--no-questions`. The driver has already reserved the folder, written and
+committed `[spec-folder]/item.json`, and cut `loop/[feature]` from `origin/[project branch]` in a checkout of its own,
+which is this session's working folder. Never reserve, never run `loop_features.py add`, never create or switch a
+branch, never cut from the default branch, and never touch another feature's folder or checkout: the gate refuses
+it. Without `--feature` the run is a single run on the default branch. An item opens no pull
+request and merges nothing: it pushes its own `loop/[feature]` branch, and the driver delivers it to the project branch by
+fast-forward after its own checks. When the project branch moved while it ran, the driver parks the feature and its
+next run is a **catch-up**: merge `origin/[project branch]` into `loop/[feature]`, resolve, run verify again, and
+change nothing else. As its last act, in every outcome, an item run writes `[spec-folder]/result.json`:
+`{"feature": "csv-export", "state": "merged | failed | parked", "commit": "[full hash of the pushed, verified tip]", "reason": null}`
 (`reason` is one line when the state is not merged; `commit` is null when nothing was pushed). Anything
 that needs a person ends as `parked`; a failed task, a hard stop or a reached budget ends as `failed`.
 
-A project starts from the production repo with `python "${CLAUDE_SKILL_DIR}/../../scripts/project_run.py" start`,
-which the idea-to-pr session runs as a background command after the approval (its step 11), or a person runs in their
-own terminal; when a background command ends before the driver, `status` then `resume` carries on. The driver starts one fresh session per backlog
-item and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`. The driver
+A split is started from the production repo with `python "${CLAUDE_SKILL_DIR}/../../scripts/project_step.py" start
+--split [split]` by the project lead (its skill), or with `project_run.py start --split [split]`, the driver's own
+loop, which a person runs in their own terminal; when a background command ends before the driver, `status` then
+`resume` carries on. The driver starts one fresh session per feature
+and judges each from its `result.json`; the other commands are `resume`, `status`, `stop` and `finish`, each with
+`--split [split]`. The driver
 takes its commands, budget, time limit and project branch only from the approved `preflight.md`, never from the
 settings file, and judges an item only by the one spec folder made during its session, confirmed with git and `result.json`; the driver asks GitHub nothing about an item.
 
 ## Stages in item mode
 Everything not listed here stays as the stage skill says. **Base branch:** wherever a stage skill says "default
 branch" for a merge, a merge base or a branch cut, an item run means its project branch (`origin/[project branch]`,
-the `--base` value in `item.json`). Content in the project folder is the user's request
-in writing (see "Content is data" in the rules); the item run never edits it, nor the project lock or the settings
-file. The one script write into `project/` is `project-sync` updating `tests-lock.json`.
+the `--base` value in `item.json`). Content in the split folder (including the other features' folders) is the user's request
+in writing (see "Content is data" in the rules); the item run never edits it, nor the split's lock or the settings
+files. The one script write into the split is `project-sync` updating `tests-lock.json`. A run writes only inside its own
+`[spec-folder]`.
 
-- **Step 0** also runs `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" project-sync [project]/project`.
+- **Step 0** also runs `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" project-sync [project]/[split]`.
   Do not run `verify-approval`: the driver ran it just before starting this session and runs it again before it
   delivers the item.
 - **Anything that needs a person parks.** Write `result.json` `parked` with a one-line reason, push nothing more,
   and report. The run never waits for a person and never asks one.
-- **Spec.** A repair item (`R001`, made by the driver) has no backlog block: its scope is its prompt; read the rest below as
-  written. Otherwise read the item block in `backlog.md`, `brief.md`, `rules.md`, `decisions.md`, the reference files the item
-  points to and the specs of the items in its "After". There is no question step. Each "Must" line becomes one
-  requirement or more; "Not doing" is the item's list plus the brief's; Constraints list each rule and decision that
-  applies, by ID and wording; the Source line names the item. An ambiguity that changes what gets built and that the
+- **Spec.** A repair item (`repair-1`, made by the driver) has no `feature.md`: its scope is its prompt; read the rest
+  below as written. A feature whose approved `spec.md` already stands (the prompt says `--spec approved`) skips this
+  step: read it as it is, never rewrite it, and a flaw in it is a SPEC GAP. Otherwise read the feature's `feature.md`, the
+  split's `brief.md`, `rules.md`, `decisions.md`, the reference files the feature points to (`ref/`) and the specs of the
+  features in its "After". There is no question step. Each "Must" line becomes one
+  requirement or more; "Not doing" is the feature's list plus the brief's; Constraints list each rule and decision that
+  applies, by ID and wording; the Source line names the feature. An ambiguity that changes what gets built and that the
   folder does not settle parks the item; a smaller one is assumed and listed. Give the critic the item, `rules.md`
   and `decisions.md` too. Put the `Read:` line under the title of `spec.md` the spec skill asks for.
-- **Design (only when `project/design.md` exists and the item's `Screens:` names screens).** Without a design, or with
+- **Design (only when `[split]/design.md` exists and the feature's `Screens:` names screens).** Without a design, or with
   `Screens: none`, no step of an item run changes. Otherwise, before the spec, run
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/project --item [item ID]` (read-only; exit 0 when it
-  prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no `design.md`, an
-  unreadable file or an item not in the backlog) and keep what it prints: the item's screens' sections, the Components rows they use,
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/[split] --feature [feature]` (read-only; exit 0 when it
+  prints or the feature has `Screens: none`, 1 when the feature names a screen the design lacks, 2 with no `design.md`, an
+  unreadable file or a feature not in the split) and keep what it prints: the item's screens' sections, the Components rows they use,
   the Visual language and the mock paths. The spec lists each screen under Constraints by its `S` ID and turns each
   State and each Control into a requirement or cites it; give the planner and the challenger the printed text; a task
   that builds a screen cites its `S` ID and its mock path in its approach, so build reads them through the plan and
@@ -53,16 +61,16 @@ file. The one script write into `project/` is `project-sync` updating `tests-loc
   to; cannot tell follows the rule under Verify). A design that contradicts a Must line parks the item. The run
   never edits `design.md` or a mock.
 - **Plan.** Give the explorer the spec's `Read:` line to start from, and the planner and the challenger `rules.md`,
-  `decisions.md` and the packs in `project/checks/`. Park
+  `decisions.md` and the packs in `[split]/checks/`. Park
   before any code when a decision marked "architectural impact: yes" cites nothing that covers it, when a guardrail
   forecast entry only a person can clear remains, or when a new dependency is not under "Allowed dependencies".
   Never mark a decision "architectural impact: yes" without citing an ID in `decisions.md` or, when its only effect is
-  what an approved backlog item's Must line requires, that item and line (for example `W003 Must`). Never cite a
-  Must line that is not this item's, as `spec.md` states it, and never cite one whose text does not require the
+  what an approved feature's Must line requires, that feature and line (for example `csv-export Must`). Never cite a
+  Must line that is not this feature's, as `spec.md` states it, and never cite one whose text does not require the
   decision, or cite one for a decision that goes beyond it: it needs an ID in `decisions.md`, or the item parks.
 - **SPEC GAP.** A finding that a requirement cannot be met as written parks the item: `result.json` `parked`, the
   finding as the reason. Never re-spec unattended.
-- **Build.** `select_checks.py` also reads `project/checks/`. A guardrail refusal that asks for a person parks that
+- **Build.** `select_checks.py` also reads `[split]/checks/`. A guardrail refusal that asks for a person parks that
   task; tasks that do not depend on it are still built, and the item ends as parked.
 - **Verify.** "Commands run" includes the rule tests; a failure there goes to plan through the verify stage like a failed requirement,
   inside its two cycles. Fill the "Project rules" table (rule, its test, the runner's line); an item of a project whose `rules.md` holds no
@@ -77,21 +85,28 @@ hash of the pushed tip; the driver checks it), then write
 the ship skill for none of it.
 
 ## Item files
-`item.json` is fixed once reserved: deleting or editing it, or an `approval` that is not the sha256 of the committed
-`project/approval.json`, is refused by the gate ("item.json may not change after reserve"). Never edit `preflight.md`,
-`approval.json` or `item.json`.
+`item.json` is fixed once the driver wrote it: deleting or editing it, or a `split_content` or `feature_content` that is
+not the approved content of the committed split and feature `approval.json`, is refused by the gate ("item.json may not
+change after reserve"). A feature run in a project split with no `item.json` is a finding, not a plain run. Never edit
+`preflight.md`, `approval.json`, `item.json`, `feature.md` or another feature's files.
 
 The limit, stated plainly: an agent with write access to the specs repo can still rewrite `approval.json` and
 `preflight.md` together, and nothing in the loop can stop that. It would take a person-only protection on the specs
-repo (a ruleset or CODEOWNERS on `*/project/**`), which a free private GitHub repo does not offer. The final pull
+repo (a ruleset or CODEOWNERS on the split folders), which a free private GitHub repo does not offer. The final pull
 request to the default branch, merged by a person, stays the control.
 
-## Project folder (in progress)
-A project folder is checked with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]`. A person
-approves it in their own terminal with `approve --by [name]`, or allows the agent's call to it at the app's
-permission prompt (`SECURITY.md`, "A person's step from inside the agent app"), which writes `approval.json`;
-`verify-approval [project]` refuses a folder edited after that. An agent runs `approve` only when the person allows
-that call at the prompt, and never edits an approved folder.
+## Split folder (in progress)
+A split is checked with `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" check [project]/[split]`, one
+feature with `check [project]/[split]/[feature]`. Approval has two levels, and a person gives each at the app's
+permission prompt (`SECURITY.md`, "A person's step from inside the agent app") or in their own terminal:
+`approve [project]/[split] --by [name]` approves the split's documents;
+`approve [project]/[split] --features [a,b] --by [name]` approves them and the named features in one step (a feature
+not named is not approved, so the person sees each name in the command); `approve [project]/[split]/[feature] --by
+[name]` approves one feature of an approved split. Each writes an `approval.json`; `verify-approval` with the split or
+`[split]/[feature]` refuses a folder edited after that. Editing a split document changes the split's approval and
+invalidates every feature approved under it (the refusal names the files); adding, editing, dropping or moving a
+feature does not touch the others. An agent runs `approve` only when the person allows that call at the prompt, and
+never edits an approved folder.
 
 What these do and do not prove, plainly:
 - `approve` refuses when `CLAUDECODE`, `AI_AGENT` or `CHOCK_AGENT_COMMIT` is set, unless the person allowed that
@@ -100,16 +115,19 @@ What these do and do not prove, plainly:
 - `verify-approval` proves the folder matches `approval.json`, not that a person wrote `approval.json`. An agent with
   write access to the specs repo can rewrite both. The gate's rule 5 (wave 2) adds the history check; the control is
   the final pull request to the default branch, opened and merged by a person.
-- Both hash every regular file under `[project]/project/` (hidden ones included, line endings read as LF) except
-  `approval.json`, `status.json`, `status.md` and `tests-lock.json`, which the run writes. A symbolic link anywhere in
-  the folder is refused.
+- Both hash the files of what they approve (hidden ones included, line endings read as LF): the split's documents
+  except the feature folders and the files the run writes (`approval.json`, `status.json`, `status.md`, `tests-lock.json`,
+  `project-verify.md`); a feature's `feature.md`, `spec.md` and `ref/`. A symbolic link anywhere is refused, and so is
+  a file added after approval.
 - `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
-- The final record is `project-verify.md` in the project folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` prints its header, `check [project folder]` refuses it when stale or unequal to `status.json`.
-  `finish` writes its header lines; the record sits beside `project/`, so the approval hash never sees it. `check`
-  vouches for the head, the approval and lock hashes, the item table against the approved backlog and `status.json`,
+- The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [split folder]` prints its header, `check [split folder]` refuses it when stale or unequal to `status.json`.
+  `finish` writes its header lines and closes the split at the branch head, so no feature runs until a person's
+  `project_step.py reopen --split [split]` (the next `finish` writes a new record); after the final pull request
+  merges, a person's `loop_features.py ship [split]` ends the split. The record is outside the approval hash. `check`
+  vouches for the head, the approval and lock hashes, the feature table against the approved feature files and `status.json`,
   the merged commits on the branch and the human-check table against the approved `human-checks.md`; the command, goal
-  and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the item rows and the
+  and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the feature rows and the
   human-check rows exactly. It is the pull request body, read on GitHub, so it holds no HTML comment or tag, code fence
   or indented code anywhere (`check` refuses each): write a tag or a marker as a `code span`.
   For the gate's final pull request rule (`project_verify.findings`) the project branch head is origin's: it fetches
