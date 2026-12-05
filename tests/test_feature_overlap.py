@@ -542,8 +542,9 @@ class SafetyShapeTest(OverlapCase):
     def test_deeply_nested_status_is_cannot_read_not_recursionerror(self):
         """A recursively nested status.json is reported through the normal cannot-read path."""
         folder = self.split("one", ["alpha"])
-        depth = 1200
-        write(folder, "status.json", '{"items": ' + "[" * depth + "]" * depth + "}")
+        depth = 10000
+        nested = '{"x": ' * depth + "0" + "}" * depth
+        write(folder, "status.json", '{"items": {"alpha": {"state": "running", "nested": ' + nested + "}}}")
         with self.assertRaisesRegex(loop_paths.NotSet, "cannot read"):
             feature_overlap.compute(self.paths, self.repo)
 
