@@ -127,9 +127,10 @@ class InheritedGitDir(RepoCase):
         # P5c round 4: git runs on a private copy of the git folder, so the loop sets GIT_DIR, GIT_WORK_TREE,
         # GIT_OBJECT_DIRECTORY and GIT_OPTIONAL_LOCKS itself; nothing inherited ("x", "y") reaches git
         loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_DIR", "GIT_WORK_TREE",
-                     "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS")
+                     "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT")
         self.assertEqual([name for call in seen for name in call["env"] if name.upper().startswith("GIT_")
-                          and name not in loops_own], [])
+                          and name not in loops_own and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))],
+                         [])
         self.assertNotIn("x", [call["env"].get("GIT_DIR") for call in seen])
         self.assertTrue(all(call["env"]["GIT_ALLOW_PROTOCOL"].startswith("https:ssh") for call in seen))
 

@@ -238,7 +238,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
     plain `gitdir: <path>` (or `<path>`) line, at most one newline after it, UTF-8, no control character, no blank at
     either end of the path; any other form is refused, never normalised. Git never opens a verify checkout's or the specs repo's own config:
     each git command the driver runs there (`loop_paths.run_in`, the gate's bounded `subprocess.run`, `loop_git.py`,
-    `preflight.py`, `guard_checks/gitchange.py`, `guard_checks/blobs.py`, and `gh` run in the specs repo) runs on a
+    `preflight.py`, the guard's change and blob readers, and `gh` run in the specs repo) runs on a
     private git folder (a fresh 0700 folder in the temp dir): its own `config` is an empty file, the settings the loop read
     and checked against the allow-list travel in git's environment (`GIT_CONFIG_COUNT`, `_KEY_n`, `_VALUE_n`), HEAD
     (a `ref: refs/heads/<name>` the loop carries, or a commit id; anything else is refused), packed-refs, the index (with
@@ -247,7 +247,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
     pipe or odd name at any level of refs/ or objects/ (a pipe as `objects/info/alternates` too) is refused. The `.git`
     gitfile, `commondir` and `config.worktree` are never read by git (a `commondir` is followed by the loop). the remote and config
     subcommands of git, and `gh`, need the settings in the repository's own file, so for those the private config holds the checked
-    bytes. A work checkout a session can write (read for a question by the three scripts above) gets the same copy with the
+    bytes. A work checkout a session can write (read for a question by `loop_git.py`, `preflight.py` and the guard's readers) gets the same copy with the
     settings outside the allow-list dropped, not refused. After the command what it changed is applied to the real git
     folder through folder descriptors opened with O_NOFOLLOW at every level: new objects, refs, HEAD, the index, and the
     settings it wrote only if they pass the allow-list (a setting it removed is not applied), each only if the real file is
@@ -259,7 +259,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
     Measured, 100 driver git commands each, against a writer launched detached (`setsid`) from a script written into the
     work tree and swapping `.git/config` (and in a second run HEAD, `config.worktree` and `commondir`) between a clean and
     a planted file as fast as it can: the planted program ran 0 times, for a verify checkout and for the specs repo and
-    for each of the three scripts; before this change it ran in 23 and 15 of 100. A gated session can launch such a writer
+    for each of those call sites; before this change it ran in 23 and 15 of 100. A gated session can launch such a writer
     alone: the gate reads a command's words and cannot see what a script it wrote does once launched detached.
     NOT closed: the private folder is a same-user file in the temp dir, and git reads its `config` (empty, or the checked
     bytes for those) once the command starts. A same-user writer that watches the temp dir and overwrites
