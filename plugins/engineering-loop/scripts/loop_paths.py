@@ -835,7 +835,8 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             return argv, plain_env(env, extra, argv, cwd)
         top = driver_checkout(folder) or specs_top(folder)
         snap = None
-        if snapshot and word not in ("init", "clone") and top is not None:
+        made_here = top is not None and os.path.lexists(os.path.join(top, ".git"))
+        if snapshot and word not in ("init", "clone") and made_here:
             if word in UNSUPPORTED:
                 raise NotSet(f"git {word} is not run in {top} (a specs repo or a verify checkout): it keeps state in "
                              "the git folder that the loop's private copy of it cannot carry back. Run it yourself.")
