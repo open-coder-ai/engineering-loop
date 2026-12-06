@@ -254,7 +254,11 @@ Each class of evasion found in the review rounds that is still open, once, with 
     unchanged since the copy (else refused, the file named). The objects are copied first and every change is checked before
     one is written, so a refusal never leaves a ref, HEAD or index that names an object that is not there; when git had moved
     HEAD, the work tree is put back by `reset --keep` to where HEAD was (a local change is kept). A merge, rebase, cherry-pick or revert that stops on a conflict
-    is aborted in the private copy: the work tree, refs and index are as before and nothing is applied. A config replaced
+    is aborted in the private copy, and a command that leaves unmerged paths without a state file (`merge --squash`) is
+    undone with `reset --merge`: the work tree, refs and index are as before and nothing is applied. A command that may
+    change the repository holds a lock in the loop's home for the whole call, as git's own `index.lock` makes two writers
+    wait; readers take none. The repository format (version, `extensions.*`, so a sha256 repository works) is the one
+    thing the private `config` file carries besides the checked settings in git's environment. A config replaced
     during the command quarantines the repository (every later command refuses until the driver clones it again; per
     process). `worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`, `stash`, `bisect` are refused there. A
     verify checkout with a nested repository (a `.git` folder or file below the top) is refused like the specs repo, when it is there
@@ -277,9 +281,11 @@ Each class of evasion found in the review rounds that is still open, once, with 
     the count was 0 of 100 in every row. So the rate depends on the machine, its load and the watcher, from 0 to 100 of 100,
     and is not zero. A
     nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
-    its planted filter in 100 of 100 before this change and 0 of 100, three repeats each, now (`status.ignoreSubmodules`
-    and `diff.ignoreSubmodules` are `dirty` in the settings of those two commands, so git never runs `git status` inside it); add, commit and the other commands that refresh the
-    index are refused while the index holds a gitlink, so that case needs a gitlink the loop did not see. A writer on the
+    its planted filter in 100 of 100 before the gitlink check and 0 of 100, three repeats each, since: status, diff (but
+    not the guard's `diff --raw` of two commits, which never looks into a work tree), add, commit, stash, reset, checkout,
+    switch, restore, rm, mv, merge and pull are refused while the index holds a gitlink, so a changed submodule is never
+    reported clean (a refusal, not a wrong answer: a repository with a registered submodule gets no `status` from the
+    loop's readers). A writer on the
     real `.git/config` alone: 0 of 100, three repeats, for a checkout and for the specs repo. The proper fix is an
     operating-system boundary: a mount and user namespace in which the private folder exists only for the command
     (`unshare -Urm` works on this machine; `bwrap` is not installed; CI runners and the other supported systems are

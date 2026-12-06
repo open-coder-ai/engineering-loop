@@ -2,6 +2,10 @@
 import argparse
 import atexit
 import contextlib
+try:
+    import fcntl
+except ImportError:  # Windows: no cross-process lock; the snapshot's own checks still refuse a lost update
+    fcntl = None
 import json
 import os
 import hashlib
@@ -1031,6 +1035,36 @@ def write_below(root, rel, data, shown):
             os.close(descriptor)
 
 
+READERS = frozenset({"status", "diff", "log", "show", "rev-parse", "rev-list", "ls-files", "ls-tree", "cat-file",
+                     "diff-tree", "diff-files", "diff-index", "for-each-ref", "merge-base", "show-ref", "describe",
+                     "var", "check-ignore", "check-ref-format", "hash-object", "name-rev", "blame", "grep", "shortlog",
+                     "symbolic-ref", "count-objects", "verify-commit", "ls-remote", "fsck"})
+
+
+def take_lock(real, word):
+    """Hold a lock, in the loop's home (never in the repository), for a command that may change the repository: two
+    driver processes then write one after the other, as git's own `index.lock` makes them, instead of one finding at the
+    end that the other changed what it was to write. Readers take none. Returns the open descriptor (None for a reader
+    or where there is no flock); waits within the call's deadline."""
+    if fcntl is None or word in READERS:
+        return None
+    folder = os.path.join(home(), "git-locks")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    descriptor = os.open(os.path.join(folder, hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]),
+                         os.O_RDWR | os.O_CREAT | (0 if os.name == "nt" else os.O_NOFOLLOW), 0o600)
+    try:
+        while True:
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return descriptor
+            except OSError:
+                check_deadline()
+                time.sleep(0.02)
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
 def scan_index(data):
     """Return (has a gitlink, has an unmerged path) of git's index bytes (versions 2 to 4). A gitlink is a nested
     repository's commit: the commands that refresh the index would run `git status` inside it, with that repository's
@@ -1083,12 +1117,14 @@ class Snapshot:
         self.entries = [(key, value) for key, value in pairs if ALLOWED_KEYS.match(key)
                         and not (LOCATES.match(key) and HELPER.search(value))]
         self.signature = config_signature(top)
+        self.lock = take_lock(self.common, word)
         self.folder = tempfile.mkdtemp(prefix="loop-git-")
         self.originals = {}
         try:
             self.fill()
         except BaseException:
             shutil.rmtree(self.folder, ignore_errors=True)
+            self.release()
             raise
 
     def fill(self):
@@ -1479,10 +1515,17 @@ class Snapshot:
             found.append((rel, None, real if rel in ("HEAD", "index") else common))
         return found
 
+    def release(self):
+        """Let go of the command's lock."""
+        if self.lock is not None:
+            os.close(self.lock)  # closing drops the flock
+            self.lock = None
+
     def discard(self):
-        """Delete the private folder."""
+        """Delete the private folder and let go of the lock."""
         SNAPSHOTS.pop(self.folder, None)
         shutil.rmtree(self.folder, ignore_errors=True)
+        self.release()
 
 
 def ender(made):

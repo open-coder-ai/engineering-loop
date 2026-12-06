@@ -870,6 +870,15 @@ class Regressions(Special):
                  (("head", ("rev-parse", "HEAD")), ("status", ("status", "--porcelain")), ("refs", ("for-each-ref",)))}
         self.assertEqual(after, before)
 
+    def test_a_command_that_writes_waits_for_the_one_before_it_and_a_reader_does_not(self):
+        real = os.path.join(self.scratch, "fake-git-folder")
+        first = loop_paths.take_lock(real, "commit")
+        self.addCleanup(os.close, first)
+        self.assertIsNone(loop_paths.take_lock(real, "status"))
+        with mock.patch.object(loop_paths, "DEADLINE", [time.monotonic() + 0.3]):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                loop_paths.take_lock(real, "add")
+
     def test_a_folder_under_an_empty_dot_git_gets_gits_own_diagnostic(self):
         outer = os.path.join(self.scratch, "outer")
         os.makedirs(os.path.join(outer, ".git"))
