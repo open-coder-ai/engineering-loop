@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from unittest import mock
 
@@ -22,7 +23,7 @@ import loop_paths  # noqa: E402
 import loop_features  # noqa: E402
 import loop_git  # noqa: E402
 import preflight  # noqa: E402
-from guard_checks import gitchange  # noqa: E402
+from guard_checks import blobs, gitchange  # noqa: E402
 
 FEED = ("import sys\nwhile True:\n    with open(sys.argv[1], 'w') as pipe:\n        pipe.write(sys.argv[2])\n")
 RUN = ("import os, sys; sys.path.insert(0, os.environ['SCRIPTS']); import loop_paths\n"
@@ -649,6 +650,126 @@ class Limits(Special):
         self.assertEqual(after, before)
         with open(os.path.join(self.specs, "claim.md"), encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "ours\n", "no conflict markers are left in the work tree")
+
+
+class Resources(Special):
+    """A sync-back that is refused or fails never leaves a ref, HEAD or index naming an object that is not there; every
+    driver git has a deadline over the whole call; a pipe where git reads is refused before any git runs."""
+
+    def bare_remote_with(self, size):
+        """Make a bare remote of the specs repo whose branch gets one more commit, a random file of `size` bytes;
+        return (remote, branch)."""
+        branch = subprocess.run(["git", "-C", self.specs, "rev-parse", "--abbrev-ref", "HEAD"], capture_output=True,
+                                text=True, check=True).stdout.strip()
+        remote = os.path.join(self.scratch, "remote.git")
+        subprocess.run(["git", "clone", "-q", "--bare", self.specs, remote], check=True, capture_output=True)
+        other = os.path.join(self.scratch, "other")
+        subprocess.run(["git", "clone", "-q", remote, other], check=True, capture_output=True)
+        with open(os.path.join(other, "big.bin"), "wb") as handle:
+            handle.write(os.urandom(size))
+        who = ["-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false"]
+        for args in (["add", "-A"], [*who, "commit", "-qm", "big"], ["push", "-q", "origin", f"HEAD:{branch}"]):
+            subprocess.run(["git", "-C", other, *args], check=True, capture_output=True)
+        loop_paths.trust_local(remote)
+        return remote, branch
+
+    def healthy(self):
+        """Assert the specs repo's own git still answers: status and a connectivity check."""
+        for args in (["status", "--porcelain"], ["fsck", "--connectivity-only"]):
+            done = subprocess.run(["git", "-C", self.specs, *args], capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, f"git {args[0]}: {done.stderr}")
+
+    def test_a_large_object_is_copied_and_no_cap_refuses_it_after_git_ran(self):
+        remote, branch = self.bare_remote_with(3 << 20)
+        with mock.patch.object(loop_paths, "COPY_LIMIT", 1 << 20):  # the cap of the small files, far below the object
+            done = loop_paths.run_in(self.specs, ["pull", "--ff-only", remote, branch], capture_output=True,
+                                     text=True, check=False, timeout=180)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(os.path.exists(os.path.join(self.specs, "big.bin")))
+        self.healthy()
+
+    def test_a_refusal_after_git_ran_puts_refs_head_index_and_the_work_tree_back(self):
+        remote, branch = self.bare_remote_with(2 << 20)
+        before = subprocess.run(["git", "-C", self.specs, "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+        for failing in ("objects", "changes"):
+            with self.subTest(refused=failing):
+                with mock.patch.object(loop_paths.Snapshot, failing, side_effect=loop_paths.NotSet("refused for the test")):
+                    with self.assertRaises(loop_paths.NotSet):
+                        loop_paths.run_in(self.specs, ["pull", "--ff-only", remote, branch], capture_output=True,
+                                          check=False, timeout=180)
+                after = subprocess.run(["git", "-C", self.specs, "rev-parse", "HEAD"], capture_output=True,
+                                       text=True).stdout
+                self.assertEqual(after, before)
+                self.assertFalse(os.path.exists(os.path.join(self.specs, "big.bin")), "the work tree is as before")
+                self.healthy()
+
+    def test_the_whole_call_has_one_deadline_snapshot_included(self):
+        refs = os.path.join(self.specs, ".git", "refs", "heads")
+        head = subprocess.run(["git", "-C", self.specs, "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+        for number in range(6000):
+            write(refs, f"bulk/b{number}", head)
+        started = time.monotonic()
+        with self.assertRaises(subprocess.TimeoutExpired):
+            loop_paths.run_in(self.specs, ["status", "--porcelain"], capture_output=True, check=False, timeout=0.05)
+        self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_a_pipe_as_head_is_refused_at_once_before_any_git_runs(self):
+        checkout = self.prepare()
+        head = os.path.join(checkout, ".git", "HEAD")
+        os.remove(head)
+        os.mkfifo(head)
+        started = time.monotonic()
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertIn(head, str(caught.exception))
+
+    def test_refs_nested_a_thousand_deep_are_a_refusal_not_a_recursion_error(self):
+        checkout = self.prepare()
+        descriptor = os.open(os.path.join(checkout, ".git", "refs", "heads"), os.O_RDONLY | os.O_DIRECTORY)
+        for _ in range(1100):  # one level at a time: os.makedirs itself recurses
+            os.mkdir("a", dir_fd=descriptor)
+            following = os.open("a", os.O_RDONLY | os.O_DIRECTORY, dir_fd=descriptor)
+            os.close(descriptor)
+            descriptor = following
+        os.close(descriptor)
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        self.assertIn("deeper", str(caught.exception))
+
+    def test_a_config_grown_past_the_cap_during_a_command_says_so(self):
+        checkout = self.prepare()
+        config = os.path.join(checkout, ".git", "config")
+        real = subprocess.run
+
+        def grow(*args, **options):
+            done = real(*args, **options)
+            with open(config, "a", encoding="utf-8") as handle:
+                handle.write("# " + "x" * 80 + "\n" * 1 + ("# " + "y" * 80 + "\n") * 14000)
+            return done
+        with mock.patch.object(loop_paths.subprocess, "run", grow):
+            with self.assertRaises(loop_paths.NotSet) as caught:
+                loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        self.assertIn("exceeds", str(caught.exception))
+
+    def test_a_pipe_where_a_blob_should_be_makes_the_blob_reader_give_up_and_kill_git(self):
+        write(self.repo, "blobfile.txt", "kept\n")
+        subprocess.run(["git", "-C", self.repo, "add", "blobfile.txt"], check=True, env={**os.environ})
+        sha = subprocess.run(["git", "-C", self.repo, "hash-object", "-w", "blobfile.txt"], capture_output=True,
+                             text=True, check=True).stdout.strip()
+        loose = os.path.join(self.repo, ".git", "objects", sha[:2], sha[2:])
+        os.remove(loose)
+        os.mkfifo(loose)
+        reader = blobs.Blobs(["git"], self.repo, {k: v for k, v in os.environ.items() if not k.startswith("GIT_")})
+        self.addCleanup(reader.close)
+        started = time.monotonic()
+        with mock.patch.object(blobs, "DEADLINE", 1):
+            answer = reader.get(sha, 1 << 20)
+        self.assertEqual(answer, (None, "unreadable"))
+        self.assertLess(time.monotonic() - started, 4.0)
+        for process in (reader.size, reader.body):
+            process.wait(timeout=5)
+            self.assertIsNotNone(process.returncode)
 
 
 WRITER = """

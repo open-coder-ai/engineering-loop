@@ -584,6 +584,30 @@ VALUE_OPTIONS = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super
                  "--attr-source")
 
 
+def check_git_file_types(top):
+    """Refuse (NotSet) a git folder whose HEAD, index, packed-refs or shallow file, or a file of its objects/info, is a
+    link, a pipe or another special file, before any git runs on the repository (git would wait on a pipe)."""
+    for base in git_dirs(top):
+        for name in ("HEAD", "index", "packed-refs", "shallow"):
+            path = os.path.join(base, name)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            if not stat.S_ISREG(info.st_mode):
+                raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(info.st_mode)))
+        info_folder = os.path.join(base, "objects", "info")
+        try:
+            names = os.listdir(info_folder)
+        except OSError:
+            continue
+        for name in names:
+            path = os.path.join(info_folder, name)
+            kind = os.lstat(path).st_mode
+            if not (stat.S_ISREG(kind) or stat.S_ISDIR(kind)):
+                raise NotSet(SPECIAL.format(path=path, top=top, what=_kind(kind)))
+
+
 def guard(top, nested=True):
     """Refuse (NotSet) a repo whose config holds a setting outside ALLOWED_KEYS. A specs repo (nested) is refused at the
     process's first look at it for a nested repo too, and for a config or hooks that changed since: its config is not
@@ -592,6 +616,7 @@ def guard(top, nested=True):
     it: what is refused is a key outside the list, whenever it was written, never a change as such."""
     if top in QUARANTINED:
         raise NotSet(f"{top}: {CHANGED_WHILE} Remove it and run the step again (the driver clones it afresh).")
+    check_git_file_types(top)
     if not nested:
         planted = config_refusal(top)
         if planted:
@@ -892,6 +917,15 @@ HEAD_TEXT = re.compile(r"^(?:ref: (refs/(?:heads|remotes|tags)/[^\0\n]+)|([0-9a-
 OPEN_DIR = os.O_RDONLY | (0 if os.name == "nt" else os.O_DIRECTORY | os.O_NOFOLLOW)
 
 
+DEADLINE = []  # monotonic times by which the driver git command being run must be over (the whole call)
+
+
+def check_deadline():
+    """Raise subprocess.TimeoutExpired when the call being run has used all its time (snapshot, git and sync-back)."""
+    if DEADLINE and time.monotonic() > DEADLINE[-1]:
+        raise subprocess.TimeoutExpired("git", 0)
+
+
 def open_below(parent, name):
     """Open a folder by name below an open folder, never following a link; NotSet when it is one (or not a folder)."""
     try:
@@ -923,7 +957,10 @@ def read_below(parent, name, shown):
 def walk_below(parent, shown, rel="", skip=False):
     """Yield (relative name, bytes) of every file below an open folder; a link, a pipe or a name outside PART at any
     level is refused (NotSet) naming it."""
+    if rel.count("/") > 64:
+        raise NotSet(f"{shown} is nested deeper than the loop carries; no git runs on it.")
     for name in sorted(os.listdir(parent)):
+        check_deadline()
         where = f"{shown}/{name}"
         if name.endswith(".lock"):
             continue  # another git command's lock: it is gone in a moment and is no ref
@@ -1175,8 +1212,9 @@ class Snapshot:
             os.close(root)
         return now
 
-    def sync(self, rel, new, descriptor):
-        """Write what the command changed in one file back to the real git folder, never over a newer change."""
+    def sync(self, rel, new, descriptor, apply=True):
+        """Check what the command changed in one file against the real git folder (never over a newer change) and, with
+        apply, write it back; without apply only the checks run."""
         before = self.originals.get(rel)
         if new == before:
             return
@@ -1208,7 +1246,8 @@ class Snapshot:
             raise NotSet(f"git wrote {rel} in a form the loop does not carry; nothing was applied.")
         if rel == "HEAD" and (new is None or not self.head_ok(new)):
             raise NotSet("git wrote a HEAD the loop does not carry; nothing was applied.")
-        write_below(descriptor, rel, new, self.base(rel))
+        if apply:
+            write_below(descriptor, rel, new, self.base(rel))
 
     def objects(self, common):
         """Copy the objects the command wrote into the real object folder through descriptors (no link followed at any
@@ -1230,6 +1269,32 @@ class Snapshot:
             os.close(root)
             os.close(target)
 
+    @staticmethod
+    def stream(source, leaf, target, temporary, shown):
+        """Copy one regular file between two open folders in chunks (an object has no size cap): no link followed, a
+        pipe or other special file refused, the copy written under a temporary name."""
+        try:
+            reading = os.open(leaf, READ_FLAGS, dir_fd=source)
+        except FileNotFoundError:
+            return
+        except OSError as error:
+            raise NotSet(f"{shown} is a link or not a regular file ({error.strerror}); nothing was applied.") from error
+        try:
+            if not stat.S_ISREG(os.fstat(reading).st_mode):
+                raise NotSet(f"{shown} is not a regular file; nothing was applied.")
+            writing = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o444, dir_fd=target)
+            try:
+                while True:
+                    check_deadline()
+                    chunk = os.read(reading, 1 << 20)
+                    if not chunk:
+                        break
+                    os.write(writing, chunk)
+            finally:
+                os.close(writing)
+        finally:
+            os.close(reading)
+
     def copy_folder(self, source, target, name, pattern):
         """Copy the regular files of one object folder whose names match the pattern; a link anywhere is refused."""
         fresh = open_below(source, name)
@@ -1243,16 +1308,9 @@ class Snapshot:
                 for leaf in sorted(os.listdir(fresh), key=lambda item: item.endswith(".idx")):
                     if not pattern.match(f"{name}/{leaf}"):
                         continue
-                    data = read_below(fresh, leaf, f"{self.folder}/objects/{name}/{leaf}")
-                    if data is None:
-                        continue
+                    check_deadline()
                     temporary = f".loop-{uuid.uuid4().hex[:10]}"
-                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-                    descriptor = os.open(temporary, flags, 0o444, dir_fd=there)
-                    try:
-                        os.write(descriptor, data)
-                    finally:
-                        os.close(descriptor)
+                    self.stream(fresh, leaf, there, temporary, f"{self.folder}/objects/{name}/{leaf}")
                     try:
                         os.stat(leaf, dir_fd=there, follow_symlinks=False)
                         os.unlink(temporary, dir_fd=there)  # already there: keep it
@@ -1294,8 +1352,38 @@ class Snapshot:
             with open(copy, "rb") as handle:
                 return handle.read()
 
+    def resolve(self, files):
+        """Return the commit HEAD names in a {relative name: bytes} map of git's files (a branch looked up in the refs,
+        then in packed-refs), None when it cannot be told."""
+        head = (files.get("HEAD") or b"").decode("utf-8", "replace").strip()
+        if not head.startswith("ref: "):
+            return head or None
+        name = head[5:]
+        found = (files.get(name) or b"").decode("utf-8", "replace").strip()
+        if found:
+            return found
+        for line in (files.get("packed-refs") or b"").decode("utf-8", "replace").splitlines():
+            if line.endswith(" " + name):
+                return line.split(" ", 1)[0]
+        return None
+
+    def rollback(self):
+        """Undo what git did to the work tree when its result cannot be applied: where the command moved HEAD, put the
+        work tree and the (private) index back to the commit HEAD was at, keeping any local change (`reset --keep`)."""
+        try:
+            before, after = self.resolve(self.originals), self.resolve(self.private_now())
+            if not before or before == after:
+                return
+            env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
+            RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top,
+                     "reset", "--keep", "-q", before], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+        except (NotSet, OSError, subprocess.SubprocessError):
+            pass  # nothing more can be done: the refusal that follows names what was left
+
     def finish(self):
-        """Apply what the command changed (a config only if its settings pass the allow-list), then delete the folder"""
+        """Apply what the command changed (a config only if its settings pass the allow-list), then delete the folder.
+        The objects are copied first and every change is checked before one is written, so a refusal at any point leaves
+        no ref, HEAD or index that names an object that is not there, and the work tree is put back by `rollback`."""
         try:
             replaced = config_signature(self.top) != self.signature
             left = [name for name in IN_PROGRESS if os.path.lexists(os.path.join(self.folder, name))]
@@ -1306,31 +1394,51 @@ class Snapshot:
                              "back: the work tree, refs and index are as before and nothing it did is applied.")
             if replaced:
                 QUARANTINED.add(self.top)
-                raise NotSet(f"{CHANGED_WHILE} {self.top}")
+                grown = [path for path in (os.path.join(base, "config") for base in {self.real, self.common})
+                         if os.path.exists(path) and os.lstat(path).st_size > READ_LIMIT]
+                what = (f"a config of the repository exceeds {READ_LIMIT} bytes" if grown
+                        else CHANGED_WHILE)
+                self.rollback()
+                raise NotSet(f"{what} {self.top}")
             real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
             try:
-                written = self.private_config() or b""
-                if written.strip() and written != self.config:
-                    if self.word in CONFIG_FILE_WORDS:
-                        planted = bytes_refusal(written, os.path.join(self.folder, "config"), self.top, self.common)
-                        if planted:
-                            raise NotSet(planted)
-                        merged = written
-                    else:
-                        merged = self.merged_config(written)
-                    self.originals["config"] = self.config
-                    self.sync("config", merged, common)
-                now = self.private_now()
-                for rel, data in now.items():
-                    self.sync(rel, data, real if rel in ("HEAD", "index") else common)
-                for rel in set(self.originals) - set(now) - {"config"}:
-                    self.sync(rel, None, real if rel in ("HEAD", "index") else common)
-                self.objects(common)
+                try:
+                    self.objects(common)
+                    changes = self.changes(real, common)
+                    for rel, data, descriptor in changes:
+                        self.sync(rel, data, descriptor, apply=False)
+                    for rel, data, descriptor in changes:
+                        self.sync(rel, data, descriptor)
+                except (NotSet, OSError):
+                    self.rollback()
+                    raise
             finally:
                 os.close(real)
                 os.close(common)
         finally:
             self.discard()
+
+    def changes(self, real, common):
+        """Return [(relative name, new bytes or None, real folder descriptor)] of every file the command changed, the
+        config first (refused when its settings are outside the allow-list)."""
+        found = []
+        written = self.private_config() or b""
+        if written.strip() and written != self.config:
+            if self.word in CONFIG_FILE_WORDS:
+                planted = bytes_refusal(written, os.path.join(self.folder, "config"), self.top, self.common)
+                if planted:
+                    raise NotSet(planted)
+                merged = written
+            else:
+                merged = self.merged_config(written)
+            self.originals["config"] = self.config
+            found.append(("config", merged, common))
+        now = self.private_now()
+        for rel, data in now.items():
+            found.append((rel, data, real if rel in ("HEAD", "index") else common))
+        for rel in set(self.originals) - set(now) - {"config"}:
+            found.append((rel, None, real if rel in ("HEAD", "index") else common))
+        return found
 
     def discard(self):
         """Delete the private folder."""
@@ -1375,18 +1483,27 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, **options):
     hardened as harden says (no hooks, no program, a cleaned environment) and runs on a private snapshot of the git
     folder, so git never re-opens the repository's own config. `flags` go before -C; `env` replaces the environment;
     `extra` is added to it after the cleaning. A refusal raises NotSet."""
-    made = set(SNAPSHOTS)
-    argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
-    end = ender(made)
-    if driver_checkout(repo) is not None or specs_top(repo) is not None:
-        options.setdefault("timeout", GIT_LIMIT)  # a pipe where git reads HEAD, the index or info/* must not hang it
+    watched = driver_checkout(repo) is not None or specs_top(repo) is not None
+    if not watched:
+        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
+        return subprocess.run(argv, env=full, **options)
+    started = time.monotonic()
+    limit = options.pop("timeout", None) or GIT_LIMIT  # the whole call: snapshot, git and sync-back
+    DEADLINE.append(started + limit)
     try:
-        done = subprocess.run(argv, env=full, **options)
-    except BaseException:
-        end(False)
-        raise
-    end(True)
-    return done
+        made = set(SNAPSHOTS)
+        argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True)
+        end = ender(made)
+        try:
+            check_deadline()
+            done = subprocess.run(argv, env=full, timeout=max(started + limit - time.monotonic(), 0.001), **options)
+        except BaseException:
+            end(False)
+            raise
+        end(True)
+        return done
+    finally:
+        DEADLINE.pop()
 
 
 def asked_git(repo, *args):
