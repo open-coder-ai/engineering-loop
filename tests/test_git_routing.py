@@ -24,6 +24,8 @@ ALLOWED = {
                                          "it is how the specs config is checked before any command runs there",
     ("loop_paths.py", "abort"): "git merge/rebase/cherry-pick/revert --abort in a snapshot's private git folder, with "
                                 "the snapshot's own environment, hooks off and fsmonitor off: it undoes a stopped command",
+    ("loop_paths.py", "rollback"): "git reset --keep in a snapshot's private git folder, with the snapshot's own environment, "
+                                   "hooks off and fsmonitor off: it puts the work tree back where HEAD was after a refusal",
     ("loop_paths.py", "merged_config"): "git config --file <private copy> applies the settings a command wrote, already "
                                         "checked against the allow-list, to a copy of the real config: it runs nothing",
     ("loop_paths.py", "account_args"): "git config --global --list lists the account's files in a cleaned environment "

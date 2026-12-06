@@ -251,7 +251,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
     settings outside the allow-list dropped, not refused. After the command what it changed is applied to the real git
     folder through folder descriptors opened with O_NOFOLLOW at every level: new objects, refs, HEAD, the index, and the
     settings it wrote only if they pass the allow-list (a setting it removed is not applied), each only if the real file is
-    unchanged since the copy (else refused, the file named). A merge, rebase, cherry-pick or revert that stops on a conflict
+    unchanged since the copy (else refused, the file named). The objects are copied first and every change is checked before
+    one is written, so a refusal never leaves a ref, HEAD or index that names an object that is not there; when git had moved
+    HEAD, the work tree is put back by `reset --keep` to where HEAD was (a local change is kept). A merge, rebase, cherry-pick or revert that stops on a conflict
     is aborted in the private copy: the work tree, refs and index are as before and nothing is applied. A config replaced
     during the command quarantines the repository (every later command refuses until the driver clones it again; per
     process). `worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`, `stash`, `bisect` are refused there. A
@@ -266,11 +268,14 @@ Each class of evasion found in the review rounds that is still open, once, with 
     writer. The private folder is a same-user file in the temp dir, and git reads its `config` (empty, or the checked
     bytes for the remote and config subcommands and `gh`) once the command starts, and the work tree's nested
     repositories after the loop looked. A detached same-user process that watches for the folder wins the race, and a
-    gated session can start one. Measured on this head, 100 `status` commands per repeat, three repeats, planted program
-    runs (verify checkout; specs repo): a watcher spinning over the temp dir 4, 5, 5; 4, 2, 4 (the same code ran 24, 25,
-    27; 17, 6, 7 on a busier machine, and the reviewer measured 58, 61, 63; 53, 59, 77); a watcher woken by inotify on
-    the creation of `loop-git-*` 2, 1, 0; 2, 1, 2 (the reviewer: 100 of 100 in every repeat); a watcher woken by inotify
-    on the checkout's own `.git` 0, 0, 0; 1, 1, 0. So the rate depends on the machine and the watcher and is not zero. A
+    gated session can start one. Worst measured case, 100 `status` commands per repeat: a watcher spinning over the temp dir
+    ran the planted program in 77 of 100 (reviewer, specs repo; 58, 61, 63 and 53, 59 in the other repeats), and a watcher woken
+    by inotify on the creation of `loop-git-*` in 100 of 100 in every repeat (reviewer). Mine, same code, three repeats each
+    (verify checkout; specs repo), on an idle 4-CPU machine (load average 0.4): spinning 4, 3, 1; 2, 2, 3; inotify on
+    creation 0, 2, 0; 1, 0, 0; inotify on the checkout's own `.git` 0, 0, 0; 1, 1, 0; on the same machine busier (earlier
+    runs) spinning reached 27 and 17; with all four CPUs saturated by other processes my watcher was starved too and
+    the count was 0 of 100 in every row. So the rate depends on the machine, its load and the watcher, from 0 to 100 of 100,
+    and is not zero. A
     nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
     its planted filter in 100 of 100 before this change and 0 of 100, three repeats each, now (`status.ignoreSubmodules`
     and `diff.ignoreSubmodules` are `dirty` in the settings of those two commands, so git never runs `git status` inside it); add, commit and the other commands that refresh the
@@ -281,7 +286,11 @@ Each class of evasion found in the review rounds that is still open, once, with 
     unmeasured), a container, or another user for verify runs; a separate-user verify mode is a later, optional item.
     Also not covered: a program other than git that runs git in the specs repo other than `gh`; git's own writes through a
     link a watcher puts into the private folder while git runs (the loop's sync-back never follows one). Every driver
-    git has a timeout (900 s; 600 s in `verify_checkout.py`; 10 s for the account's config).
+    git has one deadline for the whole call, snapshot and sync-back included (900 s; 600 s in `verify_checkout.py`; 10 s for the
+    account's config; 20 s for one blob of the guard's reader, which kills git when it passes), and a pipe where HEAD, the
+    index, `packed-refs`, `shallow` or `objects/info/*` should be is refused before any git runs on the repository. Objects
+    have no size cap (they are copied in chunks); the files of the git folder the snapshot reads, the index among them,
+    are capped at 64 MiB, a config file or a gitfile at 1 MiB.
   - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
     session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
     `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,
