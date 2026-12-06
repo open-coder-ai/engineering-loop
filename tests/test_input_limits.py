@@ -41,6 +41,21 @@ class CasePasses(unittest.TestCase):
                 verify_record.ran_verdict(cell)
                 self.assertLess(time.monotonic() - started, 2)
 
+    def test_a_long_cell_reading_scales_linearly(self):
+        def timed(size):
+            cell = "x" * size + " passed"
+            best = None
+            for _ in range(2):
+                started = time.monotonic()
+                verify_record.ran_verdict(cell)
+                taken = time.monotonic() - started
+                best = taken if best is None else min(best, taken)
+            return best
+
+        one = timed(2_000_000)
+        four = timed(8_000_000)
+        self.assertLess(four, one * 8)
+
     def test_case_lines_still_count_as_passes(self):
         self.assertIsNone(verify_record.ran_verdict("tests/test_a.py::test_one PASSED"))
         self.assertIsNone(verify_record.ran_verdict("a.py::t1 passed a.py::t2 passed"))

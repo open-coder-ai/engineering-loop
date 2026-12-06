@@ -1583,6 +1583,7 @@
   "test_import_spec_speckit.SpecKit.test_the_stories_are_the_goals_and_the_technical_context_the_decisions": 0.1,
   "test_import_spec_speckit.SpecKit.test_without_tasks_or_plan_each_story_is_an_item_and_both_gaps_are_asked": 0.1,
   "test_input_limits.CasePasses.test_a_long_cell_is_judged_in_bounded_time": 1.0,
+  "test_input_limits.CasePasses.test_a_long_cell_reading_scales_linearly": 0.7,
   "test_input_limits.CasePasses.test_case_lines_still_count_as_passes": 0.0,
   "test_input_limits.Headings.test_a_long_heading_line_is_read_in_bounded_time": 0.0,
   "test_input_limits.Headings.test_titles_are_read_as_before": 0.0,
