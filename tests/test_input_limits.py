@@ -31,6 +31,36 @@ class Headings(unittest.TestCase):
         self.assertEqual(import_spec_common.sections("##nospace\nx\n", 2), [])
 
 
+def _adversarial_pass_clause_suffix(repeats):
+    """Build text that used to make PASS_CLAUSE quadratic before a trailing junk token."""
+    return "ran 1 test ok " + "1 a b, " * repeats + "x"
+
+
+class PassClause(unittest.TestCase):
+    """Pass-count clauses in a unittest remainder are stripped in linear time, as before."""
+
+    def test_quadratic_input_finishes_quickly(self):
+        repeats = 4_000
+        started = time.monotonic()
+        verify_record.ran_verdict(_adversarial_pass_clause_suffix(repeats))
+        self.assertLess(time.monotonic() - started, 0.2)
+
+    def test_adversarial_reading_scales_linearly(self):
+        def timed(repeats):
+            cell = _adversarial_pass_clause_suffix(repeats)
+            best = None
+            for _ in range(2):
+                started = time.monotonic()
+                verify_record.ran_verdict(cell)
+                taken = time.monotonic() - started
+                best = taken if best is None else min(best, taken)
+            return best
+
+        one = timed(1_000)
+        four = timed(4_000)
+        self.assertLess(four, one * 8)
+
+
 class CasePasses(unittest.TestCase):
     """A 'path::name passed' line is counted in linear time, as the old pattern counted it."""
 
