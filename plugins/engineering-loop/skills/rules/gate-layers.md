@@ -255,23 +255,33 @@ Each class of evasion found in the review rounds that is still open, once, with 
     is aborted in the private copy: the work tree, refs and index are as before and nothing is applied. A config replaced
     during the command quarantines the repository (every later command refuses until the driver clones it again; per
     process). `worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`, `stash`, `bisect` are refused there. A
-    verify checkout with a nested repository (a `.git` folder or file below the top) is refused like the specs repo.
+    verify checkout with a nested repository (a `.git` folder or file below the top) is refused like the specs repo, when it is there
+    before the command (see the same-user writer below).
     Measured, 100 driver git commands each, against a writer launched detached (`setsid`) from a script written into the
     work tree and swapping `.git/config` (and in a second run HEAD, `config.worktree` and `commondir`) between a clean and
     a planted file as fast as it can: the planted program ran 0 times, for a verify checkout and for the specs repo and
     for each of those call sites; before this change it ran in 23 and 15 of 100. A gated session can launch such a writer
     alone: the gate reads a command's words and cannot see what a script it wrote does once launched detached.
-    NOT closed: the private folder is a same-user file in the temp dir, and git reads its `config` (empty, or the checked
-    bytes for those) once the command starts. A same-user writer that watches the temp dir and overwrites
-    `loop-git-*/config` with a planted filter before git reads it made the planted program run in 12, 10 and 12 of 100 commands
-    in a verify checkout and in 11, 7 and 5 of 100 in the specs repo (three repeats; a spinning watcher, `status` over a
-    tracked file with the filter attribute). The precondition is a same-user process that is running while the driver runs
-    git and watches the temp dir: a gated session can start one, detached. The proper fix is an operating-system boundary:
-    a mount and user namespace in which the private folder exists only for the command (`unshare -Urm` works on this
-    machine; `bwrap` is not installed; CI runners and the other supported systems are unmeasured), a container, or another
-    user for verify runs. Also not covered: a program other than git that runs git in the specs repo other than `gh`;
-    git's own writes through a link a watcher puts into the private folder while git runs (the loop's sync-back never
-    follows one). Every driver git has a timeout (900 s; 600 s in `verify_checkout.py`; 10 s for the account's config).
+    NOT closed, whatever the doc above says is refused: every "refused" in this item holds without a concurrent same-user
+    writer. The private folder is a same-user file in the temp dir, and git reads its `config` (empty, or the checked
+    bytes for the remote and config subcommands and `gh`) once the command starts, and the work tree's nested
+    repositories after the loop looked. A detached same-user process that watches for the folder wins the race, and a
+    gated session can start one. Measured on this head, 100 `status` commands per repeat, three repeats, planted program
+    runs (verify checkout; specs repo): a watcher spinning over the temp dir 4, 5, 5; 4, 2, 4 (the same code ran 24, 25,
+    27; 17, 6, 7 on a busier machine, and the reviewer measured 58, 61, 63; 53, 59, 77); a watcher woken by inotify on
+    the creation of `loop-git-*` 2, 1, 0; 2, 1, 2 (the reviewer: 100 of 100 in every repeat); a watcher woken by inotify
+    on the checkout's own `.git` 0, 0, 0; 1, 1, 0. So the rate depends on the machine and the watcher and is not zero. A
+    nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
+    its planted filter in 100 of 100 before this change and 0 of 100, three repeats each, now (`status.ignoreSubmodules`
+    and `diff.ignoreSubmodules` are `all` in the command's settings); add, commit and the other commands that refresh the
+    index are refused while the index holds a gitlink, so that case needs a gitlink the loop did not see. A writer on the
+    real `.git/config` alone: 0 of 100, three repeats, for a checkout and for the specs repo. The proper fix is an
+    operating-system boundary: a mount and user namespace in which the private folder exists only for the command
+    (`unshare -Urm` works on this machine; `bwrap` is not installed; CI runners and the other supported systems are
+    unmeasured), a container, or another user for verify runs; a separate-user verify mode is a later, optional item.
+    Also not covered: a program other than git that runs git in the specs repo other than `gh`; git's own writes through a
+    link a watcher puts into the private folder while git runs (the loop's sync-back never follows one). Every driver
+    git has a timeout (900 s; 600 s in `verify_checkout.py`; 10 s for the account's config).
   - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
     session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
     `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,
