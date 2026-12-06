@@ -291,8 +291,8 @@ def git_out(folder, *args):
     """Return git's stdout for a command run in the specs repo, or None when it fails."""
     try:
         done = loop_paths.run_in(folder, args, capture_output=True, check=False, timeout=GIT_TIMEOUT)
-    except (OSError, subprocess.SubprocessError):
-        return None
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
+        return None  # a refused config is a clean refusal, never a crash
     return done.stdout.decode("utf-8", "replace").strip() if done.returncode == 0 else None
 
 
