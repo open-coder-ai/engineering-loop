@@ -245,8 +245,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
     its original time), `shallow` and the refs tree are copies, and the objects are the real ones read through
     `GIT_ALTERNATE_OBJECT_DIRECTORIES`. Every file is read through folder descriptors, never following a link, and a link,
     pipe or odd name at any level of refs/ or objects/ (a pipe as `objects/info/alternates` too) is refused. The `.git`
-    gitfile, `commondir` and `config.worktree` are never read by git (a `commondir` is followed by the loop). `git remote`,
-    `git config` and `gh` need the settings in the repository's own file, so for those the private config holds the checked
+    gitfile, `commondir` and `config.worktree` are never read by git (a `commondir` is followed by the loop). the remote and config
+    subcommands of git, and `gh`, need the settings in the repository's own file, so for those the private config holds the checked
     bytes. A work checkout a session can write (read for a question by the three scripts above) gets the same copy with the
     settings outside the allow-list dropped, not refused. After the command what it changed is applied to the real git
     folder through folder descriptors opened with O_NOFOLLOW at every level: new objects, refs, HEAD, the index, and the
@@ -262,7 +262,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
     for each of the three scripts; before this change it ran in 23 and 15 of 100. A gated session can launch such a writer
     alone: the gate reads a command's words and cannot see what a script it wrote does once launched detached.
     NOT closed: the private folder is a same-user file in the temp dir, and git reads its `config` (empty, or the checked
-    bytes for remote, config and gh) once the command starts. A same-user writer that watches the temp dir and overwrites
+    bytes for those) once the command starts. A same-user writer that watches the temp dir and overwrites
     `loop-git-*/config` with a planted filter before git reads it made the planted program run in 51, 63 and 83 of 100 commands
     in a verify checkout and in 21, 25 and 33 of 100 in the specs repo (three repeats; a spinning watcher, `status` over a
     tracked file with the filter attribute). The precondition is a same-user process that is running while the driver runs
