@@ -19,6 +19,9 @@ from test_verify_checkouts_p5c import FILTER, SHOW, Base
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
+import loop_git  # noqa: E402
+import preflight  # noqa: E402
+from guard_checks import gitchange  # noqa: E402
 
 FEED = ("import sys\nwhile True:\n    with open(sys.argv[1], 'w') as pipe:\n        pipe.write(sys.argv[2])\n")
 RUN = ("import os, sys; sys.path.insert(0, os.environ['SCRIPTS']); import loop_paths\n"
@@ -363,10 +366,21 @@ class Snapshot(Special):
         self.gitrun(checkout, "checkout", "-q", "-b", "right", "HEAD~1")
         write(checkout, "README.md", "right\n")
         self.gitrun(checkout, *who, "commit", "-qam", "right")
+        before = {name: subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, check=False).stdout
+                  for name, args in (("head", ("rev-parse", "HEAD")), ("status", ("status", "--porcelain")),
+                                     ("refs", ("for-each-ref",)))}
+        with open(os.path.join(checkout, "README.md"), encoding="utf-8") as handle:
+            text = handle.read()
         with self.assertRaises(loop_paths.NotSet) as caught:
             self.gitrun(checkout, *who, "merge", "left")
         self.assertIn("in progress", str(caught.exception))
         self.assertFalse(os.path.exists(os.path.join(checkout, ".git", "MERGE_HEAD")))
+        with open(os.path.join(checkout, "README.md"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), text, "no conflict markers are left in the work tree")
+        after = {name: subprocess.run(["git", "-C", checkout, *args], capture_output=True, text=True, check=False).stdout
+                 for name, args in (("head", ("rev-parse", "HEAD")), ("status", ("status", "--porcelain")),
+                                    ("refs", ("for-each-ref",)))}
+        self.assertEqual(after, before)
 
     def test_git_is_given_a_private_git_dir_not_the_checkouts(self):
         checkout = self.prepare()
@@ -417,6 +431,146 @@ class NeverHangs(Special):
             with self.assertRaises(loop_paths.NotSet) as caught:
                 loop_paths.account_args(checkout)
         self.assertIn("account", str(caught.exception))
+
+
+class LinksInTheGitFolder(Special):
+    """Sync-back never follows a link at any level of refs/ or objects/, and HEAD is read as the loop carries it."""
+
+    def swapped(self, checkout, swap):
+        """Return a stand-in for subprocess.run that calls `swap` once git has finished, before anything is synced."""
+        real = subprocess.run
+
+        def run(*args, **options):
+            done = real(*args, **options)
+            swap()
+            return done
+        return run
+
+    def test_refs_heads_replaced_by_a_link_mid_command_writes_nothing_outside(self):
+        checkout = self.prepare()
+        heads = os.path.join(checkout, ".git", "refs", "heads")
+        outside = os.path.join(self.scratch, "outside-refs")
+        os.makedirs(outside)
+
+        def swap():
+            shutil.rmtree(heads)
+            os.symlink(outside, heads)
+        with mock.patch.object(loop_paths.subprocess, "run", self.swapped(checkout, swap)):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_in(checkout, ["branch", "loop/b1"], capture_output=True, check=False)
+        self.assertEqual(os.listdir(outside), [])
+
+    def test_a_ref_folder_replaced_by_a_link_mid_command_writes_nothing_outside(self):
+        checkout = self.prepare()
+        loop_paths.run_in(checkout, ["branch", "loop/b0"], capture_output=True, check=False)
+        folder = os.path.join(checkout, ".git", "refs", "heads", "loop")
+        outside = os.path.join(self.scratch, "outside-loop")
+        os.makedirs(outside)
+
+        def swap():
+            shutil.rmtree(folder)
+            os.symlink(outside, folder)
+        with mock.patch.object(loop_paths.subprocess, "run", self.swapped(checkout, swap)):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_in(checkout, ["branch", "loop/b2"], capture_output=True, check=False)
+        self.assertEqual(os.listdir(outside), [])
+
+    def test_an_object_folder_replaced_by_a_link_mid_command_writes_nothing_outside(self):
+        checkout = self.prepare()
+        write(checkout, "added.txt", "object\n")
+        objects = os.path.join(checkout, ".git", "objects")
+        outside = os.path.join(self.scratch, "outside-objects")
+        os.makedirs(outside)
+        blob = subprocess.run(["git", "-C", checkout, "hash-object", "added.txt"], capture_output=True, text=True,
+                              check=False).stdout.strip()
+
+        def swap():
+            os.symlink(outside, os.path.join(objects, blob[:2]))
+        with mock.patch.object(loop_paths.subprocess, "run", self.swapped(checkout, swap)):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_in(checkout, ["add", "added.txt"], capture_output=True, check=False)
+        self.assertEqual(os.listdir(outside), [])
+
+    def test_a_hostile_head_is_refused_and_no_ref_is_written_outside(self):
+        checkout = self.prepare()
+        write(os.path.join(checkout, ".git"), "HEAD", "ref: refs/heads/../../../../escaped\n")
+        write(checkout, "x.txt", "x\n")
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            loop_paths.run_in(checkout, ["-c", "user.name=T", "-c", "user.email=t@e.x", "commit", "-qam", "m"],
+                              capture_output=True, check=False)
+        self.assertIn("HEAD", str(caught.exception))
+        self.assertFalse(os.path.exists(os.path.join(os.path.dirname(checkout), "escaped")))
+
+    def private_folder(self):
+        """Return the private git folder of the command that is running (the one folder in SNAPSHOTS)."""
+        return next(iter(loop_paths.SNAPSHOTS))
+
+    def test_a_watcher_swapping_the_private_refs_folder_for_a_link_gets_nothing_synced(self):
+        checkout = self.prepare()
+        outside = os.path.join(self.scratch, "private-outside")
+        os.makedirs(outside)
+        write(outside, "loop/b9", "0" * 40 + "\n")
+
+        def swap():
+            heads = os.path.join(self.private_folder(), "refs", "heads")
+            shutil.rmtree(heads)
+            os.symlink(outside, heads)
+        with mock.patch.object(loop_paths.subprocess, "run", self.swapped(checkout, swap)):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_in(checkout, ["branch", "loop/b3"], capture_output=True, check=False)
+        self.assertFalse(os.path.exists(os.path.join(checkout, ".git", "refs", "heads", "loop", "b9")))
+
+    def test_a_watcher_swapping_a_private_object_folder_for_a_link_gets_nothing_synced(self):
+        checkout = self.prepare()
+        write(checkout, "added2.txt", "object two\n")
+        blob = subprocess.run(["git", "-C", checkout, "hash-object", "added2.txt"], capture_output=True, text=True,
+                              check=False).stdout.strip()
+        outside = os.path.join(self.scratch, "private-outside-objects")
+        os.makedirs(os.path.join(outside))
+        write(outside, "x" * 38, "planted\n")
+
+        def swap():
+            folder = os.path.join(self.private_folder(), "objects", blob[:2])
+            shutil.rmtree(folder)
+            os.symlink(outside, folder)
+        with mock.patch.object(loop_paths.subprocess, "run", self.swapped(checkout, swap)):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_in(checkout, ["add", "added2.txt"], capture_output=True, check=False)
+        self.assertFalse(os.path.exists(os.path.join(checkout, ".git", "objects", blob[:2], "x" * 38)))
+
+    def test_a_pipe_as_objects_info_alternates_is_refused_before_git_runs(self):
+        checkout = self.prepare()
+        info = os.path.join(checkout, ".git", "objects", "info")
+        os.makedirs(info, exist_ok=True)
+        os.mkfifo(os.path.join(info, "alternates"))
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        self.assertIn("alternates", str(caught.exception))
+
+
+class NestedRepositories(Special):
+    """A repository (or a gitlink with one) inside a verify checkout runs the driver's git on its config: refused."""
+
+    def plant(self, checkout):
+        """Put a nested repository with a planted filter and a gitlink to it into the checkout; return its path."""
+        nested = os.path.join(checkout, "sub")
+        subprocess.run(["git", "init", "-q", nested], check=True)
+        write(nested, "a.txt", "a\n")
+        with open(os.path.join(nested, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(FILTER.format(program=self.program))
+        write(nested, ".gitattributes", "* filter=x\n")
+        write(checkout, ".gitattributes", "* filter=x\n")
+        return nested
+
+    def test_status_diff_and_add_in_a_checkout_with_a_nested_repository_run_nothing(self):
+        checkout = self.prepare()
+        nested = self.plant(checkout)
+        for args in (["status", "--porcelain"], ["diff"], ["add", "-A"]):
+            with self.subTest(args=args):
+                with self.assertRaises(loop_paths.NotSet) as caught:
+                    loop_paths.run_in(checkout, args, capture_output=True, check=False)
+                self.assertIn(os.path.join(nested, ".git"), str(caught.exception))
+                self.assertNothingRan(" ".join(args))
 
 
 WRITER = """
@@ -546,6 +700,55 @@ for number, (form_kind, form_content) in enumerate(FORMS):
     if form_kind == "commondir":
         setattr(Forms, f"test_form_{number}_{form_kind}_is_refused_in_the_specs_repo",
                 lambda self, k=form_kind, c=form_content: self.refuse_in_specs(k, c))
+
+
+class EveryCallSite(Race):
+    """loop_git.git, preflight.run and guard_checks.gitchange.run_git (the verifier agent calls them directly on a
+    verify checkout, the specs repo and a work checkout a session can write) run git on a snapshot too."""
+
+    def calls(self):
+        """Return the call sites as {name: callable(folder)} running a read-only git status in a folder."""
+        return {"loop_git": lambda folder: loop_git.git(folder, "status", "--porcelain"),
+                "preflight": lambda folder: preflight.run(["git", "status", "--porcelain"], folder, timeout=60),
+                "gitchange": lambda folder: gitchange.run_git(folder, "status", "--porcelain", check=False)}
+
+    def test_a_planted_filter_in_a_work_checkout_a_session_can_write_runs_nothing(self):
+        self.track(self.repo)
+        with open(os.path.join(self.repo, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(FILTER.format(program=self.program))
+        self.arm(self.repo)
+        for name, call in self.calls().items():
+            with self.subTest(call=name):
+                call(self.repo)
+                self.assertNothingRan(name)
+
+    def test_a_planted_filter_in_a_verify_checkout_is_refused_by_every_call_site(self):
+        checkout = self.prepare()
+        with open(os.path.join(checkout, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(FILTER.format(program=self.program))
+        self.arm(checkout)
+        for name, call in self.calls().items():
+            with self.subTest(call=name):
+                try:
+                    call(checkout)
+                except SystemExit:
+                    pass
+                self.assertNothingRan(name)
+
+    def test_a_detached_writer_on_the_real_config_runs_nothing_through_any_call_site(self):
+        checkout = self.prepare()
+        self.arm(checkout)
+        self.start_writer(checkout, "config")
+        for name, call in self.calls().items():
+            with self.subTest(call=name):
+                for _ in range(30):
+                    os.utime(os.path.join(checkout, "README.md"))
+                    loop_paths.QUARANTINED.clear()
+                    try:
+                        call(checkout)
+                    except (SystemExit, loop_paths.NotSet):
+                        pass
+                self.assertNothingRan(name)
 
 
 if __name__ == "__main__":

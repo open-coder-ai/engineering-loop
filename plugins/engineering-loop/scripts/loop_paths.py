@@ -592,6 +592,9 @@ def guard(top, nested=True):
         planted = config_refusal(top)
         if planted:
             raise NotSet(planted)
+        place = nested_repo(top)  # a repository inside the checkout has a config git reads for status, diff and add
+        if place:
+            raise NotSet(NESTED.format(place=place, top=top))
         return
     first = anchor_of(top)
     if top not in ANCHORS:
@@ -790,6 +793,18 @@ def plain_env(env, extra, argv=None, cwd=None):
     return full
 
 
+def work_top(folder):
+    """Return the real top of the work tree a folder is in (the nearest parent holding a .git entry), None when none."""
+    here = os.path.realpath(folder)
+    while True:
+        if os.path.lexists(os.path.join(here, ".git")):
+            return here
+        parent = os.path.dirname(here)
+        if parent == here:
+            return None
+        here = parent
+
+
 def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
     """Return (argv, env) to start a process with. Git run in a specs repo (and a program run in one, which may run
     git, such as gh) gets hooks and fsmonitor off, the config checked and the environment cleaned: `env` (else the
@@ -807,6 +822,15 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
         into = clone_destination(argv, folder) if word == "clone" else None
         if cleaned is None and into is not None and driver_checkout(into) is not None:
             lead, cleaned = specs_git(into, fresh=True)  # a verify checkout being cloned: hardened from its first git
+        if cleaned is None and snapshot == "lenient" and word not in ("init", "clone", *UNSUPPORTED):
+            top = work_top(folder)  # a work checkout a session can write, read for a question: config not trusted
+            if top is not None:
+                snap = Snapshot(top, word, strict=False)
+                SNAPSHOTS[snap.folder] = snap
+                lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={hooks_folder()}"]
+                return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
+                                                      **(extra or {}), **snap.env(),
+                                                      "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
         if cleaned is None:
             return argv, plain_env(env, extra, argv, cwd)
         top = driver_checkout(folder) or specs_top(folder)
@@ -829,6 +853,13 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
         values = {"GIT_CONFIG_COUNT": str(len(settings)), "GIT_DIR": git_dirs(top)[0], "GIT_WORK_TREE": top}
         for number, (key, value) in enumerate(settings):
             values[f"GIT_CONFIG_KEY_{number}"], values[f"GIT_CONFIG_VALUE_{number}"] = key, value
+        if snapshot:  # a program that runs git there (gh) is given the private copy, not the repository's own folder
+            snap = Snapshot(top, "gh")
+            SNAPSHOTS[snap.folder] = snap
+            values = snap.env()
+            for number, (key, value) in enumerate(settings, start=int(values["GIT_CONFIG_COUNT"])):
+                values[f"GIT_CONFIG_KEY_{number}"], values[f"GIT_CONFIG_VALUE_{number}"] = key, value
+            values["GIT_CONFIG_COUNT"] = str(int(values["GIT_CONFIG_COUNT"]) + len(settings))
         return argv, {**specs_env(env), **values, **(extra or {})}
     return argv, plain_env(env, extra)
 
@@ -838,28 +869,129 @@ CHANGED_WHILE = ("a config of the repository was replaced while git ran in it; t
                  "driver clones it again (a program may have run if the replacement held a setting).")
 QUARANTINED = set()  # repositories whose config was replaced during a command: refused until cloned again
 SNAPSHOTS = {}  # private git folder -> the Snapshot a hardened command runs on, until finish or discard
+CONFIG_FILE_WORDS = frozenset({"remote", "config", "gh"})  # commands that need the settings as the repo's own file
 UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "stash", "bisect", "replace",
                          "filter-branch"})
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
                "sequencer")
 LOOSE = re.compile(r"^[0-9a-f]{2}/[0-9a-f]{38,62}$")
 PACKED = re.compile(r"^pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|promisor)$")
-SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow", os.path.join("info", "exclude"))
+SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow")
+
+
+PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@+-]*$")  # one folder or file name of a ref or an object the loop carries
+BRANCH = re.compile(r"^(?!.*(?:\.\.|//|@\{|\.lock(?:/|$)))[A-Za-z0-9][A-Za-z0-9._/@+-]*[A-Za-z0-9_+-]$")
+HEAD_TEXT = re.compile(r"^(?:ref: (refs/(?:heads|remotes|tags)/[^\0\n]+)|([0-9a-f]{40}|[0-9a-f]{64}))\n?$")
+OPEN_DIR = os.O_RDONLY | (0 if os.name == "nt" else os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def open_below(parent, name):
+    """Open a folder by name below an open folder, never following a link; NotSet when it is one (or not a folder)."""
+    try:
+        return os.open(name, OPEN_DIR, dir_fd=parent)
+    except OSError as error:
+        raise NotSet(f"{name} in the git folder is a link or not a folder ({error.strerror}); the loop carries only "
+                     "plain folders and files of a git folder, so no git runs in it.") from error
+
+
+def read_below(parent, name, shown):
+    """Return the bytes of a regular file below an open folder (bounded, no link, no pipe), None when missing."""
+    try:
+        descriptor = os.open(name, READ_FLAGS, dir_fd=parent)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise NotSet(f"{shown} is a link or not a regular file ({error.strerror}); no git runs on it.") from error
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise NotSet(f"{shown} is not a regular file; no git runs on it.")
+        data = os.read(descriptor, READ_LIMIT + 1)
+        if len(data) > READ_LIMIT:
+            raise NotSet(f"{shown} is larger than {READ_LIMIT} bytes; no git runs on it.")
+        return data
+    finally:
+        os.close(descriptor)
+
+
+def walk_below(parent, shown, rel="", skip=False):
+    """Yield (relative name, bytes) of every file below an open folder; a link, a pipe or a name outside PART at any
+    level is refused (NotSet) naming it."""
+    for name in sorted(os.listdir(parent)):
+        where = f"{shown}/{name}"
+        if not PART.match(name):
+            if skip:
+                continue
+            raise NotSet(f"{where} has a name the loop does not carry; no git runs on it.")
+        info = os.lstat(name, dir_fd=parent)
+        if stat.S_ISDIR(info.st_mode):
+            child = open_below(parent, name)
+            try:
+                yield from walk_below(child, where, f"{rel}{name}/", skip)
+            finally:
+                os.close(child)
+        elif stat.S_ISREG(info.st_mode):
+            yield f"{rel}{name}", read_below(parent, name, where)
+        else:
+            raise NotSet(f"{where} is {_kind(info.st_mode)}; no git runs on it.")
+
+
+def write_below(root, rel, data, shown):
+    """Write a file (or delete it with data None) at a relative path below an open folder, through the folder
+    descriptors one component at a time, never following a link."""
+    names = rel.split("/")
+    chain = [root]
+    try:
+        for name in names[:-1]:
+            if not PART.match(name):
+                raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
+            try:
+                os.mkdir(name, 0o755, dir_fd=chain[-1])
+            except FileExistsError:
+                pass
+            chain.append(open_below(chain[-1], name))
+        if not PART.match(names[-1]):
+            raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
+        if data is None:
+            try:
+                os.unlink(names[-1], dir_fd=chain[-1])
+            except FileNotFoundError:
+                pass
+            return
+        temporary = f".loop-{uuid.uuid4().hex[:10]}"
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=chain[-1])
+        try:
+            os.write(descriptor, data)
+        finally:
+            os.close(descriptor)
+        os.rename(temporary, names[-1], src_dir_fd=chain[-1], dst_dir_fd=chain[-1])
+    finally:
+        for descriptor in chain[1:]:
+            os.close(descriptor)
 
 
 class Snapshot:
-    """One git command's private git folder: the checked config bytes, HEAD, refs, index and a private object folder
-    that reaches the real objects read-only. Git never opens a repository-controlled config path; what the command
-    changed is synced back (never over a file that changed meanwhile) by `finish`."""
+    """One git command's private git folder. Git is given the checked config entries in its environment (never a config
+    file: the folder's own `config` is an empty file made for the command), HEAD, refs, the index and a private object
+    folder that reaches the real objects read-only through the environment. What the command changed is synced back
+    through folder descriptors (no link followed at any level), never over a file that changed meanwhile.
+    With `strict` False (a work checkout read only for a question) a setting outside the allow-list is dropped, not
+    refused."""
 
-    def __init__(self, top, word):
+    def __init__(self, top, word, strict=True):
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
         folders = git_dirs(top)
         self.top, self.word, self.real, self.common = top, word, folders[0], folders[-1]
+        self.strict = strict
         self.config = regular_bytes(os.path.join(self.common, "config"), top) or b""
-        planted = bytes_refusal(self.config, os.path.join(self.common, "config"), top, self.common)
-        if planted:
-            raise NotSet(planted)
+        pairs = parsed_config(self.config)
+        if pairs is None:
+            raise NotSet(bytes_refusal(self.config, os.path.join(self.common, "config"), top, self.common))
+        if strict:
+            planted = bytes_refusal(self.config, os.path.join(self.common, "config"), top, self.common)
+            if planted:
+                raise NotSet(planted)
+        self.entries = [(key, value) for key, value in pairs if ALLOWED_KEYS.match(key)
+                        and not (LOCATES.match(key) and HELPER.search(value))]
         self.signature = config_signature(top)
         self.folder = tempfile.mkdtemp(prefix="loop-git-")
         self.originals = {}
@@ -871,125 +1003,275 @@ class Snapshot:
 
     def fill(self):
         """Copy what git needs into the private folder and remember each file as it was."""
-        self.put_private("config", self.config)
-        for name in SNAP_FILES:
-            data = regular_bytes(os.path.join(self.base(name), name), self.top)
-            self.originals[name] = data
-            if data is not None:
-                self.put_private(name, data)
-                kept = os.lstat(os.path.join(self.base(name), name))  # git's racy check compares entries to this time
-                os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
-        must_be_folder(os.path.join(self.common, "objects"), self.top)
-        os.makedirs(os.path.join(self.folder, "objects", "info"))
-        with open(os.path.join(self.folder, "objects", "info", "alternates"), "w", encoding="utf-8") as handle:
-            handle.write(os.path.join(self.common, "objects") + "\n")
-        for kind in ("heads", "tags"):
-            os.makedirs(os.path.join(self.folder, "refs", kind), exist_ok=True)
-        refs = os.path.join(self.common, "refs")
-        must_be_folder(refs, self.top)
-        for folder, names, files in os.walk(refs):
-            for name in names:
-                must_be_folder(os.path.join(folder, name), self.top)
-            for name in files:
-                path = os.path.join(folder, name)
-                rel = os.path.relpath(path, self.common)
-                data = regular_bytes(path, self.top)
-                self.originals[rel] = data
-                self.put_private(rel, data or b"")
+        root = os.open(self.folder, OPEN_DIR)
+        real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
+        try:
+            # git's own config file: empty (the settings go in git's environment, so there is no file to swap) except
+            # for the commands that need the settings in the repository's own file (`git remote` ignores the others)
+            self.create(root, "config", self.config if self.word in CONFIG_FILE_WORDS else b"")
+            for name in SNAP_FILES:
+                base = real if name in ("HEAD", "index") else common
+                data = read_below(base, name, os.path.join(self.base(name), name))
+                if name == "HEAD" and (data is None or not self.head_ok(data)):
+                    raise NotSet(f"{os.path.join(self.real, 'HEAD')} is not `ref: refs/heads/<branch>` or a commit id "
+                                 "the loop carries; no git runs in it.")
+                self.originals[name] = data
+                if data is not None:
+                    self.create(root, name, data)
+                    kept = os.lstat(os.path.join(self.base(name), name))
+                    os.utime(os.path.join(self.folder, name), ns=(kept.st_atime_ns, kept.st_mtime_ns))
+            refs = open_below(common, "refs")
+            try:
+                for rel, data in walk_below(refs, os.path.join(self.common, "refs"), "refs/", not self.strict):
+                    self.originals[rel] = data
+                    self.create(root, rel, data)
+            finally:
+                os.close(refs)
+            self.objects_info(common)
+            for kind in ("heads", "tags"):
+                self.mkdirs(root, f"refs/{kind}")
+            self.mkdirs(root, "objects")
+        finally:
+            for descriptor in (root, real, common):
+                os.close(descriptor)
+
+    def objects_info(self, common):
+        """Refuse a file of the real objects/info that is not a regular file (git reads `alternates` there)."""
+        objects = open_below(common, "objects")
+        try:
+            if "info" in os.listdir(objects):
+                info = open_below(objects, "info")
+                try:
+                    for name in os.listdir(info):
+                        read_below(info, name, os.path.join(self.common, "objects", "info", name))
+                finally:
+                    os.close(info)
+        finally:
+            os.close(objects)
+
+    @staticmethod
+    def head_ok(data):
+        """Return whether HEAD's text is a symbolic ref the loop carries or a commit id."""
+        found = HEAD_TEXT.match(data.decode("utf-8", "replace"))
+        return bool(found) and (found.group(2) is not None or bool(BRANCH.match(found.group(1)[len("refs/"):])))
 
     def base(self, rel):
         """Return the real folder a file of the private folder belongs to: HEAD and the index to the git folder, the
         rest (config, refs, objects) to the common folder (the same unless a `commondir` names another)."""
         return self.real if rel in ("HEAD", "index") else self.common
 
-    def put_private(self, rel, data):
-        """Write one file of the private folder."""
-        path = os.path.join(self.folder, rel)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as handle:
-            handle.write(data)
+    def mkdirs(self, root, rel):
+        """Make the folders of a relative path below the private folder's descriptor, one component at a time."""
+        chain = [root]
+        try:
+            for name in rel.split("/"):
+                try:
+                    os.mkdir(name, 0o700, dir_fd=chain[-1])
+                except FileExistsError:
+                    pass
+                chain.append(open_below(chain[-1], name))
+        finally:
+            for descriptor in chain[1:]:
+                os.close(descriptor)
+
+    def create(self, root, rel, data):
+        """Create one file of the private folder (it must not exist: O_EXCL, no link followed)."""
+        if "/" in rel:
+            self.mkdirs(root, rel.rpartition("/")[0])
+        chain = [root]
+        try:
+            for name in rel.split("/")[:-1]:
+                chain.append(open_below(chain[-1], name))
+            descriptor = os.open(rel.rsplit("/", 1)[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600,
+                                 dir_fd=chain[-1])
+            try:
+                os.write(descriptor, data)
+            finally:
+                os.close(descriptor)
+        finally:
+            for descriptor in chain[1:]:
+                os.close(descriptor)
 
     def env(self):
-        """Return the environment variables that point git at the private folder."""
-        return {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
-                os.path.join(self.folder, "objects"), "GIT_OPTIONAL_LOCKS": "0"}
+        """Return the environment variables that point git at the private folder, with the checked config entries."""
+        exclude = os.path.join(self.common, "info", "exclude")
+        entries = [*self.entries, *([("core.excludesfile", exclude)] if os.path.isfile(exclude) else [])]
+        found = {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
+                 os.path.join(self.folder, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES":
+                 os.path.join(self.common, "objects"), "GIT_OPTIONAL_LOCKS": "0",
+                 "GIT_CONFIG_COUNT": str(len(entries))}
+        for number, (key, value) in enumerate(entries):
+            found[f"GIT_CONFIG_KEY_{number}"], found[f"GIT_CONFIG_VALUE_{number}"] = key, value
+        return found
 
     def private_now(self):
         """Return {relative name: bytes} of every file git may have changed in the private folder (config excepted)."""
+        root = os.open(self.folder, OPEN_DIR)
         now = {}
-        for name in SNAP_FILES:
-            now[name] = self.read_private(name)
-        for folder, _names, files in os.walk(os.path.join(self.folder, "refs")):
-            for name in files:
-                rel = os.path.relpath(os.path.join(folder, name), self.folder)
-                now[rel] = self.read_private(rel)
+        try:
+            for name in SNAP_FILES:
+                now[name] = read_below(root, name, os.path.join(self.folder, name))
+            refs = open_below(root, "refs")
+            try:
+                for rel, data in walk_below(refs, os.path.join(self.folder, "refs"), "refs/"):
+                    now[rel] = data
+            finally:
+                os.close(refs)
+        finally:
+            os.close(root)
         return now
 
-    def read_private(self, rel):
-        """Return one private file's bytes (None when absent); NotSet when it is not a regular file."""
-        return regular_bytes(os.path.join(self.folder, rel), self.top)
-
-    def sync(self, rel, new):
+    def sync(self, rel, new, descriptor):
         """Write what the command changed in one file back to the real git folder, never over a newer change."""
-        path = os.path.join(self.base(rel), rel)
         before = self.originals.get(rel)
         if new == before:
             return
-        if regular_bytes(path, self.top) != before:
-            raise NotSet(f"{path} changed while git ran in {self.top}, so what the command did to it is not applied; "
+        names = rel.split("/")
+        current = None
+        try:
+            parent = descriptor
+            opened = []
+            try:
+                for name in names[:-1]:
+                    parent = open_below(parent, name)
+                    opened.append(parent)
+                current = read_below(parent, names[-1], os.path.join(self.base(rel), rel))
+            except NotSet:
+                if before is not None:
+                    raise
+            finally:
+                for item in opened:
+                    os.close(item)
+        except FileNotFoundError:
+            current = None
+        if current != before:
+            where = os.path.join(self.base(rel), rel)
+            raise NotSet(f"{where} changed while git ran in {self.top}, so what the command did to it is not applied; "
                          "run the step again.")
-        if new is None:
-            os.remove(path)
-            return
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        must_be_folder(os.path.dirname(path), self.top)
-        temporary = f"{path}.loop-{uuid.uuid4().hex[:8]}"
-        with open(temporary, "wb") as handle:
-            handle.write(new)
-        os.replace(temporary, path)
+        text = (new or b"").decode("utf-8", "replace")
+        if rel.startswith("refs/") and new is not None and not (re.match(r"^[0-9a-f]{40,64}\n?$", text)
+                                                                or self.head_ok(new)):
+            raise NotSet(f"git wrote {rel} in a form the loop does not carry; nothing was applied.")
+        if rel == "HEAD" and (new is None or not self.head_ok(new)):
+            raise NotSet("git wrote a HEAD the loop does not carry; nothing was applied.")
+        write_below(descriptor, rel, new, self.base(rel))
 
-    def objects(self):
-        """Copy the objects the command wrote into the real object folder (names checked, an existing file kept)."""
-        root = os.path.join(self.folder, "objects")
-        for folder, _names, files in os.walk(root):
-            for name in sorted(files, key=lambda item: item.endswith(".idx")):
-                path = os.path.join(folder, name)
-                rel = os.path.relpath(path, root).replace(os.sep, "/")
-                if rel.startswith("info/") or not (LOOSE.match(rel) or PACKED.match(rel)):
+    def objects(self, common):
+        """Copy the objects the command wrote into the real object folder through descriptors (no link followed at any
+        level; names checked; an existing file kept)."""
+        root = open_below(os.open(self.folder, OPEN_DIR), "objects")
+        target = open_below(common, "objects")
+        try:
+            for name in sorted(os.listdir(root)):
+                info = os.lstat(name, dir_fd=root)
+                if name == "info" or not (name == "pack" or re.match(r"^[0-9a-f]{2}$", name)):
                     continue
-                target = os.path.join(self.common, "objects", *rel.split("/"))
-                if os.path.lexists(target) or not stat.S_ISREG(os.lstat(path).st_mode):
-                    continue
-                os.makedirs(os.path.dirname(target), exist_ok=True)
-                temporary = f"{target}.loop-{uuid.uuid4().hex[:8]}"
-                shutil.copyfile(path, temporary)
-                os.chmod(temporary, 0o444)
-                os.replace(temporary, target)
+                if not stat.S_ISDIR(info.st_mode):
+                    raise NotSet(f"{self.folder}/objects/{name} is {_kind(info.st_mode)}; nothing was applied.")
+                self.copy_folder(root, target, name, PACKED if name == "pack" else LOOSE)
+        finally:
+            os.close(root)
+            os.close(target)
+
+    def copy_folder(self, source, target, name, pattern):
+        """Copy the regular files of one object folder whose names match the pattern; a link anywhere is refused."""
+        fresh = open_below(source, name)
+        try:
+            try:
+                os.mkdir(name, 0o755, dir_fd=target)
+            except FileExistsError:
+                pass
+            there = open_below(target, name)
+            try:
+                for leaf in sorted(os.listdir(fresh), key=lambda item: item.endswith(".idx")):
+                    if not pattern.match(f"{name}/{leaf}"):
+                        continue
+                    data = read_below(fresh, leaf, f"{self.folder}/objects/{name}/{leaf}")
+                    if data is None or os.path.lexists(os.path.join("/proc/self/fd", str(there), leaf)):
+                        continue
+                    temporary = f".loop-{uuid.uuid4().hex[:10]}"
+                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                    descriptor = os.open(temporary, flags, 0o444, dir_fd=there)
+                    try:
+                        os.write(descriptor, data)
+                    finally:
+                        os.close(descriptor)
+                    try:
+                        os.stat(leaf, dir_fd=there, follow_symlinks=False)
+                        os.unlink(temporary, dir_fd=there)  # already there: keep it
+                    except FileNotFoundError:
+                        os.rename(temporary, leaf, src_dir_fd=there, dst_dir_fd=there)
+            finally:
+                os.close(there)
+        finally:
+            os.close(fresh)
+
+    def abort(self, state):
+        """Undo a merge, rebase, cherry-pick or revert that stopped, in the private folder."""
+        word = {"MERGE_HEAD": "merge", "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert"}.get(state, "rebase")
+        env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
+        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top, word,
+                 "--abort"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+
+    def private_config(self):
+        """Return what the command wrote into the private config (only the settings it changed), or None."""
+        return regular_bytes(os.path.join(self.folder, "config"), self.top)
+
+    def merged_config(self, written):
+        """Return the real config's bytes with the settings the command wrote applied (a bad key is refused)."""
+        planted = bytes_refusal(written, os.path.join(self.folder, "config"), self.top, self.common)
+        if planted:
+            raise NotSet(planted)
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = os.path.join(scratch, "config")
+            with open(copy, "wb") as handle:
+                handle.write(self.config)
+            seen = set()
+            for key, value in parsed_config(written) or []:
+                flag = "--add" if key in seen else "--replace-all"
+                seen.add(key)
+                done = RAW_RUN(["git", "config", "--file", copy, flag, key, value], capture_output=True, check=False,
+                               timeout=30, env=specs_env())
+                if done.returncode != 0:
+                    raise NotSet(f"git config could not apply {key} from the command; nothing was applied.")
+            with open(copy, "rb") as handle:
+                return handle.read()
 
     def finish(self):
-        """Apply what the command changed (config only if the new bytes pass the allow-list), then delete the folder."""
+        """Apply what the command changed (a config only if its settings pass the allow-list), then delete the folder"""
         try:
             replaced = config_signature(self.top) != self.signature
             left = [name for name in IN_PROGRESS if os.path.lexists(os.path.join(self.folder, name))]
             if left:
-                raise NotSet(f"git {self.word} in {self.top} stopped with {left[0]} in progress, state the loop's "
-                             "private copy of the git folder cannot carry back, so nothing it did is applied. Run it "
-                             "yourself.")
-            new = self.read_private("config") or b""
+                self.abort(left[0])
+                raise NotSet(f"git {self.word} in {self.top} stopped with {left[0]} in progress (a conflict). It was "
+                             "aborted in the loop's private copy of the git folder, which cannot carry that state "
+                             "back: the work tree, refs and index are as before and nothing it did is applied.")
             if replaced:
                 QUARANTINED.add(self.top)
                 raise NotSet(f"{CHANGED_WHILE} {self.top}")
-            if new != self.config:
-                planted = bytes_refusal(new, os.path.join(self.common, "config"), self.top, self.common)
-                if planted:
-                    raise NotSet(planted)
-                self.originals["config"] = self.config
-                self.sync("config", new)
-            for rel, data in self.private_now().items():
-                self.sync(rel, data)
-            for rel in set(self.originals) - set(self.private_now()) - {"config"}:
-                self.sync(rel, None)
-            self.objects()
+            real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
+            try:
+                written = self.private_config() or b""
+                if written.strip() and written != self.config:
+                    if self.word in CONFIG_FILE_WORDS:
+                        planted = bytes_refusal(written, os.path.join(self.folder, "config"), self.top, self.common)
+                        if planted:
+                            raise NotSet(planted)
+                        merged = written
+                    else:
+                        merged = self.merged_config(written)
+                    self.originals["config"] = self.config
+                    self.sync("config", merged, common)
+                now = self.private_now()
+                for rel, data in now.items():
+                    self.sync(rel, data, real if rel in ("HEAD", "index") else common)
+                for rel in set(self.originals) - set(now) - {"config"}:
+                    self.sync(rel, None, real if rel in ("HEAD", "index") else common)
+                self.objects(common)
+            finally:
+                os.close(real)
+                os.close(common)
         finally:
             self.discard()
 

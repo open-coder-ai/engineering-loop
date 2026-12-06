@@ -19,9 +19,12 @@ class Blobs:
     def start(prefix, repo, env, flag):
         """Start one cat-file process; in a specs repo it is hardened (loop_paths.harden: the config checked, git
         pinned to the repo itself) like every other git there, and a refused config stops the scan."""
-        argv, full = loop_paths.harden([*prefix, "-C", repo, "cat-file", flag], None, env)
-        return subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                env=full)
+        made = set(loop_paths.SNAPSHOTS)
+        argv, full = loop_paths.harden([*prefix, "-C", repo, "cat-file", flag], None, env, snapshot="lenient")
+        process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                   env=full)
+        process.end = loop_paths.ender(made)  # read only: the private folder is dropped when the process is closed
+        return process
 
     def ask(self, process, sha):
         """Send one object name to a process and return its header line (the name, the type, the size) as words."""
@@ -57,3 +60,4 @@ class Blobs:
                 except OSError:
                     pass
             process.wait()
+            process.end(False)
