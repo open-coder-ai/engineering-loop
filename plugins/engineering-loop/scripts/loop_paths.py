@@ -1427,7 +1427,11 @@ class Snapshot:
                         else CHANGED_WHILE)
                 self.rollback()
                 raise NotSet(f"{what} {self.top}")
-            after = regular_bytes(os.path.join(self.folder, "index"), self.top) or b""
+            folder = os.open(self.folder, OPEN_DIR)
+            try:
+                after = read_below(folder, "index", os.path.join(self.folder, "index")) or b""
+            finally:
+                os.close(folder)
             if after != (self.originals.get("index") or b"") and scan_index(after)[1]:
                 self.undo_unmerged()
                 raise NotSet(f"git {self.word} in {self.top} left unmerged paths (a conflict, `merge --squash` "
