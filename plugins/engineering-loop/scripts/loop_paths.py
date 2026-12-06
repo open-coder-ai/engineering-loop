@@ -435,8 +435,9 @@ def parsed_config(data, name="config"):
         copy = os.path.join(scratch, name)
         with open(copy, "wb") as handle:
             handle.write(data)
-        done = RAW_RUN(["git", "config", "--file", copy, "--list", "-z"], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", check=False, timeout=30, env=specs_env())
+        done = RAW_RUN(["git", "-c", "core.fsmonitor=false", "config", "--file", copy, "--list", "-z"],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
+                       env=specs_env())
     if done.returncode != 0:
         return None
     return [tuple(entry.partition("\n")[::2]) for entry in done.stdout.split("\0") if entry.partition("\n")[0]]
@@ -1195,7 +1196,7 @@ class Snapshot:
                     if not pattern.match(f"{name}/{leaf}"):
                         continue
                     data = read_below(fresh, leaf, f"{self.folder}/objects/{name}/{leaf}")
-                    if data is None or os.path.lexists(os.path.join("/proc/self/fd", str(there), leaf)):
+                    if data is None:
                         continue
                     temporary = f".loop-{uuid.uuid4().hex[:10]}"
                     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
@@ -1238,8 +1239,8 @@ class Snapshot:
             for key, value in parsed_config(written) or []:
                 flag = "--add" if key in seen else "--replace-all"
                 seen.add(key)
-                done = RAW_RUN(["git", "config", "--file", copy, flag, key, value], capture_output=True, check=False,
-                               timeout=30, env=specs_env())
+                done = RAW_RUN(["git", "-c", "core.fsmonitor=false", "config", "--file", copy, flag, key, value],
+                               capture_output=True, check=False, timeout=30, env=specs_env())
                 if done.returncode != 0:
                     raise NotSet(f"git config could not apply {key} from the command; nothing was applied.")
             with open(copy, "rb") as handle:

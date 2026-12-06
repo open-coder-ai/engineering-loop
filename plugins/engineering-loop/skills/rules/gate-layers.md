@@ -237,28 +237,41 @@ Each class of evasion found in the review rounds that is still open, once, with 
     (the config check holds then); Windows was not run. A gitfile and a `commondir` are read as git reads them: one
     plain `gitdir: <path>` (or `<path>`) line, at most one newline after it, UTF-8, no control character, no blank at
     either end of the path; any other form is refused, never normalised. Git never opens a verify checkout's or the specs repo's own config:
-    each git command the driver runs there (`loop_paths.run_in`, the gate's bounded `subprocess.run`) runs on a private
-    git folder (a fresh 0700 folder in the temp dir) holding the config bytes the loop read and checked against the
-    allow-list, HEAD, packed-refs, the index, `shallow`, `info/exclude` and the refs tree, each read as a regular file only
-    (a link, pipe, socket or device is refused naming it), and a private object folder that reaches the real objects
-    read-only through `objects/info/alternates`; the `.git` gitfile, `commondir` and `config.worktree` are never read by
-    git; a linked worktree's `commondir` is followed (HEAD and the index are the git folder's, config, refs and objects the common folder's). After the command what it changed is applied to the real git
-    folder: new objects, refs, HEAD, index, and a config only when its new bytes pass the allow-list, each only if the real
-    file is unchanged since the copy (else the command is refused and the file named). A config replaced during the
-    command quarantines the repository (every later command refuses until the driver clones it again; per process).
-    Commands that keep state in the git folder (`worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`,
-    `stash`, `bisect`) are refused there, and one that stops mid-way (a conflict: a rebase or merge in progress) is refused with nothing applied. Measured: a writer started
-    detached (`setsid`) from a script written into the work tree, swapping `.git/config` between a clean and a planted
-    file by atomic rename as fast as it can (and, in a second run, HEAD, `config.worktree` and `commondir` too), against
-    100 driver git commands each, for a verify checkout and for the specs repo: the planted program ran in 0 of 100 on this
-    change; before it, it ran in 23 and 15 of 100. A gated session can launch such a writer alone: the gate reads a command's
-    words and cannot see what a script it wrote does once launched detached. Still holds: the private folder is a
-    same-user file, so a process that finds it in the temp dir in the few milliseconds a command takes could change the
-    copy (HEAD, refs, index and objects are content, the config is not read from it again by anything but git, and a
-    hostile one is only refused by the next check, not by this one); `git_dirs`' reads of the real folder and the
-    first command of the process (the hooks anchor) are checks, not locks; `loop_git.py` and `preflight.py` (read-only
-    questions) and a program run in the specs repo that runs git (`gh`) still run git on the real folder, as before.
-    Every driver git has a timeout (900 s; 600 s in `verify_checkout.py`; 10 s for the read of the account's config).
+    each git command the driver runs there (`loop_paths.run_in`, the gate's bounded `subprocess.run`, `loop_git.py`,
+    `preflight.py`, `guard_checks/gitchange.py`, `guard_checks/blobs.py`, and `gh` run in the specs repo) runs on a
+    private git folder (a fresh 0700 folder in the temp dir): its own `config` is an empty file, the settings the loop read
+    and checked against the allow-list travel in git's environment (`GIT_CONFIG_COUNT`, `_KEY_n`, `_VALUE_n`), HEAD
+    (a `ref: refs/heads/<name>` the loop carries, or a commit id; anything else is refused), packed-refs, the index (with
+    its original time), `shallow` and the refs tree are copies, and the objects are the real ones read through
+    `GIT_ALTERNATE_OBJECT_DIRECTORIES`. Every file is read through folder descriptors, never following a link, and a link,
+    pipe or odd name at any level of refs/ or objects/ (a pipe as `objects/info/alternates` too) is refused. The `.git`
+    gitfile, `commondir` and `config.worktree` are never read by git (a `commondir` is followed by the loop). `git remote`,
+    `git config` and `gh` need the settings in the repository's own file, so for those the private config holds the checked
+    bytes. A work checkout a session can write (read for a question by the three scripts above) gets the same copy with the
+    settings outside the allow-list dropped, not refused. After the command what it changed is applied to the real git
+    folder through folder descriptors opened with O_NOFOLLOW at every level: new objects, refs, HEAD, the index, and the
+    settings it wrote only if they pass the allow-list (a setting it removed is not applied), each only if the real file is
+    unchanged since the copy (else refused, the file named). A merge, rebase, cherry-pick or revert that stops on a conflict
+    is aborted in the private copy: the work tree, refs and index are as before and nothing is applied. A config replaced
+    during the command quarantines the repository (every later command refuses until the driver clones it again; per
+    process). `worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`, `stash`, `bisect` are refused there. A
+    verify checkout with a nested repository (a `.git` folder or file below the top) is refused like the specs repo.
+    Measured, 100 driver git commands each, against a writer launched detached (`setsid`) from a script written into the
+    work tree and swapping `.git/config` (and in a second run HEAD, `config.worktree` and `commondir`) between a clean and
+    a planted file as fast as it can: the planted program ran 0 times, for a verify checkout and for the specs repo and
+    for each of the three scripts; before this change it ran in 23 and 15 of 100. A gated session can launch such a writer
+    alone: the gate reads a command's words and cannot see what a script it wrote does once launched detached.
+    NOT closed: the private folder is a same-user file in the temp dir, and git reads its `config` (empty, or the checked
+    bytes for remote, config and gh) once the command starts. A same-user writer that watches the temp dir and overwrites
+    `loop-git-*/config` with a planted filter before git reads it made the planted program run in 51, 63 and 83 of 100 commands
+    in a verify checkout and in 21, 25 and 33 of 100 in the specs repo (three repeats; a spinning watcher, `status` over a
+    tracked file with the filter attribute). The precondition is a same-user process that is running while the driver runs
+    git and watches the temp dir: a gated session can start one, detached. The proper fix is an operating-system boundary:
+    a mount and user namespace in which the private folder exists only for the command (`unshare -Urm` works on this
+    machine; `bwrap` is not installed; CI runners and the other supported systems are unmeasured), a container, or another
+    user for verify runs. Also not covered: a program other than git that runs git in the specs repo other than `gh`;
+    git's own writes through a link a watcher puts into the private folder while git runs (the loop's sync-back never
+    follows one). Every driver git has a timeout (900 s; 600 s in `verify_checkout.py`; 10 s for the account's config).
   - The gate refuses, in a specs repo and for every session (a feature session, the main clone, a shell with no
     session), the commands that change what git runs there: `config` (other than a read: `--get`, `--get-all`,
     `--get-regexp`, `--list`), `remote` (other than `-v`, `show`, `get-url`), `init`, `gc`, `maintenance`, `hook`,
