@@ -8,6 +8,7 @@ import hashlib
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -156,7 +157,8 @@ SPECIAL = ("specs repo: {path}, part of the git folder of {top}, is {what}; the 
            "repairs it), then run the step again. Nothing is removed for you.")
 # open for reading without blocking on a pipe and without following a link (the two flags do not exist on Windows)
 READ_FLAGS = os.O_RDONLY | (0 if os.name == "nt" else os.O_NONBLOCK | os.O_NOFOLLOW)
-READ_LIMIT = 1 << 20  # the most of a git config file or gitfile that is read; a larger one is refused
+READ_LIMIT = 1 << 20  # a config file or a gitfile
+COPY_LIMIT = 64 << 20  # a file of the git folder the snapshot copies (a 100,000-file index is ~10 MB)
 
 
 def _kind(mode):
@@ -404,7 +406,8 @@ ALLOWED_KEYS = re.compile(
 LOCATES = re.compile(r"^(?:remote\..+\.(?:url|pushurl)|branch\..+\.(?:remote|pushremote))$", re.IGNORECASE)
 HELPER = re.compile(r"(?:^|[\s'\"])[A-Za-z0-9+._-]+::")  # `ext::sh -c ...` or any `<helper>::` address
 CONFIG_FILES = ("config", "config.worktree")
-CLEARED = ("GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM",
+CLEARED = ("GIT_ATTR_SOURCE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_GLOBAL",
+           "GIT_CONFIG_SYSTEM",
            "GIT_EXEC_PATH", "GIT_PAGER", "GIT_EDITOR", "GIT_ASKPASS", "SSH_ASKPASS", "GIT_PROXY_COMMAND",
            "GIT_EXTERNAL_DIFF", "GIT_SEQUENCE_EDITOR", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
            "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE", "EDITOR",
@@ -871,6 +874,8 @@ CHANGED_WHILE = ("a config of the repository was replaced while git ran in it; t
                  "driver clones it again (a program may have run if the replacement held a setting).")
 QUARANTINED = set()  # repositories whose config was replaced during a command: refused until cloned again
 SNAPSHOTS = {}  # private git folder -> the Snapshot a hardened command runs on, until finish or discard
+GITLINK_WORDS = frozenset({"add", "commit", "stash", "reset", "checkout", "switch", "restore", "rm", "mv", "merge",
+                           "pull"})
 CONFIG_FILE_WORDS = frozenset({"remote", "config", "gh"})  # commands that need the settings as the repo's own file
 UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "stash", "bisect", "replace",
                          "filter-branch"})
@@ -907,9 +912,9 @@ def read_below(parent, name, shown):
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
             raise NotSet(f"{shown} is not a regular file; no git runs on it.")
-        data = os.read(descriptor, READ_LIMIT + 1)
-        if len(data) > READ_LIMIT:
-            raise NotSet(f"{shown} is larger than {READ_LIMIT} bytes; no git runs on it.")
+        data = os.read(descriptor, COPY_LIMIT + 1)
+        if len(data) > COPY_LIMIT:
+            raise NotSet(f"{shown} is larger than {COPY_LIMIT} bytes; no git runs on it.")
         return data
     finally:
         os.close(descriptor)
@@ -978,6 +983,40 @@ def write_below(root, rel, data, shown):
             os.close(descriptor)
 
 
+def index_has_gitlink(data):
+    """Return whether git's index bytes (versions 2 to 4) hold a gitlink (a nested repository's commit): the commands
+    that refresh the index (add, commit -a) then run `git status` inside that repository, whose own config is not
+    the loop's to trust."""
+    if data[:4] != b"DIRC" or len(data) < 12:
+        return False
+    version, count = struct.unpack(">II", data[4:12])
+    position = 12
+    try:
+        for _ in range(count):
+            mode, = struct.unpack(">I", data[position + 24:position + 28])
+            flags, = struct.unpack(">H", data[position + 60:position + 62])
+            if mode >> 12 == 0o16:
+                return True
+            head = position + 62 + (2 if flags & 0x4000 else 0)
+            if version == 4:
+                shift = result = 0
+                while True:  # the offset-encoded count of bytes dropped from the previous name
+                    byte = data[head]
+                    head += 1
+                    result |= (byte & 0x7F) << shift
+                    if not byte & 0x80:
+                        break
+                    shift += 7
+                position = data.index(b"\0", head) + 1
+            else:
+                length = flags & 0xFFF
+                end = head + length if length < 0xFFF else data.index(b"\0", head)
+                position = position + ((end - position + 8) & ~7)
+    except (struct.error, IndexError, ValueError):
+        return True  # an index the loop cannot read to the end is not trusted
+    return False
+
+
 class Snapshot:
     """One git command's private git folder. Git is given the checked config entries in its environment (never a config
     file: the folder's own `config` is an empty file made for the command), HEAD, refs, the index and a private object
@@ -1025,6 +1064,9 @@ class Snapshot:
                     raise NotSet(f"{os.path.join(self.real, 'HEAD')} is not `ref: refs/heads/<branch>` or a commit id "
                                  "the loop carries; no git runs in it.")
                 self.originals[name] = data
+                if name == "index" and data and self.word in GITLINK_WORDS and index_has_gitlink(data):
+                    raise NotSet(f"git {self.word} in {self.top} is not run while the index holds a gitlink (a nested "
+                                 "repository): it would run `git status` inside it, with that repository's own config.")
                 if data is not None:
                     self.create(root, name, data)
                     kept = os.lstat(os.path.join(self.base(name), name))
@@ -1105,7 +1147,9 @@ class Snapshot:
         """Return the environment variables that point git at the private folder, with the checked config entries."""
         exclude = os.path.join(self.common, "info", "exclude")
         entries = [*self.entries, *([("core.excludesfile", exclude)] if os.path.isfile(exclude) else [])]
-        entries.extend((("gc.auto", "0"), ("maintenance.auto", "false")))  # nothing runs on after the folder is gone
+        entries.extend((("gc.auto", "0"), ("maintenance.auto", "false"),  # nothing runs on after the folder is gone
+                        ("diff.ignoresubmodules", "all"), ("status.ignoresubmodules", "all"),  # no descent into a
+                        ("submodule.recurse", "false")))  # nested repository that appeared after the guard looked
         found = {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
                  os.path.join(self.folder, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES":
                  os.path.join(self.common, "objects"), "GIT_OPTIONAL_LOCKS": "0",

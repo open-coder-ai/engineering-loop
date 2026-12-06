@@ -19,6 +19,7 @@ from test_verify_checkouts_p5c import FILTER, SHOW, Base
 
 sys.path.insert(0, SCRIPTS)
 import loop_paths  # noqa: E402
+import loop_features  # noqa: E402
 import loop_git  # noqa: E402
 import preflight  # noqa: E402
 from guard_checks import gitchange  # noqa: E402
@@ -572,6 +573,82 @@ class NestedRepositories(Special):
                     loop_paths.run_in(checkout, args, capture_output=True, check=False)
                 self.assertIn(os.path.join(nested, ".git"), str(caught.exception))
                 self.assertNothingRan(" ".join(args))
+
+
+    def test_a_nested_repository_that_appears_after_the_guard_looked_runs_nothing(self):
+        checkout = self.prepare()
+        nested = self.plant(checkout)  # a repository with a planted filter, inside the work tree
+        head = subprocess.run(["git", "-C", nested, "-c", "user.name=T", "-c", "user.email=t@e.x", "commit", "-qam", "n"],
+                              capture_output=True, check=False)
+        subprocess.run(["git", "-C", nested, "add", "-A"], capture_output=True, check=False, env={**os.environ})
+        subprocess.run(["git", "-C", nested, "-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "filter.x.clean=cat",
+                        "commit", "-qm", "n"], capture_output=True, check=False)
+        sha = subprocess.run(["git", "-C", nested, "rev-parse", "HEAD"], capture_output=True, text=True,
+                             check=False).stdout.strip()
+        subprocess.run(["git", "-C", checkout, "update-index", "--add", "--cacheinfo", f"160000,{sha},sub"], check=True)
+        if os.path.exists(self.marker):
+            os.remove(self.marker)  # the setup above ran the planted filter itself
+        for args in (["status", "--porcelain"], ["diff"], ["add", "-A"], ["commit", "-qam", "x"]):
+            with self.subTest(args=args):
+                with mock.patch.object(loop_paths, "nested_repo", return_value=None):  # it appeared after the guard
+                    try:
+                        loop_paths.run_in(checkout, ["-c", "user.name=T", "-c", "user.email=t@e.x", *args],
+                                          capture_output=True, check=False)
+                    except loop_paths.NotSet as error:  # add and commit refuse while the index holds a gitlink
+                        self.assertIn("gitlink", str(error))
+                self.assertNothingRan(" ".join(args))
+
+class Limits(Special):
+    """A big index still works, GIT_ATTR_SOURCE never reaches git, and a conflicting pull is a Failed, not a crash."""
+
+    def test_a_repository_with_a_1_25_mb_index_still_runs_git(self):
+        checkout = self.prepare()
+        for number in range(14000):
+            write(checkout, f"bulk/d{number % 40}/f{number}.txt", f"{number}\n")
+        subprocess.run(["git", "-C", checkout, "add", "-A"], check=True, env={**os.environ})
+        size = os.path.getsize(os.path.join(checkout, ".git", "index"))
+        self.assertGreater(size, 1 << 20)
+        done = loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("bulk/", done.stdout)
+
+    def test_git_attr_source_in_the_environment_never_reaches_git(self):
+        checkout = self.prepare()
+        with mock.patch.dict(os.environ, {"GIT_ATTR_SOURCE": "HEAD"}):
+            made = set(loop_paths.SNAPSHOTS)
+            argv, env = loop_paths.harden(["git", "-C", checkout, "status"], None, None, snapshot=True)
+            loop_paths.ender(made)(False)
+        self.assertNotIn("GIT_ATTR_SOURCE", env)
+        self.assertNotIn("GIT_ATTR_SOURCE", loop_paths.specs_env({"GIT_ATTR_SOURCE": "HEAD"}))
+
+    def test_a_conflicting_pull_in_the_specs_repo_is_a_failed_not_a_crash(self):
+        remote = os.path.join(self.scratch, "remote.git")
+        subprocess.run(["git", "init", "-q", "--bare", remote], check=True)
+        other = os.path.join(self.scratch, "other")
+        who = ["-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", "clone", "-q", remote, other], check=True, capture_output=True)
+        write(other, "claim.md", "base\n")
+        for args in (["add", "-A"], [*who, "commit", "-qm", "base"], ["push", "-q", "origin", "HEAD:main"]):
+            subprocess.run(["git", "-C", other, *args], check=True, capture_output=True)
+        subprocess.run(["git", "-C", self.specs, "remote", "add", "origin", remote], check=True)
+        subprocess.run(["git", "-C", self.specs, "fetch", "-q", "origin"], check=True)
+        subprocess.run(["git", "-C", self.specs, *who, "checkout", "-q", "-B", "main", "origin/main"], check=True,
+                       capture_output=True)
+        subprocess.run(["git", "-C", self.specs, "branch", "-q", "--set-upstream-to=origin/main"], check=True)
+        write(other, "claim.md", "theirs\n")
+        for args in ([*who, "commit", "-qam", "theirs"], ["push", "-q", "origin", "HEAD:main"]):
+            subprocess.run(["git", "-C", other, *args], check=True, capture_output=True)
+        write(self.specs, "claim.md", "ours\n")
+        for args in (["add", "-A"], [*who, "commit", "-qm", "ours"]):
+            subprocess.run(["git", "-C", self.specs, *args], check=True, capture_output=True)
+        before = subprocess.run(["git", "-C", self.specs, "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+        with self.assertRaises(loop_features.Failed) as caught:
+            loop_features.sync_down({"specs": self.specs})
+        self.assertIn("did not merge", str(caught.exception))
+        after = subprocess.run(["git", "-C", self.specs, "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+        self.assertEqual(after, before)
+        with open(os.path.join(self.specs, "claim.md"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "ours\n", "no conflict markers are left in the work tree")
 
 
 WRITER = """
