@@ -263,8 +263,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
     alone: the gate reads a command's words and cannot see what a script it wrote does once launched detached.
     NOT closed: the private folder is a same-user file in the temp dir, and git reads its `config` (empty, or the checked
     bytes for those) once the command starts. A same-user writer that watches the temp dir and overwrites
-    `loop-git-*/config` with a planted filter before git reads it made the planted program run in 51, 63 and 83 of 100 commands
-    in a verify checkout and in 21, 25 and 33 of 100 in the specs repo (three repeats; a spinning watcher, `status` over a
+    `loop-git-*/config` with a planted filter before git reads it made the planted program run in 12, 10 and 12 of 100 commands
+    in a verify checkout and in 11, 7 and 5 of 100 in the specs repo (three repeats; a spinning watcher, `status` over a
     tracked file with the filter attribute). The precondition is a same-user process that is running while the driver runs
     git and watches the temp dir: a gated session can start one, detached. The proper fix is an operating-system boundary:
     a mount and user namespace in which the private folder exists only for the command (`unshare -Urm` works on this
