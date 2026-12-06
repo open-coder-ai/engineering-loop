@@ -919,11 +919,16 @@ def walk_below(parent, shown, rel="", skip=False):
     level is refused (NotSet) naming it."""
     for name in sorted(os.listdir(parent)):
         where = f"{shown}/{name}"
+        if name.endswith(".lock"):
+            continue  # another git command's lock: it is gone in a moment and is no ref
         if not PART.match(name):
             if skip:
                 continue
             raise NotSet(f"{where} has a name the loop does not carry; no git runs on it.")
-        info = os.lstat(name, dir_fd=parent)
+        try:
+            info = os.lstat(name, dir_fd=parent)
+        except FileNotFoundError:
+            continue  # removed since the listing (a branch deleted by a command running beside this one)
         if stat.S_ISDIR(info.st_mode):
             child = open_below(parent, name)
             try:
@@ -931,7 +936,9 @@ def walk_below(parent, shown, rel="", skip=False):
             finally:
                 os.close(child)
         elif stat.S_ISREG(info.st_mode):
-            yield f"{rel}{name}", read_below(parent, name, where)
+            data = read_below(parent, name, where)
+            if data is not None:
+                yield f"{rel}{name}", data
         else:
             raise NotSet(f"{where} is {_kind(info.st_mode)}; no git runs on it.")
 
