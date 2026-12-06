@@ -733,9 +733,25 @@ class Resources(Special):
             os.close(descriptor)
             descriptor = following
         os.close(descriptor)
+        self.addCleanup(self.remove_deep, os.path.join(checkout, ".git", "refs", "heads", "a"))
         with self.assertRaises(loop_paths.NotSet) as caught:
             loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
         self.assertIn("deeper", str(caught.exception))
+
+    @staticmethod
+    def remove_deep(top):
+        """Remove a folder nested a thousand deep from the bottom up (shutil.rmtree recurses and would fail)."""
+        chain = [os.open(top, os.O_RDONLY | os.O_DIRECTORY)]
+        while True:
+            try:
+                chain.append(os.open("a", os.O_RDONLY | os.O_DIRECTORY, dir_fd=chain[-1]))
+            except OSError:
+                break
+        for depth in range(len(chain) - 1, 0, -1):
+            os.close(chain[depth])
+            os.rmdir("a", dir_fd=chain[depth - 1])
+        os.close(chain[0])
+        os.rmdir(top)
 
     def test_a_config_grown_past_the_cap_during_a_command_says_so(self):
         checkout = self.prepare()
