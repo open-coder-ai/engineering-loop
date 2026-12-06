@@ -1105,6 +1105,7 @@ class Snapshot:
         """Return the environment variables that point git at the private folder, with the checked config entries."""
         exclude = os.path.join(self.common, "info", "exclude")
         entries = [*self.entries, *([("core.excludesfile", exclude)] if os.path.isfile(exclude) else [])]
+        entries.extend((("gc.auto", "0"), ("maintenance.auto", "false")))  # nothing runs on after the folder is gone
         found = {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
                  os.path.join(self.folder, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES":
                  os.path.join(self.common, "objects"), "GIT_OPTIONAL_LOCKS": "0",
@@ -1172,8 +1173,11 @@ class Snapshot:
         target = open_below(common, "objects")
         try:
             for name in sorted(os.listdir(root)):
-                info = os.lstat(name, dir_fd=root)
                 if name == "info" or not (name == "pack" or re.match(r"^[0-9a-f]{2}$", name)):
+                    continue  # a lock or a temporary file git left (maintenance.lock) is no object
+                try:
+                    info = os.lstat(name, dir_fd=root)
+                except FileNotFoundError:
                     continue
                 if not stat.S_ISDIR(info.st_mode):
                     raise NotSet(f"{self.folder}/objects/{name} is {_kind(info.st_mode)}; nothing was applied.")
