@@ -1,7 +1,7 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
 
-from helpers import SYMLINKS, RepoCase, run_script, write
+from helpers import SCRIPTS, SYMLINKS, RepoCase, run_script, write
 
 PLAN = """# Plan 001: Export
 
@@ -37,6 +37,10 @@ class SelectChecks(RepoCase):
     def sensitive(self, text="- Sensitive paths: [src/billing/*, payments.py]\n"):
         """Write a settings file listing sensitive paths, outside the project folder, and return its path."""
         return write(self.specs, "elsewhere.md", text)
+
+    def test_the_dependency_check_uses_no_raw_subprocess(self):
+        with open(os.path.join(SCRIPTS, "check_dependencies.py"), encoding="utf-8") as handle:
+            self.assertNotIn("subprocess", handle.read())
 
     def test_a_deletion_only_change_in_a_sensitive_path_selects_security_and_its_reviewer(self):
         write(self.repo, "src/billing/charge.py", "def charge(user):\n    pass\n")

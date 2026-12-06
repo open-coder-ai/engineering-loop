@@ -6,8 +6,9 @@ import re
 import subprocess
 import sys
 
-import loop_paths
+import check_dependencies
 import check_sizing
+import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import console_replace, read_text, stop
 
@@ -310,12 +311,25 @@ def diff(args):
     report("checks (diff)", found, areas, args.section, chosen)
     if not (args.plan and args.task):
         return 0
-    declared = areas_of_plan(areas, read_text(args.plan), args.task, sensitive)
+    plan_text = read_text(args.plan)
+    declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
+    files = changed_files(args.repo, args.base, args.head)
+    packages, cannot, checked, notes = check_dependencies.check_manifests(
+        args.repo, args.base, args.head, files, plan_text, args.task)
+    for note in notes:
+        print(f"not checked: {note}")
+    if checked and not packages and not cannot and not notes:
+        print(f"dependency check: every added package is named in {args.task}")
+    for path, name in packages:
+        print(f"UNDECLARED dependency in {path}: {name} is not named in the plan for {args.task}")
+    for path, reason in cannot:
+        print(f"dependency check CANNOT CHECK {path}: {reason}")
     if undeclared:
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
-        return 1
-    return 0
+    if cannot:
+        return 2
+    return 1 if undeclared or packages else 0
 
 
 def main(argv=None):
