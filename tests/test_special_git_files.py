@@ -579,8 +579,8 @@ class NestedRepositories(Special):
     def test_a_nested_repository_that_appears_after_the_guard_looked_runs_nothing(self):
         checkout = self.prepare()
         nested = self.plant(checkout)  # a repository with a planted filter, inside the work tree
-        head = subprocess.run(["git", "-C", nested, "-c", "user.name=T", "-c", "user.email=t@e.x", "commit", "-qam", "n"],
-                              capture_output=True, check=False)
+        subprocess.run(["git", "-C", nested, "-c", "user.name=T", "-c", "user.email=t@e.x", "commit", "-qam", "n"],
+                       capture_output=True, check=False)
         subprocess.run(["git", "-C", nested, "add", "-A"], capture_output=True, check=False, env={**os.environ})
         subprocess.run(["git", "-C", nested, "-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "filter.x.clean=cat",
                         "commit", "-qm", "n"], capture_output=True, check=False)
