@@ -6,7 +6,6 @@ import re
 import stat
 from bisect import bisect_left
 from functools import lru_cache
-from xml.etree import ElementTree
 
 import loop_paths
 from check_sizing import is_test, task_id
@@ -26,6 +25,7 @@ NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
 NAME_CONTINUATION = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+/@:-[]")
 AFTER_CONTINUATION = NAME_CONTINUATION - {"@", ":"}  # those two can introduce a version in a plan entry
+PLAN_EDGE_PUNCTUATION = ".,;)]/[`\"'"
 
 
 class CannotCheck(Exception):
@@ -43,27 +43,22 @@ def manifest_kind(path):
         return "package.json"
     if re.fullmatch(r"requirements.*\.txt", name):
         return "requirements"
-    if name in ("pyproject.toml", "go.mod", "cargo.toml", "gemfile", "pom.xml", "build.gradle"):
+    if name in ("pyproject.toml", "go.mod", "cargo.toml"):
         return name
     return None
 
 
-LOCKFILE_NAMES = frozenset((
+UNSUPPORTED_MANIFEST_NAMES = frozenset((
+    "gemfile", "pom.xml", "build.gradle", "build.gradle.kts", "libs.versions.toml", "pipfile",
     "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "poetry.lock", "cargo.lock", "go.sum",
     "gemfile.lock", "pnpm-lock.yaml", "pipfile.lock", "gradle.lockfile", "uv.lock", "pdm.lock",
 ))
 
 
 def unparsed_manifest_reason(path):
-    """Return why a dependency file has no reader here, or None when it is not such a file."""
+    """Return the non-blocking reason for a manifest-looking file, or None."""
     name = posixpath.basename(path).casefold()
-    if name == "build.gradle.kts":
-        return "Gradle Kotlin DSL manifest"
-    if name == "libs.versions.toml":
-        return "Gradle version catalog"
-    if name in LOCKFILE_NAMES:
-        return "lockfile"
-    return None
+    return "not a supported format" if name in UNSUPPORTED_MANIFEST_NAMES else None
 
 
 def note_section(notes, path, what):
@@ -125,11 +120,19 @@ def parse_package_json(text):
     if not isinstance(data, dict):
         raise CannotCheck("package.json top level is not an object")
     found = set()
-    for key in ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies"):
+    sections = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies",
+                "overrides", "resolutions")
+    for key in sections:
         entries = data.get(key, {})
         if not isinstance(entries, dict):
             raise CannotCheck(f"package.json {key} is not an object")
         for name, spec in entries.items():
+            found.add(npm_alias_target(spec) or name)
+    pnpm = data.get("pnpm", {})
+    if pnpm:
+        if not isinstance(pnpm, dict) or not isinstance(pnpm.get("overrides", {}), dict):
+            raise CannotCheck("package.json pnpm.overrides is not an object")
+        for name, spec in pnpm["overrides"].items():
             found.add(npm_alias_target(spec) or name)
     return found
 
@@ -196,14 +199,12 @@ def parse_requirements(text, notes=None, path="requirements.txt"):
             continue
         include = re.match(r"^(?:-r|--requirement)(?:\s+|=).+$", line)
         if include:
-            if notes is not None:
-                notes.append(f"included requirements {line}")
+            note_section(notes, path, f"included requirements {line}")
             continue
-        editable = re.match(r"^(?:-e|--editable)\s+(.+)$", line)
+        editable = re.match(r"^(?:-e|--editable)(?:\s+|=)(.+)$", line)
         requirement = editable.group(1).strip() if editable else line
         if local_requirement(requirement):
-            if notes is not None:
-                notes.append(f"local requirement {line}")
+            note_section(notes, path, f"local requirement {line}")
             continue
         if requirement.startswith("-") and not editable:
             continue
@@ -279,15 +280,48 @@ def keyed_dependency_names(table, context, cargo=False, notes=None, path=None):
     return found
 
 
+DEPENDENCY_SECTION = re.compile(r"dependenc|requires|override|constraint|patch|replace|source", re.IGNORECASE)
+
+
+def audit_toml_sections(data, read, notes, path):
+    """Note every dependency-looking TOML table or key the extractor did not read."""
+    def visit(table, parents):
+        if parents and DEPENDENCY_SECTION.search(parents[-1]):
+            dotted = ".".join(parents)
+            if dotted not in read:
+                note_section(notes, path, f"section {dotted} not read")
+            return
+        for key, value in table.items():
+            child = parents + (key,)
+            if DEPENDENCY_SECTION.search(key):
+                dotted = ".".join(child)
+                if dotted not in read:
+                    if key.casefold() == "patch" and isinstance(value, dict):
+                        for subkey, subvalue in value.items():
+                            if isinstance(subvalue, dict):
+                                note_section(notes, path, f"section {dotted}.{subkey} not read")
+                    else:
+                        note_section(notes, path, f"section {dotted} not read")
+            elif isinstance(value, dict):
+                visit(value, child)
+            elif isinstance(value, list):
+                for item in value:
+                    if isinstance(item, dict):
+                        visit(item, child)
+    visit(data, ())
+
+
 def parse_pyproject(text, notes=None, path="pyproject.toml"):
     """Return the package names in pyproject.toml dependency tables."""
     data = parse_toml(text)
-    found = set()
+    found, read = set(), set()
 
     def read_list(value, label, includes=False):
+        read.add(label)
         found.update(dependency_list_names(value, label, includes, notes, path))
 
     def read_keyed(value, label):
+        read.add(label)
         return keyed_dependency_names(value, label, notes=notes, path=path)
 
     project = data.get("project", {})
@@ -300,6 +334,7 @@ def parse_pyproject(text, notes=None, path="pyproject.toml"):
         if not isinstance(optional, dict):
             note_section(notes, path, "project.optional-dependencies")
         else:
+            read.add("project.optional-dependencies")
             for group, values in optional.items():
                 read_list(values, f"project.optional-dependencies.{group}")
 
@@ -307,6 +342,7 @@ def parse_pyproject(text, notes=None, path="pyproject.toml"):
     if not isinstance(groups, dict):
         note_section(notes, path, "dependency-groups")
     else:
+        read.add("dependency-groups")
         for group, values in groups.items():
             read_list(values, f"dependency-groups.{group}", True)
 
@@ -314,6 +350,7 @@ def parse_pyproject(text, notes=None, path="pyproject.toml"):
     if not isinstance(build, dict):
         note_section(notes, path, "build-system")
     elif "requires" in build:
+        read.add("build-system")
         read_list(build["requires"], "build-system.requires")
 
     tool = data.get("tool", {})
@@ -342,15 +379,18 @@ def parse_pyproject(text, notes=None, path="pyproject.toml"):
             for group, values in pdm_dev.items():
                 read_list(values, f"tool.pdm.dev-dependencies.{group}")
         else:
+            read.add("tool.pdm.dev-dependencies")
             read_list(pdm_dev, "tool.pdm.dev-dependencies")
+    audit_toml_sections(data, read, notes, path)
     return found
 
 
 def cargo_dependencies(data, notes=None, path="Cargo.toml"):
     """Return dependency names in the Cargo dependency tables of parsed TOML."""
-    found = set()
+    found, read = set(), set()
 
     def read_keyed(value, label):
+        read.add(label)
         found.update(keyed_dependency_names(value, label, cargo=True, notes=notes, path=path))
 
     for key in ("dependencies", "dev-dependencies", "build-dependencies"):
@@ -367,6 +407,7 @@ def cargo_dependencies(data, notes=None, path="Cargo.toml"):
             for key in ("dependencies", "dev-dependencies", "build-dependencies"):
                 if key in target:
                     read_keyed(target[key], f"target.{target_name}.{key}")
+    audit_toml_sections(data, read, notes, path)
     return found
 
 
@@ -387,17 +428,18 @@ def go_mod_code(line):
 
 def parse_go_mod(text, notes=None, path="go.mod"):
     """Return the module paths in go.mod require directives."""
-    found, mode = set(), None
-    replace_noted, quoted_noted = False, False
+    found, mode, noted = set(), None, set()
+
+    def note_once(what):
+        if what not in noted:
+            noted.add(what)
+            note_section(notes, path, f"section {what} not read")
 
     def module_name(module):
-        nonlocal quoted_noted
         if module.startswith('"'):
-            if not quoted_noted:
-                note_section(notes, path, "quoted module paths")
-                quoted_noted = True
-            return
-        found.add(module)
+            note_once("quoted module paths")
+        else:
+            found.add(module)
 
     for raw in text.splitlines():
         line = go_mod_code(raw)
@@ -407,214 +449,34 @@ def parse_go_mod(text, notes=None, path="go.mod"):
             if line == ")":
                 mode = None
                 continue
-            if mode == "replace":
-                if not replace_noted:
-                    note_section(notes, path, "replace directives")
-                    replace_noted = True
-                continue
-            fields = line.split()
+            if mode == "require":
+                fields = line.split()
+                if len(fields) < 2:
+                    raise CannotCheck(f"go.mod require line is not parseable: {line[:80]}")
+                module_name(fields[0])
+            else:
+                note_once(f"{mode} directive")
+            continue
+        directive = re.match(r"^([A-Za-z][A-Za-z0-9_.-]*)\b(.*)$", line)
+        if not directive:
+            continue
+        word, rest = directive.group(1), directive.group(2).strip()
+        if word in ("module", "go"):
+            continue
+        if word == "require" and rest == "(":
+            mode = "require"
+        elif word == "require":
+            fields = rest.split()
             if len(fields) < 2:
                 raise CannotCheck(f"go.mod require line is not parseable: {line[:80]}")
             module_name(fields[0])
-            continue
-        if re.fullmatch(r"require\s*\(", line):
-            mode = "require"
-            continue
-        if re.fullmatch(r"replace\s*\(", line):
-            mode = "replace"
-            continue
-        if line.startswith("require"):
-            fields = line.split()
-            if len(fields) < 3:
-                raise CannotCheck(f"go.mod require line is not parseable: {line[:80]}")
-            module_name(fields[1])
-        elif line.startswith("replace") and not replace_noted:
-            note_section(notes, path, "replace directives")
-            replace_noted = True
+        elif rest == "(":
+            mode = word
+            note_once(f"{word} directive")
+        else:
+            note_once(f"{word} directive")
     if mode:
         raise CannotCheck(f"go.mod {mode} block is not closed")
-    return found
-
-
-def parse_gemfile(text, notes=None):
-    """Return the gem names in statically named Gemfile gem lines."""
-    found = set()
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        if re.match(r"gem(?=\s|\(|['\"])", stripped):
-            found_match = re.match(r"gem\s*(?:\(\s*)?['\"]([^'\"]+)['\"]", stripped)
-            if found_match:
-                found.add(found_match.group(1))
-            elif notes is not None:
-                notes.append(f"Gemfile gem line {stripped[:80]}")
-        elif re.match(r"gemspec\b", stripped):
-            if notes is not None:
-                notes.append("gemspec (gem dependencies are declared in the gemspec)")
-        elif re.match(r"eval_gemfile\b", stripped):
-            if notes is not None:
-                notes.append(f"Gemfile include {stripped[:80]}")
-    return found
-
-
-def local_tag(tag):
-    """Return an XML tag name without its namespace."""
-    return tag.rsplit("}", 1)[-1]
-
-
-def parse_pom(text, notes=None, path="pom.xml"):
-    """Return groupId:artifactId for dependency entries in pom.xml, with no DTD or entities."""
-    if re.search(r"<!\s*(?:DOCTYPE|ENTITY)\b", text, re.IGNORECASE):
-        raise CannotCheck("pom.xml has a DOCTYPE or entity declaration")
-    try:
-        root = ElementTree.fromstring(text)
-    except (ElementTree.ParseError, RecursionError) as error:
-        raise CannotCheck(f"not valid XML: {error}") from error
-    found = set()
-    for parent in root.iter():
-        if local_tag(parent.tag) != "dependencies":
-            continue
-        for dependency in parent:
-            if local_tag(dependency.tag) != "dependency":
-                continue
-            values = {local_tag(child.tag): (child.text or "").strip() for child in dependency}
-            group, artifact = values.get("groupId"), values.get("artifactId")
-            if not group or not artifact:
-                raise CannotCheck("pom.xml dependency has no groupId and artifactId")
-            if "${" in group or "${" in artifact:
-                note_section(notes, path, "property dependency coordinate")
-                continue
-            found.add(f"{group}:{artifact}")
-    return found
-
-
-def without_strings(line):
-    """Return a Gradle line with quoted strings replaced, for counting braces outside them."""
-    result, quote, escaped = [], None, False
-    for char in line:
-        if quote is None:
-            if char in "'\"":
-                quote = char
-                result.append("''")
-            else:
-                result.append(char)
-        elif escaped:
-            escaped = False
-        elif char == "\\":
-            escaped = True
-        elif char == quote:
-            quote = None
-    return "".join(result)
-
-
-def quoted_value_after_key(line, key):
-    """Return a quoted map value for a Gradle key, using a forward scan only."""
-    start = 0
-    while True:
-        found = line.find(key, start)
-        if found < 0:
-            return None
-        before = line[found - 1] if found else ""
-        after = found + len(key)
-        if (before.isalnum() or before == "_") or (after < len(line) and (line[after].isalnum() or line[after] == "_")):
-            start = after
-            continue
-        position = after
-        while position < len(line) and line[position].isspace():
-            position += 1
-        if position >= len(line) or line[position] != ":":
-            start = after
-            continue
-        position += 1
-        while position < len(line) and line[position].isspace():
-            position += 1
-        if position >= len(line) or line[position] not in "'\"":
-            start = after
-            continue
-        quote = line[position]
-        cursor, escaped = position + 1, False
-        while cursor < len(line):
-            if escaped:
-                escaped = False
-            elif line[cursor] == "\\":
-                escaped = True
-            elif line[cursor] == quote:
-                return line[position + 1:cursor]
-            cursor += 1
-        return None
-
-
-def gradle_catalog_alias(line):
-    """Return the version-catalog accessor on a Gradle dependency line, or None."""
-    found = re.search(r"\blibs(?:\.[A-Za-z_][A-Za-z0-9_-]*)+", line)
-    return found.group() if found else None
-
-
-def gradle_is_local(line):
-    """Return whether a Gradle line names an in-repo project or local files."""
-    return bool(re.search(r"\b(?:project|files|fileTree)\s*\(", line)
-                or re.search(r"\bprojects(?:\.[A-Za-z_][A-Za-z0-9_-]*)+", line))
-
-
-def gradle_dependency_configuration(line):
-    """Return whether a line has the shape of a Gradle dependency configuration."""
-    found = re.match(r"^([A-Za-z]\w*)(?:\s|\()", line)
-    if not found:
-        return False
-    name = found.group(1)
-    common = {"api", "implementation", "compile", "runtime", "classpath", "kapt", "annotationProcessor",
-              "checkstyle", "pmd", "jacoco"}
-    return name in common or name.endswith(
-        ("Implementation", "Api", "CompileOnly", "RuntimeOnly", "Compile", "Runtime", "Classpath", "Processor", "Only"))
-
-
-def gradle_package(line, notes=None):
-    """Return group:artifact for one Gradle dependency line, or None when it names no external package."""
-    if gradle_is_local(line):
-        return None
-    alias = gradle_catalog_alias(line)
-    if alias:
-        if notes is not None:
-            notes.append(f"version-catalog alias {alias} (the package is declared in libs.versions.toml)")
-        return None
-    group, name = quoted_value_after_key(line, "group"), quoted_value_after_key(line, "name")
-    if group is not None and name is not None:
-        return f"{group}:{name}"
-    quoted = re.findall(r"['\"]([^'\"]+)['\"]", line)
-    for value in quoted:
-        parts = value.split(":")
-        if len(parts) >= 2 and all(parts[:2]):
-            return f"{parts[0]}:{parts[1]}"
-    return None
-
-
-def parse_gradle(text, notes=None):
-    """Return group:artifact for external packages in the dependencies block of build.gradle."""
-    found, inside, depth = set(), False, 0
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("/*", "*", "//")):
-            continue
-        code = without_strings(line)
-        if not inside and re.search(r"\bdependencies\s*\{", code):
-            inside = True
-            depth = code.count("{") - code.count("}")
-            line = line.split("{", 1)[1] if "{" in line else ""
-        elif not inside:
-            continue
-        if inside:
-            package = gradle_package(line, notes)
-            if package:
-                found.add(package)
-            elif (gradle_dependency_configuration(line) and not line.startswith(("}", "constraints", "exclude"))
-                  and not gradle_is_local(line) and not gradle_catalog_alias(line) and notes is not None):
-                notes.append(f"Gradle dependency {line[:80]}")
-            depth += without_strings(line).count("{") - without_strings(line).count("}")
-            if depth <= 0:
-                inside = False
-    if inside:
-        raise CannotCheck("build.gradle dependencies block is not closed")
     return found
 
 
@@ -634,11 +496,7 @@ def parse_dependencies(path, text, notes=None):
         return parse_go_mod(text, notes, path)
     if kind == "cargo.toml":
         return cargo_dependencies(parse_toml(text), notes, path)
-    if kind == "gemfile":
-        return parse_gemfile(text, notes)
-    if kind == "pom.xml":
-        return parse_pom(text, notes, path)
-    return parse_gradle(text, notes)
+    raise CannotCheck(f"{path} is not a supported format")
 
 
 def bytes_at_revision(repo, revision, path):
@@ -737,10 +595,18 @@ def plan_tokens(text):
         if char in NAME_CONTINUATION:
             current.append(char)
         elif current:
-            tokens.add("".join(current))
+            token = "".join(current)
+            tokens.add(token)
+            trimmed = token.strip(PLAN_EDGE_PUNCTUATION)
+            if trimmed:
+                tokens.add(trimmed)
             current.clear()
     if current:
-        tokens.add("".join(current))
+        token = "".join(current)
+        tokens.add(token)
+        trimmed = token.strip(PLAN_EDGE_PUNCTUATION)
+        if trimmed:
+            tokens.add(trimmed)
     return tuple(sorted(tokens))
 
 
@@ -784,9 +650,48 @@ def plan_names(kind, name, text):
     return bounded_name(text, name)
 
 
-def read_manifest_pair(repo, base, head, path):
+def manifest_move_info(repo, base, head):
+    """Return rename map plus added and deleted paths for a committed or worktree diff."""
+    if head:
+        code, out, error = loop_paths.run_git(
+            repo, "diff", "--name-status", "-M", "-z", base, head)
+        if code != 0:
+            raise CannotCheck(f"git cannot list renamed files: {error or 'git diff failed'}")
+        parts = out.split("\0") if out else []
+        renames, added, deleted = {}, set(), set()
+        index = 0
+        while index < len(parts):
+            status, path = parts[index], parts[index + 1]
+            if status.startswith("R"):
+                renames[parts[index + 2]] = path
+                index += 3
+            else:
+                (added if status == "A" else deleted if status == "D" else set()).add(path)
+                index += 2
+        return renames, added, deleted
+    code, out, error = loop_paths.run_git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+    if code != 0:
+        raise CannotCheck(f"git cannot list renamed files: {error or 'git status failed'}")
+    parts = [part for part in out.split("\0") if part]
+    renames, added, deleted = {}, set(), set()
+    index = 0
+    while index < len(parts):
+        status, path = parts[index][:2], parts[index][2:].lstrip()
+        if "R" in status and index + 1 < len(parts):
+            renames[path] = parts[index + 1]
+            index += 2
+            continue
+        if "A" in status or "?" in status:
+            added.add(path)
+        if "D" in status:
+            deleted.add(path)
+        index += 1
+    return renames, added, deleted
+
+
+def read_manifest_pair(repo, base, head, path, old_path=None):
     """Return the old and new manifest bytes at the two revisions being compared."""
-    old_data = bytes_at_revision(repo, base, path)
+    old_data = bytes_at_revision(repo, base, old_path or path)
     new_data = bytes_at_revision(repo, head, path) if head else bytes_in_worktree(repo, path)
     return old_data, new_data
 
@@ -806,38 +711,47 @@ def manifest_additions(path, old_data, new_data, notes=None):
     return new - old
 
 
-def added_in_manifest(repo, base, head, path, notes=None):
+def added_in_manifest(repo, base, head, path, notes=None, old_path=None):
     """Return the package names a diff adds in one manifest; raise CannotCheck when it cannot be known."""
-    old_data, new_data = read_manifest_pair(repo, base, head, path)
+    old_data, new_data = read_manifest_pair(repo, base, head, path, old_path)
     return manifest_additions(path, old_data, new_data, notes)
 
 
 def check_manifests(repo, base, head, files, plan_text, task):
     """Return undeclared packages, failures, checked paths and non-blocking notes for a task diff."""
-    dependency_files = [
-        path for path in files
-        if (manifest_kind(path) or unparsed_manifest_reason(path)) and not is_test(path)
-    ]
+    dependency_files = [path for path in files if manifest_kind(path) or unparsed_manifest_reason(path)]
     if not dependency_files:
         return [], [], [], []
     text = plan_text_for(plan_text, task)
     undeclared, cannot, checked, notes = [], [], [], []
     total_bytes, attempted, limited = 0, 0, False
+    try:
+        renames, added_files, deleted_files = manifest_move_info(repo, base, head)
+    except CannotCheck:
+        renames, added_files, deleted_files = {}, set(), set()
+    deleted_kinds = {manifest_kind(path) for path in deleted_files}
     for path in sorted(dependency_files):
+        if is_test(path):
+            notes.append(f"{path}: test directory")
+            continue
         unparsed = unparsed_manifest_reason(path)
         if unparsed:
             notes.append(f"{path}: {unparsed}")
             continue
+        kind = manifest_kind(path)
+        if path in added_files and path not in renames and kind in deleted_kinds:
+            notes.append(f"{path}: moved manifest not compared")
+            continue
         if limited or attempted >= MAX_MANIFESTS_PER_RUN:
-            notes.append("limit")
+            notes.append(f"{path}: limit")
             limited = True
             continue
         attempted += 1
         try:
-            old_data, new_data = read_manifest_pair(repo, base, head, path)
+            old_data, new_data = read_manifest_pair(repo, base, head, path, renames.get(path))
             size = (len(old_data) if old_data is not None else 0) + (len(new_data) if new_data is not None else 0)
             if total_bytes + size > MAX_TOTAL_MANIFEST_BYTES:
-                notes.append("limit")
+                notes.append(f"{path}: limit")
                 limited = True
                 continue
             total_bytes += size
