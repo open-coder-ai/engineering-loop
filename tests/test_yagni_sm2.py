@@ -217,85 +217,6 @@ class DependencyManifests(RepoCase):
         text = '{"dependencies": {"one": "1"}, "devDependencies": {"two": "2"}}\n'
         self.assertEqual(check_dependencies.parse_dependencies("package.json", text), {"one", "two"})
 
-    def test_toml_line_parser_matches_tomllib_on_dependency_tables(self):
-        import check_dependencies
-        pyproject = """[project]
-name = "example"
-dependencies = [
-    "Proj_One[extra]>=1.0",  # a comment
-    'second-package',
-]
-
-[project.optional-dependencies]
-test = [
-    "third-pkg; python_version >= '3.9'",
-]
-
-[dependency-groups]
-dev = [
-    "fourth-pkg",
-    {include-group = "test"},
-]
-
-[tool.poetry.dependencies]
-python = "^3.9"
-fifth-pkg = "^1.0"
-
-[tool.poetry.group.test.dependencies]
-sixth-pkg = "*"
-"""
-        cargo = """[dependencies]
-one-crate.workspace = true
-renamed = { package = "actual-crate", version = "1" }
-
-[dev-dependencies]
-dev-crate = "1"
-
-[build-dependencies]
-build-crate = { version = "1" }
-
-[target.'cfg(target_arch = "x86_64")'.dependencies]
-target-crate = "1"
-
-[target.x86_64-unknown-linux-gnu.dependencies]
-triple-crate = "1"
-
-[target.'cfg(windows)'.dependencies.spec-crate]
-workspace = true
-features = ["feature"]
-
-[workspace.dependencies]
-one-crate = "1"
-spec-crate = "1"
-workspace-crate = "1"
-"""
-        fixtures = (
-            ("pyproject.toml", pyproject,
-             {"Proj_One", "second-package", "third-pkg", "fourth-pkg", "fifth-pkg", "sixth-pkg"}),
-            ("pyproject.toml", '[project]\ndependencies = ["single-pkg"]\n', {"single-pkg"}),
-            ("pyproject.toml", '[project]\noptional-dependencies.dev = ["dotted-extra"]\nurls.Home = "example"\n',
-             {"dotted-extra"}),
-            ("Cargo.toml", cargo,
-             {"one-crate", "actual-crate", "dev-crate", "build-crate", "target-crate", "triple-crate",
-              "spec-crate", "workspace-crate"}),
-            ("Cargo.toml", '[dependencies]\nonly-crate = "1"\n', {"only-crate"}),
-        )
-        for path, text, expected in fixtures:
-            with self.subTest(path=path, text=text[:30]):
-                standard = check_dependencies.parse_dependencies(path, text)
-                with mock.patch.object(check_dependencies, "tomllib", None):
-                    line_parser = check_dependencies.parse_dependencies(path, text)
-                self.assertEqual(standard, expected)
-                self.assertEqual(line_parser, standard)
-
-    def test_toml_line_parser_ignores_shapes_outside_dependency_tables(self):
-        import check_dependencies
-        text = '[tool.other]\nvalue = { not-read-by-the-line-parser = [\n\n[dependencies]\nok-crate = "1"\n'
-        with mock.patch.object(check_dependencies, "tomllib", None):
-            self.assertEqual(check_dependencies.parse_dependencies("Cargo.toml", text), {"ok-crate"})
-            with self.assertRaises(check_dependencies.CannotCheck):
-                check_dependencies.parse_dependencies("Cargo.toml", '[dependencies]\nbroken = [\n')
-
     def test_gradle_project_references_and_catalog_aliases_are_not_packages(self):
         import check_dependencies
         project_text = "dependencies {\n    api project(':z')\n}\n"
@@ -383,6 +304,185 @@ workspace-crate = "1"
         started = time.monotonic()
         for number in range(2000):
             check_dependencies.python_plan_names(f"package-{number}", plan)
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_toml_without_tomllib_reports_not_checked_and_claims_no_package_set(self):
+        import check_dependencies
+        files = ["pyproject.toml", "Cargo.toml"]
+        with mock.patch.object(check_dependencies, "tomllib", None), \
+                mock.patch.object(check_dependencies, "bytes_at_revision", return_value=b""), \
+                mock.patch.object(check_dependencies, "bytes_in_worktree", return_value=b"[project]\ndependencies=[]\n"):
+            undeclared, cannot, checked, notes = check_dependencies.check_manifests(
+                "repo", "base", None, files, "## Tasks\n", "T01")
+        self.assertEqual((undeclared, cannot, checked), ([], [], []))
+        self.assertIn("pyproject.toml: needs Python 3.11+ (no TOML parser here)", notes)
+        self.assertIn("Cargo.toml: needs Python 3.11+ (no TOML parser here)", notes)
+
+    def test_toml_without_tomllib_prints_not_checked_exits_zero_and_claims_no_set(self):
+        import contextlib
+        import io
+
+        import check_dependencies
+        import select_checks
+        self.plan_for("pyproject.toml")
+        write(self.repo, "pyproject.toml", '[project]\ndependencies = ["other-package"]\n')
+        output = io.StringIO()
+        argv = [
+            "diff", "--base", self.base, "--repo", self.repo,
+            "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01",
+        ]
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(check_dependencies, "tomllib", None), \
+                contextlib.redirect_stdout(output):
+            code = select_checks.main(argv)
+        out = output.getvalue()
+        self.assertEqual(code, 0, out)
+        self.assertIn("not checked: pyproject.toml: needs Python 3.11+ (no TOML parser here)", out)
+        self.assertNotIn("dependency check: every added package is named", out)
+        self.assertNotIn("CANNOT CHECK", out)
+
+    def test_tomllib_reads_declaring_sections_or_marks_them_not_checked(self):
+        import check_dependencies
+        pyproject = """[build-system]
+requires = ["build-requirement"]
+
+[project]
+dependencies = ["project-requirement"]
+
+[project.optional-dependencies]
+test = ["optional-requirement"]
+
+[dependency-groups]
+dev = ["group-requirement"]
+
+[tool.poetry.dependencies]
+python = "^3.9"
+poetry-requirement = "^1"
+
+[tool.poetry.dependencies.subtable-requirement]
+version = "^1"
+
+[tool.poetry.dev-dependencies]
+legacy-dev-requirement = "^1"
+
+[tool.poetry.group.test.dependencies]
+poetry-group-requirement = "*"
+
+[tool.uv]
+dev-dependencies = ["uv-dev-requirement"]
+
+[tool.pdm.dev-dependencies]
+test = ["pdm-dev-requirement"]
+"""
+        self.assertEqual(
+            check_dependencies.parse_dependencies("pyproject.toml", pyproject, []),
+            {"build-requirement", "project-requirement", "optional-requirement", "group-requirement",
+             "poetry-requirement", "subtable-requirement", "legacy-dev-requirement", "poetry-group-requirement",
+             "uv-dev-requirement", "pdm-dev-requirement"})
+        inline = '[tool.poetry]\ndependencies = { inline-requirement = "^1", python = "^3" }\n'
+        self.assertEqual(check_dependencies.parse_dependencies("pyproject.toml", inline, []), {"inline-requirement"})
+        cargo = """[dependencies]
+renamed = { package = "real-crate", version = "1" }
+
+[target.x86_64-unknown-linux-gnu]
+dependencies = { target-crate = "1" }
+
+[target.'cfg(windows)'.dependencies]
+cfg-crate = "1"
+"""
+        self.assertEqual(
+            check_dependencies.parse_dependencies("Cargo.toml", cargo, []),
+            {"real-crate", "target-crate", "cfg-crate"})
+
+    def test_package_json_reads_peer_optional_and_npm_alias_targets(self):
+        import check_dependencies
+        text = ('{"dependencies": {"alias": "npm:real-package@1", "plain": "1"},'
+                '"peerDependencies": {"peer-package": "1"},'
+                '"optionalDependencies": {"optional-package": "1"}}\n')
+        self.assertEqual(
+            check_dependencies.parse_dependencies("package.json", text),
+            {"real-package", "plain", "peer-package", "optional-package"})
+        scoped = '{"dependencies": {"alias": "npm:@scope/real-package@1"}}\n'
+        self.assertEqual(check_dependencies.parse_dependencies("package.json", scoped), {"@scope/real-package"})
+
+    def test_unparsed_manifests_and_lockfiles_are_not_silent(self):
+        import check_dependencies
+        files = [
+            "build.gradle.kts", "package-lock.json", "yarn.lock", "poetry.lock", "Cargo.lock",
+            "go.sum", "Gemfile.lock", "pnpm-lock.yaml", "uv.lock", "pdm.lock", "libs.versions.toml",
+        ]
+        undeclared, cannot, checked, notes = check_dependencies.check_manifests(
+            "repo", "base", None, files, "## Tasks\n", "T01")
+        self.assertEqual((undeclared, cannot, checked), ([], [], []))
+        for path in files:
+            with self.subTest(path=path):
+                self.assertTrue(any(note.startswith(path + ": ") for note in notes), notes)
+
+    def test_a_lockfile_only_change_reports_not_checked_and_exits_zero(self):
+        self.plan_for("package-lock.json")
+        write(self.repo, "package-lock.json", '{"packages": {"node_modules/other-package": {}}}\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not checked: package-lock.json:", out)
+        self.assertNotIn("dependency check: every added package is named", out)
+
+    def test_a_gradle_kotlin_dsl_change_reports_not_checked_and_exits_zero(self):
+        self.plan_for("build.gradle.kts")
+        write(self.repo, "build.gradle.kts", 'dependencies { implementation("group:artifact:1") }\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not checked: build.gradle.kts:", out)
+        self.assertNotIn("dependency check: every added package is named", out)
+
+    def test_gemfile_gem_without_whitespace_is_read(self):
+        import check_dependencies
+        self.assertEqual(check_dependencies.parse_dependencies("Gemfile", "gem'named-package'\n"), {"named-package"})
+        notes = []
+        self.assertEqual(check_dependencies.parse_dependencies("Gemfile", "gem variable_name\n", notes), set())
+        self.assertTrue(any("Gemfile gem line" in note for note in notes), notes)
+
+    def test_go_replace_and_quoted_module_paths_are_not_silent(self):
+        import check_dependencies
+        notes = []
+        text = 'module example.com/x\n\nrequire "quoted.example/module" v1.0.0\nreplace example.com/old => example.com/new v1.0.0\n'
+        self.assertEqual(check_dependencies.parse_dependencies("go.mod", text, notes), set())
+        self.assertTrue(any("go.mod: quoted module paths" in note for note in notes), notes)
+        self.assertTrue(any("go.mod: replace directives" in note for note in notes), notes)
+
+    def test_pom_property_coordinates_are_not_silent(self):
+        import check_dependencies
+        notes = []
+        text = ("<project><dependencies><dependency><groupId>${group.prop}</groupId>"
+                "<artifactId>artifact</artifactId></dependency></dependencies></project>\n")
+        self.assertEqual(check_dependencies.parse_dependencies("pom.xml", text, notes), set())
+        self.assertTrue(any("pom.xml: property dependency coordinate" in note for note in notes), notes)
+
+    def test_valid_requirement_shapes_that_are_not_named_are_not_refused(self):
+        self.plan_for("requirements.txt")
+        write(self.repo, "requirements.txt", "")
+        self.base = self.commit("an empty requirements file")
+        lines = (
+            "git+https://example.invalid/owner/repo.git\n"
+            ".[test] --pre\n"
+            "https://example.invalid/packages/other_package-1.0-py3-none-any.whl\n"
+        )
+        write(self.repo, "requirements.txt", lines)
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("CANNOT CHECK", out)
+        self.assertIn("not checked: requirements.txt: requirement line git+https://example.invalid/owner/repo.git", out)
+        self.assertIn(
+            "not checked: requirements.txt: requirement line "
+            "https://example.invalid/packages/other_package-1.0-py3-none-any.whl", out)
+        self.assertGreaterEqual(len([line for line in out.splitlines() if line.startswith("not checked:")]), 2, out)
+        self.assertNotIn("dependency check: every added package is named", out)
+
+    def test_bounded_name_checks_stay_linear_on_a_large_plan(self):
+        import check_dependencies
+        plan = "a" * 500000
+        self.assertEqual(len(plan), 500000)
+        started = time.monotonic()
+        for number in range(5000):
+            check_dependencies.bounded_name(plan, "a" * (1 + number % 20))
         self.assertLess(time.monotonic() - started, 2)
 
     def test_manifest_count_cap_marks_the_rest_without_failing(self):

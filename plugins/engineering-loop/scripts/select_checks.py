@@ -319,7 +319,7 @@ def diff(args):
         args.repo, args.base, args.head, files, plan_text, args.task)
     for note in notes:
         print(f"not checked: {note}")
-    if checked and not packages and not cannot and "limit" not in notes:
+    if checked and not packages and not cannot and not notes:
         print(f"dependency check: every added package is named in {args.task}")
     for path, name in packages:
         print(f"UNDECLARED dependency in {path}: {name} is not named in the plan for {args.task}")
