@@ -788,6 +788,97 @@ class Resources(Special):
             self.assertIsNotNone(process.returncode)
 
 
+class Regressions(Special):
+    """What the snapshot must not change against the real git folder (found by a second review)."""
+
+    GIT = ["git", "-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false"]
+
+    def plain(self, folder, *args, check=True):
+        """Run an unhardened git in a folder (test setup)."""
+        return subprocess.run([*self.GIT, "-C", folder, *args], capture_output=True, text=True, check=check,
+                              env={**os.environ})
+
+    def test_a_branch_renamed_into_a_folder_and_back_keeps_head_and_the_commit(self):
+        checkout = self.prepare()
+        self.plain(checkout, "checkout", "-q", "-b", "topic")
+        for old, new in (("topic", "topic/child"), ("topic/child", "topic"), ("topic", "topic/deeper/child")):
+            with self.subTest(rename=f"{old} -> {new}"):
+                done = loop_paths.run_in(checkout, ["branch", "-m", old, new], capture_output=True, text=True,
+                                         check=False)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.plain(checkout, "rev-parse", "--verify", "HEAD", check=False).returncode, 0)
+                self.assertEqual(self.plain(checkout, "symbolic-ref", "HEAD").stdout.strip(), f"refs/heads/{new}")
+                self.assertEqual(self.plain(checkout, "fsck", "--connectivity-only", check=False).returncode, 0)
+
+    def test_a_modified_file_inside_a_registered_submodule_is_never_reported_clean(self):
+        library = os.path.join(self.scratch, "library")
+        os.makedirs(library)
+        self.plain(library, "init", "-q")
+        write(library, "part.txt", "one\n")
+        self.plain(library, "add", "-A")
+        self.plain(library, "commit", "-qm", "library")
+        self.plain(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "component")
+        self.plain(self.repo, "commit", "-qm", "register the submodule")
+        write(os.path.join(self.repo, "component"), "part.txt", "two\n")
+        self.assertIn("component", self.plain(self.repo, "status", "--porcelain").stdout)
+        for call in (lambda: loop_git.git(self.repo, "status", "--porcelain"),
+                     lambda: gitchange.run_git(self.repo, "status", "--porcelain", check=False)):
+            try:
+                done = call()
+            except SystemExit:
+                continue  # refused: better than a wrong clean
+            self.assertIn("component", getattr(done, "stdout", b"").decode() if isinstance(done.stdout, bytes)
+                          else done.stdout, "a modified submodule must not read as clean")
+
+    def test_a_sha256_repository_answers_rev_parse_through_every_call_site(self):
+        folder = os.path.join(self.scratch, "sha256repo")
+        os.makedirs(folder)
+        self.plain(folder, "init", "-q", "--object-format=sha256")
+        write(folder, "a.txt", "a\n")
+        self.plain(folder, "add", "-A")
+        self.plain(folder, "commit", "-qm", "m")
+        expected = self.plain(folder, "rev-parse", "--verify", "HEAD").stdout.strip()
+        self.assertEqual(len(expected), 64)
+        self.assertEqual(loop_git.git(folder, "rev-parse", "--verify", "HEAD").stdout.strip(), expected)
+        self.assertEqual(preflight.run(["git", "rev-parse", "--verify", "HEAD"], folder, timeout=60)[1].strip(), expected)
+        self.assertEqual(gitchange.run_git(folder, "rev-parse", "--verify", "HEAD").stdout.decode().strip(), expected)
+
+    def test_two_hundred_calls_leave_the_process_with_the_same_open_files(self):
+        checkout = self.prepare()
+        loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        before = len(os.listdir("/proc/self/fd"))
+        for _ in range(200):
+            loop_paths.run_in(checkout, ["rev-parse", "HEAD"], capture_output=True, check=False)
+        self.assertEqual(len(os.listdir("/proc/self/fd")), before)
+
+    def test_a_conflicting_squash_merge_leaves_the_work_tree_as_it_was(self):
+        checkout = self.prepare()
+        self.plain(checkout, "checkout", "-q", "-b", "left")
+        write(checkout, "README.md", "left\n")
+        self.plain(checkout, "commit", "-qam", "left")
+        self.plain(checkout, "checkout", "-q", "-b", "right", "HEAD~1")
+        write(checkout, "README.md", "right\n")
+        self.plain(checkout, "commit", "-qam", "right")
+        before = {name: self.plain(checkout, *args).stdout for name, args in
+                  (("head", ("rev-parse", "HEAD")), ("status", ("status", "--porcelain")), ("refs", ("for-each-ref",)))}
+        with self.assertRaises(loop_paths.NotSet) as caught:
+            loop_paths.run_in(checkout, ["merge", "--squash", "left"], capture_output=True, check=False)
+        self.assertIn("unmerged", str(caught.exception))
+        with open(os.path.join(checkout, "README.md"), encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "right\n")
+        after = {name: self.plain(checkout, *args).stdout for name, args in
+                 (("head", ("rev-parse", "HEAD")), ("status", ("status", "--porcelain")), ("refs", ("for-each-ref",)))}
+        self.assertEqual(after, before)
+
+    def test_a_folder_under_an_empty_dot_git_gets_gits_own_diagnostic(self):
+        outer = os.path.join(self.scratch, "outer")
+        os.makedirs(os.path.join(outer, ".git"))
+        os.makedirs(os.path.join(outer, "inner"))
+        done = loop_git.git(os.path.join(outer, "inner"), "rev-parse", "--verify", "HEAD")
+        self.assertEqual(done.returncode, 128)
+        self.assertIn("not a git repository", done.stderr)
+
+
 WRITER = """
 import os, sys, time
 git, hostile, only = sys.argv[1], sys.argv[2], sys.argv[3] == 'config'

@@ -24,6 +24,8 @@ ALLOWED = {
                                          "it is how the specs config is checked before any command runs there",
     ("loop_paths.py", "abort"): "git merge/rebase/cherry-pick/revert --abort in a snapshot's private git folder, with "
                                 "the snapshot's own environment, hooks off and fsmonitor off: it undoes a stopped command",
+    ("loop_paths.py", "undo_unmerged"): "git reset --merge in a snapshot's private git folder, with the snapshot's own "
+                                        "environment, hooks off and fsmonitor off: it undoes a conflict that left no state file",
     ("loop_paths.py", "rollback"): "git reset --keep in a snapshot's private git folder, with the snapshot's own environment, "
                                    "hooks off and fsmonitor off: it puts the work tree back where HEAD was after a refusal",
     ("loop_paths.py", "merged_config"): "git config --file <private copy> applies the settings a command wrote, already "
@@ -153,6 +155,18 @@ class EveryStartIsRouted(unittest.TestCase):
         for key in (("gitchange.py", "run_git"), ("blobs.py", "start")):
             self.assertNotIn(key, ALLOWED, "guard_scan's git can be pointed at a specs repo: it must be hardened")
 
+    @staticmethod
+    def asks_for_a_snapshot(call):
+        """A harden call that passes `snapshot=` with a value that is not a literal False, None or 0."""
+        values = [keyword.value for keyword in call.keywords if keyword.arg == "snapshot"]
+        return bool(values) and not any(isinstance(value, ast.Constant) and not value.value for value in values)
+
+    def test_a_harden_call_with_snapshot_false_does_not_count(self):
+        tree = ast.parse("harden(argv, None, env, snapshot=False)\nharden(argv, None, env, snapshot=True)\n"
+                         "harden(argv, None, env, snapshot='lenient')\nharden(argv, None, env)")
+        calls = [node.value for node in tree.body]
+        self.assertEqual([self.asks_for_a_snapshot(call) for call in calls], [False, True, True, False])
+
     def test_every_direct_git_call_site_asks_harden_for_a_snapshot(self):
         """P5c round 5: git reads a repository's own config at every command unless it runs on loop_paths' snapshot, so a
         call site that hardens an argv without `snapshot=` is raceable by a concurrent writer: it fails here."""
@@ -166,7 +180,7 @@ class EveryStartIsRouted(unittest.TestCase):
                 node = next(item for item in ast.walk(tree) if isinstance(item, ast.FunctionDef) and item.name == function)
                 calls = [call for call in ast.walk(node) if isinstance(call, ast.Call)
                          and getattr(call.func, "attr", getattr(call.func, "id", "")) == "harden"]
-                self.assertTrue(calls and all("snapshot" in [keyword.arg for keyword in call.keywords] for call in calls))
+                self.assertTrue(calls and all(self.asks_for_a_snapshot(call) for call in calls))
 
     def test_the_gates_bounded_runner_hardens_every_argv_before_it_starts_a_process(self):
         with open(os.path.join(SCRIPTS, "loop_gate.py"), encoding="utf-8") as handle:

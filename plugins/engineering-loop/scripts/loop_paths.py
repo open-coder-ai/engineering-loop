@@ -822,11 +822,17 @@ def plain_env(env, extra, argv=None, cwd=None):
     return full
 
 
+def is_git_entry(path):
+    """Return whether a `.git` entry is a git folder (it holds a HEAD) or a gitfile: an empty `.git` is passed over, as
+    git passes it over (and says "not a git repository")."""
+    return os.path.isfile(path) or os.path.isfile(os.path.join(path, "HEAD")) or os.path.islink(path)
+
+
 def work_top(folder):
     """Return the real top of the work tree a folder is in (the nearest parent holding a .git entry), None when none."""
     here = os.path.realpath(folder)
     while True:
-        if os.path.lexists(os.path.join(here, ".git")):
+        if is_git_entry(os.path.join(here, ".git")):
             return here
         parent = os.path.dirname(here)
         if parent == here:
@@ -854,7 +860,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
         if cleaned is None and snapshot == "lenient" and word not in ("init", "clone", *UNSUPPORTED):
             top = work_top(folder)  # a work checkout a session can write, read for a question: config not trusted
             if top is not None:
-                snap = Snapshot(top, word, strict=False)
+                snap = Snapshot(top, word, strict=False, raw="--raw" in argv)
                 SNAPSHOTS[snap.folder] = snap
                 lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={hooks_folder()}"]
                 return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
@@ -864,12 +870,12 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             return argv, plain_env(env, extra, argv, cwd)
         top = driver_checkout(folder) or specs_top(folder)
         snap = None
-        made_here = top is not None and os.path.lexists(os.path.join(top, ".git"))
+        made_here = top is not None and is_git_entry(os.path.join(top, ".git"))
         if snapshot and word not in ("init", "clone") and made_here:
             if word in UNSUPPORTED:
                 raise NotSet(f"git {word} is not run in {top} (a specs repo or a verify checkout): it keeps state in "
                              "the git folder that the loop's private copy of it cannot carry back. Run it yourself.")
-            snap = Snapshot(top, word)
+            snap = Snapshot(top, word, raw="--raw" in argv)
             SNAPSHOTS[snap.folder] = snap
         pin = pinned_in(folder) if word not in ("init", "clone") and snap is None else []
         return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
@@ -899,8 +905,8 @@ CHANGED_WHILE = ("a config of the repository was replaced while git ran in it; t
                  "driver clones it again (a program may have run if the replacement held a setting).")
 QUARANTINED = set()  # repositories whose config was replaced during a command: refused until cloned again
 SNAPSHOTS = {}  # private git folder -> the Snapshot a hardened command runs on, until finish or discard
-GITLINK_WORDS = frozenset({"add", "commit", "stash", "reset", "checkout", "switch", "restore", "rm", "mv", "merge",
-                           "pull"})
+GITLINK_WORDS = frozenset({"status", "diff", "add", "commit", "stash", "reset", "checkout", "switch", "restore", "rm",
+                           "mv", "merge", "pull"})
 CONFIG_FILE_WORDS = frozenset({"remote", "config", "gh"})  # commands that need the settings as the repo's own file
 UNSUPPORTED = frozenset({"worktree", "submodule", "gc", "maintenance", "repack", "prune", "stash", "bisect", "replace",
                          "filter-branch"})
@@ -1007,6 +1013,11 @@ def write_below(root, rel, data, shown):
                 os.unlink(names[-1], dir_fd=chain[-1])
             except FileNotFoundError:
                 pass
+            for depth in range(len(names) - 2, 1, -1):  # a folder the removal emptied goes too (refs/<kind> stays)
+                try:
+                    os.rmdir(names[depth], dir_fd=chain[depth])
+                except OSError:
+                    break
             return
         temporary = f".loop-{uuid.uuid4().hex[:10]}"
         descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644, dir_fd=chain[-1])
@@ -1020,38 +1031,32 @@ def write_below(root, rel, data, shown):
             os.close(descriptor)
 
 
-def index_has_gitlink(data):
-    """Return whether git's index bytes (versions 2 to 4) hold a gitlink (a nested repository's commit): the commands
-    that refresh the index (add, commit -a) then run `git status` inside that repository, whose own config is not
-    the loop's to trust."""
+def scan_index(data):
+    """Return (has a gitlink, has an unmerged path) of git's index bytes (versions 2 to 4). A gitlink is a nested
+    repository's commit: the commands that refresh the index would run `git status` inside it, with that repository's
+    own config. An unmerged path (a stage over 0) is a conflict. An index it cannot read to the end counts as both."""
     if data[:4] != b"DIRC" or len(data) < 12:
-        return False
+        return False, False
     version, count = struct.unpack(">II", data[4:12])
-    position = 12
+    position, gitlink, unmerged = 12, False, False
     try:
         for _ in range(count):
             mode, = struct.unpack(">I", data[position + 24:position + 28])
             flags, = struct.unpack(">H", data[position + 60:position + 62])
-            if mode >> 12 == 0o16:
-                return True
+            gitlink = gitlink or mode >> 12 == 0o16
+            unmerged = unmerged or bool(flags & 0x3000)
             head = position + 62 + (2 if flags & 0x4000 else 0)
             if version == 4:
-                shift = result = 0
-                while True:  # the offset-encoded count of bytes dropped from the previous name
-                    byte = data[head]
+                while data[head] & 0x80:  # the offset-encoded count of bytes dropped from the previous name
                     head += 1
-                    result |= (byte & 0x7F) << shift
-                    if not byte & 0x80:
-                        break
-                    shift += 7
-                position = data.index(b"\0", head) + 1
+                position = data.index(b"\0", head + 1) + 1
             else:
                 length = flags & 0xFFF
                 end = head + length if length < 0xFFF else data.index(b"\0", head)
                 position = position + ((end - position + 8) & ~7)
     except (struct.error, IndexError, ValueError):
-        return True  # an index the loop cannot read to the end is not trusted
-    return False
+        return True, True
+    return gitlink, unmerged
 
 
 class Snapshot:
@@ -1062,11 +1067,11 @@ class Snapshot:
     With `strict` False (a work checkout read only for a question) a setting outside the allow-list is dropped, not
     refused."""
 
-    def __init__(self, top, word, strict=True):
+    def __init__(self, top, word, strict=True, raw=False):
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
         folders = git_dirs(top)
         self.top, self.word, self.real, self.common = top, word, folders[0], folders[-1]
-        self.strict = strict
+        self.strict, self.raw = strict, raw  # raw: a diff of two commits (--raw), which never looks into a work tree
         self.config = regular_bytes(os.path.join(self.common, "config"), top) or b""
         pairs = parsed_config(self.config)
         if pairs is None:
@@ -1091,9 +1096,10 @@ class Snapshot:
         root = os.open(self.folder, OPEN_DIR)
         real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
         try:
-            # git's own config file: empty (the settings go in git's environment, so there is no file to swap) except
-            # for the commands that need the settings in the repository's own file (`git remote` ignores the others)
-            self.create(root, "config", self.config if self.word in CONFIG_FILE_WORDS else b"")
+            # git's own config file: only the repository format (git reads that from the file alone: a sha256 repository
+            # needs it); the other settings go in git's environment, so there is little to swap. The commands that need
+            # the settings in the repository's own file (`git remote` ignores the others) get the checked bytes.
+            self.create(root, "config", self.config if self.word in CONFIG_FILE_WORDS else self.skeleton())
             for name in SNAP_FILES:
                 base = real if name in ("HEAD", "index") else common
                 data = read_below(base, name, os.path.join(self.base(name), name))
@@ -1101,9 +1107,12 @@ class Snapshot:
                     raise NotSet(f"{os.path.join(self.real, 'HEAD')} is not `ref: refs/heads/<branch>` or a commit id "
                                  "the loop carries; no git runs in it.")
                 self.originals[name] = data
-                if name == "index" and data and self.word in GITLINK_WORDS and index_has_gitlink(data):
+                if (name == "index" and data and self.word in GITLINK_WORDS and not (self.word == "diff" and self.raw)
+                        and scan_index(data)[0]):
                     raise NotSet(f"git {self.word} in {self.top} is not run while the index holds a gitlink (a nested "
-                                 "repository): it would run `git status` inside it, with that repository's own config.")
+                                 "repository, a submodule): it would run `git status` inside it, with that "
+                                 "repository's own config, and any answer without it would call a changed submodule "
+                                 "clean.")
                 if data is not None:
                     self.create(root, name, data)
                     kept = os.lstat(os.path.join(self.base(name), name))
@@ -1136,6 +1145,16 @@ class Snapshot:
                     os.close(info)
         finally:
             os.close(objects)
+
+    def skeleton(self):
+        """Return the private config's bytes: the repository format version and the extensions, nothing else."""
+        lines = ["[core]"]
+        lines += [f"\trepositoryformatversion = {value}" for key, value in self.entries
+                  if key.lower() == "core.repositoryformatversion"]
+        lines.append("[extensions]")
+        lines += [f"\t{key[len('extensions.'):]} = {value}" for key, value in self.entries
+                  if key.lower().startswith("extensions.")]
+        return ("\n".join(lines) + "\n").encode("utf-8")
 
     @staticmethod
     def head_ok(data):
@@ -1185,8 +1204,6 @@ class Snapshot:
         exclude = os.path.join(self.common, "info", "exclude")
         entries = [*self.entries, *([("core.excludesfile", exclude)] if os.path.isfile(exclude) else [])]
         entries.extend((("gc.auto", "0"), ("maintenance.auto", "false"), ("submodule.recurse", "false")))
-        if self.word in ("status", "diff"):  # no descent into a nested repository that appeared after the guard looked
-            entries.extend((("diff.ignoresubmodules", "dirty"), ("status.ignoresubmodules", "dirty")))
         found = {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
                  os.path.join(self.folder, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES":
                  os.path.join(self.common, "objects"), "GIT_OPTIONAL_LOCKS": "0",
@@ -1252,7 +1269,11 @@ class Snapshot:
     def objects(self, common):
         """Copy the objects the command wrote into the real object folder through descriptors (no link followed at any
         level; names checked; an existing file kept)."""
-        root = open_below(os.open(self.folder, OPEN_DIR), "objects")
+        folder = os.open(self.folder, OPEN_DIR)
+        try:
+            root = open_below(folder, "objects")
+        finally:
+            os.close(folder)
         target = open_below(common, "objects")
         try:
             for name in sorted(os.listdir(root)):
@@ -1380,6 +1401,12 @@ class Snapshot:
         except (NotSet, OSError, subprocess.SubprocessError):
             pass  # nothing more can be done: the refusal that follows names what was left
 
+    def undo_unmerged(self):
+        """Undo a command that left unmerged paths and no state file to abort from, in the private folder."""
+        env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
+        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top, "reset",
+                 "--merge", "-q"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+
     def finish(self):
         """Apply what the command changed (a config only if its settings pass the allow-list), then delete the folder.
         The objects are copied first and every change is checked before one is written, so a refusal at any point leaves
@@ -1400,11 +1427,18 @@ class Snapshot:
                         else CHANGED_WHILE)
                 self.rollback()
                 raise NotSet(f"{what} {self.top}")
+            after = regular_bytes(os.path.join(self.folder, "index"), self.top) or b""
+            if after != (self.originals.get("index") or b"") and scan_index(after)[1]:
+                self.undo_unmerged()
+                raise NotSet(f"git {self.word} in {self.top} left unmerged paths (a conflict, `merge --squash` "
+                             "included). It was undone in the loop's private copy (`reset --merge`): the work tree, "
+                             "refs and index are as before and nothing it did is applied.")
             real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
             try:
                 try:
                     self.objects(common)
                     changes = self.changes(real, common)
+                    changes.sort(key=lambda change: change[1] is not None)  # removals first (a branch becomes a folder)
                     for rel, data, descriptor in changes:
                         self.sync(rel, data, descriptor, apply=False)
                     for rel, data, descriptor in changes:
@@ -1423,7 +1457,8 @@ class Snapshot:
         config first (refused when its settings are outside the allow-list)."""
         found = []
         written = self.private_config() or b""
-        if written.strip() and written != self.config:
+        base = self.config if self.word in CONFIG_FILE_WORDS else self.skeleton()
+        if written.strip() and written != base:
             if self.word in CONFIG_FILE_WORDS:
                 planted = bytes_refusal(written, os.path.join(self.folder, "config"), self.top, self.common)
                 if planted:
