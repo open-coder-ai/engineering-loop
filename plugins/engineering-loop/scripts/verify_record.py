@@ -42,8 +42,6 @@ NOT_PASSED = {  # a count outside every recognised summary, by the unittest outc
     "unexpected successes": (re.compile(r"\b([0-9]+)\s+unexpected successes\b"),
                              re.compile(r"\bunexpected successes\s*[:=]\s*([0-9]+)\b")),
 }
-OUTCOME = r"[0-9]+\s+(?:tests?\s+)?[a-z]+(?:\s+[a-z]+)?"
-PASS_CLAUSE = re.compile(rf"(?:{OUTCOME}\s*,\s*)*[0-9]+\s+(?:tests?\s+)?(?:passed|passing|pass)\b(?:\s*,\s*{OUTCOME})*")
 SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
 CASE_START = re.compile(r"(?<!\S)(?=(\S+)(\s+)passed\b)")  # at a word start only, so linear
 GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
@@ -370,6 +368,142 @@ def unittest_passes(text):
     return "".join(parts) + text[last:], passes, None
 
 
+def _pass_clause_comma(text, pos):
+    """Return the index after optional spaces, a comma and spaces at pos, or None."""
+    n, index = len(text), pos
+    while index < n and text[index] == " ":
+        index += 1
+    if index >= n or text[index] != ",":
+        return None
+    index += 1
+    while index < n and text[index] == " ":
+        index += 1
+    return index
+
+
+def _pass_clause_outcome_end(text, pos):
+    """Return the end index of one comma-separated outcome token (see the old PASS_CLAUSE prefix), or pos."""
+    n, index = len(text), pos
+    if index >= n or not text[index].isdigit():
+        return pos
+    while index < n and text[index].isdigit():
+        index += 1
+    if index == pos or index >= n or text[index] != " ":
+        return pos
+    index += 1
+    if text.startswith("tests ", index) and index + 6 < n and text[index + 6].islower():
+        index += 6
+    elif text.startswith("test ", index) and index + 5 < n and text[index + 5].islower():
+        index += 5
+    if index >= n or not text[index].islower():
+        return pos
+    while index < n and text[index].islower():
+        index += 1
+    if index < n and text[index] == " " and index + 1 < n and text[index + 1].islower():
+        index += 1
+        while index < n and text[index].islower():
+            index += 1
+    return index
+
+
+def _pass_clause_core_end(text, pos):
+    """Return the end index of a 'N (tests )?(passed|passing|pass)' core, or pos when there is none."""
+    n, index = len(text), pos
+    if index >= n or not text[index].isdigit():
+        return pos
+    while index < n and text[index].isdigit():
+        index += 1
+    if index == pos or index >= n or text[index] != " ":
+        return pos
+    index += 1
+    if text.startswith("tests ", index) and index + 6 < n and text[index + 6].islower():
+        index += 6
+    elif text.startswith("test ", index) and index + 5 < n and text[index + 5].islower():
+        index += 5
+    for word in ("passed", "passing", "pass"):
+        if text.startswith(word, index) and (index + len(word) >= n or not text[index + len(word)].isalpha()):
+            return index + len(word)
+    return pos
+
+
+def _pass_clause_prefix_ok(text, start, end):
+    """Return whether text[start:end] is zero or more outcome tokens each ending with a comma."""
+    pos = start
+    while pos < end:
+        found = _pass_clause_outcome_end(text, pos)
+        if found <= pos or found > end:
+            return False
+        comma = _pass_clause_comma(text, found)
+        if comma is None or comma > end:
+            return False
+        pos = comma
+    return pos == end
+
+
+def _pass_clause_suffix_end(text, pos):
+    """Return the end index after zero or more comma-separated outcome tokens following a pass core."""
+    cur = pos
+    while True:
+        comma = _pass_clause_comma(text, cur)
+        if comma is None:
+            break
+        found = _pass_clause_outcome_end(text, comma)
+        if found == comma:
+            break
+        cur = found
+    return cur
+
+
+def _pass_clause_cores(text):
+    """Yield (start, end) for each pass-core substring in text, left to right."""
+    pos, n = 0, len(text)
+    while pos < n:
+        if text[pos].isdigit():
+            end = _pass_clause_core_end(text, pos)
+            if end > pos:
+                yield pos, end
+            pos = end if end > pos else pos + 1
+        else:
+            pos += 1
+
+
+def _pass_clause_span(text, start, cores):
+    """Return the PASS_CLAUSE match at start, as (start, end), or None (same spans the old regex replaced)."""
+    if not cores:
+        return None
+    index = len(cores) - 1
+    while index >= 0 and cores[index][0] < start:
+        index -= 1
+    if index < 0:
+        return None
+    pos, core_end = cores[index]
+    if _pass_clause_prefix_ok(text, start, pos):
+        return (start, _pass_clause_suffix_end(text, core_end))
+    for earlier in range(index - 1, -1, -1):
+        pos, core_end = cores[earlier]
+        if pos < start:
+            break
+        if _pass_clause_prefix_ok(text, start, pos):
+            return (start, _pass_clause_suffix_end(text, core_end))
+    return None
+
+
+def strip_pass_clauses(text):
+    """Replace every pass-count clause (the old PASS_CLAUSE regex) with a space; linear in len(text)."""
+    cores = list(_pass_clause_cores(text))
+    parts, index, n = [], 0, len(text)
+    while index < n:
+        if text[index].isdigit():
+            span = _pass_clause_span(text, index, cores)
+            if span:
+                parts.append(" ")
+                index = span[1]
+                continue
+        parts.append(text[index])
+        index += 1
+    return "".join(parts)
+
+
 def unittest_total(text, units):
     """Return (the unittest summaries' ordinary passes, why not), each summary read on its own.
 
@@ -379,7 +513,7 @@ def unittest_total(text, units):
     """
     if not units:
         return 0, None
-    outside, stated = PASS_CLAUSE.sub(" ", text), set().union(*(kinds for _, kinds in units))
+    outside, stated = strip_pass_clauses(text), set().union(*(kinds for _, kinds in units))
     off = sum(int(found) for kind, patterns in NOT_PASSED.items() if kind not in stated
               for pattern in patterns for found in pattern.findall(outside))
     total = sum(passes for passes, _ in units) - off
