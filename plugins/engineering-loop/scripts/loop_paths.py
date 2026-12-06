@@ -1147,9 +1147,9 @@ class Snapshot:
         """Return the environment variables that point git at the private folder, with the checked config entries."""
         exclude = os.path.join(self.common, "info", "exclude")
         entries = [*self.entries, *([("core.excludesfile", exclude)] if os.path.isfile(exclude) else [])]
-        entries.extend((("gc.auto", "0"), ("maintenance.auto", "false"),  # nothing runs on after the folder is gone
-                        ("diff.ignoresubmodules", "all"), ("status.ignoresubmodules", "all"),  # no descent into a
-                        ("submodule.recurse", "false")))  # nested repository that appeared after the guard looked
+        entries.extend((("gc.auto", "0"), ("maintenance.auto", "false"), ("submodule.recurse", "false")))
+        if self.word in ("status", "diff"):  # no descent into a nested repository that appeared after the guard looked
+            entries.extend((("diff.ignoresubmodules", "dirty"), ("status.ignoresubmodules", "dirty")))
         found = {"GIT_DIR": self.folder, "GIT_WORK_TREE": self.top, "GIT_OBJECT_DIRECTORY":
                  os.path.join(self.folder, "objects"), "GIT_ALTERNATE_OBJECT_DIRECTORIES":
                  os.path.join(self.common, "objects"), "GIT_OPTIONAL_LOCKS": "0",

@@ -273,7 +273,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
     on the checkout's own `.git` 0, 0, 0; 1, 1, 0. So the rate depends on the machine and the watcher and is not zero. A
     nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
     its planted filter in 100 of 100 before this change and 0 of 100, three repeats each, now (`status.ignoreSubmodules`
-    and `diff.ignoreSubmodules` are `all` in the command's settings); add, commit and the other commands that refresh the
+    and `diff.ignoreSubmodules` are `dirty` in the settings of those two commands, so git never runs `git status` inside it); add, commit and the other commands that refresh the
     index are refused while the index holds a gitlink, so that case needs a gitlink the loop did not see. A writer on the
     real `.git/config` alone: 0 of 100, three repeats, for a checkout and for the specs repo. The proper fix is an
     operating-system boundary: a mount and user namespace in which the private folder exists only for the command
