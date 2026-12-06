@@ -540,6 +540,7 @@ class LinksInTheGitFolder(Special):
 
     def test_a_pipe_as_objects_info_alternates_is_refused_before_git_runs(self):
         checkout = self.prepare()
+        loop_paths.account_args(checkout)  # asked while the folder is whole: that read is bounded on its own (10 seconds)
         info = os.path.join(checkout, ".git", "objects", "info")
         os.makedirs(info, exist_ok=True)
         os.mkfifo(os.path.join(info, "alternates"))
