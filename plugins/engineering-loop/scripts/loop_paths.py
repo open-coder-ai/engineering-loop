@@ -850,19 +850,19 @@ HEX_ID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
 def reads_no_work_tree(argv, word):
-    """Return whether a `git diff` never looks into a work tree, so a gitlink in the index cannot make it run
-    `git status` in a nested repository: `--cached` or `--staged`, `--raw` as the first option, or exactly two
-    full commit ids."""
+    """Return whether a `git diff` provably never looks into a work tree, so a gitlink in the index cannot make it run
+    `git status` in a nested repository: `--cached` or `--staged`, or exactly two full commit ids (whatever options or
+    a `--` pathspec follow). `--raw` is no proof: `diff --raw` and `diff --raw HEAD` compare against the work tree."""
     if word != "diff" or word not in argv:
         return False
     rest = [str(item) for item in argv[argv.index(word) + 1:] if str(item) not in NEUTRAL_DIFF_OPTIONS]
-    if "--" in rest:
-        rest = rest[:rest.index("--")] + ["--"]  # a pathspec after `--` never names a revision
-    if any(item in ("--cached", "--staged") for item in rest):
+    if "--no-index" in rest:
+        return False
+    before = rest[:rest.index("--")] if "--" in rest else rest  # what follows `--` is a pathspec, never an option
+    if any(item in ("--cached", "--staged") for item in before):
         return True
-    if rest[:1] == ["--raw"]:
-        return True
-    return len(rest) == 2 and all(HEX_ID.match(item) for item in rest)
+    revisions = [item for item in before if not item.startswith("-")]
+    return len(revisions) == 2 and all(HEX_ID.match(item) for item in revisions)
 
 
 def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
@@ -885,7 +885,8 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
         if cleaned is None and snapshot == "lenient" and word not in ("init", "clone", *UNSUPPORTED):
             top = work_top(folder)  # a work checkout a session can write, read for a question: config not trusted
             if top is not None:
-                snap = Snapshot(top, word, strict=False, raw=reads_no_work_tree(argv, word))
+                snap = Snapshot(top, word, strict=False, raw=reads_no_work_tree(argv, word),
+                                read_only=is_read_form(word, argv))
                 SNAPSHOTS[snap.folder] = snap
                 lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={hooks_folder()}"]
                 return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
@@ -900,7 +901,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             if word in UNSUPPORTED:
                 raise NotSet(f"git {word} is not run in {top} (a specs repo or a verify checkout): it keeps state in "
                              "the git folder that the loop's private copy of it cannot carry back. Run it yourself.")
-            snap = Snapshot(top, word, raw=reads_no_work_tree(argv, word))
+            snap = Snapshot(top, word, raw=reads_no_work_tree(argv, word), read_only=is_read_form(word, argv))
             SNAPSHOTS[snap.folder] = snap
         pin = pinned_in(folder) if word not in ("init", "clone") and snap is None else []
         return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
@@ -942,8 +943,30 @@ PACKED = re.compile(r"^pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes|
 SNAP_FILES = ("HEAD", "packed-refs", "index", "shallow")
 
 
-PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._@+-]*$")  # one folder or file name of a ref or an object the loop carries
-BRANCH = re.compile(r"^(?!.*(?:\.\.|//|@\{|\.lock(?:/|$)))[A-Za-z0-9][A-Za-z0-9._/@+-]*[A-Za-z0-9_+-]$")
+REF_FORBIDDEN = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
+
+
+class Part:
+    """One folder or file name of a ref (git's own rules, `git check-ref-format`: no control character, space, ~ ^ : ?
+    * [ or backslash, no `..` or `@{`, nothing that starts with a dot or ends with `.lock`) or of a git folder file."""
+
+    @staticmethod
+    def match(name):
+        """Return whether a name is one the loop carries; every traversal form (`.`, `..`, a slash) is excluded."""
+        return (bool(name) and not name.startswith(".") and not name.endswith(".lock") and "/" not in name
+                and ".." not in name and "@{" not in name and REF_FORBIDDEN.search(name) is None)
+
+
+PART = Part()
+
+
+def ref_ok(name):
+    """Return whether a full ref name (`refs/heads/x`) is valid as `git check-ref-format` has it: every component passes
+    PART, no trailing dot, not the single `@`, at least two components."""
+    parts = name.split("/")
+    return len(parts) > 1 and name != "@" and not name.endswith(".") and all(PART.match(part) for part in parts)
+
+
 HEAD_TEXT = re.compile(r"^(?:ref: (refs/(?:heads|remotes|tags)/[^\0\n]+)|([0-9a-f]{40}|[0-9a-f]{64}))\n?$")
 OPEN_DIR = os.O_RDONLY | (0 if os.name == "nt" else os.O_DIRECTORY | os.O_NOFOLLOW)
 
@@ -955,7 +978,7 @@ DEADLINE = []  # monotonic times by which the driver git command being run must 
 def within_deadline(seconds):
     """For the length of a with block, every wait the loop makes for a driver git command (the lock, the snapshot, the
     sync-back) counts against the caller's own time limit."""
-    DEADLINE.append(time.monotonic() + seconds)
+    DEADLINE.append(float("inf") if seconds is None else time.monotonic() + seconds)  # None: no limit
     try:
         yield
     finally:
@@ -1026,6 +1049,8 @@ def walk_below(parent, shown, rel="", skip=False):
             finally:
                 os.close(child)
         elif stat.S_ISREG(info.st_mode):
+            if rel.startswith("refs/") and not ref_ok(f"{rel}{name}"):
+                raise NotSet(f"{where} has a name the loop does not carry; no git runs on it.")
             data = read_below(parent, name, where)
             if data is not None:
                 yield f"{rel}{name}", data
@@ -1037,6 +1062,8 @@ def write_below(root, rel, data, shown):
     """Write a file (or delete it with data None) at a relative path below an open folder, through the folder
     descriptors one component at a time, never following a link."""
     names = rel.split("/")
+    if rel.startswith("refs/") and not ref_ok(rel) or any(name in ("", ".", "..") for name in names):
+        raise NotSet(f"{shown}/{rel} has a name the loop does not carry; nothing was written there.")
     chain = [root]
     try:
         for name in names[:-1]:
@@ -1078,12 +1105,32 @@ READERS = frozenset({"status", "diff", "log", "show", "rev-parse", "rev-list", "
                      "count-objects", "verify-commit", "ls-remote", "fsck"})
 
 
-def take_lock(real, word):
+INDEX_WRITERS = frozenset({"add", "commit", "checkout", "switch", "restore", "reset", "rm", "mv", "merge", "pull",
+                           "rebase", "cherry-pick", "revert", "stash", "apply", "am", "clean", "read-tree",
+                           "update-index"})
+MOVERS = frozenset({"checkout", "switch", "restore", "reset", "merge", "pull", "rebase", "cherry-pick", "revert", "am"})
+SYMBOLIC_READ_OPTIONS = ("-q", "--quiet", "--short", "--recurse", "--no-recurse")
+WAIT_NOTICE, WAIT_AGAIN = 2.0, 30.0  # seconds of waiting for the lock before one line says so, then how often
+
+
+def is_read_form(word, argv):
+    """Return whether this command is one that cannot write: a reader, or the read form of `symbolic-ref` (one name and
+    no -d or -m: `symbolic-ref HEAD`, `-q`, `--short`)."""
+    if word in READERS:
+        return True
+    if word != "symbolic-ref" or word not in argv:
+        return False
+    rest = [str(item) for item in argv[argv.index(word) + 1:]]
+    names = [item for item in rest if item not in SYMBOLIC_READ_OPTIONS]
+    return len(names) == 1 and not names[0].startswith("-")
+
+
+def take_lock(real, word, read_only=False):
     """Hold a lock, in the loop's home (never in the repository), for a command that may change the repository: two
     driver processes then write one after the other, as git's own `index.lock` makes them, instead of one finding at the
     end that the other changed what it was to write. Readers take none. Returns the open descriptor (None for a reader
     or where there is no flock); waits within the call's deadline."""
-    if fcntl is None or word in READERS:
+    if fcntl is None or word in READERS or read_only:
         return None
     folder = os.path.join(home(), "git-locks")
     try:
@@ -1094,7 +1141,8 @@ def take_lock(real, word):
     except OSError as error:  # a folder or a link where the lock file should be
         raise NotSet(f"the lock file for {real} in {folder} cannot be opened ({error.strerror}); remove what is in "
                      "its place and run the step again.") from error
-    cap = time.monotonic() + GIT_LIMIT  # a caller with no deadline of its own still never waits for ever
+    began = time.monotonic()
+    cap, said = began + GIT_LIMIT, 0.0  # a caller with no deadline of its own still never waits for ever
     try:
         while True:
             try:
@@ -1102,8 +1150,14 @@ def take_lock(real, word):
                 return descriptor
             except OSError:
                 check_deadline()
+                waited = time.monotonic() - began
                 if time.monotonic() > cap:
                     raise subprocess.TimeoutExpired("git", GIT_LIMIT)
+                if waited >= WAIT_NOTICE and (not said or waited - said >= WAIT_AGAIN):
+                    said = waited
+                    sys.stderr.write(f"loop: git {word} waits for the lock file {os.path.join(folder, name)} (another "
+                                     f"git command is changing {real}); waited {int(waited)} s\n")
+                    sys.stderr.flush()
                 time.sleep(0.02)
     except BaseException:
         os.close(descriptor)
@@ -1149,7 +1203,7 @@ class Snapshot:
     With `strict` False (a work checkout read only for a question) a setting outside the allow-list is dropped, not
     refused."""
 
-    def __init__(self, top, word, strict=True, raw=False):
+    def __init__(self, top, word, strict=True, raw=False, read_only=False):
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
         folders = git_dirs(top)
         self.top, self.word, self.real, self.common = top, word, folders[0], folders[-1]
@@ -1165,18 +1219,58 @@ class Snapshot:
         self.entries = [(key, value) for key, value in pairs if ALLOWED_KEYS.match(key)
                         and not (LOCATES.match(key) and HELPER.search(value))]
         self.signature = config_signature(top)
-        self.lock = take_lock(self.common, word)
+        self.lock = take_lock(self.common, word, read_only)
         self.folder = tempfile.mkdtemp(prefix="loop-git-")
-        self.originals = {}
+        self.originals, self.modes = {}, {}
         try:
+            self.refuse_held_index()
             self.fill()
         except BaseException:
             shutil.rmtree(self.folder, ignore_errors=True)
             self.release()
             raise
 
+    def refuse_held_index(self):
+        """Refuse a command that changes the index while a real `index.lock` is there, as git itself does (the private
+        copy has none, so git would not see it)."""
+        lock = os.path.join(self.real, "index.lock")
+        if self.word in INDEX_WRITERS and os.path.lexists(lock):
+            raise NotSet(f"fatal: Unable to create '{lock}': File exists.\n\nAnother git process seems to be "
+                         "running in this repository, e.g.\nan editor opened by 'git commit'. Please make sure all "
+                         "processes\nare terminated then try again. If it still fails, a git process\nmay have crashed "
+                         "in this repository earlier:\nremove the file manually to continue.")
+
+    def remember_modes(self):
+        """Note the mode of each work-tree file that is not an ordinary 0644 or 0755, for a command that may rewrite
+        files, so a rollback puts it back (git writes a new file with the default mode)."""
+        for folder, names, files in os.walk(self.top):
+            check_deadline()
+            names[:] = [name for name in names if name != ".git" and not os.path.islink(os.path.join(folder, name))]
+            for name in files:
+                path = os.path.join(folder, name)
+                try:
+                    info = os.lstat(path)
+                except OSError:
+                    continue
+                if stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) not in (0o644, 0o755):
+                    self.modes[path] = stat.S_IMODE(info.st_mode)
+            if len(self.modes) > 100000:
+                break
+
+    def restore_modes(self):
+        """Put back the modes noted before the command on the files that still exist."""
+        for path, mode in self.modes.items():
+            try:
+                info = os.lstat(path)
+                if stat.S_ISREG(info.st_mode) and stat.S_IMODE(info.st_mode) != mode:
+                    os.chmod(path, mode)
+            except OSError:
+                pass
+
     def fill(self):
         """Copy what git needs into the private folder and remember each file as it was."""
+        if self.word in MOVERS:
+            self.remember_modes()
         root = os.open(self.folder, OPEN_DIR)
         real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
         try:
@@ -1191,14 +1285,15 @@ class Snapshot:
                     raise NotSet(f"{os.path.join(self.real, 'HEAD')} is not `ref: refs/heads/<branch>` or a commit id "
                                  "the loop carries; no git runs in it.")
                 self.originals[name] = data
-                if name == "index" and data and self.word in GITLINK_WORDS and not (self.word == "diff" and self.raw):
+                if (name == "index" and data and self.strict and self.word in GITLINK_WORDS
+                        and not (self.word == "diff" and self.raw)):
                     gitlink, _, readable = scan_index(data, self.hash_length())
                     if not readable:
                         raise NotSet(f"git {self.word} in {self.top} is not run: the loop cannot read the index to the "
                                      "end (an object format or index version it does not know), so it cannot tell "
                                      "whether it holds a gitlink.")
-                if (name == "index" and data and self.word in GITLINK_WORDS and not (self.word == "diff" and self.raw)
-                        and gitlink):
+                if (name == "index" and data and self.strict and self.word in GITLINK_WORDS
+                        and not (self.word == "diff" and self.raw) and gitlink):
                     raise NotSet(f"git {self.word} in {self.top} is not run while the index holds a gitlink (a nested "
                                  "repository, a submodule): it would run `git status` inside it, with that "
                                  "repository's own config, and any answer without it would call a changed submodule "
@@ -1256,7 +1351,7 @@ class Snapshot:
     def head_ok(data):
         """Return whether HEAD's text is a symbolic ref the loop carries or a commit id."""
         found = HEAD_TEXT.match(data.decode("utf-8", "replace"))
-        return bool(found) and (found.group(2) is not None or bool(BRANCH.match(found.group(1)[len("refs/"):])))
+        return bool(found) and (found.group(2) is not None or ref_ok(found.group(1)))
 
     def base(self, rel):
         """Return the real folder a file of the private folder belongs to: HEAD and the index to the git folder, the
@@ -1489,13 +1584,13 @@ class Snapshot:
         work tree and the (private) index back to the commit HEAD was at, keeping any local change (`reset --keep`)."""
         try:
             before, after = self.resolve(self.originals), self.resolve(self.private_now())
-            if not before or before == after:
-                return
-            env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
-            RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top,
-                     "reset", "--keep", "-q", before], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
+            if before and before != after:
+                env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
+                RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top,
+                         "reset", "--keep", "-q", before], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
         except (NotSet, OSError, subprocess.SubprocessError):
             pass  # nothing more can be done: the refusal that follows names what was left
+        self.restore_modes()
 
     def undone(self):
         """Return what can be said after an undo: checked against the state before the command, never assumed."""

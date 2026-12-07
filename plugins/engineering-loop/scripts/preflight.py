@@ -75,8 +75,13 @@ def read(path):
         return None
 
 
+NO_LIMIT = 10 ** 8  # seconds: a call with no timeout still goes through the same bounded wait
+
+
 def run(argv, cwd, timeout=120, env=None, shell=False):
-    """Run a command with no input in its own process group; return (exit code, output), or (None, the reason)."""
+    """Run a command with no input in its own process group; return (exit code, output), or (None, the reason). A
+    `timeout` of None is no limit."""
+    wait = NO_LIMIT if timeout is None else timeout
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
     made = set(loop_paths.SNAPSHOTS)
     if not shell:
@@ -99,7 +104,7 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
         except OSError as error:
             return None, error.strerror or "it could not start"
         try:
-            out, _ = project_run.communicate(process, timeout)
+            out, _ = project_run.communicate(process, wait)
         except subprocess.TimeoutExpired:
             project_run.end_group(process)
             try:

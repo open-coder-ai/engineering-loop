@@ -942,35 +942,60 @@ class Regressions(Special):
             gitchange.run_git(checkout, "rev-parse", "HEAD")
         self.assertLess(time.monotonic() - began, 20)
 
-    def gitlinked(self, name):
-        """A repository whose index holds a gitlink to a commit that is not checked out (an uninitialised submodule)."""
-        folder = os.path.join(self.scratch, name)
-        os.makedirs(folder)
-        self.plain(folder, "init", "-q", "-b", "main")
-        write(folder, "a.txt", "a\n")
-        self.plain(folder, "add", "-A")
-        self.plain(folder, "commit", "-qm", "one")
+    def gitlinked(self):
+        """A verify checkout (untrusted) whose index holds a gitlink to a commit not checked out (an uninitialised
+        submodule)."""
+        folder = self.prepare()
         commit = self.plain(folder, "rev-parse", "HEAD").stdout.strip()
         self.plain(folder, "update-index", "--add", "--cacheinfo", f"160000,{commit},component")
         return folder
 
+    def ask(self, folder, *args):
+        """Run a git command in an untrusted checkout through the loop; return its exit code or "refused"."""
+        try:
+            return loop_paths.run_in(folder, list(args), capture_output=True, text=True, check=False).returncode
+        except loop_paths.NotSet:
+            return "refused"
+
     def test_an_uninitialised_gitlink_is_refused_for_the_listed_commands_exactly_as_an_initialised_one_is(self):
-        folder = self.gitlinked("uninit")
+        folder = self.gitlinked()
         for word in ("status", "diff", "add", "commit", "checkout", "reset", "rm", "merge"):
-            with self.subTest(word=word), self.assertRaises(SystemExit):
-                loop_git.git(folder, word)
-        self.assertEqual(loop_git.git(folder, "log", "--oneline").returncode, 0)
-        self.assertEqual(loop_git.git(folder, *loop_git.DIFF, "--cached").returncode, 0)
+            with self.subTest(word=word):
+                self.assertEqual(self.ask(folder, word), "refused")
+        self.assertEqual(self.ask(folder, "log", "--oneline"), 0)
+        self.assertEqual(self.ask(folder, "diff", "--cached"), 0)
 
     def test_a_diff_is_exempt_from_the_gitlink_refusal_only_when_it_cannot_look_into_the_work_tree(self):
-        folder = self.gitlinked("exempt")
+        folder = self.gitlinked()
         head = self.plain(folder, "rev-parse", "HEAD").stdout.strip()
-        for args in (("--raw",), ("--cached", "--stat"), (head, head)):
+        for args in (("--cached", "--stat"), ("--staged",), (head, head), ("--stat", head, head),
+                     ("--name-only", head, head), (head, head, "--"), (head, head, "--", "a.txt")):
+            with self.subTest(exempt=args):
+                self.assertEqual(self.ask(folder, "diff", *args), 0)
+        for args in ((), ("--raw",), ("--raw", "HEAD"), ("--stat", "--raw"), ("HEAD",), ("HEAD", "--", "--raw")):
+            with self.subTest(refused=args):
+                self.assertEqual(self.ask(folder, "diff", *args), "refused")
+
+    def test_the_user_s_own_work_checkout_with_a_clean_submodule_keeps_status_and_diff(self):
+        library = os.path.join(self.scratch, "lib10")
+        os.makedirs(library)
+        self.plain(library, "init", "-q")
+        write(library, "part.txt", "one\n")
+        self.plain(library, "add", "-A")
+        self.plain(library, "commit", "-qm", "library")
+        work = os.path.join(self.scratch, "work10")
+        os.makedirs(work)
+        self.plain(work, "init", "-q", "-b", "main")
+        write(work, "a.txt", "a\n")
+        self.plain(work, "add", "-A")
+        self.plain(work, "commit", "-qm", "one")
+        self.plain(work, "-c", "protocol.file.allow=always", "submodule", "add", "-q", library, "component")
+        self.plain(work, "commit", "-qm", "submodule")
+        write(work, "a.txt", "changed\n")
+        for args in (("status", "--porcelain"), (*loop_git.DIFF,), (*loop_git.DIFF, "--stat")):
             with self.subTest(args=args):
-                self.assertEqual(loop_git.git(folder, *loop_git.DIFF, *args).returncode, 0)
-        for args in (("--stat", "--raw"), ("--name-only", "--raw", "HEAD"), ("HEAD", "--", "--raw")):
-            with self.subTest(args=args), self.assertRaises(SystemExit):
-                loop_git.git(folder, *loop_git.DIFF, *args)
+                self.assertEqual(loop_git.git(work, *args).stdout, self.plain(work, *args[:1], *args[1:]).stdout
+                                 if args[0] == "status" else self.plain(work, "diff", *args[1:]).stdout)
 
     def test_a_symbolic_ref_that_writes_a_ref_is_serialised_and_takes_the_lock(self):
         checkout = self.prepare()
@@ -997,6 +1022,124 @@ class Regressions(Special):
                 loop_paths.take_lock(real, "add")
         finally:
             os.rmdir(path)
+
+    ODD_NAMES = ("fix#123", "a=b", "a,b", "a&b", "a'b", "a(b)", "a!b", "a$b", "a;b", "a{b", "a%b", "caf\u00e9", "x/y#1")
+
+    def test_a_branch_named_with_any_character_git_accepts_is_created_and_kept_in_a_verify_checkout(self):
+        checkout = self.prepare()
+        for name in self.ODD_NAMES:
+            with self.subTest(name=name):
+                done = loop_paths.run_in(checkout, ["checkout", "-q", "-b", name, "HEAD"], capture_output=True,
+                                         text=True, check=False)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.plain(checkout, "symbolic-ref", "HEAD").stdout.strip(), f"refs/heads/{name}")
+        self.assertEqual(self.ask(checkout, "status", "--porcelain"), 0)
+
+    def test_an_existing_branch_or_tag_with_such_a_name_does_not_refuse_the_repository(self):
+        checkout = self.prepare()
+        for name in self.ODD_NAMES:
+            self.plain(checkout, "branch", name)
+            self.plain(checkout, "tag", f"t-{name}")
+        for args in (("status", "--porcelain"), ("log", "--oneline"), ("add", "-A"), ("commit", "-q", "--allow-empty",
+                                                                                          "-m", "x")):
+            with self.subTest(args=args):
+                self.assertEqual(self.ask(checkout, *args), 0)
+
+    def test_the_ref_grammar_agrees_with_git_check_ref_format_on_two_thousand_names(self):
+        import random
+        random.seed(11)
+        alphabet = list("abcXYZ019._-/#=,&'(!$;{}%\u00e9@+ ~^:?*[\\") + ["..", ".lock", "@{", "\x01", "\x7f"]
+        names = ["".join(random.choice(alphabet) for _ in range(random.randint(1, 9))) for _ in range(2000)]
+        names += ["fix#123", "a.", "a.lock", "a/.b", "@", "-x", "a//b", "a/", "/a", "a b", "a..b", "a@{b"]
+        for name in names:
+            full = f"refs/heads/{name}"
+            git = subprocess.run(["git", "check-ref-format", full], capture_output=True, check=False).returncode == 0
+            self.assertEqual(loop_paths.ref_ok(full), git, repr(name))
+
+    def test_a_ref_the_loop_cannot_carry_refuses_before_git_touches_the_work_tree(self):
+        checkout = self.prepare()
+        self.plain(checkout, "branch", "other")
+        write(checkout, "README.md", "local change\n")
+        write(checkout, "new.txt", "new\n")
+        planted = os.path.join(checkout, ".git", "refs", "heads", "bad.")
+        with open(planted, "w", encoding="utf-8") as handle:  # a ref name git itself would never write
+            handle.write(self.plain(checkout, "rev-parse", "HEAD").stdout)
+
+        def state():
+            return (open(os.path.join(checkout, ".git", "HEAD"), "rb").read(), open(os.path.join(checkout, ".git", "index"),
+                    "rb").read(), open(os.path.join(checkout, "README.md"), "rb").read(),
+                    os.path.exists(os.path.join(checkout, "new.txt")))
+        before = state()
+        self.assertEqual(self.ask(checkout, "checkout", "-q", "other"), "refused")
+        self.assertEqual(state(), before)
+
+    def test_the_read_form_of_symbolic_ref_takes_no_lock_and_the_write_form_waits_within_the_deadline(self):
+        checkout = self.prepare()
+        self.plain(checkout, "checkout", "-q", "-b", "topic")
+        descriptor = self.held_lock(checkout)
+        try:
+            began = time.monotonic()
+            for call in (lambda: loop_paths.asked_git(checkout, "symbolic-ref", "HEAD"),
+                         lambda: loop_git.git(checkout, "symbolic-ref", "--short", "HEAD"),
+                         lambda: gitchange.run_git(checkout, "symbolic-ref", "-q", "HEAD")):
+                self.assertEqual(call().returncode, 0)
+            self.assertLess(time.monotonic() - began, 5)
+            began = time.monotonic()
+            code, text = preflight.run(["git", "symbolic-ref", "HEAD", "refs/heads/main"], checkout, timeout=2)
+            self.assertIsNone(code, text)
+            self.assertLess(time.monotonic() - began, 6)
+        finally:
+            os.close(descriptor)
+
+    def test_a_long_lock_wait_says_so_on_stderr_naming_the_lock_file(self):
+        import contextlib
+        import io
+        checkout = self.prepare()
+        descriptor = self.held_lock(checkout)
+        seen = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(seen), mock.patch.object(loop_paths, "WAIT_NOTICE", 0.3):
+                with self.assertRaises(subprocess.TimeoutExpired), loop_paths.within_deadline(1):
+                    loop_paths.take_lock(os.path.realpath(os.path.join(checkout, ".git")), "add")
+        finally:
+            os.close(descriptor)
+        self.assertIn("waits for the lock file", seen.getvalue())
+        self.assertIn("git-locks", seen.getvalue())
+
+    def test_a_real_index_lock_refuses_a_writer_with_gits_message_and_not_a_reader(self):
+        checkout = self.prepare()
+        lock = os.path.join(checkout, ".git", "index.lock")
+        write(os.path.join(checkout, ".git"), "index.lock", "")
+        try:
+            with self.assertRaises(loop_paths.NotSet) as stop:
+                loop_paths.run_in(checkout, ["add", "-A"], capture_output=True, check=False)
+            self.assertIn("Unable to create", str(stop.exception))
+            self.assertIn("index.lock", str(stop.exception))
+            self.assertEqual(self.ask(checkout, "status", "--porcelain"), 0)
+        finally:
+            os.remove(lock)
+
+    def test_a_read_only_file_keeps_its_mode_after_a_rolled_back_command(self):
+        checkout = self.prepare()
+        write(checkout, "locked.txt", "one\n")
+        self.plain(checkout, "add", "-A")
+        self.plain(checkout, "commit", "-qm", "locked one")
+        self.plain(checkout, "checkout", "-q", "-b", "other")
+        write(checkout, "locked.txt", "two\n")
+        self.plain(checkout, "commit", "-qam", "locked two")
+        self.plain(checkout, "checkout", "-q", "-")
+        path = os.path.join(checkout, "locked.txt")
+        os.chmod(path, 0o444)
+        with mock.patch.object(loop_paths.Snapshot, "changes", side_effect=loop_paths.NotSet("refused for the test")):
+            self.assertEqual(self.ask(checkout, "checkout", "-q", "other"), "refused")
+        self.assertEqual(oct(os.stat(path).st_mode & 0o7777), "0o444")
+        with open(path, encoding="utf-8") as handle:
+            self.assertEqual(handle.read(), "one\n")
+
+    def test_a_preflight_call_with_no_timeout_runs_without_a_limit(self):
+        checkout = self.prepare()
+        code, text = preflight.run(["git", "rev-parse", "--verify", "HEAD"], checkout, timeout=None)
+        self.assertEqual(code, 0, text)
 
     def test_two_hundred_calls_leave_the_process_with_the_same_open_files(self):
         checkout = self.prepare()
