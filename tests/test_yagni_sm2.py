@@ -76,16 +76,19 @@ class RunSummaryLineCounts(RepoCase):
 
 
 NAMING_SPELLINGS = (
-    ("requirements", "requests", ("requests", "Requests", "REQUESTS")),
+    ("requirements", "requests", ("requests", "Requests", "REQUESTS", "requests-2.31.0", "requests-2", "requests-2.31.0.tar.gz")),
     ("requirements", "ruamel.yaml", ("ruamel.yaml", "ruamel_yaml", "ruamel-yaml", "ruamel yaml", "ruamel/yaml", "Ruamel.YAML")),
     ("requirements", "python-dateutil", ("python-dateutil", "python_dateutil", "python.dateutil", "python dateutil")),
     ("requirements", "pydantic", ("pydantic", "pydantic[email]", "pydantic==2.5", "pydantic>=2,<3")),
     ("requirements", "typing_extensions", ("typing_extensions", "typing-extensions", "Typing.Extensions")),
-    ("package.json", "@scope/pkg", ("@scope/pkg", "@scope/pkg@1.2.3", "@scope/pkg^1.0", "scope/pkg", "@Scope/Pkg")),
+    ("package.json", "@scope/pkg", ("@scope/pkg", "@scope/pkg@1.2.3", "@scope/pkg^1.0", "scope/pkg", "@Scope/Pkg", "@scope/pkg.js")),
     ("package.json", "left-pad", ("left-pad", "left_pad", "left pad", "Left-Pad")),
     ("package.json", "lodash", ("lodash", "Lodash", "lodash@4.17.21")),
+    ("package.json", "next", ("next", "Next.js", "next.js", "NEXT.JS")),
+    ("package.json", "three", ("three", "Three.js")),
     ("cargo.toml", "serde_json", ("serde_json", "serde-json", "serde json", "Serde_JSON")),
     ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/mux", "gorilla/mux", "mux", "github.com/gorilla/mux@v1.8.0")),
+    ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v3", "github.com/foo/bar", "bar/v3", "foo/bar", "bar")),
     ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar", "foo/bar/v2")),
 )
 
@@ -114,13 +117,21 @@ NON_NAMING = (
     ("requirements", "ruamel.yaml", ("ruamel", "yaml", "ruamel.yaml.comments", "ruamel.yaml.clib")),
     ("package.json", "lodash", ("lodash-es", "lodash.merge", "lodash4", "mylodash", "lodash_es")),
     ("package.json", "react", ("react-dom", "preact", "reactive", "react-dom/server", "reactjs")),
-    ("package.json", "@scope/pkg", ("@other/pkg", "@scope/pkg-extra", "@scope/pkg.js", "pkg", "scope", "@scopes/pkg")),
+    ("package.json", "@scope/pkg", ("@other/pkg", "@scope/pkg-extra", "pkg", "scope", "@scopes/pkg")),
     ("package.json", "pkg", ("@scope/pkg", "@other/pkg", "pkgs", "pkg-extra")),
     ("cargo.toml", "serde", ("serde_derive", "serde-json", "serde_json", "serdes", "deserde")),
     ("cargo.toml", "anyhow", ("anyhow-ext", "anyhows", "thiserror")),
     ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/muxer", "github.com/gorilla/handlers", "gorilla",
                                           "muxer", "github.com/other/muxer")),
     ("go.mod", "github.com/foo/bar/v2", ("v2", "v3", "github.com/foo/baz/v2", "github.com/foo/bar-extra", "foo")),
+    # The same last element under another owner or another major version is another module.
+    ("go.mod", "github.com/evil/mux", ("github.com/gorilla/mux", "gorilla/mux", "tools/mux", "x/y/mux")),
+    ("go.mod", "github.com/acme/tool", ("github.com/other/tool", "other/tool", "github.com/other/tools")),
+    ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v2", "bar/v2", "foo/bar/v2", "v2")),
+    ("go.mod", "github.com/foo/bar", ("github.com/foo/bar/v2", "github.com/foo/bar/v3")),
+    ("package.json", "next", ("next-auth", "nextjs", "next.config", "next.js.map")),
+    ("requirements", "requests", ("requests.Session", "requests.get", "requests-based", "requests-mock-2.1")),
+    ("requirements", "pandas", ("pandas.DataFrame", "pandas-stubs")),
 )
 NON_NAMING_PROSE = ("", "Use no new dependency.", "The design needs a fast http client.", "No package is added.",
                     "See section 2 for the approach.", "Nothing to install.")
@@ -129,7 +140,9 @@ NON_NAMING_PROSE = ("", "Use no new dependency.", "The design needs a fast http 
 def naming_corpus():
     """Return (naming phrasings, non-naming entries) as (kind, name, plan) tuples for the plan-naming rule."""
     naming = [(kind, name, template.format(n=spelling))
-              for kind, name, spellings in NAMING_SPELLINGS for spelling in spellings for template in NAMING_TEMPLATES]
+              for kind, name, spellings in NAMING_SPELLINGS for spelling in spellings for template in NAMING_TEMPLATES
+              # a Go tail is not a name when it follows `/` (it is then the tail of some other path)
+              if not (kind == "go.mod" and "/{n}" in template and not spelling.startswith("github.com/"))]
     other = []
     for kind, name, lookalikes in NON_NAMING:
         for lookalike in lookalikes:
@@ -330,6 +343,13 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/acme/tool", "Add github.com/acme/tool."),
                 ("go.mod", "github.com/acme/tool", "Add tool."),
                 ("go.mod", "github.com/foo/bar/v2", "Add bar."),
+                ("go.mod", "github.com/foo/bar/v2", "Add bar/v2."),
+                ("go.mod", "github.com/foo/bar/v2", "Add github.com/foo/bar."),
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar."),
+                ("go.mod", "github.com/gorilla/mux", "Use gorilla/mux"),
+                ("package.json", "next", "Use Next.js."),
+                ("requirements", "requests", "Pin requests-2.31.0."),
+                ("requirements", "requests", "Pin requests==2.31 and requests@2."),
                 ("requirements", "requests", "Add requests?"),
                 ("requirements", "requests", "Add tools/requests."),
                 ("requirements", "ruamel.yaml", "Add ruamel yaml."),
@@ -347,7 +367,15 @@ class DependencyManifests(RepoCase):
                 ("package.json", "pkg", "Add @scope/pkg."),  # wrong npm scope, both directions
                 ("package.json", "@scope/pkg", "Add pkg."),
                 ("package.json", "@scope/pkg", "Add @other/pkg."),
+                ("go.mod", "github.com/acme/tool", "Add github.com/other/tool."),  # same last element, other owner
                 ("go.mod", "github.com/acme/tool", "Add github.com/other/tools."),  # different last element
+                ("go.mod", "github.com/evil/mux", "Add github.com/gorilla/mux."),
+                ("go.mod", "github.com/evil/mux", "Use gorilla/mux"),
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v2."),  # another major version
+                ("go.mod", "github.com/foo/bar/v3", "Add bar/v2."),
+                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v2."),
+                ("requirements", "requests", "Add requests.get."),
+                ("requirements", "pandas", "Add pandas.DataFrame."),
                 ("go.mod", "github.com/foo/bar/v2", "Add v2."),  # a version suffix names nothing
                 ("package.json", "@scope/pkg", "Add scope."),
                 ("requirements", "requests", "Add requests.get() calls."),  # name.attr reads as a longer token
@@ -358,6 +386,12 @@ class DependencyManifests(RepoCase):
         # Accepted limits, pinned as current behaviour: an ordinary word passes, a negation is not read.
         self.assertTrue(names("requirements", "new", "Use no new dependency."))
         self.assertTrue(names("package.json", "lodash", "Do not add lodash."))
+        # More accepted limits: a space spelling of a longer name, a bare common Go word, look-alike letters.
+        self.assertTrue(names("requirements", "ruamel.yaml", "Add ruamel yaml clib."))  # names ruamel.yaml.clib too
+        self.assertTrue(names("go.mod", "golang.org/x/net", "The service needs a net connection."))
+        self.assertTrue(names("go.mod", "github.com/gorilla/mux", "Use the standard library mux."))
+        self.assertFalse(names("requirements", "requests", "Add ｒｅｑｕｅｓｔｓ."))  # fullwidth letters do not match
+        self.assertFalse(names("requirements", "requests", "Add req\u200buests."))  # a zero-width space inside the name
 
     def test_the_naming_rule_on_a_large_corpus_refuses_no_naming_phrasing_and_passes_only_the_accepted_limits(self):
         """Over 600 naming phrasings all name their package; over 200 non-naming entries pass only as accepted limits."""

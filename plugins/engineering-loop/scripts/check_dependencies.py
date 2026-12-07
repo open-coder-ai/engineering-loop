@@ -641,6 +641,8 @@ ALNUM_RUN = re.compile(r"[^\W_]+")
 SCOPE_BEFORE = re.compile(r"@[^\s/@]+/$")
 JOINERS = "-_."
 VERSION_ELEMENT = re.compile(r"v\d+")
+VERSION_AFTER = re.compile(r"/v\d+(?![\w])")
+JS_SUFFIX = re.compile(r"\.js(?![^\W_]|[-_.][^\W_])")
 
 
 def name_tokens(name):
@@ -660,15 +662,24 @@ def plan_index(text):
 
 
 def joined_to_more(text, start, end):
-    """Return whether a match is joined to a further letter or digit by '-', '_' or '.' on either side."""
+    """Return whether a match is joined to a further letter or digit by '-', '_' or '.' on either side.
+
+    A trailing `.js` (Next.js) and a trailing `-` and digit (requests-2.31.0) are not joins: they still name the package.
+    """
     before = text[start - 2:start] if start >= 2 else ""
     after = text[end:end + 2]
+    if after[:1] == "-" and after[1:].isdigit() or JS_SUFFIX.match(text, end):
+        after = ""
     return (len(before) == 2 and before[1] in JOINERS and before[0].isalnum()
             or len(after) == 2 and after[0] in JOINERS and after[1].isalnum())
 
 
-def tokens_named(text, tokens, unscoped=False):
-    """Return whether the plan text holds these tokens in order, separated by non-alphanumerics, not joined on."""
+def tokens_named(text, tokens, unscoped=False, after_slash=True, version_guard=False):
+    """Return whether the plan text holds these tokens in order, separated by non-alphanumerics, not joined on.
+
+    after_slash=False rejects a match directly after `/` (the tail of some other path); version_guard rejects a match
+    directly followed by a `/vN` path element (another major version of the module).
+    """
     if not tokens:
         return False
     text, runs, by_token = plan_index(text)
@@ -681,26 +692,49 @@ def tokens_named(text, tokens, unscoped=False):
             continue
         if unscoped and SCOPE_BEFORE.search(text[:start]):  # `@scope/pkg` is not the unscoped `pkg`
             continue
+        if not after_slash and text[start - 1:start] == "/":
+            continue
+        if version_guard and VERSION_AFTER.match(text, end):
+            continue
         return True
     return False
 
 
+def is_version(element):
+    """Return whether a Go path element is a major-version suffix such as v2."""
+    return bool(VERSION_ELEMENT.fullmatch(element.casefold()))
+
+
 def name_candidates(kind, name):
-    """Return the token lists a plan may use to name this package: its whole name, or for Go a short form."""
-    forms = [name_tokens(name)]
-    if kind == "go.mod":  # the last path element that is not a version suffix (/v2) also names a Go module
-        elements = [element for element in name.rstrip("/").split("/") if element]
-        while len(elements) > 1 and VERSION_ELEMENT.fullmatch(elements[-1].casefold()):
-            elements.pop()
-        forms.append(name_tokens(elements[-1]) if elements and not VERSION_ELEMENT.fullmatch(elements[-1].casefold())
-                     else [])
+    """Return (tokens, after_slash, version_guard) forms a plan may use to name this package.
+
+    Every kind: the whole name. Go also: the path without its /vN suffix, and shorter tails of the path (`gorilla/mux`,
+    `mux`, `bar/v2`). A shorter tail is not accepted directly after `/` (it would be the tail of some other module's
+    path), and a form without a version is not accepted when the plan follows it with `/vN`.
+    """
+    if kind != "go.mod":
+        return [(name_tokens(name), True, False)]
+    elements = [element for element in name.rstrip("/").split("/") if element]
+    forms = [(name_tokens(name), True, not elements or not is_version(elements[-1]))]
+    base = list(elements)
+    while len(base) > 1 and is_version(base[-1]):
+        base.pop()
+    if base != elements:
+        forms.append((name_tokens("/".join(base)), True, True))
+    for source in {tuple(elements), tuple(base)}:
+        for first in range(1, len(source)):
+            tail = source[first:]
+            if all(is_version(element) for element in tail):
+                continue
+            forms.append((name_tokens("/".join(tail)), False, not is_version(tail[-1])))
     return forms
 
 
 def bounded_name(text, name, kind="package.json"):
     """Return whether the plan text names this package as a whole, not merely a longer package-shaped word."""
     unscoped = not name.startswith("@")
-    return bool(name) and any(tokens_named(text, tokens, unscoped) for tokens in name_candidates(kind, name))
+    return bool(name) and any(
+        tokens_named(text, tokens, unscoped, after_slash, guard) for tokens, after_slash, guard in name_candidates(kind, name))
 
 
 def python_name(name):
