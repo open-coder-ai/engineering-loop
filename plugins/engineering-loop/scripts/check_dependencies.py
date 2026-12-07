@@ -664,7 +664,7 @@ def plan_index(text):
 def joined_to_more(text, start, end):
     """Return whether a match is joined to a further letter or digit by '-', '_' or '.' on either side.
 
-    A trailing `.js` (Next.js) and a trailing `-` and digit (requests-2.31.0) are not joins: they still name the package.
+    A trailing `.js` (Next.js) and a trailing `-` and digit (requests-2.31.0) are not joins: they name the package.
     """
     before = text[start - 2:start] if start >= 2 else ""
     after = text[end:end + 2]
@@ -733,8 +733,8 @@ def name_candidates(kind, name):
 def bounded_name(text, name, kind="package.json"):
     """Return whether the plan text names this package as a whole, not merely a longer package-shaped word."""
     unscoped = not name.startswith("@")
-    return bool(name) and any(
-        tokens_named(text, tokens, unscoped, after_slash, guard) for tokens, after_slash, guard in name_candidates(kind, name))
+    forms = name_candidates(kind, name)
+    return bool(name) and any(tokens_named(text, tokens, unscoped, slash, guard) for tokens, slash, guard in forms)
 
 
 def python_name(name):
