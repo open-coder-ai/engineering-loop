@@ -1,0 +1,214 @@
+"""Tests for commit_subjects.py: it lists subjects that are not Conventional Commits headers and refuses nothing."""
+import contextlib
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import GIT_IDENTITY, SCRIPTS, run_script
+
+sys.path.insert(0, SCRIPTS)
+import commit_subjects  # noqa: E402
+import loop_md  # noqa: E402
+
+CONVENTIONAL = [
+    "feat: add tag management",
+    "fix(parser): read a table with no rows",
+    "feat!: drop the old settings file",
+    "feat(api)!: rename the run command",
+    "build: pin the test runner",
+    "chore: tidy the notes",
+    "ci: run the suite in shards",
+    "docs: say how to install",
+    "style: wrap long lines",
+    "refactor(gate): split the reader",
+    "perf: read the log once",
+    "test: 006 T05 README mentions tag management",
+    "revert: feat: add tag management",
+]
+LOOP_FORMS = [  # every subject form in section 1 of the S6 design note, as written by skills and scripts
+    "[006] T05 tests: README mentions tag management",
+    "006 T05 tests: README mentions tag management",
+    "[006] T05: README documents tag management",
+    "006 T05: README documents tag management",
+    "006 README documents tag management",
+    "notes 006: spec",
+    "notes 006: T01 tests lock",
+    "notes 006: reserved (was 005)",
+    "project status: 006 in build",
+    "project tests lock: notes",
+    "Add Chock guardrails",
+    "readme-tag: the project before the dry run",
+    "readme-tag: settings for the dry run",
+    "notes: settings",
+]
+NEAR_MISSES = ["Feat: capital type", "feat:no space", "feat(): empty scope", "feat(a(b)): nested scope",
+               "feature: not a listed type", "Merge pull request #12 from someone/branch", "fix : space before colon"]
+
+
+class Repo(unittest.TestCase):
+    """A git repository with a root commit and the subjects each test commits after it."""
+
+    def setUp(self):
+        """Make an empty repository with one root commit."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = os.path.realpath(folder.name)
+        self.git("init", "-q", "-b", "main")
+        self.commit("root")
+        self.base = self.rev()
+
+    def git(self, *args):
+        """Run git in the repository and return its stdout."""
+        return subprocess.run(["git", "-C", self.repo, *args], check=True, capture_output=True, text=True,
+                              env={**os.environ, **GIT_IDENTITY}).stdout
+
+    def commit(self, message):
+        """Make an empty commit with the message."""
+        self.git("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-m", message)
+
+    def rev(self):
+        """Return the sha of HEAD."""
+        return self.git("rev-parse", "HEAD").strip()
+
+    def report(self, *messages):
+        """Commit the messages and return (exit code, stdout, stderr) of the script over them."""
+        for message in messages:
+            self.commit(message)
+        return run_script("commit_subjects.py", self.repo, "--range", f"{self.base}..HEAD")
+
+    def listed(self, out):
+        """Return the subjects the report lists, oldest first, without the count line."""
+        return [line.split(" ", 1)[1] for line in out.splitlines()[:-1]][::-1]
+
+
+class Subjects(Repo):
+    """What is listed and what is not."""
+
+    def test_each_conventional_header_shape_is_not_listed(self):
+        code, out, err = self.report(*CONVENTIONAL)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"0 of {len(CONVENTIONAL)} subjects in {self.base}..HEAD are not Conventional Commits"
+                              " headers\n")
+
+    def test_a_breaking_change_footer_under_a_conventional_header_is_not_listed(self):
+        code, out, _ = self.report("feat: read settings from one file\n\nBody.\n\nBREAKING CHANGE: the old file "
+                                   "is ignored\nSigned-off-by: T <t@example.com>\n")
+        self.assertEqual((code, self.listed(out)), (0, []))
+
+    def test_each_loop_form_is_listed(self):
+        code, out, _ = self.report(*LOOP_FORMS)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.listed(out), LOOP_FORMS)
+        self.assertTrue(out.endswith(f"{len(LOOP_FORMS)} of {len(LOOP_FORMS)} subjects in {self.base}..HEAD are "
+                                     "not Conventional Commits headers\n"), out)
+
+    def test_near_misses_are_listed_with_their_short_sha(self):
+        code, out, _ = self.report(*NEAR_MISSES)
+        self.assertEqual((code, self.listed(out)), (0, NEAR_MISSES))
+        self.assertEqual(out.splitlines()[0].split(" ")[0], self.rev()[:12])
+
+    def test_a_mixed_range_lists_only_the_non_conforming_and_counts_both(self):
+        code, out, _ = self.report("feat: one", "006 T05: two", "fix: three")
+        self.assertEqual((code, self.listed(out)), (0, ["006 T05: two"]))
+        self.assertIn("1 of 3 subjects", out)
+
+    def test_an_empty_range_counts_zero(self):
+        code, out, _ = run_script("commit_subjects.py", self.repo, "--range", f"{self.base}..{self.base}")
+        self.assertEqual((code, out), (0, f"0 of 0 subjects in {self.base}..{self.base} are not Conventional "
+                                          "Commits headers\n"))
+
+    def test_a_control_character_in_a_subject_prints_escaped(self):
+        code, out, _ = self.report("bad\x1b[31m red")
+        self.assertEqual(code, 0)
+        self.assertIn("bad\\u001b[31m red", out)
+        self.assertNotIn("\x1b", out)
+
+
+class NeverRefuses(Repo):
+    """Every outcome that is not a report is a `cannot check` line and exit 0."""
+
+    def assert_cannot_check(self, result, *words):
+        """Assert exit 0, one `cannot check` line on stdout naming the words, and nothing on stderr."""
+        code, out, err = result
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(out.startswith("cannot check: "), out)
+        self.assertEqual(len(out.splitlines()), 1, out)
+        for word in words:
+            self.assertIn(word, out)
+
+    def test_a_missing_repository(self):
+        missing = os.path.join(self.repo, "missing")
+        self.assert_cannot_check(run_script("commit_subjects.py", missing, "--range", "a..b"), "missing")
+
+    def test_a_folder_that_is_no_repository(self):
+        with tempfile.TemporaryDirectory() as plain:
+            self.assert_cannot_check(run_script("commit_subjects.py", plain, "--range", "a..b", cwd=plain), "git log")
+
+    def test_a_range_that_names_no_commit(self):
+        self.assert_cannot_check(run_script("commit_subjects.py", self.repo, "--range", "nothere..HEAD"), "nothere")
+
+    def test_a_range_that_is_not_plain_is_not_passed_to_git(self):
+        out = os.path.join(self.repo, "written")
+        for span in (f"--output={out}..HEAD", "HEAD", "a...b", "a..b..c", "-p..HEAD", "a..", "..b", "a b..c"):
+            with self.subTest(span=span):
+                self.assert_cannot_check(run_script("commit_subjects.py", self.repo, f"--range={span}"), "range")
+        self.assertFalse(os.path.exists(out))
+
+    def test_a_missing_range_option_is_a_usage_line_not_an_error_exit(self):
+        self.assert_cannot_check(run_script("commit_subjects.py", self.repo), "--range")
+
+    def test_an_over_cap_log_stops_at_the_cap_and_names_it(self):
+        self.commit("feat: one")
+        out = io.StringIO()
+        with mock.patch.object(loop_md, "MAX_GIT_BYTES", 10), contextlib.redirect_stdout(out):
+            code = commit_subjects.main([self.repo, "--range", f"{self.base}..HEAD"])
+        self.assertEqual(code, 0)
+        self.assertRegex(out.getvalue(), r"^cannot check: .*over 0 MB\n$")
+
+    def test_the_cap_and_deadline_are_the_shared_ones(self):
+        self.assertIs(commit_subjects.loop_md, loop_md)
+        self.assertEqual((loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS), (256 * 1024 * 1024, 120))
+
+
+class Types(Repo):
+    """The type list is data, read from the JSON file beside the script."""
+
+    def test_the_data_file_lists_the_eleven_types(self):
+        with open(commit_subjects.TYPES_FILE, encoding="utf-8") as handle:
+            types = json.load(handle)["types"]
+        self.assertEqual(types, ["feat", "fix", "build", "chore", "ci", "docs", "style", "refactor", "perf", "test",
+                                 "revert"])
+
+    def run_with_types(self, text):
+        """Run main in process with a types file holding the text; return (exit code, stdout)."""
+        path = os.path.join(self.repo, "types.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        out = io.StringIO()
+        with mock.patch.object(commit_subjects, "TYPES_FILE", path), contextlib.redirect_stdout(out):
+            code = commit_subjects.main([self.repo, "--range", f"{self.base}..HEAD"])
+        return code, out.getvalue()
+
+    def test_the_script_reads_its_types_from_the_file(self):
+        self.commit("feat: one")
+        self.commit("fix: two")
+        code, out = self.run_with_types(json.dumps({"types": ["fix"]}))
+        self.assertEqual(code, 0)
+        self.assertEqual([line.split(" ", 1)[1] for line in out.splitlines()[:-1]], ["feat: one"])
+
+    def test_a_broken_types_file_is_cannot_check_and_exit_0(self):
+        for text in ("{", "[]", json.dumps({"types": []}), json.dumps({"types": ["Feat"]}),
+                     json.dumps({"types": ["a|b"]})):
+            with self.subTest(text=text):
+                code, out = self.run_with_types(text)
+                self.assertEqual(code, 0)
+                self.assertTrue(out.startswith("cannot check: "), out)
+
+
+if __name__ == "__main__":
+    unittest.main()
