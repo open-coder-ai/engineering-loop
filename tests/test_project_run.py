@@ -85,8 +85,15 @@ def put(data):
 def commit_spec(path):
     """Commit a spec folder in the specs repo, as the loop's reservation does."""
     base = ["git", "-C", world["specs"], "-c", "user.name=Test", "-c", "user.email=test@example.com"]
-    subprocess.run([*base, "add", "--", path], check=True, capture_output=True)
-    subprocess.run([*base, "commit", "-q", "-m", "reserve", "--", path], check=True, capture_output=True)
+    sys.path.insert(0, os.path.dirname(world["driver"]))
+    import loop_paths
+    # the same lock the loop's own writers take on the specs repo
+    held = loop_paths.take_lock(os.path.realpath(os.path.join(world["specs"], ".git")), "commit")
+    try:
+        subprocess.run([*base, "add", "--", path], check=True, capture_output=True)
+        subprocess.run([*base, "commit", "-q", "-m", "reserve", "--", path], check=True, capture_output=True)
+    finally:
+        os.close(held)
 
 
 def new_spec(name_item, item, base, commit=True, **extra):

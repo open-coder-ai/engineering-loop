@@ -75,34 +75,51 @@ def read(path):
         return None
 
 
+NO_LIMIT = 10 ** 8  # seconds: a call with no timeout still goes through the same bounded wait
+
+
 def run(argv, cwd, timeout=120, env=None, shell=False):
-    """Run a command with no input in its own process group; return (exit code, output), or (None, the reason)."""
+    """Run a command with no input in its own process group; return (exit code, output), or (None, the reason). A
+    `timeout` of None is no limit."""
+    wait = NO_LIMIT if timeout is None else timeout
     flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    made = set(loop_paths.SNAPSHOTS)
     if not shell:
-        try:
-            argv, env = loop_paths.harden(argv, cwd, env)  # git and programs run in a specs repo: loop_paths' rules
+        try:  # git and programs run in a specs repo: loop_paths' rules; git runs on a snapshot of the repo's git folder
+            with loop_paths.within_deadline(timeout):  # the lock wait counts against this call's own limit
+                argv, env = loop_paths.harden(argv, cwd, env, snapshot="lenient")
         except loop_paths.NotSet as error:
             return None, str(error)
-    try:
-        process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True,
-                                   encoding="utf-8", errors="replace", env=env, shell=shell,
-                                   **flags)
-    except FileNotFoundError:
-        return None, f"{argv if shell else argv[0]} is not installed"
-    except OSError as error:
-        return None, error.strerror or "it could not start"
-    try:
-        out, _ = project_run.communicate(process, timeout)
-    except subprocess.TimeoutExpired:
-        project_run.end_group(process)
-        try:
-            process.communicate(timeout=project_run.GRACE)
         except subprocess.TimeoutExpired:
-            pass
-        return None, f"it did not finish in {timeout} seconds"
-    project_run.end_group(process, grace=False)
-    return process.returncode, out
+            return None, f"it did not finish in {timeout} seconds"
+    end, finished = loop_paths.ender(made), []
+    try:
+        try:
+            process = subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT, text=True,
+                                       encoding="utf-8", errors="replace", env=env, shell=shell,
+                                       **flags)
+        except FileNotFoundError:
+            return None, f"{argv if shell else argv[0]} is not installed"
+        except OSError as error:
+            return None, error.strerror or "it could not start"
+        try:
+            out, _ = project_run.communicate(process, wait)
+        except subprocess.TimeoutExpired:
+            project_run.end_group(process)
+            try:
+                process.communicate(timeout=project_run.GRACE)
+            except subprocess.TimeoutExpired:
+                pass
+            return None, f"it did not finish in {timeout} seconds"
+        project_run.end_group(process, grace=False)
+        finished.append(True)
+        return process.returncode, out
+    finally:
+        try:
+            end(bool(finished))
+        except loop_paths.NotSet:
+            pass  # a read-only question: what the snapshot would have synced is dropped
 
 
 def approve_hint():

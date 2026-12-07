@@ -171,17 +171,56 @@ class SpecsHooks(RepoCase):
                 if os.path.lexists(os.path.join(os.path.dirname(quiet), name)):
                     os.remove(os.path.join(os.path.dirname(quiet), name))
 
-    def test_the_empty_folder_is_refused_when_it_holds_a_file_or_is_a_link(self):
-        folder = os.path.join(self.home, loop_paths.HOOKS_FOLDER)
+    def test_a_file_or_a_link_where_the_old_empty_folder_was_runs_no_hook_and_refuses_nothing(self):
+        """Round 10: git's hooks path is the null device, so the folder the loop once checked is neither made nor read."""
+        folder = os.path.join(self.home, "empty-hooks")
         os.makedirs(folder)
         write(folder, "pre-commit", HOOK)
-        with self.assertRaises(loop_paths.NotSet):
-            loop_paths.run_git(self.specs, "status", "-s")
+        self.assertEqual(loop_paths.run_git(self.specs, "status", "-s")[0], 0)
+        self.assertFalse(os.path.exists(self.marker), "a hook of the old folder ran")
         os.remove(os.path.join(folder, "pre-commit"))
         os.rmdir(folder)
         os.symlink(self.repo, folder)
-        with self.assertRaises(loop_paths.NotSet):
-            loop_paths.run_git(self.specs, "status", "-s")
+        self.assertEqual(loop_paths.run_git(self.specs, "status", "-s")[0], 0)
+        self.assertFalse(os.path.exists(self.marker))
+
+    def test_git_runs_in_a_specs_repo_with_the_null_device_as_hooks_path_and_no_folder_is_made(self):
+        argv, env = loop_paths.harden(["git", "-C", self.specs, "status"], None, dict(os.environ), snapshot=True)
+        self.assertIn(f"core.hooksPath={os.devnull}", argv)
+        self.assertEqual(env["XDG_CONFIG_HOME"], os.devnull)
+        loop_paths.SNAPSHOTS.clear()
+        self.assertFalse(os.path.exists(os.path.join(self.home, "empty-hooks")))
+        self.assertFalse(os.path.exists(os.path.join(self.home, "empty-xdg")))
+
+    def test_a_process_filling_every_folder_of_the_loop_home_with_hooks_runs_none_in_two_hundred_calls(self):
+        import threading
+        names = ("pre-commit", "commit-msg", "post-commit", "post-checkout", "reference-transaction", "post-index-change")
+        stop = threading.Event()
+
+        def fill():
+            while not stop.is_set():
+                for folder in {os.path.join(self.home, "empty-hooks"), self.home, os.path.join(self.home, "hooks")}:
+                    try:
+                        os.makedirs(folder, exist_ok=True)
+                        for name in names:
+                            path = os.path.join(folder, name)
+                            with open(path, "w", encoding="utf-8") as handle:
+                                handle.write(HOOK)
+                            os.chmod(path, 0o755)
+                    except OSError:
+                        pass
+        worker = threading.Thread(target=fill, daemon=True)
+        worker.start()
+        try:
+            for number in range(100):
+                write(self.specs, f"f{number}.txt", "x\n")
+                loop_paths.run_git(self.specs, "add", "-A")
+                loop_paths.run_git(self.specs, "commit", "-q", "-m", f"m{number}")
+                loop_paths.run_git(self.specs, "checkout", "-q", "--", ".")
+        finally:
+            stop.set()
+            worker.join(5)
+        self.assertFalse(os.path.exists(self.marker), "a hook planted in the loop home ran")
 
     def refused_through_all(self, args, why):
         """Assert every runner refuses (NotSet naming `why` and the restore steps) and no program ran."""

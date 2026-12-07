@@ -20,8 +20,16 @@ TOOLS = os.path.join(ROOT, "tools")
 # A new start goes through loop_paths.run_in/harden, or is added here with a reason a reviewer can check.
 ALLOWED = {
     ("loop_paths.py", "<module>"): "binds RAW_RUN to the process runner; each call of it is listed below by function",
-    ("loop_paths.py", "config_entries"): "git config --file <path> --list reads one file with a cleaned environment; "
+    ("loop_paths.py", "parsed_config"): "git config --file <path> --list reads one file with a cleaned environment; "
                                          "it is how the specs config is checked before any command runs there",
+    ("loop_paths.py", "abort"): "git merge/rebase/cherry-pick/revert --abort in a snapshot's private git folder, with "
+                                "the snapshot's own environment, hooks off and fsmonitor off: it undoes a stopped command",
+    ("loop_paths.py", "undo_unmerged"): "git reset --merge in a snapshot's private git folder, with the snapshot's own "
+                                        "environment, hooks off and fsmonitor off: it undoes a conflict that left no state file",
+    ("loop_paths.py", "rollback"): "git reset --keep in a snapshot's private git folder, with the snapshot's own environment, "
+                                   "hooks off and fsmonitor off: it puts the work tree back where HEAD was after a refusal",
+    ("loop_paths.py", "merged_config"): "git config --file <private copy> applies the settings a command wrote, already "
+                                        "checked against the allow-list, to a copy of the real config: it runs nothing",
     ("loop_paths.py", "account_args"): "git config --global --list lists the account's files in a cleaned environment "
                                        "(hooks, fsmonitor and the specs repo's own config checked first); it runs nothing",
     ("loop_paths.py", "remote_settings"): "git config --local --get-regexp only reads remote settings from the repo's own "
@@ -146,6 +154,35 @@ class EveryStartIsRouted(unittest.TestCase):
     def test_the_guard_scan_git_is_routed_not_listed(self):
         for key in (("gitchange.py", "run_git"), ("blobs.py", "start")):
             self.assertNotIn(key, ALLOWED, "guard_scan's git can be pointed at a specs repo: it must be hardened")
+
+    @staticmethod
+    def asks_for_a_snapshot(call):
+        """A harden call that passes `snapshot=` a literal True or a non-empty string: anything computed (bool(0), a
+        name) cannot be shown to ask for one."""
+        values = [keyword.value for keyword in call.keywords if keyword.arg == "snapshot"]
+        return bool(values) and all(isinstance(value, ast.Constant) and bool(value.value) for value in values)
+
+    def test_a_harden_call_with_snapshot_false_does_not_count(self):
+        tree = ast.parse("harden(argv, None, env, snapshot=False)\nharden(argv, None, env, snapshot=True)\n"
+                         "harden(argv, None, env, snapshot='lenient')\nharden(argv, None, env)\n"
+                         "harden(argv, None, env, snapshot=bool(0))\nharden(argv, None, env, snapshot=flag)")
+        calls = [node.value for node in tree.body]
+        self.assertEqual([self.asks_for_a_snapshot(call) for call in calls], [False, True, True, False, False, False])
+
+    def test_every_direct_git_call_site_asks_harden_for_a_snapshot(self):
+        """P5c round 5: git reads a repository's own config at every command unless it runs on loop_paths' snapshot, so a
+        call site that hardens an argv without `snapshot=` is raceable by a concurrent writer: it fails here."""
+        sites = (("loop_git.py", "git"), ("preflight.py", "run"), ("loop_gate.py", "run_in_time"),
+                 (os.path.join("guard_checks", "gitchange.py"), "run_git"), (os.path.join("guard_checks", "blobs.py"), "start"),
+                 ("loop_paths.py", "run_in"))
+        for name, function in sites:
+            with self.subTest(site=f"{name}:{function}"):
+                with open(os.path.join(SCRIPTS, name), encoding="utf-8") as handle:
+                    tree = ast.parse(handle.read())
+                node = next(item for item in ast.walk(tree) if isinstance(item, ast.FunctionDef) and item.name == function)
+                calls = [call for call in ast.walk(node) if isinstance(call, ast.Call)
+                         and getattr(call.func, "attr", getattr(call.func, "id", "")) == "harden"]
+                self.assertTrue(calls and all(self.asks_for_a_snapshot(call) for call in calls))
 
     def test_the_gates_bounded_runner_hardens_every_argv_before_it_starts_a_process(self):
         with open(os.path.join(SCRIPTS, "loop_gate.py"), encoding="utf-8") as handle:

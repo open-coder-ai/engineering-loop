@@ -929,7 +929,17 @@ print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))
 ID = ["-c", "user.name=Test", "-c", "user.email=test@example.com"]
 git = lambda *a: subprocess.run(["git", *ID, *a], cwd=world["prod"], check=True, capture_output=True,
                                 text=True).stdout.strip()
-specs = lambda *a: subprocess.run(["git", "-C", world["specs"], *ID, *a], check=True, capture_output=True)
+sys.path.insert(0, world["scripts"])
+import loop_paths
+
+
+def specs(*a):
+    # an agent session's write to the specs repo, serialised as the loop's own writers are (the flock of loop_paths)
+    held = loop_paths.take_lock(os.path.realpath(os.path.join(world["specs"], ".git")), a[0])
+    try:
+        return subprocess.run(["git", "-C", world["specs"], *ID, *a], check=True, capture_output=True)
+    finally:
+        os.close(held)
 spec = next((os.path.join(world["folder"], n) for n in sorted(os.listdir(world["folder"]))
              if os.path.exists(os.path.join(world["folder"], n, "item.json"))
              and json.load(open(os.path.join(world["folder"], n, "item.json")))["item"] == item), None)

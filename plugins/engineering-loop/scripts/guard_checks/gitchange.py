@@ -21,10 +21,20 @@ def run_git(repo, *args, check=True):
     """Return a hardened git command's finished process (stdout as bytes) with no GIT_* variable, or stop on failure."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     try:  # in a specs repo: the config checked, git pinned to the repo itself (loop_paths.harden); elsewhere as it was
-        argv, env = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env)
-        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=env)
+        made = set(loop_paths.SNAPSHOTS)
+        argv, env = loop_paths.harden([*HARDENED, "-C", repo, *args], None, env, snapshot="lenient")
+        end = loop_paths.ender(made)
+        try:
+            done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, check=False, env=env,
+                                  timeout=loop_paths.GIT_LIMIT)
+        except BaseException:
+            end(False)
+            raise
+        end(True)
     except loop_paths.NotSet as error:
         stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop("git did not finish in time (a pipe where git reads a file of the repository?)")
     except OSError as error:
         stop(f"git cannot run: {error}")
     if check and done.returncode != 0:
