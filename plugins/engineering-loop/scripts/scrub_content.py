@@ -29,8 +29,11 @@ MAX_BYTES = 1 << 20
 MAX_PASSES = 50
 MAX_SECONDS = 5
 MAX_TITLE_LINES = 20  # a link title over more lines is not read as one
-BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
-ZERO_WIDTH = frozenset("­͏ᅟᅠ᠎​‌‍⁠⁡⁢⁣⁤ㅤ﻿ﾠ")
+BIDI = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+ZERO_WIDTH = frozenset(
+    "\u00ad\u034f\u115f\u1160\u180e\u200b\u200c\u200d"
+    "\u2060\u2061\u2062\u2063\u2064\u3164\ufeff\uffa0"
+)
 KEPT_CONTROLS = frozenset("\t\n\r")
 VOID = frozenset("area base br col embed hr img input link meta param source track wbr".split())
 RAW_HIDDEN = frozenset(("script", "style", "template", "noscript"))
