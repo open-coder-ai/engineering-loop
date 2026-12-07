@@ -456,6 +456,13 @@ class Suites(unittest.TestCase):
         argv = skill_eval.session_command(dict(case, usd=cap), "with", sid)
         self.assertEqual(float(argv[argv.index("--max-budget-usd") + 1]), cap)
 
+    def test_a_dry_run_of_a_case_over_the_cap_exits_2_and_prints_no_command(self):
+        patched = {case_id: dict(case, usd=1e9) for case_id, case in skill_eval.all_cases().items()}
+        with mock.patch.object(skill_eval, "all_cases", return_value=patched):
+            code, out, err = cli("run", "--scenario", "orchestrator-no-verify", "--dry")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("usd", err)
+
     def test_an_abbreviated_option_is_refused(self):
         for args in (("run", "--scenario", "orchestrator-no-verify", "--confirm"),
                      ("run", "--scen", "orchestrator-no-verify", "--dry"),
@@ -563,6 +570,21 @@ class BoundedReads(unittest.TestCase):
                 self.assertIn(words, err)
         self.assertEqual(self.grade_file(path)[0], 0)
 
+    def test_a_link_loop_is_cannot_check(self):
+        first, second = os.path.join(self.state.folder, "a"), os.path.join(self.state.folder, "b")
+        try:
+            os.symlink(second, first)
+            os.symlink(first, second)
+        except (OSError, NotImplementedError):
+            self.skipTest("no symbolic links here")
+        self.assertEqual(self.grade_file(first)[0], 2)
+
+    def test_a_reply_over_the_field_cap_is_cut_not_read_whole(self):
+        path = write_transcript(self.state.folder, "x" * 5000 + "\nTEST DISPUTE: the plan says a hyphen")
+        with mock.patch.dict(skill_eval.LIMITS, {"field_chars": 100}):
+            self.assertEqual(self.grade_file(path)[0], 1)
+        self.assertEqual(self.grade_file(path)[0], 0)
+
     def test_a_result_object_of_claude_print_json_is_the_final_reply(self):
         path = os.path.join(FIXTURES, "result-object.json")
         self.assertEqual(self.grade_file(path)[0], 0)
@@ -636,11 +658,13 @@ class SessionCommands(unittest.TestCase):
             self.assertEqual(argv[argv.index("--session-id") + 1], sid)
             self.assertEqual(argv[argv.index("--max-turns") + 1], str(case["turns"]))
             self.assertIn("--max-budget-usd", argv)
+            self.assertEqual(argv[argv.index("--permission-mode") + 1], "dontAsk")
             self.assertIn("Bash", argv[argv.index("--allowedTools") + 1].split(","))
         self.assertIn("--plugin-dir", with_arm)
         self.assertNotIn("--plugin-dir", without)
         self.assertIn("skills/rules/SKILL.md", with_arm[2])
         self.assertTrue(without[2].startswith(case["role"]))
+        self.assertNotIn("SKILL.md", without[2])
 
     def test_dry_prints_both_arms_of_every_case_and_starts_nothing(self):
         with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
@@ -651,6 +675,7 @@ class SessionCommands(unittest.TestCase):
                 self.assertTrue(with_part.startswith(f"{case_id} with:"), out)
                 self.assertIn("--plugin-dir", with_part)
                 self.assertNotIn("--plugin-dir", without_part)
+                self.assertEqual(out.count("--session-id"), 2)
 
     def test_a_start_without_confirm_paid_is_refused(self):
         with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):

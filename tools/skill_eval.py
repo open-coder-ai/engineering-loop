@@ -689,11 +689,11 @@ def in_parallel(function, calls):
         return list(pool.map(lambda call: function(*call), calls))
 
 
-def sample_key(case, sample, root):
+def sample_key(case, sample, root, digest=None):
     """Return the cache key of a sample's outcome: the fixture's content, the script, the reply, the checks, probes."""
     probes = [read_bounded(os.path.join(root, spec["file"]), 1 << 20, "probe") for spec in case["expect"]
               if spec["check"] == "probe"]
-    return (fixture_digest(os.path.join(root, case["fixture"])), sample["script"], sample["reply"],
+    return (digest or fixture_digest(os.path.join(root, case["fixture"])), sample["script"], sample["reply"],
             json.dumps(case["expect"], sort_keys=True), *probes)
 
 
@@ -959,9 +959,16 @@ def check_report(root=ROOT):
         elif "negative_trigger" not in have or not have & set(RULES["judged_without_the_skill"]):
             found.append(f"scenario {number} needs a negative_trigger case and a trigger, behavior or adversarial one")
     jobs = [(case, name, sample) for _, case in clean for name in ("pass", "fail") for sample in case["samples"][name]]
-    outcomes = in_parallel(run_sample, [(case, sample, root) for case, _, sample in jobs])
-    for (case, _, sample), outcome in zip(jobs, outcomes):
-        _SAMPLES[sample_key(case, sample, root)] = outcome
+    keys, digests = [], {}
+    for case, _, sample in jobs:
+        if case["fixture"] not in digests:
+            digests[case["fixture"]] = fixture_digest(os.path.join(root, case["fixture"]))
+        keys.append(sample_key(case, sample, root, digests[case["fixture"]]))
+    missing = [index for index, key in enumerate(keys) if key not in _SAMPLES]
+    ran_now = in_parallel(run_sample, [(jobs[index][0], jobs[index][2], root) for index in missing])
+    for index, outcome in zip(missing, ran_now):
+        _SAMPLES[keys[index]] = outcome
+    outcomes = [_SAMPLES[key] for key in keys]
     ran, report = {}, {}
     for (case, name, _), outcome in zip(jobs, outcomes):
         ran.setdefault(case["id"], {"pass": [], "fail": []})[name].append(outcome)
