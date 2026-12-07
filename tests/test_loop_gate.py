@@ -16,6 +16,7 @@ from helpers import SCRIPTS, RepoCase, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_gate  # noqa: E402
+import loop_paths
 
 HOOKS_JSON = os.path.join(os.path.dirname(SCRIPTS), "hooks", "claude-hooks.json")
 
@@ -1728,6 +1729,91 @@ class LoopGate(RepoCase):
         for tool in ("Bash", None):
             self.assertIn("spec first", self.hook("git commit -am wip", tool=tool)["permissionDecisionReason"])
             self.assertIsNone(self.hook("git status", tool=tool))
+
+
+class KnownFailsClosed(RepoCase):
+    """E-2: a folder with a .git entry that git cannot answer for is refused, never taken for a non-loop repo."""
+
+    in_process_hook = LoopGate.in_process_hook
+
+    def setUp(self):
+        """A repository on a loop branch whose specs repo is named, as in LoopGate."""
+        super().setUp()
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        specs, _ = self.specs_repo()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.env = {"ENGINEERING_LOOP_SPECS": specs, "ENGINEERING_LOOP_HOME": home.name}
+
+    def refused(self, folder=None, command="git status"):
+        """Return the hook's refusal text for a command in a folder, or None when the hook is silent."""
+        code, answer = self.in_process_hook(command, cwd=folder)
+        self.assertEqual(code, 0)
+        return answer["permissionDecisionReason"] if answer else None
+
+    def unreadable(self, path):
+        """Make a file unreadable to git: mode 0000, and as root (which ignores modes) a folder in its place."""
+        os.chmod(path, 0)
+        if os.access(path, os.R_OK):
+            os.chmod(path, 0o600)
+            os.remove(path)
+            os.mkdir(path)
+
+    def test_a_corrupt_config_is_refused_and_names_the_reason(self):
+        with open(os.path.join(self.repo, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write("[broken\n")
+        reason = self.refused()
+        self.assertIn(os.path.join(self.repo, ".git"), reason)
+        self.assertIn("bad config", reason)
+
+    def test_an_unreadable_config_is_refused_and_names_the_reason(self):
+        self.unreadable(os.path.join(self.repo, ".git", "config"))
+        reason = self.refused()
+        self.assertIn("git cannot say whether this is a loop repository", reason)
+
+    def test_a_git_entry_that_is_a_fifo_is_refused_and_names_the_reason(self):
+        shutil.rmtree(os.path.join(self.repo, ".git"))
+        os.mkfifo(os.path.join(self.repo, ".git"))
+        self.assertIn("neither a folder nor a file", self.refused())
+
+    def test_git_missing_from_the_path_is_refused_and_names_the_reason(self):
+        with tempfile.TemporaryDirectory() as empty:
+            self.env["PATH"] = empty
+            self.assertIn("FileNotFoundError", self.refused())
+
+    def test_a_git_that_times_out_is_refused_and_names_the_reason(self):
+        timeout = subprocess.TimeoutExpired(["git"], 120)
+        with mock.patch.object(loop_paths, "asked_git", side_effect=timeout):
+            self.assertIn("TimeoutExpired", self.refused())
+
+    def test_the_git_hook_mode_says_it_could_not_check_rather_than_stay_silent(self):
+        with open(os.path.join(self.repo, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write("[broken\n")
+        loop_gate.known.cache_clear()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(err):
+            code = loop_gate.main(["check", "commit", "--repo", self.repo, "--git-hook"])
+        self.assertEqual(code, 2)
+        self.assertIn("bad config", err.getvalue())
+
+    def test_an_ordinary_repo_the_loop_does_not_know_is_unchanged(self):
+        self.env["ENGINEERING_LOOP_SPECS"] = ""
+        self.git("checkout", "-q", "main")
+        self.assertIsNone(self.refused(command="git commit -am wip"))
+
+    def test_a_folder_with_no_git_entry_is_unchanged(self):
+        self.env["ENGINEERING_LOOP_SPECS"] = ""
+        with tempfile.TemporaryDirectory() as plain:
+            self.assertIsNone(self.refused(plain, "git commit -am wip"))
+        with tempfile.TemporaryDirectory() as plain, mock.patch.object(
+                loop_paths, "asked_git", side_effect=OSError("no git")):
+            self.assertFalse(loop_gate.known(plain))
+
+    def test_a_command_that_acts_in_a_broken_folder_is_refused_from_another_folder(self):
+        with open(os.path.join(self.repo, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write("[broken\n")
+        with tempfile.TemporaryDirectory() as elsewhere:
+            self.assertIn("bad config", self.refused(elsewhere, f"cd {self.repo} && git status"))
 
 
 if __name__ == "__main__":

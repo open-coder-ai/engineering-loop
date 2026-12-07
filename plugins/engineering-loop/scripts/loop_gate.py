@@ -2121,12 +2121,29 @@ def known(folder):
     """Say whether the loop knows this folder as a production repo: a specs repo is named for it.
 
     What the specs repo holds does not matter: a project folder the loop cannot read keeps the repo known, so
-    every rule that needs it refuses rather than falls silent.
+    every rule that needs it refuses rather than falls silent. A folder with a .git entry that git cannot answer
+    for (git missing or timed out, an unreadable or corrupt config, a .git that is no folder or file) raises
+    CannotCheck naming why, so the gate refuses there; a folder with no .git entry is judged as before.
     """
+    dot_git = os.path.join(folder, ".git")
     try:
-        return loop_paths.configured(folder) or gate_trust.saved_link(folder)
-    except (OSError, subprocess.SubprocessError):
-        return False
+        found = loop_paths.configured(folder) or gate_trust.saved_link(folder)
+        why = None if found or not os.path.lexists(dot_git) else unanswered(folder)
+    except (OSError, subprocess.SubprocessError) as error:
+        found, why = False, f"{type(error).__name__}: {error}"
+    if why and os.path.lexists(dot_git):
+        raise CannotCheck(f"{dot_git} exists but git cannot say whether this is a loop repository ({why}); "
+                          "the gate refuses here until it can.")
+    return found
+
+
+def unanswered(folder):
+    """Return why git cannot answer for a folder that has a .git entry, or '' when it can."""
+    dot_git = os.path.join(folder, ".git")
+    if not os.path.isdir(dot_git) and not os.path.isfile(dot_git):
+        return ".git is neither a folder nor a file"
+    code, _, error = loop_paths.run_git(folder, "rev-parse", "--show-toplevel")
+    return "" if code == 0 else (error.splitlines() or ["git failed"])[0]
 
 
 def judges(folder):
@@ -4149,7 +4166,7 @@ def watching_command(command, repo):
     """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out."""
     try:
         return any(watching(folder) for _, folder, _ in programs(command, repo))
-    except OutOfTime:
+    except (OutOfTime, CannotCheck):
         return True
     except Exception:  # noqa: BLE001 - a command the gate cannot split is not a reason to refuse it
         return False
@@ -4482,9 +4499,9 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
-    if args.git_hook and not known(args.repo):
-        return 0
     try:
+        if args.git_hook and not known(args.repo):
+            return 0
         if args.git_hook and args.event == "push":
             findings = check_push(args.repo, stdin_text())
         else:
