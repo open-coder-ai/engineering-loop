@@ -843,6 +843,161 @@ class Regressions(Special):
         self.assertEqual(preflight.run(["git", "rev-parse", "--verify", "HEAD"], folder, timeout=60)[1].strip(), expected)
         self.assertEqual(gitchange.run_git(folder, "rev-parse", "--verify", "HEAD").stdout.decode().strip(), expected)
 
+    def sha256_run(self, folder, hardened, *args):
+        """Run one git command in a sha256 repository natively or through the loop; return (code, state after)."""
+        identity = ["-c", "user.name=T", "-c", "user.email=t@e.x", "-c", "commit.gpgsign=false"]
+        if hardened:
+            try:
+                done = loop_git.git(folder, *identity, *args)
+                code = done.returncode
+            except SystemExit:
+                code = "refused"
+        else:
+            code = self.plain(folder, *args, check=False).returncode
+        state = self.plain(folder, "status", "--porcelain", check=False).stdout
+        tree = self.plain(folder, "rev-parse", "HEAD^{tree}", check=False).stdout.strip()
+        branch = self.plain(folder, "symbolic-ref", "-q", "HEAD", check=False).stdout.strip()
+        return code, state, tree, branch
+
+    def sha256_world(self, name):
+        folder = os.path.join(self.scratch, name)
+        os.makedirs(folder)
+        self.plain(folder, "init", "-q", "--object-format=sha256", "-b", "main")
+        write(folder, "a.txt", "a\n")
+        write(folder, "b.txt", "b\n")
+        self.plain(folder, "add", "-A")
+        self.plain(folder, "commit", "-qm", "one")
+        self.plain(folder, "checkout", "-q", "-b", "side")
+        write(folder, "c.txt", "c\n")
+        self.plain(folder, "add", "-A")
+        self.plain(folder, "commit", "-qm", "side")
+        self.plain(folder, "checkout", "-q", "main")
+        return folder
+
+    def test_a_sha256_repository_gives_the_same_answers_as_native_git_for_every_command_the_loop_runs(self):
+        steps = (("status", "--porcelain"), ("diff",), ("add", "a.txt"), ("commit", "-qm", "two"),
+                 ("checkout", "-q", "-b", "topic"), ("cherry-pick", "side"), ("checkout", "-q", "main"),
+                 ("merge", "--no-edit", "side"), ("reset", "-q", "--hard", "HEAD~1"), ("rm", "-q", "b.txt"),
+                 ("status", "--porcelain"))
+        native, loop = self.sha256_world("native256"), self.sha256_world("loop256")
+        for number, step in enumerate(steps):
+            if step[0] == "commit":
+                write(native, "a.txt", "changed\n")
+                write(loop, "a.txt", "changed\n")
+                self.plain(native, "add", "a.txt")
+                self.plain(loop, "add", "a.txt")
+            with self.subTest(step=" ".join(step)):
+                self.assertEqual(self.sha256_run(loop, True, *step), self.sha256_run(native, False, *step))
+
+    def test_an_index_the_loop_cannot_read_to_the_end_is_never_called_clean_or_conflicted(self):
+        self.assertEqual(loop_paths.scan_index(b"DIRC" + bytes(8) + b"\x00" * 5, 32)[2], False)
+        with_gitlink = loop_paths.scan_index
+        folder = self.sha256_world("unread256")
+        index = os.path.join(folder, ".git", "index")
+        with open(index, "rb") as handle:
+            data = handle.read()
+        self.assertEqual(with_gitlink(data, 32), (False, False, True))
+        self.assertEqual(with_gitlink(data[:len(data) // 2], 32)[2], False)
+
+    def held_lock(self, checkout):
+        """Hold the loop's lock for a repository's git folder, as another writer would; return the descriptor."""
+        return loop_paths.take_lock(os.path.realpath(os.path.join(checkout, ".git")), "add")
+
+    def test_a_lock_wait_counts_against_the_time_limit_of_a_preflight_call(self):
+        checkout = self.prepare()
+        descriptor = self.held_lock(checkout)
+        try:
+            began = time.monotonic()
+            code, text = preflight.run(["git", "add", "-A"], checkout, timeout=2)
+            self.assertLess(time.monotonic() - began, 6)
+            self.assertIsNone(code)
+            self.assertIn("did not finish", text)
+        finally:
+            os.close(descriptor)
+
+    def test_a_lock_wait_counts_against_the_gates_clock(self):
+        import loop_gate
+        checkout = self.prepare()
+        descriptor = self.held_lock(checkout)
+        try:
+            began = time.monotonic()
+            with self.assertRaises((subprocess.TimeoutExpired, loop_gate.OutOfTime)):
+                with loop_gate.within(2):
+                    subprocess.run(["git", "-C", checkout, "add", "-A"], capture_output=True, check=False)
+            self.assertLess(time.monotonic() - began, 6)
+        finally:
+            os.close(descriptor)
+
+    def test_a_pipe_in_place_of_head_is_refused_before_git_runs_by_every_call_site(self):
+        checkout = self.prepare()
+        head = os.path.join(checkout, ".git", "HEAD")
+        os.remove(head)
+        os.mkfifo(head)
+        began = time.monotonic()
+        with self.assertRaises(SystemExit):
+            loop_git.git(checkout, "rev-parse", "HEAD")
+        code, text = preflight.run(["git", "rev-parse", "HEAD"], checkout, timeout=20)
+        self.assertIsNone(code, text)
+        with self.assertRaises(SystemExit):
+            gitchange.run_git(checkout, "rev-parse", "HEAD")
+        self.assertLess(time.monotonic() - began, 20)
+
+    def gitlinked(self, name):
+        """A repository whose index holds a gitlink to a commit that is not checked out (an uninitialised submodule)."""
+        folder = os.path.join(self.scratch, name)
+        os.makedirs(folder)
+        self.plain(folder, "init", "-q", "-b", "main")
+        write(folder, "a.txt", "a\n")
+        self.plain(folder, "add", "-A")
+        self.plain(folder, "commit", "-qm", "one")
+        commit = self.plain(folder, "rev-parse", "HEAD").stdout.strip()
+        self.plain(folder, "update-index", "--add", "--cacheinfo", f"160000,{commit},component")
+        return folder
+
+    def test_an_uninitialised_gitlink_is_refused_for_the_listed_commands_exactly_as_an_initialised_one_is(self):
+        folder = self.gitlinked("uninit")
+        for word in ("status", "diff", "add", "commit", "checkout", "reset", "rm", "merge"):
+            with self.subTest(word=word), self.assertRaises(SystemExit):
+                loop_git.git(folder, word)
+        self.assertEqual(loop_git.git(folder, "log", "--oneline").returncode, 0)
+        self.assertEqual(loop_git.git(folder, *loop_git.DIFF, "--cached").returncode, 0)
+
+    def test_a_diff_is_exempt_from_the_gitlink_refusal_only_when_it_cannot_look_into_the_work_tree(self):
+        folder = self.gitlinked("exempt")
+        head = self.plain(folder, "rev-parse", "HEAD").stdout.strip()
+        for args in (("--raw",), ("--cached", "--stat"), (head, head)):
+            with self.subTest(args=args):
+                self.assertEqual(loop_git.git(folder, *loop_git.DIFF, *args).returncode, 0)
+        for args in (("--stat", "--raw"), ("--name-only", "--raw", "HEAD"), ("HEAD", "--", "--raw")):
+            with self.subTest(args=args), self.assertRaises(SystemExit):
+                loop_git.git(folder, *loop_git.DIFF, *args)
+
+    def test_a_symbolic_ref_that_writes_a_ref_is_serialised_and_takes_the_lock(self):
+        checkout = self.prepare()
+        descriptor = loop_paths.take_lock(os.path.realpath(os.path.join(checkout, ".git")), "symbolic-ref")
+        try:
+            self.assertNotIn("symbolic-ref", loop_paths.READERS)
+            began = time.monotonic()
+            code, text = preflight.run(["git", "symbolic-ref", "HEAD", "refs/heads/main"], checkout, timeout=2)
+            self.assertLess(time.monotonic() - began, 6)
+            self.assertIsNone(code, text)
+        finally:
+            os.close(descriptor)
+
+    def test_a_lock_file_that_cannot_be_opened_is_a_refusal_not_a_traceback(self):
+        checkout = self.prepare()
+        real = os.path.realpath(os.path.join(checkout, ".git"))
+        path = os.path.join(loop_paths.home(), "git-locks", __import__("hashlib").sha256(real.encode()).hexdigest()[:24])
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        if os.path.lexists(path):
+            os.remove(path)
+        os.mkdir(path)  # a folder where the lock file belongs
+        try:
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.take_lock(real, "add")
+        finally:
+            os.rmdir(path)
+
     def test_two_hundred_calls_leave_the_process_with_the_same_open_files(self):
         checkout = self.prepare()
         loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)

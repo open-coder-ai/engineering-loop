@@ -827,9 +827,10 @@ def plain_env(env, extra, argv=None, cwd=None):
 
 
 def is_git_entry(path):
-    """Return whether a `.git` entry is a git folder (it holds a HEAD) or a gitfile: an empty `.git` is passed over, as
-    git passes it over (and says "not a git repository")."""
-    return os.path.isfile(path) or os.path.isfile(os.path.join(path, "HEAD")) or os.path.islink(path)
+    """Return whether a `.git` entry is a gitfile or a git folder, a folder holding anything named HEAD (a pipe there is
+    refused when the snapshot is taken, not passed over): an empty `.git` is passed over, as git passes it over (and says
+    "not a git repository")."""
+    return os.path.islink(path) or os.path.isfile(path) or os.path.lexists(os.path.join(path, "HEAD"))
 
 
 def work_top(folder):
@@ -842,6 +843,25 @@ def work_top(folder):
         if parent == here:
             return None
         here = parent
+
+
+NEUTRAL_DIFF_OPTIONS = ("--no-ext-diff", "--no-textconv", "--no-color")  # the loop's own, ahead of any other option
+HEX_ID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+
+
+def reads_no_work_tree(argv, word):
+    """Return whether a `git diff` never looks into a work tree, so a gitlink in the index cannot make it run `git status`
+    in a nested repository: `--cached` or `--staged`, `--raw` as the first option, or exactly two full commit ids."""
+    if word != "diff" or word not in argv:
+        return False
+    rest = [str(item) for item in argv[argv.index(word) + 1:] if str(item) not in NEUTRAL_DIFF_OPTIONS]
+    if "--" in rest:
+        rest = rest[:rest.index("--")] + ["--"]  # a pathspec after `--` never names a revision
+    if any(item in ("--cached", "--staged") for item in rest):
+        return True
+    if rest[:1] == ["--raw"]:
+        return True
+    return len(rest) == 2 and all(HEX_ID.match(item) for item in rest)
 
 
 def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
@@ -864,7 +884,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
         if cleaned is None and snapshot == "lenient" and word not in ("init", "clone", *UNSUPPORTED):
             top = work_top(folder)  # a work checkout a session can write, read for a question: config not trusted
             if top is not None:
-                snap = Snapshot(top, word, strict=False, raw="--raw" in argv)
+                snap = Snapshot(top, word, strict=False, raw=reads_no_work_tree(argv, word))
                 SNAPSHOTS[snap.folder] = snap
                 lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={hooks_folder()}"]
                 return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
@@ -879,7 +899,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             if word in UNSUPPORTED:
                 raise NotSet(f"git {word} is not run in {top} (a specs repo or a verify checkout): it keeps state in "
                              "the git folder that the loop's private copy of it cannot carry back. Run it yourself.")
-            snap = Snapshot(top, word, raw="--raw" in argv)
+            snap = Snapshot(top, word, raw=reads_no_work_tree(argv, word))
             SNAPSHOTS[snap.folder] = snap
         pin = pinned_in(folder) if word not in ("init", "clone") and snap is None else []
         return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
@@ -928,6 +948,22 @@ OPEN_DIR = os.O_RDONLY | (0 if os.name == "nt" else os.O_DIRECTORY | os.O_NOFOLL
 
 
 DEADLINE = []  # monotonic times by which the driver git command being run must be over (the whole call)
+
+
+@contextlib.contextmanager
+def within_deadline(seconds):
+    """For the length of a with block, every wait the loop makes for a driver git command (the lock, the snapshot, the
+    sync-back) counts against the caller's own time limit."""
+    DEADLINE.append(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        DEADLINE.pop()
+
+
+def time_left(default):
+    """Return the seconds left of the innermost deadline (at least a millisecond), or `default` when none is set."""
+    return default if not DEADLINE else max(DEADLINE[-1] - time.monotonic(), 0.001)
 
 
 def check_deadline():
@@ -1038,7 +1074,7 @@ def write_below(root, rel, data, shown):
 READERS = frozenset({"status", "diff", "log", "show", "rev-parse", "rev-list", "ls-files", "ls-tree", "cat-file",
                      "diff-tree", "diff-files", "diff-index", "for-each-ref", "merge-base", "show-ref", "describe",
                      "var", "check-ignore", "check-ref-format", "hash-object", "name-rev", "blame", "grep", "shortlog",
-                     "symbolic-ref", "count-objects", "verify-commit", "ls-remote", "fsck"})
+                     "count-objects", "verify-commit", "ls-remote", "fsck"})
 
 
 def take_lock(real, word):
@@ -1049,9 +1085,14 @@ def take_lock(real, word):
     if fcntl is None or word in READERS:
         return None
     folder = os.path.join(home(), "git-locks")
-    os.makedirs(folder, mode=0o700, exist_ok=True)
-    descriptor = os.open(os.path.join(folder, hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]),
-                         os.O_RDWR | os.O_CREAT | (0 if os.name == "nt" else os.O_NOFOLLOW), 0o600)
+    try:
+        os.makedirs(folder, mode=0o700, exist_ok=True)
+        descriptor = os.open(os.path.join(folder, hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]),
+                             os.O_RDWR | os.O_CREAT | (0 if os.name == "nt" else os.O_NOFOLLOW), 0o600)
+    except OSError as error:  # a folder or a link where the lock file should be
+        raise NotSet(f"the lock file for {real} in {folder} cannot be opened ({error.strerror}); remove what is in "
+                     "its place and run the step again.") from error
+    cap = time.monotonic() + GIT_LIMIT  # a caller with no deadline of its own still never waits for ever
     try:
         while True:
             try:
@@ -1059,27 +1100,30 @@ def take_lock(real, word):
                 return descriptor
             except OSError:
                 check_deadline()
+                if time.monotonic() > cap:
+                    raise subprocess.TimeoutExpired("git", GIT_LIMIT)
                 time.sleep(0.02)
     except BaseException:
         os.close(descriptor)
         raise
 
 
-def scan_index(data):
-    """Return (has a gitlink, has an unmerged path) of git's index bytes (versions 2 to 4). A gitlink is a nested
-    repository's commit: the commands that refresh the index would run `git status` inside it, with that repository's
-    own config. An unmerged path (a stage over 0) is a conflict. An index it cannot read to the end counts as both."""
+def scan_index(data, hash_length=20):
+    """Return (has a gitlink, has an unmerged path, read to the end) of git's index bytes (versions 2 to 4; the hash is
+    20 bytes, 32 in a sha256 repository). A gitlink is a nested repository's commit: the commands that refresh the index
+    would run `git status` inside it, with that repository's own config. An unmerged path (a stage over 0) is a
+    conflict. An index it cannot read to the end says so: it is never taken for a conflict or for clean."""
     if data[:4] != b"DIRC" or len(data) < 12:
-        return False, False
+        return False, False, not data
     version, count = struct.unpack(">II", data[4:12])
-    position, gitlink, unmerged = 12, False, False
+    position, gitlink, unmerged, flag_at = 12, False, False, 40 + hash_length
     try:
         for _ in range(count):
             mode, = struct.unpack(">I", data[position + 24:position + 28])
-            flags, = struct.unpack(">H", data[position + 60:position + 62])
+            flags, = struct.unpack(">H", data[position + flag_at:position + flag_at + 2])
             gitlink = gitlink or mode >> 12 == 0o16
             unmerged = unmerged or bool(flags & 0x3000)
-            head = position + 62 + (2 if flags & 0x4000 else 0)
+            head = position + flag_at + 2 + (2 if flags & 0x4000 else 0)
             if version == 4:
                 while data[head] & 0x80:  # the offset-encoded count of bytes dropped from the previous name
                     head += 1
@@ -1088,9 +1132,11 @@ def scan_index(data):
                 length = flags & 0xFFF
                 end = head + length if length < 0xFFF else data.index(b"\0", head)
                 position = position + ((end - position + 8) & ~7)
+        if position + hash_length > len(data):
+            return gitlink, unmerged, False
     except (struct.error, IndexError, ValueError):
-        return True, True
-    return gitlink, unmerged
+        return gitlink, unmerged, False
+    return gitlink, unmerged, True
 
 
 class Snapshot:
@@ -1105,7 +1151,7 @@ class Snapshot:
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
         folders = git_dirs(top)
         self.top, self.word, self.real, self.common = top, word, folders[0], folders[-1]
-        self.strict, self.raw = strict, raw  # raw: a diff of two commits (--raw), which never looks into a work tree
+        self.strict, self.raw = strict, raw  # raw: a diff that never looks into a work tree (see reads_no_work_tree)
         self.config = regular_bytes(os.path.join(self.common, "config"), top) or b""
         pairs = parsed_config(self.config)
         if pairs is None:
@@ -1143,8 +1189,14 @@ class Snapshot:
                     raise NotSet(f"{os.path.join(self.real, 'HEAD')} is not `ref: refs/heads/<branch>` or a commit id "
                                  "the loop carries; no git runs in it.")
                 self.originals[name] = data
+                if name == "index" and data and self.word in GITLINK_WORDS and not (self.word == "diff" and self.raw):
+                    gitlink, _, readable = scan_index(data, self.hash_length())
+                    if not readable:
+                        raise NotSet(f"git {self.word} in {self.top} is not run: the loop cannot read the index to the "
+                                     "end (an object format or index version it does not know), so it cannot tell "
+                                     "whether it holds a gitlink.")
                 if (name == "index" and data and self.word in GITLINK_WORDS and not (self.word == "diff" and self.raw)
-                        and scan_index(data)[0]):
+                        and gitlink):
                     raise NotSet(f"git {self.word} in {self.top} is not run while the index holds a gitlink (a nested "
                                  "repository, a submodule): it would run `git status` inside it, with that "
                                  "repository's own config, and any answer without it would call a changed submodule "
@@ -1181,6 +1233,12 @@ class Snapshot:
                     os.close(info)
         finally:
             os.close(objects)
+
+    def hash_length(self):
+        """Return the bytes of one object name in this repository: 32 with extensions.objectformat sha256, else 20."""
+        sha256 = any(key.lower() == "extensions.objectformat" and value.lower() == "sha256"
+                     for key, value in self.entries)
+        return 32 if sha256 else 20
 
     def skeleton(self):
         """Return the private config's bytes: the repository format version and the extensions, nothing else."""
@@ -1437,6 +1495,23 @@ class Snapshot:
         except (NotSet, OSError, subprocess.SubprocessError):
             pass  # nothing more can be done: the refusal that follows names what was left
 
+    def undone(self):
+        """Return what can be said after an undo: checked against the state before the command, never taken for granted."""
+        folder = os.open(self.folder, OPEN_DIR)
+        try:
+            index = read_below(folder, "index", os.path.join(self.folder, "index")) or b""
+        finally:
+            os.close(folder)
+        clean = scan_index(index, self.hash_length())[1:] == (False, True)
+        now = self.private_now()
+        same = all(now.get(name) == data for name, data in self.originals.items()
+                   if name != "config" and name != "index")
+        if clean and same:
+            return ("no path is unmerged and HEAD and the refs are as before (checked); nothing it did is applied. The "
+                    "work tree was reset by git, not compared file by file.")
+        return ("the undo could not be verified (an unmerged path, a moved HEAD or a changed ref is left in the private "
+                "copy); nothing it did is applied, and the work tree was not verified: look at it before you go on.")
+
     def undo_unmerged(self):
         """Undo a command that left unmerged paths and no state file to abort from, in the private folder."""
         env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
@@ -1453,8 +1528,8 @@ class Snapshot:
             if left:
                 self.abort(left[0])
                 raise NotSet(f"git {self.word} in {self.top} stopped with {left[0]} in progress (a conflict). It was "
-                             "aborted in the loop's private copy of the git folder, which cannot carry that state "
-                             "back: the work tree, refs and index are as before and nothing it did is applied.")
+                             f"aborted in the loop's private copy of the git folder, which cannot carry that state back: "
+                             f"{self.undone()}")
             if replaced:
                 QUARANTINED.add(self.top)
                 grown = [path for path in (os.path.join(base, "config") for base in {self.real, self.common})
@@ -1468,11 +1543,17 @@ class Snapshot:
                 after = read_below(folder, "index", os.path.join(self.folder, "index")) or b""
             finally:
                 os.close(folder)
-            if after != (self.originals.get("index") or b"") and scan_index(after)[1]:
-                self.undo_unmerged()
-                raise NotSet(f"git {self.word} in {self.top} left unmerged paths (a conflict, `merge --squash` "
-                             "included). It was undone in the loop's private copy (`reset --merge`): the work tree, "
-                             "refs and index are as before and nothing it did is applied.")
+            if after != (self.originals.get("index") or b""):
+                _, unmerged, readable = scan_index(after, self.hash_length())
+                if not readable:
+                    self.rollback()
+                    raise NotSet(f"git {self.word} in {self.top} wrote an index the loop cannot read to the end, so what "
+                                 "it did cannot be checked and nothing is applied; HEAD was put back where it was, the "
+                                 "work tree was not verified: look at it before you run the step again.")
+                if unmerged:
+                    self.undo_unmerged()
+                    raise NotSet(f"git {self.word} in {self.top} left unmerged paths (a conflict, `merge --squash` "
+                                 f"included); `reset --merge` was run in the loop's private copy and {self.undone()}")
             real, common = os.open(self.real, OPEN_DIR), os.open(self.common, OPEN_DIR)
             try:
                 try:

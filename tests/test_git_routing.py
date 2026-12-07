@@ -157,15 +157,17 @@ class EveryStartIsRouted(unittest.TestCase):
 
     @staticmethod
     def asks_for_a_snapshot(call):
-        """A harden call that passes `snapshot=` with a value that is not a literal False, None or 0."""
+        """A harden call that passes `snapshot=` a literal True or a non-empty string: anything computed (bool(0), a
+        name) cannot be shown to ask for one."""
         values = [keyword.value for keyword in call.keywords if keyword.arg == "snapshot"]
-        return bool(values) and not any(isinstance(value, ast.Constant) and not value.value for value in values)
+        return bool(values) and all(isinstance(value, ast.Constant) and bool(value.value) for value in values)
 
     def test_a_harden_call_with_snapshot_false_does_not_count(self):
         tree = ast.parse("harden(argv, None, env, snapshot=False)\nharden(argv, None, env, snapshot=True)\n"
-                         "harden(argv, None, env, snapshot='lenient')\nharden(argv, None, env)")
+                         "harden(argv, None, env, snapshot='lenient')\nharden(argv, None, env)\n"
+                         "harden(argv, None, env, snapshot=bool(0))\nharden(argv, None, env, snapshot=flag)")
         calls = [node.value for node in tree.body]
-        self.assertEqual([self.asks_for_a_snapshot(call) for call in calls], [False, True, True, False])
+        self.assertEqual([self.asks_for_a_snapshot(call) for call in calls], [False, True, True, False, False, False])
 
     def test_every_direct_git_call_site_asks_harden_for_a_snapshot(self):
         """P5c round 5: git reads a repository's own config at every command unless it runs on loop_paths' snapshot, so a

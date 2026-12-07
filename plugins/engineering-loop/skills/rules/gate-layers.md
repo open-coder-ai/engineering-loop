@@ -255,10 +255,22 @@ Each class of evasion found in the review rounds that is still open, once, with 
     one is written, so a refusal never leaves a ref, HEAD or index that names an object that is not there; when git had moved
     HEAD, the work tree is put back by `reset --keep` to where HEAD was (a local change is kept). A merge, rebase, cherry-pick or revert that stops on a conflict
     is aborted in the private copy, and a command that leaves unmerged paths without a state file (`merge --squash`) is
-    undone with `reset --merge`: the work tree, refs and index are as before and nothing is applied. A command that may
-    change the repository holds a lock in the loop's home for the whole call, as git's own `index.lock` makes two writers
-    wait; readers take none. The repository format (version, `extensions.*`, so a sha256 repository works) is the one
-    thing the private `config` file carries besides the checked settings in git's environment. A config replaced
+    undone with `reset --merge`, and nothing is applied. "As before" is never claimed unchecked: the message says no path is
+    unmerged and HEAD and the refs equal what they were (checked), and that the work tree was reset by git, not compared
+    file by file; when that check fails it says the undo could not be verified and the work tree was not. A command that
+    may change the repository holds a lock in the loop's home for the whole call, as git's own `index.lock` makes two
+    writers wait; readers take none (`symbolic-ref` is not a reader: it can write HEAD). The wait counts against the
+    caller's own time limit (the gate's clock, a preflight call's `timeout`, a git call's limit) and ends in a timeout, not
+    a hang. Caveats: with a relative `ENGINEERING_LOOP_HOME` there is one lock folder per working directory, so two
+    sessions in different directories do not exclude each other; on Windows no lock is taken; lock files are never
+    removed; a lock file that cannot be opened is a refusal naming it; `SQUASH_MSG` is not carried back from the private
+    folder; a specs write by an agent session that does not go through the loop's own git (native git in a script)
+    takes no lock. The repository format (version, `extensions.*`) is the one thing the private `config` file carries
+    besides the checked settings in git's environment. A sha256 repository is supported for the commands below, which
+    the tests run against native git with the same answers (status, diff, add, commit, checkout, cherry-pick, merge,
+    reset, rm); the index is read with the object name's length from `extensions.objectformat`, and an index the loop
+    cannot read to the end (a format or version it does not know) is refused by the commands that need it, never read
+    as clean or as a conflict. A config replaced
     during the command quarantines the repository (every later command refuses until the driver clones it again; per
     process). `worktree`, `submodule`, `gc`, `maintenance`, `repack`, `prune`, `stash`, `bisect` are refused there. A
     verify checkout with a nested repository (a `.git` folder or file below the top) is refused like the specs repo, when it is there
@@ -282,8 +294,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
     and is not zero. A
     nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
     its planted filter in 100 of 100 before the gitlink check and 0 of 100, three repeats each, since: status, diff (but
-    not the guard's `diff --raw` of two commits, which never looks into a work tree), add, commit, stash, reset, checkout,
-    switch, restore, rm, mv, merge and pull are refused while the index holds a gitlink, so a changed submodule is never
+    except a diff that cannot look into a work tree: `--cached`, `--staged`, `--raw` as the first option, or exactly two full
+    commit ids; `--raw` anywhere else does not count), add, commit, stash, reset, checkout, switch, restore, rm, mv, merge
+    and pull are refused while the index holds a gitlink, an uninitialised one (a submodule never cloned) as well as one
+    with a repository in it, because telling them apart means reading the work tree, which a writer can change, so a changed submodule is never
     reported clean (a refusal, not a wrong answer: a repository with a registered submodule gets no `status` from the
     loop's readers). A writer on the
     real `.git/config` alone: 0 of 100, three repeats, for a checkout and for the specs repo. The proper fix is an

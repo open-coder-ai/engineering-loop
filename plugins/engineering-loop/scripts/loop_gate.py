@@ -280,7 +280,12 @@ def run_in_time(*args, **kwargs):
         """Nothing to end: no snapshot was made."""
     if isinstance(command, (list, tuple)) and command:  # git, or a program run in a specs repo, only as loop_paths says
         made = set(loop_paths.SNAPSHOTS)
-        argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"), snapshot=True)
+        try:  # the wait for the lock and the snapshot count against the time this call has
+            with loop_paths.within_deadline(kwargs.get("timeout") or 3600):
+                argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"), snapshot=True)
+        except subprocess.TimeoutExpired:
+            CLOCK["expired"] = True
+            raise
         end = loop_paths.ender(made)
         args, kwargs = (argv, *args[1:]) if args else args, {**kwargs, "env": env, **({} if args else {"args": argv})}
     try:

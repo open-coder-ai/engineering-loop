@@ -81,9 +81,12 @@ def run(argv, cwd, timeout=120, env=None, shell=False):
     made = set(loop_paths.SNAPSHOTS)
     if not shell:
         try:  # git and programs run in a specs repo: loop_paths' rules; git runs on a snapshot of the repo's git folder
-            argv, env = loop_paths.harden(argv, cwd, env, snapshot="lenient")
+            with loop_paths.within_deadline(timeout):  # the lock wait counts against this call's own limit
+                argv, env = loop_paths.harden(argv, cwd, env, snapshot="lenient")
         except loop_paths.NotSet as error:
             return None, str(error)
+        except subprocess.TimeoutExpired:
+            return None, f"it did not finish in {timeout} seconds"
     end, finished = loop_paths.ender(made), []
     try:
         try:
