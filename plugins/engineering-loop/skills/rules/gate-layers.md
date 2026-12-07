@@ -312,9 +312,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
     `diff --raw HEAD` read the work tree and are refused), add, commit, stash, reset, checkout, switch, restore, rm, mv, merge
     and pull are refused while the index holds a gitlink in the untrusted checkouts (the specs repo and the verify checkouts; a
     session's own work checkout, read through the loop's git helpers, has no such refusal: a changed submodule is
-    reported by git there, and a filter planted in a nested repository's config runs there as it runs for the session's
-    own commands: the refusal is for the specs repo and verify checkouts, where the loop does not trust the checkout; the
-    user's own linked worktree and `--separate-git-dir` checkout run like any other work checkout), an uninitialised one (a submodule never cloned) as well as one
+    reported by git there; ACCEPTED EXPOSURE, not closed (owner decision): a filter planted in a nested repository's
+    config inside a session's own work checkout runs through the loop's `status` and `diff` there, as it runs for the
+    session's own commands; the refusal is for the specs repo and verify checkouts, where the loop does not trust the
+    checkout; the user's own linked worktree and `--separate-git-dir` checkout run like any other work checkout), an uninitialised one (a submodule never cloned) as well as one
     with a repository in it, because telling them apart means reading the work tree, which a writer can change, so a changed submodule is never
     reported clean (a refusal, not a wrong answer: a repository with a registered submodule gets no `status` from the
     loop's readers). A writer on the
