@@ -4,17 +4,22 @@ import fnmatch
 import json
 import os
 import re
+import select
 import shlex
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 WINDOWS = os.name == "nt"
 REQUIREMENT_ID = re.compile(r"^R\d+$")
 ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
 MAX_BYTES = 2 * 1024 * 1024
-MAX_GIT_BYTES = 32 * 1024 * 1024
+MAX_GIT_BYTES = 256 * 1024 * 1024
+GIT_SECONDS = 120
+READ_SECONDS = 5
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 BLOCK_START = re.compile(r"^(?: {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}"
@@ -67,12 +72,36 @@ def shell_command(argv, windows=None):
     return "& " + " ".join(quoted)
 
 
-def read_text(path):
-    """Return the file's text; stop (cannot check) naming it when it is not a regular file or is over 2 MB.
+def read_bounded(descriptor):
+    """Return up to MAX_BYTES + 1 bytes from an open descriptor, or None when no data comes within READ_SECONDS.
 
-    Every caller needs the file for its verdict, so none skips an unreadable one. The file is opened without
-    blocking, and the open descriptor (not the path) must be a regular file. CRLF and CR read as LF, as a text-mode
-    open does; bytes that are not UTF-8 raise UnicodeDecodeError, as before.
+    The descriptor is non-blocking: a pipe or device whose writer stalls is waited for with select, never blocked on.
+    """
+    chunks, size, deadline = [], 0, time.monotonic() + READ_SECONDS
+    while size <= MAX_BYTES:
+        try:
+            chunk = os.read(descriptor, min(1 << 20, MAX_BYTES + 1 - size))
+        except BlockingIOError:
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([descriptor], [], [], left)[0]:
+                return None
+            continue
+        if not chunk:
+            break
+        chunks.append(chunk)
+        size += len(chunk)
+        if time.monotonic() > deadline and size <= MAX_BYTES:
+            return None
+    return b"".join(chunks)
+
+
+def read_text(path):
+    """Return the file's text; stop (cannot check) naming it when it is a directory, over 2 MB or gives no data in 5 s.
+
+    Every caller needs the file for its verdict, so none skips an unreadable one. Any type but a directory is read, as
+    before (a pipe, a device, /dev/stdin, a process substitution), but never past 2 MB and never waiting on a stalled
+    writer: the descriptor is non-blocking and the whole read has a 5 s deadline. A FIFO nobody writes to reads as
+    empty. CRLF and CR read as LF, as a text-mode open does; bytes that are not UTF-8 raise UnicodeDecodeError.
     """
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
@@ -80,37 +109,56 @@ def read_text(path):
     except OSError as error:
         stop(f"cannot read {path}: {error.strerror}")
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            stop(f"cannot check {path}: not a regular file")
-        with os.fdopen(descriptor, "rb", closefd=False) as handle:
-            data = handle.read(MAX_BYTES + 1)
+        if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+            stop(f"cannot check {path}: it is a directory")
+        data = read_bounded(descriptor)
     except OSError as error:
         stop(f"cannot read {path}: {error.strerror}")
     finally:
         os.close(descriptor)
+    if data is None:
+        stop(f"cannot check {path}: no data within {READ_SECONDS} s")
     if len(data) > MAX_BYTES:
         stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
     return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def git(repo, *args):
-    """Return the NUL-separated output of a git command as a list, or stop when git fails or says over 32 MB."""
+    """Return the NUL-separated names a git command prints as a list, or stop when git fails.
+
+    Every caller needs the whole list for its verdict, so output over 256 MB or a run over 120 s stops (cannot check),
+    never a shorter list. The caps are named in the message.
+    """
+    late = threading.Event()
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(["git", "-C", repo, *args], stdout=subprocess.PIPE, stderr=errors)
+
+        def expire():
+            late.set()
+            process.kill()
+
+        timer = threading.Timer(GIT_SECONDS, expire)
+        timer.start()
         try:
             data = process.stdout.read(MAX_GIT_BYTES + 1)
             if len(data) > MAX_GIT_BYTES:
                 process.kill()
         finally:
+            timer.cancel()
             process.stdout.close()
             process.wait()
         errors.seek(0)
         message = errors.read().decode("utf-8", errors="replace").strip()
+    command = f"git {' '.join(args)}"
     if len(data) > MAX_GIT_BYTES:
-        stop(f"cannot check git {' '.join(args)}: its output is over {MAX_GIT_BYTES // 1024 // 1024} MB")
+        stop(f"cannot check {command}: its output is over {MAX_GIT_BYTES // 1024 // 1024} MB")
+    if late.is_set():
+        stop(f"cannot check {command}: it took over {GIT_SECONDS} s")
     if process.returncode != 0:
-        stop(f"git {' '.join(args)}: {message}")
-    return [item for item in data.decode("utf-8", errors="replace").split("\0") if item]
+        stop(f"{command}: {message}")
+    text = data.decode("utf-8", errors="replace")
+    del data
+    return [item for item in text.split("\0") if item]
 
 
 def fence_marker(line, open_marker):

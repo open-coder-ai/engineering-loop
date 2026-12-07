@@ -8,8 +8,9 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
-from helpers import SCRIPTS, can_symlink, run_script, write
+from helpers import SCRIPTS, RepoCase, can_symlink, run_script, stand_in, write
 
 sys.path.insert(0, SCRIPTS)
 import loop_md
@@ -47,18 +48,18 @@ def read_in_child(path):
 
 
 class Odd(unittest.TestCase):
-    """Every caller of read_text needs its file for the verdict, so each stops with 'cannot check' naming it."""
+    """Every caller of read_text needs its file for the verdict: a directory, an over-cap file or a stalled pipe stops."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.dir = self.tmp.name
 
-    def refused(self, path, reason):
+    def refused(self, path, reason, limit=2):
         code, message, seconds, peak = read_in_child(path)
         self.assertEqual(code, 2, message)
         self.assertIn(f"cannot check {path}: {reason}", message)
-        self.assertLess(seconds, 2, message)
+        self.assertLess(seconds, limit, message)
         self.assertLess(peak, 200, message)
 
     def test_a_sparse_file_over_the_cap_is_refused_fast_and_small(self):
@@ -68,21 +69,51 @@ class Odd(unittest.TestCase):
         self.refused(path, "it is over 2 MB")
 
     @unittest.skipUnless(can_symlink() and os.path.exists("/dev/zero"), "needs symlinks and /dev/zero")
-    def test_a_link_to_dev_zero_is_refused_fast_and_small(self):
+    def test_a_link_to_dev_zero_stops_at_the_cap_fast_and_small(self):
         path = os.path.join(self.dir, "zero.md")
         os.symlink("/dev/zero", path)
-        self.refused(path, "not a regular file")
+        self.refused(path, "it is over 2 MB")
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
-    def test_a_fifo_is_refused_without_blocking(self):
+    def test_a_fifo_nobody_writes_to_reads_as_empty_without_blocking(self):
         path = os.path.join(self.dir, "pipe.md")
         os.mkfifo(path)
-        self.refused(path, "not a regular file")
+        code, message, seconds, peak = read_in_child(path)
+        self.assertEqual((code, message), (0, ""))
+        self.assertLess(seconds, 2)
+        self.assertLess(peak, 200)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
+    def test_a_fifo_whose_writer_stalls_stops_at_the_five_second_deadline(self):
+        path = os.path.join(self.dir, "stalled.md")
+        os.mkfifo(path)
+        writer = subprocess.Popen([sys.executable, "-c", "import sys, time; f = open(sys.argv[1], 'wb'); time.sleep(8)",
+                                   path])
+        self.addCleanup(writer.wait)
+        self.addCleanup(writer.kill)
+        time.sleep(0.5)
+        code, message, seconds, peak = read_in_child(path)
+        self.assertEqual(code, 2, message)
+        self.assertIn(f"cannot check {path}: no data within 5 s", message)
+        self.assertGreaterEqual(seconds, 4.9)
+        self.assertLess(seconds, 7)
+        self.assertLess(peak, 200)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
+    def test_a_fifo_with_data_in_it_reads_what_was_sent(self):
+        path = os.path.join(self.dir, "fed.md")
+        os.mkfifo(path)
+        keep = os.open(path, os.O_RDONLY | os.O_NONBLOCK)  # keeps the pipe's buffer alive after the writer closes
+        self.addCleanup(os.close, keep)
+        writer = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+        os.write(writer, b"a\r\nb")
+        os.close(writer)
+        self.assertEqual(loop_md.read_text(path), "a\nb")
 
     def test_a_directory_is_refused(self):
         path = os.path.join(self.dir, "folder.md")
         os.mkdir(path)
-        self.refused(path, "not a regular file")
+        self.refused(path, "it is a directory")
 
     def test_a_missing_file_still_says_cannot_read(self):
         code, message, _, _ = read_in_child(os.path.join(self.dir, "none.md"))
@@ -105,32 +136,92 @@ class Odd(unittest.TestCase):
         with self.assertRaises(UnicodeDecodeError):
             loop_md.read_text(path)
 
-    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs mkfifo")
-    def test_check_sizing_stops_on_a_fifo_plan_and_a_directory_patterns_file(self):
-        pipe = os.path.join(self.dir, "plan.md")
-        os.mkfifo(pipe)
-        code, _, err = run_script("check_sizing.py", pipe, "T01", "--base", "HEAD", "--repo", self.dir)
+
+@unittest.skipIf(os.name == "nt", "needs /dev/stdin and /dev/null")
+class AsOnMain(RepoCase):
+    """What main accepted (a plan on /dev/stdin, /dev/null as settings) gives the same exit code and output."""
+
+    PLAN = ("# Plan\n\n### T01: a\n- Sizing: files [1: a.py] \u00b7 module [core] \u00b7 public interface [no] \u00b7 "
+            "data or migration [no] \u00b7 config or CI [no] \u2192 [small]\n")
+
+    def sizing(self, plan, *more, stdin=None):
+        return run_script("check_sizing.py", plan, "T01", "--base", self.base, "--repo", self.repo, *more, stdin=stdin)
+
+    def test_a_plan_on_stdin_gives_the_verdict_a_plan_file_gives(self):
+        path = write(self.repo, "plan.md", self.PLAN)
+        by_file = self.sizing(path)
+        self.assertEqual(self.sizing("/dev/stdin", stdin=self.PLAN), by_file)
+        self.assertEqual(by_file[0], 1)
+
+    def test_dev_null_as_the_settings_file_gives_what_an_empty_one_gives(self):
+        path = write(self.repo, "plan.md", self.PLAN)
+        empty = write(self.repo, "empty-settings.md", "")
+        self.assertEqual(self.sizing(path, "--settings", "/dev/null"), self.sizing(path, "--settings", empty))
+        self.assertEqual(self.sizing(path, "--settings", "/dev/null")[0], 1)
+
+    def test_a_fingerprint_read_from_dev_stdin_is_recorded(self):
+        spec = os.path.join(self.repo, "spec")
+        os.makedirs(spec)
+        code, out, err = run_script("collect_run_summary.py", "fingerprint", spec, "--task", "T01", "--file",
+                                    "/dev/stdin", stdin="FAILED x\n")
+        self.assertEqual(code, 0, err)
+        self.assertIn("recorded for T01", out)
+
+
+class OverTwoMegabytes(RepoCase):
+    """A lock or manifest over the cap leaves through stop(): a clean message, exit 2, no traceback."""
+
+    def test_an_oversized_lock_and_manifest_stop_cleanly(self):
+        spec = os.path.join(self.repo, "spec")
+        big = write(spec, "tests-lock.json", " " * (loop_md.MAX_BYTES + 1))
+        manifest = write(self.repo, "manifest.json", " " * (loop_md.MAX_BYTES + 1))
+        for argv, path in ((("verify-lock", spec), big), (("check", "--manifest", manifest, "--repo", self.repo),
+                                                         manifest)):
+            code, _, err = run_script("check_tests_locked.py", *argv)
+            self.assertEqual(code, 2, err)
+            self.assertIn(f"cannot check {path}: it is over 2 MB", err)
+            self.assertNotIn("Traceback", err)
+
+
+@unittest.skipIf(os.name == "nt", "the stand-in git is a Python script run through its shebang")
+class Names(unittest.TestCase):
+    """loop_md.git has its own caps for a names list: 256 MB and 120 s, each named in the message when hit."""
+
+    FAKE = "#!{python}\nimport os, sys, time\ntime.sleep(float(os.environ['FAKE_SLEEP']))\n" \
+           "sys.stdout.buffer.write((b'n' * 15 + b'\\0') * int(os.environ['FAKE_NAMES']))\n"
+
+    def run_git(self, names, sleep="0", caps=None):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        stand_in(folder.name, "git", self.FAKE)
+        env = {"PATH": folder.name + os.pathsep + os.environ["PATH"], "FAKE_NAMES": str(names), "FAKE_SLEEP": sleep}
+        old = loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS
+        self.addCleanup(lambda: setattr(loop_md, "MAX_GIT_BYTES", old[0]) or setattr(loop_md, "GIT_SECONDS", old[1]))
+        loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS = caps or old
+        with mock.patch.dict(os.environ, env), contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                return loop_md.git(folder.name, "ls-files", "-z"), err.getvalue()
+            except SystemExit as stop:
+                return stop.code, err.getvalue()
+
+    def test_the_real_caps_are_256_mb_and_120_s(self):
+        self.assertEqual((loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS), (256 * 1024 * 1024, 120))
+
+    def test_a_list_exactly_at_the_cap_is_returned_whole_and_one_name_over_stops(self):
+        found, _ = self.run_git(65536, caps=(1 << 20, 5))
+        self.assertEqual(len(found), 65536)
+        code, message = self.run_git(65537, caps=(1 << 20, 5))
         self.assertEqual(code, 2)
-        self.assertIn(f"cannot check {pipe}: not a regular file", err)
+        self.assertIn("cannot check git ls-files -z: its output is over 1 MB", message)
 
-    def test_git_output_over_the_cap_stops_naming_the_command(self):
-        subprocess.run(["git", "init", "-q", self.dir], check=True)
-        for index in range(20):
-            write(self.dir, f"file{index}.txt", "x")
-        subprocess.run(["git", "-C", self.dir, "add", "-A"], check=True)
-        self.assertEqual(len(loop_md.git(self.dir, "ls-files", "-z")), 20)
-        old, loop_md.MAX_GIT_BYTES = loop_md.MAX_GIT_BYTES, 50
-        self.addCleanup(setattr, loop_md, "MAX_GIT_BYTES", old)
-        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
-            loop_md.git(self.dir, "ls-files", "-z")
-        self.assertEqual(caught.exception.code, 2)
-        self.assertIn("cannot check git ls-files -z: its output is over", err.getvalue())
+    def test_a_run_over_the_deadline_stops_naming_it(self):
+        code, message = self.run_git(1, sleep="3", caps=(1000, 1))
+        self.assertEqual(code, 2)
+        self.assertIn("cannot check git ls-files -z: it took over 1 s", message)
 
-    def test_git_failure_still_stops_with_gits_message(self):
-        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
-            loop_md.git(self.dir, "ls-files")
-        self.assertIn("git ls-files:", err.getvalue())
-        self.assertNotIn("cannot check", err.getvalue())
+    def test_a_run_inside_the_deadline_is_returned(self):
+        found, _ = self.run_git(3, sleep="0.2", caps=(1000, 5))
+        self.assertEqual(len(found), 3)
 
 
 class Same(unittest.TestCase):
