@@ -1,0 +1,171 @@
+{
+  "about": "The verify box's policy (verify_box.py). Every grant names a command that needed it. The checkout, the temp folder and /dev are granted read, write and rename by the code; nothing else is writable, and nothing outside the grants is readable.",
+  "system_read": [
+    {
+      "path": "/usr",
+      "why": "every command: interpreters, tools, libraries"
+    },
+    {
+      "path": "/bin",
+      "why": "every command: /bin/sh"
+    },
+    {
+      "path": "/sbin",
+      "why": "tools that look up ldconfig"
+    },
+    {
+      "path": "/lib",
+      "why": "the dynamic loader and shared libraries"
+    },
+    {
+      "path": "/lib32",
+      "why": "the dynamic loader and shared libraries"
+    },
+    {
+      "path": "/lib64",
+      "why": "the dynamic loader and shared libraries"
+    },
+    {
+      "path": "/etc",
+      "why": "every command: ld.so.cache, passwd, locale, ssl certificates, gitconfig"
+    },
+    {
+      "path": "/proc",
+      "why": "python, node, java, go: /proc/self"
+    },
+    {
+      "path": "/sys/fs/cgroup",
+      "why": "java, node and go read their CPU and memory limits"
+    },
+    {
+      "path": "/sys/devices/system/cpu",
+      "why": "node, go, cargo and gradle count the CPUs"
+    },
+    {
+      "path": "/opt",
+      "why": "toolchains installed under /opt (node, gradle, maven)"
+    },
+    {
+      "path": "/usr/local",
+      "why": "toolchains installed under /usr/local (go)"
+    }
+  ],
+  "home_read": [
+    {
+      "path": ".local/bin",
+      "why": "ruff check (a user install of a linter)"
+    },
+    {
+      "path": ".local/lib",
+      "why": "pytest from a user install of python packages"
+    },
+    {
+      "path": ".cargo/bin",
+      "why": "cargo test --offline (the rustup proxies)"
+    },
+    {
+      "path": ".rustup",
+      "why": "cargo test --offline (the toolchain)"
+    },
+    {
+      "path": ".gradle/wrapper",
+      "why": "gradle test --offline through the wrapper"
+    },
+    {
+      "path": ".sdkman/candidates",
+      "why": "toolchains installed with sdkman"
+    },
+    {
+      "path": ".nvm/versions",
+      "why": "node installed with nvm"
+    },
+    {
+      "path": ".pyenv/versions",
+      "why": "python installed with pyenv"
+    },
+    {
+      "path": ".local/share/uv/tools",
+      "why": "ruff check (a uv tool install; ~/.local/bin/ruff links there)"
+    },
+    {
+      "path": ".local/share/uv/python",
+      "why": "python interpreters uv installs"
+    },
+    {
+      "path": ".gitconfig",
+      "why": "every git command: git dies on a global config file it cannot read"
+    },
+    {
+      "path": ".config/git/config",
+      "why": "every git command: the same, at the XDG location"
+    }
+  ],
+  "home_write": [
+    {
+      "path": ".cache/pip",
+      "why": "pip's cache, read by tools that build a package"
+    },
+    {
+      "path": ".cache/go-build",
+      "why": "go test ./... (the build cache)"
+    },
+    {
+      "path": "go/pkg/mod",
+      "why": "go test ./... (the module cache)"
+    },
+    {
+      "path": ".cargo/registry",
+      "why": "cargo test --offline (the crate cache)"
+    },
+    {
+      "path": ".cargo/git",
+      "why": "cargo test --offline (git dependencies)"
+    },
+    {
+      "path": ".m2/repository",
+      "why": "mvn -o test (the local repository)"
+    },
+    {
+      "path": ".gradle/caches",
+      "why": "gradle test --offline (the dependency and build caches, with lock files)"
+    },
+    {
+      "path": ".gradle/.tmp",
+      "why": "gradle test --offline (its temp folder in the Gradle home)"
+    },
+    {
+      "path": ".gradle/daemon",
+      "why": "gradle test --offline (the daemon registry and log)"
+    },
+    {
+      "path": ".gradle/native",
+      "why": "gradle test --offline (native libraries it unpacks)"
+    },
+    {
+      "path": ".gradle/notifications",
+      "why": "gradle test --offline (the first-run notice)"
+    },
+    {
+      "path": ".npm/_cacache",
+      "why": "npm test (the local cache)"
+    },
+    {
+      "path": ".cache/ruff",
+      "why": "ruff check"
+    }
+  ],
+  "secrets": [
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".netrc",
+    ".git-credentials",
+    ".config/gh",
+    ".npmrc",
+    ".docker/config.json",
+    ".kube",
+    ".cargo/credentials.toml",
+    ".m2/settings.xml",
+    ".gradle/gradle.properties"
+  ]
+}
