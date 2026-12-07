@@ -267,7 +267,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
     folder; a specs write by an agent session that does not go through the loop's own git (native git in a script)
     takes no lock. A real `index.lock` in the git folder refuses a command that changes the index, with
     git's own message. A work-tree file that was not 0644 or 0755 (a 0444 file) gets its mode back when a command is
-    rolled back. Ref names are carried exactly as `git check-ref-format` accepts them (`fix#123`, `a=b`, non-ASCII), never
+    rolled back. Ref names are carried exactly as git's own ref-name rules accept them (`fix#123`, `a=b`, non-ASCII), never
     a name with `..`, a leading dot, `.lock`, a control character or a space; a name the loop cannot carry refuses before
     git runs. The repository format (version, `extensions.*`) is the one thing the private `config` file carries
     besides the checked settings in git's environment. A sha256 repository is supported for the commands below, which
