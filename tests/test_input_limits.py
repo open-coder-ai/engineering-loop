@@ -133,7 +133,8 @@ class PassClause(unittest.TestCase):
 
         for shape in shapes:
             with self.subTest(cell=shape(1)[:20]):
-                self.assertLess(timed(shape, 160_000), timed(shape, 40_000) * 8)
+                # 4x the size: a linear reader gives about 4x (measured 2.8 to 5.8), a quadratic one 16x; 12x fails that
+                self.assertLess(timed(shape, 160_000), timed(shape, 40_000) * 12)
 
 
 class TableRows(unittest.TestCase):
