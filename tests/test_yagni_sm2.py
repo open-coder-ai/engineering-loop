@@ -113,6 +113,185 @@ class DependencyManifests(RepoCase):
             "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01", env=self.env,
         )
 
+    commit_mode = False
+
+    def advance(self):
+        """Make the current state the new base, committing only when something changed."""
+        self.base = self.commit("keep it") if self.git("status", "--porcelain") else self.git("rev-parse", "HEAD")
+
+    def test_name_status_output_ends_with_a_nul_and_is_read_whole(self):
+        """git diff -z ends its output with a NUL; the trailing empty field must not be read as a path."""
+        write(self.repo, "old/package.json", '{"dependencies": {"one": "1"}}\n')
+        base = self.commit("a manifest")
+        os.makedirs(os.path.join(self.repo, "web"))
+        self.git("mv", "old/package.json", "web/package.json")
+        write(self.repo, "requirements.txt", "two\n")
+        head = self.commit("a rename and an addition")
+        renames, added, deleted = check_dependencies.manifest_move_info(self.repo, base, head)
+        self.assertEqual((renames, added, deleted), ({"web/package.json": "old/package.json"}, {"requirements.txt"}, set()))
+
+    def test_an_unexpected_exception_exits_cannot_check_never_undeclared(self):
+        import contextlib
+        import io
+
+        import select_checks
+        self.plan_for("package.json", "named-package")
+        write(self.repo, "package.json", '{"dependencies": {"named-package": "1"}}\n')
+        argv = ["diff", "--base", self.base, "--repo", self.repo,
+                "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01"]
+        output = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), \
+                mock.patch.object(check_dependencies, "check_manifests", side_effect=RuntimeError("boom")), \
+                contextlib.redirect_stdout(output):
+            code = select_checks.main(argv)
+        self.assertEqual(code, 2, output.getvalue())
+        self.assertIn("CANNOT CHECK", output.getvalue())
+        self.assertIn("RuntimeError: boom", output.getvalue())
+        with mock.patch.object(check_dependencies, "parse_dependencies", side_effect=KeyError("pnpm")):
+            undeclared, cannot, checked, _notes = check_dependencies.check_manifests(
+                self.repo, self.base, None, ["package.json"], "## Tasks\n", "T01")
+        self.assertEqual((undeclared, checked), ([], []))
+        self.assertEqual(cannot[0][0], "package.json")
+        self.assertIn("KeyError", cannot[0][1])
+
+    def test_a_pnpm_key_without_overrides_is_read(self):
+        self.assertEqual(
+            check_dependencies.parse_dependencies("package.json", '{"pnpm": {"onlyBuiltDependencies": ["x"]}}'), set())
+        self.plan_for("package.json")
+        write(self.repo, "package.json", '{"pnpm": {"onlyBuiltDependencies": ["x"]}}\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("Traceback", out + err)
+
+    def test_requires_python_is_not_an_unread_dependency_section(self):
+        notes = []
+        text = '[project]\nrequires-python = ">=3.9"\ndependencies = ["named-package"]\n'
+        if check_dependencies.tomllib is None:
+            self.skipTest("needs tomllib")
+        self.assertEqual(check_dependencies.parse_dependencies("pyproject.toml", text, notes), {"named-package"})
+        self.assertEqual(notes, [])
+
+    def test_known_manifests_the_checker_does_not_read_are_never_silent(self):
+        names = [
+            "setup.py", "setup.cfg", "tox.ini", "environment.yml", "composer.json", "deno.json", "go.work",
+            "Pipfile", "app/App.csproj", "pixi.toml", "mix.exs", "pubspec.yaml", "Package.swift", "conanfile.txt",
+        ]
+        for name in names:
+            with self.subTest(name=name):
+                self.plan_for(name)
+                write(self.repo, name, "something new\n")
+                code, out, err = self.diff()
+                self.assertEqual(code, 0, out + err)
+                self.assertIn(f"not checked: {name}:", out)
+                self.assertNotIn("dependency check: every added package is named", out)
+                self.advance()
+
+    def test_requirements_variants_are_read_with_the_requirements_reader(self):
+        names = ["requirements/dev.txt", "dev-requirements.txt", "constraints.txt", "requirements.in",
+                 "reqs/test-requirements.in", "requirements-dev.txt"]
+        for name in names:
+            with self.subTest(name=name):
+                self.plan_for(name)
+                write(self.repo, name, "other-package==1\n")
+                code, out, err = self.diff()
+                self.assertEqual(code, 1, out + err)
+                self.assertIn(f"UNDECLARED dependency in {name}: other-package", out)
+                self.advance()
+
+    def test_nested_package_json_overrides_are_walked(self):
+        text = '{"overrides": {"a": {"b": "npm:evilpkg@1", "c": {"d": "npm:@s/deep@2"}}}}'
+        self.assertEqual(check_dependencies.parse_dependencies("package.json", text),
+                         {"a", "evilpkg", "c", "@s/deep"})
+        self.plan_for("package.json", "a")
+        write(self.repo, "package.json", text + "\n")
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in package.json: evilpkg", out)
+
+    def test_untracked_manifests_in_build_folders_are_not_silent(self):
+        for name in ("dist/package.json", "build/requirements.txt", "target/Cargo.toml"):
+            with self.subTest(name=name):
+                self.plan_for(name)
+                write(self.repo, ".gitignore", "")
+                write(self.repo, name, '{"dependencies": {"other-package": "1"}}\n' if name.endswith("json") else "x\n")
+                code, out, err = self.diff()
+                if self.commit_mode:
+                    self.assertIn(f"{name}", out)  # committed files are all in the diff, so the manifest is read
+                else:
+                    self.assertEqual(code, 0, out + err)
+                    self.assertIn(f"not checked: {name}:", out)
+                self.assertNotIn("dependency check: every added package is named", out)
+                os.remove(os.path.join(self.repo, name))
+                self.advance()
+
+    def test_a_package_that_is_an_ordinary_word_is_not_named_by_a_plan_that_uses_the_word(self):
+        self.plan_for("requirements.txt")
+        write(self.repo, "requirements.txt", "new\n")
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in requirements.txt: new is not named in the plan for T01", out)
+        self.assertNotIn("every added package is named", out)
+        self.plan_for("requirements.txt", "new")
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("every added package is named", out)
+
+    def test_plan_naming_forms(self):
+        names = check_dependencies.plan_names
+        self.assertTrue(names("package.json", "lodash", "- Do: Add lodash."))
+        self.assertTrue(names("package.json", "lodash", "- Do: Add lodash, axios and zod."))
+        self.assertTrue(names("package.json", "zod", "- Do: Add lodash, axios and zod."))
+        self.assertTrue(names("requirements", "new", "new dependency `new`"))
+        for plan in ("Use no new dependency.", "The new design has a lot to add.", "Add the dependency the approach names",
+                     "Use a small library", "Adds nothing new"):
+            for word in ("new", "no", "small", "approach", "lot", "design", "nothing"):
+                self.assertFalse(names("requirements", word, plan), (word, plan))
+
+    def test_attached_short_options_are_not_skipped(self):
+        notes = []
+        self.assertEqual(check_dependencies.parse_requirements("-rother.txt\n", notes, "r.txt"), set())
+        self.assertEqual(notes, ["r.txt: included requirements -rother.txt"])
+        text = "-egit+https://example.invalid/r.git#egg=evilpkg\n"
+        self.assertEqual(check_dependencies.parse_requirements(text, [], "r.txt"), {"evilpkg"})
+
+    def test_package_source_options_are_not_silent(self):
+        for line in ("--extra-index-url https://example.invalid/simple", "-f https://example.invalid/wheels",
+                     "--trusted-host example.invalid", "--index-url=https://example.invalid/simple",
+                     "-ihttps://example.invalid/simple", "--find-links=wheels"):
+            with self.subTest(line=line):
+                notes = []
+                self.assertEqual(check_dependencies.parse_requirements(line + "\n", notes, "r.txt"), set())
+                self.assertEqual(len(notes), 1, notes)
+                self.assertIn("r.txt: package source option", notes[0])
+
+    def test_a_same_name_source_swap_is_not_silent(self):
+        write(self.repo, "package.json", '{"dependencies": {"evilpkg": "^1.0.0"}}\n')
+        self.base = self.commit("a registry package")
+        self.plan_for("package.json")
+        write(self.repo, "package.json", '{"dependencies": {"evilpkg": "github:attacker/evilpkg"}}\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not checked: package.json: evilpkg now comes from github:attacker/evilpkg", out)
+        self.assertNotIn("every added package is named", out)
+
+    def test_a_cibuildwheel_build_command_is_not_silent(self):
+        if check_dependencies.tomllib is None:
+            self.skipTest("needs tomllib")
+        notes = []
+        text = '[tool.cibuildwheel]\nbefore-build = "pip install evilpkg"\n'
+        check_dependencies.parse_dependencies("pyproject.toml", text, notes)
+        self.assertEqual(notes, ["pyproject.toml: section tool.cibuildwheel.before-build not read"])
+
+    def test_a_revision_that_looks_like_an_option_is_not_passed_to_git_as_one(self):
+        self.plan_for("package.json")
+        target = os.path.join(self.repo, "leaked.txt")
+        for extra in (["--base=--output=" + target], ["--base", self.base, "--head=--output=" + target]):
+            code, out, err = run_script(
+                "select_checks.py", "diff", *extra, "--repo", self.repo,
+                "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01", env=self.env)
+            self.assertFalse(os.path.exists(target), extra)
+            self.assertNotEqual(code, 0, out + err)
+
     def test_an_added_package_the_plan_does_not_name_is_refused(self):
         self.plan_for("package.json", "named-package")
         write(self.repo, "package.json", '{"dependencies": {"other-package": "1.0.0"}}\n')
@@ -545,6 +724,37 @@ constraint-dependencies = ["uv-constraint"]
         self.assertEqual(code, 2, out + err)
         self.assertIn("dependency check CANNOT CHECK deps/package.json:", out)
         self.assertIn("symlink", out)
+
+
+class DependencyManifestsCommitMode(DependencyManifests):
+    """Every working-tree case again, with the task's work committed and compared as base to --head."""
+
+    commit_mode = True
+
+    def diff(self):
+        """Commit the working tree, then run the diff check from the base to that commit."""
+        status = self.git("status", "--porcelain", "--untracked-files=all")
+        head = self.commit("task work") if status else self.git("rev-parse", "HEAD")
+        return run_script(
+            "select_checks.py", "diff", "--base", self.base, "--head", head, "--repo", self.repo,
+            "--plan", os.path.join(self.project, "001-export/plan.md"), "--task", "T01", env=self.env,
+        )
+
+    @SYMLINKS
+    def test_a_symlinked_parent_directory_is_refused_in_worktree_mode(self):
+        """A committed symlink is not followed: the manifest behind it is gone from the tree, so nothing is read."""
+        write(self.repo, "deps/package.json", "{}\n")
+        self.base = self.commit("a real manifest directory")
+        self.plan_for("deps/package.json")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        write(folder.name, "package.json", '{"dependencies": {"outside-package": "1"}}\n')
+        os.remove(os.path.join(self.repo, "deps", "package.json"))
+        os.rmdir(os.path.join(self.repo, "deps"))
+        os.symlink(folder.name, os.path.join(self.repo, "deps"), target_is_directory=True)
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertNotIn("outside-package", out + err)
 
 
 if __name__ == "__main__":

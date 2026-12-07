@@ -1,10 +1,10 @@
 """Compare packages added in dependency manifests with the packages a task's plan entry names."""
+import fnmatch
 import json
 import os
 import posixpath
 import re
 import stat
-from bisect import bisect_left
 from functools import lru_cache
 
 import loop_paths
@@ -26,6 +26,7 @@ SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER}
 NAME_CONTINUATION = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+/@:-[]")
 AFTER_CONTINUATION = NAME_CONTINUATION - {"@", ":"}  # those two can introduce a version in a plan entry
 PLAN_EDGE_PUNCTUATION = ".,;)]/[`\"'"
+MANIFEST_NAMES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dependency_manifests.json")
 
 
 class CannotCheck(Exception):
@@ -36,29 +37,37 @@ class NotChecked(Exception):
     """A manifest or dependency section was not read, so no dependency set is claimed."""
 
 
+REQUIREMENTS_NAME = re.compile(r"(?:.*requirements.*|constraints.*)\.(?:txt|in)")
+
+
 def manifest_kind(path):
-    """Return the manifest format of a path, or None when it is not a dependency manifest."""
-    name = posixpath.basename(path).casefold()
+    """Return the manifest format of a path, or None when it is not a dependency manifest the checker reads."""
+    parts = path.casefold().split("/")
+    name = parts[-1]
     if name == "package.json":
         return "package.json"
-    if re.fullmatch(r"requirements.*\.txt", name):
-        return "requirements"
     if name in ("pyproject.toml", "go.mod", "cargo.toml"):
         return name
+    if REQUIREMENTS_NAME.fullmatch(name) or (name.endswith((".txt", ".in")) and "requirements" in parts[:-1]):
+        return "requirements"
     return None
 
 
-UNSUPPORTED_MANIFEST_NAMES = frozenset((
-    "gemfile", "pom.xml", "build.gradle", "build.gradle.kts", "libs.versions.toml", "pipfile",
-    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "poetry.lock", "cargo.lock", "go.sum",
-    "gemfile.lock", "pnpm-lock.yaml", "pipfile.lock", "gradle.lockfile", "uv.lock", "pdm.lock",
-))
+@lru_cache(maxsize=1)
+def unread_manifest_patterns():
+    """Return the (names, globs) of dependency manifests the checker knows but does not read, from the data file."""
+    with open(MANIFEST_NAMES_FILE, encoding="utf-8") as handle:
+        data = json.load(handle)
+    return frozenset(name.casefold() for name in data["names"]), tuple(name.casefold() for name in data["globs"])
 
 
 def unparsed_manifest_reason(path):
     """Return the non-blocking reason for a manifest-looking file, or None."""
     name = posixpath.basename(path).casefold()
-    return "not a supported format" if name in UNSUPPORTED_MANIFEST_NAMES else None
+    names, globs = unread_manifest_patterns()
+    if name in names or any(fnmatch.fnmatchcase(name, pattern) for pattern in globs):
+        return "not a supported format"
+    return None
 
 
 def note_section(notes, path, what):
@@ -114,26 +123,49 @@ def npm_alias_target(spec):
     return target[:version] if version >= 0 else target
 
 
+def override_names(entries, found, depth=0):
+    """Add the names an overrides table pins, walking nested tables and honoring npm: aliases."""
+    for name, spec in entries.items():
+        if isinstance(spec, dict) and depth < MAX_JSON_DEPTH:
+            found.add(name)
+            override_names(spec, found, depth + 1)
+        else:
+            found.add(npm_alias_target(spec) or name)
+
+
+PACKAGE_JSON_SECTIONS = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies")
+NON_REGISTRY_SPEC = re.compile(
+    r"^(?:git\+|git:|github:|gitlab:|bitbucket:|gist:|https?:|file:|link:|portal:|workspace:|[\w.-]+/[\w.-]+(?:#.*)?$)")
+
+
+def package_json_specs(text):
+    """Return {name: spec} for the plain dependency sections of package.json."""
+    data = parse_json(text)
+    specs = {}
+    if isinstance(data, dict):
+        for key in PACKAGE_JSON_SECTIONS:
+            entries = data.get(key)
+            if isinstance(entries, dict):
+                specs.update({name: spec for name, spec in entries.items() if isinstance(spec, str)})
+    return specs
+
+
 def parse_package_json(text):
     """Return the names in dependency sections of package.json."""
     data = parse_json(text)
     if not isinstance(data, dict):
         raise CannotCheck("package.json top level is not an object")
     found = set()
-    sections = ("dependencies", "devDependencies", "peerDependencies", "optionalDependencies",
-                "overrides", "resolutions")
-    for key in sections:
+    for key in PACKAGE_JSON_SECTIONS + ("overrides", "resolutions"):
         entries = data.get(key, {})
         if not isinstance(entries, dict):
             raise CannotCheck(f"package.json {key} is not an object")
-        for name, spec in entries.items():
-            found.add(npm_alias_target(spec) or name)
+        override_names(entries, found)
     pnpm = data.get("pnpm", {})
     if pnpm:
         if not isinstance(pnpm, dict) or not isinstance(pnpm.get("overrides", {}), dict):
             raise CannotCheck("package.json pnpm.overrides is not an object")
-        for name, spec in pnpm["overrides"].items():
-            found.add(npm_alias_target(spec) or name)
+        override_names(pnpm.get("overrides", {}), found)
     return found
 
 
@@ -190,6 +222,10 @@ def unnamed_requirement_shape(line):
             or bool(re.search(r"\.(?:whl|zip|tar\.gz|tar\.bz2|tar\.xz)(?:[#?].*)?$", lower)))
 
 
+SOURCE_OPTION = re.compile(
+    r"^(?:-[ifc]|--(?:index-url|extra-index-url|find-links|trusted-host|constraint|no-index)(?![A-Za-z-]))")
+
+
 def parse_requirements(text, notes=None, path="requirements.txt"):
     """Return the distribution names of a requirements*.txt file."""
     found = set()
@@ -197,11 +233,14 @@ def parse_requirements(text, notes=None, path="requirements.txt"):
         line = without_comment(line)
         if not line:
             continue
-        include = re.match(r"^(?:-r|--requirement)(?:\s+|=).+$", line)
+        include = re.match(r"^(?:-r\s*|--requirement(?:\s+|=)).+$", line)
         if include:
             note_section(notes, path, f"included requirements {line}")
             continue
-        editable = re.match(r"^(?:-e|--editable)(?:\s+|=)(.+)$", line)
+        if SOURCE_OPTION.match(line):
+            note_section(notes, path, f"package source option {line[:80]}")
+            continue
+        editable = re.match(r"^(?:-e\s*|--editable(?:\s+|=))(.+)$", line)
         requirement = editable.group(1).strip() if editable else line
         if local_requirement(requirement):
             note_section(notes, path, f"local requirement {line}")
@@ -280,7 +319,8 @@ def keyed_dependency_names(table, context, cargo=False, notes=None, path=None):
     return found
 
 
-DEPENDENCY_SECTION = re.compile(r"dependenc|requires|override|constraint|patch|replace|source", re.IGNORECASE)
+DEPENDENCY_SECTION = re.compile(
+    r"dependenc|requires(?!-python)|override|constraint|patch|replace|source|before-(?:build|all|test)", re.IGNORECASE)
 
 
 def audit_toml_sections(data, read, notes, path):
@@ -587,44 +627,61 @@ def plan_text_for(plan_text, task):
     return "\n".join(parts)
 
 
+NAMING_VERB = re.compile(
+    r"\b(?:add|adds|adding|added|install|installs|installing|use|uses|using|depend(?:s|ing)? on"
+    r"|require[sd]?|introduce[sd]?)\s+", re.IGNORECASE)
+PLAN_WORD = re.compile(r"[^\s,;]+")
+PLAN_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
+PLAN_TICKS = re.compile(r"`([^`\n]+)`")
+FILLER_WORDS = frozenset(("the", "a", "an", "package", "library", "module", "crate", "gem", "npm", "pypi"))
+NOT_A_NAME = frozenset((
+    "no", "not", "none", "nothing", "any", "new", "dependency", "dependencies", "package", "packages", "library",
+    "libraries", "module", "modules", "crate", "gem", "npm", "pypi", "the", "a", "an", "and", "or", "for", "to", "of",
+    "in", "on", "with", "only", "that", "this", "it", "as", "by", "is", "are", "be", "existing", "same", "other"))
+NOUN_AFTER_NAME = frozenset((
+    "dependency", "dependencies", "package", "packages", "library", "libraries", "module", "modules", "crate",
+    "tool", "helper"))
+
+
+def name_forms(token):
+    """Return a plan token without edge punctuation, and with each trailing @version or :version cut off."""
+    token = token.strip(PLAN_EDGE_PUNCTUATION)
+    forms = {token} if token else set()
+    forms.update(token[:index] for index, char in enumerate(token) if index and char in "@:")
+    return forms
+
+
 @lru_cache(maxsize=8)
-def plan_tokens(text):
-    """Return the sorted maximal package-shaped tokens in one plan text."""
-    tokens, current = set(), []
-    for char in text:
-        if char in NAME_CONTINUATION:
-            current.append(char)
-        elif current:
-            token = "".join(current)
-            tokens.add(token)
-            trimmed = token.strip(PLAN_EDGE_PUNCTUATION)
-            if trimmed:
-                tokens.add(trimmed)
-            current.clear()
-    if current:
-        token = "".join(current)
-        tokens.add(token)
-        trimmed = token.strip(PLAN_EDGE_PUNCTUATION)
-        if trimmed:
-            tokens.add(trimmed)
-    return tuple(sorted(tokens))
+def plan_named_forms(text):
+    """Return the package names a plan text names: inside backticks, or after a naming verb ('Add lodash.')."""
+    text = PLAN_LINK.sub(lambda found: "`" + found.group(1) + "`", text)
+    named = set()
+    for span in PLAN_TICKS.findall(text):
+        for word in span.split():
+            named.update(name_forms(word))
+    for verb in NAMING_VERB.finditer(text):
+        position = verb.end()
+        while True:
+            word = PLAN_WORD.match(text, position)
+            if not word:
+                break
+            bare = word.group().strip(PLAN_EDGE_PUNCTUATION).casefold()
+            after = PLAN_WORD.match(text, word.end() + 1) if text[word.end():word.end() + 1] == " " else None
+            if bare in FILLER_WORDS:
+                position = word.end() + 1
+                continue
+            if bare not in NOT_A_NAME and not (after and after.group().casefold() in NOUN_AFTER_NAME):
+                named.update(name_forms(word.group()))
+            joiner = re.match(r"(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)", text[word.end():])
+            if not joiner or text[word.end():word.end() + 1] in (".", ";"):
+                break
+            position = word.end() + joiner.end()
+    return frozenset(named)
 
 
 def bounded_name(text, name):
-    """Return whether text names a package, not merely a longer package-shaped word."""
-    if not name:
-        return False
-    tokens = plan_tokens(text)
-    index = bisect_left(tokens, name)
-    if index >= len(tokens):
-        return False
-    token = tokens[index]
-    if token == name:
-        return True
-    return len(token) > len(name) and token.startswith(name) and token[len(name)] in "@:"
-
-
-PYTHON_NAME = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?")
+    """Return whether the plan text names this package, not merely a longer package-shaped word."""
+    return bool(name) and name in plan_named_forms(text)
 
 
 def python_name(name):
@@ -634,12 +691,12 @@ def python_name(name):
 
 @lru_cache(maxsize=8)
 def python_plan_token_set(text):
-    """Return the normalized Python name-shaped tokens in one plan text."""
-    return frozenset(python_name(found.group()) for found in PYTHON_NAME.finditer(text))
+    """Return the normalized Python names a plan text names."""
+    return frozenset(python_name(found) for found in plan_named_forms(text))
 
 
 def python_plan_names(name, text):
-    """Return whether a Python distribution name is one whole name-shaped token in the plan text."""
+    """Return whether a Python distribution name is named in the plan text."""
     return python_name(name) in python_plan_token_set(text)
 
 
@@ -654,20 +711,24 @@ def manifest_move_info(repo, base, head):
     """Return rename map plus added and deleted paths for a committed or worktree diff."""
     if head:
         code, out, error = loop_paths.run_git(
-            repo, "diff", "--name-status", "-M", "-z", base, head)
+            repo, "diff", "--name-status", "-M", "-z", "--end-of-options", base, head)
         if code != 0:
             raise CannotCheck(f"git cannot list renamed files: {error or 'git diff failed'}")
-        parts = out.split("\0") if out else []
+        parts = [part for part in out.split("\0") if part]  # the output ends with a NUL
         renames, added, deleted = {}, set(), set()
         index = 0
         while index < len(parts):
+            width = 3 if parts[index][:1] in ("R", "C") else 2
+            if index + width > len(parts):
+                raise CannotCheck(f"git diff --name-status output is cut short at {parts[index]}")
             status, path = parts[index], parts[index + 1]
             if status.startswith("R"):
                 renames[parts[index + 2]] = path
-                index += 3
-            else:
-                (added if status == "A" else deleted if status == "D" else set()).add(path)
-                index += 2
+            elif status == "A":
+                added.add(path)
+            elif status == "D":
+                deleted.add(path)
+            index += width
         return renames, added, deleted
     code, out, error = loop_paths.run_git(repo, "status", "--porcelain=v1", "-z", "--untracked-files=all")
     if code != 0:
@@ -705,6 +766,11 @@ def manifest_additions(path, old_data, new_data, notes=None):
     old = parse_dependencies(path, old_text, notes) if old_data is not None else set()
     new = parse_dependencies(path, new_text, notes)
     kind = manifest_kind(path)
+    if kind == "package.json" and old_data is not None and notes is not None:
+        old_specs, new_specs = package_json_specs(old_text), package_json_specs(new_text)
+        for name in sorted(old_specs.keys() & new_specs.keys()):
+            if NON_REGISTRY_SPEC.match(new_specs[name]) and new_specs[name] != old_specs[name]:
+                notes.append(f"{path}: {name} now comes from {new_specs[name][:80]}")
     if kind in ("requirements", "pyproject.toml"):
         old = {python_name(name) for name in old}
         new = {python_name(name) for name in new}
@@ -719,11 +785,22 @@ def added_in_manifest(repo, base, head, path, notes=None, old_path=None):
 
 def check_manifests(repo, base, head, files, plan_text, task):
     """Return undeclared packages, failures, checked paths and non-blocking notes for a task diff."""
-    dependency_files = [path for path in files if manifest_kind(path) or unparsed_manifest_reason(path)]
-    if not dependency_files:
+    def looks_like_manifest(path):
+        """Return whether a path is a dependency manifest, read or not."""
+        return bool(manifest_kind(path) or unparsed_manifest_reason(path))
+
+    dependency_files = [path for path in files if looks_like_manifest(path)]
+    dropped, listing_notes = [], []
+    if not head:  # an untracked file under a build-output folder is left out of the changed files
+        code, out, error = loop_paths.run_git(repo, "ls-files", "--others", "--exclude-standard", "-z")
+        if code != 0:
+            listing_notes.append(f"(untracked files): git ls-files failed: {error[:80]}")
+        dropped = sorted(path for path in out.split("\0") if path and path not in files and looks_like_manifest(path))
+    if not dependency_files and not dropped and not listing_notes:
         return [], [], [], []
     text = plan_text_for(plan_text, task)
-    undeclared, cannot, checked, notes = [], [], [], []
+    undeclared, cannot, checked = [], [], []
+    notes = listing_notes + [f"{path}: in a build-output folder, not read" for path in dropped]
     total_bytes, attempted, limited = 0, 0, False
     try:
         renames, added_files, deleted_files = manifest_move_info(repo, base, head)
@@ -762,6 +839,9 @@ def check_manifests(repo, base, head, files, plan_text, task):
             continue
         except CannotCheck as error:
             cannot.append((path, str(error)))
+            continue
+        except Exception as error:  # noqa: BLE001 - a checker bug must not read as a verdict on the plan
+            cannot.append((path, f"unexpected {type(error).__name__}: {error}"))
             continue
         kind = manifest_kind(path)
         undeclared += [(path, name) for name in sorted(added) if not plan_names(kind, name, text)]

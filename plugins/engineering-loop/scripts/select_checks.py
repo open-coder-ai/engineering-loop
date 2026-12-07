@@ -185,7 +185,7 @@ def changed_lines(repo, base, head, files):
     revisions = [base, head] if head else [base]
     result = subprocess.run(
         ["git", "-c", "core.quotepath=off", "-C", repo, "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
-         "-U0", "--no-renames", *revisions],
+         "-U0", "--no-renames", "--end-of-options", *revisions],
         capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if result.returncode != 0:
@@ -362,7 +362,11 @@ def main(argv=None):
         sub.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
                                                   "folder, when there is one)")
     args = parser.parse_args(argv)
-    return args.run(args)
+    try:
+        return args.run(args)
+    except Exception as error:  # noqa: BLE001 - exit 1 is UNDECLARED, so a checker bug must exit 2
+        print(f"CANNOT CHECK: unexpected {type(error).__name__}: {error}")
+        return 2
 
 
 if __name__ == "__main__":
