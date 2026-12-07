@@ -350,7 +350,7 @@ def build_state(folder, state):
     os.makedirs(hooks, exist_ok=True)
     with open(os.path.join(hooks, "pre-commit"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write(HOOK)
-    os.chmod(os.path.join(hooks, "pre-commit"), 0o755)
+    os.chmod(os.path.join(hooks, "pre-commit"), 0o700)
 
 
 def refs_of(repo, env, memo=None):
