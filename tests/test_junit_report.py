@@ -1,0 +1,406 @@
+"""Tests that junit_report.py reads real JUnit XML reports as their runners do and refuses hostile ones."""
+import contextlib
+import io
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import junit_report  # noqa: E402
+import verify_record  # noqa: E402
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "junit")
+IDENTITY = ["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"]
+GREEN = b'<testsuite name="s" tests="1" failures="0" errors="0" skipped="0"><testcase classname="c" name="t"/>' \
+        b'</testsuite>'
+TAIL = re.compile(r"(\d+) passed, (\d+) failed, (\d+) errors, (\d+) skipped, (\d+) flaky "
+                  r"\(\d+ reports, sha256 [0-9a-f]{12}\)$")
+TRACKED = "target/tracked/TEST-old.xml"
+
+
+def fixture(*parts):
+    """Return a fixture's bytes."""
+    with open(os.path.join(FIXTURES, *parts), "rb") as handle:
+        return handle.read()
+
+
+def real():
+    """Return {name: expectation} of the real reports."""
+    with open(os.path.join(FIXTURES, "real.json"), encoding="utf-8") as handle:
+        return json.load(handle)["reports"]
+
+
+def git(repo, *args):
+    """Run git in a folder and return its output."""
+    return subprocess.run(["git", "-C", repo, *IDENTITY, *args], capture_output=True, text=True, encoding="utf-8",
+                          errors="replace", check=True).stdout.strip()
+
+
+def counts(line):
+    """Return (passed, failed, errors, skipped, flaky) read back from a count line."""
+    found = TAIL.search(line)
+    assert found, line
+    return tuple(int(number) for number in found.groups())
+
+
+class Checkout(unittest.TestCase):
+    """One recorded verify checkout of a small repo, shared by a class's tests; each test writes its own folder."""
+
+    @classmethod
+    def setUpClass(cls):
+        """Prepare a checkout of a repo whose commit already holds one report under target/."""
+        cls.home = tempfile.mkdtemp()
+        cls.repo = os.path.realpath(tempfile.mkdtemp())
+        git(cls.repo, "init", "-q", "-b", "main")
+        write(cls.repo, "README.md", "start\n")
+        write(cls.repo, TRACKED, GREEN.decode())
+        git(cls.repo, "add", "-A")
+        git(cls.repo, "commit", "-q", "-m", "start")
+        cls.env = {"ENGINEERING_LOOP_HOME": cls.home, "ENGINEERING_LOOP_SPECS": ""}
+        code, out, err = run_script("verify_checkout.py", "prepare", "--repo", cls.repo, "--into", cls.home,
+                                    env=cls.env)
+        assert code == 0, out + err
+        cls.checkout = next(line[len("checkout: "):] for line in out.splitlines() if line.startswith("checkout: "))
+        cls.patch = mock.patch.dict(os.environ, cls.env)
+        cls.patch.start()
+        cls.serial = 0
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.patch.stop()
+        shutil.rmtree(cls.home, True)
+        shutil.rmtree(cls.repo, True)
+
+    def place(self, data, name="TEST-report.xml", root="target"):
+        """Write a report in a new folder under a root of the checkout; return its path relative to the checkout."""
+        type(self).serial += 1
+        rel = f"{root}/r{self.serial}/{name}"
+        path = os.path.join(self.checkout, *rel.split("/"))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return rel
+
+    def run_it(self, *patterns, names=(), checkout=None):
+        """Run the reader in-process; return (exit status, printed lines)."""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = junit_report.report(checkout or self.checkout, list(patterns), names)
+        return status, out.getvalue().splitlines()
+
+    def refused(self, pattern, reason, checkout=None):
+        """Assert one pattern is refused, exit 2, with a cannot-check line holding the reason."""
+        status, lines = self.run_it(pattern, checkout=checkout)
+        self.assertEqual(status, 2, lines)
+        self.assertTrue(lines and all(line.startswith("junit xml: cannot check ") for line in lines), lines)
+        self.assertIn(reason, " ".join(lines))
+        for line in lines:
+            self.assertIsNotNone(verify_record.ran_verdict(line), line)
+        return lines
+
+
+class RealReports(Checkout):
+    """Every real report reads as its runner counted it."""
+
+    def test_each_real_report_gives_the_runners_counts_and_verdict(self):
+        for name, expected in real().items():
+            with self.subTest(name):
+                status, lines = self.run_it(self.place(fixture("real", name)))
+                self.assertEqual(len(lines), 1, lines)
+                found, runner = counts(lines[0]), tuple(expected["runner"])
+                if "skipped_differs" in expected:
+                    self.assertEqual((found[:3], found[4]), (runner[:3], runner[4]), lines)
+                    self.assertNotEqual(found[3], runner[3])
+                else:
+                    self.assertEqual(found, runner, lines)
+                self.assertEqual(status, 0 if expected["green"] else 1, lines)
+
+    def test_a_surefire_flaky_case_counts_as_passed_and_the_line_names_it(self):
+        status, lines = self.run_it(self.place(fixture("real", "surefire-flaky.xml")))
+        self.assertEqual((status, counts(lines[0])), (0, (3, 0, 0, 1, 1)), lines)
+        self.assertIn(", 1 flaky (", lines[0])
+
+    def test_a_surefire_case_that_failed_every_rerun_is_a_fail(self):
+        status, lines = self.run_it(self.place(fixture("real", "surefire-rerunfail.xml")))
+        self.assertEqual((status, counts(lines[0])), (1, (3, 1, 0, 1, 1)), lines)
+
+    def test_bun_nested_suites_agree_with_their_whole_subtree(self):
+        status, lines = self.run_it(self.place(fixture("real", "bun-nested.xml")))
+        self.assertEqual((status, counts(lines[0])), (1, (2, 1, 0, 1, 0)), lines)
+
+    def test_several_reports_add_up_and_a_glob_reaches_them_once(self):
+        first = self.place(fixture("real", "pytest-green.xml"), "TEST-a.xml")
+        folder = first.rsplit("/", 1)[0]
+        with open(os.path.join(self.checkout, *folder.split("/"), "TEST-b.xml"), "wb") as handle:
+            handle.write(fixture("real", "gradle-green.xml"))
+        status, lines = self.run_it(f"{folder}/TEST-*.xml", f"{folder}/TEST-a.xml", "target/**/r*/TEST-b.xml")
+        self.assertEqual((status, counts(lines[0])), (0, (4, 0, 0, 2, 0)), lines)
+        self.assertIn("(2 reports, sha256 ", lines[0])
+
+    def test_the_hash_names_the_reports_bytes(self):
+        one = self.run_it(self.place(GREEN))[1][0]
+        two = self.run_it(self.place(GREEN.replace(b'name="s"', b'name="z"')))[1][0]
+        self.assertNotEqual(one.split("sha256 ")[1], two.split("sha256 ")[1])
+
+    def test_a_named_case_gets_its_own_line(self):
+        rel = self.place(fixture("real", "pytest-mixed.xml"))
+        status, lines = self.run_it(rel, names=("test_a", "test_m.test_c", "absent"))
+        self.assertEqual(status, 1, lines)
+        self.assertEqual([line.split(":")[1].strip() for line in lines[1:]], ["test_a", "test_m.test_c", "absent"])
+        self.assertEqual([counts(line) for line in lines[1:]], [(1, 0, 0, 0, 0), (0, 1, 0, 0, 0), (0, 0, 0, 0, 0)])
+        self.assertEqual(self.run_it(rel, names=("test_a",))[0], 1)  # the whole report still has a failure
+        self.assertEqual(self.run_it(self.place(fixture("real", "pytest-green.xml")), names=("test_a",))[0], 0)
+
+
+class FixedLine(Checkout):
+    """Every line the reader prints gets the intended verdict from today's ran_verdict."""
+
+    def test_every_count_line_over_every_fixture_gets_the_intended_verdict(self):
+        seen = 0
+        for folder in ("real", "edge"):
+            for name in sorted(os.listdir(os.path.join(FIXTURES, folder))):
+                data = fixture(folder, name)
+                rel = self.place(data)
+                cases = junit_report.parse(data)
+                names = sorted({case for _, case, _ in cases} | {f"{kind}.{case}" for kind, case, _ in cases if kind})
+                status, lines = self.run_it(rel, names=names)
+                for line in lines:
+                    with self.subTest(name=name, line=line):
+                        intended = junit_report.good(counts(line))
+                        self.assertEqual(verify_record.ran_verdict(line) is None, intended)
+                        seen += 1
+        self.assertGreater(seen, 50)
+
+    def test_a_cannot_check_line_is_never_a_pass(self):
+        for name in sorted(os.listdir(os.path.join(FIXTURES, "hostile"))):
+            with self.subTest(name):
+                self.refused(self.place(fixture("hostile", name)), "")
+
+    def test_the_command_line_prints_the_line_and_exits_with_the_verdict(self):
+        rel = self.place(fixture("real", "node-green.xml"))
+        code, out, err = run_script("junit_report.py", self.checkout, rel, env=self.env)
+        self.assertEqual((code, counts(out)), (0, (2, 0, 0, 1, 0)), out + err)
+        rel = self.place(fixture("real", "node-mixed.xml"))
+        self.assertEqual(run_script("junit_report.py", self.checkout, rel, env=self.env)[0], 1)
+        code, out, _ = run_script("junit_report.py", self.checkout, "target/nothing/*.xml", env=self.env)
+        self.assertEqual((code, out.strip()), (2, "junit xml: cannot check target/nothing/*.xml: no report matches"))
+
+
+class EdgeCases(Checkout):
+    """The outcome rules of the design note on the cases real reports do not show."""
+
+    def test_a_failure_inside_system_out_is_text(self):
+        status, lines = self.run_it(self.place(fixture("edge", "failure-in-system-out.xml")))
+        self.assertEqual((status, counts(lines[0])), (0, (1, 0, 0, 0, 0)), lines)
+
+    def test_an_empty_or_all_skipped_report_is_no_pass(self):
+        for name, expected in (("empty-suite.xml", (0, 0, 0, 0, 0)), ("all-skipped.xml", (0, 0, 0, 2, 0))):
+            status, lines = self.run_it(self.place(fixture("edge", name)))
+            self.assertEqual((status, counts(lines[0])), (1, expected), lines)
+            self.assertIsNotNone(verify_record.ran_verdict(lines[0]))
+
+    def test_the_worst_child_wins_and_a_lone_rerun_failure_is_a_fail(self):
+        self.assertEqual(counts(self.run_it(self.place(fixture("edge", "worst-wins.xml")))[1][0]), (1, 0, 1, 0, 0))
+        status, lines = self.run_it(self.place(fixture("edge", "lone-rerun-failure.xml")))
+        self.assertEqual((status, counts(lines[0])), (1, (1, 1, 0, 0, 0)), lines)
+
+    def test_a_suite_attribute_that_is_missing_is_not_checked(self):
+        data = b'<testsuites><testsuite name="s"><testcase name="a"/><testcase name="b"><skipped/></testcase>' \
+               b'</testsuite></testsuites>'
+        self.assertEqual(counts(self.run_it(self.place(data))[1][0]), (1, 0, 0, 1, 0))
+
+    def test_a_rerun_suites_totals_may_fall_short_but_not_exceed(self):
+        short = b'<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="a"/>' \
+                b'<testcase name="b"><flakyFailure/></testcase></testsuite>'
+        self.assertEqual(self.run_it(self.place(short))[0], 0)
+        over = short.replace(b'tests="1"', b'tests="3"')
+        self.refused(self.place(over), "cannot tell: a testsuite says tests 3, its cases count 2")
+
+
+class Hostile(Checkout):
+    """Hostile reports and paths are refused, each with a cannot-check line and exit 2."""
+
+    def test_doctype_and_entity_declarations_are_refused(self):
+        for name in ("billion-laughs.xml", "external-entity-text.xml", "external-entity-attribute.xml",
+                     "internal-entity.xml", "doctype-only.xml", "parameter-entity.xml"):
+            with self.subTest(name):
+                started = time.monotonic()
+                self.refused(self.place(fixture("hostile", name)), "it has a DOCTYPE or entity declaration")
+                self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_report_that_is_not_junit_or_not_well_formed_is_refused(self):
+        self.refused(self.place(fixture("hostile", "wrong-root.xml")), "its root is <html>")
+        self.refused(self.place(fixture("hostile", "not-well-formed.xml")), "it is not well-formed XML")
+        self.refused(self.place(fixture("hostile", "undefined-entity.xml")), "undefined entity")
+        self.refused(self.place(b""), "it is not well-formed XML")
+
+    def test_totals_that_disagree_cannot_tell(self):
+        for name, said in (("failures-disagree.xml", "failures plus errors 0, its cases count 1"),
+                           ("tests-disagree.xml", "tests 5, its cases count 1"),
+                           ("skipped-disagree.xml", "skipped 0, its cases count 1"),
+                           ("not-a-count.xml", "tests is 'many', not a count")):
+            with self.subTest(name):
+                self.refused(self.place(fixture("hostile", name)), "cannot tell: a testsuite")
+                self.refused(self.place(fixture("hostile", name)), said)
+
+    def test_a_report_over_the_cap_is_refused_unread(self):
+        data = GREEN[:-len(b"</testsuite>")] + b" " * junit_report.MAX_REPORT_BYTES + b"</testsuite>"
+        self.refused(self.place(data), "it is over 8 MiB")
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no FIFO here")
+    def test_a_fifo_is_refused_without_waiting(self):
+        rel = self.place(b"", "TEST-fifo.xml")
+        path = os.path.join(self.checkout, *rel.split("/"))
+        os.remove(path)
+        os.mkfifo(path)
+        started = time.monotonic()
+        self.refused(rel, "is not a regular file")
+        self.refused(rel.rsplit("/", 1)[0] + "/*.xml", "is not a regular file")
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_symbolic_link_out_of_the_checkout_or_on_the_way_is_refused(self):
+        outside = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, outside, True)
+        with open(os.path.join(outside, "TEST-x.xml"), "wb") as handle:
+            handle.write(GREEN)
+        rel = self.place(GREEN)
+        folder = os.path.dirname(os.path.join(self.checkout, *rel.split("/")))
+        try:
+            os.symlink(os.path.join(outside, "TEST-x.xml"), os.path.join(folder, "TEST-link.xml"))
+            os.symlink(outside, os.path.join(folder, "linked"))
+        except (OSError, NotImplementedError):
+            self.skipTest("no symbolic links here")
+        base = rel.rsplit("/", 1)[0]
+        self.refused(f"{base}/TEST-link.xml", "is a symbolic link")
+        self.refused(f"{base}/*.xml", "is a symbolic link")
+        self.refused(f"{base}/linked/TEST-x.xml", "is a symbolic link")
+        self.refused(f"{base}/linked/*.xml", "is a symbolic link")
+        status, lines = self.run_it(f"{base}/**/TEST-report.xml")  # ** does not follow the link folder
+        self.assertEqual(status, 0, lines)
+
+    def test_a_tracked_report_is_refused(self):
+        self.refused(TRACKED, "it is tracked at the commit")
+        self.refused("target/tracked/*.xml", "it is tracked at the commit")
+
+    def test_a_report_older_than_the_marker_is_refused(self):
+        rel = self.place(GREEN)
+        marker = os.stat(os.path.join(self.checkout, ".git", junit_report.verify_checkout.MARKER)).st_mtime
+        os.utime(os.path.join(self.checkout, *rel.split("/")), (marker - 10, marker - 10))
+        self.refused(rel, "it is older than the checkout")
+
+    def test_a_report_outside_build_target_or_dist_is_refused(self):
+        for root in ("reports", "src", "test-results"):
+            with self.subTest(root):
+                self.refused(self.place(GREEN, root=root), "a report must be under ")
+        self.refused(self.place(GREEN, root="src/target"), "a report must be under ")
+        for pattern in ("../x/target/a.xml", "target/../README.md", "/etc/hostname", "target", "*/a.xml",
+                        "./target/a.xml"):
+            with self.subTest(pattern):
+                self.refused(pattern, "")
+
+    def test_dist_and_build_are_roots_too(self):
+        for root in ("dist", "build"):
+            self.assertEqual(self.run_it(self.place(GREEN, root=root))[0], 0)
+
+    def test_one_refused_report_among_good_ones_prints_no_count_line(self):
+        good = self.place(GREEN)
+        bad = self.place(fixture("hostile", "billion-laughs.xml"))
+        status, lines = self.run_it(good, bad)
+        self.assertEqual((status, len(lines)), (2, 1), lines)
+        self.assertTrue(lines[0].startswith(f"junit xml: cannot check {bad}: "), lines)
+
+    def test_a_checkout_prepare_did_not_record_is_refused(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder, True)
+        os.makedirs(os.path.join(folder, "target"))
+        with open(os.path.join(folder, "target", "TEST-a.xml"), "wb") as handle:
+            handle.write(GREEN)
+        self.refused("target/TEST-a.xml", "not a checkout this machine's verify_checkout.py prepared",
+                     checkout=folder)
+
+    def test_too_many_entries_are_refused(self):
+        rel = self.place(GREEN)
+        with mock.patch.object(junit_report, "MAX_ENTRIES", 3):
+            self.refused("target/**/*.xml", "the report paths reach over 3 entries")
+        self.assertEqual(self.run_it(rel)[0], 0)
+
+
+class MovedHead(unittest.TestCase):
+    """A checkout whose HEAD is no longer the recorded commit is refused."""
+
+    def test_a_moved_head_is_refused(self):
+        home, repo = tempfile.mkdtemp(), os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home, True)
+        self.addCleanup(shutil.rmtree, repo, True)
+        git(repo, "init", "-q", "-b", "main")
+        write(repo, "a.txt", "a\n")
+        git(repo, "add", "-A")
+        git(repo, "commit", "-q", "-m", "one")
+        env = {"ENGINEERING_LOOP_HOME": home, "ENGINEERING_LOOP_SPECS": ""}
+        out = run_script("verify_checkout.py", "prepare", "--repo", repo, "--into", home, env=env)[1]
+        checkout = next(line[len("checkout: "):] for line in out.splitlines() if line.startswith("checkout: "))
+        write(checkout, "target/r/TEST-a.xml", GREEN.decode())
+        self.assertEqual(run_script("junit_report.py", checkout, "target/r/TEST-a.xml", env=env)[0], 0)
+        git(checkout, "commit", "-q", "--allow-empty", "-m", "moved")
+        code, out, _ = run_script("junit_report.py", checkout, "target/r/TEST-a.xml", env=env)
+        self.assertEqual(code, 2, out)
+        self.assertIn("HEAD is not the recorded commit", out)
+
+
+def generated(shape, size, rng):
+    """Return a green report of `size` cases in one runner's shape, with some skipped and at least one pass."""
+    skipped = {index for index in range(1, size) if rng.random() < 0.1}
+    rows = []
+    for index in range(size):
+        body = {"pytest": '<skipped type="pytest.skip" message="later">t.py:1: later</skipped>',
+                "node": '<skipped type="skipped" message="later"/>', "bun": "<skipped />",
+                "surefire": '<skipped message="later"/>', "gradle": "<skipped/>"}[shape] if index in skipped else ""
+        name = f'name="test_{index}" classname="pkg.Case{index % 7}" time="0.001"'
+        rows.append(f"<testcase {name}>{body}</testcase>" if body else f"<testcase {name}/>")
+    cases, total = "".join(rows), f'tests="{size}"'
+    if shape == "node":
+        return f'<?xml version="1.0" encoding="utf-8"?>\n<testsuites>{cases}<!-- tests {size} --></testsuites>\n'
+    if shape == "bun":
+        return (f'<?xml version="1.0" encoding="UTF-8"?>\n<testsuites name="bun test" {total} failures="0" '
+                f'skipped="{len(skipped)}"><testsuite name="a.test.ts" {total} failures="0" skipped="{len(skipped)}">'
+                f"{cases}</testsuite></testsuites>\n")
+    counted = f'{total} errors="0" skipped="{len(skipped)}" failures="0"'
+    if shape == "pytest":
+        return (f'<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" '
+                f"{counted}>{cases}</testsuite></testsuites>")
+    out = "<system-out><![CDATA[1 failed? no: <failure/>]]></system-out>" if shape == "gradle" else ""
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n<testsuite name="pkg.Case" {counted}>'
+            f"<properties/>{cases}{out}</testsuite>\n")
+
+
+class Ordinary(Checkout):
+    """No refusal of correct work: 200 generated green reports, 40 per runner shape, all read as green."""
+
+    def test_200_generated_green_reports_are_all_green(self):
+        rng, green, seen = random.Random(40), 0, 0
+        for shape in ("pytest", "node", "bun", "surefire", "gradle"):
+            for number in range(40):
+                size = 1 if number == 0 else 200 if number == 1 else rng.randint(1, 200)
+                rel = self.place(generated(shape, size, rng).encode("utf-8"))
+                status, lines = self.run_it(rel)
+                seen += 1
+                with self.subTest(shape=shape, size=size):
+                    self.assertEqual(status, 0, lines)
+                    self.assertIsNone(verify_record.ran_verdict(lines[0]), lines)
+                    self.assertEqual(counts(lines[0])[1:3], (0, 0))
+                    green += 1
+        self.assertEqual((seen, green), (200, 200))
+
+
+if __name__ == "__main__":
+    unittest.main()

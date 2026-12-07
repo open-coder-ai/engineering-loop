@@ -19,6 +19,7 @@ HELPERS = {
     "gate_project.py", "gate_project_gh.py", "gate_project_names.py", "gate_project_state.py",
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",
+    "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
