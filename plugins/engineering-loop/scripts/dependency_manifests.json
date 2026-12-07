@@ -1,5 +1,5 @@
 {
-  "_": "Dependency manifests and lockfiles check_dependencies.py knows but does not read: a changed one prints 'not checked'. Read by name: package.json, pyproject.toml, Cargo.toml, go.mod, and requirements*/constraints* .txt or .in files (also any .txt or .in under a requirements/ folder), through the requirements reader. Names are matched on the file's base name, ignoring case; globs are fnmatch patterns on the base name.",
+  "_": "Dependency manifests and lockfiles check_dependencies.py knows but does not read: a changed one prints 'not checked'. Read by name: package.json, pyproject.toml, Cargo.toml, go.mod, and requirements*/constraints* .txt or .in files (also any .txt or .in under a requirements/ folder), through the requirements reader. Names are matched on the file's base name, ignoring case; globs are fnmatch patterns on the base name. Dockerfile, .pre-commit-config.yaml and CI workflow files are not dependency manifests for this check and are left out on purpose.",
   "names": [
     "gemfile", "gemfile.lock", "pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle",
     "settings.gradle.kts", "libs.versions.toml", "pipfile", "pipfile.lock", "setup.py", "setup.cfg", "tox.ini",
@@ -12,12 +12,14 @@
     "mix.exs", "mix.lock", "rebar.config", "pubspec.yaml", "pubspec.lock", "packages.config",
     "directory.packages.props", "directory.build.props", "nuget.config", "paket.dependencies", "paket.lock",
     "package.swift", "package.resolved", "podfile", "podfile.lock", "cartfile", "cartfile.resolved", "stack.yaml",
-    "cabal.project", "cpanfile", "makefile.pl", "dub.json", "dub.sdl", "vcpkg.json", "conanfile.txt", "conanfile.py",
-    "flake.nix", "flake.lock", "shard.yml", "shard.lock", "elm.json", "brewfile", "renv.lock", "berksfile",
-    "poetry.toml", "uv.toml"
+    "cabal.project", "cpanfile", "makefile.pl", "dub.json", "dub.sdl", "vcpkg.json", "conanfile.txt",
+    "conanfile.py", "flake.nix", "flake.lock", "shard.yml", "shard.lock", "elm.json", "brewfile", "renv.lock",
+    "berksfile", "poetry.toml", "uv.toml", "project.toml", "module.bazel", "workspace", "workspace.bazel",
+    "chart.yaml", "build.zig.zon", "gleam.toml", "dune-project", "description", "packages.lock.json", "mise.toml",
+    ".mise.toml", "package.json5", "jsr.json", "importmap.json"
   ],
   "globs": [
     "*.csproj", "*.fsproj", "*.vbproj", "*.gemspec", "*.cabal", "*.nuspec", "*.podspec", "*.lock", "*.lockb",
-    "*.gradle", "*.gradle.kts", "*.sbt"
+    "*.gradle", "*.gradle.kts", "*.sbt", "*.opam"
   ]
 }

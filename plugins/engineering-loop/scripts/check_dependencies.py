@@ -7,6 +7,7 @@ import re
 import stat
 from functools import lru_cache
 
+import loop_md
 import loop_paths
 from check_sizing import is_test, task_id
 from loop_md import section
@@ -23,9 +24,6 @@ MAX_JSON_DEPTH = 64
 MAX_TOML_DEPTH = 128
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
-NAME_CONTINUATION = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.+/@:-[]")
-AFTER_CONTINUATION = NAME_CONTINUATION - {"@", ":"}  # those two can introduce a version in a plan entry
-PLAN_EDGE_PUNCTUATION = ".,;)]/[`\"'"
 MANIFEST_NAMES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dependency_manifests.json")
 
 
@@ -209,6 +207,11 @@ def requirement_name(text):
     return found.group(1)
 
 
+def direct_requirement(text):
+    """Return whether a requirement comes from a URL, VCS or direct reference, not the package index."""
+    return bool(re.search(r"@\s*\S|://|^(?:git|hg|svn|bzr)\+", text.strip()))
+
+
 def local_requirement(line):
     """Return whether a requirement line is a local path rather than a distribution name."""
     return (line in (".", "..") or bool(re.match(r"^\.\.?\[[^\]]+\](?:\s|$)", line))
@@ -226,7 +229,7 @@ SOURCE_OPTION = re.compile(
     r"^(?:-[ifc]|--(?:index-url|extra-index-url|find-links|trusted-host|constraint|no-index)(?![A-Za-z-]))")
 
 
-def parse_requirements(text, notes=None, path="requirements.txt"):
+def parse_requirements(text, notes=None, path="requirements.txt", sources=None):
     """Return the distribution names of a requirements*.txt file."""
     found = set()
     for line in logical_lines(text):
@@ -249,6 +252,8 @@ def parse_requirements(text, notes=None, path="requirements.txt"):
             continue
         try:
             found.add(requirement_name(requirement))
+            if sources is not None:
+                sources[requirement_name(requirement)] = direct_requirement(requirement)
         except CannotCheck:
             if notes is None or not unnamed_requirement_shape(requirement):
                 raise
@@ -286,7 +291,7 @@ def parse_toml(text):
     return data
 
 
-def dependency_list_names(entries, context, allow_includes=False, notes=None, path=None):
+def dependency_list_names(entries, context, allow_includes=False, notes=None, path=None, sources=None):
     """Return requirement names in a tomllib dependency list, noting a shape not read."""
     path = path or context
     if not isinstance(entries, list):
@@ -297,6 +302,8 @@ def dependency_list_names(entries, context, allow_includes=False, notes=None, pa
         if isinstance(item, str):
             try:
                 found.add(requirement_name(item))
+                if sources is not None:
+                    sources[requirement_name(item)] = direct_requirement(item)
             except CannotCheck:
                 note_section(notes, path, f"{context} entry {item[:80]}")
         elif allow_includes and isinstance(item, dict) and set(item) == {"include-group"}:
@@ -306,7 +313,7 @@ def dependency_list_names(entries, context, allow_includes=False, notes=None, pa
     return found
 
 
-def keyed_dependency_names(table, context, cargo=False, notes=None, path=None):
+def keyed_dependency_names(table, context, cargo=False, notes=None, path=None, sources=None):
     """Return dependency keys in a parsed keyed dependency table, with a Cargo package rename honored."""
     path = path or context
     if not isinstance(table, dict):
@@ -316,6 +323,9 @@ def keyed_dependency_names(table, context, cargo=False, notes=None, path=None):
     for name, spec in table.items():
         renamed = spec.get("package") if cargo and isinstance(spec, dict) else None
         found.add(renamed if isinstance(renamed, str) else name)
+        if sources is not None:
+            sources[renamed if isinstance(renamed, str) else name] = (
+                isinstance(spec, dict) and any(key in spec for key in ("git", "path", "url")))
     return found
 
 
@@ -351,18 +361,18 @@ def audit_toml_sections(data, read, notes, path):
     visit(data, ())
 
 
-def parse_pyproject(text, notes=None, path="pyproject.toml"):
+def parse_pyproject(text, notes=None, path="pyproject.toml", sources=None):
     """Return the package names in pyproject.toml dependency tables."""
     data = parse_toml(text)
     found, read = set(), set()
 
     def read_list(value, label, includes=False):
         read.add(label)
-        found.update(dependency_list_names(value, label, includes, notes, path))
+        found.update(dependency_list_names(value, label, includes, notes, path, sources))
 
     def read_keyed(value, label):
         read.add(label)
-        return keyed_dependency_names(value, label, notes=notes, path=path)
+        return keyed_dependency_names(value, label, notes=notes, path=path, sources=sources)
 
     project = data.get("project", {})
     if not isinstance(project, dict):
@@ -425,13 +435,13 @@ def parse_pyproject(text, notes=None, path="pyproject.toml"):
     return found
 
 
-def cargo_dependencies(data, notes=None, path="Cargo.toml"):
+def cargo_dependencies(data, notes=None, path="Cargo.toml", sources=None):
     """Return dependency names in the Cargo dependency tables of parsed TOML."""
     found, read = set(), set()
 
     def read_keyed(value, label):
         read.add(label)
-        found.update(keyed_dependency_names(value, label, cargo=True, notes=notes, path=path))
+        found.update(keyed_dependency_names(value, label, cargo=True, notes=notes, path=path, sources=sources))
 
     for key in ("dependencies", "dev-dependencies", "build-dependencies"):
         if key in data:
@@ -520,7 +530,7 @@ def parse_go_mod(text, notes=None, path="go.mod"):
     return found
 
 
-def parse_dependencies(path, text, notes=None):
+def parse_dependencies(path, text, notes=None, sources=None):
     """Return the package names a manifest declares, parsed by its own format."""
     kind = manifest_kind(path)
     text = text.removeprefix("\ufeff")
@@ -529,13 +539,13 @@ def parse_dependencies(path, text, notes=None):
     if kind == "package.json":
         return parse_package_json(text)
     if kind == "requirements":
-        return parse_requirements(text, notes, path)
+        return parse_requirements(text, notes, path, sources)
     if kind == "pyproject.toml":
-        return parse_pyproject(text, notes, path)
+        return parse_pyproject(text, notes, path, sources)
     if kind == "go.mod":
         return parse_go_mod(text, notes, path)
     if kind == "cargo.toml":
-        return cargo_dependencies(parse_toml(text), notes, path)
+        return cargo_dependencies(parse_toml(text), notes, path, sources)
     raise CannotCheck(f"{path} is not a supported format")
 
 
@@ -627,61 +637,43 @@ def plan_text_for(plan_text, task):
     return "\n".join(parts)
 
 
-NAMING_VERB = re.compile(
-    r"\b(?:add|adds|adding|added|install|installs|installing|use|uses|using|depend(?:s|ing)? on"
-    r"|require[sd]?|introduce[sd]?)\s+", re.IGNORECASE)
-PLAN_WORD = re.compile(r"[^\s,;]+")
 PLAN_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
-PLAN_TICKS = re.compile(r"`([^`\n]+)`")
-FILLER_WORDS = frozenset(("the", "a", "an", "package", "library", "module", "crate", "gem", "npm", "pypi"))
-NOT_A_NAME = frozenset((
-    "no", "not", "none", "nothing", "any", "new", "dependency", "dependencies", "package", "packages", "library",
-    "libraries", "module", "modules", "crate", "gem", "npm", "pypi", "the", "a", "an", "and", "or", "for", "to", "of",
-    "in", "on", "with", "only", "that", "this", "it", "as", "by", "is", "are", "be", "existing", "same", "other"))
-NOUN_AFTER_NAME = frozenset((
-    "dependency", "dependencies", "package", "packages", "library", "libraries", "module", "modules", "crate",
-    "tool", "helper"))
+PLAN_EXTRAS = re.compile(r"(?<=[\w.-])\[[^\]\s]*\]")
+PLAN_SPLIT = re.compile(r"[\s,;&()|`*\"'<>=!~{}\[\]#]+")
+PLAN_EDGE = "._-/:"
 
 
-def name_forms(token):
-    """Return a plan token without edge punctuation, and with each trailing @version or :version cut off."""
-    token = token.strip(PLAN_EDGE_PUNCTUATION)
-    forms = {token} if token else set()
-    forms.update(token[:index] for index, char in enumerate(token) if index and char in "@:")
-    return forms
+def normal_name(name):
+    """Return a package name in the form both sides of a comparison use: lower case, '-' '_' '.' equal."""
+    return re.sub(r"[-_.]+", "-", name.strip(PLAN_EDGE)).casefold()
 
 
 @lru_cache(maxsize=8)
-def plan_named_forms(text):
-    """Return the package names a plan text names: inside backticks, or after a naming verb ('Add lodash.')."""
-    text = PLAN_LINK.sub(lambda found: "`" + found.group(1) + "`", text)
-    named = set()
-    for span in PLAN_TICKS.findall(text):
-        for word in span.split():
-            named.update(name_forms(word))
-    for verb in NAMING_VERB.finditer(text):
-        position = verb.end()
-        while True:
-            word = PLAN_WORD.match(text, position)
-            if not word:
-                break
-            bare = word.group().strip(PLAN_EDGE_PUNCTUATION).casefold()
-            after = PLAN_WORD.match(text, word.end() + 1) if text[word.end():word.end() + 1] == " " else None
-            if bare in FILLER_WORDS:
-                position = word.end() + 1
-                continue
-            if bare not in NOT_A_NAME and not (after and after.group().casefold() in NOUN_AFTER_NAME):
-                named.update(name_forms(word.group()))
-            joiner = re.match(r"(?:,\s*(?:and\s+)?|\s+and\s+|\s*&\s*)", text[word.end():])
-            if not joiner or text[word.end():word.end() + 1] in (".", ";"):
-                break
-            position = word.end() + joiner.end()
-    return frozenset(named)
+def plan_tokens(text):
+    """Return every whole token of a plan text in normal form, with versions, extras and punctuation removed."""
+    text = PLAN_EXTRAS.sub("", PLAN_LINK.sub(lambda found: " " + found.group(1) + " ", text))
+    tokens = set()
+    for word in PLAN_SPLIT.split(text):
+        word = word.strip(PLAN_EDGE) if word.startswith(PLAN_EDGE) else word
+        if word.strip(PLAN_EDGE):
+            tokens.add(normal_name(word))
+            # a leading @ is an npm scope; a later @ or : starts a version
+            tokens.update(normal_name(word[:index]) for index, char in enumerate(word) if index and char in "@:")
+            tokens.update(normal_name(part) for part in word.split(":") if part.strip(PLAN_EDGE))
+    return frozenset(tokens)
 
 
-def bounded_name(text, name):
-    """Return whether the plan text names this package, not merely a longer package-shaped word."""
-    return bool(name) and name in plan_named_forms(text)
+def name_candidates(kind, name):
+    """Return the normal forms a plan token may take to name this package."""
+    forms = {normal_name(name)}
+    if kind == "go.mod":  # a Go module path is named by its full path or its last element
+        forms.add(normal_name(name.rstrip("/").rsplit("/", 1)[-1]))
+    return forms
+
+
+def bounded_name(text, name, kind="package.json"):
+    """Return whether the plan text names this package as a whole token."""
+    return bool(name) and not name_candidates(kind, name).isdisjoint(plan_tokens(text))
 
 
 def python_name(name):
@@ -689,22 +681,16 @@ def python_name(name):
     return re.sub(r"[-_.]+", "-", name.split("[", 1)[0]).casefold()
 
 
-@lru_cache(maxsize=8)
-def python_plan_token_set(text):
-    """Return the normalized Python names a plan text names."""
-    return frozenset(python_name(found) for found in plan_named_forms(text))
-
-
 def python_plan_names(name, text):
     """Return whether a Python distribution name is named in the plan text."""
-    return python_name(name) in python_plan_token_set(text)
+    return bounded_name(text, python_name(name), "requirements")
 
 
 def plan_names(kind, name, text):
     """Return whether a package of this manifest kind is named in the task's plan text."""
     if kind in ("requirements", "pyproject.toml"):
         return python_plan_names(name, text)
-    return bounded_name(text, name)
+    return bounded_name(text, name, kind)
 
 
 def manifest_move_info(repo, base, head):
@@ -763,9 +749,14 @@ def manifest_additions(path, old_data, new_data, notes=None):
         return set()
     old_text = text_of(old_data, path) if old_data is not None else ""
     new_text = text_of(new_data, path)
-    old = parse_dependencies(path, old_text, notes) if old_data is not None else set()
-    new = parse_dependencies(path, new_text, notes)
+    old_sources, new_sources = {}, {}
+    old = parse_dependencies(path, old_text, notes, old_sources) if old_data is not None else set()
+    new = parse_dependencies(path, new_text, notes, new_sources)
     kind = manifest_kind(path)
+    if notes is not None and old_data is not None:
+        for name in sorted(old_sources.keys() & new_sources.keys()):
+            if new_sources[name] and not old_sources[name]:
+                notes.append(f"{path}: source of {name} changed")
     if kind == "package.json" and old_data is not None and notes is not None:
         old_specs, new_specs = package_json_specs(old_text), package_json_specs(new_text)
         for name in sorted(old_specs.keys() & new_specs.keys()):
@@ -826,6 +817,8 @@ def check_manifests(repo, base, head, files, plan_text, task):
         attempted += 1
         try:
             old_data, new_data = read_manifest_pair(repo, base, head, path, renames.get(path))
+            if head and old_data is None and loop_md.is_build_output(path):  # the worktree mode leaves these out too
+                raise NotChecked("in a build-output folder, not read")
             size = (len(old_data) if old_data is not None else 0) + (len(new_data) if new_data is not None else 0)
             if total_bytes + size > MAX_TOTAL_MANIFEST_BYTES:
                 notes.append(f"{path}: limit")
@@ -833,7 +826,8 @@ def check_manifests(repo, base, head, files, plan_text, task):
                 continue
             total_bytes += size
             added = manifest_additions(path, old_data, new_data, notes)
-            checked.append(path)
+            if new_data is not None:  # a deleted manifest adds nothing and claims nothing
+                checked.append(path)
         except NotChecked as error:
             notes.append(f"{path}: {error}")
             continue
@@ -845,4 +839,6 @@ def check_manifests(repo, base, head, files, plan_text, task):
             continue
         kind = manifest_kind(path)
         undeclared += [(path, name) for name in sorted(added) if not plan_names(kind, name, text)]
-    return undeclared, cannot, checked, list(dict.fromkeys(notes))
+    notes = list(dict.fromkeys(notes))
+    checked = [path for path in checked if not any(note.startswith(path + ": ") for note in notes)]
+    return undeclared, cannot, checked, notes
