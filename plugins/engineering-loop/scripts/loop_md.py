@@ -13,6 +13,8 @@ import tempfile
 WINDOWS = os.name == "nt"
 REQUIREMENT_ID = re.compile(r"^R\d+$")
 ID_LIKE = re.compile(r"^(?:REQ|R)[-_.\s]?\d[\w.-]*$", re.IGNORECASE)
+MAX_BYTES = 2 * 1024 * 1024
+MAX_GIT_BYTES = 32 * 1024 * 1024
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 BLOCK_START = re.compile(r"^(?: {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}"
@@ -66,21 +68,49 @@ def shell_command(argv, windows=None):
 
 
 def read_text(path):
-    """Return the file's text, or stop when it cannot be read."""
+    """Return the file's text; stop (cannot check) naming it when it is not a regular file or is over 2 MB.
+
+    Every caller needs the file for its verdict, so none skips an unreadable one. The file is opened without
+    blocking, and the open descriptor (not the path) must be a regular file. CRLF and CR read as LF, as a text-mode
+    open does; bytes that are not UTF-8 raise UnicodeDecodeError, as before.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
-        with open(path, encoding="utf-8") as handle:
-            return handle.read()
+        descriptor = os.open(path, flags)
     except OSError as error:
         stop(f"cannot read {path}: {error.strerror}")
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            stop(f"cannot check {path}: not a regular file")
+        with os.fdopen(descriptor, "rb", closefd=False) as handle:
+            data = handle.read(MAX_BYTES + 1)
+    except OSError as error:
+        stop(f"cannot read {path}: {error.strerror}")
+    finally:
+        os.close(descriptor)
+    if len(data) > MAX_BYTES:
+        stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
+    return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def git(repo, *args):
-    """Return the NUL-separated output of a git command as a list, or stop when git fails."""
-    result = subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True,
-                            encoding="utf-8", errors="replace", check=False)
-    if result.returncode != 0:
-        stop(f"git {' '.join(args)}: {result.stderr.strip()}")
-    return [item for item in result.stdout.split("\0") if item]
+    """Return the NUL-separated output of a git command as a list, or stop when git fails or says over 32 MB."""
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(["git", "-C", repo, *args], stdout=subprocess.PIPE, stderr=errors)
+        try:
+            data = process.stdout.read(MAX_GIT_BYTES + 1)
+            if len(data) > MAX_GIT_BYTES:
+                process.kill()
+        finally:
+            process.stdout.close()
+            process.wait()
+        errors.seek(0)
+        message = errors.read().decode("utf-8", errors="replace").strip()
+    if len(data) > MAX_GIT_BYTES:
+        stop(f"cannot check git {' '.join(args)}: its output is over {MAX_GIT_BYTES // 1024 // 1024} MB")
+    if process.returncode != 0:
+        stop(f"git {' '.join(args)}: {message}")
+    return [item for item in data.decode("utf-8", errors="replace").split("\0") if item]
 
 
 def fence_marker(line, open_marker):
