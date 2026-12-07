@@ -7,7 +7,8 @@
     {"path": "/lib32", "why": "absent there (unmeasured): 32-bit libraries"},
     {"path": "/lib64", "why": "a link into /usr there; the dynamic loader where it is a folder of its own (unmeasured)"},
     {"path": "/etc", "why": "npm test, gradle test --offline, git, eslint (passwd, ld.so.cache, certificates)"},
-    {"path": "/opt", "why": "npm test, gradle test --offline, eslint (toolchains installed under /opt)"}
+    {"path": "/opt", "why": "npm test, gradle test --offline, eslint (toolchains installed under /opt)"},
+    {"path": "/proc", "why": "this repo's own suite: project_run.py lists /proc for live processes (10 tests failed without it)"}
   ],
   "home_read": [
     {"path": ".cargo/bin", "why": "cargo test --offline (the rustup proxies)"},
