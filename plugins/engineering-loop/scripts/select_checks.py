@@ -23,6 +23,7 @@ SENSITIVE = re.compile(r"^\s*-\s*Sensitive paths:\s*(.*)$", re.MULTILINE)
 SENSITIVE_AREA = "security"
 HEADER = re.compile(r"^<!--\s*area:\s*(\{.*\})\s*-->$")
 SIZING_FLAGS = ("public_interface", "data_or_migration", "config_or_ci")
+ASSUMED = ("data", "security", "ai")
 SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 MAX_BYTES = 2 * 1024 * 1024
 
@@ -39,16 +40,18 @@ def inside(path, roots):
     return any(os.path.commonpath([path, root]) == root for root in roots)
 
 
-def read_capped(path):
+def read_capped(path, anywhere=False):
     """Return (bytes, beyond_cap) for a regular file, reading at most 2 MB; raise NotRead when it is not one.
 
-    A symbolic link is followed only when its resolved target lies under the link's own folder or a registered root,
-    and the target is then opened with the same checks; the descriptor, not the path, says whether it is regular.
+    A symbolic link is followed only when its resolved target lies under the link's own folder or a registered root
+    (any place when `anywhere`: a file the user named on the command line), and the target is then opened with the
+    same checks; the descriptor, not the path, says whether it is regular. Only the last name is refused as a link
+    by the open itself, and nothing re-checks containment after the open.
     """
     if os.path.islink(path):
         target = os.path.realpath(path)
         roots = [os.path.realpath(os.path.dirname(os.path.abspath(path))), *ROOTS]
-        if not inside(target, roots):
+        if not anywhere and not inside(target, roots):
             raise NotRead("a symbolic link to a file outside the checkout")
         path = target
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
@@ -68,13 +71,15 @@ def read_capped(path):
     return data[:MAX_BYTES], len(data) > MAX_BYTES
 
 
-def read_text(path):
+def read_text(path, explicit=False):
     """Return a file's text; stop (cannot check) naming it when it is not a regular file, or over 2 MB, or not UTF-8.
+
+    A file the user named on the command line (`explicit`) may be a link to a regular file anywhere.
 
     CRLF and CR read as LF, as a text-mode open does.
     """
     try:
-        data, beyond = read_capped(path)
+        data, beyond = read_capped(path, explicit)
     except NotRead as error:
         stop(f"cannot check {path}: {error}")
     if beyond:
@@ -93,7 +98,7 @@ def decode(path, data):
 def load_areas(path, packs=None):
     """Return the areas file, plus the project's own check packs when a folder of them is given."""
     try:
-        areas = json.loads(read_text(path))
+        areas = json.loads(read_text(path, explicit=True))
     except ValueError as error:
         stop(f"{path} is not valid JSON: {error}")
     return {**areas, **load_packs(packs, areas)} if packs else areas
@@ -173,6 +178,7 @@ def areas_of_files(areas, files):
 
 def sensitive_paths(repo, settings):
     """Return the owner's sensitive path patterns from the settings file; none when there is no file or no line."""
+    named = settings is not None
     if settings is None:
         try:
             settings = loop_paths.resolve(repo)["settings"]
@@ -180,7 +186,7 @@ def sensitive_paths(repo, settings):
             return []
     if not os.path.exists(settings):
         return []
-    found = SENSITIVE.search(read_text(settings))
+    found = SENSITIVE.search(read_text(settings, explicit=named))
     if not found:
         return []
     value = re.sub(r"<!--.*?-->", "", found.group(1)).strip().strip("[]")
@@ -252,9 +258,10 @@ DIFF_SECONDS = 60
 
 
 def bounded_git(argv):
-    """Return a git command's stdout as text, read up to 32 MiB within 60 s; stop (cannot check) beyond either.
+    """Return (stdout as text, why it is cut or None): up to 32 MiB within 60 s; stop only when git itself fails.
 
-    The caller makes git treat a file over 4 MB as binary, so one huge file is never diffed in memory.
+    The caller makes git treat a file over 4 MB as binary, so one huge file is never diffed in memory. At the cap or
+    the deadline the read stops, git is killed and the text ends at its last whole line.
     """
     late = threading.Event()
     with tempfile.TemporaryFile() as errors:
@@ -276,17 +283,23 @@ def bounded_git(argv):
             process.wait()
         errors.seek(0)
         message = errors.read().decode("utf-8", errors="replace").strip()
+    cut = None
     if len(data) > MAX_DIFF_BYTES:
-        stop(f"cannot check: the git diff is over {MAX_DIFF_BYTES // 1024 // 1024} MB")
-    if late.is_set():
-        stop(f"cannot check: the git diff took over {DIFF_SECONDS} s")
-    if process.returncode != 0:
+        cut, data = f"beyond {MAX_DIFF_BYTES // 1024 // 1024} MB", data[:MAX_DIFF_BYTES]
+    elif late.is_set():
+        cut = f"over {DIFF_SECONDS} s"
+    if cut:
+        data = data[:data.rfind(b"\n") + 1]
+    elif process.returncode != 0:
         stop(f"git diff: {message}")
-    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n"), cut
 
 
-def unseen_lines(repo, name):
-    """Return the added lines of a file the diff has no text for; a file it cannot read is noted, not an error."""
+def unseen_lines(repo, name, unread):
+    """Return the added lines of a file the diff has no text for; one it cannot read is noted, not an error.
+
+    A text file cut at the cap adds its name to `unread`: what it holds is unknown.
+    """
     full = os.path.join(repo, name)
     if not os.path.lexists(full):
         return []
@@ -295,25 +308,36 @@ def unseen_lines(repo, name):
     except NotRead as error:
         print(f"not read: {name}: {error}", file=sys.stderr)
         return []
+    if beyond and b"\0" in data:
+        print(f"not read: {name}: binary, beyond 2 MB", file=sys.stderr)
+        return []
     if beyond:
-        if b"\0" in data:
-            print(f"not read: {name}: binary, beyond 2 MB", file=sys.stderr)
-            return []
-        print(f"not read: {name}: beyond 2 MB", file=sys.stderr)
+        reason = f"{name}: beyond 2 MB"
+        print(f"not read: {reason}; content signals assumed", file=sys.stderr)
+        unread.append((name, reason))
     text = data.decode("utf-8", errors="replace")
     return [(name, "adds", row.rstrip("\n")) for row in io.StringIO(text, newline=None)]
 
 
-def changed_lines(repo, base, head, files):
-    """Return (path, 'adds' or 'removes', line) for every line the diff changes, plus the work-tree lines of a file it
-    shows no text for (an untracked file, or a binary one)."""
+def diff_text(repo, base, head, unread):
+    """Return git's -U0 diff as text, cut at 32 MiB or 60 s; a cut adds a reason to `unread` and prints one note."""
     revisions = [base, head] if head else [base]
-    output = bounded_git(
+    output, cut = bounded_git(
         ["git", "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, "diff", "--no-ext-diff",
          "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", *revisions])
-    lines, old, new, seen, header = [], None, None, set(), False
-    for line in output.split("\n"):
-        line = line.removesuffix("\r")
+    if cut:
+        reason = f"git diff: {cut}"
+        print(f"not read: {reason}; content signals assumed", file=sys.stderr)
+        unread.append((None, reason))
+    return output
+
+
+def changed_lines(output, repo, files, unread):
+    """Yield (path, 'adds' or 'removes', line) for every line the diff changes, then the work-tree lines of a file
+    it shows no text for (an untracked file, or a binary one)."""
+    old, new, seen, header = None, None, set(), False
+    for line in io.StringIO(output, newline="\n"):
+        line = line.removesuffix("\n").removesuffix("\r")
         if line.startswith("diff --git "):
             old, new, header = None, None, True
         elif header and line.startswith("--- "):
@@ -324,28 +348,38 @@ def changed_lines(repo, base, head, files):
         elif header and line.startswith("@@"):
             header = False
         elif not header and line.startswith("+") and new:
-            lines.append((new, "adds", line[1:]))
+            yield new, "adds", line[1:]
         elif not header and line.startswith("-") and old:
-            lines.append((old, "removes", line[1:]))
+            yield old, "removes", line[1:]
     for name in files:
         if name not in seen:
-            lines += unseen_lines(repo, name)
-    return lines
+            yield from unseen_lines(repo, name, unread)
 
 
 def areas_of_diff(areas, repo, base, head, sensitive=()):
-    """Return {area: why} for the real diff: changed paths, signals in lines it adds or removes, sensitive paths."""
+    """Return {area: why} for the real diff: changed paths, signals in lines it adds or removes, sensitive paths.
+
+    Lines are scanned as they stream, never held. Where content was left unread (a text file beyond 2 MB, a cut git
+    diff) its signals are unknown, so the data, security and ai areas are selected as if they had matched.
+    """
     files = changed_files(repo, base, head)
     found = {name: f"changed file {path}" for name, path in areas_of_files(areas, files).items()}
     docs = areas.get("docs", {}).get("paths", [])
-    lines = [item for item in changed_lines(repo, base, head, files) if not matches(item[0], docs)]
-    for name, area in areas.items():
-        if name in found or not area["signals"]:
+    unread = []
+    output = diff_text(repo, base, head, unread)
+    assume = bool(unread)
+    patterns = {name: re.compile("|".join(area["signals"]), re.IGNORECASE) for name, area in areas.items()
+                if name not in found and area["signals"] and not (assume and name in ASSUMED)}
+    for path, kind, text in changed_lines(output, repo, files, unread):
+        if not patterns or matches(path, docs):
             continue
-        pattern = re.compile("|".join(area["signals"]), re.IGNORECASE)
-        hit = next((item for item in lines if pattern.search(item[2])), None)
-        if hit:
-            found[name] = f"{hit[0]} {hit[1]}: {hit[2].strip()[:80]}"
+        for name in [name for name, pattern in patterns.items() if pattern.search(text)]:
+            found[name] = f"{path} {kind}: {text.strip()[:80]}"
+            del patterns[name]
+    unknown = next((why for path, why in unread if path is None or not matches(path, docs)), None)
+    for name, area in areas.items():
+        if unknown and name in ASSUMED and name not in found and area["signals"]:
+            found[name] = f"{unknown}: not read, so its content signals are assumed"
     mark_sensitive(found, files, sensitive)
     return found
 
@@ -386,7 +420,8 @@ def report(title, found, areas, sections=None, only=None):
 
 def plan(args):
     """Print the areas each task (or one task) declares."""
-    areas, text = load_areas(args.areas, project_checks(args.repo, args.project_checks)), read_text(args.plan)
+    areas = load_areas(args.areas, project_checks(args.repo, args.project_checks))
+    text = read_text(args.plan, explicit=True)
     only(args, areas)
     sensitive = sensitive_paths(args.repo, args.settings)
     tasks = [args.task] if args.task else list(dict.fromkeys(filter(None, map(task_id, text.splitlines()))))
@@ -428,7 +463,7 @@ def diff(args):
     report("checks (diff)", found, areas, args.section, chosen)
     if not (args.plan and args.task):
         return 0
-    declared = areas_of_plan(areas, read_text(args.plan), args.task, sensitive)
+    declared = areas_of_plan(areas, read_text(args.plan, explicit=True), args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
     if undeclared:
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")

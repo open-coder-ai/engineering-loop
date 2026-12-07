@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
 
@@ -457,10 +458,19 @@ class SelectChecks(RepoCase):
         self.cannot_check(os.mkdir)
 
     @unittest.skipUnless(SYMLINKS_OK, "needs symbolic links")
-    def test_a_manifest_that_links_to_a_regular_file_outside_the_checkout_cannot_be_checked(self):
+    def test_a_plan_or_settings_file_named_on_the_command_line_may_link_to_a_file_anywhere(self):
         outside = write(tempfile.mkdtemp(), "plan.md", PLAN)
         self.addCleanup(shutil.rmtree, os.path.dirname(outside))
-        self.cannot_check(lambda path: os.symlink(outside, path))
+        link = os.path.join(self.specs, "outside-plan.md")
+        os.symlink(outside, link)
+        code, out, err = run_script("select_checks.py", "plan", link, "--task", "T01", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        settings = write(os.path.dirname(outside), "settings.md", "- Sensitive paths: [src/billing/*]\n")
+        os.symlink(settings, os.path.join(self.specs, "settings-outside.md"))
+        write(self.repo, "src/billing/new.py", "x = 1\n")
+        code, out, err = self.diff("--settings", os.path.join(self.specs, "settings-outside.md"))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("security", out)
 
     @unittest.skipUnless(SYMLINKS_OK, "needs symbolic links")
     def test_a_plan_or_settings_file_that_links_to_a_regular_file_inside_the_checkout_is_read(self):
@@ -490,13 +500,29 @@ class SelectChecks(RepoCase):
         self.assertEqual((code, out), (0, self.QUIET), out + err)
         return err
 
-    def test_a_3_mb_untracked_json_lock_is_read_and_the_run_goes_on(self):
+    def test_a_3_mb_untracked_json_lock_does_not_stop_the_run_and_its_unread_content_is_assumed(self):
         write(self.repo, "lock.json", '{"a": "' + "x" * (3 * 1024 * 1024) + '"}\n')
-        self.assertIn("not read: lock.json: beyond 2 MB", self.quiet())
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks (diff): ai, data, security\n", out)
+        self.assertIn("not read: lock.json: beyond 2 MB; content signals assumed", err)
 
     def test_an_untracked_text_file_one_byte_over_the_cap_is_read_to_the_cap_with_a_note(self):
         write(self.repo, "big.txt", "x" * select_checks.MAX_BYTES + "y")
-        self.assertIn("not read: big.txt: beyond 2 MB", self.quiet())
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not read: big.txt: beyond 2 MB; content signals assumed", err)
+
+    def test_a_signal_past_the_cap_of_a_5_mb_text_file_still_selects_security(self):
+        write(self.repo, "big.txt", "x\n" * (3 * 1024 * 1024 // 2) + "api_key = 1\n" + "y\n" * (1024 * 1024))
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("- security: big.txt: beyond 2 MB: not read, so its content signals are assumed", out)
+
+    def test_a_5_mb_png_with_a_signal_word_in_its_bytes_selects_nothing(self):
+        with open(os.path.join(self.repo, "pic.png"), "wb") as handle:
+            handle.write(b"\x89PNG\0" + b"api_key" * 700_000)
+        self.assertIn("not read: pic.png: binary, beyond 2 MB", self.quiet())
 
     def test_an_untracked_text_file_at_the_cap_has_no_note(self):
         write(self.repo, "edge.txt", "x" * select_checks.MAX_BYTES)
@@ -546,18 +572,45 @@ class SelectChecks(RepoCase):
         self.assertLess(seconds, 20)
         self.assertLess(rss, 200 * 1024)
 
-    def test_a_git_diff_over_32_mb_cannot_be_checked_quickly_and_in_little_memory(self):
-        names = [f"src/many/file{number}.txt" for number in range(14)]
+    def many_small_changes(self, count, size):
+        """Commit `count` small files, then rewrite each to `size` lines; return the base commit."""
+        names = [f"src/many/file{number}.json" for number in range(count)]
         for name in names:
             write(self.repo, name, "x\n")
         base = self.commit("small files")
         for name in names:
-            write(self.repo, name, "".join(f"line {number}\n" for number in range(280_000)))
+            write(self.repo, name, "".join(f"line {number}\n" for number in range(size)))
+        return base
+
+    def test_a_tracked_diff_over_32_mb_is_cut_noted_and_the_run_goes_on(self):
+        base = self.many_small_changes(14, 280_000)
         code, out, err, seconds, rss = run_measured("diff", "--base", base, "--repo", self.repo, env=self.env)
-        self.assertEqual(code, 2, out + err)
-        self.assertIn("the git diff is over 32 MB", err)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not read: git diff: beyond 32 MB; content signals assumed", err)
+        self.assertIn("checks (diff): ai, data, security\n", out)
         self.assertLess(seconds, 10)
         self.assertLess(rss, 200 * 1024)
+
+    def test_two_thousand_small_json_files_over_32_mb_in_all_are_cut_noted_and_the_run_goes_on(self):
+        base = self.many_small_changes(1800, 2000)
+        code, out, err, seconds, rss = run_measured("diff", "--base", base, "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not read: git diff: beyond 32 MB; content signals assumed", err)
+        self.assertLess(seconds, 10)
+        self.assertLess(rss, 200 * 1024)
+
+    def test_a_git_command_past_the_deadline_is_killed_and_what_it_wrote_is_kept(self):
+        slow = [sys.executable, "-c", "import sys, time\nprint('a\\nb\\npartial', end='')\nsys.stdout.flush()\ntime.sleep(60)"]
+        with mock.patch.object(select_checks, "DIFF_SECONDS", 1):
+            start = time.monotonic()
+            text, cut = select_checks.bounded_git(slow)
+        self.assertEqual((text, cut), ("a\nb\n", "over 1 s"))
+        self.assertLess(time.monotonic() - start, 10)
+
+    def test_a_git_command_that_fails_still_stops_the_run(self):
+        code, out, err = run_script("select_checks.py", "diff", "--base", "no-such-commit", "--repo", self.repo,
+                                    env=self.env)
+        self.assertEqual(code, 2, out + err)
 
 
 if __name__ == "__main__":
