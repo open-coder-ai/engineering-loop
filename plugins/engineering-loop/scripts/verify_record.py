@@ -43,7 +43,9 @@ NOT_PASSED = {  # a count outside every recognised summary, by the unittest outc
                              re.compile(r"\bunexpected successes\s*[:=]\s*([0-9]+)\b")),
 }
 OUTCOME = r"[0-9]+\s+(?:tests?\s+)?[a-z]+(?:\s+[a-z]+)?"
-PASS_CLAUSE = re.compile(rf"(?:{OUTCOME}\s*,\s*)*[0-9]+\s+(?:tests?\s+)?(?:passed|passing|pass)\b(?:\s*,\s*{OUTCOME})*")
+PASS_UNIT = re.compile(rf"{OUTCOME}\s*,\s*")  # one outcome and its comma: a link of the chain before a pass count
+PASS_CORE = re.compile(r"[0-9]+\s+(?:tests?\s+)?(?:passed|passing|pass)\b")
+PASS_NEXT = re.compile(rf"\s*,\s*{OUTCOME}")  # a comma and one outcome after a pass count
 SUITES = re.compile(r"\btest (?:suites?|files?)\b\s*:?.*?(?=\btests?\s*:|\btests?\s+\d|$)")
 CASE_START = re.compile(r"(?<!\S)(?=(\S+)(\s+)passed\b)")  # at a word start only, so linear
 GO_OK = re.compile(r"\bok\s+\S+\s+(?:\d[\d.]*s\b|\(cached\))")
@@ -370,6 +372,43 @@ def unittest_passes(text):
     return "".join(parts) + text[last:], passes, None
 
 
+def pass_clause_cores(text, start, known):
+    """Return the deepest pass-count position reachable from start along the comma chain, or None; memoised in known."""
+    chain, found = [], None
+    while start is not None and start not in known:
+        chain.append(start)
+        link = PASS_UNIT.match(text, start)
+        start = link.end() if link else None
+    if start is not None:
+        found = known[start]
+    for node in reversed(chain):
+        if found is None and PASS_CORE.match(text, node):
+            found = node
+        known[node] = found
+    return found
+
+
+def strip_pass_clauses(text):
+    """Replace each 'outcomes, N passed, outcomes' clause with a space; linear, equal to the old one-regex sub."""
+    parts, last, known = [], 0, {}
+    for run in re.finditer(r"[0-9]+", text):
+        start = run.start()
+        if start < last:
+            continue
+        core = pass_clause_cores(text, start, known)
+        if core is None:
+            continue
+        end = PASS_CORE.match(text, core).end()
+        while True:
+            more = PASS_NEXT.match(text, end)
+            if not more:
+                break
+            end = more.end()
+        parts.append(text[last:start] + " ")
+        last = end
+    return "".join(parts) + text[last:]
+
+
 def unittest_total(text, units):
     """Return (the unittest summaries' ordinary passes, why not), each summary read on its own.
 
@@ -379,7 +418,7 @@ def unittest_total(text, units):
     """
     if not units:
         return 0, None
-    outside, stated = PASS_CLAUSE.sub(" ", text), set().union(*(kinds for _, kinds in units))
+    outside, stated = strip_pass_clauses(text), set().union(*(kinds for _, kinds in units))
     off = sum(int(found) for kind, patterns in NOT_PASSED.items() if kind not in stated
               for pattern in patterns for found in pattern.findall(outside))
     total = sum(passes for passes, _ in units) - off
