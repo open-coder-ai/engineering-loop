@@ -1,15 +1,17 @@
 """Pick the check packs for a task from what its plan says it touches, and from what its diff really touches."""
 import argparse
+import io
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 
 import loop_paths
 import check_sizing
 from check_sizing import changed_files, parse_block, sizing_line, task_id
-from loop_md import console_replace, read_text, stop
+from loop_md import console_replace, stop
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AREAS_FILE = os.path.join(HERE, "check_areas.json")
@@ -20,6 +22,40 @@ SENSITIVE_AREA = "security"
 HEADER = re.compile(r"^<!--\s*area:\s*(\{.*\})\s*-->$")
 SIZING_FLAGS = ("public_interface", "data_or_migration", "config_or_ci")
 SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
+MAX_BYTES = 2 * 1024 * 1024
+
+
+def read_text(path, lenient=False):
+    """Return a file's text; stop (cannot check) naming it when it is a link, not a regular file or over 2 MB.
+
+    A bad byte becomes U+FFFD when lenient, else it stops too; CRLF and CR read as LF, as a text-mode open does.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        stop(f"cannot read {path}: {error.strerror}")
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            stop(f"cannot check {path}: it is not a regular file")
+        with os.fdopen(descriptor, "rb", closefd=False) as handle:
+            data = handle.read(MAX_BYTES + 1)
+    except OSError as error:
+        stop(f"cannot read {path}: {error.strerror}")
+    finally:
+        os.close(descriptor)
+    if len(data) > MAX_BYTES:
+        stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
+    text = data.decode("utf-8", errors="replace") if lenient else decode(path, data)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def decode(path, data):
+    """Return bytes as UTF-8 text, stopping with the file's name when they are not."""
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        stop(f"cannot read {path}: {error.reason}")
 
 
 def load_areas(path, packs=None):
@@ -207,11 +243,10 @@ def changed_lines(repo, base, head, files):
             lines.append((old, "removes", line[1:]))
     for name in files:
         if name not in seen:
-            try:
-                with open(os.path.join(repo, name), encoding="utf-8", errors="replace") as handle:
-                    lines += [(name, "adds", text.rstrip("\n")) for text in handle]
-            except OSError:
-                continue
+            full = os.path.join(repo, name)
+            if os.path.lexists(full):
+                text = read_text(full, lenient=True)
+                lines += [(name, "adds", row.rstrip("\n")) for row in io.StringIO(text, newline=None)]
     return lines
 
 

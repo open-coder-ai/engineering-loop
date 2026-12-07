@@ -1,7 +1,20 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
+import sys
+import time
+import unittest
 
-from helpers import SYMLINKS, RepoCase, run_script, write
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
+
+from helpers import SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
+
+sys.path.insert(0, SCRIPTS)
+import select_checks
+
+SYMLINKS_OK = can_symlink()
 
 PLAN = """# Plan 001: Export
 
@@ -379,6 +392,53 @@ class SelectChecks(RepoCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("model-gate pack, Plan section (", out)
         self.assertIn("(this pack has no Plan section: read the file)", out)
+
+    def cannot_check(self, make):
+        """Make a manifest with make(path), run `plan` on it, and assert exit 2 naming it, fast and small."""
+        path = os.path.join(self.specs, "bad-plan.md")
+        make(path)
+        start = time.monotonic()
+        code, out, err = run_script("select_checks.py", "plan", path, "--repo", self.repo, env=self.env)
+        seconds = time.monotonic() - start
+        self.assertEqual(code, 2, out + err)
+        self.assertIn(path, err)
+        self.assertLess(seconds, 2)
+        if resource:
+            self.assertLess(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, 200 * 1024)
+
+    def test_a_sparse_manifest_over_the_cap_cannot_be_checked(self):
+        def make(path):
+            with open(path, "wb") as handle:
+                handle.truncate(1 << 30)
+        self.cannot_check(make)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero") and SYMLINKS_OK, "needs /dev/zero and symbolic links")
+    def test_a_manifest_that_links_to_dev_zero_cannot_be_checked(self):
+        self.cannot_check(lambda path: os.symlink("/dev/zero", path))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
+    def test_a_manifest_that_is_a_fifo_cannot_be_checked(self):
+        self.cannot_check(os.mkfifo)
+
+    def test_a_manifest_that_is_a_directory_cannot_be_checked(self):
+        self.cannot_check(os.mkdir)
+
+    @unittest.skipUnless(SYMLINKS_OK, "needs symbolic links")
+    def test_a_manifest_that_links_to_a_regular_file_cannot_be_checked(self):
+        self.cannot_check(lambda path: os.symlink(self.plan, path))
+
+    @unittest.skipUnless(os.path.exists("/dev/zero") and SYMLINKS_OK, "needs /dev/zero and symbolic links")
+    def test_an_untracked_link_to_dev_zero_in_the_diff_cannot_be_checked(self):
+        os.symlink("/dev/zero", os.path.join(self.repo, "zero.txt"))
+        code, out, err = self.diff()
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("zero.txt", err)
+
+    def test_a_manifest_just_under_the_cap_is_still_read(self):
+        path = write(self.specs, "big-plan.md", PLAN + "x" * (select_checks.MAX_BYTES - len(PLAN.encode("utf-8"))))
+        code, out, err = run_script("select_checks.py", "plan", path, "--task", "T01", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks T01 (plan):", out)
 
 
 if __name__ == "__main__":
