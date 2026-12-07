@@ -19,6 +19,7 @@ from helpers import GIT_IDENTITY, SCRIPTS, RepoCase, fake_gh, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import check_backlog  # noqa: E402
+import check_tests_locked  # noqa: E402
 import gate_folders  # noqa: E402
 import gate_layout2  # noqa: E402
 import gate_project_wire  # noqa: E402
@@ -595,26 +596,68 @@ class ItemRun(Layout2Base):
         self.assertTrue(loop_gate.rule_base_change(item, "main", "main"))
         self.assertEqual(loop_gate.rule_base_change(item, f"project/{self.SPLIT}", "main"), [])
 
-    def test_the_lock_rule_is_judged_when_the_split_never_had_a_lock_and_refused_otherwise(self):
+    LOCKED = "tests/test_locked.py"
+
+    def lock_split(self, text="locked\n"):
+        """Write a split tests lock that names tests/test_locked.py as an earlier feature locked it, and return it."""
+        sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        write(self.split, "tests-lock.json", json.dumps({"changes": [], "tasks": {self.THEIRS: {"files": {
+            self.LOCKED: sha}}}}) + "\n")
+
+    def test_the_lock_rule_judges_a_split_that_had_a_lock_and_has_nothing_to_judge_in_one_that_never_did(self):
         self.assertEqual(self.check(), [])  # nothing locked, nothing merged: the project lock has nothing to judge
         write(self.split, "status.json", json.dumps({"items": {self.THEIRS: {"state": "merged"}}}))
-        self.assertTrue(self.said("cannot check"), self.check())
-        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
-        write(self.split, "status.json", "{}\n")
-        self.assertEqual(self.check(), [])
-        write(self.split, "tests-lock.json", json.dumps({"tasks": {}, "changes": []}) + "\n")
-        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
+        self.assertEqual(self.check(), [])  # a merged feature that locked no test: judged, nothing differs
+        write(self.mine, self.LOCKED, "locked\n")
+        self.git("add", "-A", repo=self.mine)
+        self.git("commit", "-q", "-m", "an earlier feature's test", repo=self.mine)
+        self.lock_split()
+        self.assertEqual(self.check(), [])  # judged: the locked test is as it was locked
+        write(self.mine, self.LOCKED, "edited\n")
+        self.assertTrue(self.said("differs from the project tests lock"), self.check())
+        self.assertTrue(self.said("this change edits it"), self.check())
 
-    def test_a_lock_committed_once_and_then_removed_is_not_untouched(self):
-        write(self.split, "tests-lock.json", json.dumps({"tasks": {}, "changes": []}) + "\n")
+    def test_a_lock_committed_once_and_then_removed_is_judged_not_skipped(self):
+        write(self.mine, self.LOCKED, "edited\n")
+        self.lock_split()
         self.commit_specs("lock")
         self.git("rm", "-q", "-f", os.path.join(self.split, "tests-lock.json"), repo=self.specs)
         self.git("commit", "-q", "-m", "gone", repo=self.specs)
-        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
+        self.assertFalse(gate_layout2.lock_untouched(self.split, self.specs))  # it is not "never had a lock"
+        self.assertTrue(self.check(), "a lock that was dropped is a finding, not a pass")
 
-    def test_an_unreadable_status_file_cannot_be_judged(self):
+    def test_a_status_that_cannot_be_read_refuses(self):
         write(self.split, "status.json", "{not json")
-        self.assertTrue(self.said("project tests lock or a merged feature"), self.check())
+        self.assertTrue(self.said("cannot check"), self.check())
+        self.assertTrue(self.said("status.json of the split"), self.check())
+
+    def test_a_tests_lock_that_cannot_be_read_refuses_and_never_allows(self):
+        write(self.split, "tests-lock.json", "{garbage")
+        found = self.check()
+        self.assertTrue(found and any("not a project tests lock" in line for line in found), found)
+        self.lock_split()
+        with mock.patch.object(check_tests_locked, "project_lock", side_effect=OSError("denied")):
+            self.assertTrue(self.said("cannot check"), self.check())
+        with mock.patch.object(check_tests_locked, "project_lock_problems", side_effect=OSError("denied")):
+            self.assertTrue(self.said("cannot check"), self.check())
+        with mock.patch.object(gate_layout2, "lock_untouched", side_effect=OSError("denied")):
+            self.assertTrue(self.said("cannot check"), self.check())
+
+    def test_the_lifted_rule_runs_no_program_a_repo_config_names(self):
+        """A program-running key planted in the specs repo's config never runs: the check refuses or finds nothing."""
+        self.lock_split()
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        marker = os.path.join(scratch.name, "marker")
+        hook = write(scratch.name, "hook.py", f"open({marker!r}, 'w').close()\n")
+        with open(os.path.join(self.specs, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(f"[core]\n\tfsmonitor = {sys.executable} {hook}\n")
+        loop_paths.ANCHORS.clear()
+        try:
+            self.check()
+        except Exception:  # a refused config may end the check in any way: only the program matters here
+            pass
+        self.assertFalse(os.path.exists(marker), "a program from the repo config ran")
 
     def test_a_final_pull_request_of_a_split_is_judged_by_its_record(self):
         loop_gate.known.cache_clear()

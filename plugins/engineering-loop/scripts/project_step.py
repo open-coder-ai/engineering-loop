@@ -186,8 +186,8 @@ def make_work(ctx, status, feature):
     os.makedirs(os.path.dirname(folder), exist_ok=True)
     if os.path.exists(url):
         loop_paths.trust_local(url)  # a local origin this process was told about
+    loop_paths.trust_checkout(folder)  # a driver's checkout, made here by this process: guarded (config, hooks) at once
     git_in(os.path.dirname(folder), "clone", "--quiet", "--no-checkout", "--no-hardlinks", url, folder)
-    loop_paths.trust_checkout(folder)  # a driver's checkout: made here, by this process
     own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
     start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
     git_in(folder, "checkout", "--quiet", "-B", f"loop/{feature}", start)

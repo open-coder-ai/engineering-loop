@@ -100,6 +100,40 @@ class WorkCheckout(StepLayout2):
             process.kill()
             process.communicate()
 
+    def test_a_planted_config_in_a_left_checkout_never_runs_a_program(self):
+        """A checkout a session left with a program-running config (fsmonitor, a filter) is removed, never run in."""
+        self.started()
+        old = self.work("alpha")
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        subprocess.run(["git", "init", "-q", old], check=True)
+        marker = os.path.join(self.tmp, "marker")
+        hook = os.path.join(self.tmp, "hook.py")
+        with open(hook, "w", encoding="utf-8") as handle:
+            handle.write(f"open({marker!r}, 'w').close()\n")
+        with open(os.path.join(old, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(f"[core]\n\tfsmonitor = {sys.executable} {hook}\n")
+            handle.write(f"[filter \"x\"]\n\tclean = {sys.executable} {hook}\n")
+        self.ok("run", "--feature", "alpha", split=False)
+        self.assertFalse(os.path.exists(marker), "a program from the left checkout's config ran")
+        self.assertEqual(self.status()["items"]["alpha"]["state"], "merged")
+
+    def test_a_config_planted_in_the_live_checkout_stops_the_drivers_git_there(self):
+        """The checkout is guarded as a verify checkout is: a program-running key refuses the driver's git in it."""
+        import loop_paths as paths
+        folder = os.path.join(self.tmp, "guarded")
+        os.makedirs(folder)
+        paths.trust_checkout(folder)
+        subprocess.run(["git", "init", "-q", folder], check=True)
+        marker = os.path.join(self.tmp, "marker2")
+        hook = os.path.join(self.tmp, "hook2.py")
+        with open(hook, "w", encoding="utf-8") as handle:
+            handle.write(f"open({marker!r}, 'w').close()\n")
+        with open(os.path.join(folder, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write(f"[core]\n\tfsmonitor = {sys.executable} {hook}\n")
+        with self.assertRaises(paths.NotSet):
+            paths.run_in(folder, ["status"], capture_output=True, text=True, check=False)
+        self.assertFalse(os.path.exists(marker))
+
     def test_two_features_get_two_checkouts_and_neither_is_the_production_clone(self):
         """Distinct folders under <home>/work/<project>/, each with the session's names pointing at it."""
         self.started()

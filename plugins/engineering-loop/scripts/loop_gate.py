@@ -477,18 +477,26 @@ def rule_project_approved2(folder):
     return found
 
 
-def rule_project_lock2(paths, folder):
-    """The project tests lock of a layout-2 split is keyed by feature (check_tests_locked, a later piece reads it): a
-    split that never had a lock and has no feature merged has nothing to judge, and any other is not judged yet."""
+def rule_project_lock2(repo, paths, folder, name, changed, head=None, unparked=False):
+    """The project tests lock of a layout-2 split: a split that never had a lock and has no feature merged has nothing
+    to judge; any other is judged as layout 1 judges its project lock (rule_project_lock), with the split as the
+    project folder and the feature's name as `before`. A lock or a status that cannot be read refuses (CannotCheck)."""
     split = os.path.dirname(folder)
     try:
         untouched = gate_layout2.lock_untouched(split, paths["specs"])
     except (OSError, subprocess.SubprocessError) as error:
         raise CannotCheck("the split's tests lock could not be looked up") from error
-    if not untouched:
-        raise CannotCheck(f"the split {os.path.basename(split)} has a project tests lock or a merged feature: its "
-                          "lock is judged once check_tests_locked reads one keyed by feature")
-    return []
+    if untouched:
+        return []
+    try:  # a status that cannot be read could hide a merged feature: not judged, so refused
+        with open(os.path.join(split, "status.json"), encoding="utf-8") as handle:
+            if not isinstance(json.load(handle), dict):
+                raise ValueError("not an object")
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as error:
+        raise CannotCheck(f"the status.json of the split {os.path.basename(split)} cannot be read: {error}") from error
+    return rule_project_lock(repo, folder, name, changed, head, unparked)
 
 
 def read_item2(folder):
@@ -1054,8 +1062,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
         findings += rule_no_secret_files(repo)
         findings += rule_lock_kept(folder, history, repo=repo)
         if item:
-            findings += rule_project_lock2(paths, folder) if layout2 else rule_project_lock(
-                repo, folder, item_number(name), pending)
+            findings += rule_project_lock2(repo, paths, folder, name, pending) if layout2 \
+                else rule_project_lock(repo, folder, item_number(name), pending)
         if has_lock(folder):
             findings += rule_lock_file(repo, folder, against_head=False)
         elif message_known and not (tests_commit or re.search(r"\[\d+\] T\d+ tests:", command)):
@@ -1069,8 +1077,8 @@ def check(repo, event, command="", tests_commit=False, asked=False, message_know
     findings += rule_no_secret_files(repo, base, head)
     findings += rule_spec_first(folder, number, changed)
     if item:
-        findings += rule_project_lock2(paths, folder) if layout2 else rule_project_lock(
-            repo, folder, item_number(name), changed, head, unparked=True)
+        findings += rule_project_lock2(repo, paths, folder, name, changed, head, True) if layout2 \
+            else rule_project_lock(repo, folder, item_number(name), changed, head, unparked=True)
     if event == "push":
         return findings
     if event == "merge" and not item:
