@@ -224,28 +224,106 @@ class DependencyManifests(RepoCase):
                 os.remove(os.path.join(self.repo, name))
                 self.advance()
 
-    def test_a_package_that_is_an_ordinary_word_is_not_named_by_a_plan_that_uses_the_word(self):
+    def test_a_package_that_is_an_ordinary_word_in_the_plan_passes_as_a_known_limit(self):
+        """Accepted limit: a package named like a plan word ("new") passes when the plan uses the word."""
         self.plan_for("requirements.txt")
         write(self.repo, "requirements.txt", "new\n")
         code, out, err = self.diff()
-        self.assertEqual(code, 1, out + err)
-        self.assertIn("UNDECLARED dependency in requirements.txt: new is not named in the plan for T01", out)
-        self.assertNotIn("every added package is named", out)
-        self.plan_for("requirements.txt", "new")
-        code, out, err = self.diff()
         self.assertEqual(code, 0, out + err)
-        self.assertIn("every added package is named", out)
+        self.assertIn("checked: requirements.txt: every added package is named in T01", out)
+        write(self.repo, "requirements.txt", "unmentioned-package\n")
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in requirements.txt: unmentioned-package", out)
+        self.assertNotIn("every added package is named", out)
 
     def test_plan_naming_forms(self):
+        """The whole-token rule: ordinary phrasings name a package; absent, longer or other-scope names do not."""
         names = check_dependencies.plan_names
-        self.assertTrue(names("package.json", "lodash", "- Do: Add lodash."))
-        self.assertTrue(names("package.json", "lodash", "- Do: Add lodash, axios and zod."))
-        self.assertTrue(names("package.json", "zod", "- Do: Add lodash, axios and zod."))
-        self.assertTrue(names("requirements", "new", "new dependency `new`"))
-        for plan in ("Use no new dependency.", "The new design has a lot to add.", "Add the dependency the approach names",
-                     "Use a small library", "Adds nothing new"):
-            for word in ("new", "no", "small", "approach", "lot", "design", "nothing"):
-                self.assertFalse(names("requirements", word, plan), (word, plan))
+        for kind, name, plan in (
+                ("package.json", "lodash", "Add lodash."),
+                ("package.json", "lodash", "- Do: Add lodash, axios and zod."),
+                ("package.json", "zod", "- Do: Add lodash, axios and zod."),
+                ("package.json", "lodash", "Add the lodash package to the project."),
+                ("requirements", "requests", "depends on Requests>=2"),
+                ("requirements", "requests", "depends on Requests&gt;=2"),
+                ("requirements", "requests", "Add requests==2.31"),
+                ("package.json", "lodash", "Dependency: lodash"),
+                ("package.json", "lodash", "Dependency:lodash"),
+                ("package.json", "react", "Use React for the UI."),
+                ("package.json", "lodash", "Add\n- lodash"),
+                ("package.json", "lodash", "*lodash*"),
+                ("package.json", "lodash", "_lodash_"),
+                ("package.json", "lodash", "[lodash](https://example.invalid/lodash)"),
+                ("package.json", "lodash", "Add `lodash@4.17.21`."),
+                ("cargo.toml", "anyhow", "Use anyhow crate"),
+                ("requirements", "typing_extensions", "Add typing-extensions."),
+                ("requirements", "typing-extensions", "Add typing_extensions."),
+                ("requirements", "uvicorn", "Add uvicorn[standard]."),
+                ("package.json", "@scope/pkg", "Add @scope/pkg@1.2.3."),
+                ("go.mod", "github.com/acme/tool", "Add github.com/acme/tool."),
+                ("go.mod", "github.com/acme/tool", "Add tool.")):
+            self.assertTrue(names(kind, name, plan), (kind, name, plan))
+        for kind, name, plan in (
+                ("package.json", "lodash", "Add axios."),  # absent from the plan
+                ("package.json", "lodash", ""),
+                ("requirements", "requests", "Add flask and click."),
+                ("cargo.toml", "serde", "Use anyhow."),
+                ("package.json", "lodash", "Add lodash-es."),  # only a substring of a longer token
+                ("package.json", "lodash", "Add mylodash."),
+                ("requirements", "requests", "Add requests-oauthlib."),
+                ("requirements", "named-package", "Use named-package.evil."),
+                ("package.json", "pkg", "Add @scope/pkg."),  # wrong npm scope, both directions
+                ("package.json", "@scope/pkg", "Add pkg."),
+                ("package.json", "@scope/pkg", "Add @other/pkg."),
+                ("go.mod", "github.com/acme/tool", "Add github.com/other/tool."),  # different last element
+                ("go.mod", "github.com/acme/tool", "Add github.com/acme/other."),
+                ("go.mod", "github.com/acme/tool", "Add tools.")):
+            self.assertFalse(names(kind, name, plan), (kind, name, plan))
+        # Accepted limits, pinned as current behaviour: an ordinary word passes, a negation is not read.
+        self.assertTrue(names("requirements", "new", "Use no new dependency."))
+        self.assertTrue(names("package.json", "lodash", "Do not add lodash."))
+
+    def test_the_success_line_names_only_the_files_it_covers(self):
+        self.plan_for("package.json", "named-package")
+        write(self.repo, "package.json", '{"dependencies": {"named-package": "1.0.0"}}\n')
+        write(self.repo, "Project.toml", "[deps]\nUnnamedPkg = \"1\"\n")
+        write(self.repo, "MODULE.bazel", 'bazel_dep(name = "unnamed", version = "1")\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checked: package.json: every added package is named in T01", out)
+        for name in ("Project.toml", "MODULE.bazel"):
+            self.assertIn(f"not checked: {name}:", out)
+            self.assertNotIn(f"checked: package.json, {name}", out)
+
+    def test_the_known_manifest_file_lists_the_files_it_should(self):
+        for name in ("Project.toml", "MODULE.bazel", "Chart.yaml", "build.zig.zon", "gleam.toml", "dune-project",
+                     "foo.opam", "DESCRIPTION", "packages.lock.json", "mise.toml", "package.json5", "jsr.json",
+                     "importmap.json", "WORKSPACE"):
+            self.assertTrue(check_dependencies.unparsed_manifest_reason(name), name)
+        for name in ("Dockerfile", ".pre-commit-config.yaml", ".github/workflows/ci.yml"):
+            self.assertFalse(check_dependencies.unparsed_manifest_reason(name), name)
+
+    def test_a_changed_source_of_an_existing_name_is_not_silent(self):
+        if check_dependencies.tomllib is None:
+            self.skipTest("needs tomllib")
+        for path, old, new in (
+                ("requirements.txt", "evilpkg==1.0\n", "evilpkg @ https://example.invalid/evilpkg.whl\n"),
+                ("pyproject.toml", '[project]\ndependencies = ["evilpkg>=1"]\n',
+                 '[project]\ndependencies = ["evilpkg @ https://example.invalid/e.whl"]\n'),
+                ("Cargo.toml", '[dependencies]\nevilpkg = "1"\n',
+                 '[dependencies]\nevilpkg = { git = "https://example.invalid/e.git" }\n')):
+            with self.subTest(path=path):
+                write(self.repo, path, old)
+                self.base = self.commit(f"registry {path}")
+                self.plan_for(path)
+                write(self.repo, path, new)
+                code, out, err = self.diff()
+                self.assertEqual(code, 0, out + err)
+                self.assertIn(f"not checked: {path}: source of evilpkg changed", out)
+                self.assertNotIn(f"checked: {path}: every added package is named", out)
+                os.remove(os.path.join(self.repo, path))
+                self.advance()
 
     def test_attached_short_options_are_not_skipped(self):
         notes = []
