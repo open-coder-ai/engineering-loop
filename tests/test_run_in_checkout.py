@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -128,6 +129,7 @@ class Helper(RepoCase):
         self.assertEqual(code, 2)
         self.assertIn("not at the commit prepare recorded", err)
         self.assertFalse(os.path.exists(os.path.join(self.checkout, "ran")))
+
     def alive(self, pid):
         """Say whether a process of this user still runs (a zombie of ours counts as gone)."""
         try:
@@ -189,6 +191,30 @@ class Helper(RepoCase):
                                 env={**os.environ, **self.env}, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertLess(time.monotonic() - started, 5)
+
+    @unittest.skipIf(os.name == "nt", "signals reach a console process differently on Windows")
+    def test_an_interrupt_or_terminate_of_the_helper_ends_the_command_too(self):
+        """Review of W1-02: the command sat in its own session and outlived a signalled helper."""
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            pidfile = os.path.join(self.checkout, f"pid{int(signum)}")
+            code = f"import os, time; open({pidfile!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            helper = subprocess.Popen([sys.executable, os.path.join(project_run.HERE, "run_in_checkout.py"),
+                                       self.checkout, sys.executable, "-c", code], env={**os.environ, **self.env},
+                                      stderr=subprocess.DEVNULL)
+            self.addCleanup(helper.kill)
+            for _ in range(200):
+                if os.path.exists(pidfile) and os.path.getsize(pidfile):
+                    break
+                time.sleep(0.02)
+            with open(pidfile, encoding="utf-8") as handle:
+                child = int(handle.read())
+            helper.send_signal(signum)
+            helper.wait(timeout=10)
+            for _ in range(100):
+                if not self.alive(child):
+                    break
+                time.sleep(0.02)
+            self.assertFalse(self.alive(child), signum)
 
     def test_a_command_inside_the_deadline_keeps_its_exit_code(self):
         code, err, _ = self.bounded("raise SystemExit(3)", seconds=30)

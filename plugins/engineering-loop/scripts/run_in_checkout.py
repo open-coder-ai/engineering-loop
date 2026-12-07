@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 
@@ -61,11 +62,16 @@ def run_bounded(words, checkout, seconds):
     except OSError as error:
         stop(f"{words[0]} could not start: {error.strerror}")
     project_run.join_job(process)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))  # so the cleanup below runs
     try:
         project_run.wait_leader(process, seconds)
     except subprocess.TimeoutExpired:
         project_run.end_group(process)
         stop(f"cannot check {' '.join(words)!r}: it did not finish in {seconds} s")
+    except BaseException:  # an interrupt or a terminate of this helper ends the command too, as subprocess.run did
+        project_run.end_group(process)
+        raise
     project_run.end_group(process, grace=False)
     return process.returncode
 

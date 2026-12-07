@@ -2883,6 +2883,7 @@
   "test_run_in_checkout.Helper.test_a_command_that_waits_on_input_gets_end_of_file_and_is_not_held": 0.2,
   "test_run_in_checkout.Helper.test_a_command_the_preflight_does_not_allow_is_refused_unrun": 0.3,
   "test_run_in_checkout.Helper.test_a_folder_prepare_did_not_record_is_refused": 0.3,
+  "test_run_in_checkout.Helper.test_an_interrupt_or_terminate_of_the_helper_ends_the_command_too": 0.5,
   "test_run_in_checkout.Helper.test_an_allowed_command_runs_in_the_checkout_with_a_clean_environment": 0.2,
   "test_run_in_checkout.Helper.test_outside_an_item_session_nothing_runs": 0.2,
   "test_run_in_checkout.Helper.test_the_exit_code_is_the_commands": 0.2,
