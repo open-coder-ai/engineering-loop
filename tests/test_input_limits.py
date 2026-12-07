@@ -124,7 +124,7 @@ class PassClause(unittest.TestCase):
 
         def timed(shape, repeats):
             best = None
-            for _ in range(3):
+            for _ in range(5):
                 started = time.monotonic()
                 verify_record.ran_verdict(shape(repeats))
                 taken = time.monotonic() - started
@@ -133,7 +133,7 @@ class PassClause(unittest.TestCase):
 
         for shape in shapes:
             with self.subTest(cell=shape(1)[:20]):
-                self.assertLess(timed(shape, 16_000), timed(shape, 4_000) * 8)
+                self.assertLess(timed(shape, 160_000), timed(shape, 40_000) * 8)
 
 
 class TableRows(unittest.TestCase):
