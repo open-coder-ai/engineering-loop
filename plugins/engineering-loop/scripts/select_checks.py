@@ -4,11 +4,13 @@ import io
 import json
 import os
 import re
+import select
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import loop_paths
 import check_sizing
@@ -26,6 +28,7 @@ SIZING_FLAGS = ("public_interface", "data_or_migration", "config_or_ci")
 ASSUMED = ("data", "security", "ai")
 SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 MAX_BYTES = 2 * 1024 * 1024
+READ_SECONDS = 5
 
 
 class NotRead(Exception):
@@ -40,30 +43,58 @@ def inside(path, roots):
     return any(os.path.commonpath([path, root]) == root for root in roots)
 
 
+def read_stream(descriptor):
+    """Return up to 2 MB + 1 byte from a non-blocking descriptor; raise NotRead when no data comes within 5 s."""
+    chunks, total, deadline = [], 0, time.monotonic() + READ_SECONDS
+    while total <= MAX_BYTES:
+        try:
+            chunk = os.read(descriptor, min(1 << 20, MAX_BYTES + 1 - total))
+        except BlockingIOError:
+            wait = deadline - time.monotonic()
+            if wait <= 0:
+                raise NotRead(f"no data within {READ_SECONDS} s") from None
+            select.select([descriptor], [], [], wait)
+            continue
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
 def read_capped(path, anywhere=False):
     """Return (bytes, beyond_cap) for a regular file, reading at most 2 MB; raise NotRead when it is not one.
 
-    A symbolic link is followed only when its resolved target lies under the link's own folder or a registered root
-    (any place when `anywhere`: a file the user named on the command line), and the target is then opened with the
-    same checks; the descriptor, not the path, says whether it is regular. Only the last name is refused as a link
-    by the open itself, and nothing re-checks containment after the open.
+    A symbolic link is followed only when its resolved target lies under the link's own folder or a registered root,
+    and the target is then opened with the same checks; the descriptor, not the path, says whether it is regular.
+    Only the last name is refused as a link by the open itself, and nothing re-checks containment after the open.
+
+    A file the user named on the command line (`anywhere`) is opened as given, through any link: a folder is
+    refused, and any other kind (a pipe from process substitution, /dev/stdin, /dev/null) is read through a
+    non-blocking loop of at most 2 MB + 1 byte and 5 s. A pipe with no writer reads empty; one whose writer
+    sends nothing gives NotRead after 5 s.
     """
-    if os.path.islink(path):
+    if os.path.islink(path) and not anywhere:
         target = os.path.realpath(path)
         roots = [os.path.realpath(os.path.dirname(os.path.abspath(path))), *ROOTS]
-        if not anywhere and not inside(target, roots):
+        if not inside(target, roots):
             raise NotRead("a symbolic link to a file outside the checkout")
         path = target
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    flags |= 0 if anywhere else getattr(os, "O_NOFOLLOW", 0)
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
         raise NotRead(error.strerror or "cannot be opened") from error
     try:
-        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            raise NotRead("not a regular file")
-        with os.fdopen(descriptor, "rb", closefd=False) as handle:
-            data = handle.read(MAX_BYTES + 1)
+        mode = os.fstat(descriptor).st_mode
+        if stat.S_ISDIR(mode) or not (anywhere or stat.S_ISREG(mode)):
+            raise NotRead("a folder" if stat.S_ISDIR(mode) else "not a regular file")
+        if stat.S_ISREG(mode) or not hasattr(select, "poll"):
+            with os.fdopen(descriptor, "rb", closefd=False) as handle:
+                data = handle.read(MAX_BYTES + 1)
+        else:
+            data = read_stream(descriptor)
     except OSError as error:
         raise NotRead(error.strerror or "cannot be read") from error
     finally:

@@ -1,5 +1,6 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
+import select
 import shutil
 import subprocess
 import sys
@@ -451,8 +452,66 @@ class SelectChecks(RepoCase):
         self.cannot_check(lambda path: os.symlink("/dev/zero", path))
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "needs named pipes")
-    def test_a_manifest_that_is_a_fifo_cannot_be_checked(self):
-        self.cannot_check(os.mkfifo)
+    def test_a_named_manifest_that_is_a_pipe_with_no_writer_reads_empty_and_does_not_hang(self):
+        fifo = os.path.join(self.specs, "empty-plan.md")
+        os.mkfifo(fifo)
+        code, out, err, seconds, _ = run_measured("plan", fifo, "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("plan.md has no tasks", err)
+        self.assertLess(seconds, 2)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(select, "poll"), "needs named pipes and poll")
+    def test_a_named_manifest_whose_writer_sends_nothing_stops_at_the_deadline(self):
+        fifo = os.path.join(self.specs, "stalled-plan.md")
+        os.mkfifo(fifo)
+        writer = os.open(fifo, os.O_RDWR)
+        self.addCleanup(os.close, writer)
+        with mock.patch.object(select_checks, "READ_SECONDS", 1):
+            start = time.monotonic()
+            with self.assertRaises(select_checks.NotRead) as raised:
+                select_checks.read_capped(fifo, anywhere=True)
+        self.assertEqual(str(raised.exception), "no data within 1 s")
+        self.assertLess(time.monotonic() - start, 5)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(select, "poll"), "needs named pipes and poll")
+    def test_a_named_manifest_that_is_a_pipe_with_a_writer_is_read(self):
+        fifo = os.path.join(self.specs, "live-plan.md")
+        os.mkfifo(fifo)
+        writer = subprocess.Popen(["sh", "-c", 'cat "$0" > "$1"', self.plan, fifo])
+        self.addCleanup(writer.wait)
+        code, out, err = run_script("select_checks.py", "plan", fifo, "--task", "T01", "--repo", self.repo,
+                                    env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks T01 (plan):", out)
+
+    @unittest.skipUnless(shutil.which("bash") and os.path.exists("/dev/fd"), "needs bash process substitution")
+    def test_a_plan_from_process_substitution_is_read(self):
+        script = os.path.join(SCRIPTS, "select_checks.py")
+        result = subprocess.run(["bash", "-c", 'python3 "$0" plan <(cat "$1") --task T01 --repo "$2"', script,
+                                 self.plan, self.repo], capture_output=True, text=True, env={**os.environ, **self.env},
+                                check=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("checks T01 (plan):", result.stdout)
+
+    @unittest.skipUnless(os.path.exists("/dev/stdin"), "needs /dev/stdin")
+    def test_a_plan_on_stdin_is_read(self):
+        code, out, err = run_script("select_checks.py", "plan", "/dev/stdin", "--task", "T01", "--repo", self.repo,
+                                    env=self.env, stdin=PLAN)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks T01 (plan):", out)
+
+    @unittest.skipUnless(os.path.exists("/dev/null"), "needs /dev/null")
+    def test_settings_dev_null_is_read_as_empty(self):
+        code, out, err = self.diff("--settings", "/dev/null")
+        self.assertEqual((code, out), (0, self.QUIET), out + err)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero"), "needs /dev/zero")
+    def test_a_named_dev_zero_stops_at_the_cap_fast(self):
+        code, out, err, seconds, rss = run_measured("plan", "/dev/zero", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("/dev/zero: it is over 2 MB", err)
+        self.assertLess(seconds, 2)
+        self.assertLess(rss, 200 * 1024)
 
     def test_a_manifest_that_is_a_directory_cannot_be_checked(self):
         self.cannot_check(os.mkdir)
