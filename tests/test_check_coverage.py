@@ -565,10 +565,12 @@ class ListedFilesExist(unittest.TestCase):
     def test_a_comma_separates_tokens_and_a_cut_character_before_a_slash_is_part_of_the_name(self):
         write(self.repo, "tests/helpers.py", "x\n")
         for line in ("- `tests/helpers.py,tests/gone.py`", "- tests/helpers.py,tests/gone.py", "- tests/@x/gone.py",
-                     "- `tests/#x/gone.py`", "- `src/@scope/pkg/index.ts`", "- tests/fixtures:gone.py"):
+                     "- `tests/#x/gone.py`", "- `src/@scope/pkg/index.ts`", "- tests/fixtures:gone.py", "- `tests/fixtures:gone.py`"):
             code, out, _ = self.run_plan(line)
             self.assertEqual(code, 1, f"{line}: {out}")
-        code, out, _ = self.run_plan("- `tests/helpers.py,src/export.py` and tests/helpers.py:12,src/export.py:3")
+        write(self.repo, "src/Makefile", "x\n")
+        code, out, _ = self.run_plan("- `tests/helpers.py,src/export.py` and tests/helpers.py:12,src/export.py:3 and "
+                                     "`src/Makefile:12` `src/Makefile:run_script`")
         self.assertEqual(code, 0, out)
 
     def test_a_link_target_beside_the_plan_file_passes_and_one_in_a_code_span_is_not_a_link(self):

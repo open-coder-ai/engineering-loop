@@ -107,14 +107,15 @@ def candidate(token, tops):
     """Return the paths a token names: a comma separates tokens; each is a path with a '/' and a top-level first folder.
 
     A path ends at the first of CUT's characters, but only when no '/' follows it: 'a.py:12' is a.py, while
-    'tests/@x/gone.py' is checked whole. Limit: a file whose real name holds one of those characters in its last
-    folder-less part is checked on its prefix.
+    'tests/@x/gone.py' and 'tests/fixtures:gone.py' (no extension, then a dotted tail) are checked whole. Limit: a
+    file whose real name holds one of those characters in its last part is checked on its prefix.
     """
     paths = []
     for part in token.strip().split(","):
         part = part.strip().rstrip(";:.)]>\"'*|")
         cut = CUT.search(part)
-        if cut and "/" not in part[cut.start():]:
+        if cut and "/" not in part[cut.start():] and not (
+                "." not in part[:cut.start()].rsplit("/", 1)[-1] and "." in part[cut.start():]):
             part = part[:cut.start()]
         part = part[2:] if part.startswith("./") else part
         if "/" in part and part.split("/", 1)[0] in tops and not GLOB.search(part) and "\0" not in part:
