@@ -90,6 +90,24 @@ def _open_up(path):
         _open_up(child)
 
 
+REMOVE_PASSES, REMOVE_SECONDS = 5, 2.0  # how hard the loop tries to delete a private folder a writer keeps filling
+
+
+def remove_private(path):
+    """Delete a private folder of the loop: up to REMOVE_PASSES passes, each listing the folder again, within
+    REMOVE_SECONDS in all (a process writing into it can make one pass lose); say once on stderr, with the path, if
+    something is still there."""
+    until = time.monotonic() + REMOVE_SECONDS
+    for _ in range(REMOVE_PASSES):
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.lexists(path) or time.monotonic() > until:
+            break
+        time.sleep(0.02)
+    if os.path.lexists(path):
+        sys.stderr.write(f"loop: the private folder {path} could not be removed (a process is writing into it)\n")
+        sys.stderr.flush()
+
+
 def rmtree(path, ignore_errors=False):
     """Remove a folder tree, clearing the read-only bit git puts on its object files (Windows refuses otherwise)."""
     def retry(function, failed, _error):
@@ -130,8 +148,6 @@ RAW_RUN = subprocess.run  # the process runner as imported: the gate swaps subpr
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
 
 
-HOOKS_FOLDER = "empty-hooks"  # an empty folder the loop owns in its home: core.hooksPath of git in a specs repo
-XDG_FOLDER = "empty-xdg"  # an empty folder the loop owns in its home: XDG_CONFIG_HOME of git in a specs repo
 ANCHORS = {}  # specs repo -> hash of its .git/config and .git/hooks, taken at the process's first git command there
 CHANGED = ("specs repo: .git/config or .git/hooks of {top} changed after this step began, so no git runs in it. "
            "Something wrote a hook or a setting there (git runs them as you). To restore: look at `git -C {top} config "
@@ -381,20 +397,6 @@ def anchor_of(specs):
             for name in sorted([*names, *files]):
                 feed(os.path.relpath(os.path.join(folder, name), hooks), os.path.join(folder, name))
     return digest.hexdigest()
-
-
-def hooks_folder(name=None):
-    """Return the empty folder git's hooks path is pointed at in a specs repo (or, with a name, another empty folder
-    the loop owns in its home, such as XDG_CONFIG_HOME for git), made if missing; refuse a link or a folder that holds
-    anything."""
-    folder = os.path.join(home(), name or HOOKS_FOLDER)
-    if os.path.islink(folder):
-        raise NotSet(f"{folder} is a link; it must be an empty folder the loop owns. Remove it and run the step again.")
-    os.makedirs(folder, exist_ok=True)
-    if os.listdir(folder):
-        raise NotSet(f"{folder} is not empty; it must hold nothing (git's hooks path for the specs repo). Empty it and "
-                     "run the step again.")
-    return folder
 
 
 # The settings the loop itself writes or git writes by itself (init, clone, remote add, push -u, the person's setup of
@@ -663,8 +665,8 @@ def specs_git(repo, hooks=True, fresh=False):
     else:
         guard(top, nested=place is None)
     lead = [*FSMONITOR_OFF, *UNSIGNED, *account_args(top),
-            *(["-c", f"core.hooksPath={hooks_folder()}"] if hooks else [])]
-    return lead, {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER)}
+            *(["-c", f"core.hooksPath={os.devnull}"] if hooks else [])]
+    return lead, {**specs_env(), "XDG_CONFIG_HOME": os.devnull}
 
 
 CLONE_VALUES = ("-b", "--branch", "--depth", "-o", "--origin", "--reference", "--reference-if-able", "--template",
@@ -888,8 +890,8 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
                 snap = Snapshot(top, word, strict=False, raw=reads_no_work_tree(argv, word),
                                 read_only=is_read_form(word, argv))
                 SNAPSHOTS[snap.folder] = snap
-                lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={hooks_folder()}"]
-                return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
+                lead = [*FSMONITOR_OFF, *UNSIGNED, "-c", f"core.hooksPath={os.devnull}"]
+                return [argv[0], *lead, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": os.devnull,
                                                       **(extra or {}), **snap.env(),
                                                       "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
         if cleaned is None:
@@ -904,7 +906,7 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False):
             snap = Snapshot(top, word, raw=reads_no_work_tree(argv, word), read_only=is_read_form(word, argv))
             SNAPSHOTS[snap.folder] = snap
         pin = pinned_in(folder) if word not in ("init", "clone") and snap is None else []
-        return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER),
+        return [argv[0], *lead, *pin, *argv[1:]], {**specs_env(env), "XDG_CONFIG_HOME": os.devnull,
                                              **(extra or {}), **(snap.env() if snap else {}),
                                              "GIT_ALLOW_PROTOCOL": transport_list(argv, cwd)}
     where = os.path.abspath(cwd or os.getcwd())
@@ -1225,8 +1227,13 @@ class Snapshot:
         try:
             self.refuse_held_index()
             self.fill()
+        except FileExistsError as error:  # another process wrote into the private folder before the loop did
+            remove_private(self.folder)
+            self.release()
+            raise NotSet(f"git {word} in {top} is not run: something else wrote into the loop's private folder "
+                         f"({error.filename}) while it was made; nothing was changed.") from error
         except BaseException:
-            shutil.rmtree(self.folder, ignore_errors=True)
+            remove_private(self.folder)
             self.release()
             raise
 
@@ -1536,8 +1543,8 @@ class Snapshot:
     def abort(self, state):
         """Undo a merge, rebase, cherry-pick or revert that stopped, in the private folder."""
         word = {"MERGE_HEAD": "merge", "CHERRY_PICK_HEAD": "cherry-pick", "REVERT_HEAD": "revert"}.get(state, "rebase")
-        env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
-        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top, word,
+        env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env()}
+        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, word,
                  "--abort"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
 
     def private_config(self):
@@ -1585,8 +1592,8 @@ class Snapshot:
         try:
             before, after = self.resolve(self.originals), self.resolve(self.private_now())
             if before and before != after:
-                env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
-                RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top,
+                env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env()}
+                RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top,
                          "reset", "--keep", "-q", before], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
         except (NotSet, OSError, subprocess.SubprocessError):
             pass  # nothing more can be done: the refusal that follows names what was left
@@ -1612,8 +1619,8 @@ class Snapshot:
 
     def undo_unmerged(self):
         """Undo a command that left unmerged paths and no state file to abort from, in the private folder."""
-        env = {**specs_env(), "XDG_CONFIG_HOME": hooks_folder(XDG_FOLDER), **self.env()}
-        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={hooks_folder()}", "-C", self.top, "reset",
+        env = {**specs_env(), "XDG_CONFIG_HOME": os.devnull, **self.env()}
+        RAW_RUN(["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", self.top, "reset",
                  "--merge", "-q"], capture_output=True, check=False, timeout=GIT_LIMIT, env=env)
 
     def finish(self):
@@ -1704,7 +1711,7 @@ class Snapshot:
     def discard(self):
         """Delete the private folder and let go of the lock."""
         SNAPSHOTS.pop(self.folder, None)
-        shutil.rmtree(self.folder, ignore_errors=True)
+        remove_private(self.folder)
         self.release()
 
 

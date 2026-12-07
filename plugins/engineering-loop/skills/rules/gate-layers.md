@@ -150,7 +150,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   runs no program. Every git call on a specs repo goes through one runner (`loop_paths.run_in`, `harden`): the driver's, the step
   scripts', `check_tests_locked`'s, `verify_checkout`'s, `project_guard`'s, `loop_git`'s, the gate hook's own, and each git
   (or a program run in a specs folder that may run git, such as gh) any gate script starts during a hook
-  (`loop_gate.run_in_time`). It runs with `core.hooksPath` at an empty folder of the loop home and
+  (`loop_gate.run_in_time`). It runs with `core.hooksPath` at the null device (no folder to fill) and
   `core.fsmonitor=false`, with `GIT_CONFIG_*`, `GIT_EXEC_PATH`, `GIT_SSH*`, `GIT_PAGER`, `GIT_EDITOR`, `GIT_ASKPASS`,
   `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`,
   `GIT_COMMON_DIR`, `GIT_NAMESPACE`, `EDITOR`, `VISUAL` and `PAGER` removed from its environment and
@@ -180,8 +180,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
   - Still holds: an archive unpacked into the specs repo that carries a `.git/hooks` member is not seen; the driver
     never runs such a hook (hooks are off for it) and refuses the changed `.git/hooks`.
   - Still holds: a person's own git in the specs repo runs its hooks and config. The driver's and the step scripts' git
-    there never reads the account's config: `GIT_CONFIG_GLOBAL` is the null device, `XDG_CONFIG_HOME` an empty folder of
-    the loop's home, the system config is off. What of `~/.gitconfig` and the XDG file reaches it is passed as `-c`
+    there never reads the account's config: `GIT_CONFIG_GLOBAL` is the null device, `XDG_CONFIG_HOME` the null device, the system config is off. What of `~/.gitconfig` and the XDG file reaches it is passed as `-c`
     options, listed by git as files and cut by an allow-list: `user.name`, `email`, `useConfigOnly`, the line-end and
     file-mode settings, and credential helpers only as
     the bare name of a built-in one (`store`, `cache`, `osxkeychain`, `manager`, `manager-core`, `libsecret`, in the
@@ -215,7 +214,7 @@ Each class of evasion found in the review rounds that is still open, once, with 
     and opened without following a link or blocking, so a pipe fed live cannot make git read what the check did not),
     and, for the specs repo, takes a hash of its config and its hooks tree, which a later
     command that finds changed refuses (a checkout's config is read again at every command instead, because the loop
-    writes allow-listed keys there itself); the hooks path is the empty folder, fsmonitor is off, the environment is
+    writes allow-listed keys there itself); the hooks path is the null device, fsmonitor is off, the environment is
     cleaned and the account's config is not read. The loop itself writes only allow-listed keys there (the clone's
     core, remote and branch keys; the cut of origin is taken as the loop's own change). The record is a list of
     places, never a grant: a place a session listed by hand is checked the same way, one whose config holds a filter
@@ -296,7 +295,13 @@ Each class of evasion found in the review rounds that is still open, once, with 
     creation 0, 2, 0; 1, 0, 0; inotify on the checkout's own `.git` 0, 0, 0; 1, 1, 0; on the same machine busier (earlier
     runs) spinning reached 27 and 17; with all four CPUs saturated by other processes my watcher was starved too and
     the count was 0 of 100 in every row. So the rate depends on the machine, its load and the watcher, from 0 to 100 of 100,
-    and is not zero. A
+    and is not zero. An independent watcher writing inside `loop-git-*` (reviewer, three repeats of 100 calls
+    each, 4 cores, load average 0.5 to 14.5): status 6, 20, 15; diff 11, 3, 17; diff --cached 14, 18, 17; add 9, 8, 13;
+    commit 5, 17, 8; checkout 5, 13, 13; log 0. A process that wrote only in the loop home (not in the checkout or in
+    `loop-git-*`) ran hooks in 325 of 6,000 calls while the hooks path was a checked empty folder there; the hooks path is
+    now the null device and nothing in the loop home is read by git. A writer active against the private folder leaves it
+    behind in most calls unless the loop removes it again: removal retries up to five passes within 2 s and names the
+    folder on stderr if it is still there. A
     nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
     its planted filter in 100 of 100 before the gitlink check and 0 of 100, three repeats each, since: status, diff (but
     except a diff that provably cannot look into a work tree: `--cached`, `--staged`, or exactly two full commit

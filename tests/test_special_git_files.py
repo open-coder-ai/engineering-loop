@@ -1141,6 +1141,58 @@ class Regressions(Special):
         code, text = preflight.run(["git", "rev-parse", "--verify", "HEAD"], checkout, timeout=None)
         self.assertEqual(code, 0, text)
 
+    def test_a_private_folder_a_writer_keeps_filling_is_removed_or_named_on_stderr(self):
+        import contextlib
+        import io
+        import tempfile
+        import threading
+        folder = tempfile.mkdtemp(prefix="loop-git-")
+        stop = threading.Event()
+
+        def fill():
+            number = 0
+            while not stop.is_set():
+                number += 1
+                try:
+                    with open(os.path.join(folder, f"w{number}"), "w", encoding="utf-8") as handle:
+                        handle.write("x")
+                except OSError:
+                    pass
+        worker = threading.Thread(target=fill, daemon=True)
+        worker.start()
+        seen = io.StringIO()
+        began = time.monotonic()
+        try:
+            with contextlib.redirect_stderr(seen):
+                loop_paths.remove_private(folder)
+        finally:
+            stop.set()
+            worker.join(5)
+        self.assertLess(time.monotonic() - began, 4)
+        if os.path.lexists(folder):
+            self.assertIn(folder, seen.getvalue())
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def test_a_file_made_in_the_private_folder_by_another_process_is_a_refusal_not_a_traceback(self):
+        import tempfile
+        checkout = self.prepare()
+        before = set(os.listdir(tempfile.gettempdir()))
+        with mock.patch.object(loop_paths.Snapshot, "fill", side_effect=FileExistsError(17, "File exists", "HEAD")):
+            with self.assertRaises(loop_paths.NotSet):
+                loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+        left = [name for name in set(os.listdir(tempfile.gettempdir())) - before if name.startswith("loop-git-")]
+        self.assertEqual(left, [])
+
+    def test_with_no_writer_no_private_folder_is_left_behind_after_fifty_calls(self):
+        import tempfile
+        checkout = self.prepare()
+        before = {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("loop-git-")}
+        for _ in range(50):
+            loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
+            loop_paths.run_in(checkout, ["rev-parse", "HEAD"], capture_output=True, check=False)
+        after = {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("loop-git-")}
+        self.assertEqual(after - before, set())
+
     def test_two_hundred_calls_leave_the_process_with_the_same_open_files(self):
         checkout = self.prepare()
         loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
