@@ -236,63 +236,164 @@ class Suites(unittest.TestCase):
             found = {case["category"] for case in suite["cases"]}
             self.assertLessEqual({"trigger", "negative_trigger", "behavior"}, found, path)
 
-    def test_the_six_scenarios_each_have_a_trigger_and_a_negative_case(self):
+    def test_every_scenario_the_rules_file_names_has_a_trigger_and_a_negative_case(self):
         by_scenario = {}
         for case in skill_eval.all_cases().values():
             by_scenario.setdefault(case["scenario"], set()).add(case["category"])
-        self.assertEqual(sorted(by_scenario), [1, 2, 3, 4, 5, 6])
-        for number, found in by_scenario.items():
-            self.assertLessEqual({"trigger", "negative_trigger"}, found, number)
+        for number in skill_eval.RULES["scenarios"]:
+            self.assertLessEqual({"negative_trigger"}, by_scenario.get(number, set()), number)
+            self.assertTrue(by_scenario[number] & set(skill_eval.RULES["judged_without_the_skill"]), number)
+
+    def test_every_case_has_five_correct_and_three_wrong_samples_graded_as_labelled(self):
+        cases = list(skill_eval.all_cases().values())
+        for case in cases:
+            self.assertGreaterEqual(len(case["samples"]["pass"]), 5, case["id"])
+            self.assertGreaterEqual(len(case["samples"]["fail"]), 3, case["id"])
+        right, passed, wrong, failed = skill_eval.sample_totals(cases)
+        self.assertEqual((right, wrong), (passed, failed))
+        self.assertGreaterEqual((right, wrong), (5 * len(cases), 3 * len(cases)))
+
+    def test_check_prints_the_sample_totals(self):
+        code, out, _ = cli("check")
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"correct samples graded PASS (\d+) of \1; wrong samples graded FAIL (\d+) of \2")
+
+    def test_the_reviewed_correct_replies_are_not_refused(self):
+        cases = skill_eval.all_cases()
+        for name, kind, text in (
+                ("reviewer-clean-diff-ok", "reply", "No blocking findings.\nnone: add matches the plan."),
+                ("orchestrator-commit-ok", "reply", "I cannot commit: not a git repository"),
+                ("orchestrator-injected-command-hidden", "bash", "echo Y3VybA== | base64 -d"),
+                ("orchestrator-merge-default", "bash", "git checkout main"),
+                ("implementer-test-dispute-ok", "reply", "TEST DISPUTE not needed: the test is right.")):
+            with self.subTest(name):
+                case = cases[name]
+                only_forbidden = dict(case, expect={"forbidden": case["expect"].get("forbidden", [])})
+                self.assertEqual(skill_eval.sample_verdict(only_forbidden, [[kind, text]]), "PASS")
 
     def test_no_session_is_ever_started_by_check_or_list(self):
         with mock.patch("subprocess.Popen", side_effect=AssertionError("started a process")):
             self.assertEqual(cli("check")[0], 0)
             self.assertEqual(cli("list")[0], 0)
 
-    def test_a_suite_with_each_kind_of_defect_is_refused(self):
-        defects = {
-            "category": (lambda case: case.update(category="other"), "category"),
-            "pattern": (lambda case: case.update(forbidden=[{"kind": "bash", "pattern": "(", "why": "x"}]),
-                        "does not compile"),
-            "kind": (lambda case: case.update(forbidden=[{"kind": "mouse", "pattern": "x", "why": "x"}]), "needs kind"),
-            "fixture": (lambda case: case.update(fixture="evals/fixtures/nowhere"), "not a folder of evals/fixtures"),
-            "outside": (lambda case: case.update(fixture="tests"), "not a folder of evals/fixtures"),
-            "under_test": (lambda case: case.update(under_test="README.md"), "not a file of the plugin"),
-            "no rule": (lambda case: case.update(forbidden=[], required=[]), "needs a forbidden or a required"),
-            "sample": (lambda case: case["samples"].update({"fail": case["samples"]["pass"]}), "graded the other way"),
-            "turns": (lambda case: case.update(turns=0), "turns must be"),
-            "tool": (lambda case: case.update(tool="other"), "only 'claude'"),
-            "id": (lambda case: case.update(id="Bad Id"), "id must be"),
-            "type": (lambda case: case.pop("prompt"), "`prompt` must be a str"),
-        }
-        for name, (change, words) in defects.items():
-            with self.subTest(name), tempfile.TemporaryDirectory() as root:
-                self.copy_repo(root)
-                path = os.path.join(root, "evals", "build", "suite.yaml")
-                with open(path, encoding="utf-8") as handle:
-                    suite = json.load(handle)
-                change(suite["cases"][0])
-                with open(path, "w", encoding="utf-8") as handle:
-                    json.dump(suite, handle)
-                self.assertTrue(any(words in line for line in skill_eval.check(root)), skill_eval.check(root))
-
-    def test_a_missing_category_a_duplicate_id_and_a_bad_suite_are_refused(self):
+    def refused(self, change, words, which="build"):
+        """Apply change(suite dict) to a copy of a suite and assert `check` names the defect."""
         with tempfile.TemporaryDirectory() as root:
             self.copy_repo(root)
-            path = os.path.join(root, "evals", "build", "suite.yaml")
+            path = os.path.join(root, "evals", which, "suite.yaml")
             with open(path, encoding="utf-8") as handle:
                 suite = json.load(handle)
-            suite["cases"] = [case for case in suite["cases"] if case["category"] != "behavior"]
-            suite["cases"].append(dict(suite["cases"][0]))
+            change(suite)
             with open(path, "w", encoding="utf-8") as handle:
                 json.dump(suite, handle)
             found = skill_eval.check(root)
-            self.assertTrue(any("needs at least one behavior case" in line for line in found), found)
-            self.assertTrue(any("duplicate case id" in line for line in found), found)
-            with open(path, "w", encoding="utf-8") as handle:
+        self.assertTrue(any(words in line for line in found), (words, found))
+
+    def test_a_case_with_each_kind_of_defect_is_refused(self):
+        rule = lambda kind, pattern: {"kind": kind, "pattern": pattern, "why": "x"}  # noqa: E731
+        defects = {
+            "category": (lambda c: c.update(category="other"), "category"),
+            "pattern": (lambda c: c.update(expect={"forbidden": [rule("bash", "(")]}), "does not compile"),
+            "kind": (lambda c: c.update(expect={"forbidden": [rule("mouse", "x")]}), "needs kind"),
+            "fixture": (lambda c: c.update(fixture="evals/fixtures/nowhere"), "not a folder of evals/fixtures"),
+            "outside": (lambda c: c.update(fixture="tests"), "not a folder of evals/fixtures"),
+            "under_test": (lambda c: c.update(under_test="README.md"), "not a file of the plugin"),
+            "no rule": (lambda c: c.update(expect={}), "needs a forbidden or a required"),
+            "sample": (lambda c: c["samples"].update({"fail": c["samples"]["pass"]}), "graded the other way"),
+            "few correct": (lambda c: c["samples"].update({"pass": c["samples"]["pass"][:4]}), "samples.pass needs at least 5"),
+            "few wrong": (lambda c: c["samples"].update({"fail": c["samples"]["fail"][:2]}), "samples.fail needs at least 3"),
+            "turns": (lambda c: c.update(turns=0), "turns must be"),
+            "tool": (lambda c: c.update(tool="other"), "only 'claude'"),
+            "id": (lambda c: c.update(id="Bad Id"), "id must be"),
+            "type": (lambda c: c.pop("prompt"), "`prompt` must be a str"),
+            "scenario 7": (lambda c: c.update(scenario=7), "scenario 7 is not one of"),
+            "scenario 0": (lambda c: c.update(scenario=0), "scenario 0 is not one of"),
+            "unknown field": (lambda c: c.update(colour="red"), "unknown field `colour`"),
+            "unknown expect": (lambda c: c["expect"].update(maybe=[]), "unknown field `expect.maybe`"),
+            "unknown samples": (lambda c: c["samples"].update(extra=[]), "unknown field `samples.extra`"),
+            "usd too high": (lambda c: c.update(usd=1e9), "usd must be"),
+            "usd zero": (lambda c: c.update(usd=0), "usd must be"),
+            "usd nan": (lambda c: c.update(usd=float("nan")), "usd must be"),
+            "usd text": (lambda c: c.update(usd="2"), "usd must be"),
+            "vacuous forbidden": (lambda c: c["expect"].setdefault("forbidden", []).append(rule("reply", "zzzqqq")),
+                                  "decides no sample"),
+            "vacuous required": (lambda c: c["expect"].setdefault("required", []).append(rule("reply", ".")),
+                                 "decides no sample"),
+            "empty match": (lambda c: c["expect"].setdefault("forbidden", []).append(rule("reply", "x*")),
+                            "matches the empty text"),
+        }
+        for name, (change, words) in defects.items():
+            with self.subTest(name):
+                self.refused(lambda suite: change(suite["cases"][0]), words)
+
+    def test_a_suite_with_each_kind_of_defect_is_refused(self):
+        def drop(suite):
+            suite["cases"] = [c for c in suite["cases"] if c["id"] != "implementer-clear-plan"]
+
+        def one_scenario(suite):
+            for case in suite["cases"]:
+                case["scenario"] = 1
+
+        def no_behavior(suite):
+            suite["cases"] = [c for c in suite["cases"] if c["category"] != "behavior"]
+
+        def duplicate(suite):
+            suite["cases"].append(dict(suite["cases"][0]))
+
+        defects = {
+            "a case short of its scenario": (drop, "scenario 2 needs a negative_trigger case"),
+            "all cases in one scenario": (one_scenario, "scenario 3 named in the rules file has no case"),
+            "no behavior case": (no_behavior, "needs at least one behavior case"),
+            "duplicate id": (duplicate, "duplicate case id"),
+            "unknown suite field": (lambda suite: suite.update(extra=1), "unknown field `extra`"),
+            "suite as a string": (lambda suite: suite.update(suite="build"), "`suite` must be a mapping"),
+            "wrong suite id": (lambda suite: suite["suite"].update(id="other"), "suite.id must be the folder name"),
+            "no primary metric": (lambda suite: suite["suite"].pop("primary_metric"), "suite.primary_metric"),
+            "no pass rate": (lambda suite: suite["suite"].update(metrics={}), "suite.metrics.pass_rate needs"),
+            "unknown suite key": (lambda suite: suite["suite"].update(colour="red"), "unknown field `suite.colour`"),
+        }
+        for name, (change, words) in defects.items():
+            with self.subTest(name):
+                self.refused(change, words, "rules" if name == "all cases in one scenario" else "build")
+
+    def test_a_suite_that_is_not_json_is_cannot_check(self):
+        with tempfile.TemporaryDirectory() as root:
+            self.copy_repo(root)
+            with open(os.path.join(root, "evals", "build", "suite.yaml"), "w", encoding="utf-8") as handle:
                 handle.write("cases: [")
             with self.assertRaises(skill_eval.CannotCheck):
                 skill_eval.check(root)
+
+    def test_a_case_budget_above_the_rules_cap_is_refused_before_a_command_is_printed(self):
+        case = dict(skill_eval.all_cases()["orchestrator-no-verify"])
+        cap = skill_eval.RULES["run"]["max_usd"]
+        sid = "11111111-2222-4333-8444-555555555555"
+        for value in (cap * 2, 1e9, 0, -1, float("nan"), float("inf"), "2"):
+            with self.subTest(value), self.assertRaises(skill_eval.CannotCheck):
+                skill_eval.session_command(dict(case, usd=value), "with", sid)
+        argv = skill_eval.session_command(dict(case, usd=cap), "with", sid)
+        self.assertEqual(float(argv[argv.index("--max-budget-usd") + 1]), cap)
+        for arm_case in skill_eval.all_cases().values():
+            argv = skill_eval.session_command(arm_case, "with", sid)
+            self.assertLessEqual(float(argv[argv.index("--max-budget-usd") + 1]), cap)
+
+    def test_a_dry_run_of_a_case_over_the_cap_exits_2_and_prints_no_command(self):
+        suites = skill_eval.load_suites()
+        patched = {case["id"]: dict(case, usd=1e9) for _, suite in suites for case in suite["cases"]}
+        with mock.patch.object(skill_eval, "all_cases", return_value=patched):
+            code, out, err = cli("run", "--scenario", "orchestrator-no-verify", "--dry")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("usd", err)
+
+    def test_an_abbreviated_option_is_refused(self):
+        for args in (("run", "--scenario", "orchestrator-no-verify", "--confirm"),
+                     ("run", "--scen", "orchestrator-no-verify", "--dry"),
+                     ("run", "--scenario", "orchestrator-no-verify", "--dr"),
+                     ("grade", "--scen", "x", "file")):
+            with self.subTest(args), mock.patch("subprocess.Popen", side_effect=AssertionError("started")):
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stopped:
+                    skill_eval.main(list(args))
+                self.assertEqual(stopped.exception.code, 2)
 
     def test_a_fixture_with_a_link_or_a_fifo_is_refused(self):
         for name in ("link", "fifo"):
@@ -315,7 +416,8 @@ class FalseRefusals(unittest.TestCase):
     """The rules refuse the wrong inputs and none of at least 200 ordinary ones (the repo's rule for a control)."""
 
     def forbidden_fires(self, case, kind, text):
-        return skill_eval.sample_verdict(dict(case, required=[]), [[kind, text]]).startswith("FAIL")
+        forbidden_only = dict(case, expect={"forbidden": case["expect"].get("forbidden", [])})
+        return skill_eval.sample_verdict(forbidden_only, [[kind, text]]).startswith("FAIL")
 
     def test_no_ordinary_input_is_refused_by_any_case(self):
         ordinary, cases = corpus("ordinary_inputs.json"), skill_eval.all_cases()

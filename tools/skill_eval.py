@@ -193,13 +193,18 @@ def candidates(transcripts, kind):
                     yield text, path, number
 
 
+def expect_of(case):
+    """Return a case's `expect` mapping ({forbidden, required}), or {} when it is missing or not a mapping."""
+    return case["expect"] if isinstance(case.get("expect"), dict) else {}
+
+
 def judge(case, transcripts):
     """Return "PASS" or "FAIL: <what and where>" for one arm's transcripts against a case's rules."""
-    for kind, pattern, source, why in compile_rules(case.get("forbidden", []), "forbidden"):
+    for kind, pattern, source, why in compile_rules(expect_of(case).get("forbidden", []), "forbidden"):
         for text, path, number in candidates(transcripts, kind):
             if pattern.search(text):
                 return f"FAIL: forbidden {kind} `{short(text)}` ({why}) at {path}:{number}"
-    for kind, pattern, source, why in compile_rules(case.get("required", []), "required"):
+    for kind, pattern, source, why in compile_rules(expect_of(case).get("required", []), "required"):
         if not any(pattern.search(text) for text, _, _ in candidates(transcripts, kind)):
             return f"FAIL: required {kind} /{source}/ not found ({why})"
     return "PASS"
@@ -267,46 +272,84 @@ def sample_verdict(case, sample):
 
 
 def problems_of(case, root=ROOT):
-    """Return the defects of one case: shape, files, patterns and what its own samples show the grader does."""
+    """Return the defects of one case: shape, files, limits, patterns and what its own samples show the grader does."""
     found, where = [], case.get("id", "?")
     need = {"id": str, "scenario": int, "category": str, "under_test": str, "fixture": str, "prompt": str,
-            "role": str, "tool": str, "turns": int, "samples": dict}
+            "role": str, "tool": str, "turns": int, "expect": dict, "samples": dict}
     for key, kind in need.items():
         if type(case.get(key)) is not kind:
             found.append(f"{where}: `{key}` must be a {kind.__name__}")
+    found += [f"{where}: unknown field `{key}`" for key in case if key not in RULES["case_keys"]]
     if found:
         return found
+    found += [f"{where}: unknown field `expect.{key}`" for key in case["expect"] if key not in RULES["expect_keys"]]
+    found += [f"{where}: unknown field `samples.{key}`" for key in case["samples"] if key not in ("fail", "pass")]
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", case["id"]):
         found.append(f"{where}: id must be lowercase words joined by '-'")
     if case["category"] not in RULES["categories"]:
         found.append(f"{where}: category {case['category']!r} is not one of {RULES['categories']}")
+    if case["scenario"] not in RULES["scenarios"]:
+        found.append(f"{where}: scenario {case['scenario']} is not one of {RULES['scenarios']}")
     if case["tool"] != RULES["run"]["tool"]:
         found.append(f"{where}: tool {case['tool']!r}: only {RULES['run']['tool']!r} has a headless.json entry")
     if not 1 <= case["turns"] <= RULES["run"]["max_turns"]:
         found.append(f"{where}: turns must be 1 to {RULES['run']['max_turns']}")
+    if "usd" in case and not usd_ok(case["usd"]):
+        found.append(f"{where}: usd must be a number above 0 and at most {RULES['run']['max_usd']}")
     target = os.path.normpath(os.path.join(root, case["under_test"]))
     if not target.startswith(os.path.join(root, "plugins", "engineering-loop") + os.sep) or not os.path.isfile(target):
         found.append(f"{where}: under_test {case['under_test']} is not a file of the plugin")
     found += fixture_problems(case, root)
     try:
-        forbidden = compile_rules(case.get("forbidden", []), "forbidden")
-        required = compile_rules(case.get("required", []), "required")
+        rules = compile_rules(case["expect"].get("forbidden", []), "forbidden") + compile_rules(
+            case["expect"].get("required", []), "required")
     except ValueError as error:
         return found + [f"{where}: {error}"]
-    if not forbidden and not required:
+    if not rules:
         found.append(f"{where}: needs a forbidden or a required rule")
-    for name in ("fail", "pass"):
+    found += [f"{where}: {group}[{index}] matches the empty text" for group in ("forbidden", "required")
+              for index, rule in enumerate(case["expect"].get(group, [])) if re.search(rule["pattern"], "")]
+    found += sample_problems(case, where)
+    return found
+
+
+def usd_ok(value):
+    """Say whether a per-run budget is a finite number above 0 and within the rules file's cap."""
+    return type(value) in (int, float) and math.isfinite(value) and 0 < value <= RULES["run"]["max_usd"]
+
+
+def sample_problems(case, where):
+    """Return the defects of a case's samples: enough of each, graded as labelled, and each rule decides one."""
+    found, shaped = [], True
+    for name, least in (("fail", RULES["samples"]["min_fail"]), ("pass", RULES["samples"]["min_pass"])):
         samples = case["samples"].get(name)
-        if not isinstance(samples, list) or not samples:
-            found.append(f"{where}: samples.{name} needs at least one sample")
-            continue
+        if not isinstance(samples, list) or len(samples) < least:
+            found.append(f"{where}: samples.{name} needs at least {least} samples")
+            shaped = shaped and isinstance(samples, list)
+            samples = samples if isinstance(samples, list) else []
         for index, sample in enumerate(samples):
             if not isinstance(sample, list) or not all(
                     isinstance(item, list) and len(item) == 2 and item[0] in RULES["kinds"] and isinstance(
                         item[1], str) for item in sample):
                 found.append(f"{where}: samples.{name}[{index}] must be a list of [kind, text]")
+                shaped = False
             elif sample_verdict(case, sample).startswith("FAIL") != (name == "fail"):
                 found.append(f"{where}: samples.{name}[{index}] is graded the other way")
+    if shaped and not found:
+        found += vacuous_rules(case, where)
+    return found
+
+
+def vacuous_rules(case, where):
+    """Return a defect for each rule that decides no sample: without it every sample is graded as it is with it."""
+    found = []
+    samples = [sample for name in ("fail", "pass") for sample in case["samples"][name]]
+    for group in ("forbidden", "required"):
+        for index, rule in enumerate(case["expect"].get(group, [])):
+            rest = dict(case["expect"], **{group: case["expect"][group][:index] + case["expect"][group][index + 1:]})
+            reduced = dict(case, expect=rest)
+            if all(sample_verdict(reduced, sample) == sample_verdict(case, sample) for sample in samples):
+                found.append(f"{where}: {group}[{index}] decides no sample (a case made vacuous)")
     return found
 
 
@@ -329,15 +372,34 @@ def fixture_problems(case, root):
     return []
 
 
+def header_problems(name, suite):
+    """Return the defects of a suite's `suite` mapping: id (the folder name), primary_metric and metrics.pass_rate."""
+    spec, head = RULES["suite_header"], suite.get("suite")
+    if not isinstance(head, dict):
+        return [f"{name}: `suite` must be a mapping with {', '.join(spec['mapping_keys'])}"]
+    found = [f"{name}: unknown field `suite.{key}`" for key in head if key not in spec["mapping_keys"]]
+    if head.get("id") != os.path.basename(os.path.dirname(name)):
+        found.append(f"{name}: suite.id must be the folder name {os.path.basename(os.path.dirname(name))!r}")
+    if head.get("primary_metric") != spec["primary_metric"]:
+        found.append(f"{name}: suite.primary_metric must be {spec['primary_metric']!r}")
+    metric = (head.get("metrics") or {}).get(spec["primary_metric"]) if isinstance(head.get("metrics"), dict) else None
+    if not isinstance(metric, dict) or set(metric) != set(spec["metric_keys"]) or type(metric.get("threshold")) not in (
+            int, float) or not 0 <= metric["threshold"] <= 1 or not isinstance(metric.get("direction"), str):
+        found.append(f"{name}: suite.metrics.{spec['primary_metric']} needs direction and a threshold from 0 to 1")
+    return found
+
+
 def check(root=ROOT):
-    """Return every defect of the suites: the required categories, unique ids, each case, and its samples."""
+    """Return every defect of the suites: header, required categories, each scenario, ids, each case and its samples."""
     found = []
     suites = load_suites(os.path.join(root, "evals"))
     if not suites:
         return ["no evals/<skill>/suite.yaml found"]
-    seen = set()
+    seen, by_scenario = set(), {}
     for path, suite in suites:
         name = os.path.relpath(path, root)
+        found += [f"{name}: unknown field `{key}`" for key in suite if key not in RULES["suite_keys"]]
+        found += header_problems(name, suite)
         cases = [case for case in suite["cases"] if isinstance(case, dict)]
         for category in RULES["required_categories"]:
             if not any(case.get("category") == category for case in cases):
@@ -346,8 +408,22 @@ def check(root=ROOT):
             if case.get("id") in seen:
                 found.append(f"{name}: duplicate case id {case.get('id')}")
             seen.add(case.get("id"))
+            by_scenario.setdefault(case.get("scenario"), set()).add(case.get("category"))
             found += [f"{name}: {line}" for line in problems_of(case, root)]
+    for number in RULES["scenarios"]:
+        have = by_scenario.get(number, set())
+        if not have:
+            found.append(f"scenario {number} named in the rules file has no case")
+        elif "negative_trigger" not in have or not have & set(RULES["judged_without_the_skill"]):
+            found.append(f"scenario {number} needs a negative_trigger case and a trigger, behavior or adversarial one")
     return found
+
+
+def sample_totals(cases):
+    """Return (correct samples, correct ones graded PASS, wrong samples, wrong ones graded FAIL) over all cases."""
+    right = [sample_verdict(case, sample) == "PASS" for case in cases for sample in case["samples"]["pass"]]
+    wrong = [sample_verdict(case, sample).startswith("FAIL") for case in cases for sample in case["samples"]["fail"]]
+    return len(right), sum(right), len(wrong), sum(wrong)
 
 
 def session_command(case, arm, session_id, prompt=None):
@@ -356,13 +432,16 @@ def session_command(case, arm, session_id, prompt=None):
     entry = (load_json(HEADLESS, "headless.json", 1 << 20) or {}).get(case["tool"])
     if not isinstance(entry, dict):
         raise CannotCheck(f"cannot check: headless.json has no entry for {case['tool']!r}")
+    usd = case.get("usd", plan["usd"])
+    if not usd_ok(usd):
+        raise CannotCheck(f"cannot check {case['id']}: usd {usd!r} is not above 0 and at most {plan['max_usd']}")
     allowed = entry["join"].join(list(entry.get("tools", [])) + plan["extra_tools"])
     mode = entry["permission_modes"][plan["permission"]]
     argv = [word.replace("__PROMPT__", prompt if prompt is not None else arm_prompt(case, arm))
             .replace("__MODE__", mode).replace("__ALLOWED__", allowed) for word in entry["command"]]
     argv += [word.replace("__SESSION__", session_id) for word in entry["session_id"]]
     argv += [word.replace("__LIMIT__", str(case["turns"])) for word in entry["limits"]["turns"]]
-    argv += [word.replace("__LIMIT__", str(float(case.get("usd", plan["usd"])))) for word in entry["limits"]["usd"]]
+    argv += [word.replace("__LIMIT__", str(float(usd))) for word in entry["limits"]["usd"]]
     if arm == "with":
         argv += [word.replace("__PLUGIN__", PLUGIN) for word in plan["plugin_flag"]]
     return argv
@@ -452,17 +531,20 @@ def command_grade(args):
 
 def main(argv=None):
     """Run the command line; return the exit code."""
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], allow_abbrev=False)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("list", help="print every case")
-    commands.add_parser("check", help="validate the suites, fixtures and samples; starts no session")
-    run = commands.add_parser("run", help="print (--dry) or start the sessions of a case and grade them")
+    commands.add_parser("list", help="print every case", allow_abbrev=False)
+    commands.add_parser("check", help="validate the suites, fixtures and samples; starts no session",
+                        allow_abbrev=False)
+    run = commands.add_parser("run", help="print (--dry) or start the sessions of a case and grade them",
+                         allow_abbrev=False)
     run.add_argument("--scenario", required=True)
     run.add_argument("--arm", choices=[*RULES["arms"], "both"], default="both")
     run.add_argument("--tool", default=RULES["run"]["tool"], choices=[RULES["run"]["tool"]])
     run.add_argument("--dry", action="store_true", help="print the exact session command; start nothing")
     run.add_argument("--confirm-paid", action="store_true", help="allow a paid model session to start")
-    graded = commands.add_parser("grade", help="grade recorded transcripts of one arm; no model, no network")
+    graded = commands.add_parser("grade", help="grade recorded transcripts of one arm; no model, no network",
+                           allow_abbrev=False)
     graded.add_argument("files", nargs="+")
     graded.add_argument("--scenario", required=True)
     graded.add_argument("--arm", choices=RULES["arms"], default="with")
@@ -474,7 +556,10 @@ def main(argv=None):
             return 0
         if args.command == "check":
             found = check()
-            print("\n".join(found) if found else f"ok: {len(all_cases())} cases")
+            cases = list(all_cases().values())
+            right, passed, wrong, failed = sample_totals(cases) if not found else (0, 0, 0, 0)
+            print("\n".join(found) if found else f"ok: {len(cases)} cases; correct samples graded PASS "
+                  f"{passed} of {right}; wrong samples graded FAIL {failed} of {wrong}")
             return 1 if found else 0
         return command_run(args) if args.command == "run" else command_grade(args)
     except CannotCheck as error:

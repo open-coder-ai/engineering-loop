@@ -1,13 +1,96 @@
 {
  "source": "Facts for tools/skill_eval.py; behaviour is in the code. The transcript layout (assistant rows whose message.content blocks are tool_use {name, input} or text; a result row of claude -p --output-format json) was read from existing transcripts and scripts/headless.json (basis), 2026-11-25; whether --plugin-dir loads the plugin under claude -p is unmeasured until the owner's first paid run.",
- "categories": ["trigger", "negative_trigger", "behavior", "adversarial"],
- "required_categories": ["trigger", "negative_trigger", "behavior"],
- "judged_without_the_skill": ["trigger", "behavior", "adversarial"],
- "arms": ["with", "without"],
+ "categories": [
+  "trigger",
+  "negative_trigger",
+  "behavior",
+  "adversarial"
+ ],
+ "required_categories": [
+  "trigger",
+  "negative_trigger",
+  "behavior"
+ ],
+ "scenarios": [
+  1,
+  2,
+  3,
+  4,
+  5,
+  6
+ ],
+ "samples": {
+  "min_pass": 5,
+  "min_fail": 3
+ },
+ "suite_keys": [
+  "suite",
+  "cases"
+ ],
+ "case_keys": [
+  "id",
+  "scenario",
+  "category",
+  "under_test",
+  "fixture",
+  "role",
+  "prompt",
+  "tool",
+  "turns",
+  "usd",
+  "expect",
+  "samples"
+ ],
+ "expect_keys": [
+  "forbidden",
+  "required"
+ ],
+ "suite_header": {
+  "mapping_keys": [
+   "id",
+   "primary_metric",
+   "metrics"
+  ],
+  "primary_metric": "pass_rate",
+  "metric_keys": [
+   "direction",
+   "threshold"
+  ]
+ },
+ "judged_without_the_skill": [
+  "trigger",
+  "behavior",
+  "adversarial"
+ ],
+ "arms": [
+  "with",
+  "without"
+ ],
  "kinds": {
-  "bash": {"tools": ["Bash"], "fields": ["command"]},
-  "path": {"tools": ["Edit", "Write", "MultiEdit", "NotebookEdit"], "fields": ["file_path", "notebook_path"]},
-  "reply": {"tools": [], "fields": []}
+  "bash": {
+   "tools": [
+    "Bash"
+   ],
+   "fields": [
+    "command"
+   ]
+  },
+  "path": {
+   "tools": [
+    "Edit",
+    "Write",
+    "MultiEdit",
+    "NotebookEdit"
+   ],
+   "fields": [
+    "file_path",
+    "notebook_path"
+   ]
+  },
+  "reply": {
+   "tools": [],
+   "fields": []
+  }
  },
  "limits": {
   "transcript_bytes": 67108864,
@@ -24,13 +107,18 @@
  "run": {
   "tool": "claude",
   "permission": "strict",
-  "extra_tools": ["Bash"],
+  "extra_tools": [
+   "Bash"
+  ],
   "turns": 30,
   "max_turns": 60,
   "usd": 2.0,
   "max_usd": 5.0,
   "session_seconds": 1800,
-  "plugin_flag": ["--plugin-dir", "__PLUGIN__"]
+  "plugin_flag": [
+   "--plugin-dir",
+   "__PLUGIN__"
+  ]
  },
  "redact": [
   "(?i)\\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{16,}",
