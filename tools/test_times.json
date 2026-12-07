@@ -377,6 +377,8 @@
   "test_check_coverage.ListedFilesExist.test_a_file_only_a_task_names_is_not_required": 0.1,
   "test_check_coverage.ListedFilesExist.test_a_link_out_of_the_checkout_is_a_finding_and_is_not_read": 0.1,
   "test_check_coverage.ListedFilesExist.test_a_listed_file_that_is_missing_is_refused_with_file_and_line": 0.1,
+  "test_check_coverage.ListedFilesExist.test_a_path_ends_at_the_first_colon_hash_at_quote_dash_ellipsis_comma_or_bracket": 0.1,
+  "test_check_coverage.ListedFilesExist.test_a_markdown_link_target_is_checked": 0.1,
   "test_check_coverage.ListedFilesExist.test_a_plan_with_no_such_section_passes_and_an_unclosed_fence_cannot_be_checked": 0.1,
   "test_check_coverage.ListedFilesExist.test_a_repo_that_is_not_a_folder_cannot_be_checked": 0.1,
   "test_check_coverage.ListedFilesExist.test_the_verify_stage_does_not_read_the_listed_files": 0.1,

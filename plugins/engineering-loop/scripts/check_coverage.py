@@ -61,7 +61,9 @@ MAX_LISTED = 2000  # more distinct paths than this under HOW_TODAY cannot be che
 ABSENT = frozenset({"no", "not", "missing", "absent", "deleted", "removed", "generated", "ignored"})
 HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*)$")
 GLOB = re.compile(r"[*?\[\]{}<>$|;&()=\\]")  # a pattern or a placeholder, not one file
-POSITION = re.compile(r"(?::\d+(?:-\d+)?|#[^/\s]*)$")
+CUT = re.compile("[:#@'\u2019\u2014\u2026,(]")  # a path ends at the first of these; a file named with one is
+#                                                     checked on its prefix only
+LINK = re.compile(r"\]\(<?([^()\s>]+)")
 
 
 def heading_of(line):
@@ -81,13 +83,13 @@ def how_today_lines(plan_text):
     """
     lines, level, fence = [], None, None
     for number, line in enumerate(plan_text.splitlines(), 1):
-        marker = fence_marker(line, fence)
+        marker = fence_marker(line, fence) if "`" in line or "~" in line else None
         if marker:
             fence = None if fence else marker
             continue
         if fence:
             continue
-        head = None if line.startswith(("\t", "    ")) else heading_of(line)
+        head = heading_of(line) if "#" in line and not line.startswith(("\t", "    ")) else None
         if head:
             if level is not None and head[0] <= level:
                 level = None
@@ -103,7 +105,7 @@ def how_today_lines(plan_text):
 
 def candidate(token, tops):
     """Return the path a token names, or None: one token with a '/', whose first folder is a top-level entry."""
-    token = POSITION.sub("", token.strip())
+    token = CUT.split(token.strip().rstrip(",;:.)]>\"'*|"), 1)[0]
     if GLOB.search(token):
         return None
     token = token[2:] if token.startswith("./") else token
@@ -115,9 +117,12 @@ def candidate(token, tops):
 
 def line_paths(line, tops):
     """Return the paths one line names: backticked single tokens, and bare tokens with an extension. Linear time."""
+    if "/" not in line:
+        return []
     spans = re.findall(r"`([^`\n]+)`", line)
+    found = [candidate(target, tops) for target in LINK.findall(line)]
     bare = [word.lstrip("([<\"'*|").rstrip(",;:.)]>\"'*|") for word in re.sub(r"`[^`\n]*`", " ", line).split()]
-    found = [candidate(span, tops) for span in spans if not span.split() or len(span.split()) == 1]
+    found += [candidate(span, tops) for span in spans if len(span.split()) == 1]
     found += [candidate(word, tops) for word in bare if "." in word.rsplit("/", 1)[-1].strip(".")]
     return [path for path in found if path]
 

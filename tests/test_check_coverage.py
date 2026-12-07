@@ -533,6 +533,35 @@ class ListedFilesExist(unittest.TestCase):
         self.assertIn("src/other.py is listed", out)
         self.assertIn("src/nope/ is listed", out)
 
+    FORMS = ("tests/helpers.py:12:5", "tests/helpers.py:L12", "tests/helpers.py:run_script", "tests/helpers.py::Class::test_y",
+             "tests/helpers.py:12:", "tests/helpers.py@abc123", "tests/helpers.py's", "tests/helpers.py\u2019s",
+             "tests/helpers.py\u2014the", "tests/helpers.py\u2026", "tests/helpers.py,", "tests/helpers.py(see)",
+             "tests/helpers.py:3-9", "tests/helpers.py#top")
+
+    def test_a_path_ends_at_the_first_colon_hash_at_quote_dash_ellipsis_comma_or_bracket(self):
+        write(self.repo, "tests/helpers.py", "x\n")
+        for form in self.FORMS:
+            for line in (f"- `{form}` is used", f"- see {form} here", f"- see {form}"):
+                code, out, _ = self.run_plan(line)
+                self.assertEqual(code, 0, f"{line}: {out}")
+        code, out, _ = self.run_plan("- `tests/gone.py:12:5` and tests/gone2.py's and tests/gone3.py\u2014the")
+        self.assertEqual(code, 1, out)
+        for name in ("gone.py", "gone2.py", "gone3.py"):
+            self.assertIn(f"tests/{name} is listed", out)
+
+    def test_a_markdown_link_target_is_checked(self):
+        write(self.repo, "tools/real.py", "x\n")
+        lines = ["- [x](tools/gone.py)", "- see [the tool](./tools/gone2.py#top) now", "| [a](tools/gone3.py) | b |",
+                 "- [t](tools/gone4.py \"title\")", "- [e](<tools/gone5.py>)", "1. [d](tools/gone6/)",
+                 "- ([p](tools/gone7.py))"]
+        code, out, _ = self.run_plan("\n".join(lines))
+        self.assertEqual(code, 1, out)
+        for name in ("gone.py", "gone2.py", "gone3.py", "gone4.py", "gone5.py", "gone6/", "gone7.py"):
+            self.assertIn(f"tools/{name} is listed", out)
+        code, out, _ = self.run_plan("- [r](tools/real.py) [u](https://example.com/a/b) [m](mailto:a@b.c) [o](../x/y.md) "
+                                     "[h](#anchor) [q](tools/real.py#top)")
+        self.assertEqual(code, 0, out)
+
     def test_things_that_are_not_paths_are_silently_ignored(self):
         lines = ("- run `pytest tests/ -q` and `git log origin/main..HEAD` or `make test/all`\n"
                  "- `application/json`, `@scope/pkg`, `img/app:1.2`, https://example.com/a/b.html, and/or, Node.js\n"
