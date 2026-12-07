@@ -1,10 +1,14 @@
 """Tests that verify's commands in the checkout are allowed in strict mode, and run only as the preflight allows."""
+import contextlib
+import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -125,6 +129,96 @@ class Helper(RepoCase):
         self.assertEqual(code, 2)
         self.assertIn("not at the commit prepare recorded", err)
         self.assertFalse(os.path.exists(os.path.join(self.checkout, "ran")))
+
+    def alive(self, pid):
+        """Say whether a process of this user still runs (a zombie of ours counts as gone)."""
+        try:
+            os.kill(pid, 0)
+            with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+                return handle.read().rsplit(")", 1)[1].split()[0] != "Z"
+        except FileNotFoundError:
+            return os.path.isdir("/proc") is False  # no /proc: the signal found it
+        except OSError:
+            return False
+
+    def bounded(self, code, seconds=1):
+        """Run python -c code through main with a lowered deadline; return (exit code, error text, seconds taken)."""
+        err, started = io.StringIO(), time.monotonic()
+        with mock.patch.object(project_run, "COMMAND_SECONDS", seconds), mock.patch.dict(os.environ, self.env), \
+                contextlib.redirect_stderr(err):
+            try:
+                result = run_in_checkout.main([self.checkout, sys.executable, "-c", code])
+            except SystemExit as stopped:
+                result = stopped.code
+        return result, err.getvalue(), time.monotonic() - started
+
+    @unittest.skipIf(os.name == "nt", "process groups are ended by a job object on Windows")
+    def test_a_command_that_never_returns_is_ended_at_the_deadline_with_cannot_check(self):
+        """W1-02: a command that never returned held the item session for ever."""
+        code, err, taken = self.bounded("import os, time; open('pid', 'w').write(str(os.getpid())); time.sleep(60)")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot check", err)
+        self.assertIn("-c", err)
+        self.assertIn("did not finish in 1 s", err)
+        self.assertLess(taken, 2)
+        with open(os.path.join(self.checkout, "pid"), encoding="utf-8") as handle:
+            self.assertFalse(self.alive(int(handle.read())))
+
+    @unittest.skipIf(os.name == "nt", "process groups are ended by a job object on Windows")
+    def test_the_whole_group_is_ended_not_only_the_command(self):
+        spawn = ("import subprocess, sys, time\n"
+                 "child = subprocess.Popen([sys.executable, '-c', 'import os, time; open(\"kid\", \"w\")"
+                 ".write(str(os.getpid())); time.sleep(60)'])\n"
+                 "time.sleep(60)")
+        code, _, taken = self.bounded(spawn)
+        self.assertEqual(code, 2)
+        self.assertLess(taken, 2)
+        with open(os.path.join(self.checkout, "kid"), encoding="utf-8") as handle:
+            self.assertFalse(self.alive(int(handle.read())))
+
+    def test_a_command_that_waits_on_input_gets_end_of_file_and_is_not_held(self):
+        code, err, taken = self.bounded("import sys; raise SystemExit(0 if sys.stdin.read() == '' else 9)")
+        self.assertEqual((code, err), (0, ""))
+        self.assertLess(taken, 2)
+
+    @unittest.skipIf(os.name == "nt", "process groups are ended by a job object on Windows")
+    def test_a_child_that_outlives_the_command_does_not_hold_the_callers_pipe(self):
+        """W1-02: the command exited, its child kept stdout open, and the caller read until the child ended."""
+        left = ("import subprocess, sys; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'])")
+        started = time.monotonic()
+        result = subprocess.run([sys.executable, os.path.join(project_run.HERE, "run_in_checkout.py"), self.checkout,
+                                 sys.executable, "-c", left], capture_output=True, text=True, timeout=15,
+                                env={**os.environ, **self.env}, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(time.monotonic() - started, 5)
+
+    @unittest.skipIf(os.name == "nt", "signals reach a console process differently on Windows")
+    def test_an_interrupt_or_terminate_of_the_helper_ends_the_command_too(self):
+        """Review of W1-02: the command sat in its own session and outlived a signalled helper."""
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            pidfile = os.path.join(self.checkout, f"pid{int(signum)}")
+            code = f"import os, time; open({pidfile!r}, 'w').write(str(os.getpid())); time.sleep(60)"
+            helper = subprocess.Popen([sys.executable, os.path.join(project_run.HERE, "run_in_checkout.py"),
+                                       self.checkout, sys.executable, "-c", code], env={**os.environ, **self.env},
+                                      stderr=subprocess.DEVNULL)
+            self.addCleanup(helper.kill)
+            for _ in range(200):
+                if os.path.exists(pidfile) and os.path.getsize(pidfile):
+                    break
+                time.sleep(0.02)
+            with open(pidfile, encoding="utf-8") as handle:
+                child = int(handle.read())
+            helper.send_signal(signum)
+            helper.wait(timeout=10)
+            for _ in range(100):
+                if not self.alive(child):
+                    break
+                time.sleep(0.02)
+            self.assertFalse(self.alive(child), signum)
+
+    def test_a_command_inside_the_deadline_keeps_its_exit_code(self):
+        code, err, _ = self.bounded("raise SystemExit(3)", seconds=30)
+        self.assertEqual((code, err), (3, ""))
 
     def test_outside_an_item_session_nothing_runs(self):
         code, err = self.run_it(self.checkout, sys.executable, "-c", "1", **{run_in_checkout.ALLOWED: ""})
