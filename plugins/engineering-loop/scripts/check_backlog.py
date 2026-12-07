@@ -7,6 +7,7 @@ import math
 import os
 import posixpath
 import re
+import stat
 import sys
 from html.parser import HTMLParser
 
@@ -14,7 +15,8 @@ import backlog_design
 import backlog_runs_on
 import loop_paths
 import person_step
-from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
+from loop_md import (MAX_BYTES, READ_SECONDS, console_replace, read_bounded, read_text, section, stop, table_rows,
+                     write_atomic)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
@@ -27,7 +29,7 @@ TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "webs
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
 AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs")
-PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100
+PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100; caps every listing here
 PACK_SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 SECTIONS = {
     "brief.md": ("Goal", "Users", "Goals", "Not doing", "Milestones"),
@@ -66,10 +68,34 @@ WRAPPERS = ("command", "xargs", "nice", "sudo", "doas", "su", "timeout", "exec",
             "ionice", "chroot", "find", "busybox", "watch", "parallel", "eval", "source", ".", "builtin", "script")
 
 
+def read_bytes(path):
+    """Return a regular file's bytes; stop (cannot check) naming it when it is not one, over 2 MB or slow past 5 s.
+
+    The open never follows a link and never blocks: a pipe or a device put in its place is refused, not waited on.
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        stop(f"cannot read {path}: {error.strerror}")
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            stop(f"cannot check {path}: not a regular file")
+        data = read_bounded(descriptor)
+    except OSError as error:
+        stop(f"cannot read {path}: {error.strerror}")
+    finally:
+        os.close(descriptor)
+    if data is None:
+        stop(f"cannot check {path}: no data within {READ_SECONDS} s")
+    if len(data) > MAX_BYTES:
+        stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
+    return data
+
+
 def sha256(path):
     """Return the sha256 of a file, with line endings read as LF so a checkout on Windows hashes the same."""
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read().replace(b"\r\n", b"\n")).hexdigest()
+    return hashlib.sha256(read_bytes(path).replace(b"\r\n", b"\n")).hexdigest()
 
 
 def folder_of(path):
@@ -81,16 +107,21 @@ def folder_of(path):
 
 
 def tracked_files(folder):
-    """Return ({relative path: sha256} of every regular file but the run's own, the symbolic links found)."""
+    """Return ({relative path: sha256} of every regular file but the run's own, the symbolic links found).
+
+    A link is listed, never followed or read (a 'not read:' line); a pipe, socket or device stops (cannot check).
+    """
     found, links = {}, []
-    for root, dirs, names in os.walk(folder):
-        links += [os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/")
-                  for name in dirs + names if os.path.islink(os.path.join(root, name))]
-        for name in names:
-            full = os.path.join(root, name)
-            rel = os.path.relpath(full, folder).replace(os.sep, "/")
-            if rel not in RUN_FILES and not os.path.islink(full):
-                found[rel] = sha256(full)
+    for root, dirs, names in walked(folder):
+        for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
+            rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
+            if entry.is_symlink():
+                print(f"not read: {rel}: a symbolic link", file=sys.stderr)
+                links.append(rel)
+            elif other and not entry.is_file(follow_symlinks=False):
+                stop(f"cannot check {entry.path}: not a regular file (a pipe, a socket or a device)")
+            elif other and rel not in RUN_FILES:
+                found[rel] = sha256(entry.path)
     return dict(sorted(found.items())), sorted(links)
 
 
@@ -326,15 +357,42 @@ def pack_entries(pack_dir):
         target, root = os.path.realpath(pack_dir), os.path.realpath(project)
         if target != root and not target.startswith(root + os.sep):
             stop(f"cannot check {pack_dir}: it is a link out of {project}")
-    kept, count = [], 0
-    with os.scandir(pack_dir) as entries:
-        for entry in entries:
-            count += 1
-            if count > PACK_CAP:
-                stop(f"cannot check {pack_dir}: more than {PACK_CAP} entries")
-            if entry.name.endswith(".md"):
+    return sorted((entry for entry in listed(pack_dir) if entry.name.endswith(".md")), key=lambda entry: entry.name)
+
+
+def listed(directory, count=None):
+    """Return a folder's entries in listing order; stop (cannot check) past PACK_CAP entries or when it cannot be read.
+
+    count, a one-item list, carries the number seen across the listings of one walk, so the cap holds for the tree.
+    """
+    count = [0] if count is None else count
+    kept = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                count[0] += 1
+                if count[0] > PACK_CAP:
+                    stop(f"cannot check {directory}: more than {PACK_CAP} entries")
                 kept.append(entry)
-    return sorted(kept, key=lambda entry: entry.name)
+    except OSError as error:
+        stop(f"cannot check {directory}: {error.strerror}")
+    return kept
+
+
+def walked(top):
+    """Yield (folder, folder entries, other entries) top-down as os.walk does, never into a link, capped by listed."""
+    count, pending = [0], [top]
+    while pending:
+        folder = pending.pop()
+        dirs, names = [], []
+        for entry in listed(folder, count):
+            try:
+                is_dir = entry.is_dir()
+            except OSError:
+                is_dir = False
+            (dirs if is_dir else names).append(entry)
+        yield folder, dirs, names
+        pending += [entry.path for entry in reversed(dirs) if not entry.is_symlink()]
 
 
 def pack_findings(folder):
@@ -607,10 +665,9 @@ def mock_findings(folder, screen, mock):
     if through_link(folder, path) or not os.path.isfile(full):
         return [f"{DESIGN}: {screen} Mock '{mock}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
     inner = os.path.join(folder, DESIGN_DIR)
-    siblings = {name for name in os.listdir(inner)
-                if MOCK_NAME.fullmatch(name) and os.path.isfile(os.path.join(inner, name))}
-    with open(full, "rb") as handle:
-        text = handle.read().decode("utf-8", errors="replace")
+    siblings = {entry.name for entry in listed(inner)
+                if MOCK_NAME.fullmatch(entry.name) and os.path.isfile(entry.path)}
+    text = read_bytes(full).decode("utf-8", errors="replace")
     return [f"{path}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
 
 
@@ -704,13 +761,16 @@ def design_findings(folder, goals, items):
     inner = os.path.join(folder, DESIGN_DIR)
     if os.path.islink(inner):
         found.append(f"{DESIGN_DIR}: symbolic links are not allowed in the project folder")
-    for root, dirs, names in [] if os.path.islink(inner) else os.walk(inner):
-        for name in dirs + names:
-            full = os.path.join(root, name)
-            rel = os.path.relpath(full, folder).replace(os.sep, "/")
-            if os.path.islink(full):
+    for root, dirs, names in [] if os.path.islink(inner) or not os.path.isdir(inner) else walked(inner):
+        for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
+            rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
+            if entry.is_symlink():
+                print(f"not read: {rel}: a symbolic link", file=sys.stderr)
                 found.append(f"{rel}: symbolic links are not allowed in the project folder")
-            elif os.path.isfile(full) and rel not in named:
+            elif other and not entry.is_file(follow_symlinks=False):
+                print(f"not read: {rel}: not a regular file", file=sys.stderr)
+                found.append(f"{rel}: is not a regular file (a pipe, a socket or a device), so it was not read")
+            elif other and rel not in named:
                 found.append(f"{rel}: named by the Mock of no screen")
     return found + flow_findings(text, goals, known) + item_screen_findings(items, known)
 
