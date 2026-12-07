@@ -2121,12 +2121,73 @@ def known(folder):
     """Say whether the loop knows this folder as a production repo: a specs repo is named for it.
 
     What the specs repo holds does not matter: a project folder the loop cannot read keeps the repo known, so
-    every rule that needs it refuses rather than falls silent.
+    every rule that needs it refuses rather than falls silent. So does a repo git cannot answer for (stuck_repo).
     """
     try:
-        return loop_paths.configured(folder) or gate_trust.saved_link(folder)
+        return loop_paths.configured(folder) or gate_trust.saved_link(folder) or bool(stuck_repo(folder))
     except (OSError, subprocess.SubprocessError):
-        return False
+        return bool(stuck_repo(folder))
+
+
+def stuck_repo(folder):
+    """Return why git cannot answer for the repo a folder is in, naming the reason and the way out; '' when it can.
+
+    The repo is the nearest .git entry from the folder up, as git finds it (GIT_DIR names it when set). Git refusing
+    to read it makes known() true: the folder is judged as a loop repo, and a git or gh command there is refused.
+    """
+    top = os.path.realpath(folder)
+    while not os.path.lexists(os.path.join(top, ".git")) and top != os.path.dirname(top):
+        top = os.path.dirname(top)
+    dot_git = os.path.join(top, ".git")
+    if not os.path.lexists(dot_git):
+        if not os.environ.get("GIT_DIR"):
+            return ""
+        top = os.path.realpath(folder)
+    dot_git = os.environ.get("GIT_DIR") or dot_git
+    try:
+        code, _, error = loop_paths.run_git(top, "rev-parse", "--git-dir")
+    except (OSError, subprocess.SubprocessError) as failure:
+        code, error = 1, f"git cannot be run ({type(failure).__name__}: {failure})"
+    if code == 0:
+        return ""
+    line = (error.splitlines() or ["git failed"])[0]
+    pointed = None
+    if os.path.isfile(dot_git):
+        with open(dot_git, encoding="utf-8", errors="replace") as handle:
+            pointed = handle.read(4096).strip().partition("gitdir:")[2].strip() or None
+    if "dubious ownership" in error:
+        why = (f"git refuses {top}, which another user owns (dubious ownership); a person has to mark it with "
+               f"safe.directory ({line})")
+    elif pointed and not os.path.exists(os.path.join(top, pointed)):
+        why = f"{dot_git} points to {os.path.join(top, pointed)}, which does not exist; a person has to repair it"
+    elif os.environ.get("GIT_DIR"):
+        why = (f"the GIT_DIR variable names {dot_git}, which git cannot read ({line}); a person has to unset or "
+               "repair it")
+    elif re.search(r"config", line):
+        file = re.search(r"in file (\S+)|access '([^']+)'", error)
+        why = (f"git cannot read the config file {os.path.join(top, ''.join(file.groups(''))) if file else dot_git}"
+               f" ({line}); a person has to repair it")
+    else:
+        why = f"git cannot read the repo at {dot_git} ({line}); a person has to repair it"
+    return why
+
+
+def stuck_refusal(why):
+    """Return the refusal for a git or gh command in a folder whose repo git cannot read (stuck_repo)."""
+    return (f"cannot check: {why}. Until then git and gh commands here are refused (the loop cannot tell which rules "
+            "apply); everything else is judged as in a loop repo with an active project.")
+
+
+def stuck_note(folders, reason):
+    """Return a line naming the unreadable repo as why a folder is judged as a loop repo, to end a refusal of a
+    command that is no git or gh command; '' when no folder is stuck or the refusal already names it."""
+    try:
+        why = next((stuck_repo(folder) for folder in folders if stuck_repo(folder)), "")
+    except Exception:  # noqa: BLE001 - the note is extra: the refusal stands when git or the clock fails here
+        return ""
+    return "" if not why or "cannot check:" in reason else (
+        "\n- this folder is judged as a loop repo with an active project because git cannot read this repository: "
+        f"{why}.")
 
 
 def judges(folder):
@@ -2912,6 +2973,8 @@ class Judge:
             and judges_config(target if resolved else folder) \
             and gate_push.options_unreadable(text, rest[:index], word) else []
         where = target if resolved else folder
+        if stuck_repo(where) and "." not in (subcommand(rest, GIT_VALUE_FLAGS)[1] or ""):  # git-x.sh is no command
+            return [stuck_refusal(stuck_repo(where))]
         strange = gate_options.global_unknown(rest[:index])
         if strange and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.GLOBAL_REFUSAL.format(flags=" ".join(strange)))
@@ -3692,6 +3755,8 @@ class Judge:
 
         A gh api call's words are read once as gh reads them, and every rule reads that one form.
         """
+        if stuck_repo(folder):
+            return [stuck_refusal(stuck_repo(folder))]
         index, word = subcommand(rest, GH_VALUE_FLAGS)
         moved = self.project_gh(rest, folder, text)
         if word == "api":
@@ -4155,6 +4220,14 @@ def watching_command(command, repo):
         return False
 
 
+def command_folders(command, repo):
+    """Return the folder a command starts in and each folder it acts in."""
+    try:
+        return [repo, *(folder for _, folder, _ in programs(command, repo))]
+    except Exception:  # noqa: BLE001 - a command the gate cannot split acts in the folder it starts in
+        return [repo]
+
+
 def judged(command, repo):
     """Return the hook's findings for a command: dry-run refusals first, then the loop's own."""
     findings = list(dict.fromkeys(judge(command, repo)))
@@ -4269,6 +4342,9 @@ def hook_event_judged():
                 reason = ("Engineering loop: refused. The gate could not finish checking this command "
                           f"({type(error).__name__}: {error}). Where the loop judges commits, what it cannot check "
                           "it refuses; run it again, or ask a person.")
+            if reason:
+                reason += stuck_note([os.path.dirname(os.path.abspath(os.path.join(repo, item))) for item in targets]
+                                     if tool in FILE_TOOLS else command_folders(command, repo), reason)
             if not reason and tool in (None, "Bash"):
                 reason = person_step_answer(payload, command, repo)
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
