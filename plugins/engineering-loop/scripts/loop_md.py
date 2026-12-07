@@ -22,6 +22,7 @@ GIT_SECONDS = 120
 READ_SECONDS = 5
 BUILD_OUTPUT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "build_output.json")
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
+_DASH_CELL = re.compile(r":?-+:?")
 BLOCK_START = re.compile(r"^(?: {0,3}(?:#{1,6}(?:[ \t]|$)|>|[-+*](?:[ \t]|$)|\d{1,9}[.)](?:[ \t]|$)|`{3,}|~{3,}"
                          r"|<[A-Za-z/!?]|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)| {4}|\t)")
 
@@ -210,16 +211,17 @@ def table_rows(lines):
         stripped = line.strip()
         if seen_separator and stripped and (stripped.startswith("|") or not BLOCK_START.match(line)):
             cells = row_cells(line)
-            if not all(re.fullmatch(r":?-+:?", cell) for cell in cells):
+            if not all(_DASH_CELL.fullmatch(cell) for cell in cells):
                 rows.append(cells)
             continue
         seen_separator = False
-        cells = row_cells(line) if stripped else None
-        if (header is not None and cells and _CELL_SPLIT.search(stripped) and len(cells) == len(header)
-                and all(re.fullmatch(r":?-+:?", cell) for cell in cells)):
-            seen_separator, header = True, None
-            continue
-        header = cells if cells and (stripped.startswith("|") or not BLOCK_START.match(line)) else None
+        if header is not None and stripped and _CELL_SPLIT.search(stripped):
+            cells = row_cells(line)
+            if len(cells) == len(row_cells(header)) and all(_DASH_CELL.fullmatch(cell) for cell in cells):
+                seen_separator, header = True, None
+                continue
+        # the header's cells are read only when the next line could be its separator row
+        header = line if stripped and (stripped.startswith("|") or not BLOCK_START.match(line)) else None
     return rows
 
 
