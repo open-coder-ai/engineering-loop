@@ -1632,6 +1632,8 @@
   "test_input_limits.PassClause.test_long_generated_cells_and_boundary_mutations_are_cut_as_before": 0.1,
   "test_input_limits.PassClause.test_the_quadratic_input_finishes_quickly": 0.1,
   "test_input_limits.TableRows.test_a_header_without_pipes_and_a_short_separator_make_a_table": 0.0,
+  "test_input_limits.TableRows.test_a_table_after_junk_and_a_second_table_are_both_read": 0.0,
+  "test_input_limits.TableRows.test_lines_that_cannot_make_a_separator_have_no_cells_read": 0.0,
   "test_input_limits.TableRows.test_a_separator_that_does_not_match_its_header_makes_no_table": 0.0,
   "test_line_length.LineLength.test_no_line_of_the_scripts_or_tools_is_over_120_columns": 0.0,
   "test_lock_contention.WindowsLockContention.test_a_lock_file_held_through_every_try_still_says_held": 0.0,
