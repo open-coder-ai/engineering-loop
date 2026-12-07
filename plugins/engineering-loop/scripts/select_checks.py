@@ -30,6 +30,7 @@ ASSUMED = ("data", "security", "ai")
 SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 MAX_BYTES = 2 * 1024 * 1024
 READ_SECONDS = 5
+MAX_FINDINGS_SHOWN = 50
 
 
 class NotRead(Exception):
@@ -501,12 +502,17 @@ def diff(args):
     files = changed_files(args.repo, args.base, args.head)
     packages, cannot, checked, notes = check_dependencies.check_manifests(
         args.repo, args.base, args.head, files, plan_text, args.task)
-    for note in notes:
+    for note in notes[:MAX_FINDINGS_SHOWN]:
         print(f"not checked: {note}")
+    if len(notes) > MAX_FINDINGS_SHOWN:
+        print(f"not checked: {len(notes) - MAX_FINDINGS_SHOWN} more notes not shown")
     if checked and not packages and not cannot:
         print(f"checked: {', '.join(checked)}: every added package is named in {args.task}")
-    for path, name in packages:
+    for path, name in packages[:MAX_FINDINGS_SHOWN]:
         print(f"UNDECLARED dependency in {path}: {name} is not named in the plan for {args.task}")
+    if len(packages) > MAX_FINDINGS_SHOWN:
+        print(f"UNDECLARED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
+              f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
     for path, reason in cannot:
         print(f"dependency check CANNOT CHECK {path}: {reason}")
     if undeclared:

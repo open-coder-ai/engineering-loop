@@ -582,7 +582,7 @@ def bytes_in_worktree(repo, path):
         if stat.S_ISLNK(mode):
             raise CannotCheck(f"{path} has a symlink component at {component}")
     if not stat.S_ISREG(mode):
-        raise CannotCheck(f"{path} is not a regular file")
+        raise NotChecked("not a regular file")
     if os.path.getsize(full) > MAX_MANIFEST_BYTES:
         raise CannotCheck(f"{path} is over {MAX_MANIFEST_BYTES} bytes")
     try:
@@ -637,43 +637,70 @@ def plan_text_for(plan_text, task):
     return "\n".join(parts)
 
 
-PLAN_LINK = re.compile(r"\[([^\]\n]*)\]\([^)\n]*\)")
-PLAN_EXTRAS = re.compile(r"(?<=[\w.-])\[[^\]\s]*\]")
-PLAN_SPLIT = re.compile(r"[\s,;&()|`*\"'<>=!~{}\[\]#]+")
-PLAN_EDGE = "._-/:"
+ALNUM_RUN = re.compile(r"[^\W_]+")
+SCOPE_BEFORE = re.compile(r"@[^\s/@]+/$")
+JOINERS = "-_."
+VERSION_ELEMENT = re.compile(r"v\d+")
 
 
-def normal_name(name):
-    """Return a package name in the form both sides of a comparison use: lower case, '-' '_' '.' equal."""
-    return re.sub(r"[-_.]+", "-", name.strip(PLAN_EDGE)).casefold()
+def name_tokens(name):
+    """Return a package name as lower-case runs of letters and digits."""
+    return ALNUM_RUN.findall(name.casefold())
 
 
 @lru_cache(maxsize=8)
-def plan_tokens(text):
-    """Return every whole token of a plan text in normal form, with versions, extras and punctuation removed."""
-    text = PLAN_EXTRAS.sub("", PLAN_LINK.sub(lambda found: " " + found.group(1) + " ", text))
-    tokens = set()
-    for word in PLAN_SPLIT.split(text):
-        word = word.strip(PLAN_EDGE) if word.startswith(PLAN_EDGE) else word
-        if word.strip(PLAN_EDGE):
-            tokens.add(normal_name(word))
-            # a leading @ is an npm scope; a later @ or : starts a version
-            tokens.update(normal_name(word[:index]) for index, char in enumerate(word) if index and char in "@:")
-            tokens.update(normal_name(part) for part in word.split(":") if part.strip(PLAN_EDGE))
-    return frozenset(tokens)
+def plan_index(text):
+    """Return the plan text lower-cased, its letter-and-digit runs as (token, start, end), and runs by token."""
+    text = text.casefold()
+    runs = [(found.group(), found.start(), found.end()) for found in ALNUM_RUN.finditer(text)]
+    by_token = {}
+    for position, (token, _, _) in enumerate(runs):
+        by_token.setdefault(token, []).append(position)
+    return text, runs, by_token
+
+
+def joined_to_more(text, start, end):
+    """Return whether a match is joined to a further letter or digit by '-', '_' or '.' on either side."""
+    before = text[start - 2:start] if start >= 2 else ""
+    after = text[end:end + 2]
+    return (len(before) == 2 and before[1] in JOINERS and before[0].isalnum()
+            or len(after) == 2 and after[0] in JOINERS and after[1].isalnum())
+
+
+def tokens_named(text, tokens, unscoped=False):
+    """Return whether the plan text holds these tokens in order, separated by non-alphanumerics, not joined on."""
+    if not tokens:
+        return False
+    text, runs, by_token = plan_index(text)
+    for position in by_token.get(tokens[0], ()):
+        window = runs[position:position + len(tokens)]
+        if [token for token, _, _ in window] != tokens:
+            continue
+        start, end = window[0][1], window[-1][2]
+        if joined_to_more(text, start, end):
+            continue
+        if unscoped and SCOPE_BEFORE.search(text[:start]):  # `@scope/pkg` is not the unscoped `pkg`
+            continue
+        return True
+    return False
 
 
 def name_candidates(kind, name):
-    """Return the normal forms a plan token may take to name this package."""
-    forms = {normal_name(name)}
-    if kind == "go.mod":  # a Go module path is named by its full path or its last element
-        forms.add(normal_name(name.rstrip("/").rsplit("/", 1)[-1]))
+    """Return the token lists a plan may use to name this package: its whole name, or for Go a short form."""
+    forms = [name_tokens(name)]
+    if kind == "go.mod":  # the last path element that is not a version suffix (/v2) also names a Go module
+        elements = [element for element in name.rstrip("/").split("/") if element]
+        while len(elements) > 1 and VERSION_ELEMENT.fullmatch(elements[-1].casefold()):
+            elements.pop()
+        forms.append(name_tokens(elements[-1]) if elements and not VERSION_ELEMENT.fullmatch(elements[-1].casefold())
+                     else [])
     return forms
 
 
 def bounded_name(text, name, kind="package.json"):
-    """Return whether the plan text names this package as a whole token."""
-    return bool(name) and not name_candidates(kind, name).isdisjoint(plan_tokens(text))
+    """Return whether the plan text names this package as a whole, not merely a longer package-shaped word."""
+    unscoped = not name.startswith("@")
+    return bool(name) and any(tokens_named(text, tokens, unscoped) for tokens in name_candidates(kind, name))
 
 
 def python_name(name):
@@ -774,6 +801,29 @@ def added_in_manifest(repo, base, head, path, notes=None, old_path=None):
     return manifest_additions(path, old_data, new_data, notes)
 
 
+READ_MANIFEST_NAMES = ("package.json", "requirements.txt", "pyproject.toml", "Cargo.toml", "go.mod")
+MAX_PROBED_FOLDERS = 200
+
+
+def special_manifests(repo, files):
+    """Return the manifests git cannot list because they are not regular files (a FIFO, a socket), by path.
+
+    git skips such a file whether tracked or not, so the five names read here are looked at in each changed folder.
+    """
+    folders = sorted({posixpath.dirname(path) for path in files} | {""})[:MAX_PROBED_FOLDERS]
+    found = []
+    for folder in folders:
+        for name in READ_MANIFEST_NAMES:
+            path = posixpath.join(folder, name)
+            try:
+                mode = os.lstat(os.path.join(repo, *path.split("/"))).st_mode
+            except OSError:
+                continue
+            if not (stat.S_ISREG(mode) or stat.S_ISLNK(mode) or stat.S_ISDIR(mode)):
+                found.append(path)
+    return found
+
+
 def check_manifests(repo, base, head, files, plan_text, task):
     """Return undeclared packages, failures, checked paths and non-blocking notes for a task diff."""
     def looks_like_manifest(path):
@@ -781,17 +831,19 @@ def check_manifests(repo, base, head, files, plan_text, task):
         return bool(manifest_kind(path) or unparsed_manifest_reason(path))
 
     dependency_files = [path for path in files if looks_like_manifest(path)]
-    dropped, listing_notes = [], []
+    dropped, listing_notes, special = [], [], []
     if not head:  # an untracked file under a build-output folder is left out of the changed files
+        special = [path for path in special_manifests(repo, files) if path not in files]
         code, out, error = loop_paths.run_git(repo, "ls-files", "--others", "--exclude-standard", "-z")
         if code != 0:
             listing_notes.append(f"(untracked files): git ls-files failed: {error[:80]}")
         dropped = sorted(path for path in out.split("\0") if path and path not in files and looks_like_manifest(path))
-    if not dependency_files and not dropped and not listing_notes:
+    if not dependency_files and not dropped and not listing_notes and not special:
         return [], [], [], []
     text = plan_text_for(plan_text, task)
     undeclared, cannot, checked = [], [], []
-    notes = listing_notes + [f"{path}: in a build-output folder, not read" for path in dropped]
+    notes = (listing_notes + [f"{path}: in a build-output folder, not read" for path in dropped]
+             + [f"{path}: not a regular file" for path in special])
     total_bytes, attempted, limited = 0, 0, False
     try:
         renames, added_files, deleted_files = manifest_move_info(repo, base, head)

@@ -75,6 +75,72 @@ class RunSummaryLineCounts(RepoCase):
         self.assertEqual((row[3], row[4]), ("unmeasured", "unmeasured"))
 
 
+NAMING_SPELLINGS = (
+    ("requirements", "requests", ("requests", "Requests", "REQUESTS")),
+    ("requirements", "ruamel.yaml", ("ruamel.yaml", "ruamel_yaml", "ruamel-yaml", "ruamel yaml", "ruamel/yaml", "Ruamel.YAML")),
+    ("requirements", "python-dateutil", ("python-dateutil", "python_dateutil", "python.dateutil", "python dateutil")),
+    ("requirements", "pydantic", ("pydantic", "pydantic[email]", "pydantic==2.5", "pydantic>=2,<3")),
+    ("requirements", "typing_extensions", ("typing_extensions", "typing-extensions", "Typing.Extensions")),
+    ("package.json", "@scope/pkg", ("@scope/pkg", "@scope/pkg@1.2.3", "@scope/pkg^1.0", "scope/pkg", "@Scope/Pkg")),
+    ("package.json", "left-pad", ("left-pad", "left_pad", "left pad", "Left-Pad")),
+    ("package.json", "lodash", ("lodash", "Lodash", "lodash@4.17.21")),
+    ("cargo.toml", "serde_json", ("serde_json", "serde-json", "serde json", "Serde_JSON")),
+    ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/mux", "gorilla/mux", "mux", "github.com/gorilla/mux@v1.8.0")),
+    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar", "foo/bar/v2")),
+)
+
+NAMING_TEMPLATES = (
+    "Add {n}.", "- Add {n}", "Use `{n}`.", "Dependency: {n}", "{n}?", "should we add {n}?", "Why {n}?",
+    "see https://pypi.org/project/{n}/", "see https://github.com/org/{n}", "see https://crates.io/crates/{n}",
+    "see https://docs.rs/{n}/latest", "tools/{n}", "{n}’s API", "“{n}”", "‘{n}’", "{n}—a client", "{n}–a client",
+    "{n}…", "{n}→httpx", "{n}/urllib3", "http/{n}", "{n}+urllib3", "(`{n}`)", "[{n}](https://example.invalid)",
+    "| dependency | {n} |", "pip install {n}", "npm install {n}", "cargo add {n}", "go get {n}", "*{n}*", "**{n}**",
+    "_{n}_", "{n}, axios and zod", "{n};", "{n}:", "'{n}'", '"{n}"', "<{n}>", "{n}!", "{n}.", "{n}\n", "\t{n}",
+    "1. {n}", "# {n}", "> {n}", "{n} (new)", "[{n}]", "{n}==2.31", "{n}>=1", "{n}~=1.0", "{n}@1.2.3", "{n} v1.2.3",
+    "{n}#readme", "{n}&co", "{n}|x", "uses {n} for HTTP", "depends on {n}", "requires {n} >= 2",
+    "Approach: replace the hand-written client with {n}, keep the retry code", "No new dependency except {n}.",
+    "Add {n}, then remove it again if the tests are slow.", "{n} (see 2.1)", "{n}\n- tests", "T01 — {n}",
+)
+
+# `name.attr` and joined forms: the rule reads these as a longer token, so they do not name the package.
+NAME_ATTR_TEMPLATES = ("{n}.get()", "{n}.exceptions", "{n}.comments", "{n}-based", "{n}_session")
+
+NON_NAMING = (
+    ("requirements", "requests", ("request", "requests-mock", "grequests", "requestsx", "xrequests", "requests2",
+                                  "requests-oauthlib", "requests.get()", "requests_toolbelt", "prequests", "")),
+    ("requirements", "numpy", ("py", "numpydoc", "numpy2", "numpy-stubs", "pynumpy", "num")),
+    ("requirements", "django", ("djangorestframework", "django-rest-framework", "django.contrib", "djang")),
+    ("requirements", "toml", ("tomli", "toml-sort", "tomllib", "tomlkit")),
+    ("requirements", "ruamel.yaml", ("ruamel", "yaml", "ruamel.yaml.comments", "ruamel.yaml.clib")),
+    ("package.json", "lodash", ("lodash-es", "lodash.merge", "lodash4", "mylodash", "lodash_es")),
+    ("package.json", "react", ("react-dom", "preact", "reactive", "react-dom/server", "reactjs")),
+    ("package.json", "@scope/pkg", ("@other/pkg", "@scope/pkg-extra", "@scope/pkg.js", "pkg", "scope", "@scopes/pkg")),
+    ("package.json", "pkg", ("@scope/pkg", "@other/pkg", "pkgs", "pkg-extra")),
+    ("cargo.toml", "serde", ("serde_derive", "serde-json", "serde_json", "serdes", "deserde")),
+    ("cargo.toml", "anyhow", ("anyhow-ext", "anyhows", "thiserror")),
+    ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/muxer", "github.com/gorilla/handlers", "gorilla",
+                                          "muxer", "github.com/other/muxer")),
+    ("go.mod", "github.com/foo/bar/v2", ("v2", "v3", "github.com/foo/baz/v2", "github.com/foo/bar-extra", "foo")),
+)
+NON_NAMING_PROSE = ("", "Use no new dependency.", "The design needs a fast http client.", "No package is added.",
+                    "See section 2 for the approach.", "Nothing to install.")
+
+
+def naming_corpus():
+    """Return (naming phrasings, non-naming entries) as (kind, name, plan) tuples for the plan-naming rule."""
+    naming = [(kind, name, template.format(n=spelling))
+              for kind, name, spellings in NAMING_SPELLINGS for spelling in spellings for template in NAMING_TEMPLATES]
+    other = []
+    for kind, name, lookalikes in NON_NAMING:
+        for lookalike in lookalikes:
+            other += [(kind, name, lookalike), (kind, name, "Add " + lookalike + ".")]
+        other += [(kind, name, prose) for prose in NON_NAMING_PROSE]
+    other += [(kind, name, template.format(n=spelling))
+              for kind, name, spellings in NAMING_SPELLINGS if kind != "go.mod"  # a Go short form names it anyway
+              for spelling in spellings[:1] for template in NAME_ATTR_TEMPLATES]
+    return naming, other
+
+
 class DependencyManifests(RepoCase):
     """select_checks.py diff refuses an added package its task and approach do not name."""
 
@@ -262,7 +328,12 @@ class DependencyManifests(RepoCase):
                 ("requirements", "uvicorn", "Add uvicorn[standard]."),
                 ("package.json", "@scope/pkg", "Add @scope/pkg@1.2.3."),
                 ("go.mod", "github.com/acme/tool", "Add github.com/acme/tool."),
-                ("go.mod", "github.com/acme/tool", "Add tool.")):
+                ("go.mod", "github.com/acme/tool", "Add tool."),
+                ("go.mod", "github.com/foo/bar/v2", "Add bar."),
+                ("requirements", "requests", "Add requests?"),
+                ("requirements", "requests", "Add tools/requests."),
+                ("requirements", "ruamel.yaml", "Add ruamel yaml."),
+                ("package.json", "@scope/pkg", "Add @scope/pkg^1.0.")):
             self.assertTrue(names(kind, name, plan), (kind, name, plan))
         for kind, name, plan in (
                 ("package.json", "lodash", "Add axios."),  # absent from the plan
@@ -276,13 +347,50 @@ class DependencyManifests(RepoCase):
                 ("package.json", "pkg", "Add @scope/pkg."),  # wrong npm scope, both directions
                 ("package.json", "@scope/pkg", "Add pkg."),
                 ("package.json", "@scope/pkg", "Add @other/pkg."),
-                ("go.mod", "github.com/acme/tool", "Add github.com/other/tool."),  # different last element
+                ("go.mod", "github.com/acme/tool", "Add github.com/other/tools."),  # different last element
+                ("go.mod", "github.com/foo/bar/v2", "Add v2."),  # a version suffix names nothing
+                ("package.json", "@scope/pkg", "Add scope."),
+                ("requirements", "requests", "Add requests.get() calls."),  # name.attr reads as a longer token
+                ("requirements", "requests", "Add requests-mock."),
                 ("go.mod", "github.com/acme/tool", "Add github.com/acme/other."),
                 ("go.mod", "github.com/acme/tool", "Add tools.")):
             self.assertFalse(names(kind, name, plan), (kind, name, plan))
         # Accepted limits, pinned as current behaviour: an ordinary word passes, a negation is not read.
         self.assertTrue(names("requirements", "new", "Use no new dependency."))
         self.assertTrue(names("package.json", "lodash", "Do not add lodash."))
+
+    def test_the_naming_rule_on_a_large_corpus_refuses_no_naming_phrasing_and_passes_only_the_accepted_limits(self):
+        """Over 600 naming phrasings all name their package; over 200 non-naming entries pass only as accepted limits."""
+        naming, other = naming_corpus()
+        self.assertGreaterEqual(len(naming), 600)
+        self.assertGreaterEqual(len(other), 200)
+        refused = [case for case in naming if not check_dependencies.plan_names(*case)]
+        self.assertEqual(refused, [], f"{len(refused)} of {len(naming)} naming phrasings refused")
+        wrong = [case for case in other if check_dependencies.plan_names(*case)]
+        self.assertEqual(wrong, [], f"{len(wrong)} of {len(other)} non-naming entries passed")
+        for case in other:
+            self.assertFalse(check_dependencies.plan_names(*case), case)
+        # The two accepted limits are the only ordinary passes.
+        self.assertTrue(check_dependencies.plan_names("requirements", "requests", "the user requests a retry"))
+        self.assertTrue(check_dependencies.plan_names("package.json", "lodash", "Do not add lodash."))
+
+    def test_a_manifest_that_is_not_a_regular_file_is_not_checked_and_says_why(self):
+        if not hasattr(os, "mkfifo") or self.commit_mode:
+            self.skipTest("needs a FIFO and the working-tree mode")
+        self.plan_for("package.json")
+        os.mkfifo(os.path.join(self.repo, "requirements.txt"))  # git cannot list a FIFO, tracked or not
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not checked: requirements.txt: not a regular file", out)
+        self.assertNotIn("every added package is named", out)
+
+    def test_the_undeclared_list_is_cut_at_fifty_with_a_count(self):
+        self.plan_for("requirements.txt", "named-only")
+        write(self.repo, "requirements.txt", "".join(f"pkg-{number}==1\n" for number in range(120)))
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertEqual(out.count("UNDECLARED dependency in requirements.txt:"), 50)
+        self.assertIn("UNDECLARED dependency: 70 more packages not shown (first 50 listed, 120 in all)", out)
 
     def test_the_success_line_names_only_the_files_it_covers(self):
         self.plan_for("package.json", "named-package")
@@ -460,7 +568,7 @@ class DependencyManifests(RepoCase):
         import check_dependencies
         self.assertTrue(check_dependencies.plan_names("package.json", "named-package", "Use named-package@1.0."))
         self.assertTrue(check_dependencies.plan_names("build.gradle", "group:artifact", "Use group:artifact:1.0."))
-        self.assertFalse(check_dependencies.plan_names("package.json", "scope/pkg", "Use @scope/pkg."))
+        self.assertFalse(check_dependencies.plan_names("package.json", "@scope/pkg", "Use scope."))
         self.assertFalse(check_dependencies.plan_names("package.json", "named-package", "Use named-package-evil."))
         self.assertTrue(check_dependencies.plan_names("requirements", "named-package", "Use named_package."))
         self.assertFalse(check_dependencies.plan_names("requirements", "named-package", "Use named-package.evil."))

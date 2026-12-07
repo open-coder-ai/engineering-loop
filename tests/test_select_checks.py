@@ -114,6 +114,21 @@ class SelectChecks(RepoCase):
         self.assertIn("- security: changed file src/AUTH/Login.py", out)
         self.assertIn("- infra: changed file dockerfile", out)
 
+    def test_a_file_renamed_out_of_a_sensitive_or_manifest_path_still_selects_its_area(self):
+        for old, new, area in ((".github/workflows/ci.yml", "notes.txt", "infra"),
+                               ("package.json", "docs-notes.txt", "dependencies")):
+            with self.subTest(old=old):
+                write(self.repo, old, "name: x\n" if old.endswith("yml") else '{"name": "x"}\n')
+                self.base = self.commit(f"add {old}")
+                self.git("mv", old, new)
+                self.assertIn(f"- {area}:", self.diff()[1])  # working tree against the base
+                head = self.commit(f"move {old}")
+                _code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--head", head,
+                                            "--repo", self.repo, env=self.env)
+                self.assertIn(f"- {area}:", out + err)  # two commits
+                self.git("mv", new, old)
+                self.base = self.commit(f"restore {old}")
+
     def test_documentation_mentioning_a_security_word_selects_only_docs(self):
         write(self.repo, "README.md", "start\nSet your password and api_key in the environment.\n")
         write(self.repo, "docs/guide.md", "DROP TABLE is never run.\n")
