@@ -80,7 +80,7 @@
   "plugins/engineering-loop/scripts/select_checks.py": ["test_ai_signals", "test_check_task", "test_e2e_run", "test_select_checks", "test_select_tests", "test_skill_commands"],
   "plugins/engineering-loop/scripts/suite_clone.py": ["test_confirmation2_commands", "test_confirmation2_driver", "test_figure", "test_final_round", "test_project_driver_fixes", "test_skill_commands", "test_suite_clone"],
   "plugins/engineering-loop/scripts/verify_box.json": ["test_verify_box"],
-  "plugins/engineering-loop/scripts/verify_box.py": ["test_figure", "test_skill_commands", "test_verify_box"],
+  "plugins/engineering-loop/scripts/verify_box.py": ["test_figure", "test_skill_commands", "test_verify_box", "test_windows_portability"],
   "plugins/engineering-loop/scripts/verify_checkout.py": ["test_checkout_registry", "test_confirmation2_driver", "test_e2e_run", "test_final_round", "test_run_in_checkout", "test_verify_checkout", "test_verify_checkout_windows", "test_verify_sweep"],
   "plugins/engineering-loop/scripts/verify_record.py": ["test_check_coverage", "test_check_tests_locked", "test_ci_verify", "test_dry_run", "test_e2e_run", "test_headless_rules", "test_input_limits", "test_loop_gate", "test_loop_gate_blind_spots", "test_project_deliver", "test_project_item", "test_skill_commands", "test_verify_record"],
   "plugins/engineering-loop/scripts/verify_sweep.py": ["test_confirmation2_driver", "test_figure", "test_skill_commands", "test_verify_sweep"],

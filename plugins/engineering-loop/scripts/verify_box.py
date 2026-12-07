@@ -13,6 +13,8 @@ import struct
 import sys
 import tempfile
 
+from loop_md import console_replace
+
 POLICY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify_box.json")
 CREATE_RULESET, ADD_RULE, RESTRICT_SELF = 444, 445, 446  # the same number on every Linux architecture
 VERSION_FLAG, PATH_BENEATH = 1, 1
@@ -202,6 +204,7 @@ def enter(checkout, policy=None):
 
 def main(argv=None):
     """Enter the box in the checkout and replace this process with the command."""
+    console_replace()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--checkout", default=".", help="the folder the command may write in (default: here)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
