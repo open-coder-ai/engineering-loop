@@ -2,6 +2,7 @@
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 
 from helpers import RepoCase, can_symlink, run_script, write
@@ -475,19 +476,23 @@ class ListedFilesExist(unittest.TestCase):
     """check_coverage.py --stage plan: each file '## How it works today' lists as existing is in the checkout."""
 
     def setUp(self):
-        """Build a checkout with a few files, a folder and a folder with a space in its name."""
+        """Build a checkout with a few files and folders."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.repo = os.path.join(folder.name, "repo")
-        for name in ("src/export.py", "docs/my notes.md", "src/lib/inner.py", "tests/test_export.py"):
+        for name in ("src/export.py", "docs/my notes.md", "src/lib/inner.py", "tests/test_export.py", "Makefile"):
             write(self.repo, name, "x\n")
         self.specs = os.path.join(folder.name, "specs")
 
-    def run_plan(self, lines, tasks=TASKS):
-        """Run the plan stage for a plan whose 'How it works today' holds the lines; return (code, out, err)."""
+    def plan(self, lines, heading="## How it works today", tasks=TASKS):
+        """Write the spec folder with a plan whose section under the heading holds the lines."""
         write(self.specs, "spec.md", SPEC)
         title, rest = PLAN.split("\n", 1)
-        write(self.specs, "plan.md", title + "\n" + TODAY.format(lines=lines) + rest + tasks)
+        write(self.specs, "plan.md", title + "\n\n" + heading + "\n" + lines + "\n" + rest + tasks)
+
+    def run_plan(self, lines, heading="## How it works today", tasks=TASKS):
+        """Run the plan stage for a plan with the lines under the heading; return (code, out, err)."""
+        self.plan(lines, heading, tasks)
         return run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo, cwd=self.specs)
 
     def test_a_listed_file_that_is_missing_is_refused_with_file_and_line(self):
@@ -496,25 +501,46 @@ class ListedFilesExist(unittest.TestCase):
         self.assertIn("plan.md line 5: src/missing.py is listed as existing but is not in the checkout", out)
         self.assertNotIn("src/export.py is listed", out)
 
-    def test_a_file_the_plan_creates_is_not_required(self):
-        code, out, _ = self.run_plan("- src/export.py exists\n- src/csv_writer.py is new\n- `src/more.py` (creates it)")
+    def test_the_line_number_is_the_line_even_when_the_same_text_is_earlier(self):
+        write(self.specs, "spec.md", SPEC)
+        title, rest = PLAN.split("\n", 1)
+        text = title + "\n\n- src/missing.py\n\n## How it works today\n- src/missing.py"
+        write(self.specs, "plan.md", text + "\n" + rest + TASKS)
+        out = run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo)[1]
+        self.assertIn("plan.md line 6: src/missing.py", out)
+
+    def test_a_file_a_line_says_is_absent_is_printed_not_required(self):
+        code, out, _ = self.run_plan("- `src/csv_writer.py` does not exist yet\n- src/old.py was removed\n- `src/ignored.py` "
+                                     "is generated")
         self.assertEqual(code, 0, out)
+        self.assertIn("not checked: src/csv_writer.py (the line says it is absent)", out)
+
+    def test_the_word_new_does_not_exempt_a_line(self):
+        code, out, _ = self.run_plan("- the new parser reads `src/missing.py`")
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/missing.py is listed as existing", out)
 
     def test_a_file_only_a_task_names_is_not_required(self):
-        code, out, _ = self.run_plan("- `src/export.py`", TASKS.replace("src/export.py, tests", "src/brand_new.py, tests"))
+        code, out, _ = self.run_plan("- `src/export.py`", tasks=TASKS.replace("src/export.py, tests", "src/brand_new.py, tests"))
         self.assertEqual(code, 0, out)
 
-    def test_a_path_with_spaces_a_dot_prefix_and_a_trailing_slash(self):
-        code, out, _ = self.run_plan("- `docs/my notes.md`\n- ./src/export.py\n- `src/lib/`\n- `./tests/`")
+    def test_dot_prefix_position_suffixes_and_a_directory(self):
+        code, out, _ = self.run_plan("- ./src/export.py\n- `src/export.py:12`, `src/export.py:3-9`, `src/export.py#top`\n"
+                                     "- `src/lib/`, `src/lib`, `./tests/`")
         self.assertEqual(code, 0, out)
-        code, out, _ = self.run_plan("- `docs/other notes.md`\n- `src/export.py/`")
+        code, out, _ = self.run_plan("- `src/other.py:12` and `src/nope/`")
         self.assertEqual(code, 1, out)
-        self.assertIn("docs/other notes.md is listed as existing", out)
-        self.assertIn("src/export.py/ is listed as a folder but is not one", out)
+        self.assertIn("src/other.py is listed", out)
+        self.assertIn("src/nope/ is listed", out)
 
-    def test_a_directory_without_a_slash_exists_and_a_missing_one_does_not(self):
-        self.assertEqual(self.run_plan("- `src/lib`")[0], 0)
-        self.assertIn("src/nope", self.run_plan("- `src/nope`")[1])
+    def test_things_that_are_not_paths_are_silently_ignored(self):
+        lines = ("- run `pytest tests/ -q` and `git log origin/main..HEAD` or `make test/all`\n"
+                 "- `application/json`, `@scope/pkg`, `img/app:1.2`, https://example.com/a/b.html, and/or, Node.js\n"
+                 "- `docs/my notes.md` has a space, so it is not one token\n"
+                 "```\nsrc/in_a_fence.py\n```\n")
+        code, out, _ = self.run_plan(lines)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("not checked", out)
 
     def test_a_link_out_of_the_checkout_is_a_finding_and_is_not_read(self):
         if not can_symlink():
@@ -527,12 +553,23 @@ class ListedFilesExist(unittest.TestCase):
         self.assertIn("src/out/specs/spec.md is a link out of the checkout", out)
         self.assertIn("src/loop_a is listed as existing", out)
 
-    def test_urls_patterns_absolute_paths_and_prose_are_not_files(self):
-        lines = ("- see https://example.com/docs/page.html and www.example.com/a/b.md\n- and/or, Node.js, e.g. v1.2\n"
-                 "- `tests/*.py`, `src/[name].py`, `/etc/hosts`, `../other/x.py`, `os.path.join`")
-        code, out, _ = self.run_plan(lines)
+    def test_the_heading_matches_at_any_level_and_in_other_forms(self):
+        for heading in ("# How it works today", "### How it works today", "## 1. How it works today", "## **How it works today**",
+                        "## How it works today:", "## HOW IT WORKS TODAY ##", "## How it works today (the code)"):
+            code, out, _ = self.run_plan("- src/missing.py", heading)
+            self.assertEqual(code, 1, f"{heading}: {out}")
+
+    def test_a_long_line_is_read_in_linear_time(self):
+        start = time.monotonic()
+        code, out, _ = self.run_plan("- " + "a." * 1000000 + " and `src/export.py`")
         self.assertEqual(code, 0, out)
-        self.assertIn("not checked: tests/*.py", out)
+        self.assertLess(time.monotonic() - start, 1.0)
+
+    def test_the_cap_counts_distinct_paths_not_repeats(self):
+        self.assertEqual(self.run_plan("\n".join(["- `src/export.py`"] * 3000))[0], 0)
+        many = "\n".join(f"- `src/f{n}.py`" for n in range(2001))
+        code, _, err = self.run_plan(many)
+        self.assertEqual(code, 2, err)
 
     def test_a_plan_with_no_such_section_passes_and_an_unclosed_fence_cannot_be_checked(self):
         write(self.specs, "spec.md", SPEC)
@@ -544,15 +581,13 @@ class ListedFilesExist(unittest.TestCase):
         self.assertIn("never closed", err)
 
     def test_a_repo_that_is_not_a_folder_cannot_be_checked(self):
-        write(self.specs, "spec.md", SPEC)
-        write(self.specs, "plan.md", PLAN + TODAY.format(lines="- src/export.py") + TASKS)
+        self.plan("- src/export.py")
         code, _, err = run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo",
                                   os.path.join(self.repo, "no-such"))
         self.assertEqual(code, 2, err)
 
     def test_the_verify_stage_does_not_read_the_listed_files(self):
-        write(self.specs, "spec.md", SPEC)
-        write(self.specs, "plan.md", PLAN + TODAY.format(lines="- src/missing.py") + TASKS)
+        self.plan("- src/missing.py")
         self.assertNotIn("src/missing.py", run_script("check_coverage.py", self.specs, "--repo", self.repo)[1])
 
 
