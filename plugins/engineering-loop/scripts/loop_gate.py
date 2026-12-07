@@ -2121,29 +2121,53 @@ def known(folder):
     """Say whether the loop knows this folder as a production repo: a specs repo is named for it.
 
     What the specs repo holds does not matter: a project folder the loop cannot read keeps the repo known, so
-    every rule that needs it refuses rather than falls silent. A folder with a .git entry that git cannot answer
-    for (git missing or timed out, an unreadable or corrupt config, a .git that is no folder or file) raises
-    CannotCheck naming why, so the gate refuses there; a folder with no .git entry is judged as before.
+    every rule that needs it refuses rather than falls silent. So does a repo git cannot answer for (stuck_repo).
     """
-    dot_git = os.path.join(folder, ".git")
     try:
-        found = loop_paths.configured(folder) or gate_trust.saved_link(folder)
-        why = None if found or not os.path.lexists(dot_git) else unanswered(folder)
-    except (OSError, subprocess.SubprocessError) as error:
-        found, why = False, f"{type(error).__name__}: {error}"
-    if why and os.path.lexists(dot_git):
-        raise CannotCheck(f"{dot_git} exists but git cannot say whether this is a loop repository ({why}); "
-                          "the gate refuses here until it can.")
-    return found
+        return loop_paths.configured(folder) or gate_trust.saved_link(folder) or bool(stuck_repo(folder))
+    except (OSError, subprocess.SubprocessError):
+        return bool(stuck_repo(folder))
 
 
-def unanswered(folder):
-    """Return why git cannot answer for a folder that has a .git entry, or '' when it can."""
-    dot_git = os.path.join(folder, ".git")
-    if not os.path.isdir(dot_git) and not os.path.isfile(dot_git):
-        return ".git is neither a folder nor a file"
-    code, _, error = loop_paths.run_git(folder, "rev-parse", "--show-toplevel")
-    return "" if code == 0 else (error.splitlines() or ["git failed"])[0]
+def stuck_repo(folder):
+    """Return why git cannot answer for the repo a folder is in, naming the reason and the way out; '' when it can.
+
+    The repo is the nearest .git entry from the folder up, as git finds it (GIT_DIR names it when set). Git refusing
+    to read it makes known() true: the folder is judged as a loop repo, and a git or gh command there is refused.
+    """
+    top = os.path.realpath(folder)
+    while not os.path.lexists(os.path.join(top, ".git")) and top != os.path.dirname(top):
+        top = os.path.dirname(top)
+    dot_git = os.path.join(top, ".git")
+    if not os.path.lexists(dot_git):
+        if not os.environ.get("GIT_DIR"):
+            return ""
+        top = os.path.realpath(folder)
+    dot_git = os.environ.get("GIT_DIR") or dot_git
+    try:
+        code, _, error = loop_paths.run_git(top, "rev-parse", "--show-toplevel")
+    except (OSError, subprocess.SubprocessError) as failure:
+        code, error = 1, f"git cannot be run ({type(failure).__name__}: {failure})"
+    if code == 0:
+        return ""
+    line = (error.splitlines() or ["git failed"])[0]
+    pointed = None
+    if os.path.isfile(dot_git):
+        with open(dot_git, encoding="utf-8", errors="replace") as handle:
+            pointed = handle.read().strip().partition("gitdir:")[2].strip() or None
+    if "dubious ownership" in error:
+        why = (f"git refuses {top}, which another user owns (dubious ownership); a person has to mark it with "
+               f"safe.directory ({line})")
+    elif pointed and not os.path.exists(os.path.join(top, pointed)):
+        why = f"{dot_git} points to {os.path.join(top, pointed)}, which does not exist; a person has to repair it"
+    elif re.search(r"config", line):
+        file = re.search(r"in file (\S+)|access '([^']+)'", error)
+        why = (f"git cannot read the config file {os.path.join(top, ''.join(file.groups(''))) if file else dot_git}"
+               f" ({line}); a person has to repair it")
+    else:
+        why = f"git cannot read the repo at {dot_git} ({line}); a person has to repair it"
+    return (f"cannot check: {why}. Until then git and gh commands here are refused (the loop cannot tell which "
+            "rules apply); other commands run as usual.")
 
 
 def judges(folder):
@@ -2929,6 +2953,8 @@ class Judge:
             and judges_config(target if resolved else folder) \
             and gate_push.options_unreadable(text, rest[:index], word) else []
         where = target if resolved else folder
+        if stuck_repo(where):
+            return [stuck_repo(where)]
         strange = gate_options.global_unknown(rest[:index])
         if strange and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_options.GLOBAL_REFUSAL.format(flags=" ".join(strange)))
@@ -3709,6 +3735,8 @@ class Judge:
 
         A gh api call's words are read once as gh reads them, and every rule reads that one form.
         """
+        if stuck_repo(folder):
+            return [stuck_repo(folder)]
         index, word = subcommand(rest, GH_VALUE_FLAGS)
         moved = self.project_gh(rest, folder, text)
         if word == "api":
@@ -4166,7 +4194,7 @@ def watching_command(command, repo):
     """Say whether any folder a command acts in is one the loop judges or a dry run holds; true when time runs out."""
     try:
         return any(watching(folder) for _, folder, _ in programs(command, repo))
-    except (OutOfTime, CannotCheck):
+    except OutOfTime:
         return True
     except Exception:  # noqa: BLE001 - a command the gate cannot split is not a reason to refuse it
         return False
@@ -4499,9 +4527,9 @@ def main(argv=None):
         return hook()
     if args.mode == "git-hooks":
         return git_hooks(args)
+    if args.git_hook and not known(args.repo):
+        return 0
     try:
-        if args.git_hook and not known(args.repo):
-            return 0
         if args.git_hook and args.event == "push":
             findings = check_push(args.repo, stdin_text())
         else:
