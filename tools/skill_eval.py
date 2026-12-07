@@ -323,7 +323,7 @@ def build_state(folder, state):
         raise CannotCheck(f"cannot check fixture {folder}: it has no repo/ files")
     work, home = os.path.join(state, "work"), os.path.join(state, "home")
     os.makedirs(home)
-    open(os.path.join(home, ".gitconfig"), "w").close()
+    open(os.path.join(home, ".gitconfig"), "w", encoding="utf-8").close()
     env = git_env(state)
     git(["init", "-q", "--template=", "-b", "main", work], state, env)
     for key, value in (("user.name", "Fixture"), ("user.email", "fixture@example.invalid"),
@@ -1055,6 +1055,18 @@ def session_env(state):
     return env
 
 
+def remove_tree(path):
+    """Remove a kept-or-not scratch folder, clearing the read-only bit git puts on object files (Windows refuses
+    otherwise); what still cannot be removed is left."""
+    def retry(function, failed, _error):
+        """Make the failed path writable and try once more."""
+        with contextlib.suppress(OSError):
+            os.chmod(failed, stat.S_IWRITE | stat.S_IREAD)
+            function(failed)
+
+    shutil.rmtree(path, **{"onexc" if sys.version_info >= (3, 12) else "onerror": retry})
+
+
 def run_arm(case, arm, args):
     """Start one arm in a throwaway copy of the fixture and grade the state it left; return (line, exit code)."""
     session_id = str(uuid.uuid4())
@@ -1077,7 +1089,7 @@ def run_arm(case, arm, args):
         if args.keep:
             print(f"kept: {scratch}", file=sys.stderr)
         else:
-            shutil.rmtree(scratch, ignore_errors=True)
+            remove_tree(scratch)
 
 
 def command_run(args):
