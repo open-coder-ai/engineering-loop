@@ -24,6 +24,7 @@ TIMES = test_shards.load_times()
 DERIVED = {path: modules for path, modules in select_tests.derive().items()
            if not any(select_tests.matches(glob, path) for glob in MAPPING["whole"])}
 SCRIPT = "plugins/engineering-loop/scripts/check_task.py"
+SKILL = "plugins/engineering-loop/skills/build/SKILL.md"
 
 
 def plan(event="pull_request", draft=True, changed=(), mapping=None):
@@ -53,8 +54,9 @@ class TierFromTheEvent(unittest.TestCase):
         self.assertWhole(plan(changed=None))
 
     def test_a_changed_path_with_no_mapping_selects_the_whole_suite(self):
-        for path in ("plugins/engineering-loop/skills/rules/SKILL.md", "plugins/engineering-loop/hooks/hooks.json",
-                     "tests/helpers.py", "something/new.txt", ".github/CODEOWNERS"):
+        for path in ("plugins/engineering-loop/skills/rules/gate-layers.md",
+                     "plugins/engineering-loop/hooks/hooks.json", "tests/helpers.py", "something/new.txt",
+                     ".github/CODEOWNERS"):
             self.assertNotIn(path, MAPPING["paths"])
             result = plan(changed=[path])
             self.assertWhole(result)
@@ -289,7 +291,10 @@ class DocsTier(unittest.TestCase):
         self.assertIn("test_figure", MAPPING["docs"]["modules"])
 
     def test_a_skill_is_not_a_doc_even_though_it_is_markdown(self):
-        self.assertEqual(plan(changed=["plugins/engineering-loop/skills/rules/SKILL.md"])["tier"], "full")
+        result = plan(changed=["plugins/engineering-loop/skills/rules/SKILL.md"])
+        self.assertEqual(result["tier"], "draft")
+        self.assertNotEqual(result["tier"], "docs")
+        self.assertIn("test_check_skill_frontmatter", result["modules"])
 
     def test_docs_with_a_mapped_script_run_both_sets(self):
         result = plan(changed=["docs/architecture.md", SCRIPT])
@@ -358,6 +363,14 @@ class OutputLines(unittest.TestCase):
         self.assertEqual((values["tier"], values["modules"], values["count"]), ("full", "", "16"))
         self.assertEqual(json.loads(values["shards"]), list(range(16)))
 
+    def test_a_draft_that_changes_one_skill_file_runs_the_frontmatter_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            lines = self.run_tool("--event", "pull_request", "--draft", "true",
+                                  "--changed", self.changed_file(folder, SKILL))
+        values = dict(line.split("=", 1) for line in lines)
+        self.assertEqual(values["tier"], "draft")
+        self.assertIn("test_check_skill_frontmatter", values["modules"].split())
+
     def test_a_draft_without_a_changed_file_list_runs_everything(self):
         values = dict(line.split("=", 1) for line in self.run_tool("--event", "pull_request", "--draft", "true"))
         self.assertEqual(values["tier"], "full")
@@ -419,6 +432,31 @@ class CommittedMapping(unittest.TestCase):
         before = {**MAPPING, "paths": {SCRIPT: ["test_hand_added"]}}
         after = select_tests.updated(before, {SCRIPT: ["test_check_task"], "tools/new.py": ["test_new"], "x": []})
         self.assertEqual(after["paths"], {SCRIPT: ["test_check_task", "test_hand_added"], "tools/new.py": ["test_new"]})
+
+    def test_every_skill_file_selects_the_frontmatter_check_and_the_docs_modules(self):
+        skills = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
+        found = sorted(f"plugins/engineering-loop/skills/{name}/SKILL.md" for name in os.listdir(skills)
+                       if os.path.isfile(os.path.join(skills, name, "SKILL.md")))
+        self.assertIn(SKILL, found)
+        for path in found:
+            result = plan(changed=[path])
+            self.assertEqual(result["tier"], "draft", path)
+            wanted = {"test_check_skill_frontmatter"} | set(MAPPING["docs"]["modules"]) | set(MAPPING["core"])
+            self.assertLessEqual(wanted, set(result["modules"]), path)
+
+    def test_every_test_module_that_reads_a_skill_file_is_mapped_from_every_skill_file(self):
+        readers = set()
+        for name in os.listdir(os.path.join(ROOT, "tests")):
+            if name.startswith("test_") and name.endswith(".py"):
+                with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as handle:
+                    if "SKILL.md" in handle.read():
+                        readers.add(name[:-3])
+        self.assertIn("test_check_skill_frontmatter", readers)
+        skills = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
+        for name in sorted(os.listdir(skills)):
+            path = f"plugins/engineering-loop/skills/{name}/SKILL.md"
+            if os.path.isfile(os.path.join(ROOT, path)):
+                self.assertEqual(sorted(readers - set(MAPPING["paths"].get(path, []))), [], path)
 
     def test_the_core_set_and_the_docs_set_are_lists_of_unique_modules(self):
         for names in (MAPPING["core"], MAPPING["docs"]["modules"]):
