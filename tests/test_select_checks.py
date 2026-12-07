@@ -1,13 +1,11 @@
 """Tests for select_checks.py: check packs picked from the plan and from the real diff."""
 import os
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
-
-try:
-    import resource
-except ImportError:  # Windows
-    resource = None
 
 from helpers import SCRIPTS, SYMLINKS, RepoCase, can_symlink, run_script, write
 
@@ -28,6 +26,44 @@ PLAN = """# Plan 001: Export
 ### T03: sign-in page
 - Sizing: files [3: src/auth/login.py, web/pages/login.html, package.json] · module [src/auth] · public interface [no] · data or migration [no] · config or CI [no] → [full]
 """
+
+
+LAUNCHER = """
+import os, resource, runpy, sys
+script, report = sys.argv[1], sys.argv[2]
+sys.argv = [script] + sys.argv[3:]
+sys.path.insert(0, os.path.dirname(script))
+code = 0
+try:
+    runpy.run_path(script, run_name="__main__")
+except SystemExit as stop:
+    code = stop.code if isinstance(stop.code, int) else (0 if stop.code is None else 1)
+sys.stdout.flush()
+with open("/proc/self/status", encoding="ascii") as handle:
+    own = next(int(line.split()[1]) for line in handle if line.startswith("VmHWM:"))
+kids = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+with open(report, "w", encoding="ascii") as handle:
+    handle.write(f"{max(own, kids)}")
+os._exit(code)
+"""
+
+
+def run_measured(*args, env=None):
+    """Run select_checks.py in a small launcher; return (exit code, stdout, stderr, seconds, peak RSS in KB).
+
+    The peak is the script's own high-water mark or its git child's, whichever is larger: read inside the launcher,
+    because a child forked from this large test process would report this process's size.
+    """
+    with tempfile.TemporaryDirectory() as folder:
+        report = os.path.join(folder, "peak")
+        start = time.monotonic()
+        result = subprocess.run([sys.executable, "-c", LAUNCHER, os.path.join(SCRIPTS, "select_checks.py"), report,
+                                 *args], capture_output=True, text=True, env={**os.environ, **(env or {})},
+                                check=False)
+        seconds = time.monotonic() - start
+        with open(report, encoding="ascii") as handle:
+            peak = int(handle.read())
+    return result.returncode, result.stdout, result.stderr, seconds, peak
 
 
 class SelectChecks(RepoCase):
@@ -397,14 +433,11 @@ class SelectChecks(RepoCase):
         """Make a manifest with make(path), run `plan` on it, and assert exit 2 naming it, fast and small."""
         path = os.path.join(self.specs, "bad-plan.md")
         make(path)
-        start = time.monotonic()
-        code, out, err = run_script("select_checks.py", "plan", path, "--repo", self.repo, env=self.env)
-        seconds = time.monotonic() - start
+        code, out, err, seconds, rss = run_measured("plan", path, "--repo", self.repo, env=self.env)
         self.assertEqual(code, 2, out + err)
         self.assertIn(path, err)
         self.assertLess(seconds, 2)
-        if resource:
-            self.assertLess(resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss, 200 * 1024)
+        self.assertLess(rss, 200 * 1024)
 
     def test_a_sparse_manifest_over_the_cap_cannot_be_checked(self):
         def make(path):
@@ -424,21 +457,107 @@ class SelectChecks(RepoCase):
         self.cannot_check(os.mkdir)
 
     @unittest.skipUnless(SYMLINKS_OK, "needs symbolic links")
-    def test_a_manifest_that_links_to_a_regular_file_cannot_be_checked(self):
-        self.cannot_check(lambda path: os.symlink(self.plan, path))
+    def test_a_manifest_that_links_to_a_regular_file_outside_the_checkout_cannot_be_checked(self):
+        outside = write(tempfile.mkdtemp(), "plan.md", PLAN)
+        self.addCleanup(shutil.rmtree, os.path.dirname(outside))
+        self.cannot_check(lambda path: os.symlink(outside, path))
 
-    @unittest.skipUnless(os.path.exists("/dev/zero") and SYMLINKS_OK, "needs /dev/zero and symbolic links")
-    def test_an_untracked_link_to_dev_zero_in_the_diff_cannot_be_checked(self):
-        os.symlink("/dev/zero", os.path.join(self.repo, "zero.txt"))
-        code, out, err = self.diff()
-        self.assertEqual(code, 2, out + err)
-        self.assertIn("zero.txt", err)
+    @unittest.skipUnless(SYMLINKS_OK, "needs symbolic links")
+    def test_a_plan_or_settings_file_that_links_to_a_regular_file_inside_the_checkout_is_read(self):
+        os.symlink(self.plan, os.path.join(self.specs, "linked-plan.md"))
+        code, out, err = run_script("select_checks.py", "plan", os.path.join(self.specs, "linked-plan.md"),
+                                    "--task", "T01", "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("checks T01 (plan):", out)
+        real = write(self.specs, "sub/settings.md", "- Sensitive paths: [src/billing/*]\n")
+        os.symlink(real, os.path.join(self.specs, "settings-link.md"))
+        write(self.repo, "src/billing/new.py", "x = 1\n")
+        code, out, err = self.diff("--settings", os.path.join(self.specs, "settings-link.md"))
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("security", out)
 
     def test_a_manifest_just_under_the_cap_is_still_read(self):
         path = write(self.specs, "big-plan.md", PLAN + "x" * (select_checks.MAX_BYTES - len(PLAN.encode("utf-8"))))
         code, out, err = run_script("select_checks.py", "plan", path, "--task", "T01", "--repo", self.repo, env=self.env)
         self.assertEqual(code, 0, out + err)
         self.assertIn("checks T01 (plan):", out)
+
+    QUIET = "checks (diff): none\nsecurity reviewer agent: no\n"
+
+    def quiet(self):
+        """Run the diff, assert exit 0, no area and a stdout equal to main's, and return its stderr."""
+        code, out, err = self.diff()
+        self.assertEqual((code, out), (0, self.QUIET), out + err)
+        return err
+
+    def test_a_3_mb_untracked_json_lock_is_read_and_the_run_goes_on(self):
+        write(self.repo, "lock.json", '{"a": "' + "x" * (3 * 1024 * 1024) + '"}\n')
+        self.assertIn("not read: lock.json: beyond 2 MB", self.quiet())
+
+    def test_an_untracked_text_file_one_byte_over_the_cap_is_read_to_the_cap_with_a_note(self):
+        write(self.repo, "big.txt", "x" * select_checks.MAX_BYTES + "y")
+        self.assertIn("not read: big.txt: beyond 2 MB", self.quiet())
+
+    def test_an_untracked_text_file_at_the_cap_has_no_note(self):
+        write(self.repo, "edge.txt", "x" * select_checks.MAX_BYTES)
+        self.assertEqual(self.quiet(), "")
+
+    def test_the_first_2_mb_of_an_over_cap_text_file_still_select_an_area(self):
+        write(self.repo, "big.txt", "verify_password(user)\n" + "x" * select_checks.MAX_BYTES)
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("- security: big.txt adds: verify_password(user)", out)
+
+    def test_a_5_mb_binary_untracked_modified_or_committed_does_not_stop_the_run(self):
+        binary = b"\x89PNG\0" + b"\x01" * (5 * 1024 * 1024)
+        with open(os.path.join(self.repo, "pic.png"), "wb") as handle:
+            handle.write(binary)
+        self.assertIn("not read: pic.png: binary, beyond 2 MB", self.quiet())
+        base = self.commit("add the picture")
+        with open(os.path.join(self.repo, "pic.png"), "wb") as handle:
+            handle.write(binary + b"\x02")
+        code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--repo", self.repo, env=self.env)
+        self.assertEqual((code, out), (0, self.QUIET), out + err)
+        code, out, err = run_script("select_checks.py", "diff", "--base", self.base, "--head", base, "--repo",
+                                    self.repo, env=self.env)
+        self.assertEqual((code, out), (0, self.QUIET), out + err)
+
+    @unittest.skipUnless(SYMLINKS_OK, "needs symbolic links")
+    def test_untracked_links_to_a_file_a_folder_and_nothing_do_not_stop_the_run(self):
+        os.symlink("guard.py", os.path.join(self.repo, "src/reports/link.py"))
+        os.symlink("reports", os.path.join(self.repo, "src/folder-link"))
+        os.symlink("missing.py", os.path.join(self.repo, "dangling.py"))
+        code, out, err = self.diff()
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("security: src/reports/link.py adds: verify_password(user)", out)
+
+    @unittest.skipUnless(os.path.exists("/dev/zero") and SYMLINKS_OK, "needs /dev/zero and symbolic links")
+    def test_an_untracked_link_to_dev_zero_is_noted_not_read(self):
+        os.symlink("/dev/zero", os.path.join(self.repo, "zero.txt"))
+        self.assertIn("not read: zero.txt: a symbolic link to a file outside the checkout", self.quiet())
+
+    def test_a_tracked_file_changed_by_150_mb_is_noted_not_diffed_in_memory(self):
+        write(self.repo, "src/billing/huge.txt", "x\n")
+        base = self.commit("a small file")
+        write(self.repo, "src/billing/huge.txt", "".join(f"line {number}\n" for number in range(14_000_000)))
+        code, out, err, seconds, rss = run_measured("diff", "--base", base, "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 0, out + err)
+        self.assertIn("not read: src/billing/huge.txt: beyond 2 MB", err)
+        self.assertLess(seconds, 20)
+        self.assertLess(rss, 200 * 1024)
+
+    def test_a_git_diff_over_32_mb_cannot_be_checked_quickly_and_in_little_memory(self):
+        names = [f"src/many/file{number}.txt" for number in range(14)]
+        for name in names:
+            write(self.repo, name, "x\n")
+        base = self.commit("small files")
+        for name in names:
+            write(self.repo, name, "".join(f"line {number}\n" for number in range(280_000)))
+        code, out, err, seconds, rss = run_measured("diff", "--base", base, "--repo", self.repo, env=self.env)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("the git diff is over 32 MB", err)
+        self.assertLess(seconds, 10)
+        self.assertLess(rss, 200 * 1024)
 
 
 if __name__ == "__main__":

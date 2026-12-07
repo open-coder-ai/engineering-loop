@@ -7,6 +7,8 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
+import threading
 
 import loop_paths
 import check_sizing
@@ -25,29 +27,59 @@ SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 MAX_BYTES = 2 * 1024 * 1024
 
 
-def read_text(path, lenient=False):
-    """Return a file's text; stop (cannot check) naming it when it is a link, not a regular file or over 2 MB.
+class NotRead(Exception):
+    """A file that is a link, not a regular file or unreadable; the text says why."""
 
-    A bad byte becomes U+FFFD when lenient, else it stops too; CRLF and CR read as LF, as a text-mode open does.
+
+ROOTS = []
+
+
+def inside(path, roots):
+    """Say whether a resolved path lies in or under one of the folders."""
+    return any(os.path.commonpath([path, root]) == root for root in roots)
+
+
+def read_capped(path):
+    """Return (bytes, beyond_cap) for a regular file, reading at most 2 MB; raise NotRead when it is not one.
+
+    A symbolic link is followed only when its resolved target lies under the link's own folder or a registered root,
+    and the target is then opened with the same checks; the descriptor, not the path, says whether it is regular.
     """
+    if os.path.islink(path):
+        target = os.path.realpath(path)
+        roots = [os.path.realpath(os.path.dirname(os.path.abspath(path))), *ROOTS]
+        if not inside(target, roots):
+            raise NotRead("a symbolic link to a file outside the checkout")
+        path = target
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
-        stop(f"cannot read {path}: {error.strerror}")
+        raise NotRead(error.strerror or "cannot be opened") from error
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            stop(f"cannot check {path}: it is not a regular file")
+            raise NotRead("not a regular file")
         with os.fdopen(descriptor, "rb", closefd=False) as handle:
             data = handle.read(MAX_BYTES + 1)
     except OSError as error:
-        stop(f"cannot read {path}: {error.strerror}")
+        raise NotRead(error.strerror or "cannot be read") from error
     finally:
         os.close(descriptor)
-    if len(data) > MAX_BYTES:
+    return data[:MAX_BYTES], len(data) > MAX_BYTES
+
+
+def read_text(path):
+    """Return a file's text; stop (cannot check) naming it when it is not a regular file, or over 2 MB, or not UTF-8.
+
+    CRLF and CR read as LF, as a text-mode open does.
+    """
+    try:
+        data, beyond = read_capped(path)
+    except NotRead as error:
+        stop(f"cannot check {path}: {error}")
+    if beyond:
         stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
-    text = data.decode("utf-8", errors="replace") if lenient else decode(path, data)
-    return text.replace("\r\n", "\n").replace("\r", "\n")
+    return decode(path, data).replace("\r\n", "\n").replace("\r", "\n")
 
 
 def decode(path, data):
@@ -215,18 +247,72 @@ def header_path(text, prefix):
     return name[len(prefix):] if name.startswith(prefix) else None
 
 
+MAX_DIFF_BYTES = 32 * 1024 * 1024
+DIFF_SECONDS = 60
+
+
+def bounded_git(argv):
+    """Return a git command's stdout as text, read up to 32 MiB within 60 s; stop (cannot check) beyond either.
+
+    The caller makes git treat a file over 4 MB as binary, so one huge file is never diffed in memory.
+    """
+    late = threading.Event()
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors)
+
+        def expire():
+            late.set()
+            process.kill()
+
+        timer = threading.Timer(DIFF_SECONDS, expire)
+        timer.start()
+        try:
+            data = process.stdout.read(MAX_DIFF_BYTES + 1)
+            if len(data) > MAX_DIFF_BYTES:
+                process.kill()
+        finally:
+            timer.cancel()
+            process.stdout.close()
+            process.wait()
+        errors.seek(0)
+        message = errors.read().decode("utf-8", errors="replace").strip()
+    if len(data) > MAX_DIFF_BYTES:
+        stop(f"cannot check: the git diff is over {MAX_DIFF_BYTES // 1024 // 1024} MB")
+    if late.is_set():
+        stop(f"cannot check: the git diff took over {DIFF_SECONDS} s")
+    if process.returncode != 0:
+        stop(f"git diff: {message}")
+    return data.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def unseen_lines(repo, name):
+    """Return the added lines of a file the diff has no text for; a file it cannot read is noted, not an error."""
+    full = os.path.join(repo, name)
+    if not os.path.lexists(full):
+        return []
+    try:
+        data, beyond = read_capped(full)
+    except NotRead as error:
+        print(f"not read: {name}: {error}", file=sys.stderr)
+        return []
+    if beyond:
+        if b"\0" in data:
+            print(f"not read: {name}: binary, beyond 2 MB", file=sys.stderr)
+            return []
+        print(f"not read: {name}: beyond 2 MB", file=sys.stderr)
+    text = data.decode("utf-8", errors="replace")
+    return [(name, "adds", row.rstrip("\n")) for row in io.StringIO(text, newline=None)]
+
+
 def changed_lines(repo, base, head, files):
-    """Return (path, 'adds' or 'removes', line) for every line the diff changes, reading new untracked files whole."""
+    """Return (path, 'adds' or 'removes', line) for every line the diff changes, plus the work-tree lines of a file it
+    shows no text for (an untracked file, or a binary one)."""
     revisions = [base, head] if head else [base]
-    result = subprocess.run(
-        ["git", "-c", "core.quotepath=off", "-C", repo, "diff", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/",
-         "-U0", "--no-renames", *revisions],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-    )
-    if result.returncode != 0:
-        stop(f"git diff: {result.stderr.strip()}")
+    output = bounded_git(
+        ["git", "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, "diff", "--no-ext-diff",
+         "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", *revisions])
     lines, old, new, seen, header = [], None, None, set(), False
-    for line in result.stdout.split("\n"):
+    for line in output.split("\n"):
         line = line.removesuffix("\r")
         if line.startswith("diff --git "):
             old, new, header = None, None, True
@@ -243,10 +329,7 @@ def changed_lines(repo, base, head, files):
             lines.append((old, "removes", line[1:]))
     for name in files:
         if name not in seen:
-            full = os.path.join(repo, name)
-            if os.path.lexists(full):
-                text = read_text(full, lenient=True)
-                lines += [(name, "adds", row.rstrip("\n")) for row in io.StringIO(text, newline=None)]
+            lines += unseen_lines(repo, name)
     return lines
 
 
@@ -383,6 +466,7 @@ def main(argv=None):
         sub.add_argument("--project-checks", help="the project's check packs (default: project/checks/ in the project "
                                                   "folder, when there is one)")
     args = parser.parse_args(argv)
+    ROOTS.append(os.path.realpath(args.repo))
     return args.run(args)
 
 
