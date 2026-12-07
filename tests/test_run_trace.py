@@ -329,6 +329,35 @@ class Secrets(Case):
     def test_no_tail_of_a_secret_is_printed_from_a_result(self):
         self.assertEqual(self.leaked("result"), [])
 
+    def quoted_leaks(self, where):
+        """Return the keys whose second half is printed when the key and the value are both quoted."""
+        keys = ["api" + "_key", "client" + "_secret", "pass" + "word", "secret" + "_key", "auth" + "_token",
+                "access" + "_token", "refresh" + "_token", "aws_secret" + "_access_key"]
+        rows, halves = [], []
+        for number, key in enumerate(keys):
+            first, second = "aB3dE5gH7jK9mN1pQ3sT", "xY4zA6bC8dE0fG2hJ4kL"
+            text = '{"' + key + '": "' + first + " " + second + '"} end'
+            rows += (call("2026-01-01T00:00:00Z", number, text, "ok") if where == "command"
+                     else call("2026-01-01T00:00:00Z", number, "ls", text, True))
+            halves.append(second[-8:])
+        self.transcript(rows)
+        out = self.summary("--session", "s1")[1]
+        return [key for key, half in zip(keys, halves) if half in out]
+
+    def test_a_quoted_key_with_a_value_holding_a_space_is_removed_to_the_closing_quote(self):
+        self.assertEqual(self.quoted_leaks("command"), [])
+        self.assertEqual(self.quoted_leaks("result"), [])
+
+    def test_an_escaped_quote_inside_a_quoted_value_does_not_end_it(self):
+        value = "aB3dE5gH7jK9mN1pQ3sT" + '\\"' + "xY4zA6bC8dE0fG2hJ4kL"
+        self.transcript(call("2026-01-01T00:00:00Z", 1, 'x = {"api' + '_key": "' + value + '"} end', "ok"))
+        self.assertNotIn("bC8dE0fG2hJ4kL", self.summary("--session", "s1")[1])
+
+    def test_a_zero_width_character_inside_a_token_does_not_hide_it(self):
+        token = "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
+        self.transcript(call("2026-01-01T00:00:00Z", 1, "echo " + token[:10] + "\u200b" + token[10:], "ok"))
+        self.assertNotIn(token[-10:], self.summary("--session", "s1")[1])
+
     def test_a_private_key_is_removed_from_header_to_footer_or_to_the_end(self):
         body = "MIIEowIBAAKC" + "AQEA" + "7" * 40
         head, foot = "-----BEGIN " + "RSA PRIV" + "ATE KEY-----", "-----END " + "RSA PRIV" + "ATE KEY-----"
@@ -424,6 +453,38 @@ class Labels(Case):
             self.assertTrue(run_trace.GATE.match(line), line[:60])
         self.assertTrue(run_trace.GATE.match(loop_gate.stuck_refusal("x")))
 
+    def gate_strings(self):
+        """Return every gate string the tests can read: the constants and the prefixes in the scripts' source."""
+        forms = {loop_gate.UNREADABLE_INPUT, loop_gate.POWERSHELL_REFUSAL, loop_gate.stuck_refusal("x"),
+                 refused_mode(), person_step.mode_refusal(None)}
+        for path in glob.glob(os.path.join(SCRIPTS, "*.py")):
+            with open(path, encoding="utf-8") as handle:
+                forms.update(re.findall(r'f?"((?:Engineering loop: |cannot check: )[^"{\\]{0,40})', handle.read()))
+        return sorted(forms)
+
+    def test_every_gate_string_behind_a_hook_label_is_a_gate_refusal(self):
+        forms = self.gate_strings()
+        self.assertGreaterEqual(len(forms), 15)
+        for label in ("PreToolUse:Bash hook error: ", "PreToolUse:Bash hook error: [python3 gate.py claude_code]: ",
+                      "PostToolUse:Edit hook error: "):
+            lines = [label + form for form in forms]
+            self.assertEqual([line[:70] for line, kind in zip(lines, self.kinds(lines)) if kind != "gate refusal"], [])
+
+    def test_a_search_of_the_repos_own_strings_is_an_ordinary_error(self):
+        lines = ['plugins/engineering-loop/scripts/loop_gate.py:168:UNREADABLE_INPUT = ("Engineering loop: refused.\\n"',
+                 'grep: Engineering loop: refused. found in 3 files', 'rg "Engineering loop: refused" scripts: no match',
+                 "error: pattern 'cannot check:' not found", "Exit code 1\nEngineering loop: refused.",
+                 "the hook said: Engineering loop: refused.", "PreToolUse:Bash hook error", "hook error: nothing",
+                 "log: PreToolUse:Bash hook error: Engineering loop: refused.",
+                 "tests/test_x.py:9: assert 'cannot check:' in out", "sed: -e expression: cannot check: x"]
+        self.assertEqual([line for line, kind in zip(lines, self.kinds(lines)) if kind != "error"], [])
+
+    def test_the_auto_mode_classifier_denial_is_a_denial(self):
+        line = "Permission for this action was denied by the Claude Code auto mode classifier. Reason: x"
+        self.assertEqual(self.kind(line), "denied")
+        self.assertEqual(self.kind("grep: Permission for this action was denied by the Claude Code auto mode classifier"),
+                         "error")
+
     def test_a_non_error_result_is_never_labelled(self):
         for line in (self.DENIALS[0], loop_gate.UNREADABLE_INPUT):
             self.transcript(call("2026-01-01T00:00:00Z", 1, "x", line))
@@ -452,6 +513,16 @@ class Hostile(Item):
         os.symlink(outside, os.path.join(folder, "001-x"))
         self.assertEqual(self.summary("--item", "W012", folder, "--write")[0], 2)
         self.assertEqual(os.listdir(outside), [])
+
+    def test_a_spec_that_names_an_existing_file_is_exit_two_without_a_traceback(self):
+        self.transcript(call("2026-01-01T00:00:00Z", 1, "ls", "a"))
+        folder = self.project({"session_ids": ["s1"], "spec": "001-x"})
+        with open(os.path.join(folder, "001-x"), "w", encoding="utf-8") as handle:
+            handle.write("not a folder")
+        code, out, err = self.summary("--item", "W012", folder, "--write")
+        self.assertEqual(code, 2)
+        self.assertIn("cannot check", err)
+        self.assertNotIn("Traceback", err)
 
     def test_a_session_with_no_transcript_among_several_is_named_and_counted(self):
         self.transcript(call("2026-01-01T00:00:00Z", 1, "ls", "a"))

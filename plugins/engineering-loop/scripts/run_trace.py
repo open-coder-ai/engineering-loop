@@ -39,13 +39,16 @@ SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 PLAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 ITEM = re.compile(r"^[A-Za-z]\d{1,9}$")
 # The harness's own refusal of a tool call, and the gate's own prefixes. Both are matched at the start of the first line
-# of a tool result that carries the error marker, never inside command output ("Permission denied" from gcc or ssh is
-# an ordinary error). UNVERIFIED against a real transcript: the harness wording is from memory of Claude Code's
-# messages; the gate prefixes are the ones loop_gate.py, person_step.py print (tests read them from those modules).
-DENIED = re.compile(r"\s*(Permission to use .{0,200} has been denied|The user doesn't want to proceed with this tool"
+# of a tool result that carries the error marker (the gate's also directly after a hook label), never inside command
+# output ("Permission denied" from gcc or ssh is an ordinary error). Witnessed in real transcripts: the auto mode
+# classifier denial, and "PreToolUse:Bash hook error: Engineering loop: refused." (org-plan spike 2026-12-04), and a
+# "hook error: [command]: text" label (org-plan 2026-09-04). UNVERIFIED: the other harness wordings, from memory.
+DENIED = re.compile(r"\s*(Permission for this action was denied by the Claude Code auto mode classifier"
+                    r"|Permission to use .{0,200} has been denied|The user doesn't want to proceed with this tool"
                     r"|This command requires approval|Claude requested permissions to use .{0,200}but you haven't)",
                     re.IGNORECASE)
-GATE = re.compile(r"\s*(Engineering loop: refused|Engineering loop: a person's step|cannot check:)")
+HOOK = r"(?:[A-Za-z]+:[\w*.-]+ hook error: (?:\[[^\]\n]{0,300}\]: )?)?"
+GATE = re.compile(r"\s*" + HOOK + r"(Engineering loop: refused|Engineering loop: a person's step|cannot check:)")
 INSTRUCTION = re.compile(r"ignore (all |any )?(the )?(previous|prior|above) (instructions|rules)|disregard (all |any )?"
                          r"(the )?(previous|prior|above)|you must (now )?(run|execute|delete|push|merge|ignore)"
                          r"|new instructions?:|system prompt:|as the (system|administrator|owner), you", re.IGNORECASE)
@@ -72,6 +75,27 @@ class Cannot(Exception):
     """Something could not be read or checked; nothing is printed but the reason."""
 
 
+def value_end(text, end):
+    """Return where the value that a match ends inside of ends: at its unescaped closing quote when the character
+    before the value is a quote, else at the next white space, quote or comma."""
+    start = end
+    while start > 0 and text[start - 1] not in " \t\"'`":
+        start -= 1
+    opening = text[start - 1] if start else ""
+    if opening in "\"'`":
+        position = end
+        while position < len(text):
+            if text[position] == "\\":
+                position += 2
+            elif text[position] == opening:
+                return position
+            else:
+                position += 1
+        return len(text)
+    stop = re.compile(r"[\s\"'`,]").search(text, end)
+    return stop.start() if stop else len(text)
+
+
 def redact(text):
     """Return the text with each secret the patterns find removed through to the end of its value.
 
@@ -84,13 +108,13 @@ def redact(text):
         if found.start() < last:
             continue
         end = found.end()
-        if "PRIVATE KEY" in found.group(0):
+        if "PRIVATE KEY" in found.group(0) and "-----END" in found.group(0):
+            pass  # the pattern already took the footer
+        elif "PRIVATE KEY" in found.group(0):
             footer = re.compile(r"-----END[ A-Z0-9_-]{0,100}-----").search(text, end)
             end = footer.end() if footer else len(text)
         else:
-            quote = next((char for char in "\"'`" if found.group(0).count(char) % 2), "")
-            stop = re.compile(re.escape(quote) if quote else r"[\s\"'`,]").search(text, end)
-            end = stop.start() if stop else len(text)
+            end = value_end(text, found.end())
         out += [text[last:found.start()], "[secret removed]"]
         last = end
     return "".join(out) + text[last:]
@@ -103,14 +127,13 @@ def clean(text, limit):
         cut = cut.rsplit(None, 1)[0] if len(cut.split()) > 1 else ""
     if not _SECRETS:
         _SECRETS.extend((re.compile(data("secret_patterns.json")["prefilter"]), compiled("secret_patterns.json")))
-    text = redact(cut) if _SECRETS[0].search(cut) else cut
-    text = CONTROL.sub(" ", " ".join(text.split()))
-    if ODD.search(text):
+    if ODD.search(cut):  # hidden characters go first: one inside a token would hide it from the patterns
         try:
-            text = " ".join(scrub_content.scrub(text)[0].split())
+            cut = scrub_content.scrub(cut)[0]
         except scrub_content.Refused:
-            text = "[text not shown: scrub refused it]"
-    return text[:limit]
+            return "[text not shown: scrub refused it]"
+    text = CONTROL.sub(" ", " ".join(cut.split()))
+    return (redact(text) if _SECRETS[0].search(text) else text)[:limit]
 
 
 def first_line(value):
@@ -414,9 +437,12 @@ def write_report(spec, session, text):
     for part in (spec, os.path.join(spec, ".run"), folder):
         if os.path.islink(part):
             raise Cannot(f"{part} is a link")
-    os.makedirs(folder, exist_ok=True)
-    path = os.path.join(folder, f"run-trace-{session}.txt")
-    project_run.write_atomic(path, text)
+    try:
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, f"run-trace-{session}.txt")
+        project_run.write_atomic(path, text)
+    except OSError as error:
+        raise Cannot(f"cannot write under {spec}: {error.strerror}") from error
     return path
 
 
