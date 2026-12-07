@@ -1,10 +1,8 @@
 """G-07: the listing of project check packs in check_backlog.py is bounded and reads only regular files."""
 import os
-import resource
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from unittest import mock
 
@@ -16,7 +14,7 @@ import check_backlog  # noqa: E402
 
 REAL_PACKS = os.path.join(os.path.dirname(SCRIPTS), "skills", "rules", "checks")
 CAP = 800  # the largest real pack folder (8 entries) times 100
-MANY = 1_000_000
+MANY = 1_000_000  # the fake listing's length
 CHILD = """
 import resource, sys, time
 sys.path.insert(0, sys.argv[1])
@@ -67,15 +65,33 @@ class Listing(Folder):
         real = len(os.listdir(REAL_PACKS))
         self.assertEqual((real, check_backlog.PACK_CAP), (8, real * 100))
 
-    def test_a_million_entries_stop_at_the_cap_naming_the_folder_and_the_cap(self):
-        for number in range(MANY):
-            os.close(os.open(os.path.join(self.packs, f"p{number}.txt"), os.O_CREAT | os.O_WRONLY))
+    def test_a_real_folder_one_over_the_cap_stops_naming_the_folder_and_the_cap(self):
+        for number in range(CAP + 1):
+            write(self.folder, f"checks/p{number}.txt", "x")
         code, lines, seconds, peak = self.run_in_child(self.folder)
-        print(f"1M entries: exit {code}, {seconds} s, peak {peak} MB", file=sys.stderr)
         self.assertEqual(code, 2, lines)
         self.assertIn(f"cannot check {self.packs}: more than {CAP} entries", "\n".join(lines))
-        self.assertLess(seconds, 5)
-        self.assertLess(peak, 100)
+        self.assertLess(seconds, 2)
+
+    def test_a_million_fake_entries_are_not_consumed_past_the_cap_plus_one(self):
+        taken = []
+
+        class Fake:
+            def __init__(self, number):
+                self.name = f"p{number}.txt"
+                taken.append(number)
+
+        class Listing:
+            def __enter__(self):
+                return (Fake(number) for number in range(MANY))
+
+            def __exit__(self, *error):
+                return False
+
+        with mock.patch.object(check_backlog.os, "scandir", return_value=Listing()):
+            with self.assertRaises(SystemExit) as stopped:
+                check_backlog.pack_entries(self.packs)
+        self.assertEqual((stopped.exception.code, len(taken)), (2, CAP + 1))
 
     def test_a_folder_at_the_cap_still_passes(self):
         for number in range(CAP - 1):
