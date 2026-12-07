@@ -4,7 +4,7 @@ import subprocess
 import tempfile
 import unittest
 
-from helpers import RepoCase, run_script, write
+from helpers import RepoCase, can_symlink, run_script, write
 
 
 _REPO = []
@@ -463,6 +463,97 @@ class PlanTasks(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertRegex(out, r"check packs \(as planned\): .*api\.md, .*security\.md")
         self.assertIn("security reviewer agent: yes", out)
+
+
+TODAY = """
+## How it works today
+{lines}
+"""
+
+
+class ListedFilesExist(unittest.TestCase):
+    """check_coverage.py --stage plan: each file '## How it works today' lists as existing is in the checkout."""
+
+    def setUp(self):
+        """Build a checkout with a few files, a folder and a folder with a space in its name."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.repo = os.path.join(folder.name, "repo")
+        for name in ("src/export.py", "docs/my notes.md", "src/lib/inner.py", "tests/test_export.py"):
+            write(self.repo, name, "x\n")
+        self.specs = os.path.join(folder.name, "specs")
+
+    def run_plan(self, lines, tasks=TASKS):
+        """Run the plan stage for a plan whose 'How it works today' holds the lines; return (code, out, err)."""
+        write(self.specs, "spec.md", SPEC)
+        title, rest = PLAN.split("\n", 1)
+        write(self.specs, "plan.md", title + "\n" + TODAY.format(lines=lines) + rest + tasks)
+        return run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo, cwd=self.specs)
+
+    def test_a_listed_file_that_is_missing_is_refused_with_file_and_line(self):
+        code, out, _ = self.run_plan("- `src/export.py` writes rows\n- src/missing.py reads them")
+        self.assertEqual(code, 1, out)
+        self.assertIn("plan.md line 5: src/missing.py is listed as existing but is not in the checkout", out)
+        self.assertNotIn("src/export.py is listed", out)
+
+    def test_a_file_the_plan_creates_is_not_required(self):
+        code, out, _ = self.run_plan("- src/export.py exists\n- src/csv_writer.py is new\n- `src/more.py` (creates it)")
+        self.assertEqual(code, 0, out)
+
+    def test_a_file_only_a_task_names_is_not_required(self):
+        code, out, _ = self.run_plan("- `src/export.py`", TASKS.replace("src/export.py, tests", "src/brand_new.py, tests"))
+        self.assertEqual(code, 0, out)
+
+    def test_a_path_with_spaces_a_dot_prefix_and_a_trailing_slash(self):
+        code, out, _ = self.run_plan("- `docs/my notes.md`\n- ./src/export.py\n- `src/lib/`\n- `./tests/`")
+        self.assertEqual(code, 0, out)
+        code, out, _ = self.run_plan("- `docs/other notes.md`\n- `src/export.py/`")
+        self.assertEqual(code, 1, out)
+        self.assertIn("docs/other notes.md is listed as existing", out)
+        self.assertIn("src/export.py/ is listed as a folder but is not one", out)
+
+    def test_a_directory_without_a_slash_exists_and_a_missing_one_does_not(self):
+        self.assertEqual(self.run_plan("- `src/lib`")[0], 0)
+        self.assertIn("src/nope", self.run_plan("- `src/nope`")[1])
+
+    def test_a_link_out_of_the_checkout_is_a_finding_and_is_not_read(self):
+        if not can_symlink():
+            self.skipTest("no symlinks here")
+        os.symlink(os.path.dirname(self.repo), os.path.join(self.repo, "src", "out"))
+        os.symlink("loop_b", os.path.join(self.repo, "src", "loop_a"))
+        os.symlink("loop_a", os.path.join(self.repo, "src", "loop_b"))
+        code, out, _ = self.run_plan("- `src/out/specs/spec.md`\n- `src/loop_a`")
+        self.assertEqual(code, 1, out)
+        self.assertIn("src/out/specs/spec.md is a link out of the checkout", out)
+        self.assertIn("src/loop_a is listed as existing", out)
+
+    def test_urls_patterns_absolute_paths_and_prose_are_not_files(self):
+        lines = ("- see https://example.com/docs/page.html and www.example.com/a/b.md\n- and/or, Node.js, e.g. v1.2\n"
+                 "- `tests/*.py`, `src/[name].py`, `/etc/hosts`, `../other/x.py`, `os.path.join`")
+        code, out, _ = self.run_plan(lines)
+        self.assertEqual(code, 0, out)
+        self.assertIn("not checked: tests/*.py", out)
+
+    def test_a_plan_with_no_such_section_passes_and_an_unclosed_fence_cannot_be_checked(self):
+        write(self.specs, "spec.md", SPEC)
+        write(self.specs, "plan.md", PLAN + TASKS)
+        self.assertEqual(run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo)[0], 0)
+        write(self.specs, "plan.md", PLAN + TASKS + "\n```\nnever closed\n")
+        code, _, err = run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo", self.repo)
+        self.assertEqual(code, 2, err)
+        self.assertIn("never closed", err)
+
+    def test_a_repo_that_is_not_a_folder_cannot_be_checked(self):
+        write(self.specs, "spec.md", SPEC)
+        write(self.specs, "plan.md", PLAN + TODAY.format(lines="- src/export.py") + TASKS)
+        code, _, err = run_script("check_coverage.py", self.specs, "--stage", "plan", "--repo",
+                                  os.path.join(self.repo, "no-such"))
+        self.assertEqual(code, 2, err)
+
+    def test_the_verify_stage_does_not_read_the_listed_files(self):
+        write(self.specs, "spec.md", SPEC)
+        write(self.specs, "plan.md", PLAN + TODAY.format(lines="- src/missing.py") + TASKS)
+        self.assertNotIn("src/missing.py", run_script("check_coverage.py", self.specs, "--repo", self.repo)[1])
 
 
 if __name__ == "__main__":

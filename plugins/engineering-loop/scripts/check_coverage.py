@@ -4,12 +4,14 @@ import contextlib
 import io
 import os
 import re
+import stat
 import sys
 
 import select_checks
 import verify_record
 from check_sizing import parse_block, task_id
-from loop_md import console_replace, malformed_ids, read_text, requirement_rows, section, stop, table_rows
+from loop_md import (console_replace, fence_marker, malformed_ids, read_text, requirement_rows, section, stop,
+                     table_rows)
 
 NUMBER = r"\d+(?:\.\d+)*"
 SECTION_START = re.compile(rf"^\s*(?:#{{1,6}}\s+|[-*]\s+)?\**(?:§\s*)?({NUMBER})\**(?:[.):]\s|\s|$)")
@@ -53,6 +55,94 @@ def size_warnings(spec_dir):
     plan = read_text(os.path.join(spec_dir, "plan.md"))
     return [f"warning: spec.md Size names {path}, which plan.md does not mention (update the Size line if the plan "
             "chose other files)" for path in dict.fromkeys(FILE_PATH.findall(size)) if path not in plan]
+
+
+HOW_TODAY = "How it works today"
+MAX_LISTED = 2000  # more paths than this under HOW_TODAY cannot be checked here
+CREATES = re.compile(r"\b(?:new|creates?|created)\b", re.IGNORECASE)
+URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+|\bwww\.\S+")
+EXTENSION = re.compile(r"\.[A-Za-z][A-Za-z0-9]{1,7}$")
+
+
+def line_paths(line):
+    """Return (the paths one line of '## How it works today' names, the pattern-like tokens it skips).
+
+    A path is a backticked token with a '/' (spaces allowed inside the backticks) or a bare token the FILE_PATH reader
+    finds that has a '/' and an extension. URLs, absolute and '..' paths, and tokens with glob, placeholder or code
+    characters are not claims about the checkout and are returned as skipped, not checked.
+    """
+    spans = re.findall(r"`([^`\n]+)`", line)
+    bare = FILE_PATH.findall(URL.sub(" ", re.sub(r"`[^`\n]*`", " ", line)))
+    paths, skipped = [], []
+    for token in [span.strip() for span in spans if "/" in span] + [item for item in bare if "/" in item and
+                                                                    EXTENSION.search(item)]:
+        if URL.match(token):
+            continue
+        if token.startswith(("/", "~")) or ".." in token.split("/") or re.search(r"[*?\[\]{}<>$|;&()=\\]", token):
+            skipped.append(token)
+        elif token not in paths:
+            paths.append(token)
+    return paths, skipped
+
+
+def listed_existing(plan_text):
+    """Return ([(line number in plan.md, path, trailing slash)], skipped tokens) for '## How it works today'.
+
+    This reuses section() and FILE_PATH, the readers the Size warning uses. A line that says a path is new or created
+    names a file the plan makes, so it is not required. An unclosed code fence hides the rest of the plan from
+    section(), so it is "cannot check", never a pass.
+    """
+    fence = None
+    for line in plan_text.splitlines():
+        marker = fence_marker(line, fence)
+        if marker:
+            fence = None if fence else marker
+    if fence:
+        stop("plan.md has a code fence that is never closed, so the files it lists cannot be read")
+    lines, cursor, found, skipped = plan_text.splitlines(), 0, [], []
+    for line in section(plan_text, HOW_TODAY):
+        while cursor < len(lines) and lines[cursor] != line:
+            cursor += 1
+        number, cursor = cursor + 1, cursor + 1
+        if CREATES.search(line):
+            continue
+        paths, more = line_paths(line)
+        found += [(number, path.rstrip("/") or path, path.endswith("/")) for path in paths]
+        skipped += more
+        if len(found) > MAX_LISTED:
+            stop(f"plan.md lists more than {MAX_LISTED} files under '{HOW_TODAY}'; cannot check them")
+    return found, skipped
+
+
+def missing_files(plan_text, repo):
+    """Return (findings, not-checked lines): each file '## How it works today' lists that is not in the checkout.
+
+    Only lstat and stat are used, so a FIFO or a device is never opened. A link whose target is outside the checkout
+    or cannot be resolved is a finding too.
+    """
+    if not os.path.isdir(repo):
+        stop(f"--repo {repo} is not a folder, so the files the plan lists cannot be checked")
+    root = os.path.realpath(repo)
+    found, skipped = listed_existing(plan_text)
+    findings = []
+    for number, path, wants_folder in found:
+        rel = os.path.normpath(path.removeprefix("./"))
+        full = os.path.join(repo, rel)
+        try:
+            os.lstat(full)
+            target = os.path.realpath(full)
+            if os.path.commonpath([root, target]) != root:
+                findings.append(f"plan.md line {number}: {path} is a link out of the checkout (not read)")
+                continue
+            mode = os.stat(full).st_mode
+        except (OSError, ValueError):
+            findings.append(f"plan.md line {number}: {path} is listed as existing but is not in the checkout "
+                            "(if the plan creates it, say so on that line: 'new')")
+            continue
+        if wants_folder and not stat.S_ISDIR(mode):
+            findings.append(f"plan.md line {number}: {path}/ is listed as a folder but is not one")
+    return findings, [f"not checked: {token} (a pattern or a path outside the checkout)"
+                      for token in dict.fromkeys(skipped)]
 
 
 def entry_field(text, name):
@@ -329,8 +419,12 @@ def main(argv=None):
     packs = []
     plan_path = os.path.join(args.spec_dir, "plan.md")
     if args.stage == "plan" and os.path.exists(plan_path):
-        more, packs = task_findings(read_text(plan_path), args.repo)
-        findings += more
+        plan_text = read_text(plan_path)
+        more, packs = task_findings(plan_text, args.repo)
+        absent, not_checked = missing_files(plan_text, args.repo)
+        findings += more + absent
+        for line in not_checked:
+            print(line)
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
     for warning in size_warnings(args.spec_dir) if args.stage == "plan" else []:
         print(warning)
