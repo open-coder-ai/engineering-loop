@@ -27,6 +27,7 @@ MAX_LINE = 8 * 1024 * 1024  # a row longer than this is not read
 MAX_FILE = 1 << 30  # bytes read from one transcript
 MAX_FILES = 200
 MAX_SECONDS = 300
+MAX_NOTES = 50  # lines of not-read notes kept; the rest are counted
 MAX_ROWS = 200000  # tool rows printed; the counts below cover every row
 SHOW = 120  # characters of a command or path in a row
 RESULT = 200  # characters of an error line
@@ -35,11 +36,16 @@ REPEATS = 3
 LAST = 20
 KEEP = 2000  # characters of a text looked at before it is cut
 SESSION = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
+PLAIN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 ITEM = re.compile(r"^[A-Za-z]\d{1,9}$")
-DENIED = re.compile(r"permission (to use .{0,80} )?(has been )?denied|requires? (user )?approval"
-                    r"|doesn't want to proceed|was denied|not allowed to use|permission request", re.IGNORECASE)
-GATE = re.compile(r"loop_gate|gate refus|refused by (the )?gate|blocked by (a )?(pre|hook)|PreToolUse.{0,40}"
-                  r"(hook|block|denied)|hook (error|blocked)", re.IGNORECASE)
+# The harness's own refusal of a tool call, and the gate's own prefixes. Both are matched at the start of the first line
+# of a tool result that carries the error marker, never inside command output ("Permission denied" from gcc or ssh is
+# an ordinary error). UNVERIFIED against a real transcript: the harness wording is from memory of Claude Code's
+# messages; the gate prefixes are the ones loop_gate.py, person_step.py print (tests read them from those modules).
+DENIED = re.compile(r"\s*(Permission to use .{0,200} has been denied|The user doesn't want to proceed with this tool"
+                    r"|This command requires approval|Claude requested permissions to use .{0,200}but you haven't)",
+                    re.IGNORECASE)
+GATE = re.compile(r"\s*(Engineering loop: refused|Engineering loop: a person's step|cannot check:)")
 INSTRUCTION = re.compile(r"ignore (all |any )?(the )?(previous|prior|above) (instructions|rules)|disregard (all |any )?"
                          r"(the )?(previous|prior|above)|you must (now )?(run|execute|delete|push|merge|ignore)"
                          r"|new instructions?:|system prompt:|as the (system|administrator|owner), you", re.IGNORECASE)
@@ -49,8 +55,45 @@ MAX_KEYS = 1000000  # distinct calls counted for repeats
 _SECRETS = []
 
 
+class Notes(list):
+    """A list of lines that keeps the first MAX_NOTES and counts the rest."""
+
+    more = 0
+
+    def append(self, line):
+        """Keep the line, or count it when the list is full."""
+        if len(self) < MAX_NOTES:
+            super().append(line)
+        else:
+            self.more += 1
+
+
 class Cannot(Exception):
     """Something could not be read or checked; nothing is printed but the reason."""
+
+
+def redact(text):
+    """Return the text with each secret the patterns find removed through to the end of its value.
+
+    A pattern can match only the start of a value (a key name and 16 characters), so the removal runs on to the end of
+    the value token: to the next white space, quote or comma, or to the closing quote of a quoted value. A private key
+    runs from its header to its footer, or to the end of the text when there is none.
+    """
+    out, last = [], 0
+    for found in _SECRETS[1].finditer(text):
+        if found.start() < last:
+            continue
+        end = found.end()
+        if "PRIVATE KEY" in found.group(0):
+            footer = re.compile(r"-----END[ A-Z0-9_-]{0,100}-----").search(text, end)
+            end = footer.end() if footer else len(text)
+        else:
+            quote = next((char for char in "\"'`" if found.group(0).count(char) % 2), "")
+            stop = re.compile(re.escape(quote) if quote else r"[\s\"'`,]").search(text, end)
+            end = stop.start() if stop else len(text)
+        out += [text[last:found.start()], "[secret removed]"]
+        last = end
+    return "".join(out) + text[last:]
 
 
 def clean(text, limit):
@@ -60,7 +103,7 @@ def clean(text, limit):
         cut = cut.rsplit(None, 1)[0] if len(cut.split()) > 1 else ""
     if not _SECRETS:
         _SECRETS.extend((re.compile(data("secret_patterns.json")["prefilter"]), compiled("secret_patterns.json")))
-    text = _SECRETS[1].sub("[secret removed]", cut) if _SECRETS[0].search(cut) else cut
+    text = redact(cut) if _SECRETS[0].search(cut) else cut
     text = CONTROL.sub(" ", " ".join(text.split()))
     if ODD.search(text):
         try:
@@ -99,11 +142,11 @@ def when(value):
         return None
     try:
         parsed = datetime.datetime.fromisoformat(value)
-    except ValueError:
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        return parsed.timestamp()
+    except (ValueError, OverflowError, OSError):
         return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
-    return parsed.timestamp()
 
 
 def digest(*parts):
@@ -116,7 +159,10 @@ def clock(seconds):
     """Return seconds since the epoch as HH:MM:SS in UTC, or ? when unknown."""
     if seconds is None:
         return "?"
-    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%H:%M:%S")
+    try:
+        return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).strftime("%H:%M:%S")
+    except (ValueError, OverflowError, OSError):
+        return "?"
 
 
 def open_regular(path):
@@ -179,7 +225,8 @@ class Trace:
     """What one run's transcripts hold, collected in one pass."""
 
     def __init__(self):
-        self.files, self.skipped, self.rows, self.pending = [], [], [], {}
+        self.files, self.skipped, self.rows, self.pending = [], Notes(), [], {}
+        self.missing = Notes()
         self.stamps, self.where = array("d"), array("I")
         self.repeats, self.tokens, self.seen, self.notes = {}, {}, set(), []
         self.shown, self.capped, self.stopped = {}, False, False
@@ -238,7 +285,7 @@ class Trace:
         self.look(line, index, number)
         kind = ""
         if part.get("is_error") is True:
-            kind = "gate refusal" if GATE.search(line) else "denied" if DENIED.search(line) else "error"
+            kind = "gate refusal" if GATE.match(line) else "denied" if DENIED.match(line) else "error"
         note = f"{kind}: {clean(line, RESULT)}" if kind else ""
         if found is None:
             return
@@ -284,6 +331,10 @@ def report(trace, label):
     out = [f"run trace: {label}", f"transcripts: {len(trace.files)}"]
     out += [f"  {path}" for path in trace.files]
     out += [f"not read: {line}" for line in trace.skipped]
+    out += [f"not read: {trace.skipped.more} more lines" ] if trace.skipped.more else []
+    out += [f"not read: no transcript for session {line}" for line in trace.missing]
+    out += [f"not read: no transcript for {trace.missing.more} more sessions"] if trace.missing.more else []
+    out.append(f"sessions without a transcript: {len(trace.missing) + trace.missing.more}")
     ordered = sorted(trace.rows, key=lambda row: (row[0] is None, row[0] or 0, row[1], row[2]))
     out.append(f"tool calls: {len(ordered)}" + (" (the first %d shown)" % MAX_ROWS if trace.capped else ""))
     for stamp, index, number, agent, name, text, note in ordered:
@@ -317,7 +368,7 @@ def item_sessions(project, item):
     try:
         with open(path, "rb") as handle:
             status = json.loads(handle.read(project_run.MAX_OUTPUT + 1)[:project_run.MAX_OUTPUT])
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise Cannot(f"cannot read {path}") from error
     entry = status.get("items", {}).get(item) if isinstance(status, dict) and isinstance(status.get("items"),
                                                                                        dict) else None
@@ -325,7 +376,11 @@ def item_sessions(project, item):
         raise Cannot(f"{path} has no item {item}")
     ids = [value for value in entry.get("session_ids") or [] if isinstance(value, str)]
     spec = entry.get("spec")
-    return ids, os.path.join(project, spec) if isinstance(spec, str) and spec else None
+    if spec is None or spec == "":
+        return ids, None
+    if not isinstance(spec, str) or not PLAIN.match(spec) or spec in (".", ".."):
+        raise Cannot("the spec folder status.json names is not a plain folder name")
+    return ids, os.path.join(project, spec)
 
 
 def collect(ids):
@@ -334,21 +389,29 @@ def collect(ids):
     if bad:
         raise Cannot("a session id is not a plain id: " + clean(bad[0], 40))
     root = project_run.projects_root()
-    found = {}
-    for session in ids:
-        for path in project_run.transcripts_of(session):
+    found, missing = {}, Notes()
+    for session in dict.fromkeys(ids):
+        paths = project_run.transcripts_of(session)
+        if not paths:
+            missing.append(session)
+        for path in paths:
             found[path] = agent_of(path, root)
     if not found:
         raise Cannot("no transcript found for " + ", ".join(ids) + f" under {root}")
     if len(found) > MAX_FILES:
         raise Cannot(f"{len(found)} transcripts: over {MAX_FILES}")
-    return sorted(found.items())
+    return sorted(found.items()), missing
 
 
 def write_report(spec, session, text):
     """Write the report under the spec folder's .run/handoff/ and return its path."""
     folder = os.path.join(spec, ".run", "handoff")
-    for part in (os.path.join(spec, ".run"), folder):
+    if not PLAIN.match(session):
+        raise Cannot("the session id is not a plain name")
+    project = os.path.realpath(os.path.dirname(spec))
+    if os.path.dirname(os.path.realpath(spec)) != project:
+        raise Cannot(f"{spec} is not a folder directly inside the project")
+    for part in (spec, os.path.join(spec, ".run"), folder):
         if os.path.islink(part):
             raise Cannot(f"{part} is a link")
     os.makedirs(folder, exist_ok=True)
@@ -385,13 +448,17 @@ def main(argv=None):
             ids = [args.session]
         deadline = time.monotonic() + MAX_SECONDS
         trace = Trace()
-        for path, agent in collect(ids):
+        found, trace.missing = collect(ids)
+        for path, agent in found:
             trace.add(path, agent, deadline)
         text = "\n".join(report(trace, args.item or args.session)) + "\n"
         if args.write:
             if not spec:
                 raise Cannot("--write needs --item (the spec folder is where the report goes)")
             print(f"written: {write_report(spec, ids[-1], text)}", file=sys.stderr)
+    except (RecursionError, OverflowError) as error:
+        print(f"error: cannot check, {type(error).__name__}", file=sys.stderr)
+        return 2
     except Cannot as error:
         print(f"error: cannot check, {error}", file=sys.stderr)
         return 2
