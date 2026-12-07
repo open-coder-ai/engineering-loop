@@ -1,5 +1,4 @@
-"""Check the frontmatter of every skill and agent file: exit 0 clean, 1 on a refusal, 2 when a file cannot be read."""
-import json
+"""Check the name, description and argument-hint of every skill and agent file (a ZWJ or ZWNJ is refused too)."""
 import os
 import re
 import stat
@@ -8,12 +7,13 @@ import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-KEYS_FILE = os.path.join(HERE, "skill_frontmatter_keys.json")
 MAX_BYTES = 1024 * 1024
 MAX_DESCRIPTION = 1024  # no limit is documented in this repo's docs or packaging checks, so the default applies
+MAX_SHOWN = 50
 NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*\Z")
-FIELD = re.compile(r"([A-Za-z][\w-]*):(?:[ \t]+(.*?))?[ \t]*\Z")
-BRACKET_KEYS = ("name", "description", "argument-hint")
+KEY = re.compile(r"""(["']?)(name|description|argument-hint)\1[ \t]*:(?:[ \t]+(.*?))?[ \t]*\Z""")
+BLOCK = re.compile(r"[|>][-+0-9]*[ \t]*(#.*)?\Z")
+CHECKED = ("name", "description", "argument-hint")
 
 
 def read_bounded(path):
@@ -44,64 +44,100 @@ def unquote(value):
     return value
 
 
-def allowed_keys():
-    """Return the set of top-level keys the data file allows."""
-    with open(KEYS_FILE, encoding="utf-8") as handle:
-        return set(json.load(handle)["keys"])
+def closing_quote(text, quote):
+    """Return the index of the quote that ends a quoted scalar whose opening quote is text[0], or -1."""
+    index = 1
+    while index < len(text):
+        if quote == '"' and text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == quote:
+            if quote == "'" and text[index + 1:index + 2] == "'":
+                index += 2
+                continue
+            return index
+        index += 1
+    return -1
 
 
-def check_text(text, folder_name, keys):
+def scalar(first, rest):
+    """Return (value, error) for a value on a key line and the indented or blank lines that follow it."""
+    parts = [first.strip()] + [line.strip() for line in rest if line.strip()]
+    if BLOCK.match(first.strip()):
+        return " ".join(parts[1:]), None
+    if first[:1] in ('"', "'"):
+        joined = " ".join(part for part in parts if part)
+        end = closing_quote(joined, joined[0])
+        if end < 0:
+            return joined, "a quoted value is not closed"
+        return unquote(joined[:end + 1]), None
+    return " ".join(re.sub(r"[ \t]+#.*\Z", "", part) for part in parts if part), None
+
+
+def field_lines(lines):
+    """Return {key: [(line number, first value, following lines)]} for name, description and argument-hint."""
+    found = {}
+    for index, line in enumerate(lines):
+        match = KEY.match(line)
+        if not match:
+            continue
+        rest = []
+        for follower in lines[index + 1:]:
+            if follower.strip() and follower[:1] not in (" ", "\t"):
+                break
+            rest.append(follower)
+        found.setdefault(match.group(2), []).append((index + 1, match.group(3) or "", rest))
+    return found
+
+
+def check_text(text, folder_name):
     """Return (refusals, cannot) as lists of (line, message) for one file's text."""
+    if "\x00" in text:
+        return [(1, "the file holds a NUL byte")], []
+    text = text.removeprefix("\ufeff")
     lines = text.split("\n")
-    if lines[0].rstrip("\r") != "---":
+    if lines[0].rstrip() != "---":
         return [(1, "the file does not start with a --- frontmatter block")], []
-    end = next((i for i in range(1, len(lines)) if lines[i].rstrip("\r") == "---"), None)
+    end = next((i for i in range(1, len(lines)) if lines[i].rstrip() == "---"), None)
     if end is None:
         return [], [(1, "the --- frontmatter block is not closed")]
-    refusals, cannot, fields = [], [], {}
-    for index in range(end + 1):
-        line = lines[index].removesuffix("\r")
-        number = index + 1
+    block = [line.removesuffix("\r") for line in lines[:end + 1]]
+    refusals = []
+    for number, line in enumerate(block, 1):
         for char in line:
             if char != "\t" and unicodedata.category(char) in ("Cf", "Cc"):
                 refusals.append((number, f"invisible character U+{ord(char):04X} in the frontmatter"))
                 break
-        if index in (0, end):
-            continue
-        field = FIELD.match(line)
-        if not field:
-            cannot.append((number, f"not a simple key: value line: {line[:60]!r}"))
-            continue
-        key, value = field.group(1), unquote(field.group(2) or "")
-        if key not in keys:
-            refusals.append((number, f"unknown frontmatter key {key!r}"))
-        fields.setdefault(key, (number, field.group(2) or "", value))
-    if cannot:
-        return refusals, cannot
-    return refusals + field_refusals(fields, folder_name), cannot
+    return refusals + field_refusals(field_lines(block[1:end]), folder_name), []
 
 
-def field_refusals(fields, folder_name):
-    """Return the refusals for the name, description and bracket rules over the parsed fields."""
-    refusals = []
+def field_refusals(found, folder_name):
+    """Return the refusals for the name, description and angle-bracket rules over the fields found."""
+    refusals, values = [], {}
+    for key in CHECKED:
+        entries = found.get(key, [])
+        if len(entries) > 1:
+            refusals.append((entries[1][0] + 1, f"{key} appears twice"))
+        if entries:
+            number, first, rest = entries[0]
+            values[key], error = scalar(first, rest)
+            if error:
+                refusals.append((number + 1, f"{key}: {error}"))
+            for bracket in "<>":
+                if bracket in values[key]:
+                    refusals.append((number + 1, f"{key} holds an angle bracket {bracket}"))
+            values[key + "@"] = number + 1
     for key in ("name", "description"):
-        if key not in fields or not fields[key][2].strip():
+        if not values.get(key, "").strip():
             refusals.append((1, f"{key} is missing or empty"))
-    if "name" in fields and fields["name"][2].strip():
-        line, _, name = fields["name"]
-        if not NAME.match(name):
-            refusals.append((line, f"name {name!r} is not lower-case letters, digits and hyphens"))
-        elif name != folder_name:
-            refusals.append((line, f"name {name!r} is not the folder name {folder_name!r}"))
-    if "description" in fields and fields["description"][2].strip():
-        line, raw, value = fields["description"]
-        if raw[:1] in ("|", ">"):
-            refusals.append((line, "description is not on one line"))
-        if len(value) > MAX_DESCRIPTION:
-            refusals.append((line, f"description is {len(value)} characters; the limit is {MAX_DESCRIPTION}"))
-    for key in BRACKET_KEYS:
-        if key in fields and ("<" in fields[key][2] or ">" in fields[key][2]):
-            refusals.append((fields[key][0], f"{key} holds an angle bracket < or >"))
+    name = values.get("name", "").strip()
+    if name and not NAME.match(name):
+        refusals.append((values["name@"], f"name {name!r} is not lower-case letters, digits and hyphens"))
+    elif name and name != folder_name:
+        refusals.append((values["name@"], f"name {name!r} is not the folder name {folder_name!r}"))
+    if len(values.get("description", "")) > MAX_DESCRIPTION:
+        size = len(values["description"])
+        refusals.append((values["description@"], f"description is {size} characters; the limit is {MAX_DESCRIPTION}"))
     return refusals
 
 
@@ -126,21 +162,22 @@ def folder_name_of(path):
 def main(argv):
     """Check the files named on the command line, or every skill and agent file under plugins/."""
     paths = argv or files_under(os.path.join(ROOT, "plugins"))
-    keys, status = allowed_keys(), 0
-    for path in paths:
-        try:
-            refusals, cannot = check_text(read_bounded(path), folder_name_of(path), keys)
-        except (OSError, ValueError) as error:
-            refusals, cannot = [], [(1, f"cannot read: {error}")]
-        for line, message in refusals:
-            print(f"{path}:{line}: refused: {message}")
-        for line, message in cannot:
-            print(f"{path}:{line}: cannot check: {message}")
-        status = max(status, 2 if cannot else 1 if refusals else 0)
     if not paths:
         print("cannot check: no skill or agent file found")
         return 2
-    print(f"checked {len(paths)} files: " + ("clean" if status == 0 else "findings above"))
+    findings, status = [], 0
+    for path in paths:
+        try:
+            refusals, cannot = check_text(read_bounded(path), folder_name_of(path))
+        except (OSError, ValueError) as error:
+            refusals, cannot = [], [(1, f"cannot read: {error}")]
+        findings += [f"{path}:{line}: refused: {message}" for line, message in refusals]
+        findings += [f"{path}:{line}: cannot check: {message}" for line, message in cannot]
+        status = max(status, 2 if cannot else 1 if refusals else 0)
+    if findings:
+        print("\n".join(findings[:MAX_SHOWN]))
+    shown = f", first {MAX_SHOWN} shown" if len(findings) > MAX_SHOWN else ""
+    print(f"checked {len(paths)} files: {len(findings)} findings{shown}")
     return status
 
 

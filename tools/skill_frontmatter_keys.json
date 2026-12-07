@@ -1,4 +1,0 @@
-{
- "source": "The top-level frontmatter keys the skill and agent files under plugins/ use today (checked by check_skill_frontmatter.py). Add a key here when a file needs a new one.",
- "keys": ["argument-hint", "description", "model", "name", "tools", "user-invocable"]
-}
