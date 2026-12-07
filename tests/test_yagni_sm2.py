@@ -142,7 +142,7 @@ def naming_corpus():
     naming = [(kind, name, template.format(n=spelling))
               for kind, name, spellings in NAMING_SPELLINGS for spelling in spellings for template in NAMING_TEMPLATES
               # a Go tail is not a name when it follows `/` (it is then the tail of some other path)
-              if not (kind == "go.mod" and "/{n}" in template and not spelling.startswith("github.com/"))]
+              if not (kind == "go.mod" and "/{n}" in template and spelling.split("/")[0] != name.split("/")[0])]
     other = []
     for kind, name, lookalikes in NON_NAMING:
         for lookalike in lookalikes:
