@@ -159,3 +159,5 @@ jobs:
         run: .github/ci/node_modules/.bin/claude plugin validate .
       - name: Validate the plugin
         run: .github/ci/node_modules/.bin/claude plugin validate plugins/engineering-loop
+      - name: Check the skill and agent frontmatter
+        run: python3 tools/check_skill_frontmatter.py
