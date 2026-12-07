@@ -27,6 +27,7 @@ TOOL_NAMES = ("bash", "read", "edit", "write", "glob", "grep", "webfetch", "webs
 APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
 AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs")
+PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100
 PACK_SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 SECTIONS = {
     "brief.md": ("Goal", "Users", "Goals", "Not doing", "Milestones"),
@@ -318,12 +319,31 @@ def preflight_value(text, label):
     return None
 
 
+def pack_entries(pack_dir):
+    """Return the .md entries of the packs folder; stop (cannot check) past PACK_CAP entries or for a link out."""
+    if os.path.islink(pack_dir):
+        project = os.path.dirname(pack_dir)
+        if not os.path.realpath(pack_dir).startswith(os.path.realpath(project) + os.sep):
+            stop(f"cannot check {pack_dir}: it is a link out of {project}")
+    kept, count = [], 0
+    with os.scandir(pack_dir) as entries:
+        for entry in entries:
+            count += 1
+            if count > PACK_CAP:
+                stop(f"cannot check {pack_dir}: more than {PACK_CAP} entries")
+            if entry.name.endswith(".md"):
+                kept.append(entry)
+    return sorted(kept, key=lambda entry: entry.name)
+
+
 def pack_findings(folder):
     """Return the findings for each project check pack under checks/ and the set of pack names."""
     findings, names = [], set()
     pack_dir = os.path.join(folder, "checks")
-    for name in sorted(os.listdir(pack_dir)) if os.path.isdir(pack_dir) else []:
-        if not name.endswith(".md"):
+    for entry in pack_entries(pack_dir) if os.path.isdir(pack_dir) else []:
+        name = entry.name
+        if not entry.is_file(follow_symlinks=False):
+            print(f"not read: checks/{name}: not a regular file", file=sys.stderr)
             continue
         names.add(name[: -len(".md")])
         text = read_text(os.path.join(pack_dir, name))
