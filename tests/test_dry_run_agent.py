@@ -120,9 +120,25 @@ print(json.dumps({"type": "result", "total_cost_usd": 0.5, "permission_denials":
 '''
 
 
-STOPPER = '''import os, signal, time
+# The stand-in that cuts its run step off, as a closed terminal does, while its session runs: once the step has the
+# session on record (its id among the item's session_ids in status.json), which the step writes after the launch. A
+# signal sent at once can land during the launch, before that record, and the run then holds one session fewer.
+STOPPER = '''import glob, json, os, re, signal, sys, time
 
-os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off, as by a closed terminal; it ends this session
+world = json.load(open(os.environ["WORLD"]))
+item = re.search(r"--item (\\S+)", sys.argv[1]).group(1)
+mark = glob.glob(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "project-run", "*-sessions", item + ".session.json"))
+session_id = json.load(open(mark[0]))["session_id"]
+deadline = time.monotonic() + 60  # never recorded: the cut-off comes anyway, and the test names the count it found
+while time.monotonic() < deadline:
+    try:
+        held = json.load(open(os.path.join(world["folder"], "project", "status.json")))["items"][item]
+    except (OSError, ValueError, KeyError):
+        held = {}
+    if session_id in held.get("session_ids", []):
+        break
+    time.sleep(0.05)
+os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off; it ends this session
 time.sleep(60)
 '''
 # The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
@@ -136,6 +152,14 @@ def context(args):
     args.gate_check = sys.executable + " -c pass"
     return real(args)
 project_run.context = context
+if agent.endswith("stopper.py"):  # its launch is slow: a cut-off sent at once lands before the session is on record
+    import time
+    marked = project_run.session_mark
+    def session_mark(ctx, item, process=None, **kwargs):
+        if process is not None:  # the session runs; its id goes on the item's record next
+            time.sleep(2)
+        return marked(ctx, item, process, **kwargs)
+    project_run.session_mark = session_mark
 sys.exit(project_step.main())
 """
 
