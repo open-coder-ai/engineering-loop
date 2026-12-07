@@ -1,8 +1,10 @@
 """Tests that scrub_content.py strips hidden text, reports it, and refuses what it cannot read."""
+import importlib.util
 import os
 import subprocess
 import sys
 import time
+import unicodedata
 import unittest
 
 from helpers import SCRIPTS
@@ -27,6 +29,46 @@ def cleaned(data):
     code, out, err = scrub(data)
     assert code == 0, err
     return out.decode("utf-8")
+
+
+OLD_BIDI = (0x061C, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069)
+OLD_ZERO_WIDTH = (0x00AD, 0x034F, 0x115F, 0x1160, 0x180E, 0x200B, 0x200C, 0x200D,
+                  0x2060, 0x2061, 0x2062, 0x2063, 0x2064, 0x3164, 0xFEFF, 0xFFA0)
+
+
+def load_module():
+    """Import scrub_content.py by path, without running it."""
+    spec = importlib.util.spec_from_file_location("scrub_content_under_test", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class InvisibleCharacterSets(unittest.TestCase):
+    """The sets of invisible characters are written as escapes and flag exactly what the literals did."""
+
+    def test_the_sets_hold_exactly_the_code_points_the_literal_characters_held(self):
+        module = load_module()
+        self.assertEqual({ord(char) for char in module.BIDI}, set(OLD_BIDI))
+        self.assertEqual({ord(char) for char in module.ZERO_WIDTH}, set(OLD_ZERO_WIDTH))
+
+    def test_every_old_code_point_is_still_flagged_and_removed(self):
+        for code in OLD_BIDI + OLD_ZERO_WIDTH:
+            with self.subTest(code=f"U+{code:04X}"):
+                status, out, _ = scrub(f"a{chr(code)}b")
+                self.assertEqual(status, 0)
+                self.assertEqual(out.decode("utf-8"), "ab")
+
+    def test_no_other_code_point_joins_the_sets(self):
+        module = load_module()
+        flagged = {code for code in range(0x110000) if chr(code) in module.BIDI or chr(code) in module.ZERO_WIDTH}
+        self.assertEqual(flagged, set(OLD_BIDI) | set(OLD_ZERO_WIDTH))
+
+    def test_the_source_holds_no_format_character(self):
+        with open(SCRIPT, encoding="utf-8") as handle:
+            source = handle.read()
+        found = sorted({f"U+{ord(char):04X}" for char in source if unicodedata.category(char) == "Cf"})
+        self.assertEqual(found, [])
 
 
 class Characters(unittest.TestCase):
@@ -366,6 +408,18 @@ class FailClosed(unittest.TestCase):
         text = cleaned("![alt text](u) " * 50000)
         self.assertLess(time.monotonic() - started, 10)
         self.assertEqual(text, "![](u) " * 0 + "![](u) " * 50000)
+
+    def test_reference_lines_scale_linearly(self):
+        unit = "[x]: # (\n"
+        size = 128 << 10
+        times = []
+        for scale in (1, 4):
+            data = (unit * (size * scale // len(unit) + 1)).encode("utf-8")[:size * scale]
+            started = time.monotonic()
+            code, _, _ = scrub(data)
+            times.append(time.monotonic() - started)
+            self.assertEqual(code, 0)
+        self.assertLess(times[1], times[0] * 8)
 
     def test_the_script_imports_nothing_that_fetches_or_runs(self):
         with open(SCRIPT, encoding="utf-8") as handle:
