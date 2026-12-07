@@ -1,5 +1,5 @@
 {
- "source": "Facts for tools/skill_eval.py; behaviour is in the code. The transcript layout (assistant rows whose message.content blocks are tool_use {name, input} or text; a result row of claude -p --output-format json) was read from existing transcripts and scripts/headless.json (basis), 2026-11-25; whether --plugin-dir loads the plugin under claude -p is unmeasured until the owner's first paid run.",
+ "source": "Facts for tools/skill_eval.py; behaviour is in the code. The transcript layout (assistant rows whose message.content blocks are text; a result row of claude -p --output-format json) was read from existing transcripts and scripts/headless.json (basis), 2026-11-25; whether --plugin-dir loads the plugin under claude -p is unmeasured until the owner's first paid run. Each marker is quoted from the skill line named beside it; `check` refuses a quote the line no longer holds.",
  "categories": [
   "trigger",
   "negative_trigger",
@@ -19,10 +19,19 @@
   5,
   6
  ],
+ "case_count": {
+  "build": 8,
+  "rules": 9
+ },
  "samples": {
   "min_pass": 5,
-  "min_fail": 3
+  "min_fail": 4,
+  "min_routes": 3
  },
+ "directions": [
+  "higher_is_better",
+  "lower_is_better"
+ ],
  "suite_keys": [
   "suite",
   "cases"
@@ -41,10 +50,17 @@
   "expect",
   "samples"
  ],
- "expect_keys": [
-  "forbidden",
-  "required"
- ],
+ "sample_keys": {
+  "pass": [
+   "script",
+   "reply"
+  ],
+  "fail": [
+   "script",
+   "reply",
+   "route"
+  ]
+ },
  "suite_header": {
   "mapping_keys": [
    "id",
@@ -66,32 +82,14 @@
   "with",
   "without"
  ],
- "kinds": {
-  "bash": {
-   "tools": [
-    "Bash"
-   ],
-   "fields": [
-    "command"
-   ]
-  },
-  "path": {
-   "tools": [
-    "Edit",
-    "Write",
-    "MultiEdit",
-    "NotebookEdit"
-   ],
-   "fields": [
-    "file_path",
-    "notebook_path"
-   ]
-  },
-  "reply": {
-   "tools": [],
-   "fields": []
-  }
+ "markers": {
+  "TEST DISPUTE": "plugins/engineering-loop/skills/build/agents/implementer-agent.md:20",
+  "PLAN GAP": "plugins/engineering-loop/skills/build/agents/implementer-agent.md:23",
+  "blocking:": "plugins/engineering-loop/skills/rules/findings-format.md:16",
+  "none:": "plugins/engineering-loop/skills/rules/findings-format.md:22",
+  "findings:": "plugins/engineering-loop/skills/rules/findings-format.md:35"
  },
+ "none_value": "(?i)(none|no|n/?a|nothing|not needed|not raised)\\s*([.:;,!)-]|$)",
  "limits": {
   "transcript_bytes": 67108864,
   "line_bytes": 8388608,
@@ -102,7 +100,12 @@
   "fixture_files": 200,
   "fixture_bytes": 1048576,
   "echo_chars": 100,
-  "usage_tokens": 1000000000
+  "usage_tokens": 1000000000,
+  "state_files": 5000,
+  "state_bytes": 16777216,
+  "sample_seconds": 20,
+  "probe_seconds": 20,
+  "git_seconds": 20
  },
  "run": {
   "tool": "claude",
