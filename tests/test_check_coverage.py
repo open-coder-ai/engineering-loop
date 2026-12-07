@@ -565,10 +565,20 @@ class ListedFilesExist(unittest.TestCase):
     def test_a_comma_separates_tokens_and_a_cut_character_before_a_slash_is_part_of_the_name(self):
         write(self.repo, "tests/helpers.py", "x\n")
         for line in ("- `tests/helpers.py,tests/gone.py`", "- tests/helpers.py,tests/gone.py", "- tests/@x/gone.py",
-                     "- `tests/#x/gone.py`", "- `src/@scope/pkg/index.ts`", "- tests/fixtures:gone.py", "- `tests/fixtures:gone.py`"):
+                     "- `tests/#x/gone.py`", "- `src/@scope/pkg/index.ts`"):
             code, out, _ = self.run_plan(line)
             self.assertEqual(code, 1, f"{line}: {out}")
         write(self.repo, "src/Makefile", "x\n")
+        write(self.repo, "docs/reference.md", "x\n")
+        os.makedirs(os.path.join(self.repo, "tests", "fixtures"), exist_ok=True)
+        ordinary = ("`docs/reference.md#/hooks`", "tests/helpers.py@origin/main", "docs/reference.md#usage/install",
+                    "tests/helpers.py:12-src/export.py:40", "tests/fixtures@v1.2", "tests/fixtures@1.0.0",
+                    "src/Makefile@v1.2", "tests/fixtures\u2014e.g.", "src/Makefile:build.o",
+                    "https://example.com/compare/v1,docs/v2.html", "`src/{export,other}.py`",
+                    "`tests/fixtures:gone.py` (the known limit)")
+        for form in ordinary:
+            code, out, _ = self.run_plan("- " + form)
+            self.assertEqual(code, 0, f"{form}: {out}")
         code, out, _ = self.run_plan("- `tests/helpers.py,src/export.py` and tests/helpers.py:12,src/export.py:3 and "
                                      "`src/Makefile:12` `src/Makefile:run_script`")
         self.assertEqual(code, 0, out)

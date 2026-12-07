@@ -61,8 +61,7 @@ MAX_LISTED = 2000  # more distinct paths than this under HOW_TODAY cannot be che
 ABSENT = frozenset({"no", "not", "missing", "absent", "deleted", "removed", "generated", "ignored"})
 HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*)$")
 GLOB = re.compile(r"[*?\[\]{}<>$|;&()=\\]")  # a pattern or a placeholder, not one file
-CUT = re.compile("[:#@'\u2019\u2014\u2026(]")  # a path ends at the first of these when no '/' follows it; a file
-#                                                 named with one before its last '/' is checked whole
+CUT = re.compile("[:#@'\u2019\u2014\u2026(]")  # characters after which a path may end (see cut_at)
 LINK = re.compile(r"\]\(<?([^()\s>]+)")
 
 
@@ -103,20 +102,31 @@ def how_today_lines(plan_text):
     return lines
 
 
+def cut_at(part):
+    """Return part cut at the first CUT character after which a path cannot go on.
+
+    Scanning left to right, cut where the text before the character already ends in an extension (a.py:12,
+    a.md#/x) or no '/' follows it (a.py@v1, dir:12). Otherwise it is part of a folder name (tests/@x/gone.py).
+    Limit: tests/fixtures:gone.py (an existing folder, a cut character, a missing file, no '/' after) is cut to the
+    folder and passes; a file whose real name holds a cut character is checked on its prefix.
+    """
+    for found in CUT.finditer(part):
+        before = part[:found.start()]
+        if re.search(r"\.[A-Za-z0-9]+$", before.rsplit("/", 1)[-1]) or "/" not in part[found.start():]:
+            return before
+    return part
+
+
 def candidate(token, tops):
     """Return the paths a token names: a comma separates tokens; each is a path with a '/' and a top-level first folder.
 
-    A path ends at the first of CUT's characters, but only when no '/' follows it: 'a.py:12' is a.py, while
-    'tests/@x/gone.py' and 'tests/fixtures:gone.py' (no extension, then a dotted tail) are checked whole. Limit: a
-    file whose real name holds one of those characters in its last part is checked on its prefix.
+    A URL or a brace pattern ({a,b}) is not split and names no path.
     """
+    if "://" in token or "{" in token:
+        return []
     paths = []
     for part in token.strip().split(","):
-        part = part.strip().rstrip(";:.)]>\"'*|")
-        cut = CUT.search(part)
-        if cut and "/" not in part[cut.start():] and not (
-                "." not in part[:cut.start()].rsplit("/", 1)[-1] and "." in part[cut.start():]):
-            part = part[:cut.start()]
+        part = cut_at(part.strip().rstrip(";:.)]>\"'*|"))
         part = part[2:] if part.startswith("./") else part
         if "/" in part and part.split("/", 1)[0] in tops and not GLOB.search(part) and "\0" not in part:
             paths.append(part)
