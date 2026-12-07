@@ -6,7 +6,9 @@ A coding-agent plugin for personal projects: one command takes an idea or a GitH
 request for a person to merge.
 Built for Claude Code; the same skills and agent files are packaged for ten more agents: Cursor, Copilot, Codex,
 Devin, Factory Droid, Kimi Code, OpenHands, Grok, Goose and Antigravity (see
-"Supported agents" for what has and has not been tested).
+"Supported agents" for what has and has not been tested). Which agents get the gate's pre-action hook, and what
+checks the others:
+[Getting started](https://github.com/open-coder-ai/engineering-loop/blob/main/docs/getting-started.md#which-agents-get-a-hook).
 
     /engineering-loop:run add rate limiting to the public API
     /engineering-loop:run #42 --pr-only
