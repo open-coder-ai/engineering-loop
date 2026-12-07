@@ -828,7 +828,7 @@ def plain_env(env, extra, argv=None, cwd=None):
 
 def is_git_entry(path):
     """Return whether a `.git` entry is a gitfile or a git folder, a folder holding anything named HEAD (a pipe there is
-    refused when the snapshot is taken, not passed over): an empty `.git` is passed over, as git passes it over (and says
+    refused when the snapshot is taken, not passed over): an empty `.git` is passed over, as git does (and says
     "not a git repository")."""
     return os.path.islink(path) or os.path.isfile(path) or os.path.lexists(os.path.join(path, "HEAD"))
 
@@ -850,8 +850,9 @@ HEX_ID = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 
 
 def reads_no_work_tree(argv, word):
-    """Return whether a `git diff` never looks into a work tree, so a gitlink in the index cannot make it run `git status`
-    in a nested repository: `--cached` or `--staged`, `--raw` as the first option, or exactly two full commit ids."""
+    """Return whether a `git diff` never looks into a work tree, so a gitlink in the index cannot make it run
+    `git status` in a nested repository: `--cached` or `--staged`, `--raw` as the first option, or exactly two
+    full commit ids."""
     if word != "diff" or word not in argv:
         return False
     rest = [str(item) for item in argv[argv.index(word) + 1:] if str(item) not in NEUTRAL_DIFF_OPTIONS]
@@ -1087,7 +1088,8 @@ def take_lock(real, word):
     folder = os.path.join(home(), "git-locks")
     try:
         os.makedirs(folder, mode=0o700, exist_ok=True)
-        descriptor = os.open(os.path.join(folder, hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]),
+        name = hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:24]
+        descriptor = os.open(os.path.join(folder, name),
                              os.O_RDWR | os.O_CREAT | (0 if os.name == "nt" else os.O_NOFOLLOW), 0o600)
     except OSError as error:  # a folder or a link where the lock file should be
         raise NotSet(f"the lock file for {real} in {folder} cannot be opened ({error.strerror}); remove what is in "
@@ -1496,7 +1498,7 @@ class Snapshot:
             pass  # nothing more can be done: the refusal that follows names what was left
 
     def undone(self):
-        """Return what can be said after an undo: checked against the state before the command, never taken for granted."""
+        """Return what can be said after an undo: checked against the state before the command, never assumed."""
         folder = os.open(self.folder, OPEN_DIR)
         try:
             index = read_below(folder, "index", os.path.join(self.folder, "index")) or b""
@@ -1509,8 +1511,9 @@ class Snapshot:
         if clean and same:
             return ("no path is unmerged and HEAD and the refs are as before (checked); nothing it did is applied. The "
                     "work tree was reset by git, not compared file by file.")
-        return ("the undo could not be verified (an unmerged path, a moved HEAD or a changed ref is left in the private "
-                "copy); nothing it did is applied, and the work tree was not verified: look at it before you go on.")
+        return ("the undo could not be verified (an unmerged path, a moved HEAD or a changed ref is left in the "
+                "private copy); nothing it did is applied, and the work tree was not verified: look at it before "
+                "you go on.")
 
     def undo_unmerged(self):
         """Undo a command that left unmerged paths and no state file to abort from, in the private folder."""
@@ -1528,8 +1531,8 @@ class Snapshot:
             if left:
                 self.abort(left[0])
                 raise NotSet(f"git {self.word} in {self.top} stopped with {left[0]} in progress (a conflict). It was "
-                             f"aborted in the loop's private copy of the git folder, which cannot carry that state back: "
-                             f"{self.undone()}")
+                             f"aborted in the loop's private copy of the git folder, which cannot carry that state "
+                             f"back: {self.undone()}")
             if replaced:
                 QUARANTINED.add(self.top)
                 grown = [path for path in (os.path.join(base, "config") for base in {self.real, self.common})
@@ -1547,9 +1550,10 @@ class Snapshot:
                 _, unmerged, readable = scan_index(after, self.hash_length())
                 if not readable:
                     self.rollback()
-                    raise NotSet(f"git {self.word} in {self.top} wrote an index the loop cannot read to the end, so what "
-                                 "it did cannot be checked and nothing is applied; HEAD was put back where it was, the "
-                                 "work tree was not verified: look at it before you run the step again.")
+                    raise NotSet(f"git {self.word} in {self.top} wrote an index the loop cannot read to the end, so "
+                                 "what it did cannot be checked and nothing is applied; HEAD was put back "
+                                 "where it was, the work tree was not verified: look at it "
+                                 "before you run the step again.")
                 if unmerged:
                     self.undo_unmerged()
                     raise NotSet(f"git {self.word} in {self.top} left unmerged paths (a conflict, `merge --squash` "
