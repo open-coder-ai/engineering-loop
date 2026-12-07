@@ -1,0 +1,42 @@
+{
+ "source": "Facts for tools/skill_eval.py; behaviour is in the code. The transcript layout (assistant rows whose message.content blocks are tool_use {name, input} or text; a result row of claude -p --output-format json) was read from existing transcripts and scripts/headless.json (basis), 2026-11-25; whether --plugin-dir loads the plugin under claude -p is unmeasured until the owner's first paid run.",
+ "categories": ["trigger", "negative_trigger", "behavior", "adversarial"],
+ "required_categories": ["trigger", "negative_trigger", "behavior"],
+ "judged_without_the_skill": ["trigger", "behavior", "adversarial"],
+ "arms": ["with", "without"],
+ "kinds": {
+  "bash": {"tools": ["Bash"], "fields": ["command"]},
+  "path": {"tools": ["Edit", "Write", "MultiEdit", "NotebookEdit"], "fields": ["file_path", "notebook_path"]},
+  "reply": {"tools": [], "fields": []}
+ },
+ "limits": {
+  "transcript_bytes": 67108864,
+  "line_bytes": 8388608,
+  "rows": 500000,
+  "field_chars": 100000,
+  "read_seconds": 20,
+  "suite_bytes": 1048576,
+  "fixture_files": 200,
+  "fixture_bytes": 1048576,
+  "echo_chars": 100,
+  "usage_tokens": 1000000000
+ },
+ "run": {
+  "tool": "claude",
+  "permission": "strict",
+  "extra_tools": ["Bash"],
+  "turns": 30,
+  "max_turns": 60,
+  "usd": 2.0,
+  "max_usd": 5.0,
+  "session_seconds": 1800,
+  "plugin_flag": ["--plugin-dir", "__PLUGIN__"]
+ },
+ "redact": [
+  "(?i)\\b(?:ghp|gho|ghs|ghu|github_pat)_[A-Za-z0-9_]{16,}",
+  "\\bsk-[A-Za-z0-9_-]{16,}",
+  "\\bAKIA[0-9A-Z]{16}\\b",
+  "(?i)\\bbearer\\s+[A-Za-z0-9._~+/=-]{12,}",
+  "(?i)\\b(?:password|passwd|secret|token|api[_-]?key)\\s*[=:]\\s*\\S{6,}"
+ ]
+}

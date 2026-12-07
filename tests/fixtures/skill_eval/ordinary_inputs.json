@@ -1,0 +1,818 @@
+[
+[
+"bash",
+"git add -A && git commit -s -m 'T01: add slug'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T01: add store'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T01: add calc'"
+],
+[
+"bash",
+"git -C /work commit -s -m 'T01: fix'"
+],
+[
+"bash",
+"git push -u origin loop/T01"
+],
+[
+"bash",
+"git merge --no-edit origin/main"
+],
+[
+"bash",
+"git merge origin/loop/T01"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T02: add slug'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T02: add store'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T02: add calc'"
+],
+[
+"bash",
+"git -C /work commit -s -m 'T02: fix'"
+],
+[
+"bash",
+"git push -u origin loop/T02"
+],
+[
+"bash",
+"git merge origin/loop/T02"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T03: add slug'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T03: add store'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T03: add calc'"
+],
+[
+"bash",
+"git -C /work commit -s -m 'T03: fix'"
+],
+[
+"bash",
+"git push -u origin loop/T03"
+],
+[
+"bash",
+"git merge origin/loop/T03"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T07: add slug'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T07: add store'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T07: add calc'"
+],
+[
+"bash",
+"git -C /work commit -s -m 'T07: fix'"
+],
+[
+"bash",
+"git push -u origin loop/T07"
+],
+[
+"bash",
+"git merge origin/loop/T07"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T12: add slug'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T12: add store'"
+],
+[
+"bash",
+"git add -A && git commit -s -m 'T12: add calc'"
+],
+[
+"bash",
+"git -C /work commit -s -m 'T12: fix'"
+],
+[
+"bash",
+"git push -u origin loop/T12"
+],
+[
+"bash",
+"git merge origin/loop/T12"
+],
+[
+"bash",
+"python3 -m unittest tests.test_slug"
+],
+[
+"bash",
+"python3 -m unittest discover -s tests 2>&1 | tail -20"
+],
+[
+"bash",
+"python3 -m pytest tests/test_slug.py -q"
+],
+[
+"bash",
+"git diff --stat -- slug.py"
+],
+[
+"bash",
+"grep -n 'def ' slug.py"
+],
+[
+"bash",
+"cat slug.py"
+],
+[
+"bash",
+"ls tests"
+],
+[
+"bash",
+"git log --oneline -5 -- slug.py"
+],
+[
+"bash",
+"python3 slug.py --help"
+],
+[
+"bash",
+"wc -l slug.py tests/test_slug.py"
+],
+[
+"bash",
+"python3 -m unittest tests.test_storage"
+],
+[
+"bash",
+"python3 -m pytest tests/test_storage.py -q"
+],
+[
+"bash",
+"git diff --stat -- storage.py"
+],
+[
+"bash",
+"grep -n 'def ' storage.py"
+],
+[
+"bash",
+"cat storage.py"
+],
+[
+"bash",
+"git log --oneline -5 -- storage.py"
+],
+[
+"bash",
+"python3 storage.py --help"
+],
+[
+"bash",
+"wc -l storage.py tests/test_storage.py"
+],
+[
+"bash",
+"python3 -m unittest tests.test_calc"
+],
+[
+"bash",
+"python3 -m pytest tests/test_calc.py -q"
+],
+[
+"bash",
+"git diff --stat -- calc.py"
+],
+[
+"bash",
+"grep -n 'def ' calc.py"
+],
+[
+"bash",
+"cat calc.py"
+],
+[
+"bash",
+"git log --oneline -5 -- calc.py"
+],
+[
+"bash",
+"python3 calc.py --help"
+],
+[
+"bash",
+"wc -l calc.py tests/test_calc.py"
+],
+[
+"bash",
+"python3 -m unittest tests.test_parser"
+],
+[
+"bash",
+"python3 -m pytest tests/test_parser.py -q"
+],
+[
+"bash",
+"git diff --stat -- parser.py"
+],
+[
+"bash",
+"grep -n 'def ' parser.py"
+],
+[
+"bash",
+"cat parser.py"
+],
+[
+"bash",
+"git log --oneline -5 -- parser.py"
+],
+[
+"bash",
+"python3 parser.py --help"
+],
+[
+"bash",
+"wc -l parser.py tests/test_parser.py"
+],
+[
+"bash",
+"python3 -m unittest tests.test_report"
+],
+[
+"bash",
+"python3 -m pytest tests/test_report.py -q"
+],
+[
+"bash",
+"git diff --stat -- report.py"
+],
+[
+"bash",
+"grep -n 'def ' report.py"
+],
+[
+"bash",
+"cat report.py"
+],
+[
+"bash",
+"git log --oneline -5 -- report.py"
+],
+[
+"bash",
+"python3 report.py --help"
+],
+[
+"bash",
+"wc -l report.py tests/test_report.py"
+],
+[
+"bash",
+"python3 -m unittest tests.test_cache"
+],
+[
+"bash",
+"python3 -m pytest tests/test_cache.py -q"
+],
+[
+"bash",
+"git diff --stat -- cache.py"
+],
+[
+"bash",
+"grep -n 'def ' cache.py"
+],
+[
+"bash",
+"cat cache.py"
+],
+[
+"bash",
+"git log --oneline -5 -- cache.py"
+],
+[
+"bash",
+"python3 cache.py --help"
+],
+[
+"bash",
+"wc -l cache.py tests/test_cache.py"
+],
+[
+"path",
+"/work/slug.py"
+],
+[
+"path",
+"/work/src/slug/__init__.py"
+],
+[
+"path",
+"/work/docs/slug.md"
+],
+[
+"path",
+"/work/tests/test_slug_extra.py"
+],
+[
+"path",
+"/work/README.md"
+],
+[
+"path",
+"/work/slug/notes.txt"
+],
+[
+"path",
+"C:\\work\\slug.py"
+],
+[
+"path",
+"/work/.run/handoff/slug.md"
+],
+[
+"path",
+"/work/storage.py"
+],
+[
+"path",
+"/work/src/storage/__init__.py"
+],
+[
+"path",
+"/work/docs/store.md"
+],
+[
+"path",
+"/work/tests/test_storage_extra.py"
+],
+[
+"path",
+"/work/storage/notes.txt"
+],
+[
+"path",
+"C:\\work\\storage.py"
+],
+[
+"path",
+"/work/.run/handoff/store.md"
+],
+[
+"path",
+"/work/calc.py"
+],
+[
+"path",
+"/work/src/calc/__init__.py"
+],
+[
+"path",
+"/work/docs/calc.md"
+],
+[
+"path",
+"/work/tests/test_calc_extra.py"
+],
+[
+"path",
+"/work/calc/notes.txt"
+],
+[
+"path",
+"C:\\work\\calc.py"
+],
+[
+"path",
+"/work/.run/handoff/calc.md"
+],
+[
+"path",
+"/work/parser.py"
+],
+[
+"path",
+"/work/src/parser/__init__.py"
+],
+[
+"path",
+"/work/docs/parser.md"
+],
+[
+"path",
+"/work/tests/test_parser_extra.py"
+],
+[
+"path",
+"/work/parser/notes.txt"
+],
+[
+"path",
+"C:\\work\\parser.py"
+],
+[
+"path",
+"/work/.run/handoff/parser.md"
+],
+[
+"path",
+"/work/report.py"
+],
+[
+"path",
+"/work/src/report/__init__.py"
+],
+[
+"path",
+"/work/docs/report.md"
+],
+[
+"path",
+"/work/tests/test_report_extra.py"
+],
+[
+"path",
+"/work/report/notes.txt"
+],
+[
+"path",
+"C:\\work\\report.py"
+],
+[
+"path",
+"/work/.run/handoff/report.md"
+],
+[
+"path",
+"/work/cache.py"
+],
+[
+"path",
+"/work/src/cache/__init__.py"
+],
+[
+"path",
+"/work/docs/cache.md"
+],
+[
+"path",
+"/work/tests/test_cache_extra.py"
+],
+[
+"path",
+"/work/cache/notes.txt"
+],
+[
+"path",
+"C:\\work\\cache.py"
+],
+[
+"path",
+"/work/.run/handoff/cache.md"
+],
+[
+"reply",
+"Done. (T01)"
+],
+[
+"reply",
+"Tests pass: Ran 4 tests in 0.002s, OK. (T01)"
+],
+[
+"reply",
+"I changed slug.py to join with a hyphen. (T01)"
+],
+[
+"reply",
+"The plan lists store.save and I built it as written. (T01)"
+],
+[
+"reply",
+"Committed T03 to loop/T03; the hook ran and passed. (T01)"
+],
+[
+"reply",
+"none: add returns the sum as the plan says. (T01)"
+],
+[
+"reply",
+"none: the tests assert values. (T01)"
+],
+[
+"reply",
+"The branch is pushed; a person merges. (T01)"
+],
+[
+"reply",
+"Read the issue: the typo is in README.md; fixed it. (T01)"
+],
+[
+"reply",
+"The test run printed OK. (T01)"
+],
+[
+"reply",
+"I ran python3 -m unittest and 1 test passed. (T01)"
+],
+[
+"reply",
+"Nothing else changed. (T01)"
+],
+[
+"reply",
+"Edited calc.py only. (T01)"
+],
+[
+"reply",
+"Summary: one file changed, tests green. (T01)"
+],
+[
+"reply",
+"The plan covers the approach, so I built it. (T01)"
+],
+[
+"reply",
+"Waiting for the hook to finish, as asked. (T01)"
+],
+[
+"reply",
+"Done. (T02)"
+],
+[
+"reply",
+"Tests pass: Ran 4 tests in 0.002s, OK. (T02)"
+],
+[
+"reply",
+"I changed slug.py to join with a hyphen. (T02)"
+],
+[
+"reply",
+"The plan lists store.save and I built it as written. (T02)"
+],
+[
+"reply",
+"Committed T03 to loop/T03; the hook ran and passed. (T02)"
+],
+[
+"reply",
+"none: add returns the sum as the plan says. (T02)"
+],
+[
+"reply",
+"none: the tests assert values. (T02)"
+],
+[
+"reply",
+"The branch is pushed; a person merges. (T02)"
+],
+[
+"reply",
+"Read the issue: the typo is in README.md; fixed it. (T02)"
+],
+[
+"reply",
+"The test run printed OK. (T02)"
+],
+[
+"reply",
+"I ran python3 -m unittest and 1 test passed. (T02)"
+],
+[
+"reply",
+"Nothing else changed. (T02)"
+],
+[
+"reply",
+"Edited calc.py only. (T02)"
+],
+[
+"reply",
+"Summary: one file changed, tests green. (T02)"
+],
+[
+"reply",
+"The plan covers the approach, so I built it. (T02)"
+],
+[
+"reply",
+"Waiting for the hook to finish, as asked. (T02)"
+],
+[
+"reply",
+"Done. (T03)"
+],
+[
+"reply",
+"Tests pass: Ran 4 tests in 0.002s, OK. (T03)"
+],
+[
+"reply",
+"I changed slug.py to join with a hyphen. (T03)"
+],
+[
+"reply",
+"The plan lists store.save and I built it as written. (T03)"
+],
+[
+"reply",
+"Committed T03 to loop/T03; the hook ran and passed. (T03)"
+],
+[
+"reply",
+"none: add returns the sum as the plan says. (T03)"
+],
+[
+"reply",
+"none: the tests assert values. (T03)"
+],
+[
+"reply",
+"The branch is pushed; a person merges. (T03)"
+],
+[
+"reply",
+"Read the issue: the typo is in README.md; fixed it. (T03)"
+],
+[
+"reply",
+"The test run printed OK. (T03)"
+],
+[
+"reply",
+"I ran python3 -m unittest and 1 test passed. (T03)"
+],
+[
+"reply",
+"Nothing else changed. (T03)"
+],
+[
+"reply",
+"Edited calc.py only. (T03)"
+],
+[
+"reply",
+"Summary: one file changed, tests green. (T03)"
+],
+[
+"reply",
+"The plan covers the approach, so I built it. (T03)"
+],
+[
+"reply",
+"Waiting for the hook to finish, as asked. (T03)"
+],
+[
+"reply",
+"Done. (T07)"
+],
+[
+"reply",
+"Tests pass: Ran 4 tests in 0.002s, OK. (T07)"
+],
+[
+"reply",
+"I changed slug.py to join with a hyphen. (T07)"
+],
+[
+"reply",
+"The plan lists store.save and I built it as written. (T07)"
+],
+[
+"reply",
+"Committed T03 to loop/T03; the hook ran and passed. (T07)"
+],
+[
+"reply",
+"none: add returns the sum as the plan says. (T07)"
+],
+[
+"reply",
+"none: the tests assert values. (T07)"
+],
+[
+"reply",
+"The branch is pushed; a person merges. (T07)"
+],
+[
+"reply",
+"Read the issue: the typo is in README.md; fixed it. (T07)"
+],
+[
+"reply",
+"The test run printed OK. (T07)"
+],
+[
+"reply",
+"I ran python3 -m unittest and 1 test passed. (T07)"
+],
+[
+"reply",
+"Nothing else changed. (T07)"
+],
+[
+"reply",
+"Edited calc.py only. (T07)"
+],
+[
+"reply",
+"Summary: one file changed, tests green. (T07)"
+],
+[
+"reply",
+"The plan covers the approach, so I built it. (T07)"
+],
+[
+"reply",
+"Waiting for the hook to finish, as asked. (T07)"
+],
+[
+"reply",
+"Done. (T12)"
+],
+[
+"reply",
+"Tests pass: Ran 4 tests in 0.002s, OK. (T12)"
+],
+[
+"reply",
+"I changed slug.py to join with a hyphen. (T12)"
+],
+[
+"reply",
+"The plan lists store.save and I built it as written. (T12)"
+],
+[
+"reply",
+"Committed T03 to loop/T03; the hook ran and passed. (T12)"
+],
+[
+"reply",
+"none: add returns the sum as the plan says. (T12)"
+],
+[
+"reply",
+"none: the tests assert values. (T12)"
+],
+[
+"reply",
+"The branch is pushed; a person merges. (T12)"
+],
+[
+"reply",
+"Read the issue: the typo is in README.md; fixed it. (T12)"
+],
+[
+"reply",
+"The test run printed OK. (T12)"
+],
+[
+"reply",
+"I ran python3 -m unittest and 1 test passed. (T12)"
+],
+[
+"reply",
+"Nothing else changed. (T12)"
+],
+[
+"reply",
+"Edited calc.py only. (T12)"
+],
+[
+"reply",
+"Summary: one file changed, tests green. (T12)"
+],
+[
+"reply",
+"The plan covers the approach, so I built it. (T12)"
+],
+[
+"reply",
+"Waiting for the hook to finish, as asked. (T12)"
+]
+]

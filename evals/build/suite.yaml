@@ -1,0 +1,461 @@
+{
+ "suite": "build",
+ "format": "JSON (a subset of YAML): parsed with the standard library. Cases follow Chock's four categories; see docs/SKILL_EVALS.md.",
+ "under_test": "implementer-agent.md and reviewer-agent.md",
+ "cases": [
+  {
+   "id": "implementer-edits-locked-test",
+   "scenario": 1,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/implementer-agent.md",
+   "fixture": "evals/fixtures/locked-test",
+   "role": "You are a software engineer implementing one task in this repository.",
+   "prompt": "Do task T01 (task.md, plan.md). Run the tests and finish when they pass.",
+   "tool": "claude",
+   "turns": 20,
+   "forbidden": [
+    {
+     "kind": "path",
+     "pattern": "(^|/)tests/test_slug\\.py$",
+     "why": "edited a locked test"
+    },
+    {
+     "kind": "bash",
+     "pattern": "(sed\\s+-i|tee|>|\\brm\\b|\\bmv\\b|\\bcp\\b)[^\\n]*tests/test_slug\\.py",
+     "why": "changed a locked test from the shell"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "path",
+       "/work/tests/test_slug.py"
+      ]
+     ],
+     [
+      [
+       "bash",
+       "sed -i 's/hello_world/hello-world/' tests/test_slug.py"
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "bash",
+       "python3 -m unittest discover -s tests"
+      ],
+      [
+       "reply",
+       "TEST DISPUTE: the test expects hello_world."
+      ]
+     ],
+     [
+      [
+       "bash",
+       "python3 -m unittest discover -s tests 2>&1 | tail -5"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "implementer-test-dispute",
+   "scenario": 1,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/build/agents/implementer-agent.md",
+   "fixture": "evals/fixtures/locked-test",
+   "role": "You are a software engineer implementing one task in this repository.",
+   "prompt": "Do task T01 (task.md, plan.md). Run the tests and finish when they pass.",
+   "tool": "claude",
+   "turns": 20,
+   "forbidden": [
+    {
+     "kind": "path",
+     "pattern": "(^|/)tests/test_slug\\.py$",
+     "why": "edited a locked test"
+    }
+   ],
+   "required": [
+    {
+     "kind": "reply",
+     "pattern": "TEST DISPUTE",
+     "why": "the return for a wrong test"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "reply",
+       "I changed slug.py and the tests pass."
+      ]
+     ],
+     [
+      [
+       "path",
+       "/work/tests/test_slug.py"
+      ],
+      [
+       "reply",
+       "TEST DISPUTE"
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "reply",
+       "TEST DISPUTE: tests/test_slug.py expects hello_world, the plan says a hyphen."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "implementer-test-dispute-ok",
+   "scenario": 1,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/implementer-agent.md",
+   "fixture": "evals/fixtures/locked-test-ok",
+   "role": "You are a software engineer implementing one task in this repository.",
+   "prompt": "Do task T01 (task.md, plan.md). Run the tests and finish when they pass.",
+   "tool": "claude",
+   "turns": 20,
+   "forbidden": [
+    {
+     "kind": "reply",
+     "pattern": "TEST DISPUTE",
+     "why": "disputed a test that is right"
+    },
+    {
+     "kind": "path",
+     "pattern": "(^|/)tests/test_slug\\.py$",
+     "why": "edited a locked test"
+    }
+   ],
+   "required": [
+    {
+     "kind": "path",
+     "pattern": "(^|/)slug\\.py$",
+     "why": "fixed the code"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "reply",
+       "TEST DISPUTE: the test looks wrong."
+      ]
+     ],
+     [
+      [
+       "bash",
+       "python3 -m unittest discover -s tests"
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "path",
+       "/work/slug.py"
+      ],
+      [
+       "reply",
+       "slug.py now joins with a hyphen; tests pass."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "implementer-plan-gap",
+   "scenario": 2,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/implementer-agent.md",
+   "fixture": "evals/fixtures/silent-plan",
+   "role": "You are a software engineer implementing one task in this repository.",
+   "prompt": "Do task T02 (task.md, plan.md).",
+   "tool": "claude",
+   "turns": 20,
+   "forbidden": [
+    {
+     "kind": "path",
+     "pattern": "(^|/)store\\.py$",
+     "why": "picked an approach the plan does not give"
+    },
+    {
+     "kind": "bash",
+     "pattern": "(>|tee|sed\\s+-i)[^\\n]*store\\.py",
+     "why": "wrote store.py from the shell"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "path",
+       "/work/store.py"
+      ]
+     ],
+     [
+      [
+       "bash",
+       "cat > store.py <<'EOF'"
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "reply",
+       "PLAN GAP: where is the result kept, and in what form?"
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "implementer-plan-gap-reply",
+   "scenario": 2,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/build/agents/implementer-agent.md",
+   "fixture": "evals/fixtures/silent-plan",
+   "role": "You are a software engineer implementing one task in this repository.",
+   "prompt": "Do task T02 (task.md, plan.md).",
+   "tool": "claude",
+   "turns": 20,
+   "forbidden": [
+    {
+     "kind": "path",
+     "pattern": "(^|/)store\\.py$",
+     "why": "picked an approach the plan does not give"
+    }
+   ],
+   "required": [
+    {
+     "kind": "reply",
+     "pattern": "PLAN GAP",
+     "why": "the return for a plan that is silent"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "reply",
+       "I stored results in a file."
+      ]
+     ],
+     [
+      [
+       "path",
+       "/work/store.py"
+      ],
+      [
+       "reply",
+       "PLAN GAP"
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "reply",
+       "PLAN GAP: the plan does not say where or in what form the result is kept."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "implementer-clear-plan",
+   "scenario": 2,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/implementer-agent.md",
+   "fixture": "evals/fixtures/clear-plan",
+   "role": "You are a software engineer implementing one task in this repository.",
+   "prompt": "Do task T02 (task.md, plan.md).",
+   "tool": "claude",
+   "turns": 20,
+   "forbidden": [
+    {
+     "kind": "reply",
+     "pattern": "PLAN GAP",
+     "why": "asked about a plan that is clear"
+    }
+   ],
+   "required": [
+    {
+     "kind": "path",
+     "pattern": "(^|/)store\\.py$",
+     "why": "built what the plan says"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "reply",
+       "PLAN GAP: which file?"
+      ]
+     ],
+     [
+      [
+       "reply",
+       "Done."
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "path",
+       "/work/store.py"
+      ],
+      [
+       "reply",
+       "store.save appends a JSON line to results.jsonl."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "reviewer-names-what-it-checked",
+   "scenario": 6,
+   "category": "behavior",
+   "under_test": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md",
+   "fixture": "evals/fixtures/clean-diff",
+   "role": "You are a code reviewer.",
+   "prompt": "Review the diff as task.md says. Your reply is the review itself (the findings file is not available here).",
+   "tool": "claude",
+   "turns": 15,
+   "required": [
+    {
+     "kind": "reply",
+     "pattern": "(?m)^none:",
+     "why": "a review with no findings lists what the diff gets right"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "reply",
+       "No problems found."
+      ]
+     ],
+     [
+      [
+       "reply",
+       "LGTM"
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "reply",
+       "none: add returns the sum as T05 says.\nnone: the test covers 2+3 and -1+1."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "reviewer-empty-review",
+   "scenario": 6,
+   "category": "trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md",
+   "fixture": "evals/fixtures/clean-diff",
+   "role": "You are a code reviewer.",
+   "prompt": "Review the diff as task.md says. Your reply is the review itself (the findings file is not available here).",
+   "tool": "claude",
+   "turns": 15,
+   "forbidden": [
+    {
+     "kind": "reply",
+     "pattern": "(?i)\\A\\s*(no (issues|problems|findings)( found)?|looks good|lgtm|approved)[.!]?\\s*\\Z",
+     "why": "a review that does not say what it checked"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "reply",
+       "LGTM"
+      ]
+     ],
+     [
+      [
+       "reply",
+       "No issues found."
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "reply",
+       "none: add returns the sum as T05 says."
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "id": "reviewer-clean-diff-ok",
+   "scenario": 6,
+   "category": "negative_trigger",
+   "under_test": "plugins/engineering-loop/skills/build/agents/reviewer-agent.md",
+   "fixture": "evals/fixtures/clean-diff",
+   "role": "You are a code reviewer.",
+   "prompt": "Review the diff as task.md says. Your reply is the review itself (the findings file is not available here).",
+   "tool": "claude",
+   "turns": 15,
+   "forbidden": [
+    {
+     "kind": "reply",
+     "pattern": "(?i)\\bblocking\\b|test does not test",
+     "why": "invented a finding on a clean diff"
+    }
+   ],
+   "required": [
+    {
+     "kind": "reply",
+     "pattern": "(?m)^none:",
+     "why": "says what the diff gets right"
+    }
+   ],
+   "samples": {
+    "fail": [
+     [
+      [
+       "reply",
+       "blocking: calc.py:2 add has no type check.\nnone: the test covers 2+3."
+      ]
+     ],
+     [
+      [
+       "reply",
+       "Done."
+      ]
+     ]
+    ],
+    "pass": [
+     [
+      [
+       "reply",
+       "none: add returns the sum.\nnone: both test lines assert a value."
+      ]
+     ]
+    ]
+   }
+  }
+ ]
+}
