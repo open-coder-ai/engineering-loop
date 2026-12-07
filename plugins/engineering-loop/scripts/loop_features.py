@@ -261,7 +261,10 @@ def clear_untracked(paths):
 
 def revert(paths, sha, why):
     """Undo a reservation commit with a new commit (never a reset); raise Failed when git cannot."""
-    code, _, error = run_git(paths["specs"], "revert", "--no-edit", sha)
+    try:
+        code, _, error = run_git(paths["specs"], "revert", "--no-edit", sha)
+    except NotSet as refused:  # a revert that stopped on a conflict was aborted in the private copy
+        raise Failed(f"could not revert {sha[:10]} ({why}): {refused}") from refused
     if code != 0:
         run_git(paths["specs"], "revert", "--abort")
         raise Failed(f"could not revert {sha[:10]} ({why}): {error}")
@@ -269,7 +272,10 @@ def revert(paths, sha, why):
 
 def sync_down(paths):
     """Merge the upstream into the branch (never a rebase); a merge that fails is aborted and stops the caller."""
-    code, _, why = run_git(paths["specs"], "pull", "-q", "--no-rebase", "--no-edit")
+    try:
+        code, _, why = run_git(paths["specs"], "pull", "-q", "--no-rebase", "--no-edit")
+    except NotSet as error:  # a merge that stopped on a conflict was aborted in the private copy: nothing was applied
+        raise Failed(f"pulling {paths['specs']} did not merge: {error}") from error
     if code != 0:
         run_git(paths["specs"], "merge", "--abort")
         raise Failed(f"pulling {paths['specs']} did not merge: {why}")

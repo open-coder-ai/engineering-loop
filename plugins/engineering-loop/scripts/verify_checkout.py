@@ -26,9 +26,11 @@ def git(folder, *args):
     finished process, or stop when git is missing."""
     try:  # loop_paths.run_in: in a specs repo no hook, no program, and the config is checked first
         return loop_paths.run_in(folder, args, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                 check=False, env=suite_clone.git_environment())
+                                 check=False, timeout=600, env=suite_clone.git_environment())
     except loop_paths.NotSet as error:
         stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop("git did not finish in 600 seconds (a pipe where git reads a file of the checkout?)")
     except OSError:
         stop("git is not available")
 
@@ -139,11 +141,12 @@ def default_parent(repo):
     except OSError:
         return tempfile.gettempdir()
     if git(specs, "check-ignore", "-q", parent).returncode == 1:
-        exclude = git(specs, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude").stdout.strip()
-        try:
+        try:  # the real git folder, validated by loop_paths (git itself answers with its private copy)
+            exclude = os.path.join(loop_paths.git_dirs(specs)[0], "info", "exclude")
+            os.makedirs(os.path.dirname(exclude), exist_ok=True)
             with open(exclude, "a", encoding="utf-8") as handle:
                 handle.write("\n" + loop_paths.WORKING + "\n")
-        except OSError:
+        except (OSError, loop_paths.NotSet):
             return tempfile.gettempdir()
     return parent
 
@@ -244,6 +247,7 @@ def changes(checkout):
 def status(checkout):
     """Exit 0 when the checkout still holds the recorded commit and nothing but build output was added."""
     recorded, _ = recorded_commit(checkout)
+    loop_paths.trust_checkout(checkout)  # it has prepare's marker: guarded as a checkout before any git
     head = run_git(checkout, "rev-parse", "HEAD").strip()
     found = [f"HEAD moved: {head} is not {recorded}"] if head != recorded else []
     more, built = changes(checkout)
