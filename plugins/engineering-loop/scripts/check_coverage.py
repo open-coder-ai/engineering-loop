@@ -110,10 +110,17 @@ def cut_at(part):
     Limit: tests/fixtures:gone.py (an existing folder, a cut character, a missing file, no '/' after) is cut to the
     folder and passes; a file whose real name holds a cut character is checked on its prefix.
     """
+    last, start, seen = part.rfind("/"), 0, 0
     for found in CUT.finditer(part):
-        before = part[:found.start()]
-        if re.search(r"\.[A-Za-z0-9]+$", before.rsplit("/", 1)[-1]) or "/" not in part[found.start():]:
-            return before
+        at = found.start()
+        if last < at:
+            return part[:at]
+        slash = part.rfind("/", seen, at)  # each stretch of the token is searched once, so this is linear
+        start, seen, back = (slash + 1 if slash >= 0 else start), at, at
+        while back > start and part[back - 1].isascii() and part[back - 1].isalnum():
+            back -= 1
+        if back < at and back > start and part[back - 1] == ".":
+            return part[:at]
     return part
 
 

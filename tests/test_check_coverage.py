@@ -619,6 +619,14 @@ class ListedFilesExist(unittest.TestCase):
             code, out, _ = self.run_plan("- src/missing.py", heading)
             self.assertEqual(code, 1, f"{heading}: {out}")
 
+    def test_cut_character_scans_are_linear_in_the_length_of_the_token(self):
+        for name, line in (("repeated links", "- " + "[a](docs/x.md)" * (2000000 // 14)),
+                           ("a chain of cut characters", "- `tests/x" + ":a/" * 166000 + "`")):
+            start = time.monotonic()
+            code, out, _ = self.run_plan(line)
+            self.assertLess(time.monotonic() - start, 2.0, name)
+            self.assertIn(code, (0, 1), f"{name}: {out[:200]}")
+
     def test_a_long_line_is_read_in_linear_time(self):
         start = time.monotonic()
         code, out, _ = self.run_plan("- " + "a." * 1000000 + " and `src/export.py`")
