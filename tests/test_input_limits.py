@@ -150,6 +150,23 @@ class TableRows(unittest.TestCase):
         self.assertEqual(loop_md.table_rows("# h\n|---|\n|R1|".splitlines()), [])
         self.assertEqual(loop_md.table_rows("|---|\n|R1|".splitlines()), [])
 
+    def test_lines_that_cannot_make_a_separator_have_no_cells_read(self):
+        """Work is counted, not timed: a header's cells are read only when the next line could be its separator."""
+        calls = []
+        real = loop_md.row_cells
+        loop_md.row_cells = lambda line: calls.append(line) or real(line)
+        try:
+            self.assertEqual(loop_md.table_rows(["<!-- x"] * 1000 + ["text"] * 1000), [])
+            self.assertEqual(len(calls), 0)
+            self.assertEqual(loop_md.table_rows(["| a | b |", "| --- | --- |", "| R1 | x |"]), [["R1", "x"]])
+            self.assertEqual(len(calls), 3)  # header, separator, body row
+        finally:
+            loop_md.row_cells = real
+
+    def test_a_table_after_junk_and_a_second_table_are_both_read(self):
+        lines = ["<!-- x"] * 50 + ["| a | b |", "|:-|-:|", "| R1 | x |", "", "c | d", "--|--", "R2 | y", "> quote", "R3 | z"]
+        self.assertEqual(loop_md.table_rows(lines), [["R1", "x"], ["R2", "y"]])
+
 
 if __name__ == "__main__":
     unittest.main()
