@@ -187,7 +187,7 @@ class Both(Case):
         code, out, err = self.summary("--session", "s1")
         self.assertEqual(code, 0)
         self.assertNotIn(AWS, out + err)
-        self.assertIn("[secret removed]", out)
+        self.assertIn("[secret removed; rest of line withheld]", out)
 
     def test_a_word_cut_by_the_look_limit_is_not_printed(self):
         long = "AKIA" + "q" * 3000  # too long for any pattern to match whole; its start must not be printed
@@ -364,14 +364,55 @@ class Secrets(Case):
         self.transcript(call("2026-01-01T00:00:00Z", 1, f"echo '{head}\n{body}\n{foot}' done", "ok"))
         out = self.summary("--session", "s1")[1]
         self.assertNotIn(body[:20], out)
-        self.assertIn("done", out)
+        self.assertNotIn("done", out)  # the footer line is withheld with the rest of the key
         self.transcript(call("2026-01-01T00:00:00Z", 1, f"echo '{head}\n{body}", "ok"))
         self.assertNotIn(body[:20], self.summary("--session", "s1")[1])
 
-    def test_the_text_after_a_secret_is_kept(self):
-        self.transcript(call("2026-01-01T00:00:00Z", 1, "deploy --key=" + "wJalrXUtnF" + "EMI/K7MDENG/bPx later", "ok"))
+    def test_the_text_before_a_secret_is_kept_and_the_rest_of_the_line_is_withheld(self):
+        value = "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
+        self.transcript(call("2026-01-01T00:00:00Z", 1, "TOKEN=" + value + " git push origin main", "ok"))
         out = self.summary("--session", "s1")[1]
-        self.assertIn("later", out)
+        self.assertIn("Bash  TOKEN=[secret removed; rest of line withheld]\n", out)
+        self.assertNotIn("git push", out)
+        self.transcript(call("2026-01-01T00:00:00Z", 1, "echo first\nTOKEN=" + value + " x\necho last", "ok"))
+        self.assertIn("echo first TOKEN=[secret removed; rest of line withheld] echo last", self.summary(
+            "--session", "s1")[1])
+
+    def test_a_gate_refusal_on_the_same_row_is_still_labelled_when_the_command_holds_a_secret(self):
+        value = "ghp_" + "aB3dE5gH7jK9mN1pQ3sT5vW7yZ9bC1dE3fG5"
+        self.transcript(call("2026-01-01T00:00:00Z", 1, "TOKEN=" + value + " git push origin main",
+                             "PreToolUse:Bash hook error: Engineering loop: refused.", True))
+        self.assertIn("withheld]  -> gate refusal: PreToolUse:Bash hook error: Engineering loop: refused.\n",
+                      self.summary("--session", "s1")[1])
+
+    def test_the_leak_classes_a_quote_parser_missed_print_nothing_after_the_match(self):
+        key, first, second = "api" + "_key", "aB3dE5gH7j" + "K9mN1pQ3sT", "xY4zA6bC8d" + "E0fG2hJ4kL"
+        cases = [f"{key}: '{first}''{second}' end", f"{key}='{first}'\"{second}\" end", f'{key} = "{first}" "{second}" end',
+                 f"{key}: {first}{second} end", f"{key}: '{first}\\'{second}' end"]
+        self.transcript([row for number, text in enumerate(cases) for row in call(
+            "2026-01-01T00:00:00Z", number, text, "ok")])
+        out = self.summary("--session", "s1")[1]
+        self.assertNotIn("bC8dE0fG2hJ4kL", out)
+        self.assertNotIn(" end", out.split("repeated")[0])
+
+    def test_an_ansi_sequence_inside_a_token_does_not_hide_it_in_a_command_or_a_result(self):
+        wanted = {"github pat", "slack bot", "anthropic key", "openai project", "google api", "npm token", "jwt",
+                  "aws access key id", "gitlab pat", "huggingface", "heroku", "pypi", "bearer header",
+                  "api key assign", "client secret hex", "secret key"}
+        chosen = [shape for shape in shapes() if shape[0] in wanted]
+        self.assertEqual(len(chosen), 16)
+        for where in ("command", "result"):
+            rows = []
+            for number, (_, before, value) in enumerate(chosen):
+                cut = len(value) // 2
+                text = f"{before}{value[:cut]}\x1b[1;31m{value[cut:]} \x1b[0mdone"
+                rows += (call("2026-01-01T00:00:00Z", number, text, "ok") if where == "command"
+                         else call("2026-01-01T00:00:00Z", number, "ls", text, True))
+            self.transcript(rows)
+            out = self.summary("--session", "s1")[1]
+            self.assertEqual([name for name, _, value in chosen if tail(value) in out], [], where)
+            self.assertNotIn("[m", out)
+            self.assertNotIn("\x1b", out)
 
 
 class Labels(Case):
@@ -470,10 +511,22 @@ class Labels(Case):
             lines = [label + form for form in forms]
             self.assertEqual([line[:70] for line, kind in zip(lines, self.kinds(lines)) if kind != "gate refusal"], [])
 
+    def test_a_gate_message_on_a_later_line_or_behind_a_long_hook_label_is_a_gate_refusal(self):
+        forms = self.gate_strings()[:12]
+        self.assertEqual(len(forms), 12)
+        command = "python3 /plugin/scripts/loop_gate.py " + "--allow [one] [two] " * 40
+        self.assertGreater(len(command), 700)
+        long = [f"PreToolUse:Bash hook error: [{command}]: {form}" for form in forms]
+        later = [f"PreToolUse:Bash hook error: [python3 gate.py claude_code]:\n{form}" for form in forms]
+        lines = long + later
+        self.assertEqual(len(lines), 24)
+        self.assertEqual([line[-40:] for line, kind in zip(lines, self.kinds(lines)) if kind != "gate refusal"], [])
+        self.assertEqual(self.kind("Exit code 1\nEngineering loop: refused."), "gate refusal")
+
     def test_a_search_of_the_repos_own_strings_is_an_ordinary_error(self):
         lines = ['plugins/engineering-loop/scripts/loop_gate.py:168:UNREADABLE_INPUT = ("Engineering loop: refused.\\n"',
                  'grep: Engineering loop: refused. found in 3 files', 'rg "Engineering loop: refused" scripts: no match',
-                 "error: pattern 'cannot check:' not found", "Exit code 1\nEngineering loop: refused.",
+                 "error: pattern 'cannot check:' not found",
                  "the hook said: Engineering loop: refused.", "PreToolUse:Bash hook error", "hook error: nothing",
                  "log: PreToolUse:Bash hook error: Engineering loop: refused.",
                  "tests/test_x.py:9: assert 'cannot check:' in out", "sed: -e expression: cannot check: x"]

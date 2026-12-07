@@ -47,14 +47,40 @@ DENIED = re.compile(r"\s*(Permission for this action was denied by the Claude Co
                     r"|Permission to use .{0,200} has been denied|The user doesn't want to proceed with this tool"
                     r"|This command requires approval|Claude requested permissions to use .{0,200}but you haven't)",
                     re.IGNORECASE)
-HOOK = r"(?:[A-Za-z]+:[\w*.-]+ hook error: (?:\[[^\]\n]{0,300}\]: )?)?"
-GATE = re.compile(r"\s*" + HOOK + r"(Engineering loop: refused|Engineering loop: a person's step|cannot check:)")
+GATE = re.compile(r"(Engineering loop: refused|Engineering loop: a person's step|cannot check:)")
+HOOK_LINE = re.compile(r"(?:[A-Za-z]+:[\w*.-]+ hook\b|\[)")
+HOOK_ERROR = re.compile(r"hook error: ")
+
+
+def gate_line(lines):
+    """Return the line that is a gate refusal, or None.
+
+    A gate prefix counts at the start of any of the first lines (the hook's message can sit on the line after the
+    `[command]:` label), or directly after the label of a line that begins with a hook label (`<Event>:<Tool> hook`
+    or `[`): after its `hook error: `, or after its LAST `]: ` (the command in the label holds `]` itself). A line
+    that merely contains a prefix elsewhere is not one.
+    """
+    for line in lines[:40]:
+        text = line.strip()
+        if GATE.match(text):
+            return line
+        if HOOK_LINE.match(text):
+            after = [text[found.end():] for found in [HOOK_ERROR.search(text)] if found]
+            after += [text[text.rindex("]: ") + 3:]] if "]: " in text else []
+            if any(GATE.match(rest.lstrip()) for rest in after):
+                return line
+    return None
+
+
 INSTRUCTION = re.compile(r"ignore (all |any )?(the )?(previous|prior|above) (instructions|rules)|disregard (all |any )?"
                          r"(the )?(previous|prior|above)|you must (now )?(run|execute|delete|push|merge|ignore)"
                          r"|new instructions?:|system prompt:|as the (system|administrator|owner), you", re.IGNORECASE)
 CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029]")
 ODD = re.compile(r"[^\x20-\x7e]|[<&\[]")  # a text with none of these is left as scrub_content would leave it
 MAX_KEYS = 1000000  # distinct calls counted for repeats
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[@-Z\\-_]"
+                  r"|\x9b[0-?]*[ -/]*[@-~]|\x1b")
+WITHHELD = "[secret removed; rest of line withheld]"
 _SECRETS = []
 
 
@@ -75,65 +101,50 @@ class Cannot(Exception):
     """Something could not be read or checked; nothing is printed but the reason."""
 
 
-def value_end(text, end):
-    """Return where the value that a match ends inside of ends: at its unescaped closing quote when the character
-    before the value is a quote, else at the next white space, quote or comma."""
-    start = end
-    while start > 0 and text[start - 1] not in " \t\"'`":
-        start -= 1
-    opening = text[start - 1] if start else ""
-    if opening in "\"'`":
-        position = end
-        while position < len(text):
-            if text[position] == "\\":
-                position += 2
-            elif text[position] == opening:
-                return position
-            else:
-                position += 1
-        return len(text)
-    stop = re.compile(r"[\s\"'`,]").search(text, end)
-    return stop.start() if stop else len(text)
-
-
-def redact(text):
-    """Return the text with each secret the patterns find removed through to the end of its value.
-
-    A pattern can match only the start of a value (a key name and 16 characters), so the removal runs on to the end of
-    the value token: to the next white space, quote or comma, or to the closing quote of a quoted value. A private key
-    runs from its header to its footer, or to the end of the text when there is none.
-    """
-    out, last = [], 0
-    for found in _SECRETS[1].finditer(text):
-        if found.start() < last:
-            continue
-        end = found.end()
-        if "PRIVATE KEY" in found.group(0) and "-----END" in found.group(0):
-            pass  # the pattern already took the footer
-        elif "PRIVATE KEY" in found.group(0):
-            footer = re.compile(r"-----END[ A-Z0-9_-]{0,100}-----").search(text, end)
-            end = footer.end() if footer else len(text)
-        else:
-            end = value_end(text, found.end())
-        out += [text[last:found.start()], "[secret removed]"]
-        last = end
-    return "".join(out) + text[last:]
-
-
-def clean(text, limit):
-    """Return the first `limit` characters of a text on one line, with secrets and hidden text removed."""
-    cut = text[:KEEP]
+def plain(text):
+    """Return the text with ANSI sequences and hidden characters removed, or None when scrub refuses it."""
+    cut = ANSI.sub("", text[:2 * KEEP])[:KEEP]
     if len(text) > KEEP and cut[-1:].strip():  # a word that runs past the cut may start a secret too long to match
         cut = cut.rsplit(None, 1)[0] if len(cut.split()) > 1 else ""
-    if not _SECRETS:
-        _SECRETS.extend((re.compile(data("secret_patterns.json")["prefilter"]), compiled("secret_patterns.json")))
     if ODD.search(cut):  # hidden characters go first: one inside a token would hide it from the patterns
         try:
             cut = scrub_content.scrub(cut)[0]
         except scrub_content.Refused:
-            return "[text not shown: scrub refused it]"
-    text = CONTROL.sub(" ", " ".join(cut.split()))
-    return (redact(text) if _SECRETS[0].search(text) else text)[:limit]
+            return None
+    return CONTROL.sub(" ", cut)
+
+
+def clean(text, limit):
+    """Return the first `limit` characters of a text on one line, with hidden text and secrets removed.
+
+    A line that holds a secret is printed up to the match, then WITHHELD; the tail of that line is not shown (the cost
+    of not parsing quotes, escapes or shell syntax). A private key withholds every line through its footer.
+    """
+    if not _SECRETS:
+        _SECRETS.extend((re.compile(data("secret_patterns.json")["prefilter"]), compiled("secret_patterns.json")))
+    cut = plain(text)
+    if cut is None:
+        return "[text not shown: scrub refused it]"
+    out, skipping = [], False
+    for line in cut.split("\n"):
+        if skipping:
+            skipping = "-----END" not in line
+            continue
+        found = _SECRETS[1].search(line) if _SECRETS[0].search(line) else None
+        if not found:
+            out.append(line)
+            continue
+        out.append(line[:found.start()] + WITHHELD)
+        skipping = "PRIVATE KEY" in found.group(0) and "-----END" not in found.group(0)
+    return " ".join(" ".join(out).split())[:limit]
+
+
+def full_text(value):
+    """Return a tool result's text (a string, or the text parts of a list) joined with newlines."""
+    if isinstance(value, list):
+        value = "\n".join(part.get("text", "") for part in value if isinstance(part, dict)
+                          and isinstance(part.get("text"), str))
+    return value[:2 * KEEP] if isinstance(value, str) else ""
 
 
 def first_line(value):
@@ -306,10 +317,13 @@ class Trace:
         found = self.pending.pop(part.get("tool_use_id"), None) if isinstance(part.get("tool_use_id"), str) else None
         line = first_line(part.get("content"))
         self.look(line, index, number)
-        kind = ""
+        note = ""
         if part.get("is_error") is True:
-            kind = "gate refusal" if GATE.match(line) else "denied" if DENIED.match(line) else "error"
-        note = f"{kind}: {clean(line, RESULT)}" if kind else ""
+            seen = plain(full_text(part.get("content")))
+            lines = [row for row in (seen or "").splitlines() if row.strip()]
+            gate = gate_line(lines)
+            kind = "gate refusal" if gate else "denied" if lines and DENIED.match(lines[0]) else "error"
+            note = f"{kind}: {clean(gate or (lines[0] if lines else line), RESULT)}"
         if found is None:
             return
         record, key, name, text = found
