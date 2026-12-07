@@ -1,23 +1,29 @@
 """List the commit subjects in a range that are not Conventional Commits headers; a report that refuses nothing.
 
-It exits 0 in every case: a subject it lists, an unreadable repository, a bad range or an over-cap log. Nothing in
-the loop reads its output; it is advice for a person.
+It exits 0 in every case: a subject it lists, an unreadable repository, a bad range, an over-cap log or a report it
+cannot write. Nothing in the loop reads its output; it is advice for a person.
 """
 import argparse
-import contextlib
 import io
 import json
 import os
 import re
+import subprocess
 import sys
+import tempfile
+import threading
 import unicodedata
 
 import loop_md
 from loop_md import console_replace
 
 TYPES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "commit_subjects_types.json")
-REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
-TYPE = re.compile(r"^[a-z]+$")
+REF = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*")
+TYPE = re.compile(r"[a-z]+")
+HELD_BYTES = 4096  # of each record (sha, tab, subject) kept while reading; the rest is only counted
+SHOWN_CHARS = 200  # of each subject printed, after escaping; the rest is a `...(+N bytes)` mark
+ERROR_BYTES = 4096  # of git's stderr read for a message
+ESCAPED = ("Cc", "Cf", "Cs", "Zl", "Zp")
 
 
 class Parser(argparse.ArgumentParser):
@@ -25,81 +31,204 @@ class Parser(argparse.ArgumentParser):
 
     def error(self, message):
         """Print the usage error as `cannot check` and exit 0."""
-        print(f"cannot check: {message}")
+        report([f"cannot check: {shown(message)[0]}"])
         sys.exit(0)
 
 
-def quietly(function, *args):
-    """Return (value, None), or (None, message) when the call stops with loop_md.stop or an OSError."""
-    captured = io.StringIO()
+def shown(text, limit=None):
+    """Return (text with control, format, separator and undecodable characters escaped, raw characters used).
+
+    With a limit, stop before the escaped text would pass it.
+    """
+    pieces, size, used = [], 0, 0
+    for char in text:
+        code = ord(char)
+        if 0xDC80 <= code <= 0xDCFF:
+            piece = f"\\x{code - 0xDC00:02x}"
+        elif char == "\n" or unicodedata.category(char) in ESCAPED:
+            piece = f"\\u{code:04x}"
+        else:
+            piece = char
+        if limit is not None and size + len(piece) > limit:
+            break
+        pieces.append(piece)
+        size += len(piece)
+        used += 1
+    return "".join(pieces), used
+
+
+def one_line(message):
+    """Return a message as one escaped line."""
+    return shown(" ".join(str(message).split()))[0]
+
+
+def report(lines):
+    """Write the lines to stdout unbuffered; a closed reader or a write error ends the run with exit 0."""
+    data = "".join(line + "\n" for line in lines)
     try:
-        with contextlib.redirect_stderr(captured):
-            return function(*args), None
-    except SystemExit:
-        return None, captured.getvalue().strip().removeprefix("error: ") or "the read stopped"
+        descriptor = sys.stdout.fileno()
+    except (AttributeError, OSError, ValueError):
+        descriptor = None
+    try:
+        if descriptor is None:
+            sys.stdout.write(data)
+            return
+        encoded = data.encode(getattr(sys.stdout, "encoding", None) or "utf-8", errors="replace")
+        while encoded:
+            encoded = encoded[os.write(descriptor, encoded):]
+    except BrokenPipeError:
+        raise SystemExit(0) from None
     except OSError as error:
-        return None, error.strerror or str(error)
+        try:
+            sys.stderr.write(f"cannot check: cannot write the report: {error.strerror or error}\n")
+            sys.stderr.flush()
+        except (OSError, ValueError):
+            pass
+        raise SystemExit(0) from None
 
 
 def header(types):
-    """Return the Conventional Commits header pattern for the listed types."""
-    return re.compile(r"^(?:" + "|".join(map(re.escape, types)) + r")(\([^()\r\n]+\))?!?: \S")
+    """Return the Conventional Commits header pattern for the listed types; a type matches in any letter case."""
+    return re.compile(r"^(?ai:" + "|".join(map(re.escape, types)) + r")(\([^()\r\n]+\))?!?: \S")
 
 
 def load_types(path):
     """Return the type list from the data file, or raise ValueError naming what is wrong with it."""
-    text, message = quietly(loop_md.read_text, path)
+    text, message = read_types_text(path)
     if message:
         raise ValueError(message)
     try:
         types = json.loads(text).get("types")
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, RecursionError):
         raise ValueError(f"{path} is not a JSON object") from None
-    if not isinstance(types, list) or not types or not all(isinstance(t, str) and TYPE.match(t) for t in types):
+    if not isinstance(types, list) or not types or not all(isinstance(t, str) and TYPE.fullmatch(t) for t in types):
         raise ValueError(f"{path} has no list of lowercase type words under \"types\"")
     return types
+
+
+def read_types_text(path):
+    """Return (text, None) of the types file through loop_md.read_text, or (None, message) when it stops."""
+    captured = io.StringIO()
+    stderr, sys.stderr = sys.stderr, captured
+    try:
+        return loop_md.read_text(path), None
+    except SystemExit:
+        return None, captured.getvalue().strip().removeprefix("error: ") or "the read stopped"
+    except (OSError, UnicodeDecodeError) as error:
+        return None, f"cannot read {path}: {error}"
+    finally:
+        sys.stderr = stderr
 
 
 def parse_range(text):
     """Return (base, head) for a plain `base..head`, or raise ValueError."""
     parts = text.split("..")
-    if len(parts) != 2 or not all(REF.match(part) for part in parts):
+    if len(parts) != 2 or not all(REF.fullmatch(part) for part in parts):
         raise ValueError(f"{text!r} is not a plain <base>..<head> range")
     return parts
 
 
-def shown(subject):
-    """Return the subject with control and format characters escaped, so it prints as one plain line."""
-    return "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in ("Cc", "Cf") else c for c in subject)
+def scan(repo, argv, each):
+    """Run git; call each(held bytes, record size) per NUL-ended record; raise ValueError when git cannot list them.
+
+    The whole output has loop_md's cap and deadline. Of each record only HELD_BYTES are kept; the rest is counted.
+    """
+    if not repo:
+        raise ValueError("the repository argument is empty")
+    command = f"git {' '.join(argv)}"
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    late, over = threading.Event(), False
+    with tempfile.TemporaryFile() as errors:
+        try:
+            process = subprocess.Popen(["git", "-C", repo, *argv], stdout=subprocess.PIPE, stderr=errors,
+                                       stdin=subprocess.DEVNULL, env=env)
+        except OSError as error:
+            raise ValueError(f"{command}: {error.strerror or error}") from None
+
+        def expire():
+            late.set()
+            process.kill()
+
+        timer = threading.Timer(loop_md.GIT_SECONDS, expire)
+        timer.start()
+        total, held, size = 0, bytearray(), 0
+        try:
+            while not over:
+                chunk = process.stdout.read1(1 << 16)
+                if not chunk:
+                    break
+                total += len(chunk)
+                over = total > loop_md.MAX_GIT_BYTES
+                start = 0
+                while not over:
+                    end = chunk.find(b"\0", start)
+                    piece = chunk[start:] if end < 0 else chunk[start:end]
+                    held += piece[:max(0, HELD_BYTES - len(held))]
+                    size += len(piece)
+                    if end < 0:
+                        break
+                    each(bytes(held), size)
+                    held.clear()
+                    size, start = 0, end + 1
+        finally:
+            if over or process.poll() is None and sys.exc_info()[0] is not None:
+                process.kill()
+            timer.cancel()
+            process.stdout.close()
+            process.wait()
+        errors.seek(0)
+        message = errors.read(ERROR_BYTES).decode("utf-8", errors="replace").strip()
+    if over:
+        raise ValueError(f"{command}: its output is over {loop_md.MAX_GIT_BYTES // 1024 // 1024} MB")
+    if late.is_set():
+        raise ValueError(f"{command}: it took over {loop_md.GIT_SECONDS} s")
+    if process.returncode != 0:
+        raise ValueError(f"{command}: {message}")
 
 
-def subjects(repo, base, head):
-    """Return [(sha, subject)] for base..head, newest first; raise ValueError naming why git could not list them."""
-    argv = ("log", "--no-show-signature", "-z", "--format=%H%x09%s", "--end-of-options", f"{base}..{head}", "--")
-    records, message = quietly(loop_md.git, repo, *argv)
-    if message:
-        raise ValueError(message)
-    return [tuple(record.split("\t", 1)) if "\t" in record else (record, "") for record in records]
+def run(repo, span):
+    """Print each non-conforming subject in the range as it is read, then a count or `cannot check` line."""
+    try:
+        base, head = parse_range(span)
+        pattern = header(load_types(TYPES_FILE))
+    except ValueError as error:
+        report([f"cannot check: {one_line(error)}"])
+        return
+    counts, batch = [0, 0], []
+
+    def each(held, size):
+        """Classify one record and queue its line when it is listed."""
+        sha, _, subject = held.decode("utf-8", errors="surrogateescape").partition("\t")
+        counts[0] += 1
+        if pattern.match(subject):
+            return
+        counts[1] += 1
+        text, used = shown(subject, SHOWN_CHARS)
+        rest = size - len(sha.encode("utf-8", errors="surrogateescape")) - 1
+        rest -= len(subject[:used].encode("utf-8", errors="surrogateescape"))
+        batch.append(f"{shown(sha)[0][:12]} {text}" + (f"...(+{rest} bytes)" if rest > 0 else ""))
+        if len(batch) >= 256:
+            report(batch)
+            batch.clear()
+
+    argv = ["log", "--no-show-signature", "--encoding=UTF-8", "-z", "--format=%H%x09%s", "--end-of-options",
+            f"{base}..{head}", "--"]
+    try:
+        scan(repo, argv, each)
+    except ValueError as error:
+        report(batch + [f"cannot check: {one_line(error)}"])
+        return
+    report(batch + [f"{counts[1]} of {counts[0]} subjects in {base}..{head} are not Conventional Commits headers"])
 
 
 def main(argv=None):
-    """Print each non-conforming subject in the range and a count line; return 0."""
+    """Report the range's non-conforming subjects; return 0."""
     console_replace()
     parser = Parser(description=__doc__.splitlines()[0])
     parser.add_argument("repo", help="the git repository to read")
     parser.add_argument("--range", required=True, dest="span", metavar="BASE..HEAD", help="the commits to read")
     args = parser.parse_args(argv)
-    try:
-        base, head = parse_range(args.span)
-        pattern = header(load_types(TYPES_FILE))
-        found = subjects(args.repo, base, head)
-    except ValueError as error:
-        print(f"cannot check: {shown(' '.join(str(error).split()))}")
-        return 0
-    listed = [(sha, subject) for sha, subject in found if not pattern.match(subject)]
-    for sha, subject in listed:
-        print(f"{sha[:12]} {shown(subject)}")
-    print(f"{len(listed)} of {len(found)} subjects in {base}..{head} are not Conventional Commits headers")
+    run(args.repo, args.span)
     return 0
 
 

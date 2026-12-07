@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -29,6 +30,9 @@ CONVENTIONAL = [
     "perf: read the log once",
     "test: 006 T05 README mentions tag management",
     "revert: feat: add tag management",
+    "Feat: capital type",
+    "FIX(Parser)!: any letter case",
+    "Refactor: types are not case sensitive",
 ]
 LOOP_FORMS = [  # every subject form in section 1 of the S6 design note, as written by skills and scripts
     "[006] T05 tests: README mentions tag management",
@@ -46,7 +50,7 @@ LOOP_FORMS = [  # every subject form in section 1 of the S6 design note, as writ
     "readme-tag: settings for the dry run",
     "notes: settings",
 ]
-NEAR_MISSES = ["Feat: capital type", "feat:no space", "feat(): empty scope", "feat(a(b)): nested scope",
+NEAR_MISSES = ["feat:no space", "feat(): empty scope", "feat(a(b)): nested scope",
                "feature: not a listed type", "Merge pull request #12 from someone/branch", "fix : space before colon"]
 
 
@@ -122,6 +126,33 @@ class Subjects(Repo):
         self.assertEqual((code, out), (0, f"0 of 0 subjects in {self.base}..{self.base} are not Conventional "
                                           "Commits headers\n"))
 
+    def test_a_ten_megabyte_control_character_subject_prints_one_short_line_fast(self):
+        path = os.path.join(self.repo, ".git", "long-message")
+        with open(path, "wb") as handle:
+            handle.write(b"\x1b" * (10 * 1024 * 1024))
+        self.git("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--cleanup=verbatim", "-F", path)
+        started = time.monotonic()
+        code, out, _ = run_script("commit_subjects.py", self.repo, "--range", f"{self.base}..HEAD")
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(code, 0)
+        self.assertLess(len(out), 1024)
+        line = out.splitlines()[0]
+        escape = "\\u001b"
+        shown = 200 // len(escape)
+        self.assertEqual(line, f"{self.rev()[:12]} {escape * shown}...(+{10 * 1024 * 1024 - shown} bytes)")
+
+    def test_line_and_paragraph_separators_and_bad_bytes_print_escaped(self):
+        code, out, _ = self.report("a\u2028b\u2029c")
+        self.assertEqual((code, self.listed(out)), (0, ["a\\u2028b\\u2029c"]))
+
+    def test_a_repository_whose_log_encoding_is_utf16_still_reads_as_utf8(self):
+        self.commit("feat: one")
+        self.commit("006 T05: two")
+        self.git("config", "i18n.logOutputEncoding", "UTF-16")
+        code, out, _ = run_script("commit_subjects.py", self.repo, "--range", f"{self.base}..HEAD")
+        self.assertEqual((code, self.listed(out)), (0, ["006 T05: two"]))
+        self.assertIn("1 of 2 subjects", out)
+
     def test_a_control_character_in_a_subject_prints_escaped(self):
         code, out, _ = self.report("bad\x1b[31m red")
         self.assertEqual(code, 0)
@@ -154,13 +185,42 @@ class NeverRefuses(Repo):
 
     def test_a_range_that_is_not_plain_is_not_passed_to_git(self):
         out = os.path.join(self.repo, "written")
-        for span in (f"--output={out}..HEAD", "HEAD", "a...b", "a..b..c", "-p..HEAD", "a..", "..b", "a b..c"):
+        for span in (f"--output={out}..HEAD", "HEAD", "a...b", "a..b..c", "-p..HEAD", "a..", "..b", "a b..c",
+                     "HEAD\n..HEAD", "HEAD..HEAD\n"):
             with self.subTest(span=span):
                 self.assert_cannot_check(run_script("commit_subjects.py", self.repo, f"--range={span}"), "range")
         self.assertFalse(os.path.exists(out))
 
     def test_a_missing_range_option_is_a_usage_line_not_an_error_exit(self):
         self.assert_cannot_check(run_script("commit_subjects.py", self.repo), "--range")
+
+    def test_a_usage_error_echoes_an_argument_escaped(self):
+        self.assert_cannot_check(run_script("commit_subjects.py", self.repo, "--range", "a..b", "--x\x1b\ny"),
+                                 "--x\\u001b\\u000ay")
+
+    def test_an_empty_repository_argument_does_not_read_the_current_folder(self):
+        self.commit("006 T05: two")
+        self.assert_cannot_check(run_script("commit_subjects.py", "", "--range", f"{self.base}..HEAD", cwd=self.repo),
+                                 "empty")
+
+    def test_a_reader_that_closes_early_is_a_quiet_exit_0(self):
+        for number in range(300):
+            self.commit(f"{number:03d} T01: loop form")
+        process = subprocess.Popen([sys.executable, os.path.join(SCRIPTS, "commit_subjects.py"), self.repo,
+                                    "--range", f"{self.base}..HEAD"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        process.stdout.close()
+        _, err = process.communicate()
+        self.assertEqual((process.returncode, err), (0, b""))
+
+    @unittest.skipUnless(os.path.exists("/dev/full"), "no /dev/full on this system")
+    def test_a_full_output_device_is_a_cannot_check_line_on_stderr_and_exit_0(self):
+        self.commit("006 T05: two")
+        with open("/dev/full", "wb") as full:
+            result = subprocess.run([sys.executable, os.path.join(SCRIPTS, "commit_subjects.py"), self.repo,
+                                     "--range", f"{self.base}..HEAD"], stdout=full, stderr=subprocess.PIPE,
+                                    check=False)
+        self.assertEqual(result.returncode, 0)
+        self.assertRegex(result.stderr.decode(), r"^cannot check: cannot write the report: .+\n$")
 
     def test_an_over_cap_log_stops_at_the_cap_and_names_it(self):
         self.commit("feat: one")
@@ -203,7 +263,7 @@ class Types(Repo):
 
     def test_a_broken_types_file_is_cannot_check_and_exit_0(self):
         for text in ("{", "[]", json.dumps({"types": []}), json.dumps({"types": ["Feat"]}),
-                     json.dumps({"types": ["a|b"]})):
+                     json.dumps({"types": ["a|b"]}), json.dumps({"types": ["feat\n"]}), "[" * 100000 + "]" * 100000):
             with self.subTest(text=text):
                 code, out = self.run_with_types(text)
                 self.assertEqual(code, 0)
