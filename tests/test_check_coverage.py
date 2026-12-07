@@ -562,6 +562,25 @@ class ListedFilesExist(unittest.TestCase):
                                      "[h](#anchor) [q](tools/real.py#top)")
         self.assertEqual(code, 0, out)
 
+    def test_a_comma_separates_tokens_and_a_cut_character_before_a_slash_is_part_of_the_name(self):
+        write(self.repo, "tests/helpers.py", "x\n")
+        for line in ("- `tests/helpers.py,tests/gone.py`", "- tests/helpers.py,tests/gone.py", "- tests/@x/gone.py",
+                     "- `tests/#x/gone.py`", "- `src/@scope/pkg/index.ts`", "- tests/fixtures:gone.py"):
+            code, out, _ = self.run_plan(line)
+            self.assertEqual(code, 1, f"{line}: {out}")
+        code, out, _ = self.run_plan("- `tests/helpers.py,src/export.py` and tests/helpers.py:12,src/export.py:3")
+        self.assertEqual(code, 0, out)
+
+    def test_a_link_target_beside_the_plan_file_passes_and_one_in_a_code_span_is_not_a_link(self):
+        write(self.specs, "docs/design.md", "x\n")
+        self.assertEqual(self.run_plan("- [design](docs/design.md)")[0], 0)
+        code, out, _ = self.run_plan("- [other](docs/nowhere.md)")
+        self.assertEqual(code, 1, out)
+        code, out, _ = self.run_plan("- the syntax `[x](tests/zzz.py)` is shown, and the text [y](tests/zzz.py) too")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.count("zzz.py is listed"), 1)
+        self.assertEqual(self.run_plan("- the syntax `[x](tests/zzz.py)` is shown")[0], 0)
+
     def test_things_that_are_not_paths_are_silently_ignored(self):
         lines = ("- run `pytest tests/ -q` and `git log origin/main..HEAD` or `make test/all`\n"
                  "- `application/json`, `@scope/pkg`, `img/app:1.2`, https://example.com/a/b.html, and/or, Node.js\n"
