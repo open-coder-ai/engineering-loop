@@ -266,7 +266,8 @@ Each class of evasion found in the review rounds that is still open, once, with 
     removed; a lock file that cannot be opened is a refusal naming it; `SQUASH_MSG` is not carried back from the private
     folder; a specs write by an agent session that does not go through the loop's own git (native git in a script)
     takes no lock. A real `index.lock` in the git folder refuses a command that changes the index, with
-    git's own message. A work-tree file that was not 0644 or 0755 (a 0444 file) gets its mode back when a command is
+    git's own message; `reset --soft` and `clean -n` are not refused, and a `merge` that turns out to change nothing is
+    (the limit: the loop cannot tell it from one that writes without running it). A work-tree file that was not 0644 or 0755 (a 0444 file) gets its mode back when a command is
     rolled back. Ref names are carried exactly as git's own ref-name rules accept them (`fix#123`, `a=b`, non-ASCII), never
     a name with `..`, a leading dot, `.lock`, a control character or a space; a name the loop cannot carry refuses before
     git runs. The repository format (version, `extensions.*`) is the one thing the private `config` file carries
@@ -301,15 +302,19 @@ Each class of evasion found in the review rounds that is still open, once, with 
     `loop-git-*`) ran hooks in 325 of 6,000 calls while the hooks path was a checked empty folder there; the hooks path is
     now the null device and nothing in the loop home is read by git. A writer active against the private folder leaves it
     behind in most calls unless the loop removes it again: removal retries up to five passes within 2 s and names the
-    folder on stderr if it is still there. A
+    folder on stderr if it is still there. Measured with a hostile same-user writer filling every new private folder
+    (reviewer, e583eb5): 5,223 of 6,000 calls left a private folder behind, none with no writer, and no traceback. A
     nested repository renamed into the work tree once `loop-git-*` exists (a gitlink in the index): status and diff ran
     its planted filter in 100 of 100 before the gitlink check and 0 of 100, three repeats each, since: status, diff (but
     except a diff that provably cannot look into a work tree: `--cached`, `--staged`, or exactly two full commit
-    ids, whatever options or `--` pathspec follow; `diff --raw` and `diff --raw HEAD` read the work tree and are
-    refused), add, commit, stash, reset, checkout, switch, restore, rm, mv, merge
+    ids, in an argv whose every option is a known one that takes no separate value (`--src-prefix <id>`, `-U <id>` are
+    not known: a full id after them is an option's value, not a revision), whatever `--` pathspec follows; `diff --raw` and
+    `diff --raw HEAD` read the work tree and are refused), add, commit, stash, reset, checkout, switch, restore, rm, mv, merge
     and pull are refused while the index holds a gitlink in the untrusted checkouts (the specs repo and the verify checkouts; a
     session's own work checkout, read through the loop's git helpers, has no such refusal: a changed submodule is
-    reported by git there), an uninitialised one (a submodule never cloned) as well as one
+    reported by git there, and a filter planted in a nested repository's config runs there as it runs for the session's
+    own commands: the refusal is for the specs repo and verify checkouts, where the loop does not trust the checkout; the
+    user's own linked worktree and `--separate-git-dir` checkout run like any other work checkout), an uninitialised one (a submodule never cloned) as well as one
     with a repository in it, because telling them apart means reading the work tree, which a writer can change, so a changed submodule is never
     reported clean (a refusal, not a wrong answer: a repository with a registered submodule gets no `status` from the
     loop's readers). A writer on the

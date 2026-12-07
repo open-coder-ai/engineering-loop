@@ -310,12 +310,14 @@ class within:
         """Start the clock and put the bounded runner in place of subprocess.run."""
         self.before = subprocess.run
         CLOCK.update(deadline=time.monotonic() + self.seconds, expired=False)
+        loop_paths.DEADLINE.append(CLOCK["deadline"])  # the lock waits and snapshots of the questions count too
         subprocess.run = run_in_time
         return CLOCK
 
     def __exit__(self, *_):
         """Put subprocess.run back and stop the clock."""
         subprocess.run = self.before
+        loop_paths.DEADLINE.pop()
         CLOCK.update(deadline=None, expired=False)
 
 

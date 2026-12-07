@@ -1193,6 +1193,140 @@ class Regressions(Special):
         after = {name for name in os.listdir(tempfile.gettempdir()) if name.startswith("loop-git-")}
         self.assertEqual(after - before, set())
 
+    def own_checkout(self, name):
+        """A repository the user owns (not a specs repo or a verify checkout), with one commit on `main`."""
+        folder = os.path.join(self.scratch, name)
+        os.makedirs(folder)
+        self.plain(folder, "init", "-q", "-b", "main")
+        write(folder, "a.txt", "a\n")
+        self.plain(folder, "add", "-A")
+        self.plain(folder, "commit", "-qm", "one")
+        return folder
+
+    def test_a_linked_worktree_and_a_separate_git_dir_checkout_of_the_user_run_status_and_diff(self):
+        main = self.own_checkout("main11")
+        linked = os.path.join(self.scratch, "linked11")
+        self.plain(main, "worktree", "add", "-q", "-b", "side", linked)
+        write(linked, "q.txt", "new\n")
+        write(linked, "a.txt", "changed\n")
+        apart = os.path.join(self.scratch, "apart11")
+        gitdir = os.path.join(self.scratch, "apart11.git")
+        subprocess.run([*self.GIT, "clone", "-q", "--separate-git-dir", gitdir, main, apart], check=True,
+                       capture_output=True)
+        write(apart, "q.txt", "new\n")
+        write(apart, "a.txt", "changed\n")
+        for name, folder in (("linked worktree", linked), ("separate git dir", apart)):
+            for args in (("status", "--short"), (*loop_git.DIFF,), (*loop_git.DIFF, "--stat")):
+                with self.subTest(checkout=name, args=args):
+                    native = self.plain(folder, *(("diff", *args[1:]) if args[0] == "diff" else args)).stdout
+                    done = loop_git.git(folder, *args)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertEqual(done.stdout, native)
+
+    def plant_filter(self, nested, marker):
+        """Make a nested repository whose own config runs a program as a clean filter on `part.txt`."""
+        os.makedirs(nested)
+        self.plain(nested, "init", "-q", "-b", "main")
+        write(nested, "part.txt", "one\n")
+        self.plain(nested, "add", "-A")
+        self.plain(nested, "commit", "-qm", "nested")
+        script = os.path.join(self.scratch, "clean11.sh")
+        write(self.scratch, "clean11.sh", f"#!/bin/sh\necho ran >> '{marker}'\ncat\n")
+        os.chmod(script, 0o755)
+        self.plain(nested, "config", "filter.x.clean", script)
+        write(os.path.join(nested, ".git", "info"), "attributes", "* filter=x\n")
+
+    def test_a_nested_config_filter_runs_in_the_users_checkout_and_is_refused_in_an_untrusted_one(self):
+        marker = os.path.join(self.scratch, "ran11")
+        work = self.own_checkout("work11")
+        nested = os.path.join(work, "component")
+        self.plant_filter(nested, marker)
+        self.plain(work, "add", "component")
+        write(nested, "part.txt", "two\n")
+        self.plain(work, "status", "--porcelain")  # native git runs it too: the premise of the line in the rules
+        self.assertTrue(os.path.exists(marker), "native git did not run the nested filter: the test has no premise")
+        os.remove(marker)
+        write(nested, "part.txt", "three\n")
+        loop_git.git(work, "status", "--porcelain")
+        self.assertTrue(os.path.exists(marker), "the user's own checkout reads a changed submodule as git does")
+        os.remove(marker)
+        untrusted = self.prepare()
+        self.plant_filter(os.path.join(untrusted, "component"), marker)
+        self.plain(untrusted, "add", "component")
+        write(os.path.join(untrusted, "component"), "part.txt", "two\n")
+        self.assertEqual(self.ask(untrusted, "status", "--porcelain"), "refused")
+        self.assertFalse(os.path.exists(marker), "a planted nested config ran in an untrusted checkout")
+
+    def test_a_diff_option_that_takes_the_next_argument_never_makes_two_full_ids_an_exemption(self):
+        folder = self.gitlinked()
+        head = self.plain(folder, "rev-parse", "HEAD").stdout.strip()
+        for args in (("--src-prefix", head, head), ("--line-prefix", head, head), ("-U", head, head),
+                     ("--output", head, head)):
+            with self.subTest(refused=args):
+                self.assertEqual(self.ask(folder, "diff", *args), "refused")
+        for args in (("--name-only", "--no-renames", "-z", head, head), ("--diff-filter=AMT", head, head),
+                     ("--src-prefix=a/", "--dst-prefix=b/", "-U0", head, head), ("--raw", "-M", head, head)):
+            with self.subTest(exempt=args):
+                self.assertEqual(self.ask(folder, "diff", *args), 0)
+
+    def test_a_write_form_asked_through_the_gates_clock_stops_at_the_callers_deadline(self):
+        import loop_gate
+        checkout = self.prepare()
+        descriptor = self.held_lock(checkout)
+        try:
+            began = time.monotonic()
+            with self.assertRaises((subprocess.TimeoutExpired, loop_gate.OutOfTime)):
+                with loop_gate.within(3):
+                    loop_paths.asked_git(checkout, "add", "-A")
+            self.assertLess(time.monotonic() - began, 8)
+        finally:
+            os.close(descriptor)
+
+    def test_a_conflict_that_is_undone_gives_a_read_only_file_its_mode_back(self):
+        checkout = self.prepare()
+        write(checkout, "locked.txt", "base\n")
+        self.plain(checkout, "add", "-A")
+        self.plain(checkout, "commit", "-qm", "base")
+        self.plain(checkout, "checkout", "-q", "-b", "other")
+        write(checkout, "locked.txt", "theirs\n")
+        self.plain(checkout, "commit", "-qam", "theirs")
+        self.plain(checkout, "checkout", "-q", "-")
+        write(checkout, "locked.txt", "ours\n")
+        self.plain(checkout, "commit", "-qam", "ours")
+        path = os.path.join(checkout, "locked.txt")
+        os.chmod(path, 0o444)
+        for word, args in (("merge", ("merge", "--no-edit", "other")), ("cherry-pick", ("cherry-pick", "other"))):
+            with self.subTest(command=word):
+                self.assertEqual(self.ask(checkout, *args), "refused")
+                self.assertEqual(oct(os.stat(path).st_mode & 0o7777), "0o444")
+                self.assertEqual(open(path, encoding="utf-8").read(), "ours\n")
+
+    def test_a_real_index_lock_refuses_only_the_forms_that_write_the_index(self):
+        checkout = self.prepare()
+        lock = os.path.join(checkout, ".git", "index.lock")
+        write(os.path.join(checkout, ".git"), "index.lock", "")
+        try:
+            for args in (("reset", "--soft", "HEAD"), ("clean", "-n"), ("clean", "--dry-run")):
+                with self.subTest(runs=args):
+                    self.assertEqual(self.ask(checkout, *args), 0)
+            for args in (("add", "-A"), ("reset", "--hard"), ("merge", "-q", "HEAD")):
+                with self.subTest(refused=args):
+                    self.assertEqual(self.ask(checkout, *args), "refused")
+        finally:
+            os.remove(lock)
+
+    def test_symbolic_ref_after_a_double_dash_is_a_read_form_and_takes_no_lock(self):
+        checkout = self.prepare()
+        self.plain(checkout, "checkout", "-q", "-b", "topic")
+        descriptor = self.held_lock(checkout)
+        try:
+            began = time.monotonic()
+            done = loop_git.git(checkout, "symbolic-ref", "--", "HEAD")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertLess(time.monotonic() - began, 3)
+        finally:
+            os.close(descriptor)
+
     def test_two_hundred_calls_leave_the_process_with_the_same_open_files(self):
         checkout = self.prepare()
         loop_paths.run_in(checkout, ["status", "--porcelain"], capture_output=True, check=False)
