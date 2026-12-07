@@ -101,15 +101,17 @@ class Listing(Folder):
     def test_a_fifo_is_skipped_with_a_not_read_line(self):
         os.mkfifo(os.path.join(self.packs, "fifo.md"))
         code, out = self.check(self.folder)
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, 1, out)
         self.assertIn("not read: checks/fifo.md: not a regular file", out)
+        self.assertIn("checks/fifo.md: is not a regular file (a pipe or a device), so it was not read", out)
 
     @unittest.skipUnless(can_symlink(), "needs symbolic links")
     def test_a_link_loop_is_skipped_with_a_not_read_line(self):
         os.symlink("loop.md", os.path.join(self.packs, "loop.md"))
         code, out = self.check(self.folder)
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, 1, out)
         self.assertIn("not read: checks/loop.md: not a regular file", out)
+        self.assertIn("checks/loop.md: symbolic links are not allowed in the project folder", out)
 
     @unittest.skipUnless(can_symlink(), "needs symbolic links")
     def test_a_link_out_is_not_read(self):
@@ -118,8 +120,9 @@ class Listing(Folder):
         write(outside.name, "secret.md", "# no sections\n")
         os.symlink(os.path.join(outside.name, "secret.md"), os.path.join(self.packs, "out.md"))
         code, out = self.check(self.folder)
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, 1, out)
         self.assertIn("not read: checks/out.md: not a regular file", out)
+        self.assertIn("checks/out.md: symbolic links are not allowed in the project folder", out)
         self.assertNotIn("section", out)
 
     @unittest.skipUnless(can_symlink(), "needs symbolic links")
@@ -133,16 +136,37 @@ class Listing(Folder):
         self.assertEqual(code, 2, out)
         self.assertIn(f"cannot check {self.packs}: it is a link out of {self.folder}", out)
 
+    @unittest.skipUnless(can_symlink(), "needs symbolic links")
+    def test_a_rule_naming_a_linked_pack_is_told_the_entry_is_a_link(self):
+        os.rename(os.path.join(self.packs, "model-gate.md"), os.path.join(self.folder, "real.md"))
+        os.symlink(os.path.join(self.folder, "real.md"), os.path.join(self.packs, "model-gate.md"))
+        code, out = self.check(self.folder)
+        self.assertEqual(code, 1, out)
+        self.assertIn("checks/model-gate.md: symbolic links are not allowed in the project folder", out)
+
+    @unittest.skipUnless(can_symlink(), "needs symbolic links")
+    def test_a_checks_folder_that_links_to_the_project_is_read_as_before(self):
+        os.rename(self.packs, self.packs + "-held")
+        os.symlink(".", self.packs)
+        write(self.folder, "model-gate.md", PACK)
+        found, names = check_backlog.pack_findings(self.folder)
+        self.assertEqual((found, names) == old_pack_findings(self.folder), True)
+        self.assertIn("model-gate", names)
+
     def test_a_directory_named_like_a_pack_is_skipped(self):
         os.mkdir(os.path.join(self.packs, "dir.md"))
         code, out = self.check(self.folder)
-        self.assertEqual(code, 0, out)
+        self.assertEqual(code, 1, out)
         self.assertIn("not read: checks/dir.md: not a regular file", out)
+        self.assertIn("checks/dir.md: is a directory, not a pack file", out)
 
     def test_the_repos_fixtures_give_the_same_findings_as_before(self):
         folders = [self.folder, os.path.dirname(REAL_PACKS)]
         with tempfile.TemporaryDirectory() as empty:
             folders.append(empty)
+        write(self.folder, "checks/notes.txt", "x")
+        os.mkdir(os.path.join(self.packs, "sub"))
+        write(self.folder, "checks/sub/inner.md", "x")
         broken = self.build(checks__model_gate_md=PACK.replace("## Verify\n- a\n", ""))
         folders.append(broken)
         differences = 0

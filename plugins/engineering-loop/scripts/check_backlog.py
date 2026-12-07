@@ -323,7 +323,8 @@ def pack_entries(pack_dir):
     """Return the .md entries of the packs folder; stop (cannot check) past PACK_CAP entries or for a link out."""
     if os.path.islink(pack_dir):
         project = os.path.dirname(pack_dir)
-        if not os.path.realpath(pack_dir).startswith(os.path.realpath(project) + os.sep):
+        target, root = os.path.realpath(pack_dir), os.path.realpath(project)
+        if target != root and not target.startswith(root + os.sep):
             stop(f"cannot check {pack_dir}: it is a link out of {project}")
     kept, count = [], 0
     with os.scandir(pack_dir) as entries:
@@ -344,6 +345,10 @@ def pack_findings(folder):
         name = entry.name
         if not entry.is_file(follow_symlinks=False):
             print(f"not read: checks/{name}: not a regular file", file=sys.stderr)
+            what = ("symbolic links are not allowed in the project folder" if entry.is_symlink() else
+                    "is a directory, not a pack file" if entry.is_dir(follow_symlinks=False) else
+                    "is not a regular file (a pipe or a device), so it was not read")
+            findings.append(f"checks/{name}: {what}")
             continue
         names.add(name[: -len(".md")])
         text = read_text(os.path.join(pack_dir, name))
