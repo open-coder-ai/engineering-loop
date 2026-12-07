@@ -155,6 +155,9 @@ def drop_comments(text, found):
         position = end + len(close)
 
 
+TAG_BODY = re.compile(r"""(?:[^"'<>]+|"[^"]*(?:"|\Z)|'[^']*(?:'|\Z))*""")
+
+
 def tokenize(text):
     """Return the text as ('text', s) and ('tag', closing, name, attributes, selfclosing, raw) pieces."""
     pieces, position, length = [], 0, len(text)
@@ -167,16 +170,7 @@ def tokenize(text):
             break
         if start > position:
             pieces.append(("text", text[position:start]))
-        index, quote = start + 1, ""
-        while index < length:
-            char = text[index]
-            if quote:
-                quote = "" if char == quote else quote
-            elif char in "\"'":
-                quote = char
-            elif char in "<>":
-                break
-            index += 1
+        index = TAG_BODY.match(text, start + 1).end()  # to the first < or > outside a quoted value
         if index >= length or text[index] == "<":
             if index >= length:
                 pieces.append(("unterminated", text[start:]))
@@ -203,6 +197,7 @@ DEADLINE = [None]
 RECEIVED = [None]  # the text as given: Markdown's reading of it is GitHub's; a pass can make new code fences
 
 
+@functools.lru_cache(maxsize=2)
 def block_lines(text):
     """Return (offset, line, kind) for each line: kind is html, code, quote, blank or text, as Markdown reads it."""
     found, offset, html_end, fence, previous, listed = [], 0, None, None, "blank", False
@@ -222,8 +217,8 @@ def block_lines(text):
                 fence = None if not close.group(2).strip() else fence
         elif not bare.strip():
             kind = "blank"
-        elif FENCE.match(bare) and not (FENCE.match(bare).group(1)[0] == "`" and "`" in FENCE.match(bare).group(2)):
-            kind, fence = "code", FENCE.match(bare).group(1)
+        elif (opening := FENCE.match(bare)) and not (opening.group(1)[0] == "`" and "`" in opening.group(2)):
+            kind, fence = "code", opening.group(1)
         elif (bare.startswith(("    ", "\t")) and previous in ("blank", "code") and not listed
               and not bare.lstrip().startswith(">")):
             kind = "code"
