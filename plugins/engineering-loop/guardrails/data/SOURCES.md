@@ -12,6 +12,17 @@ Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockf
 `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
 
+`secret_patterns_extra.json` is the loop's own, not copied: secret shapes that `secret_patterns.json` misses, kept in
+a separate file so the copy stays byte-identical to scan-secrets 0.1.5. The secret check compiles both and runs both on
+every line. Its shapes: Stripe test and restricted test keys (`sk_test_`, `rk_test_`, a value with a digit and no
+placeholder run); `--password VALUE` with a space, and `-p`/`-P VALUE` for MongoDB tools, `rabbitmqadmin`, `sqlcmd`,
+`bcp`, `zip`, `unzip` and `mosquitto_*`, with the copied file's placeholder exclusions; a quoted password of 12 or more
+characters that holds the other quote or an escaped quote; a password inside escaped JSON (`\"password\": \"...\"`).
+Base64: on each line, the first `base64_runs` (64) runs of base64 text (`A-Z a-z 0-9 + / - _`, `=` padding) of
+`base64_min` (16) to `base64_max` (4096) characters are decoded, and a decoding that is UTF-8 text is scanned, line by
+line, with both patterns. A quoted password under 12 characters is still not reported (measured, not decided). The same
+shapes are proposed to the catalog's owner for scan-secrets; if the catalog takes them, this file shrinks.
+
 Secret file names are not here: `scripts/secret_files.json` is the one copy, shared with the gate.
 
 ## The fixture marker (loop's own)
@@ -34,7 +45,9 @@ record. The marker applies to no other check.
 
 ## Known limits (what these checks do not catch)
 
-- Secrets: split, concatenated, base64 or otherwise encoded values; a value the pattern does not know.
+- Secrets: split, concatenated, compressed or otherwise encoded values; a value the pattern does not know. Of base64,
+  only runs of 16 to 4096 characters among the first 64 runs on a line are decoded, once (base64 inside base64 is not
+  read), and only a decoding that is UTF-8 text is scanned; a longer run (a whole file encoded on one line) is not.
 - Skips: `skipIf(True)`, `skipUnless(False)` and `mark.skipif(True)` are reported, but any other condition
   (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
   JS, Java and C# conditionals are not analysed; Go is not covered.
@@ -55,11 +68,13 @@ record. The marker applies to no other check.
   which turns UTF-16 and UTF-32 of ASCII (either byte order, with or without a BOM, or NULs interleaved by hand) into
   the ASCII text. A finding in either reading counts, once per line; a line number from the second reading counts the
   newline bytes left after the NULs are removed. The secret check therefore finds ASCII patterns in UTF-8, UTF-16 and
-  UTF-32 text; anything else (base64, compression, encryption, split strings, other encodings such as EBCDIC or
-  UTF-7) is out of reach for a pattern scan. The other checks read the UTF-8 reading only: a wrong decoding makes noise
-  (a BOM misread yields the noncharacter U+FFFE), so a hidden character in a UTF-16 file is not seen.
+  UTF-32 text; anything else (base64 outside the bounded runs above, compression, encryption, split strings, other
+  encodings such as EBCDIC or UTF-7) is out of reach for a pattern scan. The other checks read the UTF-8 reading only:
+  a wrong decoding makes noise (a BOM misread yields the noncharacter U+FFFE), so a hidden character in a UTF-16 file
+  is not seen.
 - Speed: a line with no run of four characters that are neither white space nor NUL is not given to the secret
-  pattern (`prefilter` in `secret_patterns.json`; a test holds one sample per alternative to it), and the hidden-character
+  pattern (`prefilter` in `secret_patterns.json`, the same in `secret_patterns_extra.json`; a test holds one sample
+  per alternative to each), and the hidden-character
   pattern is not run on an ASCII-only line (it needs a non-ASCII character).
 - Line numbers count CR-only endings as newlines, which git does not.
 

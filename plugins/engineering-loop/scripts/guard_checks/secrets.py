@@ -1,4 +1,6 @@
 """Checks for secrets: a secret-shaped value on an added line, a fixture marker used, and a secret-named file."""
+import base64
+import binascii
 import fnmatch
 import os
 import re
@@ -45,15 +47,55 @@ def marked_lines(file):
     return set(used), used
 
 
+def shaped(text, limit, needs, copied, own):
+    """Say whether a text holds a secret shape: the copied pattern, or the loop's own where a word it needs is there."""
+    patterns = (copied, own) if needs and any(map(text.lower().__contains__, needs)) else (copied,)
+    if len(text) <= limit:
+        return bool(copied.search(text) or len(patterns) > 1 and own.search(text))
+    return any(pattern.search(text[start:start + limit])
+               for pattern in patterns for start in range(0, len(text), limit - 256))
+
+
+def decoded_runs(line, extra):
+    """Return the UTF-8 lines that base64 runs of bounded length on a line decode to (secret_patterns_extra.json)."""
+    texts = []
+    for count, run in enumerate(base64_runs(extra).finditer(line)):
+        if count >= extra["base64_runs"]:
+            break
+        text = run.group().rstrip("=")
+        if len(text) > extra["base64_max"] or len(text) % 4 == 1:
+            continue
+        try:
+            raw = base64.b64decode(text.replace("-", "+").replace("_", "/") + "=" * (-len(text) % 4), validate=True)
+            texts += raw.decode("utf-8").splitlines()
+        except (binascii.Error, UnicodeDecodeError):
+            continue
+    return texts
+
+
+def base64_runs(extra):
+    """Return the pattern of a run of base64 text of at least base64_min characters."""
+    return re.compile(rf"[A-Za-z0-9+/_-]{{{extra['base64_min']},}}={{0,2}}")
+
+
 def secret_lines(file):
-    """Return the (number, line) pairs of a file's new text that hold a secret-shaped value, marked or not."""
-    pattern, rules = compiled("secret_patterns.json"), data("secret_patterns.json")
-    limit, quick, memo, found = rules["max_line"], re.compile(rules["prefilter"]), {}, []
+    """Return the (number, line) pairs of a file's new text that hold a secret-shaped value, marked or not.
+
+    The copied patterns and the loop's own (secret_patterns_extra.json) are both run on the line and on the UTF-8 text
+    its base64 runs decode to.
+    """
+    rules, extra = data("secret_patterns.json"), data("secret_patterns_extra.json")
+    shapes = (rules["max_line"], extra["needs"], compiled("secret_patterns.json"),
+              compiled("secret_patterns_extra.json"))
+    quick, runs, memo, found = re.compile(rules["prefilter"]), base64_runs(extra), {}, []
+    whole = file.new.lower() if file.new is not None else ""
+    here = (shapes[0], [word for word in extra["needs"] if word in whole], *shapes[2:])
     for number, line in lines_of(file.new) if file.new is not None else []:
         if not quick.search(line):
             continue
         if line not in memo:
-            memo[line] = any(pattern.search(line[start:start + limit]) for start in range(0, len(line), limit - 256))
+            memo[line] = shaped(line, *here) or bool(runs.search(line)) and any(
+                shaped(text, *shapes) for text in decoded_runs(line, extra))
         if memo[line]:
             found.append((number, line))
     return found
