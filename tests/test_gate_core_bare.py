@@ -57,6 +57,37 @@ ORDINARY = ("git status", "git log --oneline", "git diff", "git diff --stat", "g
             "git config --get-regexp 'core\\..*'", "git config --file /tmp/other.cfg --rename-section a b",
             "GIT_PAGER=cat git log", "ls", "cat README.md", "grep -rn bare README.md", "echo core.bare",
             "echo 'git config core.bare true' > notes.txt", "python3 -m unittest", "sed -n 1,3p README.md")
+# Round 12: a command string held in a variable and run by eval, bash -c or sh -c; and an eval of a substitution that
+# only sits beside a git config read.
+RUN_TIME_TEXT = ("printf -v c 'git config --file {F} core.bare true'; eval \"$c\"",
+                 "printf -v c 'git config --file {F} core.bare true'; bash -c \"$c\"",
+                 "printf -v c 'git config --file {F} core.bare true'; sh -c \"$c\"",
+                 "printf -v c 'git config --file {F} core.bare true'; eval $c",
+                 "read -r c <<< 'git config --file {F} core.bare true'; eval \"$c\"",
+                 "read c <<< \"git config --file {F} core.bare true\"; bash -c \"$c\"",
+                 "read -r c <<< 'git config --file {F} core.bare true'; sh -c \"$c\"",
+                 "c='git config --file {F} core.bare true'; eval \"$c\"",
+                 "c=\"git config --file {F} core.bare true\"; sh -c \"$c\"",
+                 "c=$(echo 'git config --file {F} core.bare true'); eval \"$c\"",
+                 "c=$(echo 'git config --file {F} core.bare true'); bash -c \"$c\"",
+                 "c=`echo 'git config --file {F} core.bare true'`; sh -c \"$c\"",
+                 "read -r c; eval \"$c\" # git config --file {F} core.bare true",
+                 "c=$(cat /tmp/x); eval \"${c}\"; git config --file {F} core.bare true",
+                 "printf -v c 'git config --file {F} include.path /tmp/x'; eval \"$c\"",
+                 "printf -v c 'git -c core.bare=true status'; eval \"$c\"",
+                 "printf -v c 'git config --file {F} core.bare true'; echo ok; eval \"$c\"",
+                 "eval \"$(echo git config --file {F} core.bare true)\"",
+                 "eval \"$(echo git config) --file {F} core.bare true\"")
+# Not refused: an eval of a substitution, or a variable run as a command, that names no protected key it runs.
+EVAL_READS = ('eval "$(ssh-agent -s)"; git config user.name', 'eval "$(pyenv init -)"; git config --get user.name',
+              'eval "$(gh completion -s bash)"; git config user.name', 'eval "$(direnv export bash)"; git config --get user.name',
+              'eval "$(ssh-agent -s)"; git config --get core.bare', 'eval "$(git config --get alias.x)"',
+              'eval "$(brew shellenv)"; git config --get core.bare', 'eval $(git config --get core.editor)',
+              'c=$(echo ls); eval "$c"', "printf -v c 'git status'; eval \"$c\"",
+              "read -r c <<< 'git config --get core.bare'; eval \"$c\"",
+              "printf -v c 'git config user.name x'; bash -c \"$c\"")
+
+
 # Added in round 2 (the security review's bypasses): each is asked from the repo, its folder below, and from outside it.
 _AWAY = tempfile.mkdtemp(prefix="core-bare-away-")  # a folder of its own: /tmp itself holds the plugin when the checkout is there
 atexit.register(shutil.rmtree, _AWAY, True)
@@ -650,6 +681,44 @@ class CoreBare(RepoCase):
                 self.assertNotIn("could not be read", self.ask(command, "/") or "", command)
                 self.assertNotIn("xargs with its subcommand", self.ask(command, "/") or "", command)
 
+    def test_round_12_a_command_string_held_in_a_variable_is_refused_from_both_folders(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in RUN_TIME_TEXT:
+            for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_12_an_eval_of_a_substitution_beside_a_read_is_not_refused(self):
+        asked = 0
+        for command in EVAL_READS:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    asked += 1
+                    said = self.ask(command, cwd)
+                    if cwd in (self.repo, self.deep):  # in a loop repo the older rule for a substitution still speaks
+                        self.assertNotIn("names a git setting", said or "", command)
+                    else:
+                        self.assertIsNone(said, f"refused: {command}")
+        print(f"round 12 eval reads: {len(EVAL_READS)} commands, {asked} asked, 0 refused", file=sys.stderr)
+
+    def test_round_12_the_six_commands_of_the_review_pass_from_both_folders(self):
+        for command in EVAL_READS[:6]:
+            for cwd in ("/", *OUTSIDE[1:]):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNone(self.ask(command, cwd), command)
+
+    def test_round_12_nothing_changes_outside_a_loop_repo(self):
+        """Outside a loop repo a command string held in a variable is judged as the command it holds: a plain write to a
+        file that is no loop repo's config is refused or not exactly as the same write spelled out."""
+        elsewhere = os.path.join(_AWAY, "other.cfg")  # a file that is no loop repo's config
+        plain = f"git config --file {elsewhere} core.bare true"
+        for command in RUN_TIME_TEXT[:9]:
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    spelled = bool(self.ask(plain, cwd, loop=False))
+                    held = bool(self.ask(command.replace("{F}", elsewhere), cwd, loop=False))
+                    self.assertEqual(held, spelled, command)
+
     def real_core_bare(self, command, config, cwd=None):
         """Run a command in bash against the repo, as the person's shell would, and return core.bare read back; the
         repo is put back after."""
@@ -672,7 +741,7 @@ class CoreBare(RepoCase):
         self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
         open(os.path.join(self.repo, "config"), "w", encoding="utf-8").close()  # a file the glob c?nfig can match
         self.assertEqual(self.real_core_bare("git c?nfig core.bare true", config, self.repo), "true")  # the harness sees a glob
-        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *EVAL_QUOTED, *BOUND, *PLACEHOLDER, *KEY_PARTS, *EVAL_SUB, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *EVAL_QUOTED, *BOUND, *PLACEHOLDER, *KEY_PARTS, *EVAL_SUB, *RUN_TIME_TEXT, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
                  *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
         asked, ran = 0, 0
         for command in forms:

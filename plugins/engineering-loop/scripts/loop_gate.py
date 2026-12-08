@@ -1759,6 +1759,7 @@ def programs(command, cwd, variables=None, moves=None):
         else:
             found.append((tokens, folder, text))
 
+    held_text = run_time_bindings(command)  # the here-string of a read is cut from a simple command's text
     states, seen = {cwd: None}, [cwd]  # folder -> the folder before it (OLDPWD) or None; every folder visited
     cdpath = cd_search_path(command, variables)
 
@@ -1793,6 +1794,8 @@ def programs(command, cwd, variables=None, moves=None):
             variables.update({name: value for name, value in setting.items() if not EXPANSION.search(value)})
             gate_step_env.noted(variables, setting)
             return [(cwd, old)]
+        if program_name(raw[0] if raw else "") in ("read", "printf"):  # printf -v NAME 'lit', read NAME <<< lit
+            variables.update({name: value for name, value in held_text.items() if re.search(rf"\b{name}\b", text)})
         env = {}
         tokens = settled(raw, variables, env)
         if tokens[:1] == ["unset"]:
@@ -2544,15 +2547,75 @@ def config_key_problem(source, judged):
     return ""
 
 
+def eval_texts(source):
+    """Return the text of each `eval` / `bash -c` / `sh -c` simple command in a command text, from its word to its
+    ; | & or newline (a $(...) or a quoted span holds those without ending it)."""
+    found = []
+    for match in re.finditer(r"(?<![\w./$-])(?:eval|(?:ba|da|z|k)?sh\s+-[a-z]*c)(?![\w])", source):
+        depth, quote, at = 0, "", match.end()
+        while at < len(source):
+            char = source[at]
+            if char == "\\":
+                at += 1
+            elif quote:
+                quote = "" if char == quote else quote
+            elif char in "\"'":
+                quote = char
+            elif char == "(" :
+                depth += 1
+            elif char == ")" and depth:
+                depth -= 1
+            elif not depth and char in ";|&\n":
+                break
+            at += 1
+        found.append(source[match.end():at])
+    return found
+
+
+def config_written_by(text):
+    """Say whether a text spells a `git ... config` that is more than a read: the words after config are more than
+    one non-flag word and none of them asks for a read (--get, --get-all, --get-regexp, --list, -l, get). A key that
+    is built by printf or echo (core.%s, "core.""bare") is what this finds when the key itself is not written out."""
+    for match in re.finditer(r"\bgit\b[^;|&\n]*?\bconfig\b([^;|&\n]*)", plain_text(text)):
+        words = shell_words("x " + match.group(1), 1)
+        if {"--get", "--get-all", "--get-regexp", "--list", "-l", "get"} & set(words):
+            continue
+        if len([word for word in words if not word.startswith("-")]) > 1:
+            return True
+    return False
+
+
+def run_time_bindings(source):
+    """Return {name: text} for the variables a command line sets to a literal text with `printf -v NAME 'text'` (a
+    format with no % or backslash) or `read [-r] NAME <<< text`; other forms (stdin, a substitution) are not here."""
+    found = {}
+    word = r"((?:\"[^\"]*\"|'[^']*'|[^\s;|&\"'])+)"
+    for match in re.finditer(rf"(?<![\w./$-])printf\s+-v\s+([A-Za-z_]\w*)\s+{word}\s*(?=[;|&\n]|$)", source):
+        if not re.search(r"[%\\$`]", match.group(2)):
+            found[match.group(1)] = re.sub(r"[\"']", "", match.group(2))
+    for match in re.finditer(rf"(?<![\w./$-])read\s+(?:-[a-zA-Z]+\s+)*([A-Za-z_]\w*)\s*<<<\s*{word}", source):
+        if not re.search(r"[$`\\]", match.group(2)):
+            found[match.group(1)] = re.sub(r"[\"']", "", match.group(2))
+    return found
+
+
 def backstop(source):
     """Say whether a line names a protected git setting (core.bare, include.path, ...) and runs git with a subcommand
     that is not a plain literal word (a variable, a substitution, a glob, an xargs placeholder, a function argument):
-    the gate cannot tell whether that is config. Ordinary lines never name these keys."""
+    the gate cannot tell whether that is config. Ordinary lines never name these keys. An eval or a shell -c whose
+    text names a key inside a substitution, or whose text is a variable the line cannot settle, is refused too."""
     text = plain_text(source)
     key = PROTECTED_TEXT.search(text)
-    if EVAL_WORD.search(text) and re.search(r"\beval\b[^;\n]*(?:\$\(|`)", source) and (
-            key or re.search(r"\bgit\b[^;\n]*\bconfig\b", text)):  # a substitution builds what the eval runs
-        return BACKSTOP_REFUSAL.format(key=key.group(0) if key else "git config", word="eval of a substitution")
+    bound = run_time_bindings(source)
+    for inner in eval_texts(source):
+        named = PROTECTED_TEXT.search(plain_text(inner))
+        if re.search(r"\$\(|`", inner) and (named or config_written_by(inner)):
+            return BACKSTOP_REFUSAL.format(key=named.group(0) if named else "git config",
+                                           word="eval of a substitution")
+        held = re.fullmatch(r"\s*[\"']?\$\{?([A-Za-z_]\w*)\}?[\"']?\s*(?:#.*)?", inner)
+        if key and held and held.group(1) in assigned_names(source) | set(bound) and held.group(1) not in bound \
+                and known_values(held.group(1), source) is None:
+            return BACKSTOP_REFUSAL.format(key=key.group(0), word=f"${held.group(1)} run as a command")
     if not key:
         return ""
     for match in re.finditer(r"(?<![\w./$-])git(?=\s|$)", source):
