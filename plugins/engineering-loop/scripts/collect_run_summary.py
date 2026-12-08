@@ -749,9 +749,13 @@ def begin_locked(args):
                  "(name this one -round2, -round3)")
         values["findings_file"] = findings_rel(args.spec_dir, target)
         for (stage, agent), runs in open_runs(load_or_empty(args.spec_dir)).items():
-            if any(file == values["findings_file"] for _, file in runs):
-                stop(f"begin: {args.findings_file} is already named by an open start ({stage} {agent}); "
-                     "end it with that file, or record it 'cancelled', before another begin names it")
+            for task, file in runs:
+                if file == values["findings_file"]:
+                    given_as = f"{args.findings_file} (recorded as {file})" if args.findings_file != file else file
+                    cancel = f"collect_run_summary.py record {args.spec_dir} cancelled --stage {stage} --agent {agent}"
+                    stop(f"begin: {given_as} is already named by an open start of {stage} {agent}"
+                         f"{' ' + task if task else ''}; if that agent never returned, run: "
+                         f"{cancel}{' --task ' + task if task else ''}")
     add_event(args.spec_dir, "start", values)
     print(f"begin: {where(args)} recorded; budget ok ({shown})")
     return 0

@@ -1002,6 +1002,36 @@ class BeginEndAndSaveFindings(unittest.TestCase):
         self.assertEqual(self.script("end", *where)[0], 2)
         self.assertEqual(len([e for e in self.events() if e["kind"] == "start"]), 1)
 
+    def test_the_begin_refusal_names_the_recorded_file_and_the_cancel_command_to_run(self):
+        self.given("findings-review.md")
+        spelled = os.path.join(self.handoff, "..", "T01", "findings-review.md")
+        code, out = self.script("begin", *self.REVIEWER, "--task", "T01", "--findings-file", spelled)
+        self.assertEqual(code, 2, out)
+        self.assertIn(f"{spelled} (recorded as .run/handoff/T01/findings-review.md)", out)
+        self.assertIn("run: collect_run_summary.py record", out)
+        self.assertIn("cancelled --stage build --agent reviewer-agent --task T01", out)
+
+    def test_a_crashed_reviewer_is_cancelled_with_the_printed_command_and_the_rerun_begin_succeeds(self):
+        self.given("findings-review.md")
+        code, out = self.given("findings-review.md")
+        self.assertEqual(code, 2, out)
+        command = out.split("run: collect_run_summary.py ", 1)[1].split()
+        self.assertEqual(self.script(command[0], *command[1:][1:])[0], 0)
+        self.assertEqual(self.given("findings-review.md")[0], 0)
+
+    def test_the_refusal_holds_across_agents_and_across_tasks(self):
+        self.given("findings-review.md")
+        for extra in (("--agent", "branch-reviewer-agent"), ("--task", "T02"), ("--stage", "plan")):
+            code, out = self.given("findings-review.md", **{extra[0][2:]: extra[1]})
+            self.assertEqual(code, 2, f"{extra} {out}")
+            self.assertIn("already named by an open start", out)
+        self.assertEqual(len([e for e in self.events() if e["kind"] == "start"]), 1)
+
+    def test_a_return_that_read_no_file_of_a_third_task_needs_the_other_tasks_file_less_start_to_pass(self):
+        self.two_tasks_begun()
+        self.assertEqual(self.script("end", *self.REVIEWER, "--task", "T03")[0], 0)
+        self.assertEqual(self.script("end", *self.REVIEWER, "--task", "T03")[0], 1)
+
     def test_a_cancelled_start_frees_its_findings_file_name_for_the_next_begin(self):
         self.given("findings-review.md")
         self.assertEqual(self.script("record", "cancelled", *self.REVIEWER, "--task", "T01")[0], 0)
