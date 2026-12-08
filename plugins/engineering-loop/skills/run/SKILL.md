@@ -51,5 +51,5 @@ stops there: `merge-policy.md` says who merges.
 group are started with for this run, and `--model-agents <model>` sets all three; `models.md` in the rules skill gives
 the groups, the precedence and the orchestrator agent's own model.
 
-Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` (layout 2:
-the split folder, `[project]/[split]`) before the split starts (`project-lead`).
+Project mode: a person runs `python "${CLAUDE_SKILL_DIR}/../../scripts/preflight.py" check [project folder]` (a layout-1 project;
+for a split, its folder `[project]/[split]`) before the split starts (`project-lead`).

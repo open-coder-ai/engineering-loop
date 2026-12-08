@@ -61,7 +61,7 @@ have confirmed it happened.
      reply. Never resolve a thread, re-request a review, approve, merge or enable auto-merge.
    - **Before every push.** (a) Before any `git fetch` in this step, run `git rev-parse origin/loop/[nnn]-[slug]` and
      keep that value as the expected remote head. Before each push, compare `git ls-remote origin loop/[nnn]-[slug]`
-     with the kept value (layout 2: `loop/[feature]` in both; `[nnn]-[slug]` is a layout-1 branch, until P8 migrates it); if they differ, stop and report, and never force. Update the kept value only after your own
+     with the kept value (in a layout-1 project only, until P8 migrates it; otherwise `loop/[feature]` in both); if they differ, stop and report, and never force. Update the kept value only after your own
      push. (b) In a resumed session with no kept value, the remote head from `git ls-remote` must equal local HEAD or
      be an ancestor of it (`git merge-base --is-ancestor`); otherwise stop and report. progress.md renders only
      `Pushed: yes` or `no`, no head, so record nothing there.

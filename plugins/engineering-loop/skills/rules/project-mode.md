@@ -5,13 +5,13 @@ Read this when the spec folder holds an `item.json`, or the run was started with
 ## Starting an item run
 `--feature [feature]` and `--base [project branch]` go together, name the feature to run and the `project/[split]`
 branch it merges into, and force `--no-questions`. The driver has already reserved the folder, written and
-committed `[spec-folder]/item.json`, and cut `loop/[feature]` from `origin/[project branch]` in a checkout of its own,
-which is this session's working folder. Never reserve, never run `loop_features.py add`, never create or switch a
+committed `[spec-folder]/item.json`, and cut `loop/[feature]` from `origin/[project branch]`; with P3c the run
+gets a checkout of its own, which is this session's working folder. Never reserve, never run `loop_features.py add`, never create or switch a
 branch, never cut from the default branch, and never touch another feature's folder or checkout: the gate refuses
 it. Without `--feature` the run is a single run on the default branch. An item opens no pull
 request and merges nothing: it pushes its own `loop/[feature]` branch, and the driver delivers it to the project branch by
-fast-forward after its own checks. When the project branch moved while it ran, the driver parks the feature and its
-next run is a **catch-up**: merge `origin/[project branch]` into `loop/[feature]`, resolve, run verify again, and
+fast-forward after its own checks. With P3c, when the project branch moved while it ran, the driver parks the
+feature and its next run is a **catch-up**: merge `origin/[project branch]` into `loop/[feature]`, resolve, run verify again, and
 change nothing else. As its last act, in every outcome, an item run writes `[spec-folder]/result.json`:
 `{"feature": "csv-export", "state": "merged | failed | parked", "commit": "[full hash of the pushed, verified tip]", "reason": null}`
 (`reason` is one line when the state is not merged; `commit` is null when nothing was pushed). Anything
@@ -48,11 +48,11 @@ files. The one script write into the split is `project-sync` updating `tests-loc
   applies, by ID and wording; the Source line names the feature. An ambiguity that changes what gets built and that the
   folder does not settle parks the item; a smaller one is assumed and listed. Give the critic the item, `rules.md`
   and `decisions.md` too. Put the `Read:` line under the title of `spec.md` the spec skill asks for.
-- **Design (only when `project/design.md` exists and the item's `Screens:` names screens).** In layout 2: when
-  `[split]/design.md` exists and the feature's `Screens:` names screens. Without a design, or with
+- **Design (only when `project/design.md` exists and the item's `Screens:` names screens).** That is a layout-1
+  project; in a split: when `[split]/design.md` exists and the feature's `Screens:` names screens. Without a design, or with
   `Screens: none`, no step of an item run changes. Otherwise, before the spec, run
-  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/project --item [item ID]` in a layout-1
-  folder (until P8 migrates it), or in layout 2
+  `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/project --item [item ID]` only in a
+  layout-1 project (until P8 migrates it), or for a split
   `python "${CLAUDE_SKILL_DIR}/../../scripts/check_backlog.py" design [project]/[split] --feature [feature]` (read-only;
   exit 0 when it prints or the item has `Screens: none`, 1 when the item names a screen the design lacks, 2 with no
   `design.md`, an unreadable file or an item not in the backlog, in layout 2 a feature not in the split) and keep what
@@ -126,11 +126,11 @@ What these do and do not prove, plainly:
   a file added after approval.
 - `check` refuses any entry on preflight's "Commands allowed without a prompt" line that is not a plain command prefix: a
   program name followed by plain words of letters, digits, `-`, `_`, `.` and `/`. No `Bash(*)`, tool name or `*`.
-- The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` (layout 2: the split folder)
+- The final record is `project-verify.md` in the split folder: `python "${CLAUDE_SKILL_DIR}/../../scripts/project_verify.py" stamp [project folder]` (a layout-1 project; for a split, its folder)
   prints its header, `check` with the same folder refuses it when stale or unequal to `status.json`.
-  `finish` writes its header lines and, in layout 2, closes the split at the branch head, so no feature runs until a
+  `finish` writes its header lines and, with P3c, closes the split at the branch head, so no feature runs until a
   person's project_step.py reopen --split [split] (the next `finish` writes a new record); after the final pull
-  request merges, a person's loop_features.py ship [split] ends the split. The record is outside the approval hash. `check`
+  request merges, a person's loop_features.py ship [split] ends the split (both arrive with P3c). The record is outside the approval hash. `check`
   vouches for the head, the approval and lock hashes, the feature table against the approved feature files and `status.json`,
   the merged commits on the branch and the human-check table against the approved `human-checks.md`; the command, goal
   and rule rows are self-reported, and a placeholder or driver stub left in a row refuses it. Copy the feature rows and the

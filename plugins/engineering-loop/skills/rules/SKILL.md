@@ -259,8 +259,8 @@ share a number, stop and tell the user: never pick one. In the specs repo:
     reservation): kept. `item.json` and `approval.json` are written for the project lead's runs and never edited.
   - A layout-1 folder (a `project/` folder or `NNN-*` folders and no `.layout` file) is refused by `loop_features.py`:
     tell the person to run `loop_migrate.py --repo [production repo]` (it prints its plan and changes nothing; with
-    `--apply` it migrates) and stop; never convert one by hand. Until P8 migrates it, a layout-1 run keeps its
-    `[project]/[nnn]-[slug]/` folder and its branch `loop/[nnn]-[slug]`.
+    `--apply` it migrates) and stop; never convert one by hand. Until P8 migrates it, a layout-1 project keeps its
+    numbered spec folders and their branches; a line marked layout 1 applies only there.
   - `.run/`: working files (`progress.md`, `run-log.jsonl`, `handoff/`). Never committed: git-ignore it in the specs
     repo and stage only the files above. It is deleted from disk at the end of the run, after the merge or once the
     pull request is handed over, never before the pull request. Resuming a run on another machine is not
