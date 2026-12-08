@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 
 import loop_paths
 from loop_md import console_replace, read_text, section, stdin_text, stop, table_rows, write_atomic
@@ -628,9 +629,9 @@ def where(args):
 
 
 @contextlib.contextmanager
-def budget_lock(spec_dir):
-    """Hold the run's budget lock, so two parallel begin calls cannot both take the last slot."""
-    path = os.path.join(os.path.dirname(log_path(spec_dir)), "budget.lock")
+def budget_lock(spec_dir, name="budget.lock"):
+    """Hold a lock of the run, so two parallel callers cannot both take the last slot or lose each other's write."""
+    path = os.path.join(os.path.dirname(log_path(spec_dir)), name)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     last = None
     for _ in range(1200):
@@ -1084,6 +1085,10 @@ TASK_STATES = ("not-started", "in-progress", "done", "failed", "blocked")
 HEAD_FIELDS = ("Production repo", "Branch", "Head commit", "Pushed", "Stage", "State", "Build↔verify cycle",
                "Verification", "Pull request", "Merge policy")
 TASK_HEADING = re.compile(r"^### (T\d+)\b.*$", re.MULTILINE)
+RULED_OUT = "Ruled out:"
+RULED_SAME = "same failing output after a fix round"
+RULED_LIMIT = 300
+RULED_SHOWN = 50
 
 
 def progress_path(spec_dir):
@@ -1096,6 +1101,8 @@ def read_progress(spec_dir):
     text = read_or_empty(progress_path(spec_dir))
     fields, busy, tasks = {}, "", {}
     for line in text.splitlines():
+        if line == RULED_OUT:
+            break
         if line.startswith("- In progress:"):
             busy = line.split(":", 1)[1].strip()
         elif line.startswith("- "):
@@ -1107,6 +1114,55 @@ def read_progress(spec_dir):
         if re.match(r"^T\d+$", cells[0]) and len(cells) >= 7:
             tasks[cells[0]] = cells[1:7]
     return fields, busy, tasks
+
+
+def escaped(text):
+    """Return the text with each control, format (bidi, zero-width) and line-break character as a visible escape."""
+    return "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in ("Cc", "Cf", "Cs", "Zl", "Zp") else c
+                   for c in text)
+
+
+def read_ruled_out(spec_dir):
+    """Return the escaped lines of the Ruled out: block of the progress.md already there, unparseable ones too."""
+    found, inside = [], False
+    for line in read_or_empty(progress_path(spec_dir)).splitlines():
+        if line == RULED_OUT:
+            inside = True
+        elif inside and line.strip() and line != "none":
+            found.append(escaped(line))
+    return found
+
+
+def ruled_out_line(task, value, text):
+    """Return one block line: the task, the failing output's fingerprint or none, and the reason on one line."""
+    return f"- {task} | {value or 'none'} | {escaped(' '.join(text.split()))[:RULED_LIMIT]}"
+
+
+def repeated_fingerprints(events):
+    """Return (task, fingerprint) for each failing output a task met again after a fix round, in log order."""
+    seen, rounds, found = {}, {}, []
+    for event in events:
+        task = event.get("task")
+        if event["kind"] == "fix-round":
+            for key in ([task] if task else list(seen)):
+                rounds[key] = rounds.get(key, 0) + 1
+        elif event["kind"] == "fingerprint":
+            value = event.get("fingerprint")
+            if task in seen and seen[task][0] == value and rounds.get(task, 0) > seen[task][1]:
+                if (task, value) not in found:
+                    found.append((task, value))
+            seen[task] = (value, rounds.get(task, 0))
+    return found
+
+
+def ruled_out_block(spec_dir, events, args):
+    """Return the block lines: those already in the file, then the repeats the log shows, then the one given now."""
+    lines = read_ruled_out(spec_dir)
+    added = [ruled_out_line(task, value, RULED_SAME) for task, value in repeated_fingerprints(events)
+             if re.match(r"^T\d+$", str(task)) and re.match(r"^[0-9a-f]{16}$", str(value))]
+    if args.ruled_out:
+        added.append(ruled_out_line(args.task, args.fingerprint, args.ruled_out))
+    return lines + [line for line in dict.fromkeys(added) if line not in lines]
 
 
 def live_facts(repo):
@@ -1165,6 +1221,7 @@ def compare_progress(args):
         print(f"progress: no {progress_path(args.spec_dir)}; start from the first stage")
         return 1
     live = live_facts(args.repo)
+    ruled = read_ruled_out(args.spec_dir)
     differ = [f"{name.lower()}: progress.md says {fields.get(name, 'nothing')}, the repo has {live[name]}"
               for name in ("Branch", "Head commit", "Pushed")
               if not (fields.get(name, "")[:7] == live[name][:7] if name == "Head commit"
@@ -1173,10 +1230,16 @@ def compare_progress(args):
         print(f"progress: DIFFERS ({len(differ)}); the repo is right, run 'progress' to correct the file")
         for line in differ:
             print(f"- {line}")
-        return 1
-    print(f"progress: matches the repo (branch {live['Branch']}, head {live['Head commit']}, pushed {live['Pushed']}); "
-          f"stage {fields.get('Stage', '?')}, pull request {fields.get('Pull request', 'none')}")
-    return 0
+    else:
+        print(f"progress: matches the repo (branch {live['Branch']}, head {live['Head commit']}, "
+              f"pushed {live['Pushed']}); stage {fields.get('Stage', '?')}, "
+              f"pull request {fields.get('Pull request', 'none')}")
+    if ruled:
+        print(f"{RULED_OUT} ({len(ruled)}); hand the task's lines to the implementer that resumes it")
+        if len(ruled) > RULED_SHOWN:
+            print(f"{len(ruled) - RULED_SHOWN} earlier lines in {progress_path(args.spec_dir)}")
+        print("\n".join(ruled[-RULED_SHOWN:]))
+    return 1 if differ else 0
 
 
 def progress(args):
@@ -1187,6 +1250,16 @@ def progress(args):
         stop("--state and --note need --task")
     if args.state and args.state not in TASK_STATES:
         stop(f"--state is one of {', '.join(TASK_STATES)}")
+    if args.ruled_out is not None and not (re.match(r"^T\d+$", args.task or "") and args.ruled_out.strip()):
+        stop("--ruled-out needs --task T[nn] and the approach with its reason")
+    if args.fingerprint and not (args.ruled_out and re.match(r"^[0-9a-f]{16}$", args.fingerprint)):
+        stop("--fingerprint is the 16 hex characters 'fingerprint' printed, and goes with --ruled-out")
+    with budget_lock(args.spec_dir, "progress.lock"):
+        return write_progress(args)
+
+
+def write_progress(args):
+    """Read the last file, the run log and git, and write the new progress.md; the caller holds the lock."""
     old, busy, previous = read_progress(args.spec_dir)
     events = load(args.spec_dir) if os.path.exists(log_path(args.spec_dir)) else []
     live = live_facts(args.repo)
@@ -1202,6 +1275,7 @@ def progress(args):
     number = feature_name(args.spec_dir) or (number.group() if number else None)
     doing = args.in_progress if args.in_progress is not None else busy or "nothing"
     rows = task_table(args.spec_dir, events, previous, args)
+    ruled = ruled_out_block(args.spec_dir, events, args)
     lines = [
         f"# Progress {number or '[feature]'}",
         "",
@@ -1218,6 +1292,9 @@ def progress(args):
         *rows,
         "",
         f"States: {' · '.join(TASK_STATES)}",
+        "",
+        RULED_OUT,
+        *(ruled or ["none"]),
     ]
     os.makedirs(os.path.dirname(progress_path(args.spec_dir)), exist_ok=True)
     write_atomic(progress_path(args.spec_dir), "\n".join(lines) + "\n")
@@ -1348,6 +1425,8 @@ def main(argv=None):
     prg.add_argument("--task", help="task ID whose state or note is set")
     prg.add_argument("--state", help=f"that task's state: {', '.join(TASK_STATES)}")
     prg.add_argument("--note", help="that task's note")
+    prg.add_argument("--ruled-out", help="an approach tried and ruled out, with its reason; needs --task")
+    prg.add_argument("--fingerprint", help="the failing output's fingerprint for --ruled-out")
     prg.add_argument("--compare", action="store_true", help="compare the file with git; write nothing")
     prg.set_defaults(run=progress)
     args = parser.parse_args(argv)
