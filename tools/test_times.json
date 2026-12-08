@@ -1827,7 +1827,7 @@
   "test_junit_report.FollowUps.test_a_refused_case_line_holds_the_digest_too": 0.1,
   "test_junit_report.FollowUps.test_a_shortfall_larger_than_the_zero_time_cases_leaves_every_case_unknown": 0.1,
   "test_junit_report.FollowUps.test_case_labels_that_clean_to_the_same_text_still_differ": 0.1,
-  "test_junit_report.FollowUps.test_memory_does_not_grow_with_the_cases_of_a_report": 1.3,
+  "test_junit_report.FollowUps.test_memory_does_not_grow_with_the_cases_of_a_report": 0.3,
   "test_junit_report.FollowUps.test_the_digest_holds_no_digit_and_no_word_a_verdict_reader_could_take": 0.1,
   "test_junit_report.FollowUps.test_the_jest_root_must_be_a_testsuites_element": 0.1,
   "test_junit_report.Hostile.test_a_checkout_prepare_did_not_record_is_refused": 0.0,
