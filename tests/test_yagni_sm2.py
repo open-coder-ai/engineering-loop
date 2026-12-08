@@ -88,7 +88,8 @@ NAMING_SPELLINGS = (
     ("cargo.toml", "serde_json", ("serde_json", "serde-json", "Serde_JSON")),
     ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/mux", "mux", "github.com/gorilla/mux@v1.8.0", "GitHub.com/Gorilla/Mux")),
     ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v3", "github.com/foo/bar", "bar", "github.com/foo/bar/v3")),
-    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar", "github.com/foo/bar/v1")),
+    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar")),
+    ("go.mod", "github.com/foo/bar", ("github.com/foo/bar", "bar", "github.com/foo/bar/v1")),  # a /v1 folder
 )
 
 NAMING_TEMPLATES = (
@@ -135,7 +136,10 @@ NON_NAMING = (
     ("go.mod", "gopkg.in/yaml/v3", ("gopkg.in/yaml.v3",)),
     ("go.mod", "github.com/foo/bar-baz", ("github.com/foo/bar/baz", "github.com/foo/bar_baz")),
     ("go.mod", "github.com/acme/tool", ("github.com/other/tool", "other/tool", "github.com/other/tools")),
-    ("go.mod", "github.com/foo/bar/v3", ("bar/v2", "foo/bar/v2", "v2", "foo/bar")),
+    ("go.mod", "github.com/foo/bar/v3", ("bar/v2", "foo/bar/v2", "v2", "foo/bar", "github.com/foo/bar/v2",
+                                         "github.com/foo/bar/v1", "github.com/foo/bar/v4")),
+    ("go.mod", "github.com/foo/bar", ("github.com/foo/bar/v2", "github.com/foo/bar/v3")),
+    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v1", "github.com/foo/bar/v3")),
     ("package.json", "next", ("next-auth", "nextjs", "next.config", "next.js", "Next.js", "next-js", "next-14")),
     ("package.json", "highlight", ("highlight.js", "Highlight.js")),
     ("package.json", "chart", ("chart.js",)),
@@ -364,8 +368,8 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/acme/tool", "Add tool."),
                 ("go.mod", "github.com/foo/bar/v2", "Add bar."),
                 ("go.mod", "github.com/foo/bar/v2", "Add github.com/foo/bar."),
-                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar."),
-                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v1."),  # a /v1 folder: the suffix is ignored
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar."),  # no suffix: any major version
+                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v1."),  # a /v1 folder is the unsuffixed module
                 ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v3."),
                 ("requirements", "ruamel.yaml", "Add ruamel_yaml."),  # PEP 503: '-', '_' and '.' are one
                 ("cargo.toml", "serde_json", "Add serde-json."),
@@ -391,6 +395,9 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/evil/mux", "Add github.com/gorilla/mux."),
                 ("go.mod", "github.com/evil/mux", "Use gorilla/mux"),
                 ("go.mod", "github.com/foo/bar/v3", "Add bar/v2."),  # a tail with a version is not a name
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v2."),  # a /vN plan path names only that major
+                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v2."),
+                ("go.mod", "github.com/foo/bar/v2", "Add github.com/foo/bar/v1."),
                 ("go.mod", "github.com/foo/bar/v3", "Add foo/bar."),
                 # a full path must equal the manifest path, separators and all
                 ("go.mod", "evil.io/github.com/gorilla/mux", "Add github.com/gorilla/mux."),
@@ -431,9 +438,7 @@ class DependencyManifests(RepoCase):
         # Accepted limits, pinned as current behaviour: an ordinary word passes, a negation is not read.
         self.assertTrue(names("requirements", "new", "Use no new dependency."))
         self.assertTrue(names("package.json", "lodash", "Do not add lodash."))
-        # More accepted limits: a bare common Go word, a /vN suffix (any major version), look-alike letters.
-        self.assertTrue(names("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v2."))  # the suffix is ignored
-        self.assertTrue(names("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v2."))
+        # More accepted limits: a bare common Go word; look-alike letters and zero-width characters do not match.
         self.assertTrue(names("go.mod", "golang.org/x/net", "The service needs a net connection."))
         self.assertTrue(names("go.mod", "github.com/gorilla/mux", "Use the standard library mux."))
         self.assertFalse(names("requirements", "requests", "Add ｒｅｑｕｅｓｔｓ."))  # fullwidth letters do not match

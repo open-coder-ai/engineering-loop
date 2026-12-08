@@ -665,13 +665,14 @@ def is_version(element):
 
 
 def go_path_forms(name):
-    """Return the Go module path without its /vN suffix and its last non-version element (None when it is the path)."""
+    """Return a Go module path without /vN, its last non-version element (None when it is the path), and the vN."""
     elements = [element for element in name.rstrip("/").split("/") if element]
+    version = ""
     while len(elements) > 1 and is_version(elements[-1]):
-        elements.pop()
+        version = elements.pop().casefold()
     path = "/".join(elements)
     last = elements[-1] if elements else ""
-    return path, (last if len(elements) > 1 and not is_version(last) else None)
+    return path, (last if len(elements) > 1 and not is_version(last) else None), version
 
 
 def spelled(parts, joiner):
@@ -685,8 +686,9 @@ def name_patterns(kind, name):
 
     The rule is the manifest's own name, case-insensitively, and nothing else. Python names also match across '-', '_'
     and '.' (PEP 503) and Cargo names across '-' and '_'. A Go module is named by its full path, or by its last path
-    element when that is not part of a longer path (no host given); a /vN suffix is ignored. A match must start at a
-    letter-and-digit run, so the plan is looked up by run, not scanned once per package.
+    element when that is not part of a longer path (no host given). A plan path without /vN names the module at any
+    major version; a plan path with /vN names only that major version (/v1 is the unsuffixed module).
+    A match must start at a letter-and-digit run, so the plan is looked up by run, not scanned once per package.
     """
     name = name.casefold()
     if kind in ("requirements", "pyproject.toml"):
@@ -696,8 +698,11 @@ def name_patterns(kind, name):
         parts = re.split(r"[-_]+", name)
         forms = [(spelled(parts, "[-_]+"), parts[0], "")]
     elif kind == "go.mod":
-        path, last = go_path_forms(name)
-        forms = [(re.escape(path) + r"(?:/v\d+)?" if path else None, path, "")]
+        path, last, version = go_path_forms(name)
+        # a plan path without /vN names the module at any major version; with /vN it names only that major version
+        # (a /v1 folder names the unsuffixed module)
+        suffix = "(?:/" + re.escape(version or "v1") + ")?(?!/v\\d+(?![^\\W_]))"
+        forms = [(re.escape(path) + suffix if path else None, path, "")]
         if last:
             forms.append((re.escape(last), last, "bare"))
     else:
