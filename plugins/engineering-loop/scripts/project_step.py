@@ -21,6 +21,7 @@ import copy
 import json
 import signal
 import stat
+import subprocess
 import traceback
 
 import check_backlog
@@ -226,6 +227,45 @@ def origin_url(ctx, url):
     return os.path.normpath(os.path.join(ctx["production"], url))
 
 
+def fresh_folder(folder):
+    """Make the checkout's folder new and empty, under the loop home, and return it; refuse one that is there already
+    (a left folder was dealt with by settle_left), a link, or one that is not empty and ours."""
+    clear_path(folder)
+    os.makedirs(os.path.dirname(folder), exist_ok=True)
+    clear_path(os.path.dirname(folder))
+    try:
+        os.mkdir(folder)
+    except FileExistsError:
+        raise run.Refused(f"{folder} is there already: a feature's checkout is cloned into a new, empty folder only")
+    mode = os.lstat(folder).st_mode
+    if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode) or os.listdir(folder):
+        raise run.Refused(f"{folder} is not a new, empty folder")
+    return folder
+
+
+def plain_clone(url, folder):
+    """Clone the origin into a fresh, empty folder with the account's plain environment and git settings (the owner's
+    decision, 2026-12-08): one git process receives the account's credentials and config while it fetches from the
+    origin the production repository already names. The folder is not yet a driver checkout, so the loop adds no
+    hardening to this one command; it is registered right after, before any other git runs in it, and every later git
+    there is hardened and runs with no GIT_* variable. The checkout step stays hardened: LFS files arrive as
+    pointers."""
+    fresh_folder(folder)
+    if os.path.exists(url):
+        loop_paths.trust_local(url)  # a local origin this process was told about
+    parent = os.path.dirname(folder)
+    try:
+        done = loop_paths.run_in(parent, ["clone", "--quiet", "--no-checkout", "--no-hardlinks", "--", url, folder],
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+                                 timeout=600)
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet) as error:
+        loop_paths.trust_checkout(folder)
+        raise run.Refused(f"git clone failed in the work checkout: {error}")
+    loop_paths.trust_checkout(folder)  # a driver's checkout from here: guarded (config, hooks) before any other git
+    if done.returncode != 0:
+        raise run.Refused(f"git clone failed in the work checkout: {(done.stdout + done.stderr).strip()}")
+
+
 def make_work(ctx, status, feature):
     """Make the feature's checkout: a clone of the production repo's origin on loop/[feature], cut from the feature's
     own pushed branch when it has one (a rerun), else from origin/project/[split]. Return its folder.
@@ -241,16 +281,25 @@ def make_work(ctx, status, feature):
     folder = work_folder(ctx, feature)
     clear_path(folder)
     settle_left(folder)
-    os.makedirs(os.path.dirname(folder), exist_ok=True)
-    clear_path(folder)
-    if os.path.exists(url):
-        loop_paths.trust_local(url)  # a local origin this process was told about
-    loop_paths.trust_checkout(folder)  # a driver's checkout, made here by this process: guarded (config, hooks) at once
-    git_in(os.path.dirname(folder), "clone", "--quiet", "--no-checkout", "--no-hardlinks", "--", url, folder)
+    plain_clone(url, folder)
     own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
     start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
     git_in(folder, "checkout", "--quiet", "--no-track", "-B", f"loop/{feature}", start)
+    note_lfs(folder, feature)
     return folder
+
+
+def note_lfs(folder, feature):
+    """Say once when the checkout holds LFS pointer files (a .gitattributes names the lfs filter): the hardened checkout
+    runs no filter, so the session sees pointer text and runs `git lfs pull` itself where the project uses LFS."""
+    try:
+        with open(os.path.join(folder, ".gitattributes"), encoding="utf-8", errors="replace") as handle:
+            found = "filter=lfs" in handle.read()
+    except OSError:
+        return
+    if found:
+        print(f"{feature}: the checkout holds LFS pointer files (the driver runs no LFS filter): run `git lfs pull` in "
+              f"{folder} if the project uses LFS")
 
 
 def write_item(ctx, status, feature):
