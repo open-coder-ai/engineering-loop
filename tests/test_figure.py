@@ -32,6 +32,7 @@ LIBRARIES = (
     "gate_project_state.py",  # the project branch rule's modules: read by the gate (wired in C4), no CLI; not drawn
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",  # the same
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6; it decides nothing, so not drawn
+    "retro_counts.py",  # TEMPORARY until EC-09 wires it into the retro skill; it decides nothing, so not drawn
 )
 
 

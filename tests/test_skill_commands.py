@@ -20,6 +20,7 @@ HELPERS = {
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
+    "retro_counts.py",  # TEMPORARY until EC-09 wires it into the retro skill
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)
