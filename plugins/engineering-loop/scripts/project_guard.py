@@ -5,6 +5,7 @@ import subprocess
 
 import check_backlog
 import hidden_text
+from loop_md import write_atomic
 from project_guard_run import clean, scan
 from project_guard_text import HEADING, INTRO, code, expected, finding_text, intro, lines, section_lines  # noqa: F401
 
@@ -104,8 +105,7 @@ def write_summary(spec, record):
         return
     outside, _ = split_blocks(text)
     body = "\n".join(outside).rstrip("\n")
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(f"{body}\n\n## {HEADING}\n" + "\n".join(summary_block(record)) + "\n")
+    write_atomic(path, f"{body}\n\n## {HEADING}\n" + "\n".join(summary_block(record)) + "\n")
 
 
 def summary_path(spec, entry):

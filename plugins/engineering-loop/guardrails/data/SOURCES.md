@@ -5,16 +5,15 @@ catalog's `LICENSE` and the copied files stay under it). Only data is borrowed; 
 
 | File | Copied from (path in the catalog at e3d71d0) | What was copied |
 | --- | --- | --- |
-| `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines |
+| `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines; one group rewritten (below) |
 | `invisible_chars.json` | `base/block-invisible-unicode/manifest.yaml`, `hook.gate.params.content_pattern` (block-invisible-unicode 0.1.2) | the pattern text |
 
-Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `test_skips.json`,
-`fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
+Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `run_once.json`,
+`test_skips.json`, `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
 
-`home_folder.json` is the loop's own too: `scripts/pr_text_check.py` reads it, the guard scan does not.
 `secret_patterns_extra.json` is the loop's own, not copied: secret shapes that `secret_patterns.json` misses, kept in
-a separate file so the copy stays byte-identical to scan-secrets 0.1.5. The secret check runs both on every line. A
+a separate file so the copy stays as scan-secrets 0.1.5 wrote it, but for one group. The secret check runs both on every line. A
 literal value on a command line or in escaped JSON is told from a name, a word or a reference by its characters: it
 holds a digit and both cases of letters, or (on a command line) a digit, a letter and one of `! $ % & * + ? ^ @`.
 - Stripe test and restricted test keys (`sk_test_`, `rk_test_`): a value with a digit and no placeholder run.
@@ -40,6 +39,12 @@ per file; a decoding that is UTF-8 text is scanned, line by line, with both patt
 characters is still not reported (measured, kept). The same shapes are proposed to the catalog's owner for
 scan-secrets; if the catalog takes them, this file shrinks.
 
+The one change to the copy: in the key-name rule, the optional type annotation (`name: type =`) is written so that a
+run of white space after the colon is read once, not once for each way to split it between the pieces of the group
+(`\s*` then the type, then `\s*` again). The first form took time quadratic in the run (8,000 spaces: seconds); the
+new one is linear and finds the same text, to the character (tests/test_secret_pattern_linear.py holds both forms).
+It uses a `(?!\s)` guard, not an atomic group, which Python 3.9 does not have. Re-copy from the catalog only with it.
+
 Secret file names are not here: `scripts/secret_files.json` is the one copy, shared with the gate.
 
 ## The fixture marker (loop's own)
@@ -59,6 +64,10 @@ record. The marker applies to no other check.
 
 - `install_scripts.json`: npm docs, using-npm/scripts (npm ci and npm install run preinstall, install, postinstall,
   prepublish, preprepare, prepare, postprepare), read 2026-11-27.
+- `run_once.json`: npm docs, commands/npx (npx runs a local bin when the project has the package, else fetches
+  the named or latest version; `-p`/`--package`, `--no`), uv docs, guides/tools (uvx is `uv tool run`, runs the
+  tool in an isolated environment, `pkg@version`, `--from 'pkg==version'`, `--with`), pipx docs, `pipx run`
+  (`--spec`, `pkg==version`), read 2026-12-08. The runner list, the options and what counts as pinned are data.
 
 ## Known limits (what these checks do not catch)
 
@@ -74,6 +83,27 @@ record. The marker applies to no other check.
   (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
   JS, Java and C# conditionals are not analysed; Go is not covered.
 - Lockfile: a lockfile edit beside a cosmetic manifest edit (a whitespace change) passes.
+- Run-once packages (`supply-chain/unpinned-run-once`, a warning only, never a refusal): a word scan, not a shell
+  or YAML parse. Only command text is read: a `run:` or `script:` value in a workflow, a shell script, a Makefile or
+  justfile recipe (an indented line, or after `target: ;`), a Dockerfile `RUN`, `CMD` or `ENTRYPOINT` with its
+  heredoc body, and the `scripts` and `lint-staged` values of a `package.json` (a repeated key is read each time).
+  So a runner in a flow mapping (`[{run: npx a}]`), a make variable (`X := npx a`), an `env:` value or an action
+  input (`CMD: npx a`, `setup-command:`), a `.pre-commit-config.yaml`, `tox.ini`, `.mcp.json`, Python, PowerShell or
+  another CI system's file is not read. A heredoc body is read as commands when the command is a shell (`bash`,
+  `sh`, `ssh`, ... in `shell_words`) or a Dockerfile `RUN <<EOF`, and skipped otherwise; a heredoc whose end word
+  never comes is read as commands, so it cannot hide the lines after it. `<<<` (a here-string) and `$((...))` are
+  not heredocs. A comment is skipped. `sh -c '...'` and a `wrappers` command (`watch`, `nodemon --exec`,
+  `cross-env`, `pnpm exec`, ...) are read for a runner inside; a call behind a variable (`$NPX a`, `$WRAP npx a`)
+  or `eval` is not read, and a word holding `$`, `{` or a backtick is not read. Only no version and `@latest` are
+  reported: a range (`@5.x`, `>=1`) or another tag passes. `pnpm dlx`, `yarn dlx`, `bunx` and `npm exec` are not in
+  the runner list; a URL, git or `github:` spec is not a registry name and is not read. An npm name with no version
+  passes when a lockfile or `package.json` holds it (or a package its bin name maps to in the `bins` list), even if
+  npx runs before the install; another bin whose name differs from its package is reported. Those files are read
+  from the change and, for this check only, from the tree at head, capped by `head_files`. A file over a cap, or a
+  blob a partial clone lacks, is not read: git is told not to fetch it (`GIT_NO_LAZY_FETCH`, which git before 2.44
+  ignores), and a `note:` line on stderr names the file. If the tree at head cannot be listed, a `note:` line says
+  so and the check runs with no lockfile pass; every other check runs as before. uvx and pipx run an isolated copy,
+  so no lockfile passes them.
 - Hidden text: homoglyphs and mixed-script identifiers.
 - Unpinned actions: a line scan, not a YAML parse. Anchors and aliases, block scalars, a `uses:` key split over
   lines in a flow mapping, and reusable workflows named in other keys are not read. An explicit `? uses` key is not

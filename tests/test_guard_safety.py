@@ -56,7 +56,10 @@ class Safety(GitCase):
             self.assertIn("core.fsmonitor=false", argv)
             self.assertIn(f"core.hooksPath={os.devnull}", argv)
             self.assertIn("--no-replace-objects", argv)
-            self.assertFalse([name for name in env if name.startswith("GIT_")], argv)
+            # no caller GIT_* name; only the two stops (W2-44b: no lazy fetch, no transport) that this change adds
+            self.assertEqual(sorted(name for name in env if name.startswith("GIT_")),
+                             ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH"], argv)
+            self.assertEqual((env["GIT_NO_LAZY_FETCH"], env["GIT_ALLOW_PROTOCOL"]), ("1", ""), argv)
         diff = next(argv for argv, _ in seen if "diff" in argv)
         self.assertTrue({"--no-ext-diff", "--no-textconv", "--"} <= set(diff))
         self.assertTrue(all("show" not in argv for argv, _ in seen), "blobs are read with cat-file, which applies no filter")
