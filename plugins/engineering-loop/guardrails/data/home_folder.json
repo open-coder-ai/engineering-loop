@@ -1,0 +1,5 @@
+{
+  "_": "The one home-folder pattern of pr_text_check.py (the loop's own, not copied): a home folder with a user name, /home/NAME, /Users/NAME, C:\\Users\\NAME (also C:/ and doubled backslashes), /c/Users/NAME, and /root/ with a name after it. Not after a word character or another path segment, so /usr/home/x or https://host/home/x do not count; a name starts with a letter, digit or underscore, so a placeholder such as <you>, $USER or ... is not a name. An upper-case word is a name. ~/ is not reported.",
+  "rule": "local/home-folder-path",
+  "pattern": "(?<![\\w.~/\\\\-])(?:(?:/home|/Users|[A-Za-z]:[\\\\/]{1,2}[Uu]sers|/[A-Za-z]/[Uu]sers)[\\\\/]{1,2}[A-Za-z0-9_][A-Za-z0-9._-]*|/root/[A-Za-z0-9._-])"
+}

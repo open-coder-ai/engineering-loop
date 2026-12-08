@@ -92,7 +92,10 @@ class PrTextCheck(unittest.TestCase):
         self.assertIs(pr_text_check.secret_lines, secrets.secret_lines)
         with open(os.path.join(SCRIPTS, SCRIPT), encoding="utf-8") as handle:
             source = handle.read()
-        self.assertEqual(source.count("re.compile("), 1)  # the home-folder pattern; no copy of a secret shape
+        self.assertNotIn("re.compile(", source)  # no copy of a pattern: both come from the guardrails data folder
+        self.assertEqual(pr_text_check.compiled(pr_text_check.HOME_FILE).pattern,
+                         pr_text_check.data(pr_text_check.HOME_FILE)["pattern"])
+        self.assertEqual(pr_text_check.data(pr_text_check.HOME_FILE)["rule"], HOME)
         self.assertNotIn("open(", source)
         code, out, _ = self.check(f"The key is {cloud_key()}.\n")
         self.assertEqual((code, out.splitlines()[0]), (1, f"line 1: {SECRET}"))
