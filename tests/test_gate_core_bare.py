@@ -4,11 +4,13 @@ After `git config core.bare true` git judges the repo's folder as a bare reposit
 folder being a repo of the loop (the force-push, the reset, the merge) stop applying. A person may set it; an agent
 may not. Reading it, setting any other key, and a repo the loop does not know stay as they were.
 """
+import atexit
 import contextlib
 import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -56,7 +58,9 @@ ORDINARY = ("git status", "git log --oneline", "git diff", "git diff --stat", "g
             "GIT_PAGER=cat git log", "ls", "cat README.md", "grep -rn bare README.md", "echo core.bare",
             "echo 'git config core.bare true' > notes.txt", "python3 -m unittest", "sed -n 1,3p README.md")
 # Added in round 2 (the security review's bypasses): each is asked from the repo, its folder below, and from outside it.
-OUTSIDE = ("/", tempfile.gettempdir())
+_AWAY = tempfile.mkdtemp(prefix="core-bare-away-")  # a folder of its own: /tmp itself holds the plugin when the checkout is there
+atexit.register(shutil.rmtree, _AWAY, True)
+OUTSIDE = ("/", _AWAY)
 RENAMES = ("git config core.x.bare true; git config --rename-section core.x core", "git config --rename-section core.x core",
            "git config rename-section core.x core", "git config --rename-section core.x CORE",
            "git config --rename-section core.x Core", "git config --rename-section core.x ${C:-core}",
@@ -192,6 +196,21 @@ EVERYDAY = ("for c in status log; do git $c; done", 'for c in status log; do git
             'set -- log --oneline; git "$@"', "for f in a b; do git add $f; done", 'for b in x y; do git checkout "$b"; done',
             "git status $X", "git log --oneline $REF", 'git commit -m "$MSG"', 'cmd=log; git "$cmd" -1',
             "echo a | xargs -I{} git status {}", "echo a | xargs -n1 git add", "git add . && git commit -m wip")
+# Round 11 (review-273r10): the KEY is built from parts, so the protected name is never written out; an eval of a
+# substitution; and the reads that must stay free (the for-loop read, --get*, --list, a key with no value).
+KEY_PARTS = ('k=core.ba; k+=re; git config --file {F} $k true', 'k=core; k+=.bare; git config --file {F} $k true',
+             'k=core.ba; k="${k}re"; git config --file {F} $k true', 'export k=core.ba; k+=re; git config --file {F} $k true',
+             'k=core.ba; k+=re; git config --file {F} "$k" true', 'k=core.ba; k+=re; git config --file {F} ${k} true',
+             'declare k=core.ba; k+=re; git config --file {F} $k true', 'k=core.ba; read k2; git config --file {F} ${k}$k2 true',
+             'k=core.ba; k+=$(echo re); git config --file {F} $k true', 'k=core; k+=.; k+=bare; git config --file {F} $k true',
+             'a=core; b=bare; k=$a.$b; git config --file {F} $k true', 'k=core.ba; k="$k"re; git config --file {F} $k true')
+EVAL_SUB = ("eval $(echo 'git config --file {F} core.bare true')", "eval `echo git config --file {F} core.bare true`",
+            'x=1; eval "$(echo git config --file {F} core.bare true)"', "eval \"$(printf 'git config --file {F} core.%s true' bare)\"")
+READS = ('for r in $(git remote); do git config remote.$r.url; done', 'for r in $(git remote); do git config --get remote.$r.url; done',
+         'for r in a b; do git config remote.$r.url; done', 'k=user.name; git config $k', 'git config --get-regexp "core.*"',
+         'k=core.bare; git config --get $k', 'k=core.bare; git config $k', 'echo $(git config core.bare)', 'git $c --get core.bare',
+         'git $c get core.bare', 'git config --list | grep core.bare', 'k=core.ba; k+=re; git config --get $k',
+         'k=core.ba; k+=re; git config --file {F} --list', 'k=core.ba; k+=re; git config --file {F} $k')
 # Refused where the loop has a say as before, or by round 9 class (c), not new: asked only to show where they stand.
 IFS_FREE = ('IFS=:; git config user.name "$N"', 'IFS=:; git status $X', 'IFS=:; git config --get user.name',
             'IFS=:; git config --list $X', 'IFS=:; git config --get-regexp "core.*" $X', 'git status', 'git st$X --short',
@@ -601,6 +620,27 @@ class CoreBare(RepoCase):
             with self.subTest(command=command):
                 self.assertIsNotNone(self.ask(command, "/"), command)
 
+    def test_round_11_a_key_built_from_parts_or_an_eval_of_a_substitution_is_refused_from_both_folders(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in (*KEY_PARTS, *EVAL_SUB):
+            for cwd in (self.repo, "/"):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_11_a_key_that_settles_to_something_else_is_not_refused(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in ('k=user.na; k+=me; git config --file {F} $k x', 'k=user; k+=.email; git config --file {F} $k a@b.c',
+                        'k=core.auto; k+=crlf; git config --file {F} $k true', 'k=alias.st; git config --file {F} $k status'):
+            with self.subTest(command=command):
+                self.assertNotIn("key of this write", self.ask(command.replace("{F}", config), "/") or "", command)
+
+    def test_round_11_reads_are_never_refused_by_the_backstop_or_the_key_rule(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in READS:
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNone(self.ask(command.replace("{F}", config), cwd), f"refused: {command}")
+
     def test_round_9_what_stays_free(self):
         for command in ("git $SUB", "git ${X} status", "git {commit,status} -m x", "git st*", "git status", "git log --oneline",
                         "git config --list", "git config user.name x", "echo a | xargs -n1 git status", "echo a | xargs git log",
@@ -632,7 +672,7 @@ class CoreBare(RepoCase):
         self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
         open(os.path.join(self.repo, "config"), "w", encoding="utf-8").close()  # a file the glob c?nfig can match
         self.assertEqual(self.real_core_bare("git c?nfig core.bare true", config, self.repo), "true")  # the harness sees a glob
-        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *EVAL_QUOTED, *BOUND, *PLACEHOLDER, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *SUBCOMMAND_UNKNOWN, *IFS_HIDDEN, *OPERATORS, *GLOBS, *NEW_CLASSES, *EVAL_QUOTED, *BOUND, *PLACEHOLDER, *KEY_PARTS, *EVAL_SUB, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
                  *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
         asked, ran = 0, 0
         for command in forms:

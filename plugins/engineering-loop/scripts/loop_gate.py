@@ -223,6 +223,9 @@ IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
 PROTECTED_TEXT = re.compile(
     r"core\.(?:bare|worktree|hookspath|sshcommand|fsmonitor)|include(?:if\.[^\s]*)?\.path|extensions\.refstorage|"
     r"remote\.[^\s.]*\.(?:push)?url|url\.[^\s]*\.insteadof", re.IGNORECASE)  # keys the gate guards
+KEY_UNRESOLVED_REFUSAL = ("git config {word}: the key of this write is built from a variable the line assigns, and it "
+                          "cannot be settled to something other than core.bare (or it settles to core.bare). Write the "
+                          "key out.")
 BACKSTOP_REFUSAL = ("the line names a git setting the gate guards ({key}) and runs git with a subcommand that is not "
                     "written out ({word}): the gate cannot tell whether it is config. Write the subcommand out.")
 EVAL_WORD = re.compile(r"(?<![A-Za-z0-9_])eval(?![A-Za-z0-9_])")
@@ -2460,7 +2463,7 @@ def known_values(name, source):
     if re.search(rf"(?:read|printf\s+-v|mapfile|readarray)\b[^;|&\n]*(?<![\w$]){re.escape(name)}\b", source):
         return None
     values = None
-    for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(\+?)=(\([^)]*\)|\"[^\"]*\"|'[^']*'|[^\s;|&]*)|"
+    for match in re.finditer(rf"(?<![\w$]){re.escape(name)}(\+?)=(\([^)]*\)|(?:\"[^\"]*\"|'[^']*'|[^\s;|&\"'])*)|"
                              rf"\bfor\s+{re.escape(name)}\s+in\s+([^;\n]*)", source):
         plus, value, loop = match.group(1), match.group(2), match.group(3)
         if loop is not None:
@@ -2470,8 +2473,13 @@ def known_values(name, source):
             words_ = shell_words("x " + value[1:-1], 1)
             values = [*(values or []), *words_] if plus else words_
         else:
-            words_ = [value.strip("\"'")]
-            values = [(old + words_[0]) for old in (values or [""])] if plus else words_
+            text_ = re.sub(rf"\$\{{{re.escape(name)}\}}|\${re.escape(name)}\b", "\x00", re.sub(r"[\"']", "", value))
+            if "\x00" in text_:  # the variable's own earlier value inside its new one: k="${k}re"
+                words_ = [text_.replace("\x00", old) for old in (values or [""])]
+                values = words_
+            else:
+                words_ = [text_]
+                values = [(old + words_[0]) for old in (values or [""])] if plus else words_
         if any(not literal(word) for word in words_):
             return None
     return values
@@ -2503,16 +2511,54 @@ def not_resolved(word, source):
     return False
 
 
+def config_key_problem(source, judged):
+    """Return a refusal text for a `git config` write in a command line whose key word is built from a variable the
+    line assigns and cannot be settled, or settles to core.bare; '' when every such key is plain or resolves to
+    something else. A read (no value, --get*, --list) is never refused here."""
+    assigned = assigned_names(source)
+    for match in re.finditer(r"(?<![\w./$-])git(?=\s)", source):
+        rest = shell_words(source, match.end())
+        at = 0
+        while at < len(rest) and rest[at].startswith("-"):
+            at += 2 if rest[at] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
+        if rest[at:at + 1] != ["config"]:
+            continue
+        parsed = gate_config.parse(rest[at + 1:])
+        if not gate_config.writes(parsed) or not parsed.names or "$" not in parsed.names[0]:
+            continue
+        key = parsed.names[0]
+        named = [name for name in EXPANDED.findall(key) if name in assigned]
+        if not named:
+            continue  # an unassigned name: the pattern test of could_name judges it
+        candidates = [key]
+        for name in named:
+            values = known_values(name, source)
+            if values is None:
+                return KEY_UNRESOLVED_REFUSAL.format(word=key)
+            candidates = [re.sub(rf"\$\{{{re.escape(name)}\}}|\${re.escape(name)}\b", value, word)
+                          for word in candidates for value in values]
+        if any("$" in word for word in candidates):
+            return KEY_UNRESOLVED_REFUSAL.format(word=key)
+        if any(could_name(word, "core.bare") for word in candidates) and (bool(parsed.files) or judged):
+            return KEY_UNRESOLVED_REFUSAL.format(word=key)
+    return ""
+
+
 def backstop(source):
     """Say whether a line names a protected git setting (core.bare, include.path, ...) and runs git with a subcommand
     that is not a plain literal word (a variable, a substitution, a glob, an xargs placeholder, a function argument):
     the gate cannot tell whether that is config. Ordinary lines never name these keys."""
     text = plain_text(source)
     key = PROTECTED_TEXT.search(text)
+    if EVAL_WORD.search(text) and re.search(r"\beval\b[^;\n]*(?:\$\(|`)", source) and (
+            key or re.search(r"\bgit\b[^;\n]*\bconfig\b", text)):  # a substitution builds what the eval runs
+        return BACKSTOP_REFUSAL.format(key=key.group(0) if key else "git config", word="eval of a substitution")
     if not key:
         return ""
     for match in re.finditer(r"(?<![\w./$-])git(?=\s|$)", source):
         words = shell_words(source, match.end())
+        if {"--get", "--get-all", "--get-regexp", "--list", "-l", "get"} & set(words):
+            continue  # a read is never refused here
         at = 0
         while at < len(words) and words[at].startswith("-"):
             at += 2 if words[at] in ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env") else 1
@@ -2534,7 +2580,7 @@ def shell_words(source, at):
         elif char == "\\" and at + 1 < len(source):
             word, started, at = [*word, source[at + 1]], True, at + 1
         elif char == "$" and source[at + 1:at + 2] == "(" or char == "`":
-            depth, close = 0, ")" if char == "$" else "`"
+            depth, close, end = 0, ")" if char == "$" else "`", len(source) - 1
             for end in range(at + (2 if char == "$" else 1), len(source)):
                 depth += (source[end] == "(") - (source[end] == ")" and depth > 0)
                 if source[end] == close and (close == "`" or depth == 0 and source[end] == ")"):
@@ -2544,7 +2590,7 @@ def shell_words(source, at):
             quote, started = ("" if quote == '"' else '"'), True
         elif char == "'" and quote != '"':
             quote, started = "'", True
-        elif quote != '"' and char in ";|&\n":
+        elif quote != '"' and char in ";|&\n)":
             break
         elif quote != '"' and char.isspace():
             if started:
@@ -3812,6 +3858,10 @@ class Judge:
         word = "push" if sent else word
         args = resplit(args, text) if word == "config" else args
         line = self.source or text
+        if word == "config":
+            key_problem = config_key_problem(line, judges_config(target if resolved else folder))
+            if key_problem:
+                return [key_problem]
         under_eval = bool(EVAL_WORD.search(plain_text(line)))  # a variable inside an eval is split, quoted or not
         if word == "config" and ifs_touched(line) and not plain_config_read(args, line) and (
                 expanded or any(resolved_word(token, line, under_eval) for token in args)):
