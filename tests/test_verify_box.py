@@ -167,26 +167,90 @@ class Network(Layout):
         self.assertIn("PermissionError", json.loads(result.stdout)["own_server:"])
         self.assertEqual(result.stderr, verify_box.line(False, verify_box.abi(), True) + "\n")
 
-    def test_udp_and_mptcp_to_a_listener_outside_are_stopped_in_both_forms(self):
+    def forms(self):
+        """Return the patches for the forms this machine can run: the Landlock form always, the namespace one if made."""
+        return [LANDLOCK_TCP] + ([None] if verify_box.private_network_works() else [])
+
+    def test_udp_to_a_listener_outside_arrives_without_the_box_and_not_in_it(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listening:
+            listening.bind(("127.0.0.1", 0))
+            listening.settimeout(3)
+            action = f"udp:{listening.getsockname()[1]}"
+            unboxed = self.run_command([sys.executable, "probe.py", action], boxed=False)
+            self.assertEqual(json.loads(unboxed.stdout), {action: "done"})
+            self.assertEqual(listening.recvfrom(16)[0], b"ping")  # the control: it arrives without the box
+            listening.settimeout(1)
+            for patch in self.forms():
+                self.probe(action, patch=patch)
+                with self.assertRaises(socket.timeout, msg=patch):
+                    listening.recvfrom(16)
+
+    def test_mptcp_to_a_listener_outside_is_stopped_in_both_forms(self):
         server = mptcp_listener()
         if server is None:
             self.skipTest("this kernel has no MPTCP")
         self.addCleanup(server.close)
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as datagrams:
-            datagrams.bind(("127.0.0.1", 0))
-            actions = (f"udp:{datagrams.getsockname()[1]}", f"mptcp:{server.getsockname()[1]}")
-            unboxed = self.run_command([sys.executable, "probe.py", actions[1]], boxed=False)
-            self.assertEqual(json.loads(unboxed.stdout), {actions[1]: "done"})  # reachable without the box
-            forms = [LANDLOCK_TCP] + ([None] if verify_box.private_network_works() else [])
-            for patch in forms:
-                for action, met in self.probe(*actions, patch=patch).items():
-                    self.assertNotEqual(met, "done", (patch, action))
+        action = f"mptcp:{server.getsockname()[1]}"
+        unboxed = self.run_command([sys.executable, "probe.py", action], boxed=False)
+        self.assertEqual(json.loads(unboxed.stdout), {action: "done"})  # reachable without the box
+        for patch in self.forms():
+            self.assertNotEqual(self.probe(action, patch=patch)[action], "done", patch)
+
+    def test_sockets_inherited_from_outside_are_closed(self):
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listening:
+            listening.bind(("127.0.0.1", 0))
+            listening.settimeout(3)
+            sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.addCleanup(sender.close)
+            sender.connect(listening.getsockname())
+            action = f"send_fd:{sender.fileno()}"
+            for patch, boxed in ((None, False), *[(patch, True) for patch in self.forms()]):
+                prefix = [sys.executable, "probe.py", action]
+                if boxed:
+                    prefix = [sys.executable, "-c", PATCHED.format(scripts=SCRIPTS, patch=patch or "pass"),
+                              "--checkout", self.checkout, "--", *prefix]
+                done = subprocess.run(prefix, cwd=self.checkout, env=self.env, capture_output=True, text=True,
+                                      timeout=60, check=False, pass_fds=(sender.fileno(),))
+                met = json.loads(done.stdout)[action]
+                if not boxed:
+                    self.assertEqual(met, "done")
+                    self.assertEqual(listening.recvfrom(16)[0], b"ping")  # the control
+                else:
+                    self.assertIn("Bad file descriptor", met, patch)
 
     def test_io_uring_is_refused_and_socketpair_still_works(self):
+        unboxed = self.run_command([sys.executable, "probe.py", "io_uring:"], boxed=False)
+        if json.loads(unboxed.stdout)["io_uring:"] != "done":
+            self.skipTest("io_uring is off here without the box too")
         for patch in (LANDLOCK_TCP, None):
             met = self.probe("io_uring:", "unix_pair:", patch=patch)
             self.assertNotEqual(met["io_uring:"], "done", patch)
             self.assertEqual(met["unix_pair:"], "done", patch)
+
+
+@unittest.skipUnless(READY, NOT_HERE)
+class ThirtyTwoBit(Layout):
+    """A 32-bit program runs in the box with the same socket refusals (socketcall's socket(): every family)."""
+
+    def test_a_32_bit_program_runs_and_its_sockets_are_filtered(self):
+        built = os.path.join(self.checkout, "sock32")
+        try:
+            subprocess.run(["as", "--32", os.path.join(FIXTURES, "sock32.s"), "-o", built + ".o"], check=True,
+                           capture_output=True)
+            subprocess.run(["ld", "-m", "elf_i386", built + ".o", "-o", built], check=True, capture_output=True)
+            unboxed = subprocess.run([built], capture_output=True, text=True, check=False)
+        except (OSError, subprocess.CalledProcessError):
+            self.skipTest("no 32-bit assembler and linker here")
+        if unboxed.stdout != "hello32\n":
+            self.skipTest("this kernel does not run 32-bit programs")
+        self.assertEqual(unboxed.returncode, 7)  # all three sockets made without the box
+        expected = {LANDLOCK_TCP: (0, 4)}
+        if verify_box.private_network_works():
+            expected[None] = (1, 5)  # inet is allowed in the private network; socketcall stays refused
+        for patch, (plain, opted) in expected.items():
+            for options, code in (((), plain), (("--allow-unix-sockets",), opted)):
+                result = self.run_command([built], patch=patch, options=options)
+                self.assertEqual((result.stdout, result.returncode), ("hello32\n", code), (patch, options))
 
 
 @unittest.skipUnless(READY, NOT_HERE)
@@ -215,6 +279,13 @@ class Refusals(Layout):
         self.assertIn("error: cannot check: the verify box will not start", result.stderr)
         self.assertIn(".ssh", result.stderr)
 
+    def test_a_temp_folder_in_a_hidden_folder_of_the_home_folder(self):
+        os.makedirs(os.path.join(self.home, ".config", "gcloud"))
+        self.env["TMPDIR"] = os.path.join(self.home, ".config", "gcloud")
+        result = self.run_command([sys.executable, "-c", "print('ran')"])
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertIn("hidden folder of the home folder", result.stderr)
+
     def test_a_checkout_inside_a_secret_folder(self):
         inner = os.path.join(self.home, ".aws", "project")
         os.makedirs(inner)
@@ -242,6 +313,30 @@ class GitConfig(Layout):
         result = self.run_command(["sh", "-c", "unset GIT_CONFIG_GLOBAL; git config --global user.name"])
         self.assertEqual((result.returncode, result.stdout), (0, "Box Tester\n"), result.stderr)
         self.assertNotIn("fatal", result.stderr)
+
+    def test_git_gives_the_same_results_in_and_out_whether_git_config_global_is_unset_or_set(self):
+        with open(os.path.join(self.home, ".gitconfig"), "a", encoding="utf-8") as handle:
+            handle.write(f"[init]\n\tdefaultBranch = main\n[core]\n\texcludesFile = {self.home}/ignored\n"
+                         "[alias]\n\tst = status --porcelain\n")
+        with open(os.path.join(self.home, "ignored"), "w", encoding="utf-8") as handle:
+            handle.write("*.log\n")
+        script = ("git init -q repo && cd repo && touch a.log b.txt && git status --porcelain && git st && "
+                  "git symbolic-ref HEAD && git add b.txt && git -c commit.gpgsign=false commit -qm one && "
+                  "git log --format=%an%n%s && git rev-parse --abbrev-ref HEAD && git diff HEAD && "
+                  "git config --global user.email")
+        for preset in (None, os.path.join(self.home, ".gitconfig")):
+            outcomes = []
+            for boxed in (False, True):
+                shutil.rmtree(os.path.join(self.checkout, "repo"), True)
+                if preset:
+                    self.env["GIT_CONFIG_GLOBAL"] = preset
+                result = self.run_command(["sh", "-c", "unset GIT_CONFIG_GLOBAL; " + script if preset is None
+                                           else script], boxed=boxed)
+                outcomes.append((result.returncode, result.stdout))
+            self.assertEqual(outcomes[1], outcomes[0], preset)
+            self.assertEqual(outcomes[0][0], 0)
+            self.assertIn("?? b.txt", outcomes[0][1])
+            self.assertNotIn("a.log", outcomes[0][1])  # the global ignore file is read in the box too
 
     def test_it_is_read_only_and_the_credential_stores_stay_hidden(self):
         result = self.run_command(["git", "config", "--global", "user.name", "Changed"])

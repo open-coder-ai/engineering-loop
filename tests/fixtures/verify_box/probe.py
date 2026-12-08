@@ -39,11 +39,14 @@ def own_server(_):
 
 
 def udp(port):
-    """Send a datagram to 127.0.0.1 at port and wait for the answer."""
+    """Send a datagram to 127.0.0.1 at port (the test checks whether it arrived)."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.settimeout(3)
         sock.sendto(b"ping", ("127.0.0.1", int(port)))
-        sock.recvfrom(16)
+
+
+def send_fd(number):
+    """Send bytes on an inherited descriptor (a socket the test opened outside the box)."""
+    os.write(int(number), b"ping")
 
 
 def mptcp(port):
@@ -93,7 +96,7 @@ def unix(path):
         sock.connect(path)
 
 
-ACTIONS = {"unix": unix, "connect": connect, "read": read, "write": write, "own_server": own_server, "udp": udp, "mptcp": mptcp,
+ACTIONS = {"send_fd": send_fd, "unix": unix, "connect": connect, "read": read, "write": write, "own_server": own_server, "udp": udp, "mptcp": mptcp,
            "signal": signal, "own_child": own_child, "io_uring": io_uring, "unix_pair": unix_pair}
 
 

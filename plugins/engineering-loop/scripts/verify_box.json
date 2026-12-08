@@ -17,6 +17,8 @@
     {"path": ".rustup", "why": "cargo test --offline (the toolchain)"},
     {"path": ".gitconfig", "why": "git: it stops on a global config file it cannot read (owner decision 19: read-only)"},
     {"path": ".config/git/config", "why": "absent there (unmeasured): the same file at the XDG location"},
+    {"path": ".config/git/ignore", "why": "git: its global ignore file at the default place (round 3 review)"},
+    {"path": ".config/git/attributes", "why": "git: its global attributes file at the default place (round 3 review)"},
     {"path": ".local/share/uv/tools", "why": "ruff check (a uv tool install; ~/.local/bin/ruff links there)"},
     {"path": ".gradle/wrapper", "why": "absent there (unmeasured): gradle through its wrapper"},
     {"path": ".sdkman/candidates", "why": "absent there (unmeasured): toolchains installed with sdkman"},

@@ -6,6 +6,13 @@ import threading
 import unittest
 
 
+def serve(server):
+    """Answer one connection with two bytes, then close it."""
+    connection, _ = server.accept()
+    with connection:
+        connection.sendall(b"hi")
+
+
 class Ordinary(unittest.TestCase):
     """Run in and out of the verify box; the results must be the same."""
 
@@ -28,7 +35,7 @@ class Ordinary(unittest.TestCase):
         with socket.socket() as server:
             server.bind(("127.0.0.1", 0))
             server.listen()
-            threading.Thread(target=lambda: server.accept()[0].sendall(b"hi"), daemon=True).start()
+            threading.Thread(target=serve, args=(server,), daemon=True).start()
             with socket.create_connection(server.getsockname(), timeout=5) as client:
                 self.assertEqual(client.recv(2), b"hi")
 

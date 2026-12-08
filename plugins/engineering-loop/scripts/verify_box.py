@@ -12,7 +12,9 @@ import json
 import os
 import platform
 import socket
+import stat
 import struct
+import subprocess
 import sys
 import tempfile
 
@@ -31,7 +33,11 @@ SCOPE_ABSTRACT_UNIX, SCOPE_SIGNAL = 1, 2
 CLONE_NEWUSER, CLONE_NEWNET = 0x10000000, 0x40000000
 PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 38, 22, 2
 SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 1
-ARCHES = {"x86_64": (0xC000003E, 41), "aarch64": (0xC00000B7, 198)}  # seccomp's arch value, socket()'s number
+# For each machine, the system call conventions a program on it may use: seccomp's arch value, socket()'s number and
+# socketcall()'s number (None where there is none). The second entry is the 32-bit one the kernel also runs.
+ARCHES = {"x86_64": ((0xC000003E, 41, None), (0x40000003, 359, 102)),
+          "aarch64": ((0xC00000B7, 198, None), (0x40000028, 281, None))}
+SYS_SOCKET = 1  # socketcall()'s first argument for socket(); its family is in memory seccomp cannot read
 IO_URING_SETUP, X32_BIT = 425, 0x40000000  # io_uring can open sockets past seccomp; x32 calls carry this bit
 AF_UNIX, AF_INET, AF_NETLINK, AF_INET6 = 1, 2, 16, 10
 FAMILIES = {True: (AF_NETLINK, AF_INET, AF_INET6), False: (AF_NETLINK,)}  # by namespace or not; unix only by opt-in
@@ -122,13 +128,48 @@ def grants(checkout, policy, home, version):
             path = os.path.realpath(os.path.join(home, entry["path"]))
             if not any(inside(secret, path) or inside(path, secret) for secret in secrets):
                 found.append((path, rights))
-    for folder in (os.path.realpath(checkout), os.path.realpath(tempfile.gettempdir())):
+    found += [(path, READ) for path in git_global_files(secrets)]
+    temp = os.path.realpath(tempfile.gettempdir())
+    if inside(temp, home) and temp != home and os.path.relpath(temp, home).startswith("."):
+        raise Unsafe(f"the temp folder {temp} lies in a hidden folder of the home folder, where tools keep credentials")
+    for folder in (os.path.realpath(checkout), temp):
         for secret in secrets if not inside(home, folder) else ():  # a home inside it: refusal() says not available
             if inside(secret, folder) or inside(folder, secret):
                 raise Unsafe(f"{folder} holds or lies in the secret {secret}, and the box would grant it")
         found.append((folder, everything))
     found.append(("/dev", everything))
     return [(os.path.realpath(path), rights) for path, rights in found if os.path.exists(path)]
+
+
+def git_global_files(secrets):
+    """Return the global ignore and attributes files ~/.gitconfig names (git's own default places are in the policy),
+    read before the box is on, leaving out any that is or lies in a listed secret. Without git: none."""
+    found = []
+    for key in ("core.excludesFile", "core.attributesFile"):
+        try:
+            done = subprocess.run(["git", "config", "--global", "--path", "--get", key], capture_output=True,
+                                  text=True, timeout=30, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return found
+        path = os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else ""
+        if path and os.path.isfile(path) and not any(inside(path, secret) for secret in secrets):
+            found.append(path)
+    return found
+
+
+def close_inherited_sockets():
+    """Close every socket this process inherited above stdin, stdout and stderr: it may reach outside the box."""
+    try:
+        names = os.listdir("/proc/self/fd")
+    except OSError:
+        names = [str(number) for number in range(3, 1024)]
+    for name in names:
+        number = int(name)
+        try:
+            if number > 2 and stat.S_ISSOCK(os.fstat(number).st_mode):
+                os.close(number)
+        except OSError:
+            continue  # gone, or the listing's own descriptor
 
 
 def refusal(rules, home):
@@ -206,22 +247,47 @@ class SockFprog(ctypes.Structure):
     _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.POINTER(SockFilter))]
 
 
-def seccomp_program(arch, socket_number, families):
+def assemble(items):
+    """Return BPF (code, jt, jf, k) tuples from items whose jumps may name a label; a label is ("label", name)."""
+    where, count = {}, 0
+    for item in items:
+        if item[0] == "label":
+            where[item[1]] = count
+        else:
+            count += 1
+    program = []
+    for item in items:
+        if item[0] != "label":
+            code, true, false, value = item
+            here = len(program) + 1
+            program.append((code, where[true] - here if isinstance(true, str) else true,
+                            where[false] - here if isinstance(false, str) else false, value))
+    return program
+
+
+def seccomp_program(conventions, families):
     """Return the BPF program as (code, jt, jf, k) tuples.
 
-    Another architecture's calls (a 32-bit program), x32 calls and io_uring_setup fail with ENOSYS; socket() of a
-    family not in families fails with EACCES; everything else, socketpair() included, is allowed.
+    For each calling convention (the machine's own and its 32-bit one): io_uring_setup and x32 calls fail with ENOSYS;
+    socket() of a family not in families fails with EACCES, and so does socketcall(SYS_SOCKET), whose family seccomp
+    cannot see. Everything else, socketpair() included, is allowed. An unknown convention's calls fail with ENOSYS.
     """
     load, equal, at_least, give = 0x20, 0x15, 0x35, 0x06
-    count = len(families)
-    refuse_socket, refuse_call, allow = 8 + count, 9 + count, 10 + count
-    program = [(load, 0, 0, 4), (equal, 0, refuse_call - 2, arch), (load, 0, 0, 0),
-               (at_least, refuse_call - 4, 0, X32_BIT), (equal, refuse_call - 5, 0, IO_URING_SETUP),
-               (equal, 1, 0, socket_number), (give, 0, 0, 0x7FFF0000), (load, 0, 0, 16)]
-    program += [(equal, allow - (8 + index + 1), 0, family) for index, family in enumerate(families)]
-    program += [(give, 0, 0, 0x00050000 | errno.EACCES), (give, 0, 0, 0x00050000 | errno.ENOSYS),
-                (give, 0, 0, 0x7FFF0000)]
-    return program
+    items = [(load, 0, 0, 4)]
+    items += [(equal, f"arch{index}", 0, arch) for index, (arch, _, _) in enumerate(conventions)]
+    items += [(give, 0, 0, 0x00050000 | errno.ENOSYS)]
+    for index, (_, socket_number, socketcall) in enumerate(conventions):
+        items += [("label", f"arch{index}"), (load, 0, 0, 0), (at_least, "nosys", 0, X32_BIT),
+                  (equal, "nosys", 0, IO_URING_SETUP)]
+        if socketcall is not None:
+            items += [(equal, 0, 2, socketcall), (load, 0, 0, 16), (equal, "refuse", "allow", SYS_SOCKET),
+                      (load, 0, 0, 0)]
+        items += [(equal, 0, "allow", socket_number), (load, 0, 0, 16)]
+        items += [(equal, "allow", 0, family) for family in families]
+        items += [(give, 0, 0, 0x00050000 | errno.EACCES)]
+    items += [("label", "refuse"), (give, 0, 0, 0x00050000 | errno.EACCES), ("label", "nosys"),
+              (give, 0, 0, 0x00050000 | errno.ENOSYS), ("label", "allow"), (give, 0, 0, 0x7FFF0000)]
+    return assemble(items)
 
 
 def filter_sockets(families):
@@ -229,7 +295,7 @@ def filter_sockets(families):
     found = ARCHES.get(platform.machine())
     if found is None:
         raise OSError(errno.EOPNOTSUPP, f"no seccomp filter written for {platform.machine()}")
-    program = seccomp_program(*found, families)
+    program = seccomp_program(found, families)
     instructions = (SockFilter * len(program))(*[SockFilter(*item) for item in program])
     if libc().prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(SockFprog(len(program), instructions)), 0,
                     0) != 0:
@@ -244,7 +310,8 @@ def not_stopped(namespace, version, filtered, unix=False):
     found = ["reading ~/.gitconfig (read-only; credential stores stay hidden)",
              "reading /proc/<pid>/cmdline and status of the user's other processes"]
     if open_unix:
-        found.insert(0, "unix sockets: connecting to socket files outside the box (pathname sockets)")
+        found.insert(0, "unix sockets: connecting to socket files outside the box (pathname sockets), and any socket "
+                        "a process outside hands over one of them")
     if version < 6:
         found.append("signals to the user's other processes")
         if open_unix and not namespace:
@@ -273,8 +340,9 @@ def enter(checkout, policy=None, unix=False):
 
     Network: a private namespace whose loopback is up; where that is refused, every IP socket is refused (seccomp)
     and Landlock's TCP rule holds too. Files and signals: Landlock. When the box is not available nothing changes and
-    one line says so. New unix sockets are refused unless unix is true (socketpair always works). Raises Unsafe when
-    the checkout or the temp folder overlaps a listed secret.
+    one line says so. New unix sockets are refused unless unix is true (socketpair always works); sockets inherited
+    above stderr are closed. Raises Unsafe when the checkout or the temp folder overlaps a listed secret, or the temp
+    folder lies in a hidden folder of the home folder.
     """
     _, reason = available()
     if reason:
@@ -284,6 +352,7 @@ def enter(checkout, policy=None, unix=False):
     reason = refusal(rules, home)
     if reason:
         return [f"{PREFIX}not available ({reason}); the command ran without it"]
+    close_inherited_sockets()
     namespace = private_network_works()
     if namespace:
         enter_private_network()
