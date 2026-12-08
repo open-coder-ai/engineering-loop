@@ -762,6 +762,40 @@ class BeginEndAndSaveFindings(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([e["kind"] for e in self.events()], ["start"])
 
+    def reviewer_begun_after_a_build(self):
+        """Record a build agent's run, then begin the reviewer of T01 naming its findings file; return the 'where'."""
+        self.script("begin", "--stage", "build", "--agent", "implementer-agent", "--task", "T01")
+        self.script("end", "--stage", "build", "--agent", "implementer-agent", "--task", "T01")
+        where = ("--stage", "build", "--agent", "reviewer-agent", "--task", "T01")
+        self.script("begin", *where, "--findings-file", self.file("findings-review.md"))
+        self.script("record", "task", "--task", "T01", "--path", "small", "--declared", "1", "--actual", "1")
+        return where
+
+    def assert_build_cannot_pass(self):
+        """Require the run summary to refuse the reviewer that has a start and no return, and write nothing."""
+        code, out = self.script("write")
+        self.assertEqual(code, 1, out)
+        self.assertIn("stage build, reviewer-agent: 1 start record(s), 0 agent record(s)", out)
+        self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
+
+    def test_a_reviewer_that_saved_no_findings_file_stops_the_build_stage(self):
+        where = self.reviewer_begun_after_a_build()
+        code, out = self.script("end", *where, "--findings-file", self.file("findings-review.md"))
+        self.assertEqual(code, 2, out)
+        self.assertIn("cannot read", out)
+        self.assertEqual([e["agent"] for e in self.events() if e["kind"] == "agent"], ["implementer-agent"])
+        self.assert_build_cannot_pass()
+
+    def test_an_empty_findings_file_stops_the_build_stage(self):
+        where = self.reviewer_begun_after_a_build()
+        write(self.handoff, "findings-review.md", "")
+        code, out = self.script("end", *where, "--findings-file", self.file("findings-review.md"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not end with the line 'findings: N blocking, M non-blocking'", out)
+        self.assertIn("end: REFUSED, nothing recorded for build reviewer-agent T01", out)
+        self.assertEqual([e["agent"] for e in self.events() if e["kind"] == "agent"], ["implementer-agent"])
+        self.assert_build_cannot_pass()
+
     def test_end_takes_a_file_or_counts_but_not_both(self):
         write(self.handoff, "findings-review.md", self.REPLY)
         code, _ = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--blocking", "1",
