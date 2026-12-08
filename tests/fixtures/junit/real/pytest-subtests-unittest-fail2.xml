@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="0" failures="2" skipped="0" tests="6" time="0.016" timestamp="2026-12-08T00:39:05.741966+00:00" hostname="vm"><testcase classname="test_u.T" name="test_sub" time="0.009"><failure message="AssertionError: 1 not found in (0, 3)">self = &lt;test_u.T testMethod=test_sub&gt;
+
+    def test_sub(self):
+        for i in range(4):
+            with self.subTest(i=i):
+&gt;               self.assertIn(i, (0, 3))
+E               AssertionError: 1 not found in (0, 3)
+
+test_u.py:6: AssertionError</failure><failure message="AssertionError: 2 not found in (0, 3)">self = &lt;test_u.T testMethod=test_sub&gt;
+
+    def test_sub(self):
+        for i in range(4):
+            with self.subTest(i=i):
+&gt;               self.assertIn(i, (0, 3))
+E               AssertionError: 2 not found in (0, 3)
+
+test_u.py:6: AssertionError</failure></testcase><testcase classname="test_u" name="test_plain" time="0.000" /></testsuite></testsuites>

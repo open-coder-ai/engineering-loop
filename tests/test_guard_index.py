@@ -24,8 +24,9 @@ class Index(unittest.TestCase):
     def test_every_check_in_the_registry_is_in_some_pack_and_every_data_file_it_reads_exists(self):
         listed = {check for pack in INDEX.values() for check in pack["checks"]}
         self.assertEqual(listed, set(guard_scan.REGISTRY))
-        for name in ("secret_patterns.json", "invisible_chars.json", "actions.json", "install_scripts.json",
-                     "lockfiles.json", "test_skips.json", "fixtures.json", "checks.json", "SOURCES.md"):
+        for name in ("secret_patterns.json", "secret_patterns_extra.json", "invisible_chars.json", "actions.json",
+                     "install_scripts.json", "lockfiles.json", "test_skips.json", "fixtures.json", "checks.json",
+                     "SOURCES.md"):
             self.assertTrue(os.path.exists(os.path.join(guard_scan.DATA, name)), name)
         guard_scan.compiled("secret_patterns.json")
         guard_scan.compiled("invisible_chars.json")
