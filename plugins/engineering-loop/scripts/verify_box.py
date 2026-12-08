@@ -35,9 +35,12 @@ PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 38, 22, 2
 SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 1
 # For each machine, the system call conventions a program on it may use: seccomp's arch value, socket()'s number and
 # socketcall()'s number (None where there is none). The second entry is the 32-bit one the kernel also runs.
-ARCHES = {"x86_64": ((0xC000003E, 41, None), (0x40000003, 359, 102)),
-          "aarch64": ((0xC00000B7, 198, None), (0x40000028, 281, None))}
-SYS_SOCKET = 1  # socketcall()'s first argument for socket(); its family is in memory seccomp cannot read
+# For each machine, the system call conventions a program on it may use: seccomp's arch value and the numbers of
+# socket(), socketpair() and socketcall() (None where there is none). The second is the 32-bit one the kernel runs.
+ARCHES = {"x86_64": ((0xC000003E, 41, 53, None), (0x40000003, 359, 360, 102)),
+          "aarch64": ((0xC00000B7, 198, 199, None), (0x40000028, 281, 288, None))}
+SYS_SOCKET, SYS_SOCKETPAIR = 1, 8  # socketcall()'s first argument; the rest is in memory seccomp cannot read
+PAIR_TYPES = (1, 5)  # SOCK_STREAM, SOCK_SEQPACKET: a pair of these cannot be pointed at another socket
 IO_URING_SETUP, X32_BIT = 425, 0x40000000  # io_uring can open sockets past seccomp; x32 calls carry this bit
 AF_UNIX, AF_INET, AF_NETLINK, AF_INET6 = 1, 2, 16, 10
 FAMILIES = {True: (AF_NETLINK, AF_INET, AF_INET6), False: (AF_NETLINK,)}  # by namespace or not; unix only by opt-in
@@ -115,7 +118,7 @@ def inside(path, folder):
     return os.path.commonpath([path, folder]) == folder
 
 
-def grants(checkout, policy, home, version):
+def grants(checkout, policy, home, version, git=None):
     """Return [(folder, rights)] for the folders that exist: system and cache folders, then checkout, temp and /dev.
 
     A cache folder that resolves to one holding a listed secret, or into one, is left out (a link can point anywhere).
@@ -128,7 +131,7 @@ def grants(checkout, policy, home, version):
             path = os.path.realpath(os.path.join(home, entry["path"]))
             if not any(inside(secret, path) or inside(path, secret) for secret in secrets):
                 found.append((path, rights))
-    found += [(path, READ) for path in git_global_files(secrets)]
+    found += git_files(checkout, home, secrets) if git is None else git
     temp = os.path.realpath(tempfile.gettempdir())
     if inside(temp, home) and temp != home and os.path.relpath(temp, home).startswith("."):
         raise Unsafe(f"the temp folder {temp} lies in a hidden folder of the home folder, where tools keep credentials")
@@ -141,19 +144,44 @@ def grants(checkout, policy, home, version):
     return [(os.path.realpath(path), rights) for path, rights in found if os.path.exists(path)]
 
 
-def git_global_files(secrets):
-    """Return the global ignore and attributes files ~/.gitconfig names (git's own default places are in the policy),
-    read before the box is on, leaving out any that is or lies in a listed secret. Without git: none."""
+def git_output(checkout, *args):
+    """Return the output of a git config call made in the checkout, before the box is on ("" without git)."""
+    try:
+        done = subprocess.run(["git", "config", "--global", "--includes", *args], cwd=checkout, capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def gitlike(path):
+    """Say whether a path looks like git's own: a part of it names git, and its name does not say credential."""
+    parts = [part.lower() for part in path.split(os.sep)]
+    return any("git" in part for part in parts) and "credential" not in parts[-1]
+
+
+def git_files(checkout, home, secrets):
+    """Return [(path, rights)] for the files git reads at its global level, found before the box is on.
+
+    The global config files (an include and the XDG folder too), the files an include or includeIf names (whether its
+    condition holds here or not), the global ignore and attributes files and the hooks folder. Read-only; a path that
+    is, holds or lies in a listed secret, or does not look like git's own (a git setting must not open ~/.pypirc), is
+    left out and git then stops on it as it would on any unreadable file.
+    """
+    named = [item[5:] for item in git_output(checkout, "--show-origin", "-z", "--list").split("\0")
+             if item.startswith("file:")]
+    for entry in git_output(checkout, "--path", "--get-regexp", r"^include(if\..*)?\.path$").splitlines():
+        value = entry.split(" ", 1)[1] if " " in entry else ""
+        named.append(value if os.path.isabs(value) else os.path.join(home, value))
+    for key in ("core.excludesFile", "core.attributesFile", "core.hooksPath"):
+        value = git_output(checkout, "--path", "--get", key).strip()
+        if value and os.path.isabs(value):
+            named.append(value)
     found = []
-    for key in ("core.excludesFile", "core.attributesFile"):
-        try:
-            done = subprocess.run(["git", "config", "--global", "--path", "--get", key], capture_output=True,
-                                  text=True, encoding="utf-8", errors="replace", timeout=30, check=False)
-        except (OSError, subprocess.SubprocessError):
-            return found
-        path = os.path.realpath(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else ""
-        if path and os.path.isfile(path) and not any(inside(path, secret) for secret in secrets):
-            found.append(path)
+    for path in dict.fromkeys(os.path.realpath(path) for path in named if path):
+        if os.path.exists(path) and gitlike(path) and not any(
+                inside(path, secret) or inside(secret, path) for secret in secrets):
+            found.append((path, READ))
     return found
 
 
@@ -265,23 +293,30 @@ def assemble(items):
     return program
 
 
-def seccomp_program(conventions, families):
+def seccomp_program(conventions, families, any_pair=False):
     """Return the BPF program as (code, jt, jf, k) tuples.
 
     For each calling convention (the machine's own and its 32-bit one): io_uring_setup and x32 calls fail with ENOSYS;
     socket() of a family not in families fails with EACCES, and so does socketcall(SYS_SOCKET), whose family seccomp
-    cannot see. Everything else, socketpair() included, is allowed. An unknown convention's calls fail with ENOSYS.
+    cannot see. Unless any_pair, socketpair() of a type other than stream or seqpacket (a datagram end can send to
+    any socket file) fails with EACCES, and so does socketcall(SYS_SOCKETPAIR). An unknown convention's calls fail
+    with ENOSYS; everything else is allowed.
     """
-    load, equal, at_least, give = 0x20, 0x15, 0x35, 0x06
+    load, equal, at_least, give, mask = 0x20, 0x15, 0x35, 0x06, 0x54
     items = [(load, 0, 0, 4)]
-    items += [(equal, f"arch{index}", 0, arch) for index, (arch, _, _) in enumerate(conventions)]
+    items += [(equal, f"arch{index}", 0, arch) for index, (arch, *_) in enumerate(conventions)]
     items += [(give, 0, 0, 0x00050000 | errno.ENOSYS)]
-    for index, (_, socket_number, socketcall) in enumerate(conventions):
+    for index, (_, socket_number, pair_number, socketcall) in enumerate(conventions):
         items += [("label", f"arch{index}"), (load, 0, 0, 0), (at_least, "nosys", 0, X32_BIT),
                   (equal, "nosys", 0, IO_URING_SETUP)]
         if socketcall is not None:
-            items += [(equal, 0, 2, socketcall), (load, 0, 0, 16), (equal, "refuse", "allow", SYS_SOCKET),
-                      (load, 0, 0, 0)]
+            items += [(equal, 0, f"plain{index}", socketcall), (load, 0, 0, 16), (equal, "refuse", 0, SYS_SOCKET)]
+            items += [(equal, "allow" if any_pair else "refuse", "allow", SYS_SOCKETPAIR)]
+            items += [("label", f"plain{index}"), (load, 0, 0, 0)]
+        if not any_pair:
+            items += [(equal, 0, f"socket{index}", pair_number), (load, 0, 0, 24), (mask, 0, 0, 0xF)]
+            items += [(equal, "allow", 0, kind) for kind in PAIR_TYPES] + [(give, 0, 0, 0x00050000 | errno.EACCES)]
+            items += [("label", f"socket{index}"), (load, 0, 0, 0)]
         items += [(equal, 0, "allow", socket_number), (load, 0, 0, 16)]
         items += [(equal, "allow", 0, family) for family in families]
         items += [(give, 0, 0, 0x00050000 | errno.EACCES)]
@@ -290,12 +325,12 @@ def seccomp_program(conventions, families):
     return assemble(items)
 
 
-def filter_sockets(families):
+def filter_sockets(families, any_pair=False):
     """Install the seccomp filter (no_new_privs is already set); raise OSError where it cannot be."""
     found = ARCHES.get(platform.machine())
     if found is None:
         raise OSError(errno.EOPNOTSUPP, f"no seccomp filter written for {platform.machine()}")
-    program = seccomp_program(found, families)
+    program = seccomp_program(found, families, any_pair)
     instructions = (SockFilter * len(program))(*[SockFilter(*item) for item in program])
     if libc().prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, ctypes.byref(SockFprog(len(program), instructions)), 0,
                     0) != 0:
@@ -303,11 +338,16 @@ def filter_sockets(families):
         raise OSError(code, os.strerror(code))
 
 
-def not_stopped(namespace, version, filtered, unix=False):
-    """Return what the box does not stop, for its network form, Landlock ABI, whether the socket filter is on and
-    whether unix sockets were allowed (--allow-unix-sockets)."""
+def shown(path, home):
+    """Return a path as the line shows it: ~/ for the home folder."""
+    return "~/" + os.path.relpath(path, home) if inside(path, home) and path != home else path
+
+
+def not_stopped(namespace, version, filtered, unix=False, git=("~/.gitconfig",)):
+    """Return what the box does not stop, for its network form, Landlock ABI, whether the socket filter is on,
+    whether unix sockets were allowed (--allow-unix-sockets) and the git files it lets the command read."""
     open_unix = unix or not filtered
-    found = ["reading ~/.gitconfig (read-only; credential stores stay hidden)",
+    found = [f"reading git's config files, read-only: {', '.join(git) or 'none here'} (credential stores stay hidden)",
              "reading /proc/<pid>/cmdline and status of the user's other processes"]
     if open_unix:
         found.insert(0, "unix sockets: connecting to socket files outside the box (pathname sockets), and any socket "
@@ -322,7 +362,7 @@ def not_stopped(namespace, version, filtered, unix=False):
     return found
 
 
-def line(namespace, version, filtered, unix=False):
+def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",)):
     """Return the one line the box prints when it is on."""
     if namespace:
         form = "private network, loopback works"
@@ -330,8 +370,9 @@ def line(namespace, version, filtered, unix=False):
         form = "every IP socket refused, loopback (127.0.0.1) included"
     else:
         form = "Landlock's TCP rule, loopback (127.0.0.1) TCP included"
-    sockets = "; new unix sockets refused (socketpair works)" if filtered and not unix else ""
-    missing = "; ".join(not_stopped(namespace, version, filtered, unix))
+    sockets = ("; new unix sockets and datagram socketpairs refused, --allow-unix-sockets allows them"
+               if filtered and not unix else "")
+    missing = "; ".join(not_stopped(namespace, version, filtered, unix, git))
     return f"{PREFIX}on ({form}{sockets}; Landlock ABI {version}); not stopped: {missing}"
 
 
@@ -348,7 +389,10 @@ def enter(checkout, policy=None, unix=False):
     if reason:
         return [f"{PREFIX}not available ({reason}); the command ran without it"]
     home, version = os.path.realpath(os.path.expanduser("~")), abi()
-    rules = grants(os.path.realpath(checkout), load_policy() if policy is None else policy, home, version)
+    policy = load_policy() if policy is None else policy
+    secrets = [os.path.realpath(os.path.join(home, path)) for path in policy["secrets"]]
+    git = git_files(os.path.realpath(checkout), home, secrets)
+    rules = grants(os.path.realpath(checkout), policy, home, version, git)
     reason = refusal(rules, home)
     if reason:
         return [f"{PREFIX}not available ({reason}); the command ran without it"]
@@ -358,11 +402,13 @@ def enter(checkout, policy=None, unix=False):
         enter_private_network()
     restrict(rules, version, stop_tcp=not namespace)
     try:
-        filter_sockets(FAMILIES[namespace] + ((AF_UNIX,) if unix else ()))
+        filter_sockets(FAMILIES[namespace] + ((AF_UNIX,) if unix else ()), any_pair=unix)
         filtered = True
     except OSError:
         filtered = False
-    return [line(namespace, version, filtered, unix)]
+    readable = [path for path, _ in rules if gitlike(path) and os.path.isfile(path) and inside(path, home)]
+    readable += [path for path, _ in git if path not in readable]
+    return [line(namespace, version, filtered, unix, [shown(path, home) for path in readable])]
 
 
 def main(argv=None):

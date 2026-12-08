@@ -160,15 +160,15 @@ class Network(Layout):
             self.skipTest("a private network namespace is refused here; the Landlock form is tested below")
         result = self.run_command([sys.executable, "probe.py", "own_server:"])
         self.assertEqual(json.loads(result.stdout), {"own_server:": "done"})
-        self.assertEqual(result.stderr, verify_box.line(True, verify_box.abi(), True) + "\n")
+        self.assertEqual(result.stderr, verify_box.line(True, verify_box.abi(), True, git=[]) + "\n")
 
     def test_without_it_every_ip_socket_is_refused_loopback_too_and_the_line_says_so(self):
         result = self.run_command([sys.executable, "probe.py", "own_server:"], patch=LANDLOCK_TCP)
         self.assertIn("PermissionError", json.loads(result.stdout)["own_server:"])
-        self.assertEqual(result.stderr, verify_box.line(False, verify_box.abi(), True) + "\n")
+        self.assertEqual(result.stderr, verify_box.line(False, verify_box.abi(), True, git=[]) + "\n")
 
     def forms(self):
-        """Return the patches for the forms this machine can run: the Landlock form always, the namespace one if made."""
+        """Return the patches for the forms this machine can run: the Landlock one always, the namespace one if made."""
         return [LANDLOCK_TCP] + ([None] if verify_box.private_network_works() else [])
 
     def test_udp_to_a_listener_outside_arrives_without_the_box_and_not_in_it(self):
@@ -316,9 +316,9 @@ class GitConfig(Layout):
 
     def test_git_gives_the_same_results_in_and_out_whether_git_config_global_is_unset_or_set(self):
         with open(os.path.join(self.home, ".gitconfig"), "a", encoding="utf-8") as handle:
-            handle.write(f"[init]\n\tdefaultBranch = main\n[core]\n\texcludesFile = {self.home}/ignored\n"
+            handle.write(f"[init]\n\tdefaultBranch = main\n[core]\n\texcludesFile = {self.home}/.gitignore_global\n"
                          "[alias]\n\tst = status --porcelain\n")
-        with open(os.path.join(self.home, "ignored"), "w", encoding="utf-8") as handle:
+        with open(os.path.join(self.home, ".gitignore_global"), "w", encoding="utf-8") as handle:
             handle.write("*.log\n")
         script = ("git init -q repo && cd repo && touch a.log b.txt && git status --porcelain && git st && "
                   "git symbolic-ref HEAD && git add b.txt && git -c commit.gpgsign=false commit -qm one && "
@@ -337,6 +337,42 @@ class GitConfig(Layout):
             self.assertEqual(outcomes[0][0], 0)
             self.assertIn("?? b.txt", outcomes[0][1])
             self.assertNotIn("a.log", outcomes[0][1])  # the global ignore file is read in the box too
+
+    def write(self, path, text):
+        """Write a file under the home folder."""
+        full = os.path.join(self.home, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def test_included_files_and_the_hooks_folder_are_readable_and_named_on_the_line(self):
+        self.write(".gitconfig", f"[include]\n\tpath = ~/.gitconfig.local\n[includeIf \"gitdir:/nowhere/\"]\n"
+                                 f"\tpath = {self.home}/work/.gitconfig-work\n"
+                                 f"[core]\n\thooksPath = {self.home}/.githooks\n")
+        self.write(".gitconfig.local", "[user]\n\tname = Box Tester\n\temail = box@example.invalid\n")
+        self.write(os.path.join("work", ".gitconfig-work"), "[user]\n\tname = Work\n")
+        self.write(os.path.join(".githooks", "README"), "hooks\n")
+        script = ("git init -q r && cd r && git -c commit.gpgsign=false commit -q --allow-empty -m one && "
+                  "git log --format=%an && cat \"$HOME/work/.gitconfig-work\"")
+        outside = self.run_command(["sh", "-c", script], boxed=False)
+        inside = self.run_command(["sh", "-c", "rm -rf r; " + script])
+        self.assertEqual((inside.returncode, inside.stdout), (outside.returncode, outside.stdout), inside.stderr)
+        self.assertEqual(outside.returncode, 0, outside.stderr)
+        for name in ("~/.gitconfig", "~/.gitconfig.local", "~/work/.gitconfig-work", "~/.githooks"):
+            self.assertIn(name, inside.stderr.splitlines()[0])
+
+    def test_a_git_setting_does_not_open_a_credential_file(self):
+        for target in (".pypirc", ".git-credentials"):
+            self.write(".gitconfig", f"[core]\n\texcludesFile = {self.home}/{target}\n")
+            self.write(target, "secret\n")
+            met = self.probe(f"read:{os.path.join(self.home, target)}")
+            self.assertIn("PermissionError", met[f"read:{os.path.join(self.home, target)}"], target)
+
+    def test_the_granted_git_files_cannot_be_written(self):
+        self.write(os.path.join(".config", "git", "ignore"), "*.log\n")
+        met = self.probe(f"write:{os.path.join(self.home, '.gitconfig')}",
+                         f"write:{os.path.join(self.home, '.config', 'git', 'ignore')}")
+        self.assertEqual({value.split(":")[0] for value in met.values()}, {"PermissionError"}, met)
 
     def test_it_is_read_only_and_the_credential_stores_stay_hidden(self):
         result = self.run_command(["git", "config", "--global", "user.name", "Changed"])
@@ -369,6 +405,27 @@ class UnixSockets(Layout):
             self.assertEqual({value.split(":")[0] for value in met.values()}, {"PermissionError"}, (patch, met))
             met = self.probe(*[f"unix:{path}" for path in self.paths], patch=patch, options=["--allow-unix-sockets"])
             self.assertEqual(set(met.values()), {"done"}, (patch, met))
+
+    def test_a_datagram_socketpair_is_refused_by_default_and_allowed_with_the_flag(self):
+        path = os.path.join(self.base, "outside", "d.sock")
+        listening = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        listening.bind(path)
+        listening.settimeout(2)
+        self.addCleanup(listening.close)
+        code = ("import socket, sys; a, b = socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM); "
+                "a.sendto(b'x', sys.argv[1])")
+        self.assertEqual(self.run_command([sys.executable, "-c", code, path], boxed=False).returncode, 0)
+        self.assertEqual(listening.recv(4), b"x")  # the control: a datagram pair reaches a socket file outside
+        for patch in (None, LANDLOCK_TCP):
+            refused = self.run_command([sys.executable, "-c", code, path], patch=patch)
+            self.assertIn("PermissionError", refused.stderr, patch)
+            with self.assertRaises(socket.timeout):
+                listening.recv(4)
+        stream = self.run_command([sys.executable, "-c", "import socket; socket.socketpair(); print('ok')"])
+        self.assertEqual(stream.stdout, "ok\n")
+
+    def test_the_line_names_the_way_out(self):
+        self.assertIn("--allow-unix-sockets allows them", self.run_command(["true"]).stderr)
 
     def test_the_line_says_unix_sockets_are_reachable_with_the_flag(self):
         result = self.run_command(["true"], options=["--allow-unix-sockets"])
@@ -476,7 +533,8 @@ class NotAvailable(Layout):
     def test_the_command_runs_without_the_box_and_one_line_says_so(self):
         result = self.run_command([sys.executable, "-c", "print('ran')"], patch=UNAVAILABLE)
         self.assertEqual((result.returncode, result.stdout), (0, "ran\n"))
-        self.assertEqual(result.stderr, "verify box: not available (stubbed: no Landlock); the command ran without it\n")
+        self.assertEqual(result.stderr,
+                         "verify box: not available (stubbed: no Landlock); the command ran without it\n")
 
     def test_a_home_folder_inside_the_checkout_cannot_be_kept_out(self):
         self.env["HOME"] = os.path.join(self.checkout, "home")
