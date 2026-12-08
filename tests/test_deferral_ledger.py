@@ -10,6 +10,7 @@ import tempfile
 import time
 import types
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, SYMLINKS, can_symlink, run_script, write
 
@@ -377,10 +378,11 @@ class Ledger(unittest.TestCase):
     def test_a_run_leaves_the_environment_of_the_process_as_it_was(self):
         """Lazy fetch is switched off for each git start (loop_md.read_env), never by setting it for the process."""
         self.track({"a.py": marker("#")})
-        before = dict(os.environ)
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            deferral_ledger.ledger(self.repo)
-        self.assertEqual(dict(os.environ), before)
+        with mock.patch.dict(os.environ):  # restores the process's own environment, whatever an earlier test left
+            os.environ.pop("GIT_NO_LAZY_FETCH", None)
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                deferral_ledger.ledger(self.repo)
+            self.assertNotIn("GIT_NO_LAZY_FETCH", os.environ)
 
     def test_the_run_deadline_stops_a_file_between_rows(self):
         self.track({"a.py": marker("#") * 5, "b.py": marker("#")})

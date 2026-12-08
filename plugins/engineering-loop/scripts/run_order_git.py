@@ -15,7 +15,9 @@ history longer than MAX_COMMITS, a blob over MAX_BLOB, blobs over MAX_TOTAL in a
 UNREADABLE, never cut short. A commit that a rebase or an amend left out of the history is UNREADABLE (history
 rewritten), never BROKEN.
 """
+import contextlib
 import datetime
+import io
 import json
 import os
 import re
@@ -46,11 +48,16 @@ def ask_bytes(repo, *args, data=None, limit=MAX_OUT):
     GIT_SECONDS or prints over limit bytes (it is stopped there: no more than limit + 1 bytes are ever held)."""
     args = no_programs(args)
     made = set(loop_paths.SNAPSHOTS)
+    said = io.StringIO()  # loop_md's stop() prints its refusal and exits 2; here it is the (None, why) of the contract
     try:
-        argv, env = loop_paths.harden([*READ, "-C", repo, *args], None, read_env(repo), snapshot=True,
-                                      programs=(repo, args))
+        with contextlib.redirect_stderr(said):
+            argv, env = loop_paths.harden([*READ, "-C", repo, *args], None, read_env(repo), snapshot=True,
+                                          programs=(repo, args))
     except loop_paths.NotSet as error:
         return None, f"git cannot run: {type(error).__name__}".encode()
+    except SystemExit:
+        why = said.getvalue().strip().removeprefix("error: ").splitlines()[:1]
+        return None, f"git cannot run: {why[0] if why else 'the read stopped'}".encode()
     end = loop_paths.ender(made)
     try:
         process = subprocess.Popen(argv, stdin=subprocess.DEVNULL if data is None else subprocess.PIPE,

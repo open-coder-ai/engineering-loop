@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import sys
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -110,6 +111,85 @@ class HostileConfig(RepoCase):
         self.assertEqual(run_order_git.ask_bytes(repo, "log", "-1", "--format=%s"), (0, b"start\n"))
         self.assertIn("user.name=Account", verify_box.git_output(repo, "--list"))
         self.assertFalse(os.path.exists(self.marker))
+
+
+@unittest.skipIf(os.name == "nt", "the planted program is a shell script")
+class PlainRepositoryPrograms(RepoCase):
+    """A plain (no specs repo) repository whose config names a smudge, clean or textconv program: none runs.
+
+    The smudge and textconv commands are ones no_programs' --no-textconv cannot stop (cat-file --filters and
+    --textconv), the clean command runs on a work tree compare (status): they are switched off only by the `-c` pairs
+    of loop_paths.harden's `programs=`.
+    """
+
+    def setUp(self):
+        """Commit a file that goes through a filter and a textconv, then plant their programs and edit the file."""
+        super().setUp()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.marker = os.path.join(os.path.realpath(home.name), "marker").replace("\\", "/")
+        write(self.repo, ".gitattributes", "*.txt filter=evil diff=evil\n")
+        write(self.repo, "f.txt", "one\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "second")
+        for key in ("filter.evil.smudge", "filter.evil.clean", "diff.evil.textconv"):
+            self.git("config", key, f"touch '{self.marker}'; cat")
+        write(self.repo, "f.txt", "two\n")  # a change, so a work tree compare runs the clean command
+
+    def reads(self):
+        """Return (label, call) for each read that would run one of the programs."""
+        repo = self.repo
+        return [("smudge", lambda: run_order_git.ask_bytes(repo, "cat-file", "--filters", "HEAD:f.txt")),
+                ("textconv", lambda: run_order_git.ask_bytes(repo, "cat-file", "--textconv", "HEAD:f.txt")),
+                ("clean", lambda: run_order_git.ask_bytes(repo, "status", "--porcelain")),
+                ("smudge", lambda: commit_subjects.scan(repo, ["cat-file", "--filters", "HEAD:f.txt"], lambda *_: None)),
+                ("textconv", lambda: commit_subjects.scan(repo, ["cat-file", "--textconv", "HEAD:f.txt"],
+                                                          lambda *_: None)),
+                ("clean", lambda: commit_subjects.scan(repo, ["status", "--porcelain"], lambda *_: None))]
+
+    def test_a_plain_git_read_runs_each_program(self):
+        """The control: without the switches each read runs its program, so the fixture can fail."""
+        for label, args in (("smudge", ["cat-file", "--filters", "HEAD:f.txt"]),
+                            ("textconv", ["cat-file", "--textconv", "HEAD:f.txt"]), ("clean", ["status", "--porcelain"])):
+            with self.subTest(program=label):
+                if os.path.exists(self.marker):
+                    os.remove(self.marker)
+                self.git(*args)
+                self.assertTrue(os.path.exists(self.marker), f"the planted {label} does not fire here")
+
+    def test_no_read_of_the_two_starts_runs_a_program_of_a_plain_repository(self):
+        for number, (label, call) in enumerate(self.reads()):
+            with self.subTest(program=label, read=number):
+                if os.path.exists(self.marker):
+                    os.remove(self.marker)
+                try:
+                    call()
+                except ValueError:
+                    pass  # git may refuse the read once the program is switched off: it is the program that must not run
+                self.assertFalse(os.path.exists(self.marker), f"git ran the planted {label}")
+
+
+class AskBytesRefusals(unittest.TestCase):
+    """ask_bytes keeps its contract when loop_md's filters_off stops: (None, why), never an exit."""
+
+    def test_a_filter_name_with_an_equals_sign_is_a_none_and_a_reason(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        repo = os.path.realpath(folder.name)
+        subprocess.run(["git", "init", "-q", repo], check=True, capture_output=True)
+        with open(os.path.join(repo, ".git", "config"), "a", encoding="utf-8") as handle:
+            handle.write('[filter "a=b"]\n\tclean = cat\n')
+        code, why = run_order_git.ask_bytes(repo, "status", "--porcelain")
+        self.assertIsNone(code)
+        self.assertIn(b"git cannot run", why)
+        self.assertIn(b"=", why)
+
+    def test_an_unreadable_config_is_a_none_and_a_reason(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        code, why = run_order_git.ask_bytes(os.path.join(os.path.realpath(folder.name), "missing"), "status")
+        self.assertIsNone(code)
+        self.assertTrue(why.startswith(b"git cannot run"))
 
 
 if __name__ == "__main__":
