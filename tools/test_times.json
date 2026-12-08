@@ -4019,19 +4019,23 @@
   "test_check_coverage_rollback.RollbackLine.test_a_data_task_with_no_rollback_line_is_a_finding": 0.077,
   "test_check_coverage_rollback.RollbackLine.test_a_plain_task_with_no_rollback_line_passes": 0.054,
   "test_check_coverage_rollback.RollbackLine.test_a_plan_from_the_old_template_with_data_no_passes_and_one_with_data_yes_names_the_missing_line": 0.107,
-  "test_check_coverage_rollback.RollbackLine.test_a_rollback_line_after_a_dot_on_the_risk_line_counts": 0.053,
   "test_check_coverage_rollback.RollbackLine.test_a_rollback_line_on_a_plain_task_is_not_needed_or_refused": 0.053,
   "test_check_coverage_rollback.RollbackLine.test_a_rollback_of_none_with_no_reason_or_the_template_placeholder_is_a_finding": 0.381,
   "test_check_coverage_rollback.RollbackLine.test_a_task_that_gives_rollback_twice_is_a_finding": 0.058,
   "test_plan_pack_lines.PackLines.test_the_api_pack_has_no_contract_line_yet": 0.0,
   "test_plan_pack_lines.PackLines.test_the_data_ui_and_docs_packs_carry_their_line": 0.0,
-  "test_plan_pack_lines.PackLines.test_the_retire_when_note_is_written_once_for_every_pack": 0.0,
   "test_plan_pack_lines.PlanText.test_no_script_reads_removed_md": 0.002,
   "test_plan_pack_lines.PlanText.test_removed_md_has_a_template_with_the_four_columns": 0.0,
-  "test_plan_pack_lines.PlanText.test_the_challenger_is_handed_removed_md_and_raises_a_finding_not_a_refusal": 0.001,
   "test_plan_pack_lines.PlanText.test_the_plan_skill_and_planner_name_the_rollback_line_and_the_pin_cases": 0.0,
   "test_plan_pack_lines.PlanText.test_the_plan_template_has_the_rollback_line_for_a_data_or_migration_task": 0.0,
   "test_check_coverage_rollback.RollbackLine.test_an_old_template_plan_with_a_data_task_and_no_marker_is_not_refused_on_a_re_check": 0.126,
-  "test_check_coverage_rollback.RollbackLine.test_the_plan_template_carries_the_marker": 0.0
+  "test_check_coverage_rollback.RollbackLine.test_the_plan_template_carries_the_marker": 0.0,
+  "test_check_coverage_rollback.RollbackLine.test_a_lowercase_or_bulleted_rollback_line_counts_and_the_message_names_the_case": 0.251,
+  "test_check_coverage_rollback.RollbackLine.test_a_rollback_after_a_dot_on_another_line_or_inside_the_do_line_does_not_count": 0.128,
+  "test_check_coverage_rollback.RollbackLine.test_na_tbd_and_a_dash_are_refused_and_point_to_none_with_a_reason": 0.82,
+  "test_check_coverage_rollback.RollbackLine.test_the_note_on_a_plan_without_the_marker_does_not_name_the_marker_or_say_it_is_not_refused": 0.084,
+  "test_plan_pack_lines.PackLines.test_the_retire_when_note_is_where_the_planner_reads_it_and_nowhere_else": 0.0,
+  "test_plan_pack_lines.PlanText.test_a_removed_finding_is_kept_out_of_the_branch_review_roll_up_and_nobody_is_asked": 0.0,
+  "test_plan_pack_lines.PlanText.test_the_challenger_is_handed_removed_md_and_raises_a_non_blocking_finding_not_a_refusal": 0.0
  }
 }

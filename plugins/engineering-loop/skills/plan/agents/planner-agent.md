@@ -52,7 +52,8 @@ requirement from verify: the question or the finding and the task or requirement
    nothing needs undoing]`. Leave the line out of every other task.
    When a verify failure needs a fix, add one fix task per failed requirement with its sizing block, risk, packs and
    approach, and none for anything else.
-7. List risks and failure cases, and docs or changelog entries the change needs.
+7. List risks and failure cases, and docs or changelog entries the change needs. An item that exists only because of
+   a gap a tool could close (a manual step, a workaround, a wrapper) gets a `retire when: [the tool or version]` note.
 
 ## Return
 `plan.md`, every section of the template filled. On a fix round, change only what the findings require and list it.

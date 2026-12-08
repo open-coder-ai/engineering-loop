@@ -41,8 +41,8 @@ the decision, is blocking.
    option or dependency is a finding unless the plan ties it to a requirement or a number in the spec. Say what
    the simpler version is.
 8. **Removed on purpose.** A task that creates a path `removed.md` lists, or brings back an approach it lists, is a
-   `non-blocking:` finding that names the row and its condition for return; it never stops the plan stage. A person
-   supersedes the row or the task is dropped, never by the planner agent. With no `removed.md`, say so in a `none:` line.
+   `non-blocking: [removed] [task] ...` finding that names the row and its condition for return; it never stops the plan
+   stage, and a person supersedes the row or the task is dropped, never by the planner agent. With no `removed.md`, say so in a `none:` line.
 
 ## Return
 Your whole reply is the findings, in the findings format of `findings-format.md` (the orchestrator agent gives you its path); the orchestrator agent saves it, unchanged, to

@@ -145,13 +145,18 @@ def entry_problems(task, lines):
                     "its own '### T..' heading, once" for line in lines[1:] if LIKE_HEADING.match(line)]
 
 
+NO_REASON = re.compile(r"(?:none|n/?a|tbd|-+|\u2013|\u2014)[\s:.\-\u2013\u2014]*", re.IGNORECASE)
+
+
 def rollback_finding(text):
-    """Return why a data or migration task's 'Rollback:' line is not an answer, or None when it is one."""
-    value = (entry_field(text, "Rollback") or "").strip(" `[]")
+    """Return why a data or migration task's own 'Rollback:' line is not an answer, or None when it is one."""
+    found = re.search(r"^[ \t]*[-*+]?[ \t]*rollback:[ \t]*([^\n]*)", text, re.IGNORECASE | re.MULTILINE)
+    value = re.sub(r"<!--.*?(?:-->|$)", "", found.group(1) if found else "").strip(" `[]\t")
     if not value or value.lower().startswith("how it is undone"):
-        return "data or migration is yes, so a 'Rollback:' line must say how it is undone, or 'none: [the reason]'"
-    if re.fullmatch(r"none[\s:.\-–—]*", value, re.IGNORECASE):
-        return "Rollback is none with no reason; write 'none: [why nothing needs undoing]'"
+        return ("data or migration is yes, so a line starting 'Rollback:' (any case) must say how it is undone, or "
+                "'none: [the reason]'")
+    if NO_REASON.fullmatch(value):
+        return f"Rollback is '{value}' with no reason; write 'none: [why nothing needs undoing]'"
     return None
 
 
@@ -216,8 +221,8 @@ def task_findings(plan_text, repo, notes=None):
             if ROLLBACK_MARKER in plan_text:
                 findings.append(f"{task}: {problem}")
             elif notes is not None:
-                notes.append(f"note: {task} is data or migration yes with no Rollback line; this plan has no "
-                             f"'{ROLLBACK_MARKER}' marker, so it is not refused")
+                notes.append(f"note: {task} is data or migration yes with no usable Rollback line; this plan predates "
+                             "the Rollback rule")
         risk = (re.search(r"Risk:\s*(\w+)", text) or [None, ""])[1].lower()
         heavy = block["public_interface"] or bool({"security", "data", "infra"} & set(found))
         if heavy and risk != "high":
