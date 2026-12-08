@@ -1,4 +1,4 @@
-# Run summary [nnn]: [title]
+# Run summary [feature]: [title]
 
 - Result: [merged #PR | PR open #PR | stopped: reason] · Started [time] · Finished [time]
 - Questions asked of the user: [n] · Decisions made: [n] ([n] low confidence: D..)
