@@ -1,6 +1,7 @@
 """check_coverage.py --stage plan against a task flagged data or migration, with and without a Rollback line."""
 import json
 import os
+import sys
 import tempfile
 import unittest
 
@@ -202,3 +203,46 @@ class MarkerRecordedAtBegin(unittest.TestCase):
             code, out, err = cover(folder, "--stage", "plan")
             self.assertEqual(code, 0, out + err)
             self.assertIn("note: T01 is data or migration yes", out)
+
+    def test_a_log_nobody_can_read_counts_as_no_record_and_the_note_applies(self):
+        log = os.path.join(".run", "run-log.jsonl")
+        good = json.dumps({"kind": "start", "stage": "plan", "agent": "planner-agent",
+                           "plan_template": "rollback-line"}) + "\n"
+        for name, content in (("truncated last line", good + '{"kind": "sta'), ("single truncated line", '{"kind": "st'),
+                              ("invalid utf-8", b"\xff\xfe\x00bad\n"), ("a directory", None)):
+            with self.subTest(name):
+                folder = self.folder(PLAN + DATA)
+                if content is None:
+                    os.makedirs(os.path.join(folder, log))
+                else:
+                    os.makedirs(os.path.join(folder, ".run"), exist_ok=True)
+                    with open(os.path.join(folder, log), "wb") as handle:
+                        handle.write(content if isinstance(content, bytes) else content.encode())
+                code, out, err = cover(folder, "--stage", "plan")
+                self.assertEqual(code, 0, (name, out, err))
+                self.assertIn("note: T01 is data or migration yes", out, name)
+
+    def test_only_a_plan_stage_start_counts_and_a_missing_spec_dir_is_no_record(self):
+        marked = {"stage": "plan", "agent": "planner-agent", "plan_template": "rollback-line"}
+        for name, event in (("build-stage start", {**marked, "kind": "start", "stage": "build"}),
+                            ("not a start", {**marked, "kind": "agent"})):
+            folder = self.folder(PLAN + DATA)
+            self.log_line(folder, event)
+            code, out, err = cover(folder, "--stage", "plan")
+            self.assertEqual(code, 0, (name, out, err))
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins",
+                                        "engineering-loop", "scripts"))
+        import check_coverage  # noqa: PLC0415 - imported once the scripts folder is on the path
+        folder = self.recorded()
+        self.assertTrue(check_coverage.begun_from_marked_template(folder))
+        here = os.getcwd()
+        os.chdir(folder)  # an empty spec dir would read the log of the current folder, so it must be no record
+        self.addCleanup(os.chdir, here)
+        self.assertFalse(check_coverage.begun_from_marked_template(""))
+        self.assertFalse(check_coverage.begun_from_marked_template(None))
+
+    def recorded(self):
+        """Return a spec folder whose run log holds a marked plan-stage start."""
+        folder = self.folder()
+        self.begin(folder)
+        return folder

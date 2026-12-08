@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import io
+import json
 import os
 import re
 import sys
@@ -318,12 +319,20 @@ def rollback_finding(text):
 
 
 def begun_from_marked_template(spec_dir):
-    """Say whether the run log's first plan-stage begin recorded the template that carries the rollback marker."""
+    """Say whether the run log's first plan-stage begin recorded the template that carries the rollback marker.
+
+    A log that cannot be read or parsed counts as no record. Limit: this guards accidental marker loss; deleting or
+    editing the run log gets past it, and the gate layer, not this check, guards the log.
+    """
     if not spec_dir:
         return False
-    first = next((event for event in collect_run_summary.load_or_empty(spec_dir)
-                  if event["kind"] == "start" and event.get("stage") == "plan"), None)
-    return bool(first) and f"<!-- template: {first.get('plan_template')} -->" == ROLLBACK_MARKER
+    try:
+        with open(collect_run_summary.log_path(spec_dir), encoding="utf-8") as handle:
+            events = [json.loads(line) for line in handle if line.strip()]
+        first = next((event for event in events if event["kind"] == "start" and event.get("stage") == "plan"), None)
+        return bool(first) and f"<!-- template: {first.get('plan_template')} -->" == ROLLBACK_MARKER
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return False
 
 
 def task_findings(plan_text, repo, notes=None, spec_dir=None):
