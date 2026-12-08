@@ -191,6 +191,17 @@ class NeverRefuses(Repo):
                 self.assert_cannot_check(run_script("commit_subjects.py", self.repo, f"--range={span}"), "range")
         self.assertFalse(os.path.exists(out))
 
+    def test_a_missing_commit_in_a_partial_clone_does_not_run_the_promisor_remotes_command(self):
+        marker = os.path.join(self.repo, ".git", "lazy-fetch-ran").replace(os.sep, "/")
+        self.git("config", "core.repositoryformatversion", "1")
+        self.git("config", "extensions.partialClone", "origin")
+        self.git("config", "remote.origin.url", os.path.join(self.repo, "nowhere"))
+        self.git("config", "remote.origin.promisor", "true")
+        self.git("config", "remote.origin.uploadpack", f"touch '{marker}'; false")
+        self.assert_cannot_check(run_script("commit_subjects.py", self.repo, "--range", f"{self.base}..{'1' * 40}"),
+                                 "1" * 40)
+        self.assertFalse(os.path.exists(marker))
+
     def test_a_missing_range_option_is_a_usage_line_not_an_error_exit(self):
         self.assert_cannot_check(run_script("commit_subjects.py", self.repo), "--range")
 

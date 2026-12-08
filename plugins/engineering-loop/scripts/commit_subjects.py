@@ -137,6 +137,7 @@ def scan(repo, argv, each):
         raise ValueError("the repository argument is empty")
     command = f"git {' '.join(argv)}"
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    env["GIT_NO_LAZY_FETCH"] = "1"  # a partial clone's promisor remote would run its own upload-pack command
     late, over = threading.Event(), False
     with tempfile.TemporaryFile() as errors:
         try:
