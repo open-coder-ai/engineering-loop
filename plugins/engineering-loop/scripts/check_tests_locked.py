@@ -12,7 +12,8 @@ import time
 import unicodedata
 
 import loop_paths
-from loop_md import console_replace, git, is_build_output, read_text, stop, tracked_at, untracked, write_atomic
+from loop_md import (console_replace, git, is_build_output, read_text, stop, tracked_at, unborn_index, untracked,
+                     write_atomic)
 
 LOCK = "tests-lock.json"
 ITEM = "item.json"
@@ -123,8 +124,12 @@ def handed_over(repo):
 
 
 def refuse_build_output(names, where, repo=None):
-    """Refuse files named explicitly that are build output; return the exit code, or None when none is."""
-    held = tracked_at(repo) if repo else ()
+    """Refuse files named explicitly that are build output; return the exit code, or None when none is.
+
+    A path is tracked only when a commit says so: in a repo with no commit yet a staged build/ file is still build
+    output.
+    """
+    held = tracked_at(repo, committed=True) if repo else ()
     found = [name for name in names if is_build_output(name, tracked=held)]
     if not found:
         return None
@@ -682,6 +687,8 @@ def lock(args):
               "reviewing agent)")
         return 1
     data = load_lock(args.spec_dir)
+    if args.drop and unborn_index(args.repo) == set():
+        stop("--drop has nothing to check against: the repo has no commit and nothing staged")
     files, skipped = files_to_lock(args)
     if files is None:
         return skipped
