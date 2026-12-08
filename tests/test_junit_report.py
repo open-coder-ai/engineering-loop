@@ -122,8 +122,9 @@ class RealReports(Checkout):
                 if "reader" in expected:
                     self.assertNotEqual(found, runner)
                     self.assertTrue(expected["differs"])
+                self.assertLessEqual(found[0], runner[0], lines)
                 self.assertEqual(bool(found[1] + found[2]), bool(runner[1] + runner[2]), lines)
-                self.assertEqual(status, 0 if expected["green"] else 1, lines)
+                self.assertEqual(status, expected.get("exit", 0 if expected["green"] else 1), lines)
 
     def test_a_surefire_flaky_case_counts_as_passed_and_the_line_names_it(self):
         status, lines = self.run_it(self.place(fixture("real", "surefire-flaky.xml")))
@@ -199,11 +200,14 @@ class FixedLine(Checkout):
             for name in sorted(os.listdir(os.path.join(FIXTURES, folder))):
                 data = fixture(folder, name)
                 rel = self.place(data)
-                cases = junit_report.parse(data)
-                names = sorted({case for _, case, _ in cases} | {f"{kind}.{case}" for kind, case, _ in cases if kind})
+                cases, _ = junit_report.parse(data)
+                names = sorted({case[1] for case in cases} | {f"{case[0]}.{case[1]}" for case in cases if case[0]})
                 status, lines = self.run_it(rel, names=names)
                 for line in lines:
                     with self.subTest(name=name, line=line):
+                        if line.startswith("junit xml: cannot check case "):
+                            self.assertIsNotNone(verify_record.ran_verdict(line))
+                            continue
                         intended = junit_report.good(counts(line))
                         self.assertEqual(verify_record.ran_verdict(line) is None, intended)
                         seen += 1
@@ -221,7 +225,7 @@ class FixedLine(Checkout):
         rel = self.place(fixture("real", "node-mixed.xml"))
         self.assertEqual(run_script("junit_report.py", self.checkout, rel, env=self.env)[0], 1)
         code, out, _ = run_script("junit_report.py", self.checkout, "target/nothing/*.xml", env=self.env)
-        self.assertEqual((code, out.strip()), (2, "junit xml: cannot check target/nothing/*.xml: no report matches"))
+        self.assertEqual((code, out.strip()), (2, "junit xml: cannot check target/nothing/_.xml: no report matches"))
 
 
 class EdgeCases(Checkout):
@@ -345,7 +349,7 @@ class Hostile(Checkout):
         bad = self.place(fixture("hostile", "billion-laughs.xml"))
         status, lines = self.run_it(good, bad)
         self.assertEqual((status, len(lines)), (2, 1), lines)
-        self.assertTrue(lines[0].startswith(f"junit xml: cannot check {junit_report.excerpt(bad)}: "), lines)
+        self.assertTrue(lines[0].startswith(f"junit xml: cannot check {re.sub('[0-9]', '_', bad)}: "), lines)
 
     def test_a_checkout_prepare_did_not_record_is_refused(self):
         folder = tempfile.mkdtemp()
@@ -379,7 +383,7 @@ class Review1(Checkout):
             rel = self.place(data, named)
             self.refused(rel, "")
             self.refused(rel.rsplit("/", 1)[0] + "/*.xml", "")
-        self.refused(self.place(b"<passed9/>"), "its root is <passed#>")
+        self.refused(self.place(b"<passed9/>"), "its root is <passed_>")
         rel = self.place(GREEN)
         base = rel.rsplit("/", 1)[0]
         os.makedirs(os.path.join(self.checkout, *base.split("/"), "5 passed.xml"))
@@ -439,7 +443,8 @@ class Review1(Checkout):
         self.refused(self.place(more.replace(b'name="pytest"', b'name="other"')), "says tests 7")
         fewer = b'<testsuites name="jest tests" tests="1" failures="0" errors="0"><testsuite name="u" tests="1" ' \
             b'failures="0" errors="0" skipped="0">' + case + b"</testsuite></testsuites>"
-        self.assertEqual(self.run_it(self.place(fewer))[0], 0)
+        status, lines = self.run_it(self.place(fewer))
+        self.assertEqual((status, counts(lines[0])), (0, (1, 0, 0, 1, 0)), lines)
         self.refused(self.place(fewer.replace(b'tests="1"', b'tests="3"')), "says tests 3")
         self.refused(self.place(fewer.replace(b"jest tests", b"other")), "says tests 1")
 
@@ -451,6 +456,99 @@ class Review1(Checkout):
         with open(record, "w", encoding="utf-8") as handle:
             handle.write("{not json")
         self.refused(self.place(GREEN), "the checkout record cannot be read")
+
+
+HOSTILE_NAMES = (
+    "x \u0663 passed, \u0660 failed", "x \u0969 passed", "x \uff13 passed, \uff10 failed", "\u0663 tests passed",
+    "yes \u0663 passed", "t.py::test_a passed", "a::b passed", "tests/x.py::test_a passed", "ok  pkg (cached)",
+    "ok pkg 0.1s", "ok  example.com/pkg 0.004s", "test result: ok. 3 passed; 0 failed", "Tests run: 3, Failures: 0",
+    "Ran 3 tests in 0.1s OK", "3 passed", "1 passed, 0 failed, 0 errors", "# pass 3 # fail 0", "3 pass 0 fail",
+    "x 3 passed, 0 failed, 0 errors", "\u0663 passed", "passed=3", "pass: 3", "3 examples, 0 failures", "OK (3 tests)",
+)
+
+
+def windows_safe(name):
+    """Say whether a name can be a file name here (Windows refuses : and a few other characters)."""
+    return os.name != "nt" or not any(char in name for char in '<>:"|?*')
+
+
+class Review2(Checkout):
+    """Round 2 of the review: no printed name reads as a pass, a jest todo is not a pass, empty suites do not count."""
+
+    def test_no_line_holding_a_hostile_name_reads_as_a_pass(self):
+        seen = 0
+        reasons = ("it is not well-formed XML (unclosed token, line 1)", "no report matches",
+                   "it has a DOCTYPE or entity declaration", "cannot tell: a testsuite says tests 5, its cases count 2")
+        for name in HOSTILE_NAMES:
+            shown = junit_report.excerpt(name)
+            for reason in reasons:
+                for form in (f"junit xml: cannot check target/r/{shown}.xml: {reason}",
+                             f"junit xml: cannot check {shown}: {reason}",
+                             f"junit xml: cannot check case {shown}: it may be a jest todo, a bare case outside tests"):
+                    self.assertIsNotNone(verify_record.ran_verdict(form), form)
+                    seen += 1
+        for name in filter(windows_safe, HOSTILE_NAMES):
+            with self.subTest(name=name):
+                for data in (b"<nope", b"<html/>", b"<!DOCTYPE testsuite><testsuite/>",
+                             b'<testsuite tests="7" failures="0"><testcase name="a"/></testsuite>'):
+                    rel = self.place(data, name + ".xml")
+                    seen += len(self.refused(rel, ""))
+                    seen += len(self.refused(rel.rsplit("/", 1)[0] + "/*.xml", ""))
+                base = self.place(GREEN).rsplit("/", 1)[0]
+                folder = os.path.join(self.checkout, *base.split("/"), name)
+                os.makedirs(folder)
+                seen += len(self.refused(f"{base}/{name}", "is a folder"))
+                if hasattr(os, "mkfifo"):
+                    os.mkfifo(os.path.join(folder, "TEST-a.xml"))
+                    seen += len(self.refused(f"{base}/{name}/*.xml", "is not a regular file"))
+                seen += len(self.refused(f"target/{name}/*.xml", "no report matches"))
+                seen += len(self.refused(f"{name}/TEST-a.xml", "a report must be under"))
+                seen += len(self.refused("target/x.xml", "not a checkout", checkout=os.path.join(self.home, name)))
+                rel = self.place(fixture("real", "jest-todo-only.xml"))
+                status, lines = self.run_it(rel, names=(name, " later"))
+                self.assertEqual(status, 2, lines)
+                for line in lines:
+                    self.assertIsNotNone(verify_record.ran_verdict(line), line)
+                    seen += 1
+        self.assertGreaterEqual(seen, 247)
+
+    def test_a_jest_todo_is_skipped_and_a_named_one_cannot_be_told(self):
+        status, lines = self.run_it(self.place(fixture("real", "jest-todo-only.xml")), runner_exit=0)
+        self.assertEqual((status, counts(lines[0])), (1, (0, 0, 0, 1, 0)), lines)
+        self.assertIsNotNone(verify_record.ran_verdict(lines[0]))
+        rel = self.place(fixture("real", "jest-todo-green.xml"))
+        status, lines = self.run_it(rel, names=(" later", " s"), runner_exit=0)
+        self.assertEqual(status, 2, lines)
+        self.assertEqual(counts(lines[0]), (2, 0, 0, 2, 0))
+        self.assertEqual(lines[1], "junit xml: cannot check case _later: it may be a jest todo, a bare case outside tests")
+        self.assertEqual(counts(lines[2]), (0, 0, 0, 1, 0))
+        shortfall = b'<testsuites name="jest tests"><testsuite tests="0" failures="0" errors="0">' \
+            b'<testcase name="a"><skipped/></testcase><testcase name="b"><skipped/></testcase></testsuite></testsuites>'
+        self.refused(self.place(shortfall), "says tests 0, its cases count 2")
+
+    def test_an_empty_nested_suite_does_not_count_toward_tests(self):
+        padded = b'<testsuite name="s" tests="5" failures="0" errors="0"><testcase name="a"/><testcase name="b"/>' \
+            b"<testsuite/><testsuite/><testsuite/></testsuite>"
+        self.refused(self.place(padded), "says tests 5, its cases count 2")
+        held = padded.replace(b"<testsuite/><testsuite/><testsuite/>",
+                              b'<testsuite tests="1"><testcase name="c"/></testsuite><testsuite/>')
+        self.refused(self.place(held), "says tests 5, its cases count 3")
+        self.assertEqual(self.run_it(self.place(held.replace(b'tests="5"', b'tests="3"', 1)))[0], 0)
+
+    def test_failures_may_count_failure_elements(self):
+        data = b'<testsuite tests="2" failures="3" errors="1"><testcase name="a"/><testcase name="b"><failure/>' \
+            b"<failure/><failure/><error/></testcase></testsuite>"
+        status, lines = self.run_it(self.place(data))
+        self.assertEqual((status, counts(lines[0])), (1, (1, 0, 1, 0, 0)), lines)
+        self.refused(self.place(data.replace(b'failures="3"', b'failures="5"')), "failures plus errors 6")
+
+    def test_a_repeated_runner_exit_is_refused(self):
+        rel = self.place(GREEN)
+        for flags in (("--runner-exit", "1", "--runner-exit", "0"), ("--runner-exit", "0", "--runner-exit", "0")):
+            code, out, _ = run_script("junit_report.py", self.checkout, rel, *flags, env=self.env)
+            self.assertEqual(code, 2, out)
+            self.assertTrue(out.startswith("junit xml: cannot check: --runner-exit is given more than once"), out)
+            self.assertIsNotNone(verify_record.ran_verdict(out.strip()))
 
 
 class MovedHead(unittest.TestCase):

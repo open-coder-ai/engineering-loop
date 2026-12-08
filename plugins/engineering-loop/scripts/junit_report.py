@@ -11,14 +11,16 @@ is skipped; a case with only Surefire's `flakyFailure` or `flakyError` passed on
 is passed and also counted as flaky; a case with none of these passed. Anything deeper, such as a `<failure>` inside
 `<system-out>`, is text.
 
-Each `testsuite`, and the `testsuites` root, is checked against its cases, or the report cannot be told. Each total
-must equal either its count over all cases beneath it (bun, Surefire, Gradle, pytest, jest) or over its direct
-children, where a nested suite counts once when it holds any such case (node): `tests`, `skipped`, and `failures`
-plus `errors`. A failure beneath always fails the report, whichever reading its suite's totals take. Two runners'
-defaults are known to differ, measured on real reports: pytest counts subtests in `tests` but writes none as a case,
-so a suite named `pytest` may count more; jest-junit writes a todo as a bare case outside `tests`, so under a root named
-`jest tests` a suite may count fewer (and the todo reads as passed). Surefire writes only the last rerun's totals on
-a suite that held a rerun, so there they may also fall short.
+Each `testsuite`, and the `testsuites` root, is checked against its cases, or the report cannot be told. Each of
+`tests`, `skipped`, and `failures` plus `errors` must equal its count over all cases beneath it (bun, Surefire,
+Gradle, pytest, jest) or over its direct children, where a nested suite counts once when it holds a case of that kind
+and an empty suite never counts (node). `failures` plus `errors` may also count the `<failure>` and `<error>` elements
+beneath (pytest writes each failing subtest as one more in its case). A failure beneath always fails the report,
+whichever reading the totals take. Measured on real reports, two runners' defaults differ: pytest counts subtests in
+`tests` but writes none as a case, so a suite named `pytest` may count more; jest-junit writes a todo as a bare case
+outside `tests`, so under a root named `jest tests` a suite may count fewer by at most its bare cases, and that many
+are counted as skipped, not passed (a named case that may be one of them cannot be told). Surefire writes only the
+last rerun's totals on a suite that held a rerun, so there they may also fall short.
 
 A report shows only what the runner wrote: a test file that failed to load can be missing from it (jest). The line is
 evidence of a pass only together with the runner's own exit status 0: pass it with --runner-exit, and the line names
@@ -71,11 +73,12 @@ def printable(text):
 
 
 def excerpt(text, limit=80):
-    """Return a path or value the report controls, fit for a refusal line: one line, short, every digit made #.
+    """Return a path or name for a printed line: ASCII letters and / . _ - only, every other character made _.
 
-    With no digit it cannot form a count, so no refusal line reads as a pass (`x 3 passed.xml` prints `x # passed`).
+    With no digit of any script, no space, colon or bracket it can form no count, case or `ok` form that ran_verdict
+    reads as a pass (`x 3 passed.xml` prints `x___passed.xml`, `t.py::test_a passed` prints `t.py__test_a_passed`).
     """
-    shown = re.sub(r"[0-9]", "#", printable(text))
+    shown = re.sub(r"[^A-Za-z/._-]", "_", text)
     return shown if len(shown) <= limit else shown[:limit] + "..."
 
 
@@ -278,34 +281,42 @@ class Frame:
         self.kind, self.name, self.attributes, self.children, self.reran = kind, name, attributes, [], False
         self.beneath = dict.fromkeys(OUTCOMES, 0)
         self.direct = dict.fromkeys(OUTCOMES, 0)
-        self.members = 0
+        self.members = self.marks = self.todo = 0
+        self.passes = []
 
 
 def check_suite(frame, jest):
-    """Refuse a suite whose totals agree with neither its cases beneath nor its direct ones (see the module)."""
+    """Refuse a suite whose totals agree with no reading of its cases (see the module); return its jest todos."""
     attributes = {**frame.attributes, "@": frame.name}
     tests, failures, errors, skipped = (count(attributes, name) for name in ("tests", "failures", "errors",
                                                                              "skipped"))
     beneath, direct = frame.beneath, frame.direct
     pytest = frame.name == "testsuite" and frame.attributes.get("name") == "pytest"
-    told = [("failures plus errors", None if failures is None and errors is None else (failures or 0) + (errors or 0),
-             beneath["fail"] + beneath["error"], direct["fail"] + direct["error"]),
-            ("skipped", skipped, beneath["skipped"], direct["skipped"])]
     total = sum(beneath.values())
-    told.append(("tests", tests, total, frame.members))
-    for name, said, all_of, own in told:
-        if said is None or said in (all_of, own) or (frame.reran and said < all_of):
+    told = [("failures plus errors", None if failures is None and errors is None else (failures or 0) + (errors or 0),
+             (beneath["fail"] + beneath["error"], direct["fail"] + direct["error"], frame.marks)),
+            ("skipped", skipped, (beneath["skipped"], direct["skipped"])),
+            ("tests", tests, (total, frame.members))]
+    todo = 0
+    for name, said, readings in told:
+        if said is None or said in readings or (frame.reran and said < readings[0]):
             continue
-        if name == "tests" and ((pytest and said > all_of) or (jest and said < all_of)):
+        if name == "tests" and pytest and said > total:
             continue
-        raise Refused(f"cannot tell: a {frame.name} says {name} {said}, its cases count {all_of}")
+        if name == "tests" and jest and said < total:
+            todo = total - frame.todo - said
+            if 0 <= todo <= len(frame.passes):
+                continue
+        raise Refused(f"cannot tell: a {frame.name} says {name} {said}, its cases count {readings[0]}")
+    return todo
 
 
 def parse(data):
-    """Return [(classname, name, outcome)] of a report's cases; Refused when it is not a JUnit report.
+    """Return ([(classname, name, outcome, uncertain)], jest todos) of a report's cases; Refused when it is not one.
 
-    Linear in the input: each start tag looks only at the innermost open element. Nesting deeper than MAX_DEPTH or
-    parsing past PARSE_SECONDS is refused.
+    A case is uncertain when it may be a jest todo: a bare case in a suite whose `tests` falls short. Linear in the
+    input: each start tag looks only at the innermost open element. Nesting deeper than MAX_DEPTH or parsing past
+    PARSE_SECONDS is refused.
     """
     parser = xml.parsers.expat.ParserCreate()
     parser.SetParamEntityParsing(xml.parsers.expat.XML_PARAM_ENTITY_PARSING_NEVER)
@@ -313,7 +324,7 @@ def parse(data):
     parser.EntityDeclHandler = refuse_declaration
     parser.UnparsedEntityDeclHandler = refuse_declaration
     parser.ExternalEntityRefHandler = refuse_declaration
-    cases, stack, dialect = [], [], {"jest": False}
+    cases, stack, dialect, todos = [], [], {"jest": False}, [0]
 
     def start(name, attributes):
         if not stack and name not in ROOTS:
@@ -336,19 +347,29 @@ def parse(data):
         parent = stack[-1] if stack else None
         if frame.kind == "case":
             result = outcome(frame.children)
-            cases.append((frame.attributes.get("classname", ""), frame.attributes.get("name", ""), result))
+            if result == "pass":
+                parent.passes.append(len(cases))
+            cases.append([frame.attributes.get("classname", ""), frame.attributes.get("name", ""), result, False])
             parent.beneath[result] += 1
             parent.direct[result] += 1
             parent.members += 1
+            parent.marks += sum(1 for child in frame.children if child in ("failure", "error"))
             parent.reran = parent.reran or bool(set(frame.children) & set(RERUN))
         elif frame.kind == "suite":
-            check_suite(frame, dialect["jest"])
+            todo = check_suite(frame, dialect["jest"])
+            if todo:
+                todos[0] += todo
+                for index in frame.passes:
+                    cases[index][3] = True
             if parent is not None:
                 for key, value in frame.beneath.items():
                     parent.beneath[key] += value
+                held = sum(frame.beneath.values())
                 parent.direct["fail"] += 1 if frame.beneath["fail"] + frame.beneath["error"] else 0
                 parent.direct["skipped"] += 1 if frame.beneath["skipped"] else 0
-                parent.members += 1
+                parent.members += 1 if held else 0
+                parent.marks += frame.marks
+                parent.todo += frame.todo + todo
                 parent.reran = parent.reran or frame.reran
 
     parser.StartElementHandler, parser.EndElementHandler = start, end
@@ -364,14 +385,17 @@ def parse(data):
                       f"line {error.lineno})") from None
     except (ValueError, LookupError, UnicodeError) as error:
         raise Refused(f"its encoding cannot be read ({error.__class__.__name__})") from None
-    return cases
+    return [tuple(case) for case in cases], todos[0]
 
 
-def tally(outcomes):
-    """Return (passed, failed, errors, skipped, flaky) of a list of outcomes; a flaky case is also passed."""
+def tally(outcomes, todo=0):
+    """Return (passed, failed, errors, skipped, flaky) of a list of outcomes; a flaky case is also passed.
+
+    `todo` bare cases that were jest todos move from passed to skipped: a todo is not a passed test.
+    """
     flaky = outcomes.count("flaky")
-    return (outcomes.count("pass") + flaky, outcomes.count("fail"), outcomes.count("error"),
-            outcomes.count("skipped"), flaky)
+    return (outcomes.count("pass") + flaky - todo, outcomes.count("fail"), outcomes.count("error"),
+            outcomes.count("skipped") + todo, flaky)
 
 
 def line(label, counts, reports, digest, runner_exit=None):
@@ -424,12 +448,15 @@ def report(checkout, patterns, names=(), runner_exit=None):
     except Refused as reason:
         print(f"{PREFIX} cannot check {excerpt(checkout)}: {reason}")
         return 2
-    cases = []
+    cases, todo = [], 0
     for path, data in reports.items():
         try:
-            cases += parse(data)
+            found, todos = parse(data)
         except Refused as reason:
             refusals.append((path, str(reason)))
+            continue
+        cases += found
+        todo += todos
     if refusals:
         for path, reason in refusals:
             print(f"{PREFIX} cannot check {excerpt(path)}: {reason}")
@@ -438,14 +465,19 @@ def report(checkout, patterns, names=(), runner_exit=None):
     for path in sorted(reports):
         digest.update(path.encode("utf-8", "surrogateescape") + b"\0" +
                       hashlib.sha256(reports[path]).hexdigest().encode("ascii") + b"\n")
-    hexdigest, counts = digest.hexdigest(), tally([result for _, _, result in cases])
+    hexdigest, counts = digest.hexdigest(), tally([result for _, _, result, _ in cases], todo)
     print(line("", counts, len(reports), hexdigest, runner_exit))
     status = 0 if good(counts, runner_exit) else 1
     for name in names:
-        named = tally([result for classname, case, result in cases
-                       if name in (case, f"{classname}.{case}" if classname else case)])
-        print(line(printable(name) + ": ", named, len(reports), hexdigest, runner_exit))
-        status = status or (0 if good(named, runner_exit) else 1)
+        matched = [(result, uncertain) for classname, case, result, uncertain in cases
+                   if name in (case, f"{classname}.{case}" if classname else case)]
+        if any(uncertain for _, uncertain in matched):
+            print(f"{PREFIX} cannot check case {excerpt(name)}: it may be a jest todo, a bare case outside tests")
+            status = 2
+            continue
+        named = tally([result for result, _ in matched])
+        print(line(excerpt(name) + ": ", named, len(reports), hexdigest, runner_exit))
+        status = status if status == 2 else status or (0 if good(named, runner_exit) else 1)
     return status
 
 
@@ -458,11 +490,14 @@ def main(argv=None):
                                                    "build/, target/ or dist/ (** for any folders)")
     parser.add_argument("--case", action="append", default=[], metavar="NAME",
                         help="also print a line for the cases with this name or classname.name")
-    parser.add_argument("--runner-exit", type=int, metavar="N",
+    parser.add_argument("--runner-exit", type=int, action="append", metavar="N",
                         help="the runner's own exit status: a report is evidence of a pass only beside 0 (a test "
                              "file that failed to load can be missing from it); any other status makes the line a fail")
     args = parser.parse_args(argv)
-    return report(args.checkout, args.reports, args.case, args.runner_exit)
+    if args.runner_exit and len(args.runner_exit) > 1:
+        print(f"{PREFIX} cannot check: --runner-exit is given more than once, so the runner's status is unclear")
+        return 2
+    return report(args.checkout, args.reports, args.case, args.runner_exit[0] if args.runner_exit else None)
 
 
 if __name__ == "__main__":

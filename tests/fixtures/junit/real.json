@@ -1,5 +1,5 @@
 {
- "about": "Real reports, one small suite per runner: a mixed run and a green run. Edits: absolute paths in message text were replaced by /work/..., and Surefire's <properties> (the JVM's environment) by <properties/>. console is the runner's own summary and runner_exit its exit status; reader, where given, is what the report holds and differs says why; runner is its counts: passed, failed, errors, skipped, flaky.",
+ "about": "Real reports, one small suite per runner: a mixed run and a green run. Edits: absolute paths in message text were replaced by /work/..., and Surefire's <properties> (the JVM's environment) by <properties/>. console is the runner's own summary and runner_exit its exit status; reader, where given, is what the report holds and differs says why; runner is its counts: passed, failed, errors, skipped, flaky. exit, where given, is the reader's intended exit status when it differs from the runner's verdict (a run where nothing passed).",
  "reports": {
   "pytest-mixed.xml": {
    "command": "pytest -q --junitxml=report.xml",
@@ -285,13 +285,13 @@
    "green": true,
    "runner_exit": 0,
    "reader": [
-    3,
+    2,
     0,
     0,
-    1,
+    2,
     0
    ],
-   "differs": "jest-junit writes the todo as a bare case outside tests=, which reads as passed"
+   "differs": "jest-junit writes the todo as a bare case outside tests=; it is counted as skipped"
   },
   "jest-todo-mixed.xml": {
    "command": "JEST_JUNIT_OUTPUT_NAME=report.xml npx jest --reporters=default --reporters=jest-junit",
@@ -307,13 +307,13 @@
    "green": false,
    "runner_exit": 1,
    "reader": [
-    2,
+    1,
     1,
     0,
-    1,
+    2,
     0
    ],
-   "differs": "jest-junit writes the todo as a bare case outside tests=, which reads as passed"
+   "differs": "jest-junit writes the todo as a bare case outside tests=; it is counted as skipped"
   },
   "jest-load-failure.xml": {
    "command": "JEST_JUNIT_OUTPUT_NAME=report.xml npx jest --reporters=default --reporters=jest-junit (bad.test.js requires a missing module)",
@@ -329,6 +329,141 @@
    "green": false,
    "runner_exit": 1,
    "report_misses": "the test file that failed to load is not in the report: the report alone reads green; only the runner's exit status 1 makes it a fail"
+  },
+  "jest-todo-only.xml": {
+   "command": "JEST_JUNIT_OUTPUT_NAME=report.xml npx jest --reporters=default --reporters=jest-junit",
+   "version": "jest 30.5.2, jest-junit 17.0.0, Node v22.23.5",
+   "console": "Tests: 1 todo, 1 total",
+   "runner": [
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "green": true,
+   "runner_exit": 0,
+   "exit": 1,
+   "reader": [
+    0,
+    0,
+    0,
+    1,
+    0
+   ],
+   "differs": "jest-junit writes each todo as a bare case outside tests=; it is counted as skipped, so nothing passed"
+  },
+  "jest-skip-todo.xml": {
+   "command": "JEST_JUNIT_OUTPUT_NAME=report.xml npx jest --reporters=default --reporters=jest-junit",
+   "version": "jest 30.5.2, jest-junit 17.0.0, Node v22.23.5",
+   "console": "Tests: 2 skipped, 1 todo, 3 total",
+   "runner": [
+    0,
+    0,
+    0,
+    2,
+    0
+   ],
+   "green": true,
+   "runner_exit": 0,
+   "exit": 1,
+   "reader": [
+    0,
+    0,
+    0,
+    3,
+    0
+   ],
+   "differs": "jest-junit writes each todo as a bare case outside tests=; it is counted as skipped, so nothing passed"
+  },
+  "jest-two-todo-files.xml": {
+   "command": "JEST_JUNIT_OUTPUT_NAME=report.xml npx jest --reporters=default --reporters=jest-junit (three test files)",
+   "version": "jest 30.5.2, jest-junit 17.0.0, Node v22.23.5",
+   "console": "Tests: 1 skipped, 2 todo, 3 total",
+   "runner": [
+    0,
+    0,
+    0,
+    1,
+    0
+   ],
+   "green": true,
+   "runner_exit": 0,
+   "exit": 1,
+   "reader": [
+    0,
+    0,
+    0,
+    3,
+    0
+   ],
+   "differs": "jest-junit writes each todo as a bare case outside tests=; it is counted as skipped, so nothing passed"
+  },
+  "pytest-subtests-fixture-fail.xml": {
+   "command": "pytest -q -p no:cacheprovider --junitxml=report.xml",
+   "version": "pytest 9.1.1, Python 3.13.18",
+   "console": "2 failed, 1 passed, 2 subtests passed",
+   "runner": [
+    1,
+    2,
+    0,
+    0,
+    0
+   ],
+   "green": false,
+   "runner_exit": 1,
+   "reader": [
+    1,
+    1,
+    0,
+    0,
+    0
+   ],
+   "differs": "pytest counts the failing subtest and its test as 2 failed; the XML writes one case with one <failure> per failing subtest"
+  },
+  "pytest-subtests-fixture-fail3.xml": {
+   "command": "pytest -q -p no:cacheprovider --junitxml=report.xml",
+   "version": "pytest 9.1.1, Python 3.13.18",
+   "console": "3 failed, 1 passed, 2 subtests passed",
+   "runner": [
+    1,
+    3,
+    0,
+    0,
+    0
+   ],
+   "green": false,
+   "runner_exit": 1,
+   "reader": [
+    1,
+    1,
+    0,
+    0,
+    0
+   ],
+   "differs": "the XML writes one case with three <failure> elements, one per failure pytest counts"
+  },
+  "pytest-subtests-unittest-fail2.xml": {
+   "command": "pytest -q -p no:cacheprovider --junitxml=report.xml",
+   "version": "pytest 9.1.1, Python 3.13.18",
+   "console": "2 failed, 2 passed, 2 subtests passed",
+   "runner": [
+    2,
+    2,
+    0,
+    0,
+    0
+   ],
+   "green": false,
+   "runner_exit": 1,
+   "reader": [
+    1,
+    1,
+    0,
+    0,
+    0
+   ],
+   "differs": "pytest counts the unittest test with failing subTests as passed and each failing subTest as failed; the XML writes one case with two <failure> elements"
   }
  }
 }
