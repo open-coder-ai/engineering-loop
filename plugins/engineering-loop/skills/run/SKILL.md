@@ -17,7 +17,7 @@ You are the **orchestrator agent**. Load the `engineering-loop:rules` skill firs
    the branch, every stage and the end of the run.
 1. **Start or resume.** If a spec folder with a `.run/progress.md` matches this work, resume it as the rules say:
    read progress.md, run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder]
-   --compare` for its branch and pushed head, and check any existing pull request, before repeating anything. Otherwise take the input, and read nothing of it here: for `#n` take only the number and use the name `issue-n`
+   --compare` for its branch and pushed head (it also prints the `Ruled out:` lines to hand to the agent that resumes a task), and check any existing pull request, before repeating anything. Otherwise take the input, and read nothing of it here: for `#n` take only the number and use the name `issue-n`
    (the issue is read only through spec step 1, which checks its author and scrubs
    it first); for an idea, propose a short feature name. When questions are allowed the person confirms the name; with
    `--no-questions` record the proposed name as assumed. Never add a suffix or number to a taken name.

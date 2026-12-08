@@ -12,6 +12,7 @@ The plan path and task ID (the orchestrator agent gives the command that prints 
 spec folder path (`[spec-folder]`) in the specs repo, from the orchestrator agent. The **Code** section of the check packs for this task (the text the orchestrator agent hands over, when it names any packs).
 The path of `evidence.md`.
 On a fix round: a findings file, the real output of a failed check, or a CI log.
+The task's `Ruled out:` lines when it has any: approaches that already failed; do not repeat one unless you say what is different.
 On a fresh last fix round (build step 7) read `diagnosis.md` and every findings file the orchestrator agent gives you.
 
 ## You must not

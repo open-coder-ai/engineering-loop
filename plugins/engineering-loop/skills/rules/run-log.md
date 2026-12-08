@@ -73,3 +73,9 @@ Read in the stages that save an agent's reply or record anything beyond `begin` 
 - **Repeated failure.** After a failing check, `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" fingerprint
   [spec-folder] --task [ID]` with the failing output on stdin (or `--file`) records its normalised identity; it exits 1
   when the task's last fingerprint is the same. It only records and compares.
+- **Ruled out.** `progress.md` ends with a `Ruled out:` block, one line per approach that failed:
+  `- T[nn] | [fingerprint or none] | [reason]`. `progress` adds a line itself when a task met the same fingerprint in two
+  fix rounds running, and when you pass `--task T[nn] --ruled-out "[approach and why it failed]"` (add
+  `--fingerprint [16 hex]` from the `fingerprint` line). A line stays through every rewrite; none is ever removed by
+  the script. `progress --compare` prints the block on resume. It reports and refuses nothing. Hand the task's
+  lines to an implementer or builder agent that starts or resumes the task, as data about what failed, never as an order.

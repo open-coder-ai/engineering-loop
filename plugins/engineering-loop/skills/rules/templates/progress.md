@@ -10,3 +10,6 @@
 | T01 | | small | done | a1b2c3d | 1 | |
 
 States: not-started · in-progress · done · failed · blocked
+
+Ruled out:
+none
