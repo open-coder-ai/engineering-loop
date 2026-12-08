@@ -185,10 +185,52 @@ def kept_setting(name):
     return name in KEPT_SETTINGS or name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))
 
 
+# git verbs that read objects only: they never run a clean or smudge filter, so they need no filter switches
+TREE_ONLY = ("ls-tree", "diff-tree", "log", "rev-parse", "symbolic-ref", "cat-file", "rev-list", "show-ref",
+             "for-each-ref", "merge-base", "config")
+FILTER_KEY = re.compile(r"^filter\.(.+)\.(?:clean|smudge|process|required)$", re.IGNORECASE | re.DOTALL)
+
+
+def filters_off(repo, env, args, prefix=READ):
+    """Return the `-c` pairs that switch off every filter the repo's config names, for one git call.
+
+    `filter.<name>.clean` and `.process` name a program git runs on a work-tree file it compares (diff, status, add),
+    so a read that compares the work tree would run what a hostile repo's config says. Each name found by a config
+    read gets clean, smudge and process emptied and required off for the call; a verb that reads objects only
+    (TREE_ONLY) gets none. `prefix` is the git command and options the call itself uses. A name holding `=` cannot
+    be given to `-c`, so it stops (cannot check). Failing to read the config stops too, never a read with the filters
+    on.
+    """
+    verb = next((word for index, word in enumerate(args) if not word.startswith("-")
+                 and (index == 0 or args[index - 1] != "-c")), "")
+    if verb in TREE_ONLY:
+        return []
+    try:
+        done = subprocess.run([*prefix, "-C", repo, "config", "-z", "--name-only", "--list"], capture_output=True,
+                              check=False, timeout=GIT_SECONDS, env=env)
+    except subprocess.TimeoutExpired:
+        stop(f"cannot check {shown('git ' + ' '.join(args))}: it took over {GIT_SECONDS} s")
+    if done.returncode != 0:
+        git_failed("git config --list", done.stderr.decode("utf-8", errors="replace"))
+    names = []
+    for key in done.stdout.decode("utf-8", "surrogateescape").split("\0"):
+        found = FILTER_KEY.match(key)
+        if found and found.group(1) not in names:
+            names.append(found.group(1))
+    for name in names:
+        if "=" in name:
+            stop(f"cannot check git {shown(' '.join(args))}: the repository names a filter with `=` in its name "
+                 f"({shown(name)}), which cannot be switched off for a read")
+    return [word for name in names for pair in ((f"filter.{name}.clean=", f"filter.{name}.smudge=",
+                                                 f"filter.{name}.process=", f"filter.{name}.required=false"))
+            for word in ("-c", pair)]
+
+
 def read(repo, *args):
     """Run one git read in a folder with READ and read_env(); return the finished process (bytes)."""
-    return subprocess.run([*READ, "-C", repo, *args], capture_output=True, check=False, timeout=GIT_SECONDS,
-                          env=read_env(repo))
+    env = read_env(repo)
+    return subprocess.run([*READ, *filters_off(repo, env, args), "-C", repo, *args], capture_output=True, check=False,
+                          timeout=GIT_SECONDS, env=env)
 
 
 def shown(text):
@@ -221,9 +263,10 @@ def git(repo, *args):
     never a shorter list. The caps are named in the message.
     """
     late = threading.Event()
+    env = read_env(repo)
     with tempfile.TemporaryFile() as errors:
-        process = subprocess.Popen([*READ, "-C", repo, *args], stdout=subprocess.PIPE, stderr=errors,
-                                   env=read_env(repo))
+        process = subprocess.Popen([*READ, *filters_off(repo, env, args), "-C", repo, *args], stdout=subprocess.PIPE,
+                                   stderr=errors, env=env)
 
         def expire():
             late.set()
