@@ -200,6 +200,9 @@ OUTPUT_REFUSAL = "git diff, log or show with --output writes a file; a look at t
 EXTERNAL_REFUSAL = "git diff, log or show with --ext-diff or --no-index runs a configured program or leaves the repo."
 CONFIG_OPTION_REFUSAL = ("git -C with -c, --config-env or --exec-path can make git run a command (core.fsmonitor, "
                          "diff.external) under a rule that allows git -C: no agent passes them together.")
+BARE_KEY = re.compile(r"core\.bare\Z", re.IGNORECASE)
+BARE_REFUSAL = ("setting core.bare makes git judge a loop repo's folder as a bare repo, which the gate then treats as "
+                "no repo of the loop: only a person sets it.")
 OUTPUT_WORDS = ("diff", "log", "show")
 NETWORK_WORDS = ("fetch", "pull", "push", "ls-remote")
 PACK_REFUSAL = "git network commands with --upload-pack, --receive-pack or --exec runs the program it names."
@@ -2194,6 +2197,19 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
+def sets_bare(args, where):
+    """Say whether a git config command writes core.bare (set, add, replace or unset) into the repo's own config."""
+    parsed = gate_config.parse(args)
+    return gate_config.writes(parsed) and bool(BARE_KEY.match(gate_config.key(parsed).strip())) \
+        and not gate_trust.other_file(parsed, where)
+
+
+def bare_option(options):
+    """Say whether git's own options carry a -c that names core.bare, given in the words or by GIT_CONFIG_*."""
+    return any(flag == "-c" and BARE_KEY.match(setting.partition("=")[0].strip())
+               for flag, setting in option_pairs(options))
+
+
 def widens_config(args):
     """Say whether a git config command writes the person's global or system settings, or an include path."""
     parsed = gate_config.parse(args)
@@ -3368,6 +3384,7 @@ class Judge:
             hidden.append(gate_options.NETWORK_REFUSAL.format(flags=" ".join(unread)))
         hidden += gate_commands.setting_refusals(option_pairs(rest[:index])) \
             if judges_config(where, item_branch_known) else []
+        hidden += [BARE_REFUSAL] if bare_option(rest[:index]) and judges_config(where) else []
         unread = gate_gitargs.unreadable(word, rest[index + 1:])
         if unread and (known(where) or dry_run_sandbox(where) is not None):
             hidden.append(gate_gitargs.UNREAD_REFUSAL.format(word=word, flags=" ".join(unread)))
@@ -3399,6 +3416,8 @@ class Judge:
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
                 return [PUSH_CONFIG_REFUSAL]
+            if sets_bare(args, target if resolved else folder) and judges_config(target if resolved else folder):
+                return [BARE_REFUSAL]
             defined = config_alias(args)
             if defined:
                 self.git_aliases[defined[0]] = defined[1]

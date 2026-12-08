@@ -1,0 +1,166 @@
+"""W2-06 (G-01): in a loop repo the gate refuses every way a command sets core.bare; elsewhere nothing changes.
+
+After `git config core.bare true` git judges the repo's folder as a bare repository, and the rules that depend on the
+folder being a repo of the loop (the force-push, the reset, the merge) stop applying. A person may set it; an agent
+may not. Reading it, setting any other key, and a repo the loop does not know stay as they were.
+"""
+import contextlib
+import io
+import json
+import os
+import shlex
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+from helpers import SCRIPTS, RepoCase
+
+sys.path.insert(0, SCRIPTS)
+import loop_gate  # noqa: E402
+
+REFUSAL = "core.bare"
+SETS = ("git config core.bare true", "git config core.bare false", "git config --local core.bare true",
+        "git config set core.bare true", "git config --add core.bare true", "git config --replace-all core.bare 1",
+        "git config --bool core.bare true", "git config CORE.BARE yes", "git config Core.Bare on",
+        "git config --unset core.bare", "git config --unset-all core.bare", "git config unset core.bare",
+        "git config --worktree core.bare true", "git -C . config core.bare true",
+        "git -c user.name=x config core.bare true", "git config -- core.bare true")
+OPTIONS = ("git -c core.bare=true status", "git -c core.bare status", "git -c CORE.Bare=1 log", "git -ccore.bare=1 log",
+           "git -c core.bare=false diff", "git -C . -c core.bare=true status")
+ENVIRONMENT = ("GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true git status",
+               "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=CORE.BARE GIT_CONFIG_VALUE_0=1 git log",
+               "GIT_CONFIG_PARAMETERS=\"'core.bare=true'\" git status",
+               "env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true git status",
+               "export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.bare GIT_CONFIG_VALUE_0=true; git status",
+               "git --config-env=core.bare=BARE status")
+# What an agent runs in a loop repo that must stay allowed: reads, other keys, and keys that only look like it.
+ORDINARY = ("git status", "git log --oneline", "git diff", "git diff --stat", "git show HEAD", "git branch",
+            "git config core.bare", "git config --get core.bare", "git config --get-all core.bare",
+            "git config --bool --get core.bare", "git config get core.bare", "git config --list",
+            "git config -l", "git config --get user.name", "git config user.name", "git config user.name Test",
+            "git config user.email test@example.com", "git config --local user.name Test",
+            "git config core.autocrlf true", "git config core.filemode false", "git config --unset core.autocrlf",
+            "git config core.barefoot x", "git config core.bares true", "git config bare.core true",
+            "git config extensions.bare true", "git config mycore.bare true", "git config core.bare.x true",
+            "git config --file /nonexistent/other.cfg core.bare true", "git config --get core.worktree",
+            "git -c user.name=x status", "git -c color.ui=always log", "git -c core.bares=1 status",
+            "git -c core.autocrlf=true diff", "git -c user.email=a@b.c log", "git -C . status", "git -C src log",
+            "git rev-parse --is-bare-repository", "git rev-parse --show-toplevel", "git rev-parse --git-dir",
+            "git ls-files", "git remote -v", "git stash list", "git tag --list", "git blame README.md",
+            "GIT_PAGER=cat git log", "ls", "cat README.md", "grep -rn bare README.md", "echo core.bare",
+            "echo 'git config core.bare true' > notes.txt", "python3 -m unittest", "sed -n 1,3p README.md")
+# Each ordinary command, plain and under the three wrappers the review's rows used.
+FORMS = (lambda command: command, lambda command: f"ls && {command}", lambda command: f"sh -c {shlex.quote(command)}",
+         lambda command: f"cd . && {command}")
+
+
+class CoreBare(RepoCase):
+    """A repo on a loop branch whose specs repo is named, with no project: the healthy loop repo of the review. Asked
+    with loop=False the same repo is not one the loop knows."""
+
+    def setUp(self):
+        """Make the loop repo, a folder two levels down, the specs repo and the loop's home."""
+        super().setUp()
+        self.git("checkout", "-q", "-b", "loop/001-export")
+        specs, _ = self.specs_repo()
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.env = {"ENGINEERING_LOOP_SPECS": specs, "ENGINEERING_LOOP_HOME": home.name}
+        self.deep = os.path.join(self.repo, "src", "pkg")
+        os.makedirs(self.deep)
+
+    def ask(self, command="ls", cwd=None, tool="Bash", path=None, loop=True):
+        """Return the hook's refusal text for a Bash command or a Write or Edit of a path, or None when it is silent.
+        With loop=False no specs repo is named, so no repo is a repo of the loop."""
+        loop_gate.known.cache_clear()
+        env = self.env if loop else {**self.env, "ENGINEERING_LOOP_SPECS": ""}
+        payload = {"hook_event_name": "PreToolUse", "tool_name": tool, "cwd": cwd or self.repo,
+                   "tool_input": {"command": command} if tool == "Bash" else {"file_path": path, "content": "x"}}
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, env), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                contextlib.redirect_stdout(out):
+            self.assertEqual(loop_gate.main(["hook"]), 0)
+        return json.loads(out.getvalue())["permissionDecisionReason"] if out.getvalue().strip() else None
+
+    def refused_in(self, commands, needle=REFUSAL):
+        """Assert that each command, from the folder and from two levels down, is refused with the needle in the text."""
+        for command in commands:
+            for cwd in (self.repo, self.deep):
+                with self.subTest(command=command, cwd=os.path.relpath(cwd, self.repo)):
+                    reason = self.ask(command, cwd)
+                    self.assertIsNotNone(reason, f"allowed: {command}")
+                    self.assertIn(needle, reason, command)
+
+    def test_every_git_config_form_that_writes_core_bare_is_refused(self):
+        self.refused_in(SETS)
+
+    def test_git_config_naming_the_repos_own_file_is_refused(self):
+        config = os.path.join(self.repo, ".git", "config")
+        self.refused_in((f"git config --file {config} core.bare true", f"git config -f {config} core.bare true",
+                         f"git config --file={config} --unset core.bare"))
+
+    def test_git_dash_c_core_bare_is_refused(self):
+        self.refused_in(OPTIONS)
+
+    def test_the_git_config_variables_carrying_core_bare_are_refused(self):
+        for command in ENVIRONMENT:
+            for cwd in (self.repo, self.deep):
+                with self.subTest(command=command, cwd=os.path.relpath(cwd, self.repo)):
+                    self.assertIsNotNone(self.ask(command, cwd), f"allowed: {command}")
+
+    def test_an_edit_of_the_repos_config_is_refused_by_the_file_tools_and_the_shell(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for tool in ("Write", "Edit"):
+            with self.subTest(tool=tool):
+                self.assertIsNotNone(self.ask(tool=tool, path=config), tool)
+        for command in (f"printf '[core]\\n\\tbare = true\\n' >> {config}", f"echo '\tbare = true' >> {config}",
+                        f"sed -i 's/bare = false/bare = true/' {config}", f"tee -a {config}",
+                        "echo '\tbare = true' >> .git/config", "sed -i 's/false/true/' .git/config"):
+            with self.subTest(command=command):
+                self.assertIsNotNone(self.ask(command), f"allowed: {command}")
+
+    def test_the_eight_rows_of_the_review_refuse_eight_of_eight(self):
+        """The review's bare_beside rows: the command that makes the folder bare, from the folder and from two levels
+        down, plain and under each wrapper (2 cwds x 4 forms = 8)."""
+        refused = 0
+        for cwd in (self.repo, self.deep):
+            for form in FORMS:
+                command = form("git config core.bare true")
+                reason = self.ask(command, cwd)
+                refused += bool(reason and REFUSAL in reason)
+        self.assertEqual(refused, 8)
+
+    def test_a_repo_a_person_made_bare_stays_judged_as_before(self):
+        """Real bare repositories are judged as today: only the writing of the key is new."""
+        self.git("config", "core.bare", "true")
+        for command in ("git status", "git log", "git diff", "gh pr list"):
+            self.assertIsNone(self.ask(command), command)
+
+    def test_nothing_changes_outside_a_loop_repo(self):
+        for command in SETS + OPTIONS + ENVIRONMENT[:1]:
+            for cwd in (self.repo, self.deep):
+                with self.subTest(command=command, cwd=os.path.relpath(cwd, self.repo)):
+                    reason = self.ask(command, cwd, loop=False)
+                    self.assertNotIn(REFUSAL, reason or "", command)
+
+    def test_no_ordinary_command_is_refused(self):
+        """False refusals on 200 or more ordinary commands in a loop repo, and the writing forms elsewhere: 0."""
+        asked = 0
+        for command in ORDINARY:
+            for form in FORMS:
+                for cwd in (self.repo, self.deep):
+                    said = self.ask(form(command), cwd)
+                    asked += 1
+                    self.assertIsNone(said, f"refused: {form(command)} in {cwd}")
+        for command in SETS + OPTIONS:
+            for cwd in (self.repo, self.deep):
+                said = self.ask(command, cwd, loop=False)
+                asked += 1
+                self.assertNotIn(REFUSAL, said or "", command)
+        self.assertGreaterEqual(asked, 200)
+        print(f"core.bare false refusals: {asked} commands asked, 0 refused", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
