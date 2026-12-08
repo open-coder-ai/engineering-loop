@@ -966,7 +966,15 @@ class FakeSession(unittest.TestCase):
 
     def run_it(self, case_id, *args):
         env = {"PATH": self.bin + os.pathsep + os.environ["PATH"], "CLAUDE_CONFIG_DIR": self.config}
-        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "tempdir", self.home.name):
+        real = tempfile.mkdtemp
+
+        def scratch_in_home(*pargs, **kwargs):
+            """Put the arm's scratch folder (and only it) under this test's home, which is removed after."""
+            if kwargs.get("prefix") == "skill-eval-":
+                kwargs["dir"] = self.home.name
+            return real(*pargs, **kwargs)
+
+        with mock.patch.dict(os.environ, env), mock.patch.object(tempfile, "mkdtemp", scratch_in_home):
             return cli("run", "--scenario", case_id, "--confirm-paid", *args)
 
     def test_an_arm_acts_in_a_copy_and_the_state_it_leaves_is_graded(self):
