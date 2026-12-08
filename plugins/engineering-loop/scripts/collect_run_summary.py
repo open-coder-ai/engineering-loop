@@ -546,8 +546,7 @@ def write(args):
         print("Record 'start' and 'agent' for every agent of the stage, on the small path too, then write again.")
         return 1
     path = os.path.join(args.spec_dir, "run-summary.md")
-    with open(path, "w", encoding="utf-8") as handle:
-        handle.write(summary(args.spec_dir, events, args.result, args.ci, args.left_open))
+    write_atomic(path, summary(args.spec_dir, events, args.result, args.ci, args.left_open))
     if without_model(events):
         print(f"run summary: {len(without_model(events))} agent run(s) have no model recorded; "
               "the Models line says 'not recorded' for them")
