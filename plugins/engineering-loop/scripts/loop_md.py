@@ -51,6 +51,26 @@ def stop(message):
     sys.exit(2)
 
 
+NO_GIT = "git is not installed or not on PATH, so nothing was checked; install git or put it on PATH, then run it again"
+
+
+class GitMissing(FileNotFoundError):
+    """No git binary is on PATH. A FileNotFoundError, so a caller that handled the crash handles this the same."""
+
+
+def _say_git_missing(kind, value, trace, _previous=sys.excepthook):
+    """Top-level handler: an uncaught GitMissing is one line and exit 2 (cannot check); anything else as before."""
+    if not issubclass(kind, GitMissing):
+        return _previous(kind, value, trace)
+    sys.stdout.flush()
+    print(f"error: {value}", file=sys.stderr)
+    sys.stderr.flush()
+    os._exit(2)
+
+
+sys.excepthook = _say_git_missing  # chains to the hook already set (a distro's crash reporter, say)
+
+
 def console_replace():
     """Make stdout and stderr print a character the console cannot encode as `?`, not crash on it."""
     for stream in (sys.stdout, sys.stderr):
@@ -160,8 +180,11 @@ def read_env(repo):
     if not any(name in own for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")):
         return safe
     bare = {name: value for name, value in safe.items() if name not in KEPT_LOCATION}
-    found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
-                           timeout=GIT_SECONDS, env=bare)
+    try:
+        found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+                               timeout=GIT_SECONDS, env=bare)
+    except FileNotFoundError:
+        raise GitMissing(NO_GIT) from None
     held = os.path.realpath(found.stdout.decode("utf-8", "surrogateescape").strip()) if found.returncode == 0 else None
     if not held:
         return safe
@@ -359,6 +382,8 @@ def git(repo, *args):
         end(True)
     except loop_paths.NotSet as error:
         stop(str(error))
+    except FileNotFoundError:
+        raise GitMissing(NO_GIT) from None
     except subprocess.TimeoutExpired:
         stop(f"cannot check {shown('git ' + ' '.join(args))}: the time the caller allowed is over")
     command = shown(f"git {' '.join(args)}")
