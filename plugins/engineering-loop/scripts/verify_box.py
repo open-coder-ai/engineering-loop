@@ -11,6 +11,7 @@ import errno
 import json
 import os
 import platform
+import select
 import signal
 import socket
 import stat
@@ -19,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 
+import loop_paths
 from loop_md import console_replace
 
 POLICY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "verify_box.json")
@@ -31,7 +33,8 @@ READ = EXECUTE | READ_FILE | READ_DIR
 FILE_ONLY = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV  # the rights a rule on a file (not a folder) holds
 BIND_TCP, CONNECT_TCP = 1, 2
 SCOPE_ABSTRACT_UNIX, SCOPE_SIGNAL = 1, 2
-CLONE_NEWUSER, CLONE_NEWNET = 0x10000000, 0x40000000
+CLONE_NEWUSER, CLONE_NEWNET, CLONE_NEWNS = 0x10000000, 0x40000000, 0x00020000
+MS_BIND, MS_REC, MS_PRIVATE = 4096, 16384, 1 << 18
 PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 38, 22, 2
 SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 1
 # For each machine, the system call conventions a program on it may use: seccomp's arch value, socket()'s number and
@@ -234,36 +237,100 @@ def refusal(rules, home):
     return ""
 
 
-def enter_private_network():
-    """Move into a new user and network namespace with only loopback, up; raise OSError when refused."""
-    import fcntl  # here, not at the top: Windows has none, and available() must answer there
-    uid, gid = os.getuid(), os.getgid()
-    if libc().unshare(ctypes.c_int(CLONE_NEWUSER | CLONE_NEWNET)) != 0:
-        code = ctypes.get_errno()
-        raise OSError(code, os.strerror(code))
+def map_ids(uid, gid):
+    """Map the user and group to themselves in the new user namespace (the only mapping an unprivileged user gets)."""
     for name, text in (("uid_map", f"{uid} {uid} 1"), ("setgroups", "deny"), ("gid_map", f"{gid} {gid} 1")):
         with open(f"/proc/self/{name}", "w", encoding="ascii") as handle:
             handle.write(text)
+
+
+def unshare(flags):
+    """Move this process into new namespaces of those kinds and map the user and group; raise OSError when refused."""
+    uid, gid = os.getuid(), os.getgid()
+    if libc().unshare(ctypes.c_int(flags)) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    map_ids(uid, gid)
+
+
+def enter_private_network():
+    """Move into a new user, network and mount namespace with only loopback, up; raise OSError when refused."""
+    import fcntl  # here, not at the top: Windows has none, and available() must answer there
+    unshare(CLONE_NEWUSER | CLONE_NEWNET | CLONE_NEWNS)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         request = struct.pack("16sh22x", b"lo", 0)
         flags = struct.unpack("16sh22x", fcntl.ioctl(probe, SIOCGIFFLAGS, request))[1]
         fcntl.ioctl(probe, SIOCSIFFLAGS, struct.pack("16sh22x", b"lo", flags | IFF_UP))
 
 
-def private_network_works():
-    """Say whether a private network namespace with loopback up can be made here, tried in a child process."""
+def bind_over(folder, target):
+    """Make folder appear at target, in this mount namespace only; raise OSError when refused."""
+    for source, where, flags in ((None, "/", MS_REC | MS_PRIVATE), (folder, target, MS_BIND)):
+        if libc().mount(source and source.encode(), where.encode(), None, ctypes.c_ulong(flags), None) != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
+
+
+def enter_mount_namespace(folder, target):
+    """Move into a new user and mount namespace (the network stays) and show folder at target."""
+    unshare(CLONE_NEWUSER | CLONE_NEWNS)
+    bind_over(folder, target)
+
+
+def in_child(work):
+    """Say whether work() runs here without an OSError, tried in a child process."""
     try:
         child = os.fork()
     except OSError:
         return False
     if child == 0:
         try:
-            enter_private_network()
+            work()
         except BaseException:  # the child only reports; anything that stops it is a no
             os._exit(1)
         os._exit(0)
     _, status = os.waitpid(child, 0)
     return os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0
+
+
+def private_tmp_works(target):
+    """Say whether this process may show a folder at target in a mount namespace of its own."""
+    return in_child(lambda: enter_mount_namespace(target, target))
+
+
+def private_network_works():
+    """Say whether a private network namespace with loopback up can be made here, tried in a child process."""
+    return in_child(enter_private_network)
+
+
+def clean_up_after(folder):
+    """Fork a watcher that removes folder (and what is in it) once this process, which becomes the command, ends."""
+    pid = os.getpid()
+    if os.fork() != 0:
+        return
+    try:
+        os.setsid()
+        for name in os.listdir("/proc/self/fd"):  # holds nothing the caller waits on: no pipe, no socket
+            try:
+                os.close(int(name))
+            except OSError:
+                continue
+        for number in range(3):
+            os.open(os.devnull, os.O_RDWR)
+        try:
+            watch = select.poll()
+            watch.register(os.pidfd_open(pid), select.POLLIN)
+            watch.poll()
+        except (AttributeError, OSError):
+            while True:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    break
+                select.select([], [], [], 0.2)
+        loop_paths.rmtree(folder, ignore_errors=True)
+    finally:
+        os._exit(0)
 
 
 def restrict(rules, version, stop_tcp):
@@ -390,7 +457,7 @@ def not_stopped(namespace, version, filtered, unix=False, git=("~/.gitconfig",),
     return found
 
 
-def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refused=()):
+def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refused=(), tmp=True):
     """Return the one line the box prints when it is on."""
     if namespace:
         form = "private network, loopback works"
@@ -401,17 +468,19 @@ def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refuse
     sockets = ("; new unix sockets and datagram socketpairs refused, --allow-unix-sockets allows them"
                if filtered and not unix else "")
     missing = "; ".join(not_stopped(namespace, version, filtered, unix, git, refused))
-    return f"{PREFIX}on ({form}{sockets}; Landlock ABI {version}); not stopped: {missing}"
+    temp = "" if tmp else "; no private /tmp here: writes to /tmp itself are refused, TMPDIR names the box's folder"
+    return f"{PREFIX}on ({form}{sockets}{temp}; Landlock ABI {version}); not stopped: {missing}"
 
 
-def private_temp(folder):
-    """Point TMPDIR (and TMP, TEMP where set) and the JVM, which ignores them, at the box's own temp folder."""
+def private_temp(folder, java):
+    """Point TMPDIR (and TMP, TEMP where set) at the box's own temp folder, and the JVM, which ignores them, if java."""
     os.environ["TMPDIR"] = folder
     for name in ("TMP", "TEMP"):
         if name in os.environ:
             os.environ[name] = folder
-    options = os.environ.get("JAVA_TOOL_OPTIONS", "")
-    os.environ["JAVA_TOOL_OPTIONS"] = f"{options} -Djava.io.tmpdir={folder}".lstrip()
+    if java:
+        options = os.environ.get("JAVA_TOOL_OPTIONS", "")
+        os.environ["JAVA_TOOL_OPTIONS"] = f"{options} -Djava.io.tmpdir={folder}".lstrip()
 
 
 def enter(checkout, policy=None, unix=False):
@@ -420,8 +489,11 @@ def enter(checkout, policy=None, unix=False):
     Network: a private namespace whose loopback is up; where that is refused, every IP socket is refused (seccomp)
     and Landlock's TCP rule holds too. Files and signals: Landlock. When the box is not available nothing changes and
     one line says so. New unix sockets are refused unless unix is true (socketpair always works); sockets inherited
-    above stderr are closed. The command's temp folder is a new private one made in the system's (TMPDIR and the
-    JVM's java.io.tmpdir point at it); the system's own is not granted. Raises Unsafe when the checkout or the temp
+    above stderr are closed. The command's temp folder is a new private one made in the system's, removed when the
+    command ends (TMPDIR points at it) and shown at /tmp in a mount namespace of its own, so that a hard-coded /tmp
+    works and the real one is out of reach; where that cannot be done (no namespaces, or the checkout, the cwd or a
+    granted folder is under /tmp) the JVM's java.io.tmpdir points at it instead and /tmp itself is not granted.
+    Raises Unsafe when the checkout or the temp
     folder overlaps a listed secret, or the temp folder lies in a hidden folder of the home folder.
     """
     _, reason = available()
@@ -435,16 +507,32 @@ def enter(checkout, policy=None, unix=False):
     parent = os.path.realpath(tempfile.gettempdir())
     check_places(real, parent, home, secrets)  # before anything is made in it
     private = os.path.realpath(tempfile.mkdtemp(prefix="verify-box-", dir=parent))
+    clean_up_after(private)  # whatever happens next, the folder goes when this process ends
     rules = grants(real, policy, home, version, git, private, os.environ.get("PATH", ""))
     reason = refusal(rules, home)
     if reason:
-        os.rmdir(private)
         return [f"{PREFIX}not available ({reason}); the command ran without it"]
-    private_temp(private)
     close_inherited_sockets()
     namespace = private_network_works()
     if namespace:
         enter_private_network()
+    system = os.path.realpath("/tmp")
+    mounted = False
+    needed = [path for path, _ in rules if path != private] + [os.path.realpath(os.getcwd())]
+    if os.path.isdir(system) and not any(inside(path, system) for path in needed):  # else they would vanish
+        try:
+            if namespace:
+                bind_over(private, system)
+            elif private_tmp_works(system):
+                enter_mount_namespace(private, system)
+            else:
+                raise OSError(errno.EPERM, "no mount namespace")
+            mounted = True
+        except OSError:
+            mounted = False
+    folder = system if mounted and parent == system else private  # the path the command can still reach it at
+    rules = [(folder if path == private else path, rights) for path, rights in rules]
+    private_temp(folder, java=not mounted)
     restrict(rules, version, stop_tcp=not namespace)
     try:
         filter_sockets(FAMILIES[namespace] + ((AF_UNIX,) if unix else ()), any_pair=unix)
@@ -452,7 +540,7 @@ def enter(checkout, policy=None, unix=False):
     except OSError:
         filtered = False
     return [line(namespace, version, filtered, unix, [shown(path, home) for path in git],
-                 [shown(path, home) for path in refused])]
+                 [shown(path, home) for path in refused], mounted)]
 
 
 def main(argv=None):

@@ -45,7 +45,7 @@
     ".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".config/gh", ".npmrc", ".docker/config.json",
     ".kube", ".cargo/credentials.toml", ".m2/settings.xml", ".gradle/gradle.properties",
     ".config/git/credentials", ".cache/git", ".config/gcloud", ".pypirc", ".config/github-copilot",
-    ".config/hub", ".local/share/keyrings"
+    ".config/hub", ".local/share/keyrings", ".password-store", ".azure", ".config/glab-cli"
   ],
   "secret_words": ["token", "tokens", "credential", "credentials", "secret", "secrets"],
   "secret_names": [".gitlab_token", ".github_token", ".gh_token", ".npm_token", "access_token", ".access_token",

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -27,7 +28,7 @@ PATCHED = ("import sys; sys.path.insert(0, {scripts!r}); import verify_box; {pat
 LANDLOCK_TCP = "verify_box.private_network_works = lambda: False"
 UNAVAILABLE = "verify_box.available = lambda: (False, 'stubbed: no Landlock')"
 HOME_FOLDERS = (".ssh", ".aws", ".gnupg", ".config/gh", ".kube", ".cache/git", ".config/gcloud",
-                ".config/github-copilot", ".local/share/keyrings")
+                ".config/github-copilot", ".local/share/keyrings", ".password-store", ".azure", ".config/glab-cli")
 
 
 def results(text):
@@ -66,9 +67,11 @@ def listener():
 class Layout(unittest.TestCase):
     """A checkout, a temp folder, a home folder and a folder outside all three, none inside another."""
 
+    BASE_DIR = None  # where the base folder is made (the system's temp folder unless a test class says)
+
     def setUp(self):
         """Lay the folders out under one base folder that the box does not grant."""
-        self.base = os.path.realpath(tempfile.mkdtemp())
+        self.base = os.path.realpath(tempfile.mkdtemp(dir=self.BASE_DIR))
         self.addCleanup(shutil.rmtree, self.base, True)
         for name in ("checkout", "tmp", "home", "outside"):
             os.makedirs(os.path.join(self.base, name))
@@ -77,6 +80,13 @@ class Layout(unittest.TestCase):
         self.env = {**os.environ, "HOME": self.home, "TMPDIR": os.path.join(self.base, "tmp")}
         for name in ("PYTHONPATH", "GIT_CONFIG_GLOBAL"):
             self.env.pop(name, None)
+
+    def tmp_shown(self, namespace):
+        """Say whether the box shows its own folder at /tmp here: not when the checkout is under /tmp (it would vanish)."""
+        system = os.path.realpath("/tmp")
+        if verify_box.inside(self.base, system):
+            return False
+        return verify_box.private_network_works() if namespace else verify_box.private_tmp_works(system)
 
     def run_command(self, words, boxed=True, patch=None, cwd=None, checkout=None, options=()):
         """Run words in the checkout, in the box (through a patch when given) or not; return the result."""
@@ -141,7 +151,7 @@ class Stops(Layout):
             handle.write("c")
         actions = [f"read:{os.path.join(self.home, path)}" for path in policy["secrets"]]
         met = self.probe(*actions, f"read:{cache}", f"read:{self.home}")
-        self.assertEqual(len(actions), 19)
+        self.assertEqual(len(actions), 22)
         for action in actions + [f"read:{self.home}"]:
             self.assertIn("PermissionError", met[action], action)
         self.assertEqual(met[f"read:{cache}"], "done")  # a listed cache stays readable
@@ -163,11 +173,12 @@ class PrivateTemp(Layout):
 
     def test_tmpdir_names_a_new_private_folder_made_in_the_temp_folder_the_caller_had(self):
         parent = os.path.join(self.base, "tmp")
-        first, second = self.box_tmpdir(), self.box_tmpdir()
-        for folder in (first, second):
+        first, second = [self.run_command(["sh", "-c", 'printf "%s %s" "$TMPDIR" "$(stat -c %a "$TMPDIR")"']).stdout
+                         for _ in range(2)]
+        for folder, mode in (first.split(), second.split()):
             self.assertEqual(os.path.dirname(folder), parent)
             self.assertTrue(os.path.basename(folder).startswith("verify-box-"), folder)
-            self.assertEqual(os.stat(folder).st_mode & 0o777, 0o700)
+            self.assertEqual(mode, "700")
         self.assertNotEqual(first, second)
 
     def test_a_command_writes_in_its_temp_folder_and_not_in_the_folder_that_was_made_in(self):
@@ -209,6 +220,139 @@ class PrivateTemp(Layout):
         result = self.run_command([sys.executable, "-c", "print('ran')"], patch=refuse)
         self.assertEqual((result.returncode, result.stdout), (2, ""))
         self.assertIn("error: cannot check: the verify box could not be set up", result.stderr)
+
+
+@unittest.skipUnless(READY, NOT_HERE)
+class HardCodedTmp(Layout):
+    """Where it can be done the box shows its own temp folder at /tmp, so a hard-coded /tmp works and the real one
+    is out of reach; elsewhere /tmp is refused and the line says so."""
+
+    BASE_DIR = "/var/tmp" if os.path.isdir("/var/tmp") and os.access("/var/tmp", os.W_OK) else None
+
+    def setUp(self):
+        """Skip where the checkout would be under /tmp, which the box then leaves alone."""
+        super().setUp()
+        if verify_box.inside(self.base, os.path.realpath("/tmp")):
+            self.skipTest("no writable folder outside /tmp to make the checkout in")
+        self.marker = f"verify-box-test-{os.getpid()}"
+        self.real = os.path.join("/tmp", self.marker)
+        with open(self.real, "w", encoding="utf-8") as handle:
+            handle.write("real")
+        self.addCleanup(lambda: os.path.exists(self.real) and os.remove(self.real))
+
+    def forms(self):
+        """Return the patches (None: the namespace form) of the forms that can show a folder at /tmp here."""
+        system = os.path.realpath("/tmp")
+        found = [LANDLOCK_TCP] if verify_box.private_tmp_works(system) else []
+        return found + ([None] if verify_box.private_network_works() else [])
+
+    def test_a_hard_coded_tmp_path_is_written_in_the_boxs_folder_and_the_real_tmp_stays_out_of_reach(self):
+        forms = self.forms()
+        if not forms:
+            self.skipTest("this machine allows no mount namespace")
+        script = (f"echo x > /tmp/{self.marker}-new && echo wrote; ls /tmp; cat /tmp/{self.marker} 2>&1; "
+                  f'test "$(ls /tmp)" = "{self.marker}-new" && echo only-ours')
+        for patch in forms:
+            result = self.run_command(["sh", "-c", script], patch=patch)
+            self.assertEqual(result.stdout.split("\n")[0], "wrote", (patch, result.stderr))
+            self.assertIn("only-ours", result.stdout, patch)
+            self.assertNotIn("real", result.stdout, patch)
+            self.assertFalse(os.path.exists(f"/tmp/{self.marker}-new"), patch)
+            self.assertNotIn("no private /tmp", result.stderr, patch)
+
+    def test_tmpdir_is_tmp_when_the_callers_temp_folder_was_tmp_and_no_jvm_option_is_added(self):
+        forms = self.forms()
+        if not forms:
+            self.skipTest("this machine allows no mount namespace")
+        self.env["TMPDIR"] = "/tmp"
+        self.env.pop("JAVA_TOOL_OPTIONS", None)
+        for patch in forms:
+            result = self.run_command(["sh", "-c", 'printf "%s|%s" "$TMPDIR" "$JAVA_TOOL_OPTIONS"'], patch=patch)
+            self.assertEqual(result.stdout, "/tmp|", patch)
+
+    def test_a_java_program_using_tmp_runs_in_the_box(self):
+        forms = self.forms()
+        if shutil.which("java") is None or not forms:
+            self.skipTest("no java here, or no mount namespace")
+        with open(os.path.join(self.checkout, "J.java"), "w", encoding="utf-8") as handle:
+            handle.write("public class J { public static void main(String[] a) throws Exception {"
+                         " java.nio.file.Files.createTempFile(java.nio.file.Paths.get(\"/tmp\"), \"x\", \"y\");"
+                         " System.out.println(\"ok\"); } }\n")
+        self.env["TMPDIR"] = "/tmp"
+        self.env.pop("JAVA_TOOL_OPTIONS", None)
+        for patch in forms:
+            result = self.run_command(["java", "J.java"], patch=patch)
+            self.assertEqual((result.returncode, result.stdout), (0, "ok\n"), (patch, result.stderr))
+
+    def test_where_no_folder_can_be_shown_the_line_says_so_and_tmp_is_refused_and_the_jvm_is_pointed_at_the_folder(self):
+        patch = LANDLOCK_TCP + "; verify_box.private_tmp_works = lambda target: False"
+        self.env.pop("JAVA_TOOL_OPTIONS", None)
+        script = f'echo x > /tmp/{self.marker}-new || echo refused; printf "%s" "$JAVA_TOOL_OPTIONS"'
+        result = self.run_command(["sh", "-c", script], patch=patch)
+        self.assertEqual(result.stdout.split("\n")[0], "refused", result.stderr)
+        self.assertTrue(result.stdout.split("\n")[1].startswith("-Djava.io.tmpdir="), result.stdout)
+        self.assertEqual(result.stderr.splitlines()[0],
+                         verify_box.line(False, verify_box.abi(), True, git=[], tmp=False))
+
+    def test_a_checkout_under_tmp_is_left_visible_and_the_line_says_tmp_is_not_private(self):
+        under = os.path.realpath(tempfile.mkdtemp(dir="/tmp"))
+        self.addCleanup(shutil.rmtree, under, True)
+        result = self.run_command(["sh", "-c", "pwd"], checkout=under, cwd=under)
+        self.assertEqual((result.returncode, result.stdout), (0, under + "\n"), result.stderr)
+        self.assertIn("no private /tmp here", result.stderr)
+
+
+@unittest.skipUnless(READY, NOT_HERE)
+class Cleanup(Layout):
+    """The box's temp folder goes when the command ends, with what is in it, whatever way the box ends."""
+
+    def folders(self):
+        """Return the box's folders now in the caller's temp folder."""
+        return [name for name in os.listdir(os.path.join(self.base, "tmp")) if name.startswith("verify-box-")]
+
+    def gone(self, most=0):
+        """Wait until at most that many folders are left: the watcher runs after the command, and a long wait only
+        means a slow machine, so the limit is far past any run and is no assertion about speed."""
+        for _ in range(2400):
+            if len(self.folders()) <= most:
+                return
+            time.sleep(0.05)
+        self.fail(f"folders left: {self.folders()}")
+
+    def test_the_folder_is_removed_with_its_contents_after_the_command_ends(self):
+        result = self.run_command(["sh", "-c", 'echo x > "$TMPDIR/a"; mkdir "$TMPDIR/d"; echo x > "$TMPDIR/d/b"; '
+                                               'ls "$TMPDIR" | wc -l'])
+        self.assertEqual(result.stdout.strip(), "2", result.stderr)
+        self.gone()
+
+    def test_the_folder_is_removed_when_the_box_stops_before_the_command(self):
+        result = self.run_command(["true"], patch="verify_box.restrict = lambda *a, **k: 1 / 0")
+        self.assertNotEqual(result.returncode, 0)
+        self.gone()
+
+    def test_the_folder_is_removed_when_the_box_is_not_available_for_the_home_folder(self):
+        self.env["HOME"] = os.path.join(self.checkout, "home")
+        os.makedirs(self.env["HOME"])
+        self.run_command(["true"])
+        self.gone()
+
+    def test_the_watcher_holds_nothing_the_caller_waits_for(self):
+        result = self.run_command(["sh", "-c", "echo out; echo err >&2"])
+        self.assertEqual(result.stdout, "out\n")  # run() returned: the pipes were closed
+        self.gone()
+
+    def test_two_runs_at_once_keep_their_own_folders_until_each_ends(self):
+        first = subprocess.Popen([sys.executable, BOX, "--checkout", self.checkout, "--", "sh", "-c",
+                                  'echo up; read x; test -d "$TMPDIR" && echo kept'], stdin=subprocess.PIPE,
+                                 stdout=subprocess.PIPE, text=True, env=self.env, cwd=self.checkout)
+        self.addCleanup(first.kill)
+        self.assertEqual(first.stdout.readline(), "up\n")
+        self.run_command(["true"])  # a second run starts and ends while the first is live
+        self.gone(most=1)  # the second run's watcher may still be on its way
+        self.assertEqual(len(self.folders()), 1)
+        self.assertEqual(first.communicate("go\n")[0], "kept\n")
+        first.wait()
+        self.gone()
 
 
 @unittest.skipUnless(READY, NOT_HERE)
@@ -289,12 +433,13 @@ class Network(Layout):
             self.skipTest("a private network namespace is refused here; the Landlock form is tested below")
         result = self.run_command([sys.executable, "probe.py", "own_server:"])
         self.assertEqual(json.loads(result.stdout), {"own_server:": "done"})
-        self.assertEqual(result.stderr, verify_box.line(True, verify_box.abi(), True, git=[]) + "\n")
+        self.assertEqual(result.stderr, verify_box.line(True, verify_box.abi(), True, git=[], tmp=self.tmp_shown(True)) + "\n")
 
     def test_without_it_every_ip_socket_is_refused_loopback_too_and_the_line_says_so(self):
         result = self.run_command([sys.executable, "probe.py", "own_server:"], patch=LANDLOCK_TCP)
         self.assertIn("PermissionError", json.loads(result.stdout)["own_server:"])
-        self.assertEqual(result.stderr, verify_box.line(False, verify_box.abi(), True, git=[]) + "\n")
+        self.assertEqual(result.stderr,
+                         verify_box.line(False, verify_box.abi(), True, git=[], tmp=self.tmp_shown(False)) + "\n")
 
     def forms(self):
         """Return the patches for the forms this machine can run: the Landlock one always, the namespace one if made."""
@@ -864,7 +1009,7 @@ class Policy(unittest.TestCase):
 
     def test_no_grant_holds_a_secret_and_every_grant_says_why(self):
         policy = verify_box.load_policy()
-        self.assertEqual(len(policy["secrets"]), 19)
+        self.assertEqual(len(policy["secrets"]), 22)
         for entry in policy["home_read"] + policy["home_write"]:
             self.assertTrue(entry["why"], entry)
             for secret in policy["secrets"]:
