@@ -70,7 +70,7 @@ def parse_block(line):
 def changed_files(repo, base, head):
     """Return the files the task changed: base to head, or base to the working tree and untracked non-build files."""
     revisions = [base, head] if head else [base]
-    files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", *revisions))
+    files = set(git(repo, "diff", "--name-only", "--no-renames", "-z", "--end-of-options", *revisions))
     if not head:
         files.update(untracked(repo))
     return sorted(files)

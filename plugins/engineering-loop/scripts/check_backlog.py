@@ -1,20 +1,23 @@
 """Check a project folder (brief, rules, decisions, backlog), approve it with file hashes, verify the approval."""
 import argparse
 import datetime
+import errno
 import hashlib
 import json
 import math
 import os
 import posixpath
 import re
+import stat
 import sys
+import unicodedata
 from html.parser import HTMLParser
 
 import backlog_design
 import backlog_runs_on
 import loop_paths
 import person_step
-from loop_md import console_replace, read_text, section, stop, table_rows, write_atomic
+from loop_md import MAX_BYTES, console_replace, read_text, section, stop, table_rows, write_atomic
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILES = ("brief.md", "rules.md", "decisions.md", "backlog.md", "preflight.md", "human-checks.md")
@@ -28,6 +31,13 @@ APPROVAL = "approval.json"
 SETTINGS = "engineering-loop.md"
 AREAS = ("api", "ui", "data", "security", "infra", "dependencies", "ai", "docs")
 PACK_CAP = 800  # the largest real pack folder (skills/rules/checks, 8 entries) times 100
+WALK_CAP = 10_000  # entries in one walk, run files not counted; 2,000 seen in review, and the record stays readable
+HASH_CAP = 2 ** 30  # bytes hashed in one walk: 1 GiB, read in pieces (a 20 MB video seen in review)
+MOCK_CAP = 8 * 2 ** 20  # a mock is parsed whole: 8 MB of tags parse in about 3 s (a 3 MB mock seen in review)
+MOVE_OUT = "the project folder holds plan text, so move large or generated files (images, videos, exports) out of it"
+FD_WALK = all(hasattr(os, name) for name in ("O_DIRECTORY", "O_NOFOLLOW")) and os.scandir in os.supports_fd \
+    and os.open in os.supports_dir_fd  # folders can be opened and listed by descriptor (not on Windows)
+UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
 PACK_SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 SECTIONS = {
     "brief.md": ("Goal", "Users", "Goals", "Not doing", "Milestones"),
@@ -66,10 +76,97 @@ WRAPPERS = ("command", "xargs", "nice", "sudo", "doas", "su", "timeout", "exec",
             "ionice", "chroot", "find", "busybox", "watch", "parallel", "eval", "source", ".", "builtin", "script")
 
 
-def sha256(path):
-    """Return the sha256 of a file, with line endings read as LF so a checkout on Windows hashes the same."""
-    with open(path, "rb") as handle:
-        return hashlib.sha256(handle.read().replace(b"\r\n", b"\n")).hexdigest()
+HIDDEN = ("Cc", "Cf", "Zl", "Zp")  # control, format (bidi marks, zero-width), line and paragraph separators
+
+
+def shown(text):
+    """Return text with each control, format (bidi, zero-width) and separator character written as an escape.
+
+    A file name then cannot forge an output line, move the cursor or reorder what is printed.
+    """
+    return "".join(c.encode("unicode_escape").decode("ascii") if unicodedata.category(c) in HIDDEN else c
+                   for c in str(text))
+
+
+def opened(path, entry=None, dir_fd=None):
+    """Return (descriptor, fstat) of a regular file, opened without following a link or blocking; else stop.
+
+    dir_fd, the walk's open folder, makes the open relative to it, so no folder above the file can be swapped.
+    entry, the listing's DirEntry, must name the file that was opened: its lstat is taken just before the open, and a
+    file swapped for another file in between is refused (st_dev and st_ino both compared).
+    """
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        descriptor = os.open(path, flags) if dir_fd is None else os.open(entry.name, flags, dir_fd=dir_fd)
+        info = os.fstat(descriptor)
+    except OSError as error:
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    if not stat.S_ISREG(info.st_mode):
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: not a regular file")
+    try:
+        listed = entry.stat(follow_symlinks=False) if entry is not None else None
+        listed_inode = (listed.st_ino or entry.inode()) if listed is not None else 0
+    except OSError:
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: it changed while it was read")
+    different_device = listed is not None and listed.st_dev and info.st_dev and listed.st_dev != info.st_dev
+    if different_device or (listed_inode and info.st_ino and listed_inode != info.st_ino):  # lstat's, as fstat's
+        os.close(descriptor)
+        stop(f"cannot check {shown(path)}: it changed while it was read")
+    return descriptor, info
+
+
+def over_hash_cap(budget, path):
+    """Stop (cannot check) naming the folder, the cap, the file the walk was at and what to move out."""
+    stop(f"cannot check {shown(budget['root'])}: its files pass {HASH_CAP // 2 ** 30} GiB (the walk was at "
+         f"{shown(path)}); {MOVE_OUT}")
+
+
+def sha256(path, entry=None, budget=None, dir_fd=None):
+    """Return the sha256 of a regular file, with line endings read as LF so a checkout on Windows hashes the same.
+
+    The file is read as a stream of 1 MB pieces, so its size costs no memory. budget, {"left": bytes, "root": folder},
+    holds the bytes one walk may still hash; past it the walk stops (cannot check), before reading a file whose size
+    alone passes it (a sparse file of a terabyte is never read).
+    """
+    descriptor, info = opened(path, entry, dir_fd)
+    digest, carry = hashlib.sha256(), b""
+    try:
+        if budget is not None and info.st_size > budget["left"]:
+            over_hash_cap(budget, path)
+        while chunk := os.read(descriptor, 1 << 20):
+            if budget is not None:
+                budget["left"] -= len(chunk)
+                if budget["left"] < 0:
+                    over_hash_cap(budget, path)
+            chunk = carry + chunk
+            carry = b"\r" if chunk.endswith(b"\r") else b""
+            digest.update(chunk[:len(chunk) - len(carry)].replace(b"\r\n", b"\n"))
+    except OSError as error:
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    finally:
+        os.close(descriptor)
+    digest.update(carry)
+    return digest.hexdigest()
+
+
+def read_bytes(path):
+    """Return a mock's bytes; stop (cannot check) when it is not a regular file or is over MOCK_CAP (it is parsed)."""
+    descriptor, _ = opened(path)
+    chunks, size = [], 0
+    try:
+        while size <= MOCK_CAP and (chunk := os.read(descriptor, min(1 << 20, MOCK_CAP + 1 - size))):
+            chunks.append(chunk)
+            size += len(chunk)
+    except OSError as error:
+        stop(f"cannot read {shown(path)}: {error.strerror}")
+    finally:
+        os.close(descriptor)
+    if size > MOCK_CAP:
+        stop(f"cannot check {shown(path)}: a mock is parsed whole, and this one is over "
+             f"{MOCK_CAP // 2 ** 20} MB; cut it down or split it")
+    return b"".join(chunks)
 
 
 def folder_of(path):
@@ -81,22 +178,27 @@ def folder_of(path):
 
 
 def tracked_files(folder):
-    """Return ({relative path: sha256} of every regular file but the run's own, the symbolic links found)."""
-    found, links = {}, []
-    for root, dirs, names in os.walk(folder):
-        links += [os.path.relpath(os.path.join(root, name), folder).replace(os.sep, "/")
-                  for name in dirs + names if os.path.islink(os.path.join(root, name))]
-        for name in names:
-            full = os.path.join(root, name)
-            rel = os.path.relpath(full, folder).replace(os.sep, "/")
-            if rel not in RUN_FILES and not os.path.islink(full):
-                found[rel] = sha256(full)
+    """Return ({relative path: sha256} of every regular file but the run's own, the symbolic links found).
+
+    A link is listed, never followed or read (a 'not read:' line); a pipe, socket or device stops (cannot check).
+    """
+    found, links, budget = {}, [], {"left": HASH_CAP, "root": folder}
+    for root, pinned, dirs, names in walk_pinned(folder, skip=RUN_FILES):
+        for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
+            rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
+            if entry.is_symlink():
+                print(f"not read: {shown(rel)}: a symbolic link", file=sys.stderr)
+                links.append(rel)
+            elif other and not entry.is_file(follow_symlinks=False):
+                stop(f"cannot check {shown(entry.path)}: not a regular file (a pipe, a socket or a device)")
+            elif other and rel not in RUN_FILES:
+                found[rel] = sha256(entry.path, entry, budget, pinned)
     return dict(sorted(found.items())), sorted(links)
 
 
 def link_findings(links):
     """Return one finding per symbolic link found in the project folder."""
-    return [f"{name}: symbolic links are not allowed in the project folder" for name in links]
+    return [f"{shown(name)}: symbolic links are not allowed in the project folder" for name in links]
 
 
 def preflight_field(text, name):
@@ -325,16 +427,101 @@ def pack_entries(pack_dir):
         project = os.path.dirname(pack_dir)
         target, root = os.path.realpath(pack_dir), os.path.realpath(project)
         if target != root and not target.startswith(root + os.sep):
-            stop(f"cannot check {pack_dir}: it is a link out of {project}")
-    kept, count = [], 0
-    with os.scandir(pack_dir) as entries:
-        for entry in entries:
-            count += 1
-            if count > PACK_CAP:
-                stop(f"cannot check {pack_dir}: more than {PACK_CAP} entries")
-            if entry.name.endswith(".md"):
+            stop(f"cannot check {shown(pack_dir)}: it is a link out of {shown(project)}")
+    return sorted((entry for entry in listed(pack_dir) if entry.name.endswith(".md")), key=lambda entry: entry.name)
+
+
+def listed(directory, count=None, root=None, skip=(), label=None):
+    """Return a folder's entries in listing order; stop (cannot check) past the cap or when it cannot be read.
+
+    Alone it lists one folder against PACK_CAP. In a walk, count (a one-item list) carries the entries seen under root
+    against WALK_CAP; the names in skip (the run's own files) are not counted, so the run never pushes an approved
+    folder over the cap. directory may be an open folder's descriptor; label then names it in messages.
+    """
+    count, cap = ([0], PACK_CAP) if count is None else (count, WALK_CAP)
+    kept = []
+    try:
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                count[0] += entry.name not in skip
+                if count[0] > cap:
+                    where = f"{shown(root)}: more than {cap} entries in it and its folders; {MOVE_OUT}" if root else \
+                        f"{shown(directory)}: more than {cap} entries; a pack folder holds one .md file per pack"
+                    stop(f"cannot check {where}")
                 kept.append(entry)
-    return sorted(kept, key=lambda entry: entry.name)
+    except OSError as error:
+        stop(f"cannot check {shown(label or directory)}: {error.strerror}")
+    return kept
+
+
+class Entry:
+    """A DirEntry listed through a folder's descriptor, with the path it has under the walk's top folder."""
+
+    def __init__(self, entry, path):
+        self.entry, self.name, self.path = entry, entry.name, path
+
+    def __getattr__(self, name):
+        return getattr(self.entry, name)
+
+
+def descended(parent, entry):
+    """Return the descriptor of a folder opened inside the parent's, never through a link; stop if it was swapped."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    try:
+        return os.open(entry.name, flags, dir_fd=parent)
+    except OSError as error:
+        why = "it changed while it was read" if error.errno in (errno.ELOOP, errno.ENOTDIR, errno.ENOENT) \
+            else error.strerror
+        stop(f"cannot check {shown(entry.path)}: {why}")
+
+
+def walk_pinned(top, skip=()):
+    """Yield (folder, descriptor or None, folder entries, other entries) top-down, never into a link, capped by listed.
+
+    Where folders can be opened (FD_WALK) each folder is opened inside its parent's descriptor without following a
+    link, and listed through that descriptor, so a folder swapped for a link after its parent was listed is refused
+    and a file opened with dir_fd cannot come from outside the folder. Elsewhere the walk is by path and the
+    descriptor is None. skip names entries of top that are not counted against the cap.
+    """
+    count, frames = [0], []  # a frame is [folder, descriptor, iterator over its folders still to enter]
+    try:
+        try:
+            frames.append([top, os.open(top, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+                           if FD_WALK else None, None])
+        except OSError as error:
+            stop(f"cannot check {shown(top)}: {error.strerror}")
+        while frames:
+            frame = frames[-1]
+            if frame[2] is None:
+                folder, descriptor = frame[0], frame[1]
+                dirs, names = [], []
+                for found in listed(folder if descriptor is None else descriptor, count, top,
+                                    skip if len(frames) == 1 else (), label=folder):
+                    found = found if descriptor is None else Entry(found, os.path.join(folder, found.name))
+                    try:
+                        is_dir = found.is_dir()
+                    except OSError:
+                        is_dir = False
+                    (dirs if is_dir else names).append(found)
+                frame[2] = iter([entry for entry in dirs if not entry.is_symlink()])
+                yield folder, descriptor, dirs, names
+            entry = next(frame[2], None)
+            if entry is None:
+                frames.pop()
+                if frame[1] is not None:
+                    os.close(frame[1])
+                continue
+            frames.append([entry.path, descended(frame[1], entry) if FD_WALK else None, None])
+    finally:
+        for frame in frames:
+            if frame[1] is not None:
+                os.close(frame[1])
+
+
+def walked(top, skip=()):
+    """Yield (folder, folder entries, other entries) top-down as os.walk does, never into a link, capped by listed."""
+    for folder, _, dirs, names in walk_pinned(top, skip):
+        yield folder, dirs, names
 
 
 def pack_findings(folder):
@@ -344,16 +531,16 @@ def pack_findings(folder):
     for entry in pack_entries(pack_dir) if os.path.isdir(pack_dir) else []:
         name = entry.name
         if not entry.is_file(follow_symlinks=False):
-            print(f"not read: checks/{name}: not a regular file", file=sys.stderr)
+            print(f"not read: checks/{shown(name)}: not a regular file", file=sys.stderr)
             what = ("symbolic links are not allowed in the project folder" if entry.is_symlink() else
                     "is a directory, not a pack file" if entry.is_dir(follow_symlinks=False) else
                     "is not a regular file (a pipe or a device), so it was not read")
-            findings.append(f"checks/{name}: {what}")
+            findings.append(f"checks/{shown(name)}: {what}")
             continue
         names.add(name[: -len(".md")])
         text = read_text(os.path.join(pack_dir, name))
         have = {line[3:].strip().lower() for line in text.splitlines() if line.startswith("## ")}
-        findings += [f"checks/{name}: section '## {title}' is missing (a pack has {', '.join(PACK_SECTIONS)})"
+        findings += [f"checks/{shown(name)}: section '## {title}' is missing (a pack has {', '.join(PACK_SECTIONS)})"
                      for title in PACK_SECTIONS if title.lower() not in have]
     return findings, names
 
@@ -603,15 +790,14 @@ def mock_findings(folder, screen, mock):
     full = os.path.join(folder, *path.split("/"))
     parts = path.split("/")
     if not path.startswith(DESIGN_DIR + "/") or ".." in parts or not MOCK_NAME.fullmatch(parts[-1]):
-        return [f"{DESIGN}: {screen} Mock '{mock}' is not an .html file under {DESIGN_DIR}/"]
+        return [f"{DESIGN}: {screen} Mock '{shown(mock)}' is not an .html file under {DESIGN_DIR}/"]
     if through_link(folder, path) or not os.path.isfile(full):
-        return [f"{DESIGN}: {screen} Mock '{mock}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
+        return [f"{DESIGN}: {screen} Mock '{shown(mock)}' is not a file ({DESIGN_DIR}/ holds no such regular file)"]
     inner = os.path.join(folder, DESIGN_DIR)
-    siblings = {name for name in os.listdir(inner)
-                if MOCK_NAME.fullmatch(name) and os.path.isfile(os.path.join(inner, name))}
-    with open(full, "rb") as handle:
-        text = handle.read().decode("utf-8", errors="replace")
-    return [f"{path}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
+    siblings = {entry.name for entry in listed(inner, [0], inner)
+                if MOCK_NAME.fullmatch(entry.name) and os.path.isfile(entry.path)}
+    text = read_bytes(full).decode("utf-8", errors="replace")
+    return [f"{shown(path)}: the mock of {screen} {why}" for why in mock_problems(text, siblings)]
 
 
 def flow_findings(text, goals, known):
@@ -704,14 +890,17 @@ def design_findings(folder, goals, items):
     inner = os.path.join(folder, DESIGN_DIR)
     if os.path.islink(inner):
         found.append(f"{DESIGN_DIR}: symbolic links are not allowed in the project folder")
-    for root, dirs, names in [] if os.path.islink(inner) else os.walk(inner):
-        for name in dirs + names:
-            full = os.path.join(root, name)
-            rel = os.path.relpath(full, folder).replace(os.sep, "/")
-            if os.path.islink(full):
-                found.append(f"{rel}: symbolic links are not allowed in the project folder")
-            elif os.path.isfile(full) and rel not in named:
-                found.append(f"{rel}: named by the Mock of no screen")
+    for root, dirs, names in [] if os.path.islink(inner) or not os.path.isdir(inner) else walked(inner):
+        for entry, other in [(entry, False) for entry in dirs] + [(entry, True) for entry in names]:
+            rel = os.path.relpath(entry.path, folder).replace(os.sep, "/")
+            if entry.is_symlink():
+                print(f"not read: {shown(rel)}: a symbolic link", file=sys.stderr)
+                found.append(f"{shown(rel)}: symbolic links are not allowed in the project folder")
+            elif other and not entry.is_file(follow_symlinks=False):
+                print(f"not read: {shown(rel)}: not a regular file", file=sys.stderr)
+                found.append(f"{shown(rel)}: is not a regular file (a pipe, a socket or a device), so it was not read")
+            elif other and rel not in named:
+                found.append(f"{shown(rel)}: named by the Mock of no screen")
     return found + flow_findings(text, goals, known) + item_screen_findings(items, known)
 
 
@@ -809,9 +998,6 @@ def agent_signal():
     return None
 
 
-UNSAFE = re.compile("[\x00-\x1f\x7f\x85\u2028\u2029]")
-
-
 GUARD_LABEL = re.compile(  # the whole line: a list marker, the label, a separator or none, one value word, nothing else
     r"^[ \t]*[-*+>#]*[ \t]*guard[\s_-]*scan(?:[\s_-]*required)?[ \t]*[:=]?[ \t]*"
     r"(?:[\[`]*(?:report|enforce|off|yes|no)[\]`]*|\[(?:report \| enforce \| off|yes \| no)\])[ \t]*$", re.IGNORECASE)
@@ -901,10 +1087,13 @@ def approve(path, who, words=None):
     record = {"approved_by": who.strip(), "approved_at": datetime.datetime.now().astimezone().isoformat(
         timespec="seconds"), "phase": phase.group(1).strip().strip('"') if phase else "single",
         "files": files}
-    target = os.path.join(folder, APPROVAL)
+    target, content = os.path.join(folder, APPROVAL), json.dumps(record, indent=2) + "\n"
+    if len(content.encode("utf-8")) > MAX_BYTES:  # verify-approval reads the record whole: never write one it refuses
+        stop(f"cannot approve {shown(folder)}: the approval record would be over {MAX_BYTES // 2 ** 20} MB "
+             f"({len(files)} files), more than verify-approval reads; {MOVE_OUT}")
     if not os.path.exists(target):
         open(target, "a", encoding="utf-8").close()
-    write_atomic(target, json.dumps(record, indent=2) + "\n")
+    write_atomic(target, content)
     print(f"approved: {APPROVAL} written in {folder} ({len(record['files'])} file(s) hashed)")
     write_atomic(settings, text)
     print(f"settings: {len(lines)} line(s) written in {settings}, nothing committed")
@@ -926,10 +1115,10 @@ def approval_findings(folder):
         raise ValueError(f"{target} is not an approval record (no 'files' hashes)") from None
     now, links = tracked_files(folder)
     findings = link_findings(links)
-    findings += [f"{name} was approved and is now missing" for name in approved if name not in now]
-    findings += [f"{name} was changed after approval" for name in approved
+    findings += [f"{shown(name)} was approved and is now missing" for name in approved if name not in now]
+    findings += [f"{shown(name)} was changed after approval" for name in approved
                  if name in now and now[name] != approved[name]]
-    findings += [f"{name} was added after approval" for name in now if name not in approved]
+    findings += [f"{shown(name)} was added after approval" for name in now if name not in approved]
     return findings
 
 
