@@ -128,6 +128,18 @@ class FixRoundFiles(RepoCase):
         code, out = self.check(declared=("src/report.py", "docs/notes.md"))
         self.assertEqual((code, out), (0, ""))
 
+    def test_a_file_declared_only_by_another_task_is_not_listed(self):
+        write(self.repo, "src/billing.py", "b = 1\n")
+        write(self.repo, "src/report.py", "x = 2\n")
+        code, out = self.check()
+        self.assertIn("src/billing.py", out)
+        with open(self.plan, "a", encoding="utf-8") as handle:
+            handle.write("\n### T02: billing\n- Sizing: files [1: src/billing.py] · module [src] · public interface [no] "
+                         "· data or migration [no] · config or CI [no] → [small]\n\n### T03: broken\n- Sizing: files\n")
+        code, out, err = run_script("check_fix_round.py", self.plan, "T01", "--base", self.base, "--repo", self.repo,
+                                    "--findings", self.findings)
+        self.assertEqual((code, out, err), (0, "", ""))
+
     def test_a_new_untracked_file_is_listed(self):
         write(self.repo, "src/new_module.py", "n = 1\n")
         code, out = self.check()

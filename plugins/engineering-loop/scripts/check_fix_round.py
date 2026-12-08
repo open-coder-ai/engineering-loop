@@ -1,11 +1,13 @@
 """List the files a fix round changed that no finding names and the task's plan entry does not declare."""
 import argparse
+import contextlib
+import io
 import os
 import re
 import sys
 
 from check_dependencies import CannotCheck
-from check_sizing import parse_block, sizing_line
+from check_sizing import parse_block, sizing_line, task_id
 from check_tool_configs import changes, declared_matcher, pair_moves
 from loop_md import console_replace, read_text, shown, stop
 
@@ -53,6 +55,20 @@ def unexplained(files, words, declares):
     return found
 
 
+def declared_files(plan_text, task):
+    """Return the files every task's sizing block of the plan declares; the checked task's block must be usable."""
+    found = list(parse_block(sizing_line(plan_text, task))["files"])
+    for line in plan_text.splitlines():
+        other = task_id(line)
+        if other and other != task.upper():
+            try:
+                with contextlib.redirect_stderr(io.StringIO()):
+                    found += parse_block(sizing_line(plan_text, other))["files"]
+            except SystemExit:
+                pass  # another task's unusable block declares nothing; check_sizing reports it for that task
+    return found
+
+
 def label(entry):
     """Return how a path is written in the line: a rename shows both paths, a delete says so."""
     status, old_path, new_path = entry
@@ -90,7 +106,7 @@ def main(argv=None):
     if not args.findings and not args.output:
         stop("name what the round answers: --findings FILE or --output FILE")
     repo = os.path.abspath(args.repo)
-    block = parse_block(sizing_line(read_text(args.plan), args.task))
+    declared = declared_files(read_text(args.plan), args.task)
     words = set()
     for path in args.findings:
         words |= named_paths(finding_rows(read_text(path)))
@@ -105,7 +121,7 @@ def main(argv=None):
             files = pair_moves(repo, args.base, files, lambda path: True)
         except CannotCheck:
             pass  # a move stays a delete and an added file: both are listed, which is the safe reading
-    declares, _ = declared_matcher(block["files"], repo)
+    declares, _ = declared_matcher(declared, repo)
     line = report(args.task, unexplained(files, words, declares))
     if line:
         print(line)

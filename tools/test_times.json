@@ -502,6 +502,7 @@
   "test_check_fix_round.FixRoundFiles.test_a_deleted_file_is_listed_unless_a_finding_or_the_task_names_it": 0.1,
   "test_check_fix_round.FixRoundFiles.test_a_file_of_the_same_name_in_another_folder_is_not_named": 0.1,
   "test_check_fix_round.FixRoundFiles.test_a_finding_row_names_a_file_but_a_none_line_does_not": 0.1,
+  "test_check_fix_round.FixRoundFiles.test_a_file_declared_only_by_another_task_is_not_listed": 0.2,
   "test_check_fix_round.FixRoundFiles.test_a_fix_inside_the_named_file_prints_nothing": 0.1,
   "test_check_fix_round.FixRoundFiles.test_a_hostile_file_name_prints_on_one_line_and_escaped": 0.1,
   "test_check_fix_round.FixRoundFiles.test_a_missing_findings_file_is_exit_2_not_a_clean_pass": 0.1,
