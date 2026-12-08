@@ -199,6 +199,20 @@ class FixRoundFiles(RepoCase):
         code, out = self.check(findings)
         self.assertIn("other/report.py", out, out)
 
+    def test_a_file_explained_only_by_an_absolute_path_in_a_finding_is_not_listed(self):
+        write(self.repo, "src/stray.py", "s = 1\n")
+        code, out = self.check("blocking: /ci/repo/src/stray.py:3 unused\nfindings: 1 blocking, 0 non-blocking\n")
+        self.assertEqual((code, out), (0, ""))
+        code, out = self.check("blocking: src/report.py:1 off by one\nfindings: 1 blocking, 0 non-blocking\n")
+        self.assertIn("src/stray.py", out, out)
+
+    def test_an_absolute_path_that_ends_in_another_folders_file_does_not_explain_this_one(self):
+        write(self.repo, "src/a.py", "a = 1\n")
+        code, out = self.check("blocking: /ci/repo/other/a.py:3 unused\nfindings: 1 blocking, 0 non-blocking\n")
+        self.assertIn("src/a.py", out, out)
+        code, out = self.check("blocking: /ci/repo/src/a.py:3 unused\nfindings: 1 blocking, 0 non-blocking\n")
+        self.assertEqual((code, out), (0, ""))
+
     def test_the_time_grows_with_the_number_of_files_and_words_not_with_their_product(self):
         def cost(files_count):
             """Return the best of three CPU times to match this many files against ten times as many words."""
