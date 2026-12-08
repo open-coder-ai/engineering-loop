@@ -34,6 +34,7 @@ UNREADABLE = "the specs history could not be read in full"
 LOCK_UNREADABLE = "this spec's lock history holds a version that cannot be read"
 REGULAR_MODES = ("100644", "100755")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+LOCK_LABEL = "tests lock"  # the label of the snapshot 'lock' takes in folder mode: where a lock's history starts
 CHANGE_FIELDS = {"task", "file", "from", "to", "reason", "approved_by"}
 DROP_FIELDS = CHANGE_FIELDS - {"to"} | {"dropped"}
 DIFFERS, NOT_REGULAR = "differs from the tests lock", "is no longer a regular file"
@@ -753,6 +754,7 @@ def lock(args):
         folder_setup(args)
         folder_lock_path(args)
         folder_no_project(args)
+        refuse_gone(args)
     signal = check_backlog.agent_signal()
     if signal and names_a_person(args.approved_by):
         print(f"tests locked: REFUSED ({args.approved_by} cannot approve from this shell: it names a person, and "
@@ -806,6 +808,8 @@ def lock(args):
     left_out = f"; left out {skipped} build-output file(s)" if skipped else ""
     where = lock_path(args.spec_dir)
     print(f"tests locked: {args.task} holds {len(files)} file(s) in {where}{changed}{dropped}{left_out}")
+    if args.folder:
+        lock_snapshot(args)
     return 0
 
 
@@ -1258,10 +1262,13 @@ class FolderHistory:
     """The lock as every snapshot of the chained log held it, newest first (what History is for a git specs repo)."""
 
     def __init__(self, state, rel):
-        """Read the lock at `rel` from every snapshot; a version that cannot be read or was unreadable is noted."""
+        """Read the lock at `rel` from every snapshot; a version that cannot be read or was unreadable is noted.
+
+        first_label is the label of the oldest snapshot that holds a readable version of the lock.
+        """
         import folder_backend
 
-        self.locks, self.unreadable = [], False
+        self.locks, self.unreadable, self.first_label = [], False, None
         try:
             for _, entry in reversed(folder_backend.chain(state)):
                 if rel in folder_backend.unreadable_of(entry):
@@ -1273,6 +1280,7 @@ class FolderHistory:
                 try:
                     content = folder_backend.blob_bytes(state, rel, info, entry["n"])
                     self.locks.append({"tasks": parse_lock(content)["tasks"]})
+                    self.first_label = entry.get("label")
                 except InvalidLock:
                     self.unreadable = True
         except folder_backend.Stop as error:
@@ -1287,14 +1295,67 @@ class FolderHistory:
         return self.unreadable
 
 
+def locks_gone(args, skip=None):
+    """Return the tests locks the newest snapshot holds that are no longer at their path in the folder, bar `skip`.
+
+    A lock that moved with its spec folder, or was deleted, is a lock whose history cannot be followed: refused.
+    """
+    import folder_backend
+
+    if not os.path.exists(os.path.join(args.state, "log.jsonl")):
+        return []
+    try:
+        entries = folder_backend.chain(args.state)
+        newest = folder_backend.manifest_of(args.state, entries[-1][1]) if entries else {}
+    except folder_backend.Stop as error:
+        raise loop_paths.CannotCheck(str(error)) from error
+    return sorted(name for name in newest if name.rsplit("/", 1)[-1] == LOCK and name != skip
+                  and not os.path.lexists(os.path.join(args.folder, *name.split("/"))))
+
+
+def refuse_gone(args, skip=None):
+    """Refuse (CannotCheck) when a lock the newest snapshot holds is gone from its path."""
+    gone = locks_gone(args, skip)
+    if gone:
+        raise loop_paths.CannotCheck(f"{gone[0]} held a tests lock in the newest snapshot and is gone from there"
+                                     + (f" (and {len(gone) - 1} more)" if len(gone) > 1 else "")
+                                     + ": a moved or deleted lock has no history to compare; put it back")
+
+
 def folder_history(args):
-    """Verify the snapshot store against the anchor the person kept, then return the lock's FolderHistory."""
+    """Verify the snapshot store against the anchor the person kept, then return the lock's FolderHistory.
+
+    Refused (CannotCheck) with no history for the lock at its current path, with a lock that began anywhere but at a
+    snapshot 'lock' took, and with a lock the newest snapshot holds that is gone from its path.
+    """
     rel = folder_lock_path(args)
     if not args.anchor:
         raise loop_paths.CannotCheck("no anchor given: pass --anchor <hash> from `folder_backend.py head`; without "
                                      "it a rewritten snapshot log cannot be told from the real one")
     loop_paths.check_folder(argparse.Namespace(folder=args.folder, anchor=args.anchor))
-    return FolderHistory(args.state, rel)
+    refuse_gone(args, skip=rel)
+    history = FolderHistory(args.state, rel)
+    if not history.locks and not history.unreadable:
+        raise loop_paths.CannotCheck(f"no history for this lock: no snapshot holds {rel}; run lock again (it takes "
+                                     "one), then check")
+    if history.locks and history.first_label != LOCK_LABEL:
+        raise loop_paths.CannotCheck(f"no history for this lock: the first snapshot to hold {rel} was not taken by "
+                                     "lock, so it may already hold an edited lock")
+    return history
+
+
+def lock_snapshot(args):
+    """Take the snapshot that starts, or extends, the lock's history; its head is the anchor to keep."""
+    import folder_backend
+
+    options = argparse.Namespace(root=args.folder, state=args.state, label=LOCK_LABEL,
+                                 max_file_bytes=folder_backend.MAX_FILE_BYTES, max_entries=folder_backend.MAX_ENTRIES)
+    try:
+        folder_backend.do_snapshot(options)
+    except folder_backend.Stop as error:
+        raise loop_paths.CannotCheck(str(error)) from error
+    print("tests locked: keep the head above as your anchor (best-effort: it proves nothing if the folder's writer "
+          "can also change where you keep it)")
 
 
 def main(argv=None):

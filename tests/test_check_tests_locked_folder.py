@@ -59,6 +59,19 @@ class Base(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         return out.strip()
 
+    def head(self):
+        """Return the head hash of the snapshot log as it is now."""
+        code, out, err = run_script("folder_backend.py", "--state", self.state, "head")
+        self.assertEqual((code, err), (0, ""))
+        return out.strip()
+
+    def hand_edit_hash(self, name, text):
+        """Change a test file and rewrite its hash in the lock by hand, as a writer who wants it unlocked would."""
+        import hashlib
+        self.put(name, text)
+        new = hashlib.sha256(text.encode()).hexdigest()
+        self.edit_lock(lambda data: data["tasks"]["T01"]["files"].update({name: new}))
+
     def verify(self, anchor, *extra, env=None):
         """Run verify-lock in folder mode with an anchor (or none)."""
         args = ["verify-lock", self.spec, "--folder", self.folder, *extra]
@@ -207,19 +220,82 @@ class History(Base):
 
     def test_a_snapshotted_lock_that_cannot_be_read_is_not_clean(self):
         self.locked()
+        with open(self.lock_file(), "rb") as source:
+            kept = source.read()
         with open(self.lock_file(), "w", encoding="utf-8") as out:
             out.write("not json\n")
         self.snap()
-        os.remove(self.lock_file())
-        self.locked()
+        with open(self.lock_file(), "wb") as out:
+            out.write(kept)
         code, out, _ = self.verify(self.snap())
         self.assertEqual(code, 1, out)
         self.assertIn("cannot be read", out)
 
-    def test_the_first_lock_has_no_history_and_verifies(self):
-        self.locked()
-        code, out, err = self.verify(self.snap())
+    def test_lock_takes_the_snapshot_that_starts_the_history(self):
+        code, out, err = self.lock()
         self.assertEqual((code, err), (0, ""), out)
+        self.assertIn("snapshot 1:", out)
+        self.assertIn("anchor", out)
+        with open(os.path.join(self.state, "log.jsonl"), encoding="utf-8") as source:
+            self.assertEqual(json.loads(source.readline())["label"], "tests lock")
+
+    def test_the_first_lock_verifies_against_its_own_snapshot(self):
+        self.locked()
+        code, out, err = self.verify(self.head())
+        self.assertEqual((code, err), (0, ""), out)
+
+    def test_a_hash_rewritten_before_any_other_snapshot_is_caught(self):
+        self.locked()
+        self.hand_edit_hash("tests/test_a.py", "a = 2\n")
+        code, out, _ = self.verify(self.snap())
+        self.assertEqual(code, 1, out)
+        self.assertIn("THE LOCK WAS CHANGED BY HAND", out)
+        self.assertIn("tests/test_a.py has had another hash in the lock", out)
+
+    def test_a_lock_edited_before_the_only_snapshot_is_not_clean(self):
+        self.locked()
+        shutil.rmtree(self.state)
+        self.hand_edit_hash("tests/test_a.py", "a = 2\n")
+        self.refused(self.verify(self.snap()), "cannot check", "no history", "not taken by lock")
+
+    def test_a_lock_no_snapshot_holds_has_no_history(self):
+        self.locked()
+        with open(self.lock_file(), "rb") as source:
+            kept = source.read()
+        os.remove(self.lock_file())
+        shutil.rmtree(self.state)
+        self.snap()
+        with open(self.lock_file(), "wb") as out:
+            out.write(kept)
+        self.refused(self.verify(self.head()), "cannot check", "no history", "no snapshot holds")
+
+    def test_a_moved_spec_folder_with_a_rewritten_hash_is_refused(self):
+        self.locked()
+        anchor = self.head()
+        moved = os.path.join(self.folder, "specs", "002-moved")
+        os.rename(self.spec, moved)
+        self.spec = moved
+        self.hand_edit_hash("tests/test_a.py", "a = 2\n")
+        self.refused(self.verify(anchor), "cannot check", "specs/001-thing/tests-lock.json", "gone")
+
+    def test_a_moved_spec_folder_snapshotted_afterwards_is_refused(self):
+        self.locked()
+        moved = os.path.join(self.folder, "specs", "002-moved")
+        os.rename(self.spec, moved)
+        self.spec = moved
+        self.hand_edit_hash("tests/test_a.py", "a = 2\n")
+        self.refused(self.verify(self.snap()), "cannot check", "no history", "not taken by lock")
+
+    def test_lock_will_not_launder_a_moved_lock(self):
+        self.locked()
+        os.rename(self.spec, os.path.join(self.folder, "specs", "002-moved"))
+        self.spec = os.path.join(self.folder, "specs", "002-moved")
+        self.refused(self.lock(), "cannot check", "specs/001-thing/tests-lock.json", "gone")
+
+    def test_lock_will_not_start_over_after_the_lock_was_deleted(self):
+        self.locked()
+        os.remove(self.lock_file())
+        self.refused(self.lock(), "cannot check", "tests-lock.json", "gone")
 
 
 class Refusals(Base):
@@ -235,8 +311,9 @@ class Refusals(Base):
         self.snap()
         self.refused(self.verify("0" * 64), "cannot check", "anchor")
 
-    def test_verify_with_no_snapshot_yet(self):
+    def test_verify_with_no_snapshot_log(self):
         self.locked()
+        shutil.rmtree(self.state)
         self.refused(self.verify("1" * 64), "cannot check", "no snapshot")
 
     def test_verify_after_the_log_lost_its_newest_entry(self):
