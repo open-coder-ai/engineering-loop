@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -18,6 +19,10 @@ from helpers import SCRIPTS, RepoCase, run_script, write
 sys.path.insert(0, SCRIPTS)
 import project_run  # noqa: E402
 import run_in_checkout  # noqa: E402
+import verify_box  # noqa: E402
+
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "verify_box")
+BOXED, WHY = verify_box.available()
 
 SHOW = ("import json, os, sys; json.dump({'cwd': os.getcwd(), 'vars': sorted(n for n in os.environ if n in "
         "('PYTHONPATH', 'PYTHONHOME', 'NODE_PATH') or n.startswith('GIT_'))}, open(sys.argv[1], 'w'))")
@@ -224,6 +229,104 @@ class Helper(RepoCase):
         code, err = self.run_it(self.checkout, sys.executable, "-c", "1", **{run_in_checkout.ALLOWED: ""})
         self.assertEqual(code, 2)
         self.assertIn("outside an item session", err)
+
+
+@unittest.skipUnless(BOXED, f"the verify box is not available here: {WHY}")
+class Boxed(Helper):
+    """W2-03: the command runs in the verify box, in a recorded verify checkout (the box itself is tested in
+    test_verify_box.py)."""
+
+    def setUp(self):
+        """Give the helper a fake home folder and temp folder (never the real ones) and the probe to run."""
+        super().setUp()
+        base = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, base, True)
+        self.fake, self.tmp, self.outside = (os.path.join(base, name) for name in ("home", "tmp", "outside"))
+        for folder in (self.fake, self.tmp, self.outside):
+            os.mkdir(folder)
+        shutil.copy(os.path.join(FIXTURES, "probe.py"), self.checkout)
+        self.seen = os.path.join(self.checkout, "seen.json")  # the box allows writes in the checkout, not beside it
+        self.env["HOME"], self.env["TMPDIR"] = self.fake, self.tmp
+        self.env[run_in_checkout.ALLOWED] = json.dumps([f"{sys.executable} -c", f"{sys.executable} probe.py"])
+        with open(os.path.join(self.fake, "secret.txt"), "w", encoding="utf-8") as handle:
+            handle.write("s")
+        self.server = socket.socket()
+        self.server.bind(("127.0.0.1", 0))
+        self.server.listen()
+        self.addCleanup(self.server.close)
+
+    def probe(self, *actions, **env):
+        """Run the probe through the helper; return what each action met."""
+        code, out, err = run_script("run_in_checkout.py", self.checkout, sys.executable, "probe.py", *actions,
+                                    env={**self.env, **env})
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def test_the_three_probes_are_stopped_through_the_helper(self):
+        """W2-02's three probes: a connect outside, a read in the home folder, a write outside the checkout."""
+        actions = (f"connect:{self.server.getsockname()[1]}", f"read:{os.path.join(self.fake, 'secret.txt')}",
+                   f"write:{os.path.join(self.outside, 'x')}")
+        for action, met in self.probe(*actions).items():
+            self.assertNotEqual(met, "done", action)
+        self.assertEqual(os.listdir(self.outside), [])
+
+    def test_the_helper_prints_the_boxs_one_line_and_runs_the_command_in_the_checkout(self):
+        code, out, err = run_script("run_in_checkout.py", self.checkout, sys.executable, "-c",
+                                    "import os; print(os.getcwd())", env=self.env)
+        self.assertEqual((code, os.path.realpath(out.strip())), (0, os.path.realpath(self.checkout)), err)
+        self.assertEqual(len(err.splitlines()), 1, err)  # the box's one line, nothing else
+        self.assertTrue(err.startswith("verify box: on ("), err)
+
+    def test_new_unix_sockets_are_refused_unless_the_flag_is_given(self):
+        path = os.path.join(self.tmp, "t.sock")
+        listener = socket.socket(socket.AF_UNIX)
+        listener.bind(path)
+        listener.listen()
+        self.addCleanup(listener.close)
+        refused = self.probe(f"unix:{path}", "unix_pair:")
+        self.assertTrue(refused[f"unix:{path}"].startswith("PermissionError"), refused)
+        code, out, err = run_script("run_in_checkout.py", "--allow-unix-sockets", self.checkout, sys.executable,
+                                    "probe.py", f"unix:{path}", env=self.env)
+        self.assertEqual((code, json.loads(out)), (0, {f"unix:{path}": "done"}), err)
+        self.assertIn("unix sockets: connecting", err)
+
+    def test_a_command_that_cannot_start_stops_as_it_does_unboxed(self):
+        self.env[run_in_checkout.ALLOWED] = json.dumps(["no-such-command-here", "./missing", "./plain"])
+        with open(os.path.join(self.checkout, "plain"), "w", encoding="utf-8") as handle:
+            handle.write("x")
+        for words, why in ((("no-such-command-here",), "No such file"), (("./missing",), "No such file"),
+                           (("./plain",), "Permission denied")):
+            code, err = self.run_it(self.checkout, *words)
+            self.assertEqual(code, 2, words)
+            self.assertIn(f"could not start: {why}", err)
+            self.assertNotIn("verify box", err)
+
+    def test_the_deadline_ends_a_boxed_command_and_its_group(self):
+        """W1-02 through the launcher: the group is the command's, so the end reaches it."""
+        code, err, taken = self.bounded("import os, time; open('pid', 'w').write(str(os.getpid())); time.sleep(60)")
+        self.assertEqual(code, 2)
+        self.assertIn("did not finish in 1 s", err)
+        self.assertLess(taken, 3)
+        with open(os.path.join(self.checkout, "pid"), encoding="utf-8") as handle:
+            self.assertFalse(self.alive(int(handle.read())))
+
+    def test_where_the_box_is_not_available_the_output_differs_only_by_the_one_line(self):
+        words = [sys.executable, "-c", "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"]
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(verify_box, "available",
+                                                                      return_value=(False, "stubbed: no Landlock")):
+            self.assertEqual(run_in_checkout.boxed(words, self.checkout, os.environ.copy()), words)
+
+    def test_the_helper_with_the_box_stubbed_absent_prints_one_line_and_runs_unboxed(self):
+        wrapper = ("import sys; sys.path.insert(0, %r); import verify_box; "
+                   "verify_box.available = lambda: (False, 'stubbed: no Landlock'); import run_in_checkout; "
+                   "sys.exit(run_in_checkout.main(sys.argv[1:]))" % SCRIPTS)
+        code_text = "import os, sys; print('out'); print('err', file=sys.stderr); print(os.environ['HOME']); sys.exit(3)"
+        result = subprocess.run([sys.executable, "-c", wrapper, self.checkout, sys.executable, "-c", code_text],
+                                capture_output=True, text=True, env={**os.environ, **self.env}, check=False)
+        self.assertEqual((result.returncode, result.stdout), (3, f"out\n{self.fake}\n"), result.stderr)
+        self.assertEqual(sorted(result.stderr.splitlines()),
+                         sorted(["err", "verify box: not available (stubbed: no Landlock); the command ran without "
+                                        "it"]))
 
 
 if __name__ == "__main__":
