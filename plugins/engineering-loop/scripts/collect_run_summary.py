@@ -152,6 +152,27 @@ def begin_files(events):
     return paired
 
 
+def open_start_files(args):
+    """Return the findings file (or None) of each start of this stage, agent and task with no return or cancel yet."""
+    held = []
+    for event in load_or_empty(args.spec_dir):
+        if all(event.get(name) == getattr(args, name) for name in ("stage", "agent", "task")):
+            if event["kind"] == "start":
+                held.append(event.get("findings_file"))
+            elif event["kind"] in ("agent", "cancelled") and held:
+                held.pop(0)
+    return held
+
+
+def unread_file_refusal(args, command):
+    """Return why a return with no findings file is refused when an open start named one, or '' when none did."""
+    named = [file for file in open_start_files(args) if file]
+    if not named:
+        return ""
+    return (f"{command}: REFUSED, nothing recorded for {where(args)}; its begin named {named[0]}, so its return is "
+            f"recorded only by end --findings-file with that file: the counts come from the file, never from flags")
+
+
 def finding_check_refusal(args):
     """Return why a finding-check is refused: a negative count, or counts not adding to the task's blocking findings."""
     counts = {"reproduced": args.reproduced, "security-routed": args.security_routed, "sent-back": args.sent_back}
@@ -186,6 +207,11 @@ def record(args):
         refusal = red_refusal(args.test, args.output)
         if refusal:
             stop(refusal)
+    if args.kind == "agent":
+        refusal = unread_file_refusal(args, "record agent")
+        if refusal:
+            print(refusal)
+            return 1
     if args.kind == "cancelled" and not open_starts(args):
         stop(f"cancelled: no open start is recorded for stage {args.stage}, {args.agent}; "
              "record 'start' (begin) before the agent is cancelled")
@@ -699,6 +725,11 @@ def end(args):
             stop("--amend needs --wrong-report")
         return amend(args)
     counts = None
+    if not args.findings_file:
+        refusal = unread_file_refusal(args, "end")
+        if refusal:
+            print(refusal)
+            return 1
     if args.findings_file:
         given_file = findings_rel(args.spec_dir, findings_target(args.spec_dir, args.findings_file))
         if given_file != named_at_begin(args):

@@ -796,6 +796,37 @@ class BeginEndAndSaveFindings(unittest.TestCase):
         self.assertEqual([e["agent"] for e in self.events() if e["kind"] == "agent"], ["implementer-agent"])
         self.assert_build_cannot_pass()
 
+    def test_a_return_without_the_findings_file_begin_named_stops_the_build_stage(self):
+        where = self.reviewer_begun_after_a_build()
+        for command in (("end", *where), ("end", *where, "--blocking", "0", "--non-blocking", "0"),
+                        ("record", "agent", *where, "--blocking", "0", "--non-blocking", "0")):
+            code, out = self.script(*command)
+            self.assertEqual(code, 1, f"{command} {out}")
+            self.assertIn("REFUSED, nothing recorded for build reviewer-agent T01; its begin named "
+                          ".run/handoff/T01/findings-review.md", out)
+        self.assertEqual([e["agent"] for e in self.events() if e["kind"] == "agent"], ["implementer-agent"])
+        self.assert_build_cannot_pass()
+
+    def test_the_same_return_with_the_findings_file_begin_named_takes_its_counts_from_the_file(self):
+        where = self.reviewer_begun_after_a_build()
+        write(self.handoff, "findings-review.md", self.REPLY)
+        code, out = self.script("end", *where, "--findings-file", self.file("findings-review.md"))
+        self.assertEqual(code, 0, out)
+        event = self.events()[-1]
+        self.assertEqual((event["kind"], event["agent"], event["blocking"], event["non_blocking"]),
+                         ("agent", "reviewer-agent", 1, 1))
+
+    def test_an_agent_begun_without_a_findings_file_still_ends_with_counts_or_none(self):
+        where = ("--stage", "build", "--agent", "reviewer-agent", "--task", "T01")
+        self.given("findings-review.md")
+        self.assertEqual(self.script("record", "cancelled", *where)[0], 0)
+        for command in (("end", *where, "--blocking", "2", "--non-blocking", "0"), ("end", *where),
+                        ("record", "agent", *where, "--blocking", "0", "--non-blocking", "0")):
+            self.script("begin", *where)
+            code, out = self.script(*command)
+            self.assertEqual(code, 0, f"{command} {out}")
+        self.assertEqual([e.get("blocking") for e in self.events() if e["kind"] == "agent"], [2, None, 0])
+
     def test_end_takes_a_file_or_counts_but_not_both(self):
         write(self.handoff, "findings-review.md", self.REPLY)
         code, _ = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--blocking", "1",
