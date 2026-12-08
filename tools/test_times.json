@@ -3961,6 +3961,14 @@
   "test_yagni_sm2.RunSummaryLineCounts.test_a_commit_that_cannot_be_diffed_is_unmeasured_not_zero": 1.358,
   "test_yagni_sm2.RunSummaryLineCounts.test_lines_added_and_removed_are_counted_separately_for_code_and_tests": 1.886,
   "test_select_checks.SelectChecks.test_a_file_renamed_out_of_a_sensitive_or_manifest_path_still_selects_its_area": 0.442,
-  "test_yagni_sm2.DependencyManifestsCommitMode.test_sixty_thousand_added_names_end_to_end_are_undeclared_not_cannot_check": 3.4
+  "test_yagni_sm2.DependencyManifestsCommitMode.test_sixty_thousand_added_names_end_to_end_are_undeclared_not_cannot_check": 3.4,
+  "test_guard_checks_more.RunOnce.test_a_dockerfile_escape_directive_sets_the_continuation_character": 0.0,
+  "test_guard_checks_more.RunOnce.test_a_file_with_a_thousand_unended_heredocs_is_read_to_its_last_line_without_recursion": 0.2,
+  "test_guard_checks_more.RunOnce.test_a_heredoc_that_feeds_a_shell_is_read_through_a_pipe_a_prefix_or_a_container": 0.0,
+  "test_guard_checks_more.RunOnce.test_a_json_nested_deeper_than_the_stack_still_gives_every_key_its_offset": 0.0,
+  "test_guard_checks_more.RunOnce.test_a_make_recipe_heredoc_body_is_data_only_under_oneshell": 0.0,
+  "test_guard_checks_more.RunOnce.test_an_end_word_of_a_script_heredoc_is_exact_and_one_of_a_workflow_block_is_indented": 0.0,
+  "test_guard_checks_more.RunOnce.test_the_scan_of_unended_heredocs_and_deeply_nested_json_grows_linearly_with_the_input": 2.0,
+  "test_guard_scan.HeadFiles.test_a_script_with_thousands_of_unended_heredocs_does_not_stop_the_pack_or_hide_a_secret_elsewhere": 0.2
  }
 }

@@ -202,6 +202,74 @@ class RunOnce(unittest.TestCase):
             self.assertLess(large, 8 * small + 0.05, "4x the input must not take 16x the time")
             self.assertLess(large, 5, "the nested repeat took 25 s at a quarter of this size")
 
+    def test_a_file_with_a_thousand_unended_heredocs_is_read_to_its_last_line_without_recursion(self):
+        for opener in ("cat <<E\n", "cat <<E1 <<E2 <<E3\n", "x=$(cat <<E\n"):
+            self.assertEqual(self.lines(opener * 3000 + "npx a\n", "ci.sh"), [3001], opener)
+        self.assertEqual(self.lines("steps:\n  - run: |\n" + "      cat <<E\n" * 3000 + "      npx a\n"), [3003])
+        self.assertEqual(self.lines("cat <<E\nx\nE\n" * 3000 + "npx a\n", "ci.sh"), [9001])
+
+    def test_a_json_nested_deeper_than_the_stack_still_gives_every_key_its_offset(self):
+        from guard_checks.supply_chain import Pairs, place
+        node = Pairs([("leaf", 1)])
+        for _ in range(5000):
+            node = Pairs([("k", [node])])
+        offsets = iter(range(100000))
+        place(node, offsets)
+        self.assertEqual(next(offsets), 5001)
+        small = Pairs([("a", 1), ("b", Pairs([("c", [Pairs([("d", 2)])])])), ("e", 3)])
+        place(small, iter(range(10, 20)))
+        self.assertEqual((small.offsets, small[1][1].offsets, small[1][1][0][1][0].offsets), ([10, 11, 14], [12], [13]))
+        deep = '{"scripts": {"x": "npx a"}, "n": ' + "[" * 600 + "]" * 600 + "}\n"
+        self.assertIn(self.lines(deep, "package.json"), ([1], []))
+
+    def test_the_scan_of_unended_heredocs_and_deeply_nested_json_grows_linearly_with_the_input(self):
+        def seconds(file):
+            """Return the best of two CPU times the check takes on the file."""
+            best = None
+            for _ in range(2):
+                start = time.process_time()
+                self.found(file)
+                best = min(best or 1e9, time.process_time() - start)
+            return best
+
+        for build in (lambda n: added("ci.sh", "cat <<E\n" * n), lambda n: added("ci.sh", "cat <<E1 <<E2 <<E3\n" * n),
+                      lambda n: added("ci.sh", "x=$(cat <<E\n" * n),
+                      lambda n: added(WORKFLOW, "jobs:\n  a:\n    steps:\n" + "      - run: |\n          cat <<E\n" * n),
+                      lambda n: added("Dockerfile", "FROM n\nRUN <<E\n" + "x\n" * n),
+                      lambda n: added("package.json", '{"scripts": {"x": "npx a"}, "n": ' + "[" * n + "]" * n + "}\n")):
+            small, large = seconds(build(3000)), seconds(build(12000))
+            self.assertLess(large, 8 * max(small, 0.02), "4x the input must not take 8x the time")
+
+    def test_an_end_word_of_a_script_heredoc_is_exact_and_one_of_a_workflow_block_is_indented(self):
+        self.assertEqual(self.lines("cat <<EOF\nx\n  EOF\nnpx a\nEOF\nnpx b\n", "a.sh"), [6])
+        self.assertEqual(self.lines("cat <<EOF\nx\nEOF\nnpx a\n", "a.sh"), [4])
+        self.assertEqual(self.lines("cat <<-EOF\n\tx\n\tEOF\nnpx a\n", "a.sh"), [4])
+        self.assertEqual(self.lines("cat <<EOF\nx\n\tEOF\nnpx a\nEOF\nnpx b\n", "a.sh"), [6])
+        self.assertEqual(self.lines("steps:\n  - run: |\n      cat <<EOF\n      x\n      EOF\n      npx a\n"), [6])
+
+    def test_a_heredoc_that_feeds_a_shell_is_read_through_a_pipe_a_prefix_or_a_container(self):
+        for head in ("cat <<EOF | sh", "cat <<EOF | sudo bash -s", "sudo bash <<EOF", "sudo -E bash <<EOF",
+                     "docker exec -i x sh -s <<EOF", "kubectl exec -i p -- bash <<EOF", "cat <<EOF |& ssh h",
+                     "cat <<EOF | tee f | sh"):
+            self.assertEqual(self.lines(f"{head}\nnpx a\nEOF\nnpx b\n", "a.sh"), [2, 4], head)
+        for head in ("cat <<EOF | tee f", "sudo tee f <<EOF", "docker exec -i x cat <<EOF", "cat <<EOF && sh -c true",
+                     "cat <<EOF > f", "cat <<EOF | tee f | cat"):
+            self.assertEqual(self.lines(f"{head}\nnpx a\nEOF\nnpx b\n", "a.sh"), [4], head)
+
+    def test_a_make_recipe_heredoc_body_is_data_only_under_oneshell(self):
+        recipe = "t:\n\tcat <<EOF\n\tnpx a\n\tEOF\n\tnpx b\n"
+        self.assertEqual(self.lines(recipe, "Makefile"), [3, 5])
+        self.assertEqual(self.lines(".ONESHELL:\n" + recipe, "Makefile"), [6])
+        self.assertEqual(self.lines(".ONESHELL:\nt:\n\tcat <<EOF\n\n\tnpx a\n\tEOF\nu:\n\tnpx b\n", "Makefile"), [8])
+
+    def test_a_dockerfile_escape_directive_sets_the_continuation_character(self):
+        text = "# escape=`\nFROM n\nRUN npx a `\n  && npx b\n"
+        self.assertEqual(self.lines(text, "Dockerfile"), [3, 4])
+        self.assertEqual(self.lines("# syntax=x\n# Escape = `\nFROM n\nRUN npx a `\n  && npx b\n", "Dockerfile"), [4, 5])
+        self.assertEqual(self.lines("FROM n\nRUN npx a \\\n  && npx b\n", "Dockerfile"), [2, 3])
+        self.assertEqual(self.lines("# escape=`\nFROM n\nRUN dir C:\\\nRUN npx b\n", "Dockerfile"), [4])
+        self.assertEqual(self.lines("FROM n\n# escape=`\nRUN npx a \\\n  && npx b\n", "Dockerfile"), [3, 4])
+
     def test_prose_and_text_that_is_not_a_command_stay_silent(self):
         workflow = ("steps:\n  - name: npx build step\n  - name: npx smoke\n    description: \"npx wrapper for the tool\"\n"
                     "    title: uvx upgrade notes\n    with:\n      args: npx foo\n    run: |\n"

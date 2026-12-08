@@ -254,6 +254,16 @@ class HeadFiles(GitCase):
         self.assertEqual(guard_scan.installed_files(self.repo, script, [{"checks": ["text/invisible-character"]}],
                                                     [guard_scan.ChangedFile("ci.sh", None, "npx x\n", "added")]), [])
 
+    def test_a_script_with_thousands_of_unended_heredocs_does_not_stop_the_pack_or_hide_a_secret_elsewhere(self):
+        base = self.git("rev-parse", "HEAD")
+        head = self.commit({"ci.sh": "cat <<E\n" * 3000 + "npx eslint .\n", "a.py": f'aws = "{AWS}"\n',
+                            "package.json": '{"scripts": {"x": "npx foo"}, "n": ' + "[" * 3000 + "]" * 3000 + "}\n"})
+        code, out, err = self.scan(base, head, "--no-header")
+        self.assertEqual(code, 0, err)
+        self.assertNotIn("could not run", out + err)
+        self.assertIn("[secrets/credential-pattern] a.py:1", out)
+        self.assertIn("[supply-chain/unpinned-run-once] ci.sh:3001: npx runs eslint with no version", out)
+
     def test_a_file_over_the_cap_or_past_the_total_is_left_out(self):
         from guard_checks.gitchange import head_files
         head = self.commit({"package-lock.json": self.LOCK, "web/package.json": '{"a": "1"}\n', "a.py": "x\n"})

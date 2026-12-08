@@ -1,5 +1,5 @@
 {
-  "_": "Runners that fetch a package and run it once, and what counts as pinned. Only command text is read: a yaml_command_keys value (inline, a block scalar or a list) in a yaml_paths file, a shell_paths file, a recipe line of a make_paths file, a docker_instructions line of a docker_paths file, and a json_command_keys value of a json_paths file. Lines ending in a backslash are joined; a heredoc body (heredoc_start) and a comment are skipped. The text is split into words, quotes kept whole, at operators; $( and backticks open a new command, also inside double quotes. A command's leading VAR=value words (assignment) and prefix_words (with their options and the given number of values) are passed over; the runner is the next words, or a path whose last part is the runner. The package is the value of a package option (extra_options add more), else the first word that is not an option. It is reported when it has no version or its version matches unpinned_version. An npm name with no version passes when a file named in installed_by holds it, in the change or anywhere in the tree at head (head_files caps each and all of those reads), or holds a package its bin name maps to in bins: npx then runs the installed copy. A lockfile's names are what the installed_names patterns capture; a package.json's are the keys under its manifest_keys. Each file's names are read once. A word holding any of unread_marks is not read. level is warning, so a row never refuses, even in an enforce pack.",
+  "_": "Runners that fetch a package and run it once, and what counts as pinned. Only command text is read: a yaml_command_keys value (inline, a block scalar or a list) in a yaml_paths file, a shell_paths file, a recipe line of a make_paths file, a docker_instructions line of a docker_paths file, and a json_command_keys value of a json_paths file. Lines ending in a backslash are joined; a heredoc body (heredoc_start) is skipped unless the command that reads it is a shell or a run of one (shell_words, shell_hosts), or is piped into one, and a comment is skipped. The text is split into words, quotes kept whole, at operators; $( and backticks open a new command, also inside double quotes. A command's leading VAR=value words (assignment) and prefix_words (with their options and the given number of values) are passed over; the runner is the next words, or a path whose last part is the runner. The package is the value of a package option (extra_options add more), else the first word that is not an option. It is reported when it has no version or its version matches unpinned_version. An npm name with no version passes when a file named in installed_by holds it, in the change or anywhere in the tree at head (head_files caps each and all of those reads), or holds a package its bin name maps to in bins: npx then runs the installed copy. A lockfile's names are what the installed_names patterns capture; a package.json's are the keys under its manifest_keys. Each file's names are read once. A word holding any of unread_marks is not read. level is warning, so a row never refuses, even in an enforce pack.",
   "level": "warning",
   "head_files": {
     "max_bytes": 5000000,
@@ -381,6 +381,17 @@
     "dash",
     "ksh",
     "ssh"
+  ],
+  "shell_hosts": [
+    "docker exec",
+    "docker run",
+    "docker compose exec",
+    "docker-compose exec",
+    "podman exec",
+    "podman run",
+    "kubectl exec",
+    "lxc exec",
+    "su"
   ],
   "wrappers": [
     "watch",

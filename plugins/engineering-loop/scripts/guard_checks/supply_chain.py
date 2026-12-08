@@ -152,7 +152,7 @@ def commands(path, text, rules):
         yield from json_commands(text, rules)
     elif kind:
         lines = {"yaml": yaml_lines, "shell": shell_lines, "make": make_lines, "docker": docker_lines}[kind]
-        yield from shell_commands(lines(text.split("\n"), rules), rules)
+        yield from shell_commands(lines(text.split("\n"), rules), rules, kind == "shell")
 
 
 def shell_lines(lines, rules):
@@ -162,19 +162,40 @@ def shell_lines(lines, rules):
 
 def make_lines(lines, rules):
     """Yield (number, text) of each recipe of a Makefile or justfile (an indented line, or after `target: ;`)."""
+    oneshell = any(re.match(r"\.ONESHELL\s*:", line) for line in lines)  # one shell for all lines of a recipe
     for number, line in enumerate(lines, 1):
         if line[:1] in ("\t", " ") and line.strip():
             yield number, line.strip().lstrip(rules["make_recipe_marks"])
-            if not line.rstrip().endswith("\\"):
+            if not line.rstrip().endswith("\\") and not oneshell:
                 yield number, None  # each recipe line is its own shell
+        elif oneshell and not line.strip():
+            continue
+        elif oneshell and not (";" in line and ":" in line.partition(";")[0]):
+            yield number, None  # a line that is no recipe ends the one shell
         elif ";" in line and ":" in line.partition(";")[0] and "=" not in line.partition(";")[0].replace("==", ""):
             yield number, line.partition(";")[2].strip().lstrip(rules["make_recipe_marks"])
             yield number, None
 
 
+def escape_char(lines):
+    """Return the line-continuation character of a Dockerfile: `# escape=` in its first lines, else a backslash."""
+    for line in lines:
+        found = re.match(r"#\s*([A-Za-z]+)\s*=\s*(\S+)\s*$", line)
+        if not found:
+            break
+        if found.group(1).lower() == "escape" and found.group(2) in ("`", "\\"):
+            return found.group(2)
+    return "\\"
+
+
 def docker_lines(lines, rules):
     """Yield (number, text) of each RUN, CMD or ENTRYPOINT instruction: its text, continued lines and heredoc body."""
-    going, ending = False, None
+    going, ending, escape = False, None, escape_char(lines)
+
+    def fold(text):
+        """Return the text with a trailing backtick continuation written as the backslash the shell reader joins."""
+        return text if escape == "\\" or not text.rstrip().endswith(escape) else text.rstrip()[:-1] + " \\"
+
     for number, line in enumerate(lines, 1):
         if ending is not None:
             yield number, line
@@ -183,16 +204,16 @@ def docker_lines(lines, rules):
                 yield number, None
             continue
         if going:
-            yield number, line
+            yield number, fold(line)
         else:
             words = line.split()
             if not words or words[0].upper() not in rules["docker_instructions"]:
                 continue
             first = next((at for at, word in enumerate(words[1:], 1) if not word.startswith("--")), len(words))
             line = exec_form(" ".join(words[first:]))  # RUN --mount=... and the other flags are passed over
-            yield number, line
+            yield number, fold(line)
         ending = heredoc_word(line, line.find("<<"), rules)
-        going = line.rstrip().endswith("\\")
+        going = line.rstrip().endswith(escape)
         if not going and ending is None:
             yield number, None
 
@@ -266,7 +287,7 @@ def json_commands(text, rules):
     """Yield (line number, words) of each command in the json_command_keys values of a package.json."""
     try:
         top = json.loads(text.lstrip("﻿"), object_pairs_hook=Pairs)
-    except ValueError:
+    except (ValueError, RecursionError):  # a text nested past the interpreter's limit is not read
         return
     if not isinstance(top, Pairs):
         return
@@ -298,32 +319,57 @@ def key_offsets(text):
         index = text.find('"', found.end())
 
 
-def place(node, offsets):
-    """Give every object its keys' offsets (.offsets), walking in file order: a key, then its value."""
-    if isinstance(node, Pairs):
-        node.offsets = []
-        for _, value in node:
-            node.offsets.append(next(offsets, None))
-            place(value, offsets)
-    elif isinstance(node, list):
-        for value in node:
-            place(value, offsets)
+def place(root, offsets):
+    """Give every object its keys' offsets (.offsets), walking in file order: a key, then its value (no recursion)."""
+    frames = []
 
+    def enter(node):
+        if isinstance(node, Pairs):
+            node.offsets = []
+            frames.append((node, iter(node)))
+        elif isinstance(node, list):
+            frames.append((None, iter(node)))
 
-def shell_commands(lines, rules):
-    """Yield (line number, words) of each command in numbered lines; a line of None ends a command text."""
-    pending, start, ending, held = "", 0, None, []
-    for number, line in [*lines, (0, None)]:
-        if ending is not None and line is not None and line.strip() != ending:
-            held.append((number, line))
+    enter(root)
+    while frames:
+        owner, items = frames[-1]
+        item = next(items, frames)
+        if item is frames:
+            frames.pop()
             continue
-        if line is None and ending is not None:
-            yield from shell_commands(held, rules)  # a heredoc with no end word: its lines were commands after all
-        if line is None or ending is not None:
-            text, ending, held = pending, None, []
-            pending = ""
-            if line is not None or not text:
-                continue  # the end word of a heredoc, or nothing pending
+        if owner is not None:
+            owner.offsets.append(next(offsets, None))
+            item = item[1]
+        enter(item)
+
+
+def shell_commands(lines, rules, exact=False):
+    """Yield (line number, words) of each command in numbered lines; a line of None ends a command text."""
+    lines = [*lines, (0, None)]
+    cuts = [at for at, (_, line) in enumerate(lines) if line is None]
+    keyed = {}
+
+    def end_of(at, word, dash):
+        """Return the index of the line that ends the heredoc opened at line at, or None when none does."""
+        mode = "strip" if not exact else "tabs" if dash else "line"  # a script's end word is exact
+        if mode not in keyed:
+            keyed[mode] = {}
+            for place, (_, line) in enumerate(lines):
+                if line is not None:
+                    key = line.strip() if mode == "strip" else line.lstrip("\t") if mode == "tabs" else line
+                    keyed[mode].setdefault(key, []).append(place)
+        spots = keyed[mode].get(word, ())
+        found = bisect.bisect_right(spots, at)
+        return spots[found] if found < len(spots) and spots[found] < cuts[bisect.bisect_right(cuts, at)] else None
+
+    pending, start, at = "", 0, 0
+    while at < len(lines):
+        number, line = lines[at]
+        at += 1
+        if line is None:
+            text, pending = pending, ""
+            if not text:
+                continue
         else:
             if not pending:
                 start = number
@@ -332,17 +378,20 @@ def shell_commands(lines, rules):
                 continue
             text, pending = pending + line, ""
         found, ending = split_commands(text, rules)
-        breaks = [at for at, char in enumerate(text) if char == "\n"] if "\n" in text else []
+        breaks = [spot for spot, char in enumerate(text) if char == "\n"] if "\n" in text else []
         for offset, words in found:
             yield start + bisect.bisect_left(breaks, offset), words
-        ending = None if line is None else ending
+        if ending and line is not None:  # a heredoc with no end word is not one: its lines were commands after all
+            stop = end_of(at - 1, *ending)
+            at = at if stop is None else stop + 1
 
 
 def split_commands(text, rules):
-    """Return ([(offset, words)], heredoc end word or None): the commands of a text, split once, left to right."""
+    """Return ([(offset, words)], (end word, dash) of a heredoc or None): a text's commands, split once, left to right."""
     ops = sorted(rules["operators"], key=len, reverse=True)
     starts = {op[0] for op in ops}
     found, words, word, quote, frames, started, at, ending, index = [], [], [], None, [], False, 0, None, 0
+    piped = False
 
     def close():
         nonlocal word, started
@@ -351,11 +400,13 @@ def split_commands(text, rules):
         word, started = [], False
 
     def cut(position):
-        nonlocal words, at
+        nonlocal words, at, ending, piped
         close()
         if words:
             found.append((at, words))
-        words, at = [], position
+            if piped and reads_shell(words, rules):
+                ending = None  # `cat <<EOF | sh`: the body is a script
+        words, at, piped = [], position, False
 
     def begin():
         nonlocal at
@@ -406,8 +457,7 @@ def split_commands(text, rules):
         elif char == "<" and heredoc_word(text, index, rules) is not None:
             end_word = heredoc_word(text, index, rules)
             close()
-            first = words[0].rpartition("/")[2] if words else ""
-            ending = None if not first or first in rules["shell_words"] else end_word  # a shell's body is commands
+            ending = None if reads_shell(words, rules) else (end_word, text[index + 2:index + 3] == "-")
             index = text.find(end_word, index) + len(end_word)
             index += 1 if text[index:index + 1] in "'\"" else 0
             continue
@@ -415,6 +465,7 @@ def split_commands(text, rules):
             op = char in starts and next((op for op in ops if text.startswith(op, index)), None)
             if op:
                 cut(index + len(op))
+                piped = op in ("|", "|&") and ending is not None
                 index += len(op)
                 continue
             if char.isspace():
@@ -427,8 +478,8 @@ def split_commands(text, rules):
     return found, ending
 
 
-def calls(words, rules, depth=0):
-    """Yield (runner, words after it) when a command's words, past assignments and prefix words, start a runner."""
+def past_prefixes(words, rules):
+    """Return the index of the first word of a command that is not a VAR=value or a prefix word with its options."""
     assignment, prefixes, index = re.compile(rules["assignment"]), rules["prefix_words"], 0
     while index < len(words):
         word = words[index]
@@ -441,7 +492,25 @@ def calls(words, rules, depth=0):
             index += prefixes[word]
         else:
             break
-    here = words[index:]
+    return index
+
+
+def reads_shell(words, rules):
+    """Say whether a command's input is read as a script: no command, a shell, or a container or remote run of one."""
+    here = words[past_prefixes(words, rules):]
+    first = here[0].rpartition("/")[2] if here else ""
+    if not first or first in rules["shell_words"]:
+        return True
+    for host in rules["shell_hosts"]:
+        parts = host.split()
+        if here[:len(parts)] == parts:
+            return any(word.rpartition("/")[2] in rules["shell_words"] for word in here[len(parts):])
+    return False
+
+
+def calls(words, rules, depth=0):
+    """Yield (runner, words after it) when a command's words, past assignments and prefix words, start a runner."""
+    here = words[past_prefixes(words, rules):]
     if here and here[0].startswith("$(...)") and len(here[0]) > 6:
         here = [here[0][6:], *here[1:]]  # make's $(Q)npx: a variable that expands to nothing or @
     for runner in rules["runners"]:

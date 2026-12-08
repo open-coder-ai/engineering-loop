@@ -85,8 +85,13 @@ record. The marker applies to no other check.
   So a runner in a flow mapping (`[{run: npx a}]`), a make variable (`X := npx a`), an `env:` value or an action
   input (`CMD: npx a`, `setup-command:`), a `.pre-commit-config.yaml`, `tox.ini`, `.mcp.json`, Python, PowerShell or
   another CI system's file is not read. A heredoc body is read as commands when the command is a shell (`bash`,
-  `sh`, `ssh`, ... in `shell_words`) or a Dockerfile `RUN <<EOF`, and skipped otherwise; a heredoc whose end word
-  never comes is read as commands, so it cannot hide the lines after it. `<<<` (a here-string) and `$((...))` are
+  `sh`, `ssh`, ... in `shell_words`, also behind `sudo`, `env` and the other prefix words, or run in a container
+  or pod: `docker exec x sh -s`), when it is piped into one (`cat <<EOF | sh`), or for a Dockerfile `RUN <<EOF`,
+  and skipped otherwise. A shell script's end word must be the whole line (`<<-` lets tabs come first); a workflow
+  block's may be indented, as the block is. A heredoc whose end word never comes is read as commands, so it cannot
+  hide the lines after it, and a file of thousands of them is read in time linear in its size. A Makefile recipe
+  line is its own shell, so a heredoc body there is read as commands, unless the file sets `.ONESHELL:`. A
+  Dockerfile's `# escape=` directive (first lines only) sets its continuation character. `<<<` (a here-string) and `$((...))` are
   not heredocs. A comment is skipped. `sh -c '...'` and a `wrappers` command (`watch`, `nodemon --exec`,
   `cross-env`, `pnpm exec`, ...) are read for a runner inside; a call behind a variable (`$NPX a`, `$WRAP npx a`)
   or `eval` is not read, and a word holding `$`, `{` or a backtick is not read. Only no version and `@latest` are
