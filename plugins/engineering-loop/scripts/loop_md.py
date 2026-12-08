@@ -73,6 +73,21 @@ def read_text(path):
         stop(f"cannot read {path}: {error.strerror}")
 
 
+LAZY_MISSING = re.compile(r"lazy fetching disabled|from promisor remote|not a tree object|bad object"
+                          r"|unable to read (?:tree|blob|commit)|missing (?:tree|blob|commit)", re.IGNORECASE)
+
+
+def cannot_check_missing(repo, args, stderr):
+    """Stop with one line when git failed for want of an object a partial clone lacks (the loop fetches none)."""
+    if not LAZY_MISSING.search(stderr or ""):
+        return
+    held = run_git(repo, ["config", "--get-regexp", r"^(extensions\.partialclone|remote\..*\.promisor)$"],
+                   capture_output=True, check=False, timeout=30)
+    if held.returncode == 0 and held.stdout.strip():
+        stop(f"cannot check: git {' '.join(map(str, args))} in {repo} needs an object this partial clone does not "
+             "hold, and the loop fetches none")
+
+
 def run_git(repo, args, **options):
     """Run git on a repo through loop_paths.run_in (hooks, programs and config of a specs repo kept out); a refusal
     stops the script with its text."""
@@ -87,6 +102,7 @@ def git(repo, *args):
     """Return the NUL-separated output of a git command as a list, or stop when git fails."""
     result = run_git(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
+        cannot_check_missing(repo, args, result.stderr)
         stop(f"git {' '.join(args)}: {result.stderr.strip()}")
     return [item for item in result.stdout.split("\0") if item]
 
@@ -194,11 +210,17 @@ def is_build_output(path, patterns=None, tracked=()):
 
 
 def tracked_at(repo, revision="HEAD"):
-    """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet)."""
-    result = run_git(repo, ["ls-tree", "-r", "--name-only", "-z", revision], capture_output=True, check=False,
-                     timeout=120)
-    if result.returncode != 0:
+    """Return the set of paths a commit has, empty only when git says the revision does not exist (a repo with no
+    commit yet); any other failure, such as a tree a partial clone lacks or a corrupt repo, stops with exit 2."""
+    known = run_git(repo, ["rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"], capture_output=True,
+                    check=False, timeout=120)
+    if known.returncode == 1:  # --quiet: exit 1 and no text is the unknown revision
         return set()
+    result = known if known.returncode != 0 else run_git(
+        repo, ["ls-tree", "-r", "--name-only", "-z", revision], capture_output=True, check=False, timeout=120)
+    if result.returncode != 0:
+        line = (result.stderr.decode("utf-8", "replace").strip().splitlines() or ["no message"])[-1]
+        stop(f"cannot check: git ls-tree {revision} in {repo} failed (exit {result.returncode}): {line}")
     return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
 
 

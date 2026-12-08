@@ -1,7 +1,7 @@
 ---
 name: build
 description: Stage 3 of the engineering loop. Build the tasks in plan.md on the feature branch, tests first, with separate agents writing tests, writing code and reviewing, and every test really run. Use on its own to build or resume a planned spec.
-argument-hint: "[spec number]"
+argument-hint: "[feature]"
 ---
 
 # Engineering loop: build
@@ -40,7 +40,7 @@ progress.md that the baseline was red; verify still needs the suite green.
    Then lock them, and note the commit the task started from. The lock is the kept file
    `[spec-folder]/tests-lock.json`; it lasts to the merge, and the gate and the verification record both read it.
    - Small: run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit`, commit the tests,
-     "[nnn] T[nn] tests: title", then lock that commit's files:
+     "[feature] T[nn] tests: title", then lock that commit's files:
      `python "${CLAUDE_SKILL_DIR}/../../scripts/check_tests_locked.py" lock [spec-folder] --task T[nn] --commit
      [tests commit]`.
    - Full: the tests stay uncommitted, so record them and lock the record:
@@ -123,7 +123,7 @@ progress.md that the baseline was red; verify still needs the suite green.
    (below); never send it to the implementer.
 8. Run `git status` in the production repo and look for untracked loop files (`.run/`, notes, specs): move them to
    the spec folder first. Then run `python "${CLAUDE_SKILL_DIR}/../../scripts/loop_gate.py" check commit` and read
-   its output; a refusal goes to the same agent as a fix round. **Commit** "[nnn] T[nn]: title", record the task in
+   its output; a refusal goes to the same agent as a fix round. **Commit** "[feature] T[nn]: title", record the task in
    the run log (`collect_run_summary.py record ... task`, with the declared and actual file counts `check_sizing.py`
    printed) beside the agents, findings, wrong reports caught and rounds already recorded, then run
    `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage build`.

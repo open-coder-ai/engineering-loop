@@ -22,8 +22,13 @@ def hold(ctx):
     """Take the project lock, waiting while another live process holds it; refuse after LIMIT seconds.
 
     Every refusal of take_lock is tried again: a holder that let go between its refusal and a second look here
-    would otherwise read as no holder at all, and a step would refuse on a lock that is free.
+    would otherwise read as no holder at all, and a step would refuse on a lock that is free. A lock that names this
+    very process was left by one of its own writes, cut off before it let go: it is this process's already, never
+    waited on.
     """
+    held = run.read_json(ctx["lock"]) or {}
+    if held.get("pid") == os.getpid() and held.get("start") == run.start_time(os.getpid()):
+        return None
     end = time.monotonic() + LIMIT
     while True:
         try:
