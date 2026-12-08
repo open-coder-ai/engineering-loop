@@ -78,6 +78,22 @@ class RollbackLine(unittest.TestCase):
             code, out = self.check(DATA + f"Rollback: {value}\n")
             self.assertEqual(code, 0, (value, out))
 
+    def test_bold_numbered_and_quoted_rollback_lines_count(self):
+        for line in ("**Rollback:** drop the new table", "**Rollback**: drop the new table", "1. Rollback: drop it",
+                     "2) **Rollback:** drop it", "> Rollback: drop it", "> - Rollback: drop it", "- **Rollback:** drop it",
+                     "__Rollback:__ drop it"):
+            code, out = self.check(DATA + line + "\n")
+            self.assertEqual(code, 0, (line, out))
+        code, out = self.check(DATA + "**Rollback:** n/a\n")
+        self.assertEqual(code, 1, out)
+
+    def test_none_with_na_as_its_reason_and_every_unicode_dash_are_refused(self):
+        for value in ("none: n/a", "none: TBD", "n/a - none", "\u2010", "\u2011", "\u2012", "\u2015", "\u2212",
+                      "none: \u2212"):
+            code, out = self.check(DATA + f"Rollback: {value}\n")
+            self.assertEqual(code, 1, (value, out))
+            self.assertIn("with no reason", out, value)
+
     def test_the_note_on_a_plan_without_the_marker_does_not_name_the_marker_or_say_it_is_not_refused(self):
         code, out = self.check(DATA, marked=False)
         self.assertEqual(code, 0, out)

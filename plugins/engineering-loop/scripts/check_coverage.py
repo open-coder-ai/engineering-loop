@@ -145,13 +145,17 @@ def entry_problems(task, lines):
                     "its own '### T..' heading, once" for line in lines[1:] if LIKE_HEADING.match(line)]
 
 
-NO_REASON = re.compile(r"(?:none|n/?a|tbd|-+|\u2013|\u2014)[\s:.\-\u2013\u2014]*", re.IGNORECASE)
+DASH = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+NO_REASON = re.compile(rf"(?:(?:none|n/?a|tbd)[\s:.]*|[{DASH}]+[\s:.]*)+", re.IGNORECASE)
+ROLLBACK_LINE = re.compile(
+    r"^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:\*\*|__)?rollback(?::(?:\*\*|__)?|(?:\*\*|__):)[ \t]*([^\n]*)",
+    re.IGNORECASE | re.MULTILINE)
 
 
 def rollback_finding(text):
     """Return why a data or migration task's own 'Rollback:' line is not an answer, or None when it is one."""
-    found = re.search(r"^[ \t]*[-*+]?[ \t]*rollback:[ \t]*([^\n]*)", text, re.IGNORECASE | re.MULTILINE)
-    value = re.sub(r"<!--.*?(?:-->|$)", "", found.group(1) if found else "").strip(" `[]\t")
+    found = ROLLBACK_LINE.search(text)
+    value = re.sub(r"<!--.*?(?:-->|$)", "", found.group(1) if found else "").strip(" `[]*_\t")
     if not value or value.lower().startswith("how it is undone"):
         return ("data or migration is yes, so a line starting 'Rollback:' (any case) must say how it is undone, or "
                 "'none: [the reason]'")
