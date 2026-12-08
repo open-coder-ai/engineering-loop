@@ -1,4 +1,4 @@
-"""Run the three checks that follow every build task in one call: one line each, full text only on a failure."""
+"""Run the four checks that follow every build task in one call: one line each, full text only on a failure."""
 import argparse
 import os
 import subprocess
@@ -53,6 +53,8 @@ def main(argv=None):
         ("sizing", "check_sizing.py", [plan, args.task, "--base", args.base, "--repo", repo] + extra),
         ("select_checks", "select_checks.py", ["diff", "--base", args.base, "--plan", plan, "--task", args.task,
                                                "--repo", repo] + extra),
+        ("tool-configs", "check_tool_configs.py", [plan, args.task, "--base", args.base, "--repo", repo]
+         + (["--head", args.head] if args.head else [])),
     ]
     worst = 0
     for name, script, arguments in checks:
@@ -70,7 +72,7 @@ def main(argv=None):
             print(f"  ({len(lines) - len(shown)} earlier line(s) left out: run {script} alone to read them)")
         for line in shown:
             print(f"  {line}")
-    print(f"task {args.task}: {'all three checks passed' if not worst else 'not passed; read the lines above'}")
+    print(f"task {args.task}: {'all four checks passed' if not worst else 'not passed; read the lines above'}")
     return worst
 
 
