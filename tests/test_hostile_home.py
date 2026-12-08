@@ -1,16 +1,18 @@
 """Round 7 (E): the suite does not depend on the person's own git setup.
 
 tests/helpers.py gives every test process its own HOME, XDG_CONFIG_HOME, GIT_CONFIG_GLOBAL (an empty file) and
-GIT_CONFIG_NOSYSTEM. `HostileHome` runs a sample of the suite twice in fresh processes, once with a plain home and once
-with a hostile one (commit signing with ssh, a clean filter, a pager, an alias that runs a program), and wants the same
-tests to run and pass both times and none of the planted programs to run. Because every module of the sample imports
-helpers, which overwrites the hostile HOME in the child, that class proves only the helper.
+GIT_CONFIG_NOSYSTEM. `HostileHome` runs a sample of the suite twice in fresh processes (one per module, both runs at
+once), once with a plain home and once with a hostile one (commit signing with ssh, a clean filter, a pager, an alias
+that runs a program), and wants the same tests to run and pass both times and none of the planted programs to run.
+Because every module of the sample imports helpers, which overwrites the hostile HOME in the child, that class proves
+only the helper.
 
 `RunnerUnderHostileHome` proves the runner: `hostile_home_child.py` imports no helper and calls the production entry
 points (`verify_checkout prepare/status/clean`, `suite_clone`, `loop_paths.run_git/run_in`, `project_verify`) under the
 hostile HOME as it was set; none of the planted programs runs. The same child with the runner's neutralising of the home
 switched off runs them, so the check can fail.
 """
+import concurrent.futures
 import json
 import os
 import re
@@ -54,13 +56,31 @@ HOSTILE = """[commit]
 """
 
 
-def run_sample(env):
-    """Run the sample in a fresh process with `env`; return (the 'Ran N tests' count, whether it was OK, the output)."""
-    done = subprocess.run([sys.executable, "-m", "unittest", *SAMPLE], cwd=TESTS, env=env, capture_output=True,
+def run_module(module, env):
+    """Run one module of the sample in a fresh process with `env`; return (its 'Ran N tests' count or None, whether it
+    was OK, the output)."""
+    done = subprocess.run([sys.executable, "-m", "unittest", module], cwd=TESTS, env=env, capture_output=True,
                           text=True, encoding="utf-8", errors="replace", check=False, timeout=1500)
     output = done.stdout + done.stderr
     ran = re.search(r"^Ran (\d+) tests?", output, re.MULTILINE)
     return (int(ran.group(1)) if ran else None), done.returncode == 0, output
+
+
+def run_samples(*envs):
+    """Run the sample once per environment in `envs`, one fresh process per module, all at once up to the CPU count;
+    return, per environment, (the tests run in all modules, or None if a module printed no count, whether every module
+    was OK, the output of the modules that were not OK, else of all)."""
+    jobs = [(module, env) for env in envs for module in SAMPLE]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, min(len(jobs), os.cpu_count() or 1))) as pool:
+        done = list(pool.map(lambda job: run_module(*job), jobs))
+    results = []
+    for start in range(0, len(done), len(SAMPLE)):
+        part = done[start:start + len(SAMPLE)]
+        counts = [count for count, _, _ in part]
+        failed = [output for _, ok, output in part if not ok]
+        results.append((None if None in counts else sum(counts), not failed,
+                        "\n".join(failed or [output for _, _, output in part])))
+    return results
 
 
 class HostileHome(unittest.TestCase):
@@ -87,10 +107,10 @@ class HostileHome(unittest.TestCase):
         plain_config = write(plain, ".gitconfig", "")
         hostile_config = write(hostile, ".gitconfig", HOSTILE.format(program=program, hooks=hooks))
         write(hostile, ".config/git/config", HOSTILE.format(program=program, hooks=hooks))
-        expected = run_sample(self.environment(plain, plain_config))
+        expected, found = run_samples(self.environment(plain, plain_config),
+                                      self.environment(hostile, hostile_config))
         self.assertTrue(expected[1], expected[2][-3000:])
         self.assertGreater(expected[0], 100, "the sample is a real one")
-        found = run_sample(self.environment(hostile, hostile_config))
         self.assertEqual(found[:2], expected[:2], found[2][-3000:])
         self.assertFalse(os.path.exists(marker), "a program of the hostile config ran: " + (
             open(marker, encoding="utf-8").read()[:500] if os.path.exists(marker) else ""))
