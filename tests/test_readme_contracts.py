@@ -208,5 +208,40 @@ class RunInCheckoutRow(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
 
 
+class SkillEvalsRows(unittest.TestCase):
+    """W2-27: the docs index and the root README's file table name the skill evals, and every path they name exists."""
+
+    def rows(self):
+        """Return the two rows that name tools/skill_eval.py or docs/SKILL_EVALS.md, with the file each is in."""
+        found = []
+        for name in ("README.md", os.path.join("docs", "README.md")):
+            lines = [line for line in read(os.path.join(ROOT, name)).splitlines()
+                     if line.startswith("|") and "SKILL_EVALS.md" in line]
+            self.assertEqual(len(lines), 1, name)
+            found.append((name, lines[0]))
+        return found
+
+    def test_each_index_has_one_row_that_says_what_runs_without_a_model_and_who_runs_the_paid_arms(self):
+        for name, row in self.rows():
+            for needle in ("`check`" if name == "README.md" else "skill_eval.py check", "no model", "--confirm-paid", "owner"):
+                self.assertIn(needle, row, name)
+            self.assertNotRegex(row, r"\d+ of \d+|passed|graded PASS", name)  # no result is claimed
+
+    def test_every_path_the_rows_name_exists(self):
+        for name, row in self.rows():
+            base = os.path.dirname(os.path.join(ROOT, name))
+            targets = re.findall(r"\]\(([^)#]+)\)", row) + re.findall(r"`((?:tools|docs)/[^`\s]+)`", row)
+            self.assertTrue(targets, name)
+            for target in targets:
+                path = os.path.normpath(os.path.join(base, target)) if "](" + target in row else \
+                    os.path.join(ROOT, target)
+                self.assertTrue(os.path.exists(path), f"{name}: {target}")
+
+    def test_the_commands_the_rows_name_are_real_subcommands(self):
+        source = read(os.path.join(ROOT, "tools", "skill_eval.py"))
+        for needle in ('"check"', '"--confirm-paid"'):
+            self.assertIn(needle, source)
+
+
 if __name__ == "__main__":
     unittest.main()
