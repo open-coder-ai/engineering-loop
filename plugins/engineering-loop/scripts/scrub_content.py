@@ -18,6 +18,7 @@ A scrub reduces the surface; it does not remove prompt injection.
 import argparse
 import bisect
 import html
+import itertools
 import re
 import sys
 import time
@@ -26,7 +27,7 @@ import unicodedata
 MAX_BYTES = 1 << 20
 MAX_PASSES = 50
 MAX_SECONDS = 5
-CLOCK_STEPS = 1024  # loop steps between two clock checks: a check on every step costs more than the step
+CLOCK_STEPS = 1024  # loop steps (or characters) between two clock checks: one check per step costs more than it
 MAX_TITLE_LINES = 20  # a link title over more lines is not read as one
 BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
 ZERO_WIDTH = frozenset("­͏ᅟᅠ᠎​‌‍⁠⁡⁢⁣⁤ㅤ﻿ﾠ")
@@ -69,6 +70,7 @@ HTML_ENDS = ((re.compile(r"<(?:script|pre|style|textarea)(?=[\s>]|$)", re.I),
               re.compile(r"</(?:script|pre|style|textarea)>", re.I)),
              (re.compile(r"<!--"), re.compile(r"-->")), (re.compile(r"<\?"), re.compile(r"\?>")),
              (re.compile(r"<!\[CDATA\["), re.compile(r"\]\]>")), (re.compile(r"<![A-Za-z]"), re.compile(r">")))
+BACKTICKS = re.compile(r"`+")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 PARAGRAPH_BREAK = re.compile(r"^ {0,3}(?:#{1,6}(?:[ \t]|$)|=+[ \t]*$"
                              r"|(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$)")
@@ -104,12 +106,14 @@ def char_kind(char):
 def drop_characters(text, found):
     """Remove every hidden character from the text, counting each by kind."""
     kept = []
-    for char in clocked(text):
-        kind = char_kind(char)
-        if kind:
-            found[kind] = found.get(kind, 0) + 1
-        else:
-            kept.append(char)
+    for start in range(0, len(text), CLOCK_STEPS):
+        check_clock()
+        for char in text[start:start + CLOCK_STEPS]:
+            kind = char_kind(char)
+            if kind:
+                found[kind] = found.get(kind, 0) + 1
+            else:
+                kept.append(char)
     return "".join(kept)
 
 
@@ -159,11 +163,13 @@ def drop_comments(text, found):
 
 def tokenize(text):
     """Return the text as ('text', s) and ('tag', closing, name, attributes, selfclosing, raw) pieces."""
-    pieces, position, length, steps = [], 0, len(text), 0
+    pieces, position, length, mark = [], 0, len(text), 0
     while position < length:
         start = text.find("<", position)
         while start != -1 and not (start + 1 < length and (text[start + 1].isalpha() or text[start + 1] == "/")):
-            steps = tick(steps)
+            if start >= mark:  # a position in the text only moves forward
+                check_clock()
+                mark = start + CLOCK_STEPS
             start = text.find("<", start + 1)
         if start == -1:
             pieces.append(("text", text[position:]))
@@ -172,7 +178,9 @@ def tokenize(text):
             pieces.append(("text", text[position:start]))
         index, quote = start + 1, ""
         while index < length:
-            steps = tick(steps)
+            if index >= mark:
+                check_clock()
+                mark = index + CLOCK_STEPS
             char = text[index]
             if quote:
                 quote = "" if char == quote else quote
@@ -181,7 +189,6 @@ def tokenize(text):
             elif char in "<>":
                 break
             index += 1
-        steps = tick(steps)
         if index >= length or text[index] == "<":
             if index >= length:
                 pieces.append(("unterminated", text[start:]))
@@ -254,9 +261,11 @@ def code_spans(chunk, base, spans, escaped):
     runs = {}
     for run in clocked(re.finditer(r"`+", chunk)):
         runs.setdefault(len(run.group(0)), []).append(run.start())
-    index, length, steps = 0, len(chunk), 0
+    index, length, mark = 0, len(chunk), 0
     while index < length:
-        steps = tick(steps)
+        if index >= mark:  # the position only moves forward
+            check_clock()
+            mark = index + CLOCK_STEPS
         char = chunk[index]
         if char == "\\":
             if chunk[index + 1:index + 2] == "<":
@@ -270,10 +279,7 @@ def code_spans(chunk, base, spans, escaped):
         if char != "`":
             index += 1
             continue
-        run = index
-        while run < length and chunk[run] == "`":
-            steps = tick(steps)
-            run += 1
+        run = BACKTICKS.match(chunk, index).end()
         closers = runs.get(run - index, [])
         at = bisect.bisect_left(closers, run)
         if at < len(closers):
@@ -325,19 +331,19 @@ def check_clock():
         raise Refused(f"took over {MAX_SECONDS} seconds")
 
 
-def tick(steps):
-    """Return the loop's step count plus one, checking the clock every CLOCK_STEPS steps."""
-    if not steps % CLOCK_STEPS:
-        check_clock()
-    return steps + 1
-
-
 def clocked(items):
-    """Yield each item of a loop over the input, checking the clock every CLOCK_STEPS items."""
-    for count, item in enumerate(items):
-        if not count % CLOCK_STEPS:
+    """Return the items of a loop over the input, checking the clock before each CLOCK_STEPS of them."""
+    rest = iter(items)
+
+    def chunks():
+        """Yield the items CLOCK_STEPS at a time, after a clock check."""
+        while True:
             check_clock()
-        yield item
+            chunk = list(itertools.islice(rest, CLOCK_STEPS))
+            if not chunk:
+                return
+            yield chunk
+    return itertools.chain.from_iterable(chunks())
 
 
 def strip_css(text):
@@ -434,7 +440,9 @@ def drop_hidden_blocks(text, found):
             continue
         depth, steps = 1, 0
         while index < len(pieces) and depth:
-            steps = tick(steps)
+            steps += 1
+            if not steps % CLOCK_STEPS:
+                check_clock()
             nxt = pieces[index]
             index += 1
             if nxt[0] == "tag" and nxt[2] == name:  # <div/> opens a div: HTML ignores "/" on a non-void tag
