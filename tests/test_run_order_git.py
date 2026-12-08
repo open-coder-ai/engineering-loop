@@ -372,7 +372,7 @@ class GitSteps(Scene):
         self.build(tests_at=None, lock_at=None)
         marker = os.path.join(os.path.dirname(self.repo), "marker-" + os.path.basename(self.repo))
         program = write(os.path.dirname(self.repo), "gpg-" + os.path.basename(self.repo), f"#!/bin/sh\ntouch '{marker}'\nexit 1\n")
-        os.chmod(program, 0o755)
+        os.chmod(program, 0o700)
         for repo in (self.repo, self.specs):
             self.git("config", "log.showSignature", "true", repo=repo)
             self.git("config", "gpg.program", program, repo=repo)
