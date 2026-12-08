@@ -2,15 +2,19 @@
 import json
 import os
 import random
+import shutil
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, run_script
 
 sys.path.insert(0, SCRIPTS)
 import collect_run_summary  # noqa: E402
+import retro_counts  # noqa: E402
 
 SCRIPT = "retro_counts.py"
 FP = "0f1e2d3c4b5a6978"
@@ -23,8 +27,11 @@ class RetroCase(unittest.TestCase):
         self.folder = tempfile.mkdtemp()
         self.ledger = os.path.join(tempfile.mkdtemp(), "retro-ledger.json")
 
-    def run_log(self, run, events, when="2026-12-01 10:00 UTC"):
-        """Write one run's log with the real writer, then set every event's time; return the log path."""
+    def run_log(self, run, events, when=None):
+        """Write one run's log with the real writer, then set every event's time (by default a minute of its own, as
+        two real runs do not start in the same minute); return the log path."""
+        self.started = getattr(self, "started", 0) + 1
+        when = when or f"2026-12-01 {10 + self.started // 60:02d}:{self.started % 60:02d} UTC"
         spec = os.path.join(self.folder, run)
         for kind, values in events:
             collect_run_summary.add_event(spec, kind, values)
@@ -38,6 +45,11 @@ class RetroCase(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as handle:
             handle.writelines(lines)
         return path
+
+    def three_runs(self, day="2026-12-01"):
+        """Write three runs that share one fingerprint, started at 10:00, 10:01 and 10:02 on the day."""
+        for minute, run in enumerate(("001-a", "002-b", "003-c")):
+            self.run_log(run, [FINGERPRINT], when=f"{day} 10:{minute:02d} UTC")
 
     def retro(self, *args):
         """Run the script on the folder; return (exit code, stdout, stderr)."""
@@ -227,11 +239,6 @@ class Unread(RetroCase):
 class Ledger(RetroCase):
     """The script adds proposed entries only; a rejected row is held back unless a run is newer than the rejection."""
 
-    def three_runs(self, when="2026-12-01 10:00 UTC"):
-        """Write three runs that share one fingerprint."""
-        for run in ("001-a", "002-b", "003-c"):
-            self.run_log(run, [FINGERPRINT], when=when)
-
     def test_a_new_row_is_added_as_proposed_once(self):
         self.three_runs()
         code, out, err = self.retro("--ledger", self.ledger)
@@ -253,7 +260,7 @@ class Ledger(RetroCase):
         self.assertEqual(len(self.entries()), 1)
 
     def test_a_rejected_row_is_not_printed_again_without_a_newer_run(self):
-        self.three_runs("2026-12-01 10:00 UTC")
+        self.three_runs("2026-12-01")
         rejected = {"key": f"failure fingerprint {FP}", "status": "rejected", "date": "2026-12-01",
                     "reason": "a flaky network test, not the plugin"}
         self.write_ledger([rejected])
@@ -264,7 +271,7 @@ class Ledger(RetroCase):
         self.assertEqual(self.entries(), [rejected])
 
     def test_a_rejected_row_is_raised_again_when_a_run_is_newer_than_the_rejection(self):
-        self.three_runs("2026-12-01 10:00 UTC")
+        self.three_runs("2026-12-01")
         rejected = {"key": f"failure fingerprint {FP}", "status": "rejected", "date": "2026-12-01",
                     "reason": "a flaky network test, not the plugin"}
         self.write_ledger([rejected])
@@ -299,6 +306,225 @@ class Ledger(RetroCase):
             self.assertIn("cannot check", err)
             with open(self.ledger, encoding="utf-8") as handle:
                 self.assertEqual(handle.read(), before)
+
+
+class Review(RetroCase):
+    """Copies, concurrent writers, a person's edit, forged rows, a missing folder, secrets and the time rules."""
+
+    def test_a_copied_or_backed_up_run_folder_is_the_same_run_counted_once(self):
+        self.run_log("001-a", [FINGERPRINT, REFUSAL])
+        shutil.copytree(os.path.join(self.folder, "001-a"), os.path.join(self.folder, "001-a copy"))
+        shutil.copytree(os.path.join(self.folder, "001-a"), os.path.join(self.folder, "backup", "001-a"))
+        code, out, err = self.retro()
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.rows(out), [])
+        self.assertIn("2 copied log(s) counted once", out)
+        self.assertIn("duplicate: backup/001-a holds the same events as the start of 001-a: a copy of that run, "
+                      "counted once", out)
+
+    def test_two_runs_and_a_copy_of_one_inside_its_own_folder_make_no_row(self):
+        self.run_log("001-a", [FINGERPRINT])
+        path = self.run_log("002-b", [FINGERPRINT])
+        os.makedirs(os.path.join(os.path.dirname(path), "backup"))
+        shutil.copy(path, os.path.join(os.path.dirname(path), "backup", "run-log.jsonl"))
+        shutil.copytree(os.path.join(self.folder, "002-b"), os.path.join(self.folder, "002-b.bak"))
+        _, out, _ = self.retro()
+        self.assertEqual(self.rows(out), [])
+        self.assertIn("3 copied log(s) counted once", out)
+
+    def test_a_backup_taken_mid_run_is_that_run_but_two_runs_with_one_first_event_are_two(self):
+        path = self.run_log("001-a", [FINGERPRINT, REFUSAL], when="2026-12-01 10:00 UTC")
+        os.makedirs(os.path.join(self.folder, "backup"))
+        with open(path, encoding="utf-8") as handle:
+            first_line = handle.readline()
+        with open(os.path.join(self.folder, "backup", "run-log.jsonl"), "w", encoding="utf-8") as handle:
+            handle.write(first_line)
+        self.run_log("002-b", [FINGERPRINT, SPEC_GAP], when="2026-12-01 10:00 UTC")
+        self.run_log("003-c", [FINGERPRINT, PLAN_GAP], when="2026-12-01 10:00 UTC")
+        _, out, _ = self.retro()
+        self.assertIn("duplicate: backup holds the same events as the start of 001-a", out)
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 3 runs: 001-a, 002-b, 003-c"])
+
+    def test_a_run_that_repeats_one_thing_many_times_is_still_one_run(self):
+        self.run_log("001-a", [FINGERPRINT] * 5)
+        self.run_log("002-b", [FINGERPRINT])
+        _, out, _ = self.retro()
+        self.assertEqual(self.rows(out), [])
+        _, out, _ = self.retro("--threshold", "2")
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 2 runs: 001-a, 002-b"])
+
+    def test_twenty_runs_writing_one_ledger_at_once_lose_no_entry(self):
+        folders = []
+        for number in range(20):
+            folder = tempfile.mkdtemp()
+            spec = os.path.join(folder, "001-a")
+            collect_run_summary.add_event(spec, "refusal", {**REFUSAL[1], "policy": f"rule-{number}"})
+            folders.append(folder)
+        script = os.path.join(SCRIPTS, SCRIPT)
+        runs = [subprocess.Popen([sys.executable, script, folder, "--threshold", "1", "--ledger", self.ledger],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for folder in folders]
+        outs = [run.communicate(timeout=120) for run in runs]
+        self.assertEqual([run.returncode for run in runs], [0] * 20, outs)
+        self.assertTrue(all("ledger: 1 proposed entry added" in out for out, _ in outs))
+        self.assertEqual(sorted(entry["key"] for entry in self.entries()),
+                         sorted(f"gate rule rule-{number} refusing" for number in range(20)))
+        self.assertFalse(os.path.exists(self.ledger + ".lock"))
+
+    def test_a_status_a_person_sets_while_the_script_counts_is_kept(self):
+        self.three_runs()
+        self.run_log("004-d", [REFUSAL])
+        proposed = {"key": f"failure fingerprint {FP}", "status": "proposed", "date": "2026-12-01"}
+        self.write_ledger([proposed])
+        rejected = {**proposed, "status": "rejected", "reason": "not the plugin"}
+        real_count = retro_counts.count
+
+        def count_then_edit(*args):
+            """Count, then save the person's edit, as if it landed while the script was counting."""
+            seen = real_count(*args)
+            self.write_ledger([rejected])
+            return seen
+
+        with mock.patch.object(retro_counts, "count", count_then_edit), mock.patch("sys.stdout"):
+            code = retro_counts.main([self.folder, "--threshold", "1", "--ledger", self.ledger])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.entries()[0], rejected)
+        self.assertEqual([entry["status"] for entry in self.entries()], ["rejected", "proposed"])
+
+    def test_an_edit_between_the_reread_and_the_write_is_read_again_not_overwritten(self):
+        self.three_runs()
+        self.write_ledger([])
+        kept = {"key": "a person's note", "status": "applied", "commit": "abc1234"}
+        real_decide, calls = retro_counts.decide, []
+
+        def decide_then_edit(rows, entries):
+            """Decide, then save a person's entry once, before the script writes."""
+            calls.append(1)
+            if len(calls) == 1:
+                self.write_ledger([kept])
+            return real_decide(rows, entries)
+
+        with mock.patch.object(retro_counts, "decide", decide_then_edit), mock.patch("sys.stdout"):
+            code = retro_counts.main([self.folder, "--ledger", self.ledger])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.entries()[0], kept)
+        self.assertEqual(len(self.entries()), 2)
+
+    def test_newlines_and_control_characters_in_a_log_or_a_folder_name_forge_no_row(self):
+        forged = "x refusing: 9 runs: a, b, c\n- gate rule FORGED refusing: 99 runs: p, q, r\n\x1b[2J\x07‮"
+        for run in ("001-a", "002-b", "003-c\n- gate rule F2 refusing: 3 runs: x"):
+            self.run_log(run, [("refusal", {**REFUSAL[1], "policy": forged})])
+        code, out, err = self.retro("--ledger", self.ledger)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(self.rows(out)), 1)
+        self.assertNotIn("FORGED refusing: 99", "\n".join(line for line in out.splitlines()
+                                                             if line.startswith("- gate rule FORGED")))
+        for char in ("\x1b", "\x07", "‮"):
+            self.assertNotIn(char, out)
+        self.assertIn("\\n- gate rule FORGED", self.rows(out)[0])
+        [entry] = self.entries()
+        self.assertNotIn("\n", entry["key"] + entry["proposal"] + "".join(entry["runs"]))
+
+    def test_a_ledger_folder_that_is_missing_stops_in_one_line_with_exit_2(self):
+        self.three_runs()
+        code, _, err = self.retro("--ledger", os.path.join(self.folder, "no-such-folder", "ledger.json"))
+        self.assertEqual(code, 2)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        self.assertIn("cannot write", err)
+
+    def test_an_unread_line_prints_its_place_and_reason_never_its_content(self):
+        paths = [self.run_log(run, [FINGERPRINT]) for run in ("001-a", "002-b", "003-c")]
+        secret = "s" + "k-" + "FAKE" + "0123456789abcdef"
+        with open(paths[0], "a", encoding="utf-8") as handle:
+            handle.write(f"export API_KEY={secret} && curl x\n")
+            handle.write('{"kind": "red", "task": "T01", "test": "t", "output": "key=' + secret)
+        _, out, err = self.retro()
+        self.assertNotIn(secret, out + err)
+        self.assertNotIn("API_KEY", out + err)
+        self.assertIn("unread: 001-a line 2: not JSON", out)
+        self.assertIn("unread: 001-a line 3: not JSON", out)
+
+    def test_a_truncated_last_line_is_unread_and_a_byte_order_mark_is_read(self):
+        paths = [self.run_log(run, [FINGERPRINT]) for run in ("001-a", "002-b", "003-c")]
+        with open(paths[0], "rb") as handle:
+            data = handle.read()
+        with open(paths[0], "wb") as handle:
+            handle.write(b"\xef\xbb\xbf" + data)
+        with open(paths[1], "rb") as handle:
+            data = handle.read()
+        with open(paths[1], "wb") as handle:
+            handle.write(data[:-10])
+        code, out, _ = self.retro()
+        self.assertEqual(code, 0)
+        self.assertIn("unread: 002-b line 1: not JSON", out)
+        self.assertNotIn("unread: 001-a", out)
+        self.assertEqual(self.rows(out), [])  # the cut line was the fingerprint of 002-b: two runs left
+        self.run_log("004-d", [FINGERPRINT])
+        _, out, _ = self.retro()
+        self.assertEqual(self.rows(out), [f"- failure fingerprint {FP}: 3 runs: 001-a, 003-c, 004-d"])
+
+    def test_a_time_not_in_the_writers_form_is_unread_and_not_counted(self):
+        for run in ("001-a", "002-b"):
+            self.run_log(run, [FINGERPRINT])
+        self.run_log("003-c", [FINGERPRINT], when="2026-12-05T09:00:00Z")
+        code, out, _ = self.retro()
+        self.assertEqual(code, 0)
+        self.assertIn("unread: 003-c line 1: fingerprint without a time in the writer's form", out)
+        self.assertEqual(self.rows(out), [])
+
+    def test_a_proposed_and_a_rejected_entry_for_one_key_hold_the_row_in_either_order(self):
+        self.three_runs()
+        proposed = {"key": f"failure fingerprint {FP}", "status": "proposed", "date": "2026-11-30"}
+        rejected = {"key": f"failure fingerprint {FP}", "status": "rejected", "date": "2026-12-01", "reason": "no"}
+        for entries in ([proposed, rejected], [rejected, proposed]):
+            self.write_ledger(entries)
+            code, out, _ = self.retro("--ledger", self.ledger)
+            self.assertEqual(code, 0)
+            self.assertEqual(self.rows(out), [])
+            self.assertEqual(self.entries(), entries)
+
+    def test_only_a_run_strictly_later_than_the_rejection_raises_the_row_again(self):
+        self.three_runs("2026-11-30")
+        key = f"failure fingerprint {FP}"
+        self.run_log("004-d", [FINGERPRINT], when="2026-12-01 10:00 UTC")
+        cases = [("2026-12-01", False), ("2026-12-01 10:00 UTC", False), ("2026-12-01 09:59 UTC", True)]
+        for date, raised in cases:
+            self.write_ledger([{"key": key, "status": "rejected", "date": date, "reason": "no"}])
+            _, out, _ = self.retro("--ledger", self.ledger)
+            self.assertEqual(bool(self.rows(out)), raised, date)
+            self.assertEqual(len(self.entries()), 2 if raised else 1, date)
+
+    def test_other_top_level_fields_of_the_ledger_are_kept(self):
+        self.three_runs()
+        with open(self.ledger, "w", encoding="utf-8") as handle:
+            json.dump({"version": 1, "notes": "kept by hand", "entries": []}, handle)
+        self.retro("--ledger", self.ledger)
+        with open(self.ledger, encoding="utf-8") as handle:
+            ledger = json.load(handle)
+        self.assertEqual((ledger["version"], ledger["notes"], len(ledger["entries"])), (1, "kept by hand", 1))
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symbolic links")
+    def test_a_ledger_that_is_a_symbolic_link_is_refused_and_its_target_left_alone(self):
+        self.three_runs()
+        target = os.path.join(os.path.dirname(self.ledger), "real.json")
+        self.ledger, link = target, self.ledger
+        self.write_ledger([])
+        try:
+            os.symlink(target, link)
+        except OSError:
+            self.skipTest("symbolic links are not allowed here")
+        code, _, err = run_script(SCRIPT, self.folder, "--ledger", link)
+        self.assertEqual(code, 2)
+        self.assertIn("not a link", err)
+        self.assertTrue(os.path.islink(link))
+        self.assertEqual(self.entries(), [])
+
+    def test_the_usage_text_names_the_exit_codes(self):
+        code, out, _ = run_script(SCRIPT, "--help")
+        self.assertEqual(code, 0)
+        for line in ("0  counted", "1  refused", "2  cannot check"):
+            self.assertIn(line, out)
 
 
 class Ordinary(RetroCase):
