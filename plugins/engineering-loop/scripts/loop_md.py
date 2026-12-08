@@ -73,6 +73,16 @@ def read_text(path):
         stop(f"cannot read {path}: {error.strerror}")
 
 
+LAZY_MISSING = re.compile(r"lazy fetching disabled|could not fetch \S+ from promisor remote")
+
+
+def cannot_check_missing(repo, args, stderr):
+    """Stop with one line when git's error says an object a partial clone lacks was needed (the loop fetches none)."""
+    if LAZY_MISSING.search(stderr or ""):
+        stop(f"cannot check: git {' '.join(map(str, args))} in {repo} needs an object this partial clone does not "
+             "hold, and the loop fetches none")
+
+
 def run_git(repo, args, **options):
     """Run git on a repo through loop_paths.run_in (hooks, programs and config of a specs repo kept out); a refusal
     stops the script with its text."""
@@ -87,6 +97,7 @@ def git(repo, *args):
     """Return the NUL-separated output of a git command as a list, or stop when git fails."""
     result = run_git(repo, args, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
     if result.returncode != 0:
+        cannot_check_missing(repo, args, result.stderr)
         stop(f"git {' '.join(args)}: {result.stderr.strip()}")
     return [item for item in result.stdout.split("\0") if item]
 
@@ -194,10 +205,12 @@ def is_build_output(path, patterns=None, tracked=()):
 
 
 def tracked_at(repo, revision="HEAD"):
-    """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet)."""
+    """Return the set of paths a commit has, empty when the commit does not exist (a repo with no commit yet); stop
+    when the commit's tree is one a partial clone lacks."""
     result = run_git(repo, ["ls-tree", "-r", "--name-only", "-z", revision], capture_output=True, check=False,
                      timeout=120)
     if result.returncode != 0:
+        cannot_check_missing(repo, ["ls-tree", revision], result.stderr.decode("utf-8", "replace"))
         return set()
     return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
 

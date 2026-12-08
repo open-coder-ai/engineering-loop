@@ -708,6 +708,7 @@ def git_target(argv, cwd):
 LOCAL_REMOTES = "local-remotes.json"  # in the loop's home: the local paths git may use as a remote (driver-written)
 TRANSPORTS = "https:ssh"  # GIT_ALLOW_PROTOCOL of the loop's git: no local or file:// remote (its hooks run here)
 NO_LAZY_FETCH = {"GIT_NO_LAZY_FETCH": "1"}  # a missing object is never fetched from the remote the repo's config names
+# archive contacts a remote only with --remote (git_transports)
 CONTACTS = ("clone", "fetch", "pull", "push", "ls-remote", "remote", "submodule", "archive", "fetch-pack", "send-pack")
 LOCAL_ONLY = {**NO_LAZY_FETCH, "GIT_ALLOW_PROTOCOL": ""}  # and no transport at all: git before 2.45 ignores the first
 TRUSTED_LOCAL = set()  # real paths this process itself chose to fetch or clone from (a production repo, a checkout)
@@ -824,7 +825,8 @@ def git_transports(argv, cwd):
     """Return the variables that bound what a git argv may fetch: no lazy fetch, and the transports of transport_list
     for a command that contacts a remote (CONTACTS), none for any other (a git that does not know GIT_NO_LAZY_FETCH
     cannot reach a remote then either)."""
-    if git_target(argv, cwd)[1] in CONTACTS:
+    word = git_target(argv, cwd)[1]
+    if word in CONTACTS and (word != "archive" or any(str(a).startswith("--remote") for a in argv)):
         return {"GIT_ALLOW_PROTOCOL": transport_list(argv, cwd), **NO_LAZY_FETCH}
     return dict(LOCAL_ONLY)
 
