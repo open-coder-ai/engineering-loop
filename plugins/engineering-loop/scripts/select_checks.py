@@ -509,7 +509,8 @@ def diff(args):
     if checked and not packages and not cannot:
         print(f"checked: {', '.join(checked)}: every added package is named in {args.task}")
     for path, name in packages[:MAX_FINDINGS_SHOWN]:
-        print(f"UNDECLARED dependency in {path}: {name} is not named in the plan for {args.task}")
+        print(f"UNDECLARED dependency in {path}: {name[:200]} is not named in the plan for {args.task}; "
+              f"write `{name[:200]}` exactly in the task line or its approach")
     if len(packages) > MAX_FINDINGS_SHOWN:
         print(f"UNDECLARED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
               f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")

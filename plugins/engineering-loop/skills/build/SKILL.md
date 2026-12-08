@@ -82,7 +82,10 @@ progress.md that the baseline was red; verify still needs the suite green.
    - select_checks: "UNDECLARED by the plan" is a PLAN GAP.
 
    Then confirm that every new dependency in the diff is one the plan names and that it resolves and installs; one the
-   plan does not name is a PLAN GAP.
+   plan does not name is a PLAN GAP. `select_checks.py diff` reads `package.json`, `pyproject.toml`, `requirements*.txt`,
+   `Cargo.toml` and `go.mod`, and counts a package as named only when the plan carries its exact name (a Go module: its
+   full path, or its last path element on its own). It does not cover `Gemfile`, `pom.xml` or `build.gradle`: it prints
+   `not checked` for them, and a dependency added there you check by hand.
 6. **Review.** Run `begin` for each reviewer with `--findings-file` naming the one file it may save (below), then start
    `engineering-loop:reviewer-agent` with the base commit and the command that prints the diff (`git diff [base]`; the
    reviewer reads it, you never paste it), the task, its approach sections and coverage rows,

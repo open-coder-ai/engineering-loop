@@ -76,20 +76,19 @@ class RunSummaryLineCounts(RepoCase):
 
 
 NAMING_SPELLINGS = (
-    ("requirements", "requests", ("requests", "Requests", "REQUESTS", "requests-2.31.0", "requests-2", "requests-2.31.0.tar.gz")),
-    ("requirements", "ruamel.yaml", ("ruamel.yaml", "ruamel_yaml", "ruamel-yaml", "ruamel yaml", "ruamel/yaml", "Ruamel.YAML")),
-    ("requirements", "python-dateutil", ("python-dateutil", "python_dateutil", "python.dateutil", "python dateutil")),
+    ("requirements", "requests", ("requests", "Requests", "REQUESTS", "requests==2.31.0")),
+    ("requirements", "ruamel.yaml", ("ruamel.yaml", "ruamel_yaml", "ruamel-yaml", "Ruamel.YAML")),
+    ("requirements", "python-dateutil", ("python-dateutil", "python_dateutil", "python.dateutil")),
     ("requirements", "pydantic", ("pydantic", "pydantic[email]", "pydantic==2.5", "pydantic>=2,<3")),
     ("requirements", "typing_extensions", ("typing_extensions", "typing-extensions", "Typing.Extensions")),
-    ("package.json", "@scope/pkg", ("@scope/pkg", "@scope/pkg@1.2.3", "@scope/pkg^1.0", "scope/pkg", "@Scope/Pkg", "@scope/pkg.js")),
-    ("package.json", "left-pad", ("left-pad", "left_pad", "left pad", "Left-Pad")),
+    ("package.json", "@scope/pkg", ("@scope/pkg", "@scope/pkg@1.2.3", "@scope/pkg^1.0", "@Scope/Pkg")),
+    ("package.json", "left-pad", ("left-pad", "Left-Pad")),
     ("package.json", "lodash", ("lodash", "Lodash", "lodash@4.17.21")),
-    ("package.json", "next", ("next", "Next.js", "next.js", "NEXT.JS")),
-    ("package.json", "three", ("three", "Three.js")),
-    ("cargo.toml", "serde_json", ("serde_json", "serde-json", "serde json", "Serde_JSON")),
-    ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/mux", "gorilla/mux", "mux", "github.com/gorilla/mux@v1.8.0")),
-    ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v3", "github.com/foo/bar", "bar/v3", "foo/bar", "bar")),
-    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar", "foo/bar/v2")),
+    ("package.json", "next", ("next", "NEXT", "next@14")),
+    ("cargo.toml", "serde_json", ("serde_json", "serde-json", "Serde_JSON")),
+    ("go.mod", "github.com/gorilla/mux", ("github.com/gorilla/mux", "mux", "github.com/gorilla/mux@v1.8.0", "GitHub.com/Gorilla/Mux")),
+    ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v3", "github.com/foo/bar", "bar", "github.com/foo/bar/v3")),
+    ("go.mod", "github.com/foo/bar/v2", ("github.com/foo/bar/v2", "github.com/foo/bar", "bar", "github.com/foo/bar/v1")),
 )
 
 NAMING_TEMPLATES = (
@@ -110,14 +109,14 @@ NAME_ATTR_TEMPLATES = ("{n}.get()", "{n}.exceptions", "{n}.comments", "{n}-based
 
 NON_NAMING = (
     ("requirements", "requests", ("request", "requests-mock", "grequests", "requestsx", "xrequests", "requests2",
-                                  "requests-oauthlib", "requests.get()", "requests_toolbelt", "prequests", "")),
+                                  "requests-oauthlib", "requests-2.31.0", "requests-2", "requests.get()", "requests_toolbelt", "prequests", "")),
     ("requirements", "numpy", ("py", "numpydoc", "numpy2", "numpy-stubs", "pynumpy", "num")),
     ("requirements", "django", ("djangorestframework", "django-rest-framework", "django.contrib", "djang")),
     ("requirements", "toml", ("tomli", "toml-sort", "tomllib", "tomlkit")),
     ("requirements", "ruamel.yaml", ("ruamel", "yaml", "ruamel.yaml.comments", "ruamel.yaml.clib")),
     ("package.json", "lodash", ("lodash-es", "lodash.merge", "lodash4", "mylodash", "lodash_es")),
     ("package.json", "react", ("react-dom", "preact", "reactive", "react-dom/server", "reactjs")),
-    ("package.json", "@scope/pkg", ("@other/pkg", "@scope/pkg-extra", "pkg", "scope", "@scopes/pkg")),
+    ("package.json", "@scope/pkg", ("@other/pkg", "@scope/pkg-extra", "@scope/pkg.js", "scope/pkg", "pkg", "scope", "@scopes/pkg")),
     ("package.json", "pkg", ("@scope/pkg", "@other/pkg", "pkgs", "pkg-extra")),
     ("cargo.toml", "serde", ("serde_derive", "serde-json", "serde_json", "serdes", "deserde")),
     ("cargo.toml", "anyhow", ("anyhow-ext", "anyhows", "thiserror")),
@@ -126,10 +125,30 @@ NON_NAMING = (
     ("go.mod", "github.com/foo/bar/v2", ("v2", "v3", "github.com/foo/baz/v2", "github.com/foo/bar-extra", "foo")),
     # The same last element under another owner or another major version is another module.
     ("go.mod", "github.com/evil/mux", ("github.com/gorilla/mux", "gorilla/mux", "tools/mux", "x/y/mux")),
+    ("go.mod", "evil.io/github.com/gorilla/mux", ("github.com/gorilla/mux", "gorilla/mux")),
+    ("go.mod", "github.com/aws/aws-sdk-go", ("github.com/aws-aws/sdk-go", "aws/aws-sdk-go", "sdk-go", "aws")),
+    ("go.mod", "github.com/aws-aws/sdk-go", ("github.com/aws/aws-sdk-go", "aws-sdk-go")),
+    ("go.mod", "github.com/hashicorp-go/version", ("github.com/hashicorp/go-version",)),
+    ("go.mod", "github.com/google-go/cmp", ("github.com/google/go-cmp",)),
+    ("go.mod", "github.com/go/yaml/yaml", ("github.com/go-yaml/yaml",)),
+    ("go.mod", "github.com/golang/jwt", ("github.com/golang-jwt/jwt/v5",)),
+    ("go.mod", "gopkg.in/yaml/v3", ("gopkg.in/yaml.v3",)),
+    ("go.mod", "github.com/foo/bar-baz", ("github.com/foo/bar/baz", "github.com/foo/bar_baz")),
     ("go.mod", "github.com/acme/tool", ("github.com/other/tool", "other/tool", "github.com/other/tools")),
-    ("go.mod", "github.com/foo/bar/v3", ("github.com/foo/bar/v2", "bar/v2", "foo/bar/v2", "v2")),
-    ("go.mod", "github.com/foo/bar", ("github.com/foo/bar/v2", "github.com/foo/bar/v3")),
-    ("package.json", "next", ("next-auth", "nextjs", "next.config", "next.js.map")),
+    ("go.mod", "github.com/foo/bar/v3", ("bar/v2", "foo/bar/v2", "v2", "foo/bar")),
+    ("package.json", "next", ("next-auth", "nextjs", "next.config", "next.js", "Next.js", "next-js", "next-14")),
+    ("package.json", "highlight", ("highlight.js", "Highlight.js")),
+    ("package.json", "chart", ("chart.js",)),
+    ("package.json", "config", ("src/config.js", "config.js")),
+    ("package.json", "babel-core", ("@babel/core", "babel", "babel_core", "babel.core")),
+    ("package.json", "@babel/core", ("babel-core", "babel/core", "babel", "@babel-core")),
+    ("package.json", "socket-io", ("socket.io", "socket_io")),
+    ("package.json", "left-pad", ("left_pad", "left.pad", "left pad")),
+    ("package.json", "node", ("node-7z", "node.js", "Node.js", "node-18", "node-v20")),
+    ("package.json", "react", ("react-360", "react-3d-viewer", "react-18")),
+    ("requirements", "base", ("base-64", "utf-8", "sha-256", "iso-8601")),
+    ("requirements", "ruamel.yaml", ("ruamel yaml", "ruamel/yaml", "ruamel yaml clib")),
+    ("package.json", "babel", ("@babel/core", "@babel/preset-env")),
     ("requirements", "requests", ("requests.Session", "requests.get", "requests-based", "requests-mock-2.1")),
     ("requirements", "pandas", ("pandas.DataFrame", "pandas-stubs")),
 )
@@ -142,7 +161,8 @@ def naming_corpus():
     naming = [(kind, name, template.format(n=spelling))
               for kind, name, spellings in NAMING_SPELLINGS for spelling in spellings for template in NAMING_TEMPLATES
               # a Go tail is not a name when it follows `/` (it is then the tail of some other path)
-              if not (kind == "go.mod" and "/{n}" in template and spelling.split("/")[0] != name.split("/")[0])]
+              if not (kind == "go.mod" and ("/{n}" in template or "{n}/" in template)
+                      and spelling.split("/")[0] != name.split("/")[0])]
     other = []
     for kind, name, lookalikes in NON_NAMING:
         for lookalike in lookalikes:
@@ -343,16 +363,15 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/acme/tool", "Add github.com/acme/tool."),
                 ("go.mod", "github.com/acme/tool", "Add tool."),
                 ("go.mod", "github.com/foo/bar/v2", "Add bar."),
-                ("go.mod", "github.com/foo/bar/v2", "Add bar/v2."),
                 ("go.mod", "github.com/foo/bar/v2", "Add github.com/foo/bar."),
                 ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar."),
-                ("go.mod", "github.com/gorilla/mux", "Use gorilla/mux"),
-                ("package.json", "next", "Use Next.js."),
-                ("requirements", "requests", "Pin requests-2.31.0."),
+                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v1."),  # a /v1 folder: the suffix is ignored
+                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v3."),
+                ("requirements", "ruamel.yaml", "Add ruamel_yaml."),  # PEP 503: '-', '_' and '.' are one
+                ("cargo.toml", "serde_json", "Add serde-json."),
                 ("requirements", "requests", "Pin requests==2.31 and requests@2."),
                 ("requirements", "requests", "Add requests?"),
                 ("requirements", "requests", "Add tools/requests."),
-                ("requirements", "ruamel.yaml", "Add ruamel yaml."),
                 ("package.json", "@scope/pkg", "Add @scope/pkg^1.0.")):
             self.assertTrue(names(kind, name, plan), (kind, name, plan))
         for kind, name, plan in (
@@ -371,9 +390,35 @@ class DependencyManifests(RepoCase):
                 ("go.mod", "github.com/acme/tool", "Add github.com/other/tools."),  # different last element
                 ("go.mod", "github.com/evil/mux", "Add github.com/gorilla/mux."),
                 ("go.mod", "github.com/evil/mux", "Use gorilla/mux"),
-                ("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v2."),  # another major version
-                ("go.mod", "github.com/foo/bar/v3", "Add bar/v2."),
-                ("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v2."),
+                ("go.mod", "github.com/foo/bar/v3", "Add bar/v2."),  # a tail with a version is not a name
+                ("go.mod", "github.com/foo/bar/v3", "Add foo/bar."),
+                # a full path must equal the manifest path, separators and all
+                ("go.mod", "evil.io/github.com/gorilla/mux", "Add github.com/gorilla/mux."),
+                ("go.mod", "github.com/aws/aws-sdk-go", "Add github.com/aws-aws/sdk-go."),
+                ("go.mod", "github.com/aws-aws/sdk-go", "Add github.com/aws/aws-sdk-go."),
+                ("go.mod", "github.com/hashicorp-go/version", "Add github.com/hashicorp/go-version."),
+                ("go.mod", "github.com/google-go/cmp", "Add github.com/google/go-cmp."),
+                ("go.mod", "github.com/go/yaml/yaml", "Add github.com/go-yaml/yaml."),
+                ("go.mod", "github.com/golang/jwt", "Add github.com/golang-jwt/jwt/v5."),
+                ("go.mod", "gopkg.in/yaml/v3", "Add gopkg.in/yaml.v3."),
+                ("go.mod", "github.com/foo/bar-baz", "Add github.com/foo/bar/baz."),
+                ("go.mod", "github.com/gorilla/mux", "Use gorilla/mux"),  # a tail beside a slash is no name
+                # a file name or brand ending in .js is not the package of that stem
+                ("package.json", "highlight", "Add highlight.js."),
+                ("package.json", "chart", "Add chart.js."),
+                ("package.json", "config", "Read the port in src/config.js."),
+                ("package.json", "next", "Use Next.js."),
+                ("package.json", "@scope/pkg", "Add @scope/pkg.js."),
+                # npm names that differ by separator or scope are other packages
+                ("package.json", "babel-core", "Add @babel/core."),
+                ("package.json", "babel", "Add @babel/core."),
+                ("package.json", "socket-io", "Add socket.io."),
+                ("package.json", "left-pad", "Add left_pad."),
+                ("package.json", "@scope/pkg", "Add scope/pkg."),
+                ("package.json", "node", "Add node-7z."),  # a hyphen and a digit is not a version
+                ("package.json", "react", "Add react-360."),
+                ("requirements", "requests", "Pin requests-2.31.0."),
+                ("requirements", "ruamel.yaml", "Add ruamel yaml."),
                 ("requirements", "requests", "Add requests.get."),
                 ("requirements", "pandas", "Add pandas.DataFrame."),
                 ("go.mod", "github.com/foo/bar/v2", "Add v2."),  # a version suffix names nothing
@@ -386,8 +431,9 @@ class DependencyManifests(RepoCase):
         # Accepted limits, pinned as current behaviour: an ordinary word passes, a negation is not read.
         self.assertTrue(names("requirements", "new", "Use no new dependency."))
         self.assertTrue(names("package.json", "lodash", "Do not add lodash."))
-        # More accepted limits: a space spelling of a longer name, a bare common Go word, look-alike letters.
-        self.assertTrue(names("requirements", "ruamel.yaml", "Add ruamel yaml clib."))  # names ruamel.yaml.clib too
+        # More accepted limits: a bare common Go word, a /vN suffix (any major version), look-alike letters.
+        self.assertTrue(names("go.mod", "github.com/foo/bar/v3", "Add github.com/foo/bar/v2."))  # the suffix is ignored
+        self.assertTrue(names("go.mod", "github.com/foo/bar", "Add github.com/foo/bar/v2."))
         self.assertTrue(names("go.mod", "golang.org/x/net", "The service needs a net connection."))
         self.assertTrue(names("go.mod", "github.com/gorilla/mux", "Use the standard library mux."))
         self.assertFalse(names("requirements", "requests", "Add ｒｅｑｕｅｓｔｓ."))  # fullwidth letters do not match
@@ -417,6 +463,47 @@ class DependencyManifests(RepoCase):
         self.assertEqual(code, 0, out + err)
         self.assertIn("not checked: requirements.txt: not a regular file", out)
         self.assertNotIn("every added package is named", out)
+
+    def test_a_go_module_path_of_forty_thousand_elements_is_linear_not_quadratic(self):
+        path = "/".join(["a"] * 40000)
+        started = time.monotonic()
+        self.assertFalse(check_dependencies.plan_names("go.mod", path, "No new dependency."))
+        self.assertFalse(check_dependencies.plan_names("go.mod", "github.com/foo/" + path, "Add github.com/foo/a."))
+        self.assertLess(time.monotonic() - started, 1)
+        self.plan_for("go.mod")
+        write(self.repo, "go.mod", f"module m\n\nrequire {path} v1.0.0\n")
+        started = time.monotonic()
+        code, out, err = self.diff()
+        self.assertEqual(code, 2, out + err)
+        self.assertIn("go.mod module path is over 1024 characters", out)
+        self.assertLess(time.monotonic() - started, 5)
+        write(self.repo, "go.mod", "module m\n\nrequire " + "/".join(["a"] * 400) + " v1.0.0\n")
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in go.mod:", out)
+
+    def test_a_package_first_added_from_a_git_or_url_source_is_not_silent(self):
+        self.plan_for("package.json", "lodash")
+        for path, text in (
+                ("package.json", '{"dependencies": {"lodash": "github:evil/lodash"}}\n'),
+                ("package.json", '{"dependencies": {"lodash": "git+ssh://git@evil.example/lodash.git"}}\n'),
+                ("requirements.txt", "lodash @ https://evil.example/lodash.whl\n"),
+                ("requirements.txt", "git+https://evil.example/x.git#egg=lodash\n")):
+            write(self.repo, path, text)
+            code, out, err = self.diff()
+            self.assertEqual(code, 0, out + err)
+            self.assertIn(f"not checked: {path}: lodash is added from", out)
+            self.assertNotIn(f"checked: {path}: every added package is named", out)
+            os.remove(os.path.join(self.repo, path))
+            self.advance()
+
+    def test_an_undeclared_line_prints_the_exact_string_to_write_in_the_plan(self):
+        self.plan_for("package.json", "lodash")
+        write(self.repo, "package.json", '{"dependencies": {"left-pad": "1.0.0"}}\n')
+        code, out, err = self.diff()
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("UNDECLARED dependency in package.json: left-pad is not named in the plan for T01; "
+                      "write `left-pad` exactly in the task line or its approach", out)
 
     def test_the_undeclared_list_is_cut_at_fifty_with_a_count(self):
         self.plan_for("requirements.txt", "named-only")

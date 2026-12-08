@@ -488,6 +488,8 @@ def parse_go_mod(text, notes=None, path="go.mod"):
     def module_name(module):
         if module.startswith('"'):
             note_once("quoted module paths")
+        elif len(module) > MAX_GO_PATH_CHARS:
+            raise CannotCheck(f"go.mod module path is over {MAX_GO_PATH_CHARS} characters: {module[:60]}")
         else:
             found.add(module)
 
@@ -637,67 +639,24 @@ def plan_text_for(plan_text, task):
     return "\n".join(parts)
 
 
-ALNUM_RUN = re.compile(r"[^\W_]+")
 SCOPE_BEFORE = re.compile(r"@[^\s/@]+/$")
-JOINERS = "-_."
 VERSION_ELEMENT = re.compile(r"v\d+")
-VERSION_AFTER = re.compile(r"/v\d+(?![\w])")
-JS_SUFFIX = re.compile(r"\.js(?![^\W_]|[-_.][^\W_])")
+LEFT_EDGE = r"(?<![^\W_])(?<![^\W_][-_.])"  # not joined to a further letter or digit, directly or by '-', '_' or '.'
+RIGHT_EDGE = r"(?![^\W_])(?![-_.][^\W_])"
+MAX_GO_PATH_CHARS = 1024
 
 
-def name_tokens(name):
-    """Return a package name as lower-case runs of letters and digits."""
-    return ALNUM_RUN.findall(name.casefold())
+ALNUM_RUN = re.compile(r"[^\W_]+")
 
 
 @lru_cache(maxsize=8)
 def plan_index(text):
-    """Return the plan text lower-cased, its letter-and-digit runs as (token, start, end), and runs by token."""
+    """Return the plan text lower-cased and the start offsets of its letter-and-digit runs, by run."""
     text = text.casefold()
-    runs = [(found.group(), found.start(), found.end()) for found in ALNUM_RUN.finditer(text)]
-    by_token = {}
-    for position, (token, _, _) in enumerate(runs):
-        by_token.setdefault(token, []).append(position)
-    return text, runs, by_token
-
-
-def joined_to_more(text, start, end):
-    """Return whether a match is joined to a further letter or digit by '-', '_' or '.' on either side.
-
-    A trailing `.js` (Next.js) and a trailing `-` and digit (requests-2.31.0) are not joins: they name the package.
-    """
-    before = text[start - 2:start] if start >= 2 else ""
-    after = text[end:end + 2]
-    if after[:1] == "-" and after[1:].isdigit() or JS_SUFFIX.match(text, end):
-        after = ""
-    return (len(before) == 2 and before[1] in JOINERS and before[0].isalnum()
-            or len(after) == 2 and after[0] in JOINERS and after[1].isalnum())
-
-
-def tokens_named(text, tokens, unscoped=False, after_slash=True, version_guard=False):
-    """Return whether the plan text holds these tokens in order, separated by non-alphanumerics, not joined on.
-
-    after_slash=False rejects a match directly after `/` (the tail of some other path); version_guard rejects a match
-    directly followed by a `/vN` path element (another major version of the module).
-    """
-    if not tokens:
-        return False
-    text, runs, by_token = plan_index(text)
-    for position in by_token.get(tokens[0], ()):
-        window = runs[position:position + len(tokens)]
-        if [token for token, _, _ in window] != tokens:
-            continue
-        start, end = window[0][1], window[-1][2]
-        if joined_to_more(text, start, end):
-            continue
-        if unscoped and SCOPE_BEFORE.search(text[:start]):  # `@scope/pkg` is not the unscoped `pkg`
-            continue
-        if not after_slash and text[start - 1:start] == "/":
-            continue
-        if version_guard and VERSION_AFTER.match(text, end):
-            continue
-        return True
-    return False
+    starts = {}
+    for found in ALNUM_RUN.finditer(text):
+        starts.setdefault(found.group(), []).append(found.start())
+    return text, starts
 
 
 def is_version(element):
@@ -705,36 +664,69 @@ def is_version(element):
     return bool(VERSION_ELEMENT.fullmatch(element.casefold()))
 
 
-def name_candidates(kind, name):
-    """Return (tokens, after_slash, version_guard) forms a plan may use to name this package.
-
-    Every kind: the whole name. Go also: the path without its /vN suffix, and shorter tails of the path (`gorilla/mux`,
-    `mux`, `bar/v2`). A shorter tail is not accepted directly after `/` (it would be the tail of some other module's
-    path), and a form without a version is not accepted when the plan follows it with `/vN`.
-    """
-    if kind != "go.mod":
-        return [(name_tokens(name), True, False)]
+def go_path_forms(name):
+    """Return the Go module path without its /vN suffix and its last non-version element (None when it is the path)."""
     elements = [element for element in name.rstrip("/").split("/") if element]
-    forms = [(name_tokens(name), True, not elements or not is_version(elements[-1]))]
-    base = list(elements)
-    while len(base) > 1 and is_version(base[-1]):
-        base.pop()
-    if base != elements:
-        forms.append((name_tokens("/".join(base)), True, True))
-    for source in {tuple(elements), tuple(base)}:
-        for first in range(1, len(source)):
-            tail = source[first:]
-            if all(is_version(element) for element in tail):
-                continue
-            forms.append((name_tokens("/".join(tail)), False, not is_version(tail[-1])))
-    return forms
+    while len(elements) > 1 and is_version(elements[-1]):
+        elements.pop()
+    path = "/".join(elements)
+    last = elements[-1] if elements else ""
+    return path, (last if len(elements) > 1 and not is_version(last) else None)
+
+
+def spelled(parts, joiner):
+    """Return a pattern body for name parts that may be joined by any run of the joiner class, or None."""
+    return joiner.join(re.escape(part) for part in parts if part) if any(parts) else None
+
+
+@lru_cache(maxsize=256)
+def name_patterns(kind, name):
+    """Return (pattern, first run, characters before it) for each way the plan may name this package.
+
+    The rule is the manifest's own name, case-insensitively, and nothing else. Python names also match across '-', '_'
+    and '.' (PEP 503) and Cargo names across '-' and '_'. A Go module is named by its full path, or by its last path
+    element when that is not part of a longer path (no host given); a /vN suffix is ignored. A match must start at a
+    letter-and-digit run, so the plan is looked up by run, not scanned once per package.
+    """
+    name = name.casefold()
+    if kind in ("requirements", "pyproject.toml"):
+        parts = re.split(r"[-_.]+", name)
+        forms = [(spelled(parts, "[-_.]+"), parts[0], "")]
+    elif kind == "cargo.toml":
+        parts = re.split(r"[-_]+", name)
+        forms = [(spelled(parts, "[-_]+"), parts[0], "")]
+    elif kind == "go.mod":
+        path, last = go_path_forms(name)
+        forms = [(re.escape(path) + r"(?:/v\d+)?" if path else None, path, "")]
+        if last:
+            forms.append((re.escape(last), last, "bare"))
+    else:
+        forms = [(re.escape(name) if name else None, name, "")]
+    found = []
+    for body, literal, mode in forms:
+        run = ALNUM_RUN.search(literal or "")
+        if not body or not run:
+            continue
+        before = "(?<!/)" if mode == "bare" else ""
+        after = "(?!/)" if mode == "bare" else ""
+        found.append((re.compile(before + LEFT_EDGE + body + RIGHT_EDGE + after), run.group(), run.start()))
+    return tuple(found)
 
 
 def bounded_name(text, name, kind="package.json"):
     """Return whether the plan text names this package as a whole, not merely a longer package-shaped word."""
-    unscoped = not name.startswith("@")
-    forms = name_candidates(kind, name)
-    return bool(name) and any(tokens_named(text, tokens, unscoped, slash, guard) for tokens, slash, guard in forms)
+    text, starts = plan_index(text)
+    unscoped = kind == "package.json" and not name.startswith("@")
+    for pattern, run, lead in name_patterns(kind, name):
+        for start in starts.get(run, ()):
+            begin = start - lead
+            if begin < 0 or not pattern.match(text, begin):
+                continue
+            if unscoped and (text.endswith("@", 0, begin)
+                             or SCOPE_BEFORE.search(text[max(0, begin - 220):begin])):  # `@scope/pkg` is not `pkg`
+                continue
+            return True
+    return False
 
 
 def python_name(name):
@@ -814,15 +806,24 @@ def manifest_additions(path, old_data, new_data, notes=None):
     old = parse_dependencies(path, old_text, notes, old_sources) if old_data is not None else set()
     new = parse_dependencies(path, new_text, notes, new_sources)
     kind = manifest_kind(path)
-    if notes is not None and old_data is not None:
-        for name in sorted(old_sources.keys() & new_sources.keys()):
-            if new_sources[name] and not old_sources[name]:
+    if notes is not None:
+        for name in sorted(new_sources):
+            if not new_sources[name]:
+                continue
+            if old_data is None or name not in old:
+                notes.append(f"{path}: {name} is added from a git or URL source; "
+                             "the plan names the package, not that source")
+            elif not old_sources.get(name):
                 notes.append(f"{path}: source of {name} changed")
-    if kind == "package.json" and old_data is not None and notes is not None:
-        old_specs, new_specs = package_json_specs(old_text), package_json_specs(new_text)
-        for name in sorted(old_specs.keys() & new_specs.keys()):
-            if NON_REGISTRY_SPEC.match(new_specs[name]) and new_specs[name] != old_specs[name]:
-                notes.append(f"{path}: {name} now comes from {new_specs[name][:80]}")
+    if kind == "package.json" and notes is not None:
+        old_specs = package_json_specs(old_text) if old_data is not None else {}
+        for name, spec in sorted(package_json_specs(new_text).items()):
+            if not NON_REGISTRY_SPEC.match(spec):
+                continue
+            if name not in old_specs:
+                notes.append(f"{path}: {name} is added from {spec[:80]}; the plan names the package, not that source")
+            elif spec != old_specs[name]:
+                notes.append(f"{path}: {name} now comes from {spec[:80]}")
     if kind in ("requirements", "pyproject.toml"):
         old = {python_name(name) for name in old}
         new = {python_name(name) for name in new}
