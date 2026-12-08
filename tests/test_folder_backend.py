@@ -600,5 +600,73 @@ class Measured(Base):
         self.assertEqual(len(self.blobs()), len({name for name in os.listdir(os.path.join(self.state, "blobs"))}))
 
 
+class Unreadable(Base):
+    """A regular file the backend cannot open is reported, never silently left out (review of PR 292)."""
+
+    def run_unprivileged(self, *args):
+        """Run folder_backend.py as a user that mode 000 binds: the current one, or `nobody` when running as root."""
+        import subprocess
+        import sys
+        drop = None
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            def drop():
+                """Give up root in the child so mode 000 means something."""
+                os.setgroups([])
+                os.setgid(65534)
+                os.setuid(65534)
+            for folder in (self.tmp, self.root, os.path.join(self.root, "sub")):
+                os.chmod(folder, 0o755)
+        done = subprocess.run([sys.executable, os.path.join(SCRIPTS, "folder_backend.py"), "--state", self.state, *args],
+                              capture_output=True, text=True, check=False, preexec_fn=drop)
+        return done.returncode, done.stdout, done.stderr
+
+    def lock(self, rel="sub/locked.txt"):
+        """Add a regular file nobody may read and return its path."""
+        self.put(rel, "secret\n")
+        path = os.path.join(self.root, *rel.split("/"))
+        os.chmod(path, 0)
+        self.addCleanup(os.chmod, path, 0o644)
+        return path
+
+    def test_snapshot_names_the_unreadable_file(self):
+        if os.name == "nt":
+            self.skipTest("mode 000 is not a read refusal on Windows")
+        self.lock()
+        os.makedirs(self.state, exist_ok=True)
+        os.chmod(self.state, 0o777)
+        code, _, err = self.run_unprivileged("snapshot", self.root)
+        self.assertEqual(code, 0, err)
+        self.assertIn("unreadable", err)
+        self.assertIn("sub/locked.txt", err)
+        self.assertNotIn("Traceback", err)
+
+    def test_the_log_entry_records_the_unreadable_path(self):
+        if os.name == "nt":
+            self.skipTest("mode 000 is not a read refusal on Windows")
+        self.lock()
+        os.makedirs(self.state, exist_ok=True)
+        os.chmod(self.state, 0o777)
+        self.run_unprivileged("snapshot", self.root)
+        entry = json.loads(self.log_lines()[0])
+        self.assertEqual(entry["unreadable"], ["sub/locked.txt"])
+        with open(os.path.join(self.state, "manifests", entry["manifest"] + ".json"), encoding="utf-8") as source:
+            self.assertNotIn("sub/locked.txt", json.load(source))
+
+    def test_changed_lists_it_as_unreadable(self):
+        if os.name == "nt":
+            self.skipTest("mode 000 is not a read refusal on Windows")
+        self.lock()
+        os.makedirs(self.state, exist_ok=True)
+        os.chmod(self.state, 0o777)
+        self.run_unprivileged("snapshot", self.root)
+        code, out, err = self.run_unprivileged("changed", "1")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("unreadable sub/locked.txt", out.splitlines())
+
+    def test_a_readable_folder_logs_no_unreadable_key(self):
+        self.snap()
+        self.assertNotIn("unreadable", json.loads(self.log_lines()[0]))
+
+
 if __name__ == "__main__":
     unittest.main()

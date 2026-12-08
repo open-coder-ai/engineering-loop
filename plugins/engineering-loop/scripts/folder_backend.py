@@ -5,7 +5,9 @@ it is skipped). The store is `log.jsonl`, `manifests/<sha256>.json` and `blobs/<
 
 snapshot ROOT   hash every regular file under ROOT (path, sha256, size, mode), copy each file the store lacks, append
                 one log entry that carries the previous entry's hash. Symbolic links, pipes and devices are skipped
-                and counted: a link is never followed, so nothing outside ROOT is read.
+                and counted: a link is never followed, so nothing outside ROOT is read. A regular file that cannot
+                be opened is not skipped quietly: it is named in the log entry and on stderr as unreadable, and
+                `changed` and `diff` list it as "unreadable PATH" for the newer snapshot.
 head            print the hash of the newest log entry. Keep it somewhere the writer of ROOT cannot write.
 verify          check the chain, every manifest against its entry and every copy against its name. With --anchor H
                 the chain must also contain an entry whose hash is H.
@@ -53,6 +55,10 @@ class Stop(Exception):
     """The input could not be trusted or read: one line, exit 2."""
 
 
+class Unreadable(Exception):
+    """A regular file could not be opened: it is reported, never left out without a word."""
+
+
 def canonical(value):
     """Return the bytes a record is hashed and stored as."""
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -74,11 +80,18 @@ def write_whole(path, data):
 
 
 def open_regular(path):
-    """Open a regular file without blocking and without following a link; return the descriptor, or None."""
+    """Open a regular file without blocking and without following a link; return the descriptor, or None.
+
+    None means the entry is not a regular file (or is gone). A regular file the process may not open raises Unreadable.
+    """
     try:
         fd = os.open(path, READ)
-    except OSError:
+    except FileNotFoundError:
         return None
+    except OSError as error:
+        if os.path.islink(path) or not os.path.isfile(path):
+            return None
+        raise Unreadable(error.strerror or str(error)) from error
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         return None
@@ -131,9 +144,9 @@ def hash_file(path, rel, limits, blobs=None):
 
 
 def scan(root, state, limits, blobs=None):
-    """Return ({path: {sha256, size, mode}}, skipped count) for the regular files under root; follow no link."""
+    """Return ({path: {sha256, size, mode}}, skipped count, [unreadable paths]) under root; follow no link."""
     skip = os.path.realpath(state)
-    files, skipped, seen, stack = {}, 0, 0, [("", root)]
+    files, skipped, seen, stack, unreadable = {}, 0, 0, [("", root)], []
     while stack:
         rel_dir, folder = stack.pop()
         try:
@@ -151,14 +164,18 @@ def scan(root, state, limits, blobs=None):
                 if os.path.realpath(entry.path) != skip:
                     stack.append((f"{rel}/", entry.path))
             elif entry.is_file(follow_symlinks=False):
-                found = hash_file(entry.path, rel, limits, blobs)
+                try:
+                    found = hash_file(entry.path, rel, limits, blobs)
+                except Unreadable:
+                    unreadable.append(rel)
+                    continue
                 if found is None:
                     skipped += 1
                 else:
                     files[rel] = {"sha256": found[0], "size": found[1], "mode": found[2]}
             else:
                 skipped += 1
-    return files, skipped
+    return files, skipped, unreadable
 
 
 def read_text(path, what):
@@ -238,11 +255,13 @@ def do_snapshot(args):
     os.makedirs(blobs, exist_ok=True)
     os.makedirs(manifests, exist_ok=True)
     before = len(os.listdir(blobs))
-    files, skipped = scan(args.root, args.state, limits, blobs)
+    files, skipped, unreadable = scan(args.root, args.state, limits, blobs)
     data = canonical(files)
     write_whole(os.path.join(manifests, f"{sha(data)}.json"), data)
     entry = {"n": len(entries) + 1, "prev": entries[-1][0] if entries else ZERO, "manifest": sha(data),
              "files": len(files), "label": args.label or "", "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if unreadable:
+        entry["unreadable"] = unreadable
     line = canonical(entry) + b"\n"
     fd = os.open(os.path.join(args.state, "log.jsonl"), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
     with os.fdopen(fd, "ab") as out:
@@ -251,6 +270,9 @@ def do_snapshot(args):
         os.fsync(out.fileno())
     print(f"snapshot {entry['n']}: {len(files)} files, {len(os.listdir(blobs)) - before} new copies, skipped {skipped} "
           f"links or special files, head {sha(line[:-1])}")
+    if unreadable:
+        print(f"unreadable: {len(unreadable)} files could not be opened and are NOT in this snapshot: "
+              f"{', '.join(unreadable[:20])}{' ...' if len(unreadable) > 20 else ''}", file=sys.stderr)
 
 
 def do_head(args):
@@ -289,7 +311,7 @@ def pair(args):
     entries = chain(args.state)
     first = pick(entries, args.a)
     second = pick(entries, args.b or "latest")
-    return manifest_of(args.state, first), manifest_of(args.state, second), first["n"], second["n"]
+    return manifest_of(args.state, first), manifest_of(args.state, second), first["n"], second["n"], second
 
 
 def compare(old, new):
@@ -300,13 +322,21 @@ def compare(old, new):
     return added, removed, modified
 
 
+def unreadable_of(entry):
+    """Return the paths a snapshot's log entry says could not be opened."""
+    found = entry.get("unreadable", [])
+    return [rel for rel in found if isinstance(rel, str)] if isinstance(found, list) else []
+
+
 def do_changed(args):
     """Print what changed between two snapshots."""
-    old, new, _, _ = pair(args)
+    old, new, _, _, newer = pair(args)
     added, removed, modified = compare(old, new)
     for word, names in (("added", added), ("removed", removed), ("modified", modified)):
         for rel in names:
             print(f"{word} {rel}")
+    for rel in unreadable_of(newer):
+        print(f"unreadable {rel}")
 
 
 def text_of(data):
@@ -321,7 +351,7 @@ def text_of(data):
 
 def do_diff(args):
     """Print a unified diff for each changed text file."""
-    old, new, one, two = pair(args)
+    old, new, one, two, newer = pair(args)
     added, removed, modified = compare(old, new)
     for rel in sorted(added + removed + modified):
         before, after = old.get(rel), new.get(rel)
@@ -340,6 +370,8 @@ def do_diff(args):
             continue
         sys.stdout.writelines(difflib.unified_diff(left.splitlines(True), right.splitlines(True), f"a/{rel}",
                                                    f"b/{rel}"))
+    for rel in unreadable_of(newer):
+        print(f"unreadable {rel}")
 
 
 def safe_parts(rel):
