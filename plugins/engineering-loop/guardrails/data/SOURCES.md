@@ -12,6 +12,8 @@ Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockf
 `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
 
+`home_folder.json` is the loop's own too: `scripts/pr_text_check.py` reads it, the guard scan does not.
+
 Secret file names are not here: `scripts/secret_files.json` is the one copy, shared with the gate.
 
 ## The fixture marker (loop's own)

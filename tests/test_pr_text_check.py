@@ -55,7 +55,8 @@ class PrTextCheck(unittest.TestCase):
 
     def test_a_home_folder_path_is_named_and_its_user_name_never_printed(self):
         for path in ("/home/alice/work/app/main.py", "/Users/alice/work/app", "C:\\Users\\alice\\work",
-                     "C:/Users/alice/work", "/c/Users/alice/work", "/root/.config/app", "C:\\\\Users\\\\alice\\\\x"):
+                     "C:/Users/alice/work", "/c/Users/alice/work", "/var/home/alice/.config/app",
+                     "C:\\\\Users\\\\alice\\\\x"):
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Ran the tests.\nThe log is at `{path}`.\n")
                 self.assertEqual(code, 1)
@@ -94,7 +95,7 @@ class PrTextCheck(unittest.TestCase):
             source = handle.read()
         self.assertNotIn("re.compile(", source)  # no copy of a pattern: both come from the guardrails data folder
         self.assertEqual(pr_text_check.compiled(pr_text_check.HOME_FILE).pattern,
-                         pr_text_check.data(pr_text_check.HOME_FILE)["pattern"])
+                         "\n".join(pr_text_check.data(pr_text_check.HOME_FILE)["pattern_lines"]))
         self.assertEqual(pr_text_check.data(pr_text_check.HOME_FILE)["rule"], HOME)
         self.assertNotIn("open(", source)
         code, out, _ = self.check(f"The key is {cloud_key()}.\n")
@@ -127,6 +128,53 @@ class PrTextCheck(unittest.TestCase):
         code, out, err = self.check((seed * (MAX_BYTES // len(seed)))[:MAX_BYTES - 1])
         self.assertEqual((code, err), (0, ""))
         self.assertIn("no secret-shaped value", out)
+
+    def test_a_home_folder_in_an_ordinary_form_is_reported(self):
+        for path in ("file:///home/alice/x", "file:///Users/alice/x", "/mnt/c/Users/alice/x", "/mnt/c/users/alice/x",
+                     "\\\\wsl$\\Ubuntu\\home\\alice\\x", "\\\\wsl.localhost\\Ubuntu\\home\\alice\\x",
+                     "gcc -I/home/alice/include", "ld -L/home/alice/lib", "/home/\u00e9lodie/x", "/var/home/alice/x",
+                     "file:///C:/Users/alice/x", "PATH=/usr/bin:/home/alice/bin"):
+            with self.subTest(path=path):
+                code, out, _ = self.check(f"Built it.\n{path}\n")
+                self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
+                self.assertNotIn("alice", out)
+
+    def test_a_generic_account_a_bare_folder_a_route_or_root_is_not_reported(self):
+        for path in ("/home/runner/work/app/app/x.py", "/Users/runner/work/a/b", "C:\\Users\\runneradmin\\AppData",
+                     "WORKDIR /home/node/app", "/home/vscode/.cache/pip", "/home/linuxbrew/.linuxbrew/bin/brew",
+                     "/root/app", "/root/.cache/pip", "/home/user/project", "/home/username/.config", "/home/you/bin",
+                     "/home/xxx/x", "/home/USER/x", "/home/NAME", "/Users/Shared/tools", "C:\\Users\\Public\\Desktop",
+                     "C:\\Users\\Default\\AppData", "GET /home/dashboard", "/home/index", "PATCH /Users/2819c223",
+                     "GET /home/alice/settings", "/home/alice", "/home/${USER}/x", "/home/{user}/x",
+                     "C:\\Users\\%USERNAME%\\x", "/home/*/x", "/Users/[name]/x", "src/home/alice/x"):
+            with self.subTest(path=path):
+                code, out, _ = self.check(f"Built it.\n{path}\n")
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+
+    def test_a_key_name_and_a_long_run_of_spaces_ends_inside_the_time_limit(self):
+        names = ("passwd", "password", "passphrase", "api_key", "secret_key", "access_token", "auth_token", "db_passwd")
+        text = "".join(f"{name}:" + " " * 8000 + "\n" for name in names)
+        started = time.monotonic()
+        code, _, err = self.check(text)
+        self.assertEqual((code, err), (0, ""))
+        self.assertLess(time.monotonic() - started, pr_text_check.MAX_SECONDS)
+
+    def test_pieces_are_bounded_and_a_value_across_a_window_edge_of_a_long_line_is_found(self):
+        lines = ["x" * 5000, "short", "y" * 100]
+        got = list(pr_text_check.pieces(lines))
+        self.assertTrue(all(len(piece) <= pr_text_check.PIECE for _, piece in got))
+        self.assertEqual([first for first, _ in got], [1, 1, 1, 2])
+        line = "a " * ((pr_text_check.PIECE - 20) // 2) + token() + " b" * 3000  # across the first window's end
+        code, out, _ = self.check(f"intro\n{line}\n")
+        self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {SECRET}"))
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes on this platform")
+    def test_a_named_pipe_or_another_non_regular_file_is_not_checked(self):
+        pipe = os.path.join(self.folder.name, "body.fifo")
+        os.mkfifo(pipe)
+        code, out, err = run_script(SCRIPT, pipe)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("not a regular file", err)
 
 
 if __name__ == "__main__":
