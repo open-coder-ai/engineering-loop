@@ -53,8 +53,10 @@ Each class of evasion found in the review rounds that is still open, once, with 
   record, its lock and its session markers from `ENGINEERING_LOOP_HOME`, and the specs repo from
   `ENGINEERING_LOOP_SPECS`. A caller that sets one to a folder it wrote, holding a record with the hashes and the
   anchor of an edited `status.json`, has that status adopted: `run --item` then delivered an item whose dependency
-  never ran (reproduced). Another home is refused only while it holds no record that fits the status. The gate refuses a command that sets the variables for a step (see "A step's own records and environment"); a variable
-  set where it cannot see is not refused. The same caller, writing a record there that holds no session launch, hides a session
+  never ran (reproduced). Another home is refused only while it holds no record that fits the status. The gate refuses
+  a command that sets the variables for `project_step.py`, `project_run.py`, `check_backlog.py` or `loop_features.py`
+  (see "A step's own records and environment"), unless the value is the session's own; a variable set where it cannot
+  see is not refused. The same caller, writing a record there that holds no session launch, hides a session
   whose run was killed before the status named it. Still holds: the approval hash, the tests locks, the merge check on
   a fresh checkout and the suite before each merge; the person's review of the project branch at merge.
 - **A session marker or a stop request changed in the real loop home.** Beside the hash record (`*.state.json`) the
@@ -555,8 +557,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
     `core.worktree`, `core.bare`, `extensions.refStorage`, and
     `core.editor` or `sequence.editor` given anything but `true` or `:`;
   - a change of an existing remote's address or name (the `set-url` and `rename` forms of the remote subcommand);
-    a remote added under a new name is refused too, on a loop or project branch of a known repo (it passes in any other repo
-    or branch);
+    a remote added under a new name is refused too: in an item session in any repo, and otherwise in a known repo
+    on a loop or project branch or a detached HEAD (in a person's session, in an unknown repo or on another branch,
+    it passes);
   - a rebase, or a pull that may rebase, while `rebase.instructionFormat` is stored, and an interactive one while
     a stored `sequence.editor` or `core.editor` is anything but `true` or `:` (the stored settings are read with the
     push and fetch settings).
@@ -782,10 +785,12 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   bundle (`-uo`), an abbreviation (`--push-opt`), a repository beside `--repo` (the operand wins, as in git) and a
   `--no-` option after its positive form (the last one wins) are read as git reads them. `su -l` and `su -` are read
   as if their command ran here, though it starts in the user's home: a `cd` there could reach the repo. Any
-  `NAME=value` before a git command, also through `env`, is refused except `GIT_TERMINAL_PROMPT` and an editor or pager variable (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`,
-  `GIT_PAGER`, `PAGER`, `EDITOR`, `VISUAL`) set to `true`, `:`, `cat` or nothing, which run no program (`GIT_EDITOR=true git commit`
-  passes); any other name is refused, whatever it is (`FOO=1 git status` too), and in a folder the loop does not know too:
-  the gate does not sort harmless names from those that move the repo or run a program.
+  `NAME=value` before a git command, also through `env`, is refused except `GIT_TERMINAL_PROMPT`, an editor or pager
+  variable (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`, `GIT_PAGER`, `PAGER`, `EDITOR`, `VISUAL`) set to `true`, `:`, `cat` or
+  nothing, which runs no program (`GIT_EDITOR=true git commit` passes), and `HOME`, `XDG_CONFIG_HOME` or
+  `GIT_CONFIG_GLOBAL` on a `git config --global`, which the gate judges by the file it names. Any other name is
+  refused, whatever it is (`FOO=1 git status` too), in any folder: the gate does not sort harmless names from those that
+  move the repo or run a program.
 - In a known production repo it refuses a push whose address the command itself moves: `-c remote.<name>.url` or
   `pushurl`, `url.<base>.insteadOf` or `pushInsteadOf`, `remote.pushDefault` or a branch's push remote that sends it
   to an address none of the repo's remotes has, and a `git config` of those keys or a git remote add, set-url or
@@ -817,8 +822,9 @@ Read this when a gate call refuses, or when installing git hooks (setup). `loop_
   it over the commits the verified head adds.
 - Git hooks, which a person may install (`loop_gate.py git-hooks install`), judge what is actually committed, merged
   and pushed, by any program. A hook runs the gate with the first of `python3` and `python` that starts (a name on
-  `PATH` that cannot run Python, such as the Windows Store alias, is skipped); with none, it says so; on a loop branch it then refuses
-  the commit, and off one it lets the commit through. `--no-verify`, deleting them and setting another hooks path get round them, so none of
+  `PATH` that cannot run Python, such as the Windows Store alias, is skipped); with none, it says so;
+  on a loop branch it then refuses the commit, and off one it lets the commit through. `--no-verify`, deleting them and setting another hooks
+  path get round them, so none of
   these is ever done, and a hook file or `core.hooksPath` is changed only by a person.
 - The `check` calls, which you run every time, and the person who merges a `pr-only` pull request.
 
