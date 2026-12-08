@@ -275,14 +275,28 @@ def run_in_time(*args, **kwargs):
             raise OutOfTime("the hook's time is used up")
         kwargs["timeout"] = min(kwargs.get("timeout") or left, left)
     command = args[0] if args else kwargs.get("args")
+
+    def end(ok=True):
+        """Nothing to end: no snapshot was made."""
     if isinstance(command, (list, tuple)) and command:  # git, or a program run in a specs repo, only as loop_paths says
-        argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"))
+        made = set(loop_paths.SNAPSHOTS)
+        try:  # the wait for the lock and the snapshot count against the time this call has
+            with loop_paths.within_deadline(kwargs.get("timeout") or 3600):
+                argv, env = loop_paths.harden(command, kwargs.get("cwd"), kwargs.get("env"), snapshot=True)
+        except subprocess.TimeoutExpired:
+            CLOCK["expired"] = True
+            raise
+        end = loop_paths.ender(made)
         args, kwargs = (argv, *args[1:]) if args else args, {**kwargs, "env": env, **({} if args else {"args": argv})}
     try:
-        return RUN_PROCESS(*args, **kwargs)
-    except subprocess.TimeoutExpired:
-        CLOCK["expired"] = True
+        done = RUN_PROCESS(*args, **kwargs)
+    except BaseException as error:
+        end(False)
+        if isinstance(error, subprocess.TimeoutExpired):
+            CLOCK["expired"] = True
         raise
+    end(True)
+    return done
 
 
 class within:
@@ -3006,6 +3020,7 @@ class Judge:
         specs = gate_folders.known_specs()
         found += gate_layout2.specs_git_named(real, text, folder, specs, "a command") if words else []
         found += gate_layout2.account_named(real, text, folder, "a command") if words else []
+        found += gate_layout2.verify_refusal(real, folder, specs, "a command") if words else []
         found += gate_layout2.account_git_config(real, folder, "a command", assigned) if words else []
         if real and program_name(real[0]) == "find" and any(token in gate_layout2.FIND_ACTS for token in real[1:]):
             for root in gate_layout2.find_roots(real):  # a find that deletes or runs a command acts on what it searches
@@ -3965,8 +3980,8 @@ class Judge:
                     continue
                 found.add((stat.st_dev, stat.st_ino))
         found |= gate_records.record_ids(loop_paths.home()) | gate_layout2.grant_ids()
-        for name in ("repos.json", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES, gate_records.SEEN,
-                     *person_step.GRANT_NAMES):
+        for name in ("repos.json", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES, loop_paths.CHECKOUT_RECORD,
+                     gate_records.SEEN, *person_step.GRANT_NAMES):
             try:
                 stat = os.stat(os.path.join(loop_paths.home(), name))
                 found.add((stat.st_dev, stat.st_ino))
@@ -4007,6 +4022,10 @@ class Judge:
                 elif name == loop_paths.LOCAL_REMOTES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} lists the local paths git may use as a remote (its hooks run "
                                  f"on this machine); the driver writes it, an agent never does ({how}).")
+                elif name == loop_paths.CHECKOUT_RECORD \
+                        and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
+                    found.append(f"loop settings: {name} lists the verify checkouts the driver made (git runs in them "
+                                 f"as the person); verify_checkout.py writes it, an agent never does ({how}).")
                 elif name == gate_records.SANDBOXES and os.path.dirname(path) == os.path.realpath(loop_paths.home()):
                     found.append(f"loop settings: {name} is the record of the sandboxes the person's own dry-run "
                                  f"command made; dry_run.py writes it, an agent never does ({how}).")
@@ -4098,7 +4117,7 @@ class Judge:
         literals = [text for text in PYTHON_STRING.findall(code)
                     if re.split(r"[/\\]", text)[-1].rstrip(" .").casefold()
                     in (*STATE_FILES, "item.json", "run-log.jsonl", gate_records.SANDBOXES, loop_paths.LOCAL_REMOTES,
-                           gate_records.SEEN)
+                           loop_paths.CHECKOUT_RECORD, gate_records.SEEN)
                     or text.rstrip(" .").casefold().endswith((*gate_records.RECORDS, gate_records.MARK))
                     or person_step.GRANT_DIR in text]
         return self.specs_files(literals, folder, "python -c opens it for writing")

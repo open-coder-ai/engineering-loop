@@ -17,11 +17,21 @@ def git(repo, *args):
     """Run git in a folder with no GIT_* variable and a fixed argv; return the finished process or stop without git."""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     try:  # in a specs repo: no hook, no program, the config checked first (loop_paths.harden); elsewhere as it was
-        argv, env = loop_paths.harden([*SAFE, "-C", repo, *args], None, env)
-        return subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                              env=env)
+        made = set(loop_paths.SNAPSHOTS)
+        argv, env = loop_paths.harden([*SAFE, "-C", repo, *args], None, env, snapshot="lenient")
+        end = loop_paths.ender(made)
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  check=False, env=env, timeout=loop_paths.GIT_LIMIT)
+        except BaseException:
+            end(False)
+            raise
+        end(True)
+        return done
     except loop_paths.NotSet as error:
         stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop("git did not finish in time (a pipe where git reads a file of the repository?)")
     except OSError:
         stop("git is not available")
 

@@ -53,11 +53,18 @@ class Safety(GitCase):
             gitchange.changed_files(self.repo, base, head)
         self.assertGreater(len(seen), 4)
         for argv, env in seen:
+            if "--file" in argv:  # P5c round 5: the loop's own parse of a copy of config bytes (loop_paths.parsed_config)
+                continue
             self.assertIn("core.fsmonitor=false", argv)
             self.assertIn(f"core.hooksPath={os.devnull}", argv)
             self.assertIn("--no-replace-objects", argv)
             # round 7 (A1): GIT_ALLOW_PROTOCOL is the one git variable set on purpose, to https and ssh here
-            self.assertFalse([name for name in env if name.startswith("GIT_") and name != "GIT_ALLOW_PROTOCOL"], argv)
+            # P5c round 5: git runs on the loop's private copy of the git folder, so the loop sets these itself
+            loops_own = ("GIT_ALLOW_PROTOCOL", "GIT_DIR", "GIT_WORK_TREE", "GIT_OBJECT_DIRECTORY", "GIT_OPTIONAL_LOCKS",
+                         "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG_COUNT", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM")
+            self.assertFalse([name for name in env if name.startswith("GIT_") and name not in loops_own
+                              and not name.startswith(("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"))], argv)
+            self.assertNotEqual(env.get("GIT_DIR"), "elsewhere")
             self.assertTrue(env.get("GIT_ALLOW_PROTOCOL", "https:ssh").startswith("https:ssh"), argv)
         diff = next(argv for argv, _ in seen if "diff" in argv)
         self.assertTrue({"--no-ext-diff", "--no-textconv", "--"} <= set(diff))

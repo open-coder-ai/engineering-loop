@@ -120,9 +120,39 @@ print(json.dumps({"type": "result", "total_cost_usd": 0.5, "permission_denials":
 '''
 
 
-STOPPER = '''import os, signal, time
+# The stand-in that cuts its run step off, as a closed terminal does, while its session runs: once the step has the
+# session on record (its id among the item's session_ids in status.json) and has let go of the project lock it wrote
+# that record under. A signal sent at once lands in the launch, before the record, and the run holds one session
+# fewer; one sent while the step releases the lock skips the step's end of the session, which then outlives the step.
+STOPPER = '''import glob, json, os, re, signal, sys, time
 
-os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off, as by a closed terminal; it ends this session
+world = json.load(open(os.environ["WORLD"]))
+item = re.search(r"--item (\\S+)", sys.argv[1]).group(1)
+mark = glob.glob(os.path.join(os.environ["ENGINEERING_LOOP_HOME"], "project-run", "*-sessions", item + ".session.json"))
+session_id = json.load(open(mark[0]))["session_id"]
+lock = os.path.dirname(mark[0])[:-len("-sessions")] + ".lock"
+
+
+def recorded():
+    """Say whether this session is on the item's record and the step that wrote it no longer holds the lock."""
+    try:
+        held = json.load(open(os.path.join(world["folder"], "project", "status.json")))["items"][item]
+    except (OSError, ValueError, KeyError):
+        return False
+    if session_id not in held.get("session_ids", []):
+        return False
+    try:
+        return json.load(open(lock)).get("pid") != os.getppid()
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+deadline = time.monotonic() + 60  # never recorded: the cut-off comes anyway, and the test names what it found
+while time.monotonic() < deadline and not recorded():
+    time.sleep(0.05)
+os.kill(os.getppid(), signal.SIGTERM)  # the run step is cut off; it ends this session
 time.sleep(60)
 '''
 # The stand-in item sessions and merge check reach a step only through this wrapper: project_step.py offers no override.
@@ -136,6 +166,20 @@ def context(args):
     args.gate_check = sys.executable + " -c pass"
     return real(args)
 project_run.context = context
+if agent.endswith("stopper.py"):  # the two windows of the launch are wide, so a cut-off sent in either lands there
+    import time
+    marked, dropped, slow = project_run.session_mark, project_run.drop_lock, []
+    def session_mark(ctx, item, process=None, **kwargs):
+        if process is not None:  # the session runs; its id goes on the item's record next
+            time.sleep(2)
+            slow.append(1)
+        return marked(ctx, item, process, **kwargs)
+    def drop_lock(ctx):
+        if slow:  # the first release of the project lock after the record: the run's own wait has not begun
+            slow.clear()
+            time.sleep(2)
+        return dropped(ctx)
+    project_run.session_mark, project_run.drop_lock = session_mark, drop_lock
 sys.exit(project_step.main())
 """
 
