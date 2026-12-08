@@ -320,8 +320,9 @@ def git(repo, *args):
     """Return the NUL-separated names a git command prints as a list, or stop when git fails.
 
     Every caller needs the whole list for its verdict, so output over 256 MB or a run over 120 s stops (cannot check),
-    never a shorter list. The caps are named in the message. The call is hardened as a specs repo or a driver verify
-    checkout needs (loop_paths.harden) and runs without the programs the repository's config names.
+    never a shorter list; the caller's own loop_paths.DEADLINE cuts the 120 s short. The caps are named in the message.
+    The call is hardened as a specs repo or a driver verify checkout needs (loop_paths.harden) and runs without the
+    programs the repository's config names.
     """
     import loop_paths  # loop_paths imports this module
     late = threading.Event()
@@ -331,6 +332,8 @@ def git(repo, *args):
         argv, env = loop_paths.harden([*READ, "-C", repo, *args], None, env, snapshot=True, programs=(repo, args))
         end = loop_paths.ender(made)
         try:
+            loop_paths.check_deadline()  # the caller's own time (the gate's clock) may be spent already
+            limit = min(GIT_SECONDS, loop_paths.time_left(GIT_SECONDS))
             with tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=errors, env=env)
 
@@ -338,7 +341,7 @@ def git(repo, *args):
                     late.set()
                     process.kill()
 
-                timer = threading.Timer(GIT_SECONDS, expire)
+                timer = threading.Timer(limit, expire)
                 timer.start()
                 try:
                     data = process.stdout.read(MAX_GIT_BYTES + 1)
@@ -356,11 +359,13 @@ def git(repo, *args):
         end(True)
     except loop_paths.NotSet as error:
         stop(str(error))
+    except subprocess.TimeoutExpired:
+        stop(f"cannot check {shown('git ' + ' '.join(args))}: the time the caller allowed is over")
     command = shown(f"git {' '.join(args)}")
     if len(data) > MAX_GIT_BYTES:
         stop(f"cannot check {command}: its output is over {MAX_GIT_BYTES // 1024 // 1024} MB")
     if late.is_set():
-        stop(f"cannot check {command}: it took over {GIT_SECONDS} s")
+        stop(f"cannot check {command}: it took over {limit:g} s")
     if process.returncode != 0:
         git_failed(command, message)
     text = data.decode("utf-8", errors="replace")
@@ -484,13 +489,14 @@ def tracked_at(repo, revision="HEAD", committed=False):
     build/ or dist/ pass as build output (a broken config, a folder that is no repository, a missing object). A new
     project's staged files count as tracked, as they will be at the commit.
     """
-    result = read(repo, "ls-tree", "-r", "--name-only", "-z", revision)
+    result = read(repo, "ls-tree", "-r", "--name-only", "-z", "--end-of-options", revision)
     if result.returncode == 0:
         return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
     staged = unborn_index(repo) if revision == "HEAD" else None
     if staged is not None:
         return set() if committed else staged
-    known = read(repo, "rev-parse", "--verify", "--quiet", revision)  # a ref whose object is missing is still known
+    # a ref whose object is missing is still known
+    known = read(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", revision)
     unknown = known.returncode == 1 and not known.stderr.strip()  # --quiet: exit 1 and no text
     if unknown and PLAIN_REVISION.match(revision):
         return set()  # a name with odd characters in it is never taken for a revision git does not know
