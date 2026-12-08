@@ -84,5 +84,28 @@ class Progress(RepoCase):
         self.assertEqual(first, "# Progress 2-factor")
 
 
+class LegacyAndUnnamed(RepoCase):
+    """Outside a split a numbered folder keeps its number, and a folder with neither falls back to [feature]."""
+
+    def progress_heading(self, name):
+        """Run progress on a folder of the given name, in no split; return the first line of progress.md."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        spec_dir = os.path.join(os.path.realpath(folder.name), name)
+        write(spec_dir, "plan.md", PLAN_WITH_TASKS)
+        self.git("checkout", "-q", "-B", "loop/" + name)
+        code, out, err = run_script("collect_run_summary.py", "progress", spec_dir, "--repo", self.repo,
+                                    "--stage", "plan")
+        self.assertEqual(code, 0, out + err)
+        with open(os.path.join(spec_dir, ".run", "progress.md"), encoding="utf-8") as handle:
+            return handle.readline().strip()
+
+    def test_a_legacy_numbered_folder_keeps_its_number(self):
+        self.assertEqual(self.progress_heading("001-export"), "# Progress 001")
+
+    def test_a_folder_with_no_number_and_no_split_falls_back_to_feature_not_nnn(self):
+        self.assertEqual(self.progress_heading("export"), "# Progress [feature]")
+
+
 if __name__ == "__main__":
     unittest.main()

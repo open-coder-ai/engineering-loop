@@ -1,4 +1,4 @@
-# Plan [nnn]: [title]
+# Plan [feature]: [title]
 
 ## How it works today
 [Short: the parts of the code this touches, with file paths.]

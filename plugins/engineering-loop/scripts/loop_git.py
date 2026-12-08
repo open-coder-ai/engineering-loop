@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 import loop_paths
-from loop_md import console_replace, stop
+from loop_md import cannot_check_missing, console_replace, stop
 
 REF = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_./@^~+-]*$")
 SAFE = ["git", "-c", "core.fsmonitor=false", "-c", "diff.external=", "--no-pager", "--no-optional-locks"]
@@ -76,6 +76,8 @@ def main():
         stat = ["--stat"] if args.command == "diff-stat" else []
         argv = [*DIFF, *stat, commit(repo, args.base), commit(repo, args.head), "--"]
     result = git(repo, *argv)
+    if result.returncode != 0:
+        cannot_check_missing(repo, argv[:1], result.stderr)
     sys.stdout.write(result.stdout)
     sys.stderr.write(result.stderr)
     return result.returncode

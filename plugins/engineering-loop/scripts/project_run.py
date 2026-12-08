@@ -1860,7 +1860,7 @@ def run_session(ctx, status, prompt, entry=None):
         if ctx.get("sync"):
             save(ctx, status)  # the count is on disk before the launch: a run killed from here on is still counted
         session_mark(ctx, held, launching=True, session_id=session_id)  # this trace, session started or not
-        noted = hold_signals()  # a signal during the launch waits for the try below, where it ends the group
+        noted = hold_signals()  # a signal from the launch until the lock is let go waits; the try below acts on it
         try:
             with open(stem + ".out", "wb") as out, open(stem + ".err", "wb") as err:
                 process = subprocess.Popen(argv, cwd=session_folder(ctx), stdin=subprocess.DEVNULL, stdout=out,
@@ -1895,7 +1895,6 @@ def run_session(ctx, status, prompt, entry=None):
                 save(ctx, status)
 
         try:
-            release_signals(noted)  # one that came while the session was launched is raised here
             session_mark(ctx, held, process, session_id=session_id)  # by pid: found whatever the status says
             join_job(process)
             status["session"] = {"pid": process.pid, "start": start_time(process.pid), "started_at": now(),
@@ -1908,9 +1907,11 @@ def run_session(ctx, status, prompt, entry=None):
             mark = growth_mark(watched_files(ctx, entry, session_id)) if stall else ()
             save(ctx, status)  # the session is on record before the lock goes: no step ever misses it
         except BaseException:
+            release_signals(noted, act=False)
             ended()
             raise
     try:
+        release_signals(noted)  # one that came from the launch to the lock's release is raised here: ended() acts
         deadline = begun + max(0.0, min(ctx["cfg"]["hours"] * 3600 - before, project_seconds_left(ctx, status)))
         while True:
             try:
@@ -2031,7 +2032,8 @@ def marked_runs(ctx):
 
 
 def hold_signals():
-    """Note a termination signal instead of acting on it, while a session is launched; return what was noted."""
+    """Note a termination signal instead of acting on it, while a session is launched and recorded and the project
+    lock is let go; return what was noted."""
     noted = {"came": [], "handlers": {}}
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         number = getattr(signal, name, None)
@@ -2042,9 +2044,20 @@ def hold_signals():
 
 
 def release_signals(noted, act=True):
-    """Put the handlers back; act now on the first signal that came meanwhile, as if it had just arrived."""
-    for number, handler in noted["handlers"].items():
-        signal.signal(number, signal.SIG_DFL if handler is None else handler)
+    """Put the handlers back; act now on the first signal that came meanwhile, as if it had just arrived.
+
+    The signals are blocked while the handlers go back (where the platform can block them), so one that comes then
+    reaches a handler only once all of them are back: never one put back while the others still only note.
+    """
+    numbers = set(noted["handlers"])
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, numbers) if numbers and hasattr(signal, "pthread_sigmask") \
+        else None
+    try:
+        for number, handler in noted["handlers"].items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
+    finally:
+        if blocked is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
     if act and noted["came"]:
         signal.raise_signal(noted["came"][0])
 
