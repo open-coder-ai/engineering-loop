@@ -2417,6 +2417,7 @@ def deliver_item(ctx, status, item, entry, result, spec):
             if outcome[0] == "failed" else outcome[1]
         if layout2(ctx) and outcome == ("parked", MOVED):
             entry["moved"] = True  # the driver found the project branch ahead: the next run is a catch-up
+            entry["attempts"] = max(entry["attempts"] - 1, 0)  # that session had a result: no ending without one
     else:
         entry["state"] = "merged"
 
@@ -2479,6 +2480,8 @@ def record_end(ctx, status, item, state):
     if not layout2(ctx):
         status["streak"] = 0 if state == "merged" else status["streak"] + 1
         return
+    if (status["items"].get(item) or {}).get("moved"):
+        return  # a branch that moved is ordinary work, not a failure: it counts in no streak (and ends nothing)
     status.setdefault("ended", []).append({"feature": item, "state": state, "ended_at": ended_now()})
     status["ended"].sort(key=project_trust.ended_key)  # the list is kept in the order the endings happened
     status["streak"] = project_trust.derived_streak(status["ended"])
@@ -2521,7 +2524,7 @@ def own_result(ctx, entry, spec, item):
 
     A result.json already in a feature folder before the driver's first session was not made by that session.
     """
-    if layout2(ctx) and not entry.get("attempts"):
+    if layout2(ctx) and not (entry.get("attempts") or entry.get("session_ids")):  # no session has run for it yet
         return None
     return result_of(spec, item, layout2(ctx))
 
@@ -2541,9 +2544,8 @@ def drive_item(ctx, status, item, prompt):
             entry.update(state="failed", reason=why)
             break
         check_item(ctx, status, item, entry)  # the agent does not check at step 0
-        catching = layout2(ctx) and entry.pop("catch_up", None)  # a catch-up after a moved branch is no failed attempt
-        if not catching:
-            entry["attempts"] += 1
+        catching = layout2(ctx) and entry.pop("catch_up", None)  # marks the prompt only; the count is below
+        entry["attempts"] += 1
         save(ctx, status)
         print(f"{item}: starting a " + ("catch-up " if catching else "") + f"session (attempt {entry['attempts']})")
         run_session(ctx, status, prompt, entry)

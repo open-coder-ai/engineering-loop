@@ -48,6 +48,8 @@ print(json.dumps({"usage": {"input_tokens": 10, "output_tokens": 5}}))
 log("session %s catch=%s cwd=%s project_dir=%s feature_env=%s" % (
     feature, int(catch), os.path.realpath(cwd), os.path.realpath(os.environ.get("CLAUDE_PROJECT_DIR", "")),
     os.environ.get("ENGINEERING_LOOP_FEATURE")))
+if how == "crash_then_moved":  # the first session ends with no result; the next ones find the branch moved
+    how = "crash" if open(world["events"]).read().count("session %s " % feature) == 1 else "moved"
 spec = os.path.join(world["split"], feature)
 if how.startswith("hang"):
     open(os.path.join(world["tmp"], "started-" + feature), "w").write(str(os.getpid()))
@@ -71,11 +73,13 @@ else:
     git("commit", "-q", "-m", feature)
 tip = git("rev-parse", "HEAD")
 git("push", "-q", "origin", "loop/%s:refs/heads/loop/%s" % (feature, feature))
+if how == "moved_always":  # moves the branch in a catch-up session too
+    how, catch = "moved", False
 if how == "moved" and not catch:  # another feature reaches the project branch first
-    other = os.path.join(world["tmp"], "other-clone")
+    other = os.path.join(world["tmp"], "other-clone-%d" % os.getpid())
     subprocess.run(["git", "clone", "-q", world["origin"], other], check=True, capture_output=True)
     git("checkout", "-q", base, where=other)
-    open(os.path.join(other, "OUTSIDE.txt"), "w").write("x")
+    open(os.path.join(other, "OUTSIDE-%d.txt" % os.getpid()), "w").write("x")
     git("add", "-A", where=other)
     git("commit", "-q", "-m", "outside", where=other)
     git("push", "-q", "origin", base, where=other)

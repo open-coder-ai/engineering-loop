@@ -22,6 +22,7 @@ import json
 import signal
 import stat
 import subprocess
+import tempfile
 import traceback
 
 import check_backlog
@@ -159,8 +160,10 @@ def work_folder(ctx, feature):
 
 def remove_work(folder):
     """Remove a feature's checkout; a folder that is gone is nothing to do."""
+    real = os.path.realpath(folder)
     with contextlib.suppress(FileNotFoundError):
         loop_paths.rmtree(folder)
+    loop_paths.TRUSTED_CHECKOUTS.discard(real)  # a folder that is gone is no driver checkout: its name may be cloned
 
 
 def git_in(folder, *args):
@@ -187,36 +190,100 @@ def clear_path(folder):
                               f"under {work}; a person removes or renames it, then run the feature again")
 
 
-def holds_nothing_to_lose(folder):
-    """Say whether a left checkout is provably clean and fully pushed: no change, no untracked file, and no commit that
-    no origin ref holds. Read-only and hardened (it is a driver checkout: a program-running config refuses the git);
-    anything it cannot read is not clean."""
+KEPT = 10  # the most folders moved aside (<feature>.left-<n>) that one feature may have: more are listed, not made
+LOCAL_REFS = ("refs/heads/", "refs/remotes/origin/")
+
+
+def origin_heads(url, where):
+    """Return the set of commits the origin holds at its branch and tag tips (git ls-remote, with the account's
+    environment: it contacts the production remote), or None when it cannot be asked."""
+    try:
+        done = loop_paths.run_in(where, ["ls-remote", "--heads", "--tags", "--", url], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", check=False, timeout=120, env=clone_environment())
+    except (OSError, subprocess.SubprocessError, loop_paths.NotSet):
+        return None
+    if done.returncode != 0:
+        return None
+    return {line.split("\t")[0] for line in done.stdout.splitlines() if "\t" in line}
+
+
+def pushed(folder, tip, heads):
+    """Say whether a commit is one the origin holds or is reachable from one it holds that this checkout also has."""
+    if tip in heads:
+        return True
+    return any(suite_clone.git(folder, "cat-file", "-e", head + "^{commit}")[0] == 0
+               and suite_clone.git(folder, "merge-base", "--is-ancestor", tip, head)[0] == 0 for head in heads)
+
+
+def holds_nothing_to_lose(folder, url):
+    """Say whether a left checkout is provably nothing: reproducible from the origin, so removing it loses no work.
+
+    Read-only and hardened for the time of the check (it is a driver checkout: a program-running config refuses the
+    git); the folder is not left registered. It must hold no change, untracked or ignored file, no index flag
+    (assume-unchanged, skip-worktree), no ref but local branches and the origin's, a HEAD on a branch, no stash and no
+    notes, and every branch and origin ref tip must be a commit the origin holds (git ls-remote). Anything it cannot
+    read or ask is not provably nothing.
+    """
+    real = os.path.realpath(folder)
+    was = real in loop_paths.TRUSTED_CHECKOUTS
     loop_paths.trust_checkout(folder)
-    if not os.path.isdir(os.path.join(folder, ".git")):
-        return False
-    code, changed = suite_clone.git(folder, "status", "--porcelain=v1", "--untracked-files=all")
-    if code != 0 or changed:
-        return False
-    code, unpushed = suite_clone.git(folder, "rev-list", "--branches", "--not", "--remotes=origin")
-    return code == 0 and not unpushed
+    try:
+        if not os.path.isdir(os.path.join(folder, ".git")):
+            return False
+        code, changed = suite_clone.git(folder, "status", "--porcelain=v1", "--untracked-files=all", "--ignored")
+        if code != 0 or changed:
+            return False
+        code, flags = suite_clone.git(folder, "ls-files", "-v")
+        if code != 0 or any(line[:1] != "H" for line in flags.splitlines()):
+            return False  # h (assume-unchanged), S (skip-worktree) and the rest: edits git does not show
+        code, head = suite_clone.git(folder, "symbolic-ref", "--quiet", "HEAD")
+        if code != 0:
+            return False  # a detached HEAD may hold a commit no branch does
+        code, refs = suite_clone.git(folder, "for-each-ref", "--format=%(objectname) %(refname)")
+        if code != 0:
+            return False
+        heads = origin_heads(url, os.path.dirname(folder))
+        if heads is None:
+            return False
+        for line in refs.splitlines():
+            tip, _, name = line.partition(" ")
+            if not name.startswith(LOCAL_REFS) or not pushed(folder, tip, heads):
+                return False  # a tag, a stash, notes, any other ref, or a tip the origin does not hold
+        return True
+    finally:
+        if not was:
+            loop_paths.TRUSTED_CHECKOUTS.discard(real)  # the clone that follows is made before it is registered again
 
 
-def settle_left(folder):
-    """Deal with a folder an earlier run left at the checkout's path: an empty one or a clean, fully pushed checkout is
-    removed; anything else (untracked files, changes, commits no origin ref holds, a folder that is no checkout) is
-    moved aside to <feature>.left-<n> and said, never deleted."""
+def kept_folders(folder):
+    """Return the folders moved aside for this checkout's path, sorted."""
+    parent, name = os.path.dirname(folder), os.path.basename(folder)
+    return sorted(os.path.join(parent, one) for one in os.listdir(parent) if one.startswith(name + ".left-")) \
+        if os.path.isdir(parent) else []
+
+
+def settle_left(folder, url):
+    """Deal with a folder an earlier run left at the checkout's path: an empty one, or one provably nothing
+    (holds_nothing_to_lose), is removed; anything else is moved aside to <feature>.left-<n> and said, never deleted. At
+    KEPT folders already moved aside the run is refused, naming them, so they cannot pile up unseen."""
     if not os.path.lexists(folder):
         return
-    if not os.listdir(folder) or holds_nothing_to_lose(folder):
+    if not os.listdir(folder) or holds_nothing_to_lose(folder, url):
         remove_work(folder)
         return
+    kept = kept_folders(folder)
+    if len(kept) >= KEPT:
+        raise run.Refused(f"{len(kept)} checkouts of {os.path.basename(folder)} are kept aside already "
+                          f"({', '.join(kept)}) and {folder} holds work that is not pushed or not clean: a person "
+                          "reads them and removes the ones they do not need, then runs the feature again")
     number = 1
     while os.path.lexists(f"{folder}.left-{number}"):
         number += 1
     aside = f"{folder}.left-{number}"
     os.rename(folder, aside)
-    print(f"{os.path.basename(folder)}: the checkout an earlier run left holds work that is not pushed or not "
-          f"clean; it was moved aside to {aside} (kept, never removed by the driver)")
+    loop_paths.TRUSTED_CHECKOUTS.discard(os.path.realpath(folder))  # the name is free again; the moved folder is not it
+    print(f"{os.path.basename(folder)}: the checkout an earlier run left holds work that is not provably pushed or "
+          f"is not clean; it was moved aside to {aside} (kept, never removed by the driver)")
 
 
 def origin_url(ctx, url):
@@ -227,43 +294,61 @@ def origin_url(ctx, url):
     return os.path.normpath(os.path.join(ctx["production"], url))
 
 
-def fresh_folder(folder):
-    """Make the checkout's folder new and empty, under the loop home, and return it; refuse one that is there already
-    (a left folder was dealt with by settle_left), a link, or one that is not empty and ours."""
-    clear_path(folder)
-    os.makedirs(os.path.dirname(folder), exist_ok=True)
-    clear_path(os.path.dirname(folder))
-    try:
-        os.mkdir(folder)
-    except FileExistsError:
-        raise run.Refused(f"{folder} is there already: a feature's checkout is cloned into a new, empty folder only")
-    mode = os.lstat(folder).st_mode
-    if stat.S_ISLNK(mode) or not stat.S_ISDIR(mode) or os.listdir(folder):
-        raise run.Refused(f"{folder} is not a new, empty folder")
-    return folder
+LOCATION_NAMES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+                  "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_PREFIX",
+                  "GIT_CEILING_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE", "GIT_REPLACE_REF_BASE",
+                  "GIT_NO_REPLACE_OBJECTS", "GIT_DISCOVERY_ACROSS_FILESYSTEM")
+
+
+def clone_environment():
+    """Return the process's own environment, the account's, less the names that say where a repository is (an inherited
+    GIT_DIR or GIT_WORK_TREE would put the clone's git folder in the wrong place); the account's config stays."""
+    return {name: value for name, value in os.environ.items() if name.upper() not in LOCATION_NAMES}
 
 
 def plain_clone(url, folder):
-    """Clone the origin into a fresh, empty folder with the account's plain environment and git settings (the owner's
-    decision, 2026-12-08): one git process receives the account's credentials and config while it fetches from the
-    origin the production repository already names. The folder is not yet a driver checkout, so the loop adds no
-    hardening to this one command; it is registered right after, before any other git runs in it, and every later git
-    there is hardened and runs with no GIT_* variable. The checkout step stays hardened: LFS files arrive as
-    pointers."""
-    fresh_folder(folder)
+    """Clone the origin into a new folder with the account's plain environment and git settings (the owner's decision,
+    2026-12-08): one git process receives the account's credentials and config while it fetches from the origin the
+    production repository already names. It clones into a private folder of its own made beside the checkout (a name
+    no other process can know beforehand), checks that folder is still the one made, and only then moves it into place
+    and registers it as a driver checkout, before any other git runs there. The command names the remote `origin`,
+    `core.sharedRepository` off and no template folder, so an account setting cannot change what the clone writes into
+    its own config. The checkout step stays hardened: LFS files arrive as pointers."""
+    clear_path(folder)
+    parent = os.path.dirname(folder)
+    os.makedirs(parent, exist_ok=True)
+    clear_path(parent)
+    if os.path.lexists(folder):
+        raise run.Refused(f"{folder} is there already: a feature's checkout is cloned into a new folder only")
+    if loop_paths.driver_checkout(folder) is not None:
+        raise run.Refused(f"{folder} is registered as a driver checkout before its clone: refused")
+    scratch = tempfile.mkdtemp(prefix=".clone-", dir=parent)
+    made = os.lstat(scratch)
     if os.path.exists(url):
         loop_paths.trust_local(url)  # a local origin this process was told about
-    parent = os.path.dirname(folder)
     try:
-        done = loop_paths.run_in(parent, ["clone", "--quiet", "--no-checkout", "--no-hardlinks", "--", url, folder],
+        done = loop_paths.run_in(parent, ["clone", "--quiet", "--no-checkout", "--no-hardlinks", "--template=", "--",
+                                          url, scratch],
+                                 flags=["-c", "clone.defaultRemoteName=origin", "-c", "core.sharedRepository=false"],
                                  capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-                                 timeout=600)
+                                 timeout=600, env=clone_environment())
+        now = os.lstat(scratch)
+        if (now.st_ino, now.st_dev) != (made.st_ino, made.st_dev) or not stat.S_ISDIR(now.st_mode):
+            raise run.Refused(f"{scratch} was replaced while it was cloned into: refused, nothing was registered")
+        if done.returncode != 0:
+            raise run.Refused(f"git clone failed in the work checkout: {(done.stdout + done.stderr).strip()}")
+        if os.path.lexists(folder):
+            raise run.Refused(f"{folder} appeared while it was cloned: refused")
+        os.rename(scratch, folder)
     except (OSError, subprocess.SubprocessError, loop_paths.NotSet) as error:
-        loop_paths.trust_checkout(folder)
+        if os.path.isdir(scratch) and not os.path.islink(scratch):
+            remove_work(scratch)
         raise run.Refused(f"git clone failed in the work checkout: {error}")
+    except run.Refused:
+        if os.path.isdir(scratch) and not os.path.islink(scratch):
+            remove_work(scratch)
+        raise
     loop_paths.trust_checkout(folder)  # a driver's checkout from here: guarded (config, hooks) before any other git
-    if done.returncode != 0:
-        raise run.Refused(f"git clone failed in the work checkout: {(done.stdout + done.stderr).strip()}")
 
 
 def make_work(ctx, status, feature):
@@ -280,7 +365,7 @@ def make_work(ctx, status, feature):
     url = origin_url(ctx, url)
     folder = work_folder(ctx, feature)
     clear_path(folder)
-    settle_left(folder)
+    settle_left(folder, url)
     plain_clone(url, folder)
     own = suite_clone.git(folder, "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/loop/{feature}")
     start = f"origin/loop/{feature}" if own[0] == 0 else f"origin/{status['branch']}"
@@ -290,16 +375,20 @@ def make_work(ctx, status, feature):
 
 
 def note_lfs(folder, feature):
-    """Say once when the checkout holds LFS pointer files (a .gitattributes names the lfs filter): the hardened checkout
-    runs no filter, so the session sees pointer text and runs `git lfs pull` itself where the project uses LFS."""
-    try:
-        with open(os.path.join(folder, ".gitattributes"), encoding="utf-8", errors="replace") as handle:
-            found = "filter=lfs" in handle.read()
-    except OSError:
-        return
-    if found:
-        print(f"{feature}: the checkout holds LFS pointer files (the driver runs no LFS filter): run `git lfs pull` in "
-              f"{folder} if the project uses LFS")
+    """Say once when the checkout holds LFS pointer files (any .gitattributes in it names the lfs filter): the hardened
+    checkout runs no filter, so the session sees pointer text and runs `git lfs pull` itself where the project uses
+    LFS."""
+    code, listed = suite_clone.git(folder, "ls-files", "-z", "--", ":(glob)**/.gitattributes")
+    for name in listed.split("\0") if code == 0 else []:
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as handle:
+                found = "filter=lfs" in handle.read()
+        except OSError:
+            continue
+        if found:
+            print(f"{feature}: the checkout holds LFS pointer files (the driver runs no LFS filter): run `git lfs "
+                  f"pull` in {folder} if the project uses LFS")
+            return
 
 
 def write_item(ctx, status, feature):
@@ -410,7 +499,15 @@ def run_item(ctx, backlog, args):
         return code
     try:
         if run.layout2(ctx):
-            guarded(ctx, status, lambda: prepare_feature(ctx, status, item))  # outside the lock: it clones
+            try:
+                guarded(ctx, status, lambda: prepare_feature(ctx, status, item))  # outside the lock: it clones
+            except run.Refused:
+                with run.synced(ctx, status):  # nothing ran: the feature is as it was before this call
+                    entry = status["items"][item]
+                    entry.pop("catch_up", None)
+                    entry.update(ctx.get("before") or {})
+                    run.save(ctx, status)
+                raise
         return guarded(ctx, status, lambda: drive(ctx, status, item))
     finally:
         listen()  # the session's kill is over: a signal ends the wait for the lock below
@@ -441,6 +538,8 @@ def claimed(ctx, status, backlog, item):
         green = status.get("tip_green") or [None, None]
         if green != [run.project_tip(ctx, status), run.suite_of(ctx, status)]:
             raise NotNow("the project branch tip has not been checked green since it moved: project_step.py tip")
+    ctx["before"] = {key: copy.deepcopy(value) for key, value in status["items"][item].items()
+                     if key in ("state", "reason", "moved", "catch_up")}
     sync.claim(status, item)
     if catching:
         status["items"][item].pop("moved", None)

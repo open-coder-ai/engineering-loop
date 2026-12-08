@@ -207,5 +207,46 @@ class Races(StepLayout2):
         self.assertEqual(self.events_text().count("session alpha"), 1)
 
 
+    def test_a_crash_then_a_moved_branch_is_caught_up_not_failed(self):
+        """Review H1-a: session 1 ends with no result, session 2 delivers but the branch moved; the next run catches
+        up (it is not a second ending without a result)."""
+        self.started()
+        self.plan(alpha="crash_then_moved")
+        self.ok("run", "--feature", "alpha", split=False, code=1)
+        entry = self.status()["items"]["alpha"]
+        self.assertEqual((entry["state"], entry["reason"], entry["attempts"]), ("parked", "project branch moved", 1))
+        self.ok("resume")
+        self.ok("tip")
+        self.ok("run", "--feature", "alpha", split=False)
+        entry = self.status()["items"]["alpha"]
+        self.assertEqual(entry["state"], "merged", entry)
+        self.assertNotIn("ended twice", str(entry.get("reason")))
+
+    def test_a_branch_that_moves_again_and_again_never_stops_the_split(self):
+        """Review H1-b: moved parks count in no `Stop after` streak; after five of them another feature still runs."""
+        self.started()
+        self.plan(alpha="moved_always", beta="merge")
+        for _ in range(5):
+            self.ok("run", "--feature", "alpha", split=False, code=1)
+            self.ok("resume")
+            self.ok("tip")
+            self.assertEqual(self.status()["streak"], 0)
+        self.ok("run", "--feature", "beta", split=False)
+        self.plan(alpha="merge")
+        self.ok("tip")
+        self.ok("run", "--feature", "alpha", split=False)
+        status = self.status()
+        self.assertEqual((status["items"]["alpha"]["state"], status["items"]["beta"]["state"]), ("merged", "merged"))
+        self.assertEqual(status["streak"], 0)
+        self.assertEqual([one for one in status.get("ended", []) if one["state"] != "merged"], [])
+
+    def test_a_real_failure_still_counts_in_the_streak(self):
+        """The moved exemption is only for moved parks: a failed feature is an ending."""
+        self.started()
+        self.plan(alpha="crash")
+        self.ok("run", "--feature", "alpha", split=False, code=1)
+        self.assertEqual(self.status()["streak"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
