@@ -190,6 +190,16 @@ class Shapes(unittest.TestCase):
         self.assertEqual(missed, [])
 
 
+class Contractions(unittest.TestCase):
+    """A quoted value with a contraction followed by a capital or `_` is a message, not a password; the rest is read."""
+
+    def test_a_contraction_message_is_not_reported_and_a_quoted_secret_beside_it_is(self):
+        pw = "pass" + "word"
+        for line in (f'{pw}: "Can\'tBeEmpty!"', f'{pw}: "can\'t_be_blank_min_12"', f'{pw} = "it\'s_too_short_8"'):
+            self.assertFalse(reported(line), line)
+        self.assertTrue(reported(f'{pw} = "ab\'{value("C1", 14)}"'))
+
+
 class Windows(unittest.TestCase):
     """A line over 8192 characters is read in windows: a long value across a window end is found, a window start is
     not a line start."""
@@ -207,18 +217,28 @@ class Windows(unittest.TestCase):
 
 
 class Speed(unittest.TestCase):
-    """Every new alternative is linear: a hostile line of 1 MiB is judged in well under the scan's budget."""
+    """Every new alternative is linear: the time on a hostile line grows with its length, not faster."""
 
-    def test_hostile_lines_of_one_mebibyte_are_judged_quickly_and_a_key_at_their_end_is_reported(self):
+    def test_hostile_lines_grow_linearly_and_a_key_at_their_end_is_reported(self):
+        # A growth check, not a wall-clock limit, so a slow shared runner (which slows both sizes) cannot fail it:
+        # linear work at 4x the length takes about 4x the time, a quadratic one 16x. Best of 2 at each size.
         pw, sk = "pass" + "word", "sk" + "_test_"
         tail = " " + sk + value("O")
-        units = (sk + "a", f"--{pw} ", "mongosh -p ", "zip -P ", f'{pw}="\'', f"\\\"{pw}\\\":\\\"", "A" * 15 + " ",
-                 f'{pw}="' + "\\a" * 7, "x" * 4097 + " ", b64(f"{pw}=") + " ")
+
+        def best(unit, size):
+            """Return the shortest of 2 timed checks of a line of `size` characters of `unit` and a key at its end."""
+            line, times = (unit * (size // len(unit) + 1))[:size - len(tail)] + tail, []
+            for _ in range(2):
+                start = time.process_time()
+                self.assertTrue(reported(line), unit[:8])
+                times.append(time.process_time() - start)
+            return min(times)
+
+        units = (sk + "a", f"--{pw} ", "mongosh -p ", "mongo -p ", "zip -P a", "`zip ", "'mongo ' ", f'{pw}="\'',
+                 f"\\\"{pw}\\\":\\\"", "A" * 15 + " ", f'{pw}="' + "\\a" * 7, "x" * 4097 + " ", b64(f"{pw}=") + " ")
         for unit in units:
-            line = (unit * (2 ** 20 // len(unit) + 1))[:2 ** 20 - len(tail)] + tail
-            start = time.monotonic()
-            self.assertTrue(reported(line), unit[:8])
-            self.assertLess(time.monotonic() - start, 10, unit[:8])
+            small, large = best(unit, 2 ** 17), best(unit, 2 ** 19)
+            self.assertLess(large, 8 * max(small, 0.01), f"{unit[:8]}: {large:.2f} s at 4x, {small:.2f} s at 1x")
 
 
 class Scan(GitCase):

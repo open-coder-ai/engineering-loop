@@ -20,7 +20,8 @@ holds a digit and both cases of letters, or (on a command line) a digit, a lette
 - `--password VALUE` with a space, `--db-password VALUE`, the flag and the value as two list items (not
   `--no-password` or `--prompt-for-password`), and a quoted value with a space: such a literal of 6 or more characters.
 - `-p VALUE` and `-pVALUE` for MongoDB tools and `rabbitmqadmin`, `-P` for `sqlcmd`, `bcp`, `zip`, `unzip` and
-  `mosquitto_*` (the tool and the flag not in two items of a list): such a literal of 3 or more characters.
+  `mosquitto_*` (the tool and the flag not in two items of a list; the first such flag after the tool): such a literal
+  of 3 or more characters.
 - A quoted password of 12 or more characters that holds the other quote or an escaped quote, unless the value holds
   the word password, a concatenation (`'"+x+"'`), a quote before `$`, `=` beside a quote, a name followed by `[` or
   `(`, a contraction followed by `_` or a capital (`can't_be`, `Can'tBe`), `@Microsoft.KeyVault` or `!vault|`.
@@ -65,7 +66,9 @@ record. The marker applies to no other check.
   (base64 inside base64 is not read), and only a decoding that is UTF-8 text is scanned, with the copied pattern; a
   longer run (a whole file encoded on one line) is not. The loop's own shapes miss a command-line or escaped-JSON value
   with one letter case and no listed symbol, a value of digits only (read as a port or an id), words and identifiers
-  (`word-word-42`, `name(rest)`), a value under 6 characters after `--password`, `--pass`, `7z -p`, `redis-cli -a`.
+  (`word-word-42`, `name(rest)`), a value under 6 characters after `--password`, `--pass`, `7z -p`, `redis-cli -a`,
+  a `-p` value after an earlier `-p` on the line, and a quoted password whose apostrophe happens to read as a
+  contraction followed by a capital or `_` (`ab'tX...`; 14 of 3000 random one-apostrophe values).
 - Skips: `skipIf(True)`, `skipUnless(False)` and `mark.skipif(True)` are reported, but any other condition
   (`if True: self.skipTest()`, `skipIf(1)`) counts as conditional; a skip decorator imported under another name is not seen; `.only` and focused tests are not reported;
   JS, Java and C# conditionals are not analysed; Go is not covered.
