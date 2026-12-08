@@ -4,13 +4,12 @@ import os
 import stat
 import subprocess
 import sys
-import tempfile
 from unittest import mock
 
 from helpers import SCRIPTS, RepoCase, run_script, write
 
 sys.path.insert(0, SCRIPTS)
-import check_tool_configs  # noqa: E402  (imported for the cap test)
+import check_tool_configs
 
 PLAN = """# Plan 001: Export
 
@@ -357,3 +356,65 @@ class ToolConfigs(RepoCase):
         self.assertNotIn("\n- cannot check fake", out)
         self.assertNotIn("\x1b", out)
         self.assertEqual(sum(1 for line in out.splitlines() if line.startswith("- ")), 3, out)
+
+    def test_an_ini_header_with_a_trailing_comment_is_still_a_header(self):
+        write(self.repo, "setup.cfg", SETUP_CFG + "\n[flake8] # a note\nignore = E501,E203,W605\n")
+        self.assert_refused(("src/app.py",), "setup.cfg")
+        write(self.repo, "setup.cfg", SETUP_CFG + "\n[metadata] # a note\nauthor = z\n")
+        self.assertEqual(self.check()[0], 0)
+
+    def test_only_a_check_script_that_becomes_a_whole_no_op_is_refused(self):
+        def scripts(**values):
+            """Write a package.json with these scripts."""
+            write(self.repo, "package.json", json.dumps({"name": "x", "scripts": values}) + "\n")
+        scripts(test="jest", lint="eslint .", prepare="husky")
+        self.base = self.commit("scripts")
+        for name, value in (("test", 'echo "Error: no test specified" && exit 1'), ("test", "echo 'no tests yet' && exit 0"),
+                            ("prepare", "true"), ("postinstall", "echo done"), ("pretest", "echo hi"),
+                            ("lint", "echo linting && eslint ."), ("lint", "eslint . || true")):
+            with self.subTest(name=name, value=value):
+                scripts(**{"test": "jest", "lint": "eslint .", "prepare": "husky", name: value})
+                self.assertEqual(self.check()[0], 0, value)
+        for name, value in (("test", "echo ok"), ("lint", "true"), ("lint:ci", ":"), ("typecheck", "exit 0"),
+                            ("lint", "echo hi")):
+            with self.subTest(name=name, value=value):
+                scripts(**{"test": "jest", "lint": "eslint .", "prepare": "husky", name: value})
+                self.assert_refused(("src/app.py",), "package.json")
+
+    def test_a_declaration_with_a_slash_or_a_leading_dot_slash_or_slash_names_that_path_from_the_root_only(self):
+        write(self.repo, "sub/ruff.toml", "line-length = 100\n")
+        for entry in ("./ruff.toml", "/ruff.toml", "other/sub/ruff.toml", "ruff.toml/", "*.toml", "r*.toml", "sub/*/ruff.toml"):
+            with self.subTest(entry=entry):
+                self.assert_refused(("src/app.py", entry), "sub/ruff.toml")
+        for entry in ("sub/ruff.toml", "./sub/ruff.toml", "sub/*.toml", "**/ruff.toml", "ruff.toml", "su?/ruff.toml",
+                      "sub\\ruff.toml"):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.check(("src/app.py", entry))[0], 0, entry)
+
+    def test_a_double_star_crosses_folders_and_a_single_star_does_not(self):
+        write(self.repo, "a/b/ruff.toml", "line-length = 100\n")
+        self.assert_refused(("src/app.py", "a/*.toml"), "a/b/ruff.toml")
+        self.assertEqual(self.check(("src/app.py", "a/**"))[0], 0)
+        self.assertEqual(self.check(("src/app.py", "**/ruff.toml"))[0], 0)
+
+    def test_a_star_alone_declares_nothing_and_the_refusal_says_to_declare_the_files(self):
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        for entry in ("*", "**", "**/*", "/"):
+            with self.subTest(entry=entry):
+                code, out = self.check(("src/app.py", entry))
+                self.assertEqual(code, 1, out)
+                self.assertIn("names no file; declare the files", out)
+
+    def test_a_case_only_difference_counts_when_the_declared_path_does_not_exist(self):
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        self.assertEqual(self.check(("src/app.py", "Ruff.toml"))[0], 0)
+        self.assertEqual(self.check(("src/app.py", "RUFF.TOML"))[0], 0)
+
+    def test_a_case_only_difference_does_not_count_when_the_declared_spelling_is_another_file(self):
+        write(self.repo, "ruff.toml", "line-length = 100\n")
+        write(self.repo, "Ruff.toml", "line-length = 1\n")
+        if os.path.samefile(os.path.join(self.repo, "ruff.toml"), os.path.join(self.repo, "Ruff.toml")):
+            self.skipTest("this disk is case-insensitive: the two names are one file")
+        self.base = self.commit("both")
+        write(self.repo, "ruff.toml", "line-length = 2\n")
+        self.assert_refused(("src/app.py", "Ruff.toml"), "ruff.toml")

@@ -11,7 +11,17 @@ import sys
 import check_dependencies
 from check_dependencies import CannotCheck, NotChecked
 from check_sizing import parse_block, sizing_line
-from loop_md import GIT_SECONDS, console_replace, git, missing_object, read, read_text, shown, stop, untracked
+from loop_md import (
+    GIT_SECONDS,
+    console_replace,
+    git,
+    missing_object,
+    read,
+    read_text,
+    shown,
+    stop,
+    untracked,
+)
 
 CONFIGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_configs.json")
 MAX_LISTED_FILES = 2000  # listed, undeclared files read in one run; past it the rest is reported, never read
@@ -19,11 +29,12 @@ MAX_FILE_BYTES = 1_000_000
 MAX_SHOWN = 20
 BLOB = re.compile(r"100(?:644|664|755) blob ([0-9a-f]{40,64}) +(\d+)\t")
 HOOK_ID = re.compile(r"^\s*-\s*id:\s*(\S+)", re.MULTILINE)
-NO_OP = re.compile(r"\s*(?:|:|true|exit\s+0|echo\b.*)\s*", re.DOTALL)  # a script that does nothing and exits 0
+NO_OP = re.compile(r"\s*(?:|:|true|exit\s+0|echo\b[^&|;<>$`()\n]*)\s*")  # the whole script does nothing
 JS_NAMES = {".json", ".jsonc", ".json5", ".js", ".cjs", ".mjs", ".ts", ".cts", ".mts"}
 INI_NAMES = {".ini", ".cfg"}
 INI_FILES = {".flake8", ".pylintrc", "pylintrc", ".coveragerc", ".isort.cfg", ".mypy.ini"}
 WORD = re.compile(r"[A-Za-z0-9_$]")
+INI_HEADER = re.compile(r"\[(.+)\]")  # as configparser reads a header: at the start of a line, text after it ignored
 
 
 def load_configs(path):
@@ -46,31 +57,79 @@ def listed(path, names, sections, skipped):
     return sections.get(segments[-1])
 
 
-def declared_matcher(entries):
-    """Return a function saying whether a plan's declared file entry names a path.
+def glob_regex(text):
+    """Return a regex for a declared glob: anchored, * stays inside a folder, ** crosses folders."""
+    out, index = [], 0
+    while index < len(text):
+        if text.startswith("**/", index):
+            out.append("(?:.*/)?")
+            index += 3
+        elif text.startswith("**", index):
+            out.append(".*")
+            index += 2
+        elif text[index] == "*":
+            out.append("[^/]*")
+            index += 1
+        elif text[index] == "?":
+            out.append("[^/]")
+            index += 1
+        else:
+            out.append(re.escape(text[index]))
+            index += 1
+    return re.compile("".join(out))
 
-    An entry is read as a person writes it: backticks, a leading ./ or /, and backslashes are dropped or turned into
-    slashes, and case is ignored. An entry with no slash names a file by its base name in any folder; an entry with a
-    slash names that path; an entry with * or ? is a glob on the whole path (and on the base name when it has no slash).
+
+def declared_matcher(entries, repo):
+    """Return (a function saying whether a plan's declared file entry names a path, the entries that name no file).
+
+    Backticks, backslashes and doubled slashes are cleaned. An entry with a slash, or written with a leading ./ or /,
+    names that path from the repo root only. An entry with no slash names a file of that name in any folder. A glob is
+    anchored at the root: * stays inside one folder, ** crosses folders; a glob of only stars names no file. Case must
+    match, except that a case-only difference counts when the declared path does not exist (or is the same file on a
+    case-insensitive disk); a glob matches by case too.
     """
-    names = []
+    found, empty = [], []
     for entry in entries:
-        text = re.sub(r"/+", "/", entry.strip(" `").replace("\\", "/")).casefold()
+        text = re.sub(r"/+", "/", entry.strip(" `").replace("\\", "/"))
+        anchored = text.startswith(("./", "/"))
         while text.startswith(("./", "/")):
             text = text[2:] if text.startswith("./") else text[1:]
-        if text:
-            names.append(text)
+        if not text or re.fullmatch(r"[*?/]+", text):
+            if entry.strip():
+                empty.append(entry)
+        elif re.search(r"[*?]", text):
+            found.append((text, glob_regex(text), True))
+        else:
+            found.append((text, None, anchored or "/" in text))
+
+    def same_name(path, text, anchored):
+        """Say whether a plain entry names the path, spelled exactly."""
+        return (path == text) if anchored else (path.rsplit("/", 1)[-1] == text)
 
     def declares(path):
         """Say whether any declared entry names this path."""
-        low = path.casefold()
-        base = low.rsplit("/", 1)[-1]
-        for text in names:
-            target = base if "/" not in text else low
-            if fnmatch.fnmatchcase(target, text) if re.search(r"[*?]", text) else target == text:
+        for text, pattern, anchored in found:
+            if pattern is not None:
+                if pattern.fullmatch(path):
+                    return True
+            elif same_name(path, text, anchored):
                 return True
+        for text, pattern, anchored in found:
+            if pattern is None and same_name(path.casefold(), text.casefold(), anchored):
+                folder = path.rsplit("/", 1)[0] + "/" if "/" in path and not anchored else ""
+                declared = os.path.join(repo, folder + text if not anchored else text)
+                if not os.path.lexists(declared) or same_file(declared, os.path.join(repo, path)):
+                    return True
         return False
-    return declares
+    return declares, empty
+
+
+def same_file(first, second):
+    """Say whether two paths are one file (a case-insensitive disk), False when either is missing."""
+    try:
+        return os.path.samefile(first, second)
+    except OSError:
+        return False
 
 
 def strip_js(text):
@@ -239,8 +298,9 @@ def ini_parts(text, patterns):
         rules.append((section, key.casefold()))
     for raw in text.splitlines():
         line = raw.strip()
-        if raw[:1] == "[" and line.endswith("]"):
-            current = line[1:-1].strip()
+        header = INI_HEADER.match(raw)
+        if header:
+            current = header.group(1)
             keys = [key for section, key in rules if fnmatch.fnmatchcase(current, section)]
             if not keys:
                 current = None
@@ -273,7 +333,10 @@ def counted_parts(rule, text, path):
             raise CannotCheck(f"{path} is not a JSON object")
         found = {name: dotted(data, name) for name in rule["json"]}
         scripts = data.get("scripts")
-        found["scripts.*"] = scripts if isinstance(scripts, dict) and rule.get("noop_scripts") else None
+        checks = rule.get("noop_scripts", [])
+        found["scripts.*"] = ({name: value for name, value in scripts.items()
+                               if any(fnmatch.fnmatchcase(name, pattern) for pattern in checks)}
+                              if isinstance(scripts, dict) else None)
         return found
     if "ini" in rule:
         return ini_parts(text, rule["ini"])
@@ -281,7 +344,7 @@ def counted_parts(rule, text, path):
 
 
 def no_op_scripts(parts):
-    """Return the names of package.json scripts that do nothing and exit 0, from the parts read of the file."""
+    """Return the names of package.json check scripts that do nothing and exit 0, from the parts read of the file."""
     scripts = parts.get("scripts.*") or {}
     return {name for name, value in scripts.items() if isinstance(value, str) and NO_OP.fullmatch(value)}
 
@@ -311,7 +374,7 @@ def what_changed(rule_old, rule_new, status, old_path, new_path, old, new):
 def check(repo, base, head, files, declared, names, sections, skipped):
     """Return (refusals, cannot-check reasons, count of listed files read) for the changes."""
     refused, cannot, read_count = [], [], 0
-    declares = declared_matcher(declared)
+    declares, _ = declared_matcher(declared, repo)
     for status, old_path, new_path in files:
         rule_old, rule_new = (listed(path, names, sections, skipped) for path in (old_path, new_path))
         if (rule_old is None and rule_new is None) or declares(old_path) or declares(new_path):
@@ -357,6 +420,8 @@ def main(argv=None):
         print(f"tool configs {args.task}: ok ({read_count} undeclared listed file(s) in the diff, none altered)")
         return 0
     print(f"tool configs {args.task}: {'REFUSED' if refused else 'COULD NOT CHECK'}")
+    for entry in declared_matcher(block["files"], repo)[1]:
+        print(shown(f"- note: the declared entry {entry!r} names no file; declare the files"))
     for path, what in refused[:MAX_SHOWN]:
         print(shown(f"- {path}: {what}; the sizing block of {args.task} does not list it; add it to a plan task, or "
                     "leave it"))
