@@ -569,8 +569,14 @@ class Bounds(Evidence):
 
     def test_a_diff_of_ten_thousand_lines_finishes_inside_its_time_box_and_lists_every_name(self):
         base, head = self.many(files=20, per_file=84)  # 20 x 84 x 6 lines = 10,080 added lines
-        # The box is wall-clock in production; here it counts this process's CPU time, so a busy runner cannot trip it.
-        cpu_clock = mock.Mock(monotonic=time.process_time)
+        # The box is wall-clock in production; here it counts the CPU of this process and of the git children it has
+        # waited for, so a busy runner cannot trip it and a slow git still can. Every other `time` name is the real one.
+        def cpu_seconds():
+            """Return the CPU seconds spent so far by this process and by the children it has waited for."""
+            spent = os.times()
+            return spent.user + spent.system + spent.children_user + spent.children_system
+
+        cpu_clock = mock.Mock(wraps=time, monotonic=cpu_seconds)
         with mock.patch.object(diff_evidence, "time", cpu_clock):
             items, notes = diff_evidence.analyse(self.repo, base, head)
         self.assertFalse([note for note in notes if "time limit" in note], notes)
