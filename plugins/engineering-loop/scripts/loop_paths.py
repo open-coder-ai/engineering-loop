@@ -1875,7 +1875,10 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
     if not watched:
         argv, full = harden(["git", *flags, "-C", repo, *args], None, env, extra, snapshot=True,
                             programs=(repo, args) if programs else None)
-        return subprocess.run(argv, env=full, **options)
+        try:
+            return subprocess.run(argv, env=full, **options)
+        except FileNotFoundError:
+            loop_md.stop(loop_md.NO_GIT)
     started = time.monotonic()
     limit = options.pop("timeout", None) or GIT_LIMIT  # the whole call: snapshot, git and sync-back
     until = min([started + limit, *DEADLINE])  # the caller's own deadline (the gate's clock) counts too
@@ -1888,6 +1891,9 @@ def run_in(repo, args, *, flags=(), env=None, extra=None, programs=False, **opti
         try:
             check_deadline()
             done = subprocess.run(argv, env=full, timeout=max(until - time.monotonic(), 0.001), **options)
+        except FileNotFoundError:
+            end(False)
+            loop_md.stop(loop_md.NO_GIT)
         except BaseException:
             end(False)
             raise

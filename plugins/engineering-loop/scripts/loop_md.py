@@ -51,6 +51,9 @@ def stop(message):
     sys.exit(2)
 
 
+NO_GIT = "git is not installed or not on PATH, so nothing was checked; install git or put it on PATH, then run it again"
+
+
 def console_replace():
     """Make stdout and stderr print a character the console cannot encode as `?`, not crash on it."""
     for stream in (sys.stdout, sys.stderr):
@@ -160,8 +163,7 @@ def read_env(repo):
     if not any(name in own for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")):
         return safe
     bare = {name: value for name, value in safe.items() if name not in KEPT_LOCATION}
-    found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
-                           timeout=GIT_SECONDS, env=bare)
+    found = run_found([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], bare)
     held = os.path.realpath(found.stdout.decode("utf-8", "surrogateescape").strip()) if found.returncode == 0 else None
     if not held:
         return safe
@@ -170,11 +172,19 @@ def read_env(repo):
         return bare
     if "GIT_INDEX_FILE" in own and not inside(held, os.path.realpath(os.path.join(repo, own["GIT_INDEX_FILE"]))):
         return bare
-    if "GIT_CEILING_DIRECTORIES" in own and subprocess.run(
-            [*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
-            timeout=GIT_SECONDS, env={**bare, "GIT_CEILING_DIRECTORIES": own["GIT_CEILING_DIRECTORIES"]}).returncode:
+    if "GIT_CEILING_DIRECTORIES" in own and run_found(
+            [*READ, "-C", repo, "rev-parse", "--absolute-git-dir"],
+            {**bare, "GIT_CEILING_DIRECTORIES": own["GIT_CEILING_DIRECTORIES"]}).returncode:
         return {name: value for name, value in safe.items() if name != "GIT_CEILING_DIRECTORIES"}
     return safe
+
+
+def run_found(argv, env):
+    """Run one git read for read_env; a missing git binary stops the script with one line (exit 2)."""
+    try:
+        return subprocess.run(argv, capture_output=True, check=False, timeout=GIT_SECONDS, env=env)
+    except FileNotFoundError:
+        stop(NO_GIT)
 
 
 def inside(folder, path):
@@ -359,6 +369,8 @@ def git(repo, *args):
         end(True)
     except loop_paths.NotSet as error:
         stop(str(error))
+    except FileNotFoundError:
+        stop(NO_GIT)
     except subprocess.TimeoutExpired:
         stop(f"cannot check {shown('git ' + ' '.join(args))}: the time the caller allowed is over")
     command = shown(f"git {' '.join(args)}")
