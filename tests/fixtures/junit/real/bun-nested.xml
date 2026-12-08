@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="4" assertions="1" failures="1" skipped="1" time="0.004350795">
+  <testsuite name="n.test.ts" file="n.test.ts" tests="4" assertions="1" failures="1" skipped="1" time="0.001696046" hostname="vm">
+    <testcase name="top" classname="" time="0.000006" file="n.test.ts" line="2" assertions="0" />
+    <testsuite name="outer" file="n.test.ts" line="3" tests="3" assertions="1" failures="1" skipped="1" time="0" hostname="vm">
+      <testcase name="x" classname="outer" time="0.000005" file="n.test.ts" line="3" assertions="0" />
+      <testsuite name="inner" file="n.test.ts" line="3" tests="2" assertions="1" failures="1" skipped="1" time="0" hostname="vm">
+        <testcase name="y" classname="inner &gt; outer" time="0.000192" file="n.test.ts" line="3" assertions="1">
+          <failure type="AssertionError" message="expect(received).toBe(expected)&#10;&#10;Expected: 2&#10;Received: 1&#10;">AssertionError: expect(received).toBe(expected)&#10;&#10;Expected: 2&#10;Received: 1&#10;&#10;      at n.test.ts:3:102&#10;</failure>
+        </testcase>
+        <testcase name="z" classname="inner &gt; outer" time="0" file="n.test.ts" line="3" assertions="0">
+          <skipped />
+        </testcase>
+      </testsuite>
+    </testsuite>
+  </testsuite>
+</testsuites>

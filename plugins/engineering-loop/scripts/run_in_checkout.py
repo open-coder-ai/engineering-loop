@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 
@@ -47,6 +48,34 @@ def clean_env(checkout):
     return suite_clone.environment(own, checkout)
 
 
+def run_bounded(words, checkout, seconds):
+    """Run the command in its own process group, for at most seconds; return its exit code.
+
+    The output and the error stream are the caller's own. A run past the limit has its whole group ended and stops
+    (cannot check). After a normal exit the group is swept too: a child that outlived the command held the caller's
+    pipe open, and the caller waits for it to close.
+    """
+    import project_run  # here, not at the top: project_run imports this module
+    flags = {"start_new_session": True} if os.name != "nt" else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    try:
+        process = subprocess.Popen(words, cwd=checkout, env=clean_env(checkout), stdin=subprocess.DEVNULL, **flags)
+    except OSError as error:
+        stop(f"{words[0]} could not start: {error.strerror}")
+    project_run.join_job(process)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))  # so the cleanup below runs
+    try:
+        project_run.wait_leader(process, seconds)
+    except subprocess.TimeoutExpired:
+        project_run.end_group(process)
+        stop(f"cannot check {' '.join(words)!r}: it did not finish in {seconds} s")
+    except BaseException:  # an interrupt or a terminate of this helper ends the command too, as subprocess.run did
+        project_run.end_group(process)
+        raise
+    project_run.end_group(process, grace=False)
+    return process.returncode
+
+
 def main(argv=None):
     """Check the folder and the command, then run it there; exit with its exit code."""
     console_replace()
@@ -68,11 +97,8 @@ def main(argv=None):
         stop(f"{' '.join(words)!r} is not a command the preflight allows without a prompt")
     if VENV.match(words[0]):
         words = [os.path.join(os.path.abspath(checkout), words[0]), *words[1:]]  # the checkout's own, on any system
-    try:
-        return subprocess.run(words, cwd=checkout, env=clean_env(checkout), stdin=subprocess.DEVNULL,
-                              check=False).returncode
-    except OSError as error:
-        stop(f"{words[0]} could not start: {error.strerror}")
+    import project_run
+    return run_bounded(words, checkout, project_run.COMMAND_SECONDS)
 
 
 if __name__ == "__main__":
