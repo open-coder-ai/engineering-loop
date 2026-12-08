@@ -5,16 +5,15 @@ catalog's `LICENSE` and the copied files stay under it). Only data is borrowed; 
 
 | File | Copied from (path in the catalog at e3d71d0) | What was copied |
 | --- | --- | --- |
-| `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines |
+| `secret_patterns.json` | `base/scan-secrets/manifest.yaml`, `hook.gate.params.content_pattern` (scan-secrets 0.1.5) | the pattern text, split into lines; one group rewritten (below) |
 | `invisible_chars.json` | `base/block-invisible-unicode/manifest.yaml`, `hook.gate.params.content_pattern` (block-invisible-unicode 0.1.2) | the pattern text |
 
 Not copied, written for the loop: `actions.json`, `install_scripts.json`, `lockfiles.json`, `run_once.json`,
 `test_skips.json`, `fixtures.json` (the catalog's `pin-github-actions`, `package-lifecycle-scripts`, `lockfile-integrity` and
 `block-test-skips` were read for which cases matter; the lists here are the loop's own).
 
-`home_folder.json` is the loop's own too: `scripts/pr_text_check.py` reads it, the guard scan does not.
 `secret_patterns_extra.json` is the loop's own, not copied: secret shapes that `secret_patterns.json` misses, kept in
-a separate file so the copy stays byte-identical to scan-secrets 0.1.5. The secret check runs both on every line. A
+a separate file so the copy stays as scan-secrets 0.1.5 wrote it, but for one group. The secret check runs both on every line. A
 literal value on a command line or in escaped JSON is told from a name, a word or a reference by its characters: it
 holds a digit and both cases of letters, or (on a command line) a digit, a letter and one of `! $ % & * + ? ^ @`.
 - Stripe test and restricted test keys (`sk_test_`, `rk_test_`): a value with a digit and no placeholder run.
@@ -39,6 +38,12 @@ Base64: on each line, the first `base64_runs` (64) runs of base64 text (`A-Z a-z
 per file; a decoding that is UTF-8 text is scanned, line by line, with both patterns. A quoted password under 12
 characters is still not reported (measured, kept). The same shapes are proposed to the catalog's owner for
 scan-secrets; if the catalog takes them, this file shrinks.
+
+The one change to the copy: in the key-name rule, the optional type annotation (`name: type =`) is written so that a
+run of white space after the colon is read once, not once for each way to split it between the pieces of the group
+(`\s*` then the type, then `\s*` again). The first form took time quadratic in the run (8,000 spaces: seconds); the
+new one is linear and finds the same text, to the character (tests/test_secret_pattern_linear.py holds both forms).
+It uses a `(?!\s)` guard, not an atomic group, which Python 3.9 does not have. Re-copy from the catalog only with it.
 
 Secret file names are not here: `scripts/secret_files.json` is the one copy, shared with the gate.
 
