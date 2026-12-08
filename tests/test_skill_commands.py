@@ -20,6 +20,7 @@ HELPERS = {
     "gate_project_read.py", "gate_project_config.py", "gate_project_push.py", "gate_project_graphql.py", "gate_project_paths.py",
     "gate_project_stored.py", "gate_project_wire.py", "gate_records.py", "gate_step_env.py", "gate_seen.py",
     "junit_report.py",  # TEMPORARY (W2-40): standalone until the wave-3 verifier text names it
+    "run_trace.py",  # TEMPORARY: no skill runs it until the retro section of SP4 lands; remove this entry with that section
     "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the skills invoke it (W2-37 added the script)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
 }
