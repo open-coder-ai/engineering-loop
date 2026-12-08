@@ -242,7 +242,7 @@ which is the list to read before you decide a refusal that did not happen is a v
   that rule, nor a setting outside the list.
 - **A push started by a program the gate does not read is not seen** (another language, a config file written
   earlier, a planted helper). Branch protection on the default branch is the backstop.
-- **The approved test commands are sandboxed in one of four places, and only on Linux with Landlock.** They run in four places: preflight check 6 (at `start`,
+- **The approved test commands are boxed in only one of the four places they run, and only on Linux with Landlock.** They run in four places: preflight check 6 (at `start`,
   `resume` and `finish`), the suite on an item's tip before it is delivered, the suite on the project branch
   (between items and at `finish`), and the verifier's runs in its verify checkout through `run_in_checkout.py`.
   All four use one helper (`suite_clone.py`): a fresh clone of the commit that shares no object file with the
@@ -279,14 +279,16 @@ which is the list to read before you decide a refusal that did not happen is a v
   network to anything outside the machine (a private network namespace with loopback up; where the kernel refuses
   one, every IP socket is refused, loopback too), writes outside the checkout, the temp folder and `/dev`, reads of
   the home folder except listed tool caches and, read-only, the files git's global config names (never a listed
-  credential store), new unix sockets and datagram socketpairs unless `--allow-unix-sockets` is given (no preflight
-  line approves it yet, so the flag is the caller's choice), and, from ABI 6, signals to processes outside the box.
+  credential store), new unix sockets and datagram socketpairs (`run_in_checkout.py` refuses the launcher's
+  `--allow-unix-sockets` until a preflight line a person approved can carry it, so a verifier cannot grant it to
+  itself), and, from ABI 6, signals to processes outside the box.
   Measured limits (Linux 6.18, ABI 7, one root user): `/proc/<pid>/cmdline` and `status` of the user's other
-  processes stay readable; below ABI 6 other processes of the user can be signalled; with `--allow-unix-sockets` a
-  command can connect to pathname unix sockets outside the box; the checkout may sit in a hidden folder of the home
+  processes stay readable; below ABI 6 other processes of the user can be signalled; the box's exit code is the command's except where the
+  box changes the command's own signal handling (a pipe's early close, SIGPIPE, may read differently until the
+  launcher is fixed); the checkout may sit in a hidden folder of the home
   folder that is not a listed secret; a git file whose path below the home folder has a part with `token`,
   `credential` or `secret` in it is left unreadable (git can stop on it); a command that needs a unix listener
-  (forkserver pools, `multiprocessing` managers, `dmypy`, `tmux`, a redis unix socket) needs the flag. Unmeasured:
+  (forkserver pools, `multiprocessing` managers, `dmypy`, `tmux`, a redis unix socket) fails in this helper for now. Unmeasured:
   non-root users, ABIs 4 to 6, aarch64 and any machine that is not this one. Where the box is not available (macOS,
   Windows, an older or refusing kernel) the command runs without it and one line says so, and nothing in this
   section applies.

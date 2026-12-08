@@ -16,7 +16,6 @@ from loop_md import console_replace, stop
 
 ALLOWED = "ENGINEERING_LOOP_ALLOWED"  # the driver sets it for an item session: the preflight's allowed commands
 DROPPED = ("PYTHONPATH", "PYTHONHOME", "NODE_PATH")
-ALLOW_UNIX_SOCKETS = False  # main sets it from --allow-unix-sockets; the box refuses new unix sockets otherwise
 
 
 def allowed_commands():
@@ -52,12 +51,38 @@ def clean_env(checkout):
     return suite_clone.environment(own, checkout)
 
 
+def start_error(found):
+    """Return the errno the kernel would give when it runs the file at found, or 0 where it would start (best effort).
+
+    Unboxed, such a failure stops this helper with exit 2; the launcher would exit 127 instead, so the cases the kernel
+    refuses are named here first: a missing file or folder (ENOENT), a file that is not executable, a folder (EACCES),
+    a script whose interpreter is missing (ENOENT) or not executable (EACCES), and a text file with no `#!` line
+    (ENOEXEC). A binary format other than ELF is left to the launcher.
+    """
+    if not os.path.isfile(found):
+        return errno.ENOENT if not os.path.exists(found) else errno.EACCES
+    if not os.access(found, os.X_OK):
+        return errno.EACCES
+    try:
+        with open(found, "rb") as handle:
+            head = handle.read(256)
+    except OSError:
+        return 0
+    if head.startswith(b"#!"):
+        parts = head[2:].split(b"\n", 1)[0].split()
+        interpreter = os.fsdecode(parts[0]) if parts else ""
+        if not os.path.exists(interpreter):
+            return errno.ENOENT
+        return 0 if os.access(interpreter, os.X_OK) and os.path.isfile(interpreter) else errno.EACCES
+    return errno.ENOEXEC if b"\0" not in head and not head.startswith(b"\x7fELF") else 0
+
+
 def boxed(words, checkout, env):
     """Return the argument list that runs words in the verify box (verify_box.py replaces itself with the command, so
     the process and its group are the command's). Where the box is not available, print its one line and return words.
 
-    A command that cannot start stops here, as it does unboxed (the launcher would exit 127 instead). New unix sockets
-    stay refused unless ALLOW_UNIX_SOCKETS is true (--allow-unix-sockets, only from a preflight line a person approved).
+    A command that cannot start stops here, as it does unboxed (see start_error). New unix sockets stay refused: the
+    launcher's --allow-unix-sockets is not offered until a preflight line a person approved can carry it.
     """
     ready, reason = verify_box.available()
     if not ready:
@@ -68,12 +93,10 @@ def boxed(words, checkout, env):
         found = os.path.join(checkout, program)
     else:
         found = shutil.which(program, path=env.get("PATH") or os.defpath)
-    if not found or not os.path.isfile(found):
-        stop(f"{program} could not start: {os.strerror(errno.ENOENT)}")
-    if not os.access(found, os.X_OK):
-        stop(f"{program} could not start: {os.strerror(errno.EACCES)}")
-    flags = ["--allow-unix-sockets"] if ALLOW_UNIX_SOCKETS else []
-    return [sys.executable, verify_box.__file__, "--checkout", checkout, *flags, "--", *words]
+    code = start_error(found) if found else errno.ENOENT
+    if code:
+        stop(f"{program} could not start: {os.strerror(code)}")
+    return [sys.executable, verify_box.__file__, "--checkout", checkout, "--", *words]
 
 
 def run_bounded(words, checkout, seconds):
@@ -109,16 +132,16 @@ def run_bounded(words, checkout, seconds):
 
 def main(argv=None):
     """Check the folder and the command, then run it there; exit with its exit code."""
-    global ALLOW_UNIX_SOCKETS
     console_replace()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--allow-unix-sockets", action="store_true",
-                        help="let the command create unix sockets (only from a preflight line a person approved)")
+                        help="refused for now: it needs a preflight line a person approved, which does not exist yet")
     parser.add_argument("folder", help="a checkout verify_checkout.py prepare made and recorded")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="the command and its arguments, run without a shell")
     args = parser.parse_args(argv)
     checkout, words = args.folder, args.command
-    ALLOW_UNIX_SOCKETS = args.allow_unix_sockets
+    if args.allow_unix_sockets:
+        stop("--allow-unix-sockets is refused here: it needs a preflight line a person approved, and none exists yet")
     if not words:
         parser.error("name the command to run")
     recorded, _ = verify_checkout.recorded_commit(checkout)  # stops when the folder has no marker

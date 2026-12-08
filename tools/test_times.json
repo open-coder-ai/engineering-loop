@@ -3145,7 +3145,7 @@
   "test_run_in_checkout.Boxed.test_a_folder_prepare_did_not_record_is_refused": 0.2,
   "test_run_in_checkout.Boxed.test_an_allowed_command_runs_in_the_checkout_with_a_clean_environment": 0.3,
   "test_run_in_checkout.Boxed.test_an_interrupt_or_terminate_of_the_helper_ends_the_command_too": 0.6,
-  "test_run_in_checkout.Boxed.test_new_unix_sockets_are_refused_unless_the_flag_is_given": 0.6,
+  "test_run_in_checkout.Boxed.test_new_unix_sockets_are_refused_and_the_helper_does_not_offer_the_way_out_yet": 0.6,
   "test_run_in_checkout.Boxed.test_outside_an_item_session_nothing_runs": 0.4,
   "test_run_in_checkout.Boxed.test_the_deadline_ends_a_boxed_command_and_its_group": 1.4,
   "test_run_in_checkout.Boxed.test_the_exit_code_is_the_commands": 0.5,

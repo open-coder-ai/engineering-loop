@@ -277,29 +277,44 @@ class Boxed(Helper):
         self.assertEqual(len(err.splitlines()), 1, err)  # the box's one line, nothing else
         self.assertTrue(err.startswith("verify box: on ("), err)
 
-    def test_new_unix_sockets_are_refused_unless_the_flag_is_given(self):
-        path = os.path.join(self.tmp, "t.sock")
-        listener = socket.socket(socket.AF_UNIX)
-        listener.bind(path)
-        listener.listen()
-        self.addCleanup(listener.close)
-        refused = self.probe(f"unix:{path}", "unix_pair:")
-        self.assertTrue(refused[f"unix:{path}"].startswith("PermissionError"), refused)
+    def test_new_unix_sockets_are_refused_and_the_helper_does_not_offer_the_way_out_yet(self):
+        """Owner decision 21 and review of #235: a verifier must not grant itself the socket flag."""
+        refused = self.probe("unix_pair:", "unix:/nonexistent.sock")
+        self.assertTrue(refused["unix:/nonexistent.sock"].startswith("PermissionError"), refused)
         code, out, err = run_script("run_in_checkout.py", "--allow-unix-sockets", self.checkout, sys.executable,
-                                    "probe.py", f"unix:{path}", env=self.env)
-        self.assertEqual((code, json.loads(out)), (0, {f"unix:{path}": "done"}), err)
-        self.assertIn("unix sockets: connecting", err)
+                                    "probe.py", "unix_pair:", env=self.env)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("--allow-unix-sockets is refused here", err)
+
+    def unboxed(self, *words):
+        """Run the helper with the box stubbed absent; return (exit code, error text)."""
+        wrapper = ("import sys; sys.path.insert(0, %r); import verify_box; "
+                   "verify_box.available = lambda: (False, 'stubbed'); import run_in_checkout; "
+                   "sys.exit(run_in_checkout.main(sys.argv[1:]))" % SCRIPTS)
+        result = subprocess.run([sys.executable, "-c", wrapper, self.checkout, *words], capture_output=True,
+                                text=True, env={**os.environ, **self.env}, check=False)
+        return result.returncode, "".join(line for line in result.stderr.splitlines(True)
+                                          if not line.startswith("verify box: "))
 
     def test_a_command_that_cannot_start_stops_as_it_does_unboxed(self):
-        self.env[run_in_checkout.ALLOWED] = json.dumps(["no-such-command-here", "./missing", "./plain"])
-        with open(os.path.join(self.checkout, "plain"), "w", encoding="utf-8") as handle:
-            handle.write("x")
-        for words, why in ((("no-such-command-here",), "No such file"), (("./missing",), "No such file"),
-                           (("./plain",), "Permission denied")):
-            code, err = self.run_it(self.checkout, *words)
-            self.assertEqual(code, 2, words)
-            self.assertIn(f"could not start: {why}", err)
-            self.assertNotIn("verify box", err)
+        """Review of #235: the launcher exits 127 on an exec failure; unboxed the helper exits 2 with the reason."""
+        for name, text, mode in (("badshebang", "#!/no/such/interpreter\n", 0o755), ("noshebang", "echo hi\n", 0o755),
+                                 ("plain", "x", 0o644), ("noexec", "#!/bin/sh\n", 0o644),
+                                 ("shebang-not-executable", "#!/etc/hostname\n", 0o755)):
+            with open(os.path.join(self.checkout, name), "w", encoding="utf-8") as handle:
+                handle.write(text)
+            os.chmod(os.path.join(self.checkout, name), mode)
+        os.mkdir(os.path.join(self.checkout, "folder"))
+        os.symlink("folder", os.path.join(self.checkout, "link"))
+        names = ["no-such-command-here", "./missing", "./badshebang", "./noshebang", "./plain", "./noexec",
+                 "./shebang-not-executable", "./folder", "./link", "folder"]
+        self.env[run_in_checkout.ALLOWED] = json.dumps(names)
+        for name in names:
+            outside, inside = self.unboxed(name), self.run_it(self.checkout, name)
+            self.assertEqual(outside[0], 2, name)
+            self.assertEqual(inside[0], 2, name)
+            self.assertEqual(inside[1], outside[1], name)
+            self.assertNotIn("verify box", inside[1])
 
     def test_the_deadline_ends_a_boxed_command_and_its_group(self):
         """W1-02 through the launcher: the group is the command's, so the end reaches it."""
