@@ -688,9 +688,10 @@ class Drop(Features):
 
 class QuotedPathsUpstream(Features):
     """A split folder name with a non-ASCII or control byte is read back from git exactly: git quotes such a path
-    unless asked for NUL-separated names, and a parser that read nothing let a duplicate reservation through."""
+    unless asked for NUL-separated names, and a parser that read nothing let a duplicate reservation through.
+    Each name runs in its own test, so one name's leftovers never decide another's verdict."""
 
-    NAMES = {"non-ASCII": "s\u00e9x", "ESC": "s\x1bx", "tab": "s\tx"}
+    NAMES = {"non_ascii": "s\u00e9x", "esc": "s\x1bx", "tab": "s\tx"}
 
     def push_split(self, bad, feature="pay"):
         """Another clone pushes a split of this name holding a feature; this clone fetches it, nothing more."""
@@ -703,40 +704,40 @@ class QuotedPathsUpstream(Features):
         self.git("push", "-q", repo=self.clone)
         self.git("fetch", "-q", repo=self.specs)
 
-    def test_upstream_where_reads_the_split_back_unquoted(self):
+    def check_upstream_where(self, bad):
         """upstream_where, on a real fetched tree, returns the feature and the split under their real names."""
-        for label, bad in self.NAMES.items():
-            with self.subTest(label=label):
-                feature = "pay-" + label.lower()
-                self.push_split(bad, feature)
-                features, splits = loop_features.upstream_where(self.paths())
-                self.assertEqual(features[feature], [bad])
-                self.assertIn(bad, splits)
+        self.push_split(bad)
+        features, splits = loop_features.upstream_where(self.paths())
+        self.assertEqual(features, {"pay": [bad]})
+        self.assertEqual(splits, {bad})
 
-    def test_add_refuses_a_name_a_split_with_such_a_name_holds_upstream(self):
+    def check_add_refused(self, bad):
         """add --name of a feature an upstream split of this name holds exits 2 and makes no reservation."""
         self.ok("split", "add")
-        for label, bad in self.NAMES.items():
-            with self.subTest(label=label):
-                feature = "pay-" + label.lower()
-                self.push_split(bad, feature)
-                code, _, err = self.features("add", "--name", feature, "--split", "release-1")
-                self.assertEqual(code, 2, err)
-                self.assertFalse(os.path.exists(self.where("release-1", feature)))
+        self.push_split(bad)
+        code, _, err = self.features("add", "--name", "pay", "--split", "release-1")
+        self.assertEqual(code, 2, err)
+        self.assertFalse(os.path.exists(self.where("release-1", "pay")))
 
-    def test_reservations_finds_a_local_reservation_in_such_a_split(self):
+    def check_reservations(self, bad):
         """reservations lists an unpushed reservation commit whose split folder has such a name."""
-        for label, bad in self.NAMES.items():
-            with self.subTest(label=label):
-                write(os.path.join(self.specs, NAME, bad), "split.md", "kind: project\n")
-                write(os.path.join(self.specs, NAME, bad, "mine"), "feature.md", "# Feature: mine\n")
-                write(os.path.join(self.specs, NAME, bad, "mine"), "claim", "Reservation: " + "b" * 32 + "\n")
-                self.git("add", "-A", repo=self.specs)
-                self.git("commit", "-q", "-m", "reserve", repo=self.specs)
-                found = loop_features.reservations(self.paths())
-                self.assertEqual([(split, name) for _, split, name in found], [(bad, "mine")])
-                self.git("reset", "-q", "--hard", "@{u}", repo=self.specs)
+        write(os.path.join(self.specs, NAME, bad), "split.md", "kind: project\n")
+        write(os.path.join(self.specs, NAME, bad, "mine"), "feature.md", "# Feature: mine\n")
+        write(os.path.join(self.specs, NAME, bad, "mine"), "claim", "Reservation: " + "b" * 32 + "\n")
+        self.git("add", "-A", repo=self.specs)
+        self.git("commit", "-q", "-m", "reserve", repo=self.specs)
+        self.assertEqual([(split, name) for _, split, name in loop_features.reservations(self.paths())],
+                         [(bad, "mine")])
 
+
+for _label in QuotedPathsUpstream.NAMES:
+    for _check, _what in (("check_upstream_where", "upstream_where_reads"), ("check_add_refused", "add_refuses"),
+                          ("check_reservations", "reservations_finds")):
+        def _test(self, _check=_check, _label=_label):
+            """Run one check on one name."""
+            getattr(self, _check)(self.NAMES[_label])
+        _test.__name__ = f"test_{_what}_a_{_label}_split_name"
+        setattr(QuotedPathsUpstream, _test.__name__, _test)
 
 class HostileNames(Features):
     """Every name `loop_features` prints, to stdout or stderr, is escaped: a hostile split folder cannot forge a line."""
