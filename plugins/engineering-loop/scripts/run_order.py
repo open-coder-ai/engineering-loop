@@ -18,7 +18,7 @@ OUTCOME is one of five tokens, none a part of another:
               red before it and none later from the same tests (<p> no-red counts these rows)
 A value from the log that is not short and plain prints as %<percent-encoded start>~<8 hex of its sha256>.
 Limits, by the log: a task with no red at all is UNREADABLE, never BROKEN, because a task of pin tests records no red
-and the log has no pin field (plan.md and test-notes.md hold it; EC-14 adds it to the log). No gap or resume asks for
+and the log has no pin field (plan.md and test-notes.md hold it; W3-14 adds it to the log). No gap or resume asks for
 a new red. On the small path a builder run before the first red is UNREADABLE, never BROKEN, because the builder
 writes and may repair its tests then and the skill is silent on it.
 Exit 0: no BROKEN, no GATED, no unread line, and at least one event; 1: otherwise; 2: the log or spec cannot be read.
