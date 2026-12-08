@@ -6,42 +6,108 @@ import stat
 import subprocess
 import sys
 import time
+import unicodedata
 
 from loop_md import GIT_SECONDS, MAX_BYTES, READ_SECONDS, console_replace, git, read_bounded, stop
 
 ROW = re.compile(r"(?:#|//|--|<!--|/\*)[ \t]*loop-defer", re.IGNORECASE)
-GRAMMAR = re.compile(r"^\s*(?:#|//|--|<!--)\s*loop-defer:\s*limit=(?P<limit>[^;]*);\s*trigger=(?P<trigger>[^;]*?)"
-                     r"\s*(?:-->)?\s*$")
-CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+GRAMMAR = re.compile(r"\s*(?:#|//|--|<!--)\s*loop-defer:\s*limit=([^;]*);\s*trigger=([^;]*)\Z")
+NOT_PLAIN = re.compile(r"[^\x20-\x7e]")
+HIDDEN = ("Cc", "Cf", "Zl", "Zp")
+ESCAPES = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12, "r": 13, '"': 34, "\\": 92}
+OCTAL = re.compile(r"[0-3][0-7]{2}")
 STATUSES = ("ok", "no-trigger", "no-limit", "malformed")
 BINARY_PROBE = 8 * 1024
+MAX_LINE = 4096
 RUN_SECONDS = 60
-SAFE = ("-c", "core.fsmonitor=false")
+SAFE = ("-c", "core.fsmonitor=false", "-c", "core.quotePath=true")
+
+
+def escape(match):
+    """Return a hidden character (control, format, line or paragraph separator) as \\xNN or \\uNNNN."""
+    char = match.group()
+    if unicodedata.category(char) not in HIDDEN:
+        return char
+    return f"\\x{ord(char):02x}" if ord(char) < 0x100 else f"\\u{ord(char):04x}" if ord(char) < 0x10000 else \
+        f"\\U{ord(char):08x}"
 
 
 def shown(text):
-    """Return repository text with each control character written as \\xNN, so a row stays one line of fields."""
-    return CONTROL.sub(lambda match: f"\\x{ord(match.group()):02x}", text)
+    """Return repository text with each hidden character escaped, so a row stays one line that reads as it is."""
+    return NOT_PLAIN.sub(escape, text)
+
+
+def name_shown(name):
+    """Return a file name (bytes) as printable text: a byte that is not UTF-8 as \\xNN, hidden characters escaped."""
+    return shown(name.decode("utf-8", errors="backslashreplace"))
+
+
+def trailing(tail):
+    """Return the trigger text: trailing whitespace, then one closing -->, then whitespace again trimmed, as the note's
+    lazy `[^;]*?` followed by `\\s*(?:-->)?\\s*$` reads it, in linear time."""
+    tail = tail.rstrip()
+    return (tail[:-3] if tail.endswith("-->") else tail).strip()
 
 
 def status(line):
     """Return (status, limit, trigger) for a row: the first of malformed, no-limit, no-trigger and ok that applies."""
-    match = GRAMMAR.match(line)
+    match = GRAMMAR.match(line) if len(line) <= MAX_LINE else None
     if not match:
         return "malformed", "", ""
-    limit, trigger = match.group("limit").strip(), match.group("trigger").strip()
+    limit, trigger = match.group(1).strip(), trailing(match.group(2))
     return ("no-limit" if not limit else "no-trigger" if not trigger else "ok"), limit, trigger
 
 
+def unquote(text):
+    """Return the bytes of a name git printed with core.quotePath (C-style quoted when not plain ASCII)."""
+    if len(text) < 2 or not (text.startswith('"') and text.endswith('"')):
+        return text.encode("utf-8")
+    body, out, index = text[1:-1], bytearray(), 0
+    while index < len(body):
+        char = body[index]
+        if char != "\\":
+            out += char.encode("utf-8")
+            index += 1
+        elif body[index + 1:index + 2] in ESCAPES:
+            out.append(ESCAPES[body[index + 1]])
+            index += 2
+        elif OCTAL.fullmatch(body[index + 1:index + 4]):
+            out.append(int(body[index + 1:index + 4], 8))
+            index += 4
+        else:
+            raise ValueError(f"git printed a name it did not quote as expected: {text}")
+    return bytes(out)
+
+
 def work_tree(repo):
-    """Stop (exit 2) unless the folder is inside a git work tree."""
+    """Return the real top of the work tree the folder is in (bytes); stop (exit 2) when it is in none."""
     try:
-        result = subprocess.run(["git", "-C", repo, *SAFE, "rev-parse", "--is-inside-work-tree"], capture_output=True,
-                                stdin=subprocess.DEVNULL, timeout=GIT_SECONDS, check=False)
+        result = subprocess.run(["git", "-C", repo, *SAFE, "rev-parse", "--is-inside-work-tree", "--show-toplevel"],
+                                capture_output=True, stdin=subprocess.DEVNULL, timeout=GIT_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired):
         result = None
-    if result is None or result.returncode != 0 or result.stdout.strip() != b"true":
+    lines = result.stdout.splitlines() if result is not None and result.returncode == 0 else []
+    if len(lines) != 2 or lines[0] != b"true":
         stop(f"cannot list: {repo} is not a git work tree")
+    return os.path.realpath(lines[1])
+
+
+def tracked(repo):
+    """Return the tracked names under the folder (bytes), each once, through loop_md.git's caps.
+
+    The listing never expands a sparse index (a sparse folder is listed as itself) and never fetches a missing object,
+    so no remote command or URL in the repository's own config runs.
+    """
+    lines = "\n".join(git(repo, *SAFE, "ls-files", "--sparse")).split("\n")
+    return list(dict.fromkeys(unquote(line) for line in lines if line))
+
+
+def outside(top, full, name):
+    """Say whether a tracked name can reach a file outside the work tree: absolute, a .. part, or a linked folder."""
+    if os.path.isabs(name) or name.startswith(b"/") or b".." in name.replace(b"\\", b"/").split(b"/"):
+        return True
+    parent = os.path.realpath(os.path.dirname(full))
+    return parent != top and not parent.startswith(top.rstrip(os.sep.encode()) + os.sep.encode())
 
 
 def text_of(path):
@@ -91,23 +157,29 @@ def rows(text):
 
 def ledger(repo):
     """Print one row per marker in the repo's tracked files and the summary line; return 0."""
-    work_tree(repo)
-    names = git(repo, *SAFE, "ls-files", "-z")
+    os.environ["GIT_NO_LAZY_FETCH"] = "1"
+    top = work_tree(repo)
+    base = os.fsencode(repo)
     counts, unread = dict.fromkeys(STATUSES, 0), 0
     deadline = time.monotonic() + RUN_SECONDS
-    for name in names:
+    for name in tracked(repo):
+        full = os.path.join(base, name)
         if time.monotonic() > deadline:
             text, why = None, "run deadline"
+        elif outside(top, full, name):
+            text, why = None, "outside the work tree"
         else:
-            text, why = text_of(os.path.join(repo, name))
-        if text is None:
-            unread += 1
-            print(f"not read: {shown(name)}: {why}", file=sys.stderr)
-            continue
-        for number, line in rows(text):
+            text, why = text_of(full)
+        for number, line in rows(text or ""):
+            if time.monotonic() > deadline:
+                text, why = None, f"run deadline at line {number}"
+                break
             found, limit, trigger = status(line)
             counts[found] += 1
-            print(f"{shown(name)}:{number}\t{found}\t{shown(limit)}\t{shown(trigger)}")
+            print(f"{name_shown(name)}:{number}\t{found}\t{shown(limit)}\t{shown(trigger)}")
+        if text is None:
+            unread += 1
+            print(f"not read: {name_shown(name)}: {why}", file=sys.stderr)
     total = sum(counts.values())
     parts = ", ".join(f"{name} {counts[name]}" for name in STATUSES)
     print(f"markers: {total} ({parts}); not read: {unread}")

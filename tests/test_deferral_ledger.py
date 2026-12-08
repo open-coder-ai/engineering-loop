@@ -1,13 +1,16 @@
 """Tests for deferral_ledger.py: every marker in the tracked files is listed with a status, and nothing is refused."""
 import contextlib
+import hashlib
 import io
 import os
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
-from helpers import SCRIPTS, SYMLINKS, run_script, write
+from helpers import SCRIPTS, SYMLINKS, can_symlink, run_script, write
 
 sys.path.insert(0, SCRIPTS)
 import deferral_ledger  # noqa: E402  pylint: disable=wrong-import-position
@@ -179,6 +182,124 @@ class Ledger(unittest.TestCase):
         self.assertEqual(out.getvalue(), "markers: 0 (ok 0, no-trigger 0, no-limit 0, malformed 0); not read: 2\n")
         self.assertEqual(err.getvalue().splitlines(), ["not read: a.py: run deadline", "not read: b.py: run deadline"])
 
+    def test_a_promisor_remote_in_the_scanned_repos_config_runs_no_command(self):
+        self.track({"in/a.py": marker("#"), "out/b.py": "x = 1\n"})
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "one")
+        self.git("sparse-checkout", "init", "--cone", "--sparse-index")
+        self.git("sparse-checkout", "set", "in")
+        tree = subprocess.run(["git", "-C", self.repo, "rev-parse", "HEAD:out"], check=True, capture_output=True,
+                              text=True).stdout.strip()
+        os.remove(os.path.join(self.repo, ".git", "objects", tree[:2], tree[2:]))
+        pwned = os.path.join(self.repo, "..", os.path.basename(self.repo) + "-pwned")
+        self.addCleanup(lambda: os.path.exists(pwned) and os.remove(pwned))
+        for key, value in (("extensions.partialClone", "origin"), ("remote.origin.promisor", "true"),
+                           ("remote.origin.partialclonefilter", "blob:none"), ("remote.origin.url", self.repo),
+                           ("remote.origin.uploadpack", f"touch '{pwned}';:")):
+            self.git("config", key, value)
+        code, rows, summary, _ = self.listing()
+        self.assertFalse(os.path.exists(pwned))
+        self.assertEqual(code, 0)
+        self.assertEqual([row.split("\t")[:2] for row in rows], [["in/a.py:1", "ok"]])
+        self.assertTrue(summary.startswith("markers: 1 (ok 1,"), summary)
+
+
+    def test_spaces_after_trigger_take_linear_time(self):
+        self.track({"a.py": f"# {TOKEN}: limit=a; trigger=" + " " * 200_000 + ";\n"})
+        started = time.monotonic()
+        code, rows, _, _ = self.listing()
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual((code, rows), (0, ["a.py:1\tmalformed\t\t"]))
+        started = time.monotonic()
+        self.assertEqual(deferral_ledger.status(f"# {TOKEN}: limit=a; trigger=b" + " " * 4_000 + "-->"),
+                         ("ok", "a", "b"))
+        self.assertTrue(deferral_ledger.GRAMMAR.match(f"# {TOKEN}: limit=a; trigger=b" + " " * 200_000 + "-->"))
+        self.assertIsNone(deferral_ledger.GRAMMAR.match(f"# {TOKEN}: limit=a; trigger=" + " " * 200_000 + ";"))
+        self.assertLess(time.monotonic() - started, 1.0)
+
+    def test_a_row_longer_than_the_line_cap_is_malformed(self):
+        line = f"# {TOKEN}: limit=a; trigger=" + "b" * deferral_ledger.MAX_LINE
+        self.assertEqual(deferral_ledger.status(line), ("malformed", "", ""))
+        self.assertEqual(deferral_ledger.status(line[:deferral_ledger.MAX_LINE])[0], "ok")
+
+    def test_the_grammar_reads_the_closer_and_the_trailing_spaces_as_the_note_does(self):
+        cases = {"trigger=b -->": "b", "trigger=b --> tail": "b --> tail", "trigger=b": "b", "trigger=-->": "",
+                 "trigger=b -->-->": "b -->", "trigger= b \t": "b", "trigger=b --> ": "b"}
+        for tail, trigger in cases.items():
+            found = deferral_ledger.status(f"<!-- {TOKEN}: limit= a ; {tail}")
+            self.assertEqual(found, ("ok" if trigger else "no-trigger", "a", trigger), tail)
+
+    def test_a_path_out_of_the_work_tree_is_not_read(self):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        secret = write(outside.name, "secret.py", marker("#", limit="SECRET"))
+        self.track({"a.py": marker("#"), "d/secret.py": "x = 1\n"})
+        self.write_index([("a.py", marker("#")), ("d/secret.py", "x = 1\n"),
+                          (os.path.relpath(secret, self.repo), "x = 1\n"), (secret, "x = 1\n")])
+        if can_symlink():
+            os.remove(os.path.join(self.repo, "d", "secret.py"))
+            os.rmdir(os.path.join(self.repo, "d"))
+            os.symlink(outside.name, os.path.join(self.repo, "d"))
+        code, out, err = run_script("deferral_ledger.py", "list", self.repo)
+        self.assertEqual(code, 0)
+        self.assertNotIn("SECRET", out)
+        self.assertEqual(out.splitlines()[0].split("\t")[:2], ["a.py:1", "ok"])
+        refused = [line for line in err.splitlines() if line.endswith(": outside the work tree")]
+        self.assertEqual(len(refused), 3 if can_symlink() else 2, err)
+
+    def write_index(self, entries):
+        """Replace the index with a version 2 index of the entries given, unchecked, as a crafted repo could."""
+        body = b""
+        for name, text in entries:
+            blob = subprocess.run(["git", "-C", self.repo, "hash-object", "-w", "--stdin"], input=text.encode(),
+                                  check=True, capture_output=True).stdout.strip()
+            path = name.encode()
+            entry = struct.pack(">10I", 0, 0, 0, 0, 0, 0, 0o100644, 0, 0, len(text)) + bytes.fromhex(blob.decode())
+            entry += struct.pack(">H", min(len(path), 0xFFF)) + path
+            body += entry + b"\0" * (8 - len(entry) % 8)
+        data = b"DIRC" + struct.pack(">II", 2, len(entries)) + body
+        with open(os.path.join(self.repo, ".git", "index"), "wb") as handle:
+            handle.write(data + hashlib.sha1(data).digest())
+
+    def test_a_conflicted_file_is_listed_once(self):
+        self.track({"a.py": "x = 1\n"})
+        commit = ("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-am")
+        self.git(*commit[:-1], "-m", "base")
+        self.git("checkout", "-q", "-b", "side")
+        self.track({"a.py": marker("#", limit="side")})
+        self.git(*commit, "side")
+        self.git("checkout", "-q", "main")
+        self.track({"a.py": marker("#", limit="main")})
+        self.git(*commit, "main")
+        subprocess.run(["git", "-C", self.repo, "merge", "-q", "side"], capture_output=True, check=False)
+        code, rows, summary, _ = self.listing()
+        self.assertEqual(code, 0)
+        self.assertEqual(len(rows), 2, rows)
+        self.assertTrue(summary.startswith("markers: 2 "), summary)
+
+    def test_a_name_that_is_not_utf8_is_read_and_printed_escaped(self):
+        try:
+            with open(os.path.join(os.fsencode(self.repo), b"bad\xff.py"), "wb") as handle:
+                handle.write(marker("#").encode())
+        except OSError:
+            self.skipTest("this file system refuses a name that is not UTF-8")
+        self.track({"z.py": marker("#")})
+        code, rows, summary, unread = self.listing()
+        self.assertEqual((code, unread), (0, []))
+        self.assertEqual([row.split("\t")[:2] for row in rows], [["bad\\xff.py:1", "ok"], ["z.py:1", "ok"]])
+        self.assertTrue(summary.startswith("markers: 2 (ok 2,"), summary)
+
+    def test_a_non_ascii_name_under_an_ascii_locale_lists_every_file(self):
+        self.track({"a.py": marker("#"), "日本.py": marker("#"), "z.py": marker("#")})
+        code, out, _ = run_script("deferral_ledger.py", "list", self.repo, env={"LC_ALL": "C", "PYTHONUTF8": "0"})
+        self.assertEqual(code, 0)
+        self.assertEqual(len(out.splitlines()), 4, out)
+        self.assertTrue(out.splitlines()[-1].startswith("markers: 3 (ok 3,"), out)
+
+    def test_bidi_and_line_separator_characters_print_as_escapes(self):
+        self.track({"a‮.py": marker("#", limit="x y", trigger="z‮w⁦")})
+        code, rows, _, _ = self.listing()
+        self.assertEqual(code, 0)
+        self.assertEqual(rows, ["a\\u202e.py:1\tok\tx\\u2028y\tz\\u202ew\\u2066"])
 
 if __name__ == "__main__":
     unittest.main()
