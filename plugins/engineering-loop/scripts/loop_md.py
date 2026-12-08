@@ -163,7 +163,11 @@ def read_env(repo):
     if not any(name in own for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")):
         return safe
     bare = {name: value for name, value in safe.items() if name not in KEPT_LOCATION}
-    found = run_found([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], bare)
+    try:
+        found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+                               timeout=GIT_SECONDS, env=bare)
+    except FileNotFoundError:
+        stop(NO_GIT)
     held = os.path.realpath(found.stdout.decode("utf-8", "surrogateescape").strip()) if found.returncode == 0 else None
     if not held:
         return safe
@@ -172,19 +176,11 @@ def read_env(repo):
         return bare
     if "GIT_INDEX_FILE" in own and not inside(held, os.path.realpath(os.path.join(repo, own["GIT_INDEX_FILE"]))):
         return bare
-    if "GIT_CEILING_DIRECTORIES" in own and run_found(
-            [*READ, "-C", repo, "rev-parse", "--absolute-git-dir"],
-            {**bare, "GIT_CEILING_DIRECTORIES": own["GIT_CEILING_DIRECTORIES"]}).returncode:
+    if "GIT_CEILING_DIRECTORIES" in own and subprocess.run(
+            [*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+            timeout=GIT_SECONDS, env={**bare, "GIT_CEILING_DIRECTORIES": own["GIT_CEILING_DIRECTORIES"]}).returncode:
         return {name: value for name, value in safe.items() if name != "GIT_CEILING_DIRECTORIES"}
     return safe
-
-
-def run_found(argv, env):
-    """Run one git read for read_env; a missing git binary stops the script with one line (exit 2)."""
-    try:
-        return subprocess.run(argv, capture_output=True, check=False, timeout=GIT_SECONDS, env=env)
-    except FileNotFoundError:
-        stop(NO_GIT)
 
 
 def inside(folder, path):
