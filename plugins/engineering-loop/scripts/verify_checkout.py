@@ -26,7 +26,7 @@ def git(folder, *args):
     finished process, or stop when git is missing."""
     try:
         return subprocess.run(["git", "-C", folder, *args], capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", check=False, env=suite_clone.git_environment())
+                              encoding="utf-8", errors="replace", check=False, env=suite_clone.git_environment(args))
     except OSError:
         stop("git is not available")
 
