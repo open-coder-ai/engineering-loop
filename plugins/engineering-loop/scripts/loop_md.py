@@ -123,19 +123,19 @@ def read_text(path):
     try:
         descriptor = os.open(path, flags)
     except OSError as error:
-        stop(f"cannot read {path}: {error.strerror}")
+        stop(f"cannot read {shown(path)}: {error.strerror}")
     try:
         if stat.S_ISDIR(os.fstat(descriptor).st_mode):
-            stop(f"cannot check {path}: it is a directory")
+            stop(f"cannot check {shown(path)}: it is a directory")
         data = read_bounded(descriptor)
     except OSError as error:
-        stop(f"cannot read {path}: {error.strerror}")
+        stop(f"cannot read {shown(path)}: {error.strerror}")
     finally:
         os.close(descriptor)
     if data is None:
-        stop(f"cannot check {path}: no data within {READ_SECONDS} s")
+        stop(f"cannot check {shown(path)}: no data within {READ_SECONDS} s")
     if len(data) > MAX_BYTES:
-        stop(f"cannot check {path}: it is over {MAX_BYTES // 1024 // 1024} MB")
+        stop(f"cannot check {shown(path)}: it is over {MAX_BYTES // 1024 // 1024} MB")
     return data.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
@@ -147,19 +147,37 @@ def read_env(repo):
     stops the fetch on a git that knows it (upstream 2.45.0 on); an empty GIT_ALLOW_PROTOCOL allows no transport, which
     older gits honour too. Of the caller's GIT_* only where the repo is (KEPT_LOCATION) and how git is configured or
     reads paths (KEPT_SETTINGS) are kept, never one that names a program; a GIT_DIR that names another repo than the
-    one the folder holds is dropped with the other location variables.
+    one the folder holds is dropped with the other location variables, as is a GIT_INDEX_FILE outside that repo's git
+    folder (another repo's index would list its files); a GIT_CEILING_DIRECTORIES that hides the folder's own repo is
+    dropped alone.
     """
     own = {name: value for name, value in os.environ.items()
            if not name.startswith("GIT_") or name in KEPT_LOCATION or kept_setting(name)}
     safe = {**own, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
-    if "GIT_DIR" not in own:
+    if not any(name in own for name in ("GIT_DIR", "GIT_INDEX_FILE", "GIT_CEILING_DIRECTORIES")):
         return safe
     bare = {name: value for name, value in safe.items() if name not in KEPT_LOCATION}
     found = subprocess.run([*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
                            timeout=GIT_SECONDS, env=bare)
-    named = os.path.realpath(os.path.join(repo, own["GIT_DIR"]))
     held = os.path.realpath(found.stdout.decode("utf-8", "surrogateescape").strip()) if found.returncode == 0 else None
-    return bare if held and os.path.normcase(held) != os.path.normcase(named) else safe
+    if not held:
+        return safe
+    if "GIT_DIR" in own and os.path.normcase(held) != os.path.normcase(
+            os.path.realpath(os.path.join(repo, own["GIT_DIR"]))):
+        return bare
+    if "GIT_INDEX_FILE" in own and not inside(held, os.path.realpath(os.path.join(repo, own["GIT_INDEX_FILE"]))):
+        return bare
+    if "GIT_CEILING_DIRECTORIES" in own and subprocess.run(
+            [*READ, "-C", repo, "rev-parse", "--absolute-git-dir"], capture_output=True, check=False,
+            timeout=GIT_SECONDS, env={**bare, "GIT_CEILING_DIRECTORIES": own["GIT_CEILING_DIRECTORIES"]}).returncode:
+        return {name: value for name, value in safe.items() if name != "GIT_CEILING_DIRECTORIES"}
+    return safe
+
+
+def inside(folder, path):
+    """Say whether a path lies in a folder (both real paths)."""
+    folder, path = os.path.normcase(folder), os.path.normcase(path)
+    return path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
 def kept_setting(name):
@@ -319,7 +337,7 @@ def build_output_patterns():
             data = json.load(handle)
         return list(data["segment_patterns"]), list(data["root_patterns"])
     except (OSError, ValueError, KeyError, TypeError):
-        stop(f"{BUILD_OUTPUT_FILE} is not the build-output list")
+        stop(f"{shown(BUILD_OUTPUT_FILE)} is not the build-output list")
 
 
 def is_build_output(path, patterns=None, tracked=()):
@@ -338,8 +356,10 @@ def is_build_output(path, patterns=None, tracked=()):
     return False
 
 
-def tracked_at(repo, revision="HEAD"):
+def tracked_at(repo, revision="HEAD", committed=False):
     """Return the set of paths a commit has; for HEAD on a branch with no commit yet, the paths the index holds.
+
+    With committed=True a branch with no commit yet has no paths: only a commit says a path is tracked.
 
     Any other failure stops (cannot check), never an empty set: callers read the set as the paths the repo has, and an
     empty one would let a tracked path under build/ or dist/ pass as build output (a broken config, a folder that is
@@ -350,7 +370,7 @@ def tracked_at(repo, revision="HEAD"):
         return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
     staged = unborn_index(repo) if revision == "HEAD" else None
     if staged is not None:
-        return staged
+        return set() if committed else staged
     git_failed(f"git ls-tree {revision}", result.stderr.decode("utf-8", errors="replace"))
 
 
