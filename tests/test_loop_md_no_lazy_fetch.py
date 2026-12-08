@@ -1,6 +1,7 @@
 """W2-42: a git read through loop_md never lazy-fetches, so a repo's own config cannot make it run a command."""
 import contextlib
 import io
+import json
 import os
 import shutil
 import subprocess
@@ -140,6 +141,16 @@ class Hostile(unittest.TestCase):
         self.assertIn("fatal: not a tree object", err)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    def test_a_transport_refusal_or_a_bad_tree_still_gets_the_reason(self):
+        # what a git that ignores GIT_NO_LAZY_FETCH prints when the empty GIT_ALLOW_PROTOCOL stops the fetch
+        for message in ("fatal: transport 'ext' not allowed", "fatal: transport 'file' not allowed\nfatal: bad tree "
+                        "object 0123456789abcdef0123456789abcdef01234567"):
+            with self.subTest(message=message):
+                code, err = stopped(self, loop_md.git_failed, "git diff-tree X", message)
+                self.assertEqual(code, 2)
+                self.assertIn(FETCH_LINE, err)
+                self.assertEqual(len(err.strip().splitlines()), 1)
+
     @unittest.skipIf(os.name == "nt", "the stand-in git is a POSIX shell script")
     def test_a_git_that_ignores_no_lazy_fetch_still_runs_no_command(self):
         # upstream git honours GIT_NO_LAZY_FETCH from 2.45.0; this stand-in drops it, as an older git ignores it
@@ -155,14 +166,24 @@ class Hostile(unittest.TestCase):
                       (loop_md.git, (self.work, "diff-tree", "-r", "--name-only", "-z", self.missing)),
                       (loop_md.tracked_at, (self.work, self.missing))]
         for call, args in reads_made:
-            with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stderr(io.StringIO()):
+            err = io.StringIO()
+            with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stderr(err):
                 with self.assertRaises(SystemExit):
                     call(*args)
+            self.assertIn(FETCH_LINE, err.getvalue())  # git says "transport 'file' not allowed" here
         self.assertFalse(os.path.exists(self.marker), "a read through loop_md ran the command")
         unprotected = subprocess.run([stand_in, "-C", self.work, "diff", "--name-only", self.missing, "HEAD"],
                                      capture_output=True, check=False, env={**env, "GIT_NO_LAZY_FETCH": "1"})
         self.assertEqual(unprotected.returncode, 0)
         self.assertTrue(os.path.exists(self.marker), "the stand-in must ignore GIT_NO_LAZY_FETCH")
+
+    def test_a_caller_s_environment_cannot_turn_the_fetch_back_on(self):
+        env = {**plain_env(), "GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "file:ext:ssh",
+               "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "protocol.allow", "GIT_CONFIG_VALUE_0": "always"}
+        with mock.patch.dict(os.environ, env, clear=True), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                loop_md.git(self.work, "diff", "--name-only", "--no-renames", "-z", self.missing, "HEAD")
+        self.assertFalse(os.path.exists(self.marker))
 
     def test_an_ordinary_read_of_objects_the_clone_has_still_works(self):
         with mock.patch.dict(os.environ, plain_env(), clear=True):
@@ -271,6 +292,36 @@ class Callers(unittest.TestCase):
         self.assertFalse(os.path.exists(manifest))
 
 
+class FirstRun(RepoCase):
+    """A new project with staged files and no commit yet: the lock commands work as before."""
+
+    def setUp(self):
+        """Replace the repo RepoCase made with a new one that has staged files and no commit."""
+        super().setUp()
+        shutil.rmtree(os.path.join(self.repo, ".git"))
+        os.remove(os.path.join(self.repo, "README.md"))
+        write(self.repo, "tests/test_a.py", "assert 1\n")
+        write(self.repo, "build/test_x.py", "assert 2\n")
+        write(self.repo, "src/a.py", "x = 1\n")
+        self.git("init", "-q", "-b", "main")
+        self.git("add", "-A")
+
+    def test_record_files_and_lock_also_and_verify_lock_exit_0(self):
+        specs, project = self.specs_repo()
+        spec = os.path.join(project, "001-x")
+        manifest = os.path.join(spec, ".run", "handoff", "T01", "tests-lock.json")
+        code, out, err = run_script("check_tests_locked.py", "record", "tests/test_a.py", "--manifest", manifest,
+                                    "--repo", self.repo)
+        self.assertEqual(code, 0, out + err)
+        code, out, err = run_script("check_tests_locked.py", "lock", spec, "--task", "T01", "--also", "tests/test_a.py",
+                                    "build/test_x.py", "--repo", self.repo)
+        self.assertEqual(code, 0, out + err)
+        with open(os.path.join(spec, "tests-lock.json"), encoding="utf-8") as handle:
+            self.assertIn("build/test_x.py", json.load(handle)["tasks"]["T01"]["files"])
+        code, out, err = run_script("check_tests_locked.py", "verify-lock", spec, "--repo", self.repo)
+        self.assertEqual(code, 0, out + err)
+
+
 class Fsmonitor(unittest.TestCase):
     """The command a repo's core.fsmonitor names never runs on a read through loop_md."""
 
@@ -334,7 +385,7 @@ def broken(repo, state):
     return repo
 
 
-STATES = ("bogus extension", "broken config line", "garbage HEAD", "orphan branch", "not a repository",
+STATES = ("bogus extension", "broken config line", "garbage HEAD", "not a repository",
           "missing folder", "branch names a missing commit", "HEAD commit missing", "HEAD tree missing")
 
 
@@ -354,17 +405,62 @@ class CannotAnswer(unittest.TestCase):
                 self.assertEqual(code, 2, err)
                 self.assertEqual(len(err.strip().splitlines()), 1)
 
+    def owner(self, repo, **config):
+        """Return a caller environment where git takes the repo for another user's, with only the given config."""
+        # A runner's global config may list safe.directory=*, so no global or system config is read unless given.
+        empty = os.path.join(os.path.dirname(repo), "gitconfig")
+        with open(empty, "w", encoding="utf-8") as handle:
+            handle.write("".join(f"[safe]\n\tdirectory = {value}\n" for value in config.get("file", [])))
+        extra = config.get("count", [])
+        return {**plain_env(), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_GLOBAL": empty,
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_COUNT": str(len(extra)),
+                **{f"GIT_CONFIG_KEY_{n}": "safe.directory" for n in range(len(extra))},
+                **{f"GIT_CONFIG_VALUE_{n}": value for n, value in enumerate(extra)}}
+
     def test_a_different_owner_stops(self):
-        # git refuses a repo another user owns; the loop drops the caller's GIT_*, so ask for it through read_env.
-        # A runner's global config may list safe.directory=*, so no global or system config is read here.
         repo = self.repo()
-        empty = os.path.join(os.path.dirname(repo), "empty-gitconfig")
-        open(empty, "w", encoding="utf-8").close()
-        owner = {**plain_env(), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1", "GIT_CONFIG_GLOBAL": empty,
-                 "GIT_CONFIG_NOSYSTEM": "1"}
-        with mock.patch.object(loop_md, "read_env", lambda: owner):
-            code, err = stopped(self, loop_md.tracked_at, repo)
-        self.assertEqual(code, 2, err)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, self.owner(repo), clear=True), contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit) as stop:
+                loop_md.tracked_at(repo)
+        self.assertEqual(stop.exception.code, 2, err.getvalue())
+
+    def test_a_different_owner_the_caller_trusts_in_its_own_config_reads(self):
+        for how in ("file", "count"):
+            with self.subTest(safe_directory_from=how):
+                repo = self.repo()
+                with mock.patch.dict(os.environ, self.owner(repo, **{how: [repo]}), clear=True):
+                    self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
+                    self.assertEqual(sorted(loop_md.git(repo, "ls-files", "-z")), HEAD_FILES)
+
+    def test_a_git_dir_kept_elsewhere_on_purpose_reads(self):
+        repo = self.repo()
+        kept = os.path.join(os.path.dirname(repo), "kept.git")
+        shutil.move(os.path.join(repo, ".git"), kept)
+        for env in ({"GIT_DIR": kept, "GIT_WORK_TREE": repo}, {"GIT_DIR": kept}):
+            with self.subTest(env=sorted(env)), mock.patch.dict(os.environ, {**plain_env(), **env}, clear=True):
+                self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
+                self.assertEqual(sorted(loop_md.git(repo, "ls-files", "-z")), HEAD_FILES)
+
+    def test_objects_kept_elsewhere_read(self):
+        for name in ("GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES"):
+            with self.subTest(variable=name):
+                repo = self.repo()
+                store = os.path.join(os.path.dirname(repo), "store")
+                shutil.move(os.path.join(repo, ".git", "objects"), store)
+                os.makedirs(os.path.join(repo, ".git", "objects"))
+                with mock.patch.dict(os.environ, {**plain_env(), name: store}, clear=True):
+                    self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
+                    first = run(repo, "rev-list", "--max-parents=0", "HEAD")
+                    self.assertEqual(sorted(loop_md.git(repo, "diff-tree", "--no-commit-id", "--root", "--name-only",
+                                                        "-r", "-z", first)), ["a/f0.txt", "b/g0.txt"])
+
+    def test_a_hook_s_git_dir_for_the_same_repo_reads(self):
+        repo = self.repo()
+        for value in (".git", os.path.join(repo, ".git")):
+            with self.subTest(git_dir=value), mock.patch.dict(os.environ, {**plain_env(), "GIT_DIR": value},
+                                                              clear=True):
+                self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
 
     def test_a_caller_s_git_dir_cannot_point_the_read_at_another_repo(self):
         repo, other = self.repo(), self.repo()
@@ -374,14 +470,18 @@ class CannotAnswer(unittest.TestCase):
             self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
             self.assertEqual(sorted(loop_md.git(repo, "ls-files", "-z")), HEAD_FILES)
 
-    def test_a_repo_with_no_commit_but_staged_files_stops(self):
+    def test_an_unborn_head_answers_with_what_the_index_holds(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         write(folder.name, "build/test_x.py", "x\n")
+        write(folder.name, "src/a.py", "y\n")
         run(folder.name, "init", "-q")
-        run(folder.name, "add", "-A")
-        code, err = stopped(self, loop_md.tracked_at, folder.name)
-        self.assertEqual(code, 2, err)
+        run(folder.name, "add", "build/test_x.py")
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            self.assertEqual(loop_md.tracked_at(folder.name), {"build/test_x.py"})
+        repo = broken(self.repo(), "orphan branch")
+        with mock.patch.dict(os.environ, plain_env(), clear=True):
+            self.assertEqual(loop_md.tracked_at(repo), set(HEAD_FILES))
 
 
 class DropUnderABrokenRepo(RepoCase):
