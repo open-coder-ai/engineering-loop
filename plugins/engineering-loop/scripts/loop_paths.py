@@ -909,12 +909,17 @@ def harden(argv, cwd=None, env=None, extra=None, snapshot=False, programs=None):
     pairs of loop_md.filters_off, read through the hardened prefix and environment (so from the private copy of the
     config when there is one), go before its `-C repo`; `args` are the git arguments after it, already through
     loop_md.no_programs.
-    Raises NotSet when the specs repo's config or hooks are refused."""
-    argv, full = hardened(argv, cwd, env, extra, snapshot)
-    if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
-        repo, args = programs
-        place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
-        argv = [*argv[:place], *loop_md.filters_off(repo, full, args, argv[:place]), *argv[place:]]
+    Raises NotSet when the specs repo's config or hooks are refused; a snapshot made before a refusal is dropped."""
+    made = set(SNAPSHOTS)
+    try:
+        argv, full = hardened(argv, cwd, env, extra, snapshot)
+        if programs is not None and argv and os.path.basename(str(argv[0])).lower() in ("git", "git.exe"):
+            repo, args = programs
+            place = next(index for index in range(len(argv) - 1) if argv[index] == "-C" and argv[index + 1] == repo)
+            argv = [*argv[:place], *loop_md.filters_off(repo, full, args, argv[:place]), *argv[place:]]
+    except BaseException:  # a stop (cannot check) or a failed config read: the snapshot made here is dropped, not kept
+        ender(made)(False)
+        raise
     return argv, full
 
 
