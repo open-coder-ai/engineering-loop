@@ -1,4 +1,4 @@
-"""Check a pull-request body file for secret-shaped values and home-folder paths; print line and rule, never text."""
+"""Check a pull-request body file for secrets, home-folder paths and agent attribution; print line and rule."""
 import argparse
 import os
 import re
@@ -14,6 +14,10 @@ from loop_md import console_replace, read_text, stop
 MAX_SECONDS = 10
 OVERLAP = 256  # a long line is read in windows of the guard's max_line that overlap by this much, as secret_lines does
 SECRET_RULE = "secrets/credential-pattern"  # the guard's check id for the same patterns
+ATTRIBUTION_RULE = "text/agent-attribution"  # a co-author trailer naming a model, or a link to an agent session
+CO_AUTHOR = (r"^[\s>*_-]*co-authored-by\s*:(?P<who>.*)$")
+MODEL_WORD = (r"claude|anthropic|openai|chatgpt|\bgpt|gemini|copilot|codex|sonnet|\bopus\b|haiku|fable")
+SESSION_LINK = (r"https?://(?:[\w-]+\.)*claude\.ai/(?:code/)?(?:session|chat)[_/]")
 HOME_FILE = "home_folder.json"  # in the guardrails data folder: the rule, the pattern and the generic names
 
 
@@ -28,6 +32,14 @@ def home_hit(line, pattern, generic, route):
     return any(found.group("name").rstrip(".").lower() not in generic
                and not re.search(route, line[max(0, found.start() - 32):found.start()])
                for found in pattern.finditer(line))
+
+
+def attribution_hit(line):
+    """Say whether a line is a co-author trailer that names a model, or holds a link to an agent session."""
+    line = visible(line)
+    trailer = re.match(CO_AUTHOR, line, re.IGNORECASE)
+    return bool(trailer and re.search(MODEL_WORD, trailer.group("who"), re.IGNORECASE)) \
+        or bool(re.search(SESSION_LINK, line, re.IGNORECASE))
 
 
 def pieces(lines, size_cap):
@@ -60,6 +72,7 @@ def hits(text, deadline, clock=time.monotonic):
     generic = {name.lower() for name in rules["generic_names"]}
     found.update((number, rules["rule"]) for number, line in enumerate(lines, 1)
                  if home_hit(line, home, generic, route))
+    found.update((number, ATTRIBUTION_RULE) for number, line in enumerate(lines, 1) if attribution_hit(line))
     for first, piece in pieces(lines, data("secret_patterns.json")["max_line"]):
         if clock() > deadline:
             stop(f"cannot check: the scan took over {MAX_SECONDS} s")

@@ -18,6 +18,7 @@ from loop_md import MAX_BYTES  # noqa: E402
 SCRIPT = "pr_text_check.py"
 SECRET = "secrets/credential-pattern"
 HOME = "local/home-folder-path"
+ATTRIBUTION = "text/agent-attribution"
 
 
 def token():
@@ -28,6 +29,16 @@ def token():
 def cloud_key():
     """Return a made-up cloud-key-shaped value, built at run time."""
     return "AK" + "IA" + "Q" * 16
+
+
+def model_trailer():
+    """Return a trailer naming a model, built at run time so the whole line is not in the source."""
+    return "Co-Authored" + "-By: " + "Clau" + "de Son" + "net 5 <noreply@" + "anthro" + "pic.com>"
+
+
+def session_link():
+    """Return a link to an agent session with an all-zero id, built at run time."""
+    return "https://" + "claude" + ".ai/code/" + "session_" + "0" * 24
 
 
 class PrTextCheck(unittest.TestCase):
@@ -239,6 +250,30 @@ class PrTextCheck(unittest.TestCase):
         with self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
             pr_text_check.hits("one short line\n", pr_text_check.MAX_SECONDS, clock=lambda: next(readings))
         self.assertEqual(stopped.exception.code, 2)
+
+    def test_a_model_trailer_or_an_agent_session_link_is_named_by_line_and_rule_never_by_its_text(self):
+        for name, line in (("model trailer", model_trailer()), ("lower case, quoted", "> " + model_trailer().lower()),
+                           ("session link", f"Details: {session_link()}"), ("link in a list", f"- [run]({session_link()})")):
+            with self.subTest(case=name):
+                code, out, _ = self.check(f"## Summary\n\nFixed it.\n{line}\n")
+                self.assertEqual((code, out.splitlines()[0]), (1, f"line 4: {ATTRIBUTION}"))
+                self.assertNotIn("0" * 8, out)
+                self.assertNotIn("Clau", out)
+
+    def test_a_near_identical_text_that_names_no_model_and_no_session_passes(self):
+        for name, line in (("human co-author", "Co-Authored" + "-By: Ada Lovelace <ada@example.org>"),
+                           ("home page", "See https://" + "claude" + ".ai/ for the product."),
+                           ("docs link", "Docs: https://" + "docs.claude" + ".com/en/home"),
+                           ("the word model in prose", "The model of the order is a state machine; no co-author here."),
+                           ("trailer word in prose", "We no longer add a Co-Authored" + "-By line for tools."),
+                           ("session word in prose", "The login session expires after an hour.")):
+            with self.subTest(case=name):
+                code, out, _ = self.check(f"## Summary\n\n{line}\n")
+                self.assertEqual((code, out.strip()), (0, "no secret-shaped value or home-folder path found"))
+
+    def test_an_attribution_hit_and_a_secret_on_one_line_are_both_listed(self):
+        code, out, _ = self.check(f"intro\n{session_link()} {token()}\n")
+        self.assertEqual((code, out.splitlines()[:2]), (1, [f"line 2: {SECRET}", f"line 2: {ATTRIBUTION}"]))
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes on this platform")
     def test_a_named_pipe_or_another_non_regular_file_is_not_checked(self):
