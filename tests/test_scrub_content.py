@@ -331,6 +331,35 @@ class FailClosed(unittest.TestCase):
                     self.assertEqual(out, b"")
                 self.assertNotIn(b"<!--", out)
 
+    def test_every_loop_over_the_input_checks_the_time_limit(self):
+        if SCRIPTS not in sys.path:
+            sys.path.insert(0, SCRIPTS)
+        import scrub_content as module
+        text = "[x]: # (\n" + "a&#8203;b ![alt](u) [y] <p hidden>``c`` <i>d</i> &amp;\n" * 3 + "    code\n"
+        calls = {
+            "block_lines": lambda: module.block_lines(text),
+            "markdown_reading": lambda: module.markdown_reading(text),
+            "code_spans": lambda: module.code_spans(text, 0, [], []),
+            "tokenize": lambda: module.tokenize(text),
+            "definitions": lambda: module.definitions(text),
+            "drop_definitions": lambda: module.drop_definitions(text, [(0, 9, "x")]),
+            "bracket_pairs": lambda: module.bracket_pairs(text),
+            "drop_image_alt": lambda: module.drop_image_alt(text),
+            "drop_characters": lambda: module.drop_characters(text, {}),
+            "drop_entities": lambda: module.drop_entities(text, {}),
+        }
+        saved = module.DEADLINE[0]
+        try:
+            for name, call in calls.items():
+                with self.subTest(function=name):
+                    module.DEADLINE[0] = None
+                    call()  # the text is read without error while no limit is set
+                    module.DEADLINE[0] = time.monotonic() - 1
+                    with self.assertRaises(module.Refused):
+                        call()
+        finally:
+            module.DEADLINE[0] = saved
+
     def test_comment_openers_beside_declarations_finish_within_the_time_limit(self):
         started = time.monotonic()
         code, out, _ = scrub(b"<!>" * ((1 << 20) // 3))

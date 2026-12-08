@@ -26,6 +26,7 @@ import unicodedata
 MAX_BYTES = 1 << 20
 MAX_PASSES = 50
 MAX_SECONDS = 5
+CLOCK_STEPS = 1024  # loop steps between two clock checks: a check on every step costs more than the step
 MAX_TITLE_LINES = 20  # a link title over more lines is not read as one
 BIDI = frozenset("؜‎‏‪‫‬‭‮⁦⁧⁨⁩")
 ZERO_WIDTH = frozenset("­͏ᅟᅠ᠎​‌‍⁠⁡⁢⁣⁤ㅤ﻿ﾠ")
@@ -103,7 +104,7 @@ def char_kind(char):
 def drop_characters(text, found):
     """Remove every hidden character from the text, counting each by kind."""
     kept = []
-    for char in text:
+    for char in clocked(text):
         kind = char_kind(char)
         if kind:
             found[kind] = found.get(kind, 0) + 1
@@ -114,8 +115,13 @@ def drop_characters(text, found):
 
 def drop_entities(text, found):
     """Remove character references (&#8203; &zwj;) that stand for a hidden character; others stay."""
+    calls = [0]
+
     def swap(match):
         """Return an empty string when the reference decodes to hidden characters only."""
+        if not calls[0] % CLOCK_STEPS:
+            check_clock()
+        calls[0] += 1
         name, semicolon = match.groups()
         if not semicolon and not name.startswith("#"):
             return match.group(0)
@@ -153,10 +159,11 @@ def drop_comments(text, found):
 
 def tokenize(text):
     """Return the text as ('text', s) and ('tag', closing, name, attributes, selfclosing, raw) pieces."""
-    pieces, position, length = [], 0, len(text)
+    pieces, position, length, steps = [], 0, len(text), 0
     while position < length:
         start = text.find("<", position)
         while start != -1 and not (start + 1 < length and (text[start + 1].isalpha() or text[start + 1] == "/")):
+            steps = tick(steps)
             start = text.find("<", start + 1)
         if start == -1:
             pieces.append(("text", text[position:]))
@@ -165,6 +172,7 @@ def tokenize(text):
             pieces.append(("text", text[position:start]))
         index, quote = start + 1, ""
         while index < length:
+            steps = tick(steps)
             char = text[index]
             if quote:
                 quote = "" if char == quote else quote
@@ -173,6 +181,7 @@ def tokenize(text):
             elif char in "<>":
                 break
             index += 1
+        steps = tick(steps)
         if index >= length or text[index] == "<":
             if index >= length:
                 pieces.append(("unterminated", text[start:]))
@@ -202,7 +211,7 @@ RECEIVED = [None]  # the text as given: Markdown's reading of it is GitHub's; a 
 def block_lines(text):
     """Return (offset, line, kind) for each line: kind is html, code, quote, blank or text, as Markdown reads it."""
     found, offset, html_end, fence, previous, listed = [], 0, None, None, "blank", False
-    for line in text.splitlines(keepends=True):
+    for line in clocked(text.splitlines(keepends=True)):
         bare = line.rstrip("\r\n")
         kind = "text"
         if html_end is not None:
@@ -243,10 +252,11 @@ def block_lines(text):
 def code_spans(chunk, base, spans, escaped):
     """Add the code spans of a paragraph's text to spans, and the offset of each backslash-escaped < to escaped."""
     runs = {}
-    for run in re.finditer(r"`+", chunk):
+    for run in clocked(re.finditer(r"`+", chunk)):
         runs.setdefault(len(run.group(0)), []).append(run.start())
-    index, length = 0, len(chunk)
+    index, length, steps = 0, len(chunk), 0
     while index < length:
+        steps = tick(steps)
         char = chunk[index]
         if char == "\\":
             if chunk[index + 1:index + 2] == "<":
@@ -262,6 +272,7 @@ def code_spans(chunk, base, spans, escaped):
             continue
         run = index
         while run < length and chunk[run] == "`":
+            steps = tick(steps)
             run += 1
         closers = runs.get(run - index, [])
         at = bisect.bisect_left(closers, run)
@@ -279,7 +290,7 @@ def markdown_reading(text, by_line=False):
     A code span is looked for within a paragraph, ended at any line that starts another block; by_line looks within
     each line only, a second reading a start tag must also be code in before it is taken as text."""
     literal, html_spans, escaped, chunk, start = [], [], [], [], 0
-    for offset, line, kind in block_lines(text) + [(len(text), "", "blank")]:
+    for offset, line, kind in clocked(block_lines(text) + [(len(text), "", "blank")]):
         if kind == "text":
             if chunk and (by_line or LIST_ITEM.match(line) or PARAGRAPH_BREAK.match(line)):
                 code_spans("".join(chunk), start, literal, escaped)
@@ -298,7 +309,7 @@ def markdown_reading(text, by_line=False):
             literal.append((offset, offset + len(line)))
         elif kind == "html":
             html_spans.append((offset, offset + len(line)))
-    literal += [(position, position + 1) for position in escaped]
+    literal += [(position, position + 1) for position in clocked(escaped)]
     return sorted(set(literal)), html_spans
 
 
@@ -312,6 +323,21 @@ def check_clock():
     """Refuse when the scrub has run past its time limit; called inside every long loop."""
     if DEADLINE[0] is not None and time.monotonic() > DEADLINE[0]:
         raise Refused(f"took over {MAX_SECONDS} seconds")
+
+
+def tick(steps):
+    """Return the loop's step count plus one, checking the clock every CLOCK_STEPS steps."""
+    if not steps % CLOCK_STEPS:
+        check_clock()
+    return steps + 1
+
+
+def clocked(items):
+    """Yield each item of a loop over the input, checking the clock every CLOCK_STEPS items."""
+    for count, item in enumerate(items):
+        if not count % CLOCK_STEPS:
+            check_clock()
+        yield item
 
 
 def strip_css(text):
@@ -377,7 +403,7 @@ def drop_hidden_blocks(text, found):
     literal, raw_html = markdown_reading(text)
     line_literal = markdown_reading(text, by_line=True)[0] if text == RECEIVED[0] else []
     starts, offset = [], 0
-    for piece in pieces:
+    for piece in clocked(pieces):
         starts.append(offset)
         offset += len(piece[5] if piece[0] == "tag" else piece[1])
     while index < len(pieces):
@@ -406,8 +432,9 @@ def drop_hidden_blocks(text, found):
         found[reason] = found.get(reason, 0) + 1
         if name in VOID:
             continue
-        depth = 1
+        depth, steps = 1, 0
         while index < len(pieces) and depth:
+            steps = tick(steps)
             nxt = pieces[index]
             index += 1
             if nxt[0] == "tag" and nxt[2] == name:  # <div/> opens a div: HTML ignores "/" on a non-void tag
@@ -427,7 +454,7 @@ def bracket_pairs(text):
 
     A bracket in code (a code span or block) is text, so it neither opens nor closes."""
     pairs, open_at, literal = {}, [], markdown_reading(text)[0]
-    for match in BRACKET.finditer(text):
+    for match in clocked(BRACKET.finditer(text)):
         token = match.group()
         if token in "[]" and inside(literal, match.start()):
             continue
@@ -445,7 +472,7 @@ def drop_image_alt(text, labels=frozenset()):
 
     The alt text ends at the bracket that balances its own, so nested [x] and escaped \\] stay inside it."""
     out, position, alts, pairs = [], 0, 0, bracket_pairs(text)
-    for found in re.finditer(r"!\[", text):
+    for found in clocked(re.finditer(r"!\[", text)):
         start = found.start()
         close = pairs.get(start + 1)
         if start < position or close is None:
@@ -462,7 +489,7 @@ def definitions(text):
     """Return (start, end, label) of each link reference definition Markdown reads: not in code or HTML, and not a
     paragraph's continuation line."""
     found, previous, defined, taken = [], None, False, 0
-    for offset, line, kind in block_lines(text):
+    for offset, line, kind in clocked(block_lines(text)):
         if offset < taken:  # a line of a definition that started above: its destination or title
             continue
         match = DEFINITION.match(text, offset) if kind in ("text", "quote") else None
@@ -481,15 +508,15 @@ def drop_definitions(text, found_lines):
 
     A label written inside code is not a use."""
     pieces, last = [], 0
-    for start, end, _ in found_lines:
+    for start, end, _ in clocked(found_lines):
         pieces.append(text[last:start])
         last = end
     rest = "".join(pieces) + text[last:]
     literal = markdown_reading(rest)[0]
-    used = {label(each.group(1)) for each in re.finditer(r"\[((?:[^\[\]\\]|\\.)*)\]", rest)
+    used = {label(each.group(1)) for each in clocked(re.finditer(r"\[((?:[^\[\]\\]|\\.)*)\]", rest))
             if not inside(literal, each.start())}
     parts, last, count = [], 0, 0
-    for start, end, name in found_lines:
+    for start, end, name in clocked(found_lines):
         if name not in used:
             piece = text[start:end]
             ending = next((end for end in ("\r\n", "\r", "\n") if piece.endswith(end)), "")
