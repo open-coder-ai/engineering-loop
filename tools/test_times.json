@@ -4240,6 +4240,11 @@
   "test_verify_box.PathFolders.test_a_flat_folder_of_links_to_tools_is_granted_whole": 0.0,
   "test_verify_box.PathFolders.test_a_link_named_like_a_secret_that_points_to_data_keeps_the_folder_out": 0.0,
   "test_verify_box.PathFolders.test_only_a_real_script_line_or_binary_header_makes_a_file_a_program": 0.0,
-  "test_verify_box.PathFolders.test_tools_that_are_links_to_binaries_run_whatever_their_names": 0.1
+  "test_verify_box.PathFolders.test_tools_that_are_links_to_binaries_run_whatever_their_names": 0.1,
+  "test_collect_run_summary.CutRecords.test_a_last_line_cut_inside_a_multibyte_character_is_dropped_too": 0.2,
+  "test_collect_run_summary.CutRecords.test_a_later_round_cannot_hide_the_blocker_of_an_earlier_one": 0.4,
+  "test_collect_run_summary.CutRecords.test_each_cut_round_leads_to_the_next_one": 0.2,
+  "test_collect_run_summary.CutRecords.test_only_the_next_round_is_taken": 0.4,
+  "test_collect_run_summary.CutRecords.test_the_repair_event_cannot_be_written_by_record": 0.1
  }
 }
