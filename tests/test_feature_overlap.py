@@ -4,6 +4,7 @@ import io
 import json
 import os
 import random
+import re
 import shutil
 import stat
 import ssl
@@ -1174,6 +1175,99 @@ class SignalTest(OverlapCase):
         child.terminate()
         child.wait(timeout=30)
         self.assertEqual(os.listdir(temp), [])
+
+
+class HostileNameTest(OverlapCase):
+    """A hostile feature name is escaped at every site that prints it; --json stays raw."""
+
+    def forms(self):
+        """Yield (label, name) for each hostile form embedded in a feature-looking name."""
+        for label, form in HOSTILE_FORMS.items():
+            yield label, f"x{form}y"
+
+    def assertClean(self, text, label, name):
+        """Fail when the printed text carries the hostile form raw, or lacks the escaped name."""
+        form = HOSTILE_FORMS[label]
+        self.assertNotIn(form, text, label)
+        for char in form:
+            if char != "\n" and unicodedata.category(char) in ("Cc", "Cf"):
+                self.assertNotIn(char, text, label)
+        self.assertIn(self.escaped(name), text, label)
+        self.assertNotIn("\nforged line", text, label)
+
+    @staticmethod
+    def escaped(name):
+        """Return the name as it must print: each control, format or line-break character a question mark."""
+        return "".join("?" if unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") else char for char in name)
+
+    def loose(self, pushed):
+        """Let a hostile name past the feature-name check, and make every loop/* branch read as `pushed` or not."""
+        real = feature_overlap.git
+
+        def git(repo, *args, **kwargs):
+            """Answer the rev-parse of a loop/* branch; run everything else."""
+            if "--verify" in args and "/loop/" in args[-1]:
+                return (0 if pushed else 1, "")
+            return real(repo, *args, **kwargs)
+
+        for patch in (mock.patch.object(loop_paths, "FEATURE_NAME", re.compile(r".*", re.S)),
+                      mock.patch.object(feature_overlap, "git", git)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_summary_escapes_the_overlapping_feature_name(self):
+        """summary() prints the other feature's name escaped."""
+        for label, name in self.forms():
+            one = {"feature": name, "split": "s", "same_split": False, "files": ["f"], "locked": {}}
+            self.assertClean(feature_overlap.summary(one), label, name)
+
+    def test_the_no_branch_reason_escapes_the_name(self):
+        """The loop/{name} reason, in the report lines and in the status line, is escaped."""
+        self.loose(pushed=False)
+        for label, name in self.forms():
+            self.split("s", [name])
+            found = feature_overlap.report(self.paths, self.repo, None, None, False)
+            self.assertClean("\n".join(feature_overlap.report_lines(found)), label, name)
+            status = {"items": {name: {"state": "running"}}}
+            feature_overlap.apply(status, found)
+            self.assertClean("\n".join(status["items"][name]["overlaps"]), label, name)
+
+    def test_the_partial_note_escapes_the_name(self):
+        """A branch read cut short names its feature escaped in the partial note."""
+        self.loose(pushed=True)
+        for label, name in self.forms():
+            self.split("s", [name])
+            cut = feature_overlap.BranchRead({"f"}, partial="cut short")
+            with mock.patch.object(feature_overlap, "branch_files", return_value=cut):
+                found = feature_overlap.report(self.paths, self.repo, None, None, False)
+            self.assertClean("\n".join(feature_overlap.report_lines(found)), label, name)
+
+    def test_cannot_report_escapes_the_feature_argument(self):
+        """--feature with a hostile name is refused with the name escaped in both places it appears."""
+        self.split("s", ["alpha"])
+        self.branch("alpha", {"a.py": "1\n"})
+        for label, name in self.forms():
+            code, out, err = self.main("--feature", name)
+            self.assertEqual((code, out), (2, ""))
+            self.assertClean(err, label, name)
+            self.assertEqual(err.count(self.escaped(name)), 2, label)
+
+    def test_cannot_report_escapes_any_error_text(self):
+        """A hostile --base reaches the refusal through the Unreadable text and is escaped there."""
+        self.split("s", ["alpha"])
+        self.branch("alpha", {"a.py": "1\n"})
+        for label, name in self.forms():
+            code, _, err = self.main("--base", name)
+            self.assertEqual(code, 2)
+            self.assertClean(err, label, name)
+
+    def test_json_keeps_the_name_raw(self):
+        """--json prints the name as it is, for a program to read."""
+        self.split("s", ["alpha"])
+        self.branch("alpha", {"a.py": "1\n"})
+        code, out, _ = self.main("--json")
+        self.assertEqual(code, 0)
+        self.assertEqual(list(json.loads(out)), ["alpha"])
 
 
 if __name__ == "__main__":

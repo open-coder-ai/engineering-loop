@@ -710,6 +710,19 @@ class Layout2Names(RepoCase):
         self.assertEqual(loop_paths.feature_dir(self.paths, "dark-mode"),
                          os.path.join(self.folder, "release-1", "dark-mode"))
 
+    def test_the_name_in_ambiguous_is_escaped_apart_from_the_folders(self):
+        """A hostile duplicate name is escaped in the message even when the folders print clean."""
+        for form in ("\x1b[2J", "\x07", "\x85", "\u202e", "\u200b", "\nforged: keep one"):
+            name = f"x{form}y"
+            found = [(name, "a", "/plain/a"), (name, "b", "/plain/b")]
+            with mock.patch.object(loop_paths, "feature_dirs", return_value=found):
+                with self.assertRaises(loop_paths.Ambiguous) as caught:
+                    loop_paths.feature_dir(self.paths, name)
+            text = str(caught.exception)
+            self.assertNotIn(form, text, repr(form))
+            self.assertNotIn("\n", text, repr(form))
+            self.assertIn("/plain/a, /plain/b", text)
+
     def test_the_split_kind_is_read_from_split_md(self):
         write(self.folder, "a/split.md", "kind: single\n")
         write(self.folder, "b/split.md", "kind: project  \n")
