@@ -112,6 +112,27 @@ SPLIT_FREE = ('git config --file "$F" user.name x', 'git config --file="$F" user
               'git config -f .gitmodules "submodule.$name.url" "$url"', 'git config -f .gitmodules submodule.$name.url "$url"',
               'git config user.${K} x', "git config user.name a$'b'", 'git config --file {F} --get core.bare',
               'T="core.bare"; git config --file {F} --get $T')
+# Round 8 (review-273r7): a custom IFS splits an unquoted expansion anywhere, and an expansion in the subcommand place.
+IFS_FORMS = ('IFS=:; T="core.bare:true"; git config --file {F} $T', 'IFS=,; T="core.bare,true"; git config --file {F} $T',
+             'IFS=x; T="core.barextrue"; git config --file {F} $T', 'IFS=:; T="core.bare:true"; git config --file {F} --add $T',
+             'IFS=:; T="bool:core.bare"; git config --file {F} --type $T true',
+             'IFS=:; T="bool:core.bare"; git config --file {F} --type=$T true',
+             'IFS=:; F2="{F}:core.bare"; git config --file $F2 true', 'IFS=:; F2="{F}:core.bare"; git config --file=$F2 true',
+             'IFS=:; F2="{F}:core.bare"; git config -f $F2 true',
+             'f() { local IFS=:; T="core.bare:true"; git config --file {F} $T; }; f',
+             '(IFS=:; T="core.bare:true"; git config --file {F} $T)', '{ IFS=:; T="core.bare:true"; git config --file {F} $T; }',
+             'T="core.bare:true"; IFS=:; git config --file {F} $T', 'declare IFS=:; T="core.bare:true"; git config --file {F} $T',
+             'export IFS=:; T="core.bare:true"; git config --file {F} $T', 'IFS=: read -r a b <<< x; T="core.bare:true"; git config --file {F} $T',
+             'IFS=:; T="core.bare:true"; git config --file {F} ${T}', 'IFS=:; K=core.bare:true; git config --file {F} $K',
+             'IFS=:; X="config:--file:{F}:core.bare:true"; git $X', 'IFS=:; T="core.bare:true"; git config $T',
+             'IFS=: ; U=user.name; git config --file {F} $U x $T')
+SUBCOMMAND = ('X="config --file {F} core.bare true"; git $X', 'git $X', 'git ${X}', 'git $(echo config) --file {F} core.bare true',
+              'git c$X --file {F} core.bare true', 'git "$X" --file {F} core.bare true', 'git --no-pager $X --file {F} core.bare true',
+              'X=config; git $X --file {F} core.bare true', 'git `echo config` --file {F} core.bare true',
+              'git {config,x} --file {F} core.bare true')
+IFS_FREE = ('IFS=:; git config user.name "$N"', 'IFS=:; git status $X', 'IFS=:; git config --get user.name',
+            'IFS=:; git config --list $X', 'IFS=:; git config --get-regexp "core.*" $X', 'git status', 'git st$X --short',
+            'X=status; git $X', 'X="log --oneline"; git $X', 'git --no-pager log')
 # What the reviewer's 45 ordinary commands were is not in the notes (its list c4 was not kept): these are 45 of the
 # kinds it names, a file read, an other-key write, a lone key, and a variable or a substitution in the VALUE.
 REVIEW_45 = (
@@ -420,6 +441,42 @@ class CoreBare(RepoCase):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertIsNone(self.ask(command.replace("{F}", config), cwd), f"refused: {command}")
 
+    def test_round_8_a_changed_ifs_makes_every_unquoted_expansion_a_run_time_part(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in IFS_FORMS:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    reason = self.ask(command.replace("{F}", config), cwd)
+                    self.assertIsNotNone(reason, f"allowed: {command}")
+
+    def test_round_8_the_ifs_refusal_says_the_config_could_not_be_read(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for cwd in OUTSIDE:
+            reason = self.ask(f'IFS=:; T="core.bare:true"; git config --file {config} $T', cwd)
+            self.assertIn("could not be read", reason)
+            self.assertIn("IFS", reason)
+
+    def test_round_8_a_subcommand_built_at_run_time_that_may_be_config_is_refused(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in SUBCOMMAND:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.replace("{F}", config), cwd), f"allowed: {command}")
+
+    def test_round_8_the_refusal_names_the_subcommand_word(self):
+        for command, word in (("git $X --file f core.bare true", "$X"), ("git c$X --file f core.bare true", "c$X")):
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    reason = self.ask(command, cwd)
+                    self.assertIn("could not be read", reason)
+                    self.assertIn(word, reason)
+
+    def test_round_8_commands_that_set_no_ifs_or_read_stay_free(self):
+        for command in IFS_FREE:
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertNotIn("could not be read", self.ask(command, cwd) or "", command)
+
     def real_core_bare(self, command, config, cwd=None):
         """Run a command in bash against the repo, as the person's shell would, and return core.bare read back; the
         repo is put back after."""
@@ -437,7 +494,7 @@ class CoreBare(RepoCase):
         shown to see a change: a plain `git config core.bare true`, run without the gate, reads back true."""
         config = os.path.join(self.repo, ".git", "config")
         self.assertEqual(self.real_core_bare("git config core.bare true", config), "true")
-        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
+        forms = (*SETS, *UNREAD, *ENV, *ANSI, *SPLIT, *IFS_FORMS, *SUBCOMMAND, *RENAMES, *BUILT, *(c for c in STDIN if "|" not in c),
                  *(f"git config --file {{F}} {key} true" for key in ("core.bare", "CORE.BARE", "Core.Bare")))
         asked, ran = 0, 0
         for command in forms:

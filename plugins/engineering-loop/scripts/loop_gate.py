@@ -213,6 +213,12 @@ CONFIG_ENV_REFUSAL = ("git config {scope} core.bare with {name} set in the same 
                       "not read, and may set core.bare in a loop repo: only a person sets it.")
 CONFIG_SCOPE_ENV = {"global": "GIT_CONFIG_GLOBAL", "system": "GIT_CONFIG_SYSTEM"}
 UNREAD_WORD = re.compile(r"[$`{*?\[\\]")  # a run-time part or a glob in an option or a key
+CONFIG_IFS_REFUSAL = ("git config could not be read: the command line changes IFS and expands a word without quotes, "
+                      "so bash may split that word anywhere (core.bare among the keys it can name). Quote the "
+                      "expansion or leave IFS alone; a plain read is not refused.")
+SUBCOMMAND_REFUSAL = ("git {word} could not be read: its subcommand is built at run time and may be config, whose keys "
+                      "(core.bare among them) the gate guards. Write the subcommand out.")
+IFS_WORD = re.compile(r"(?<![A-Za-z0-9_])IFS(?![A-Za-z0-9_])")
 STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
                         "read them (core.bare is one a loop repo's agent does not set): write the command out.")
 OUTPUT_WORDS = ("diff", "log", "show")
@@ -2211,6 +2217,10 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
+# The principle of every rule below that reads a git config command: any expansion the reader cannot resolve with
+# certainty is treated as a run-time part, which can be anything, core.bare included. A value known from an assignment
+# in the same line is resolved (and split as bash splits it) only while IFS is untouched; an unknown one, a quoted one
+# in the key place, or any one with IFS changed, is a wildcard (a key) or a refusal (an option or a subcommand).
 RUNTIME_PART = re.compile(r"\\.*|\$\{[^}]*\}?|\$\([^)]*\)?|\$\w+|\$[@*#?!$-]|`[^`]*`?|\[[^\]]*\]?|\{[^}]*\}?|[*?$`{\[]")
 EXPANDED = re.compile(r"\$\{?(\w+)")
 SUBSTITUTED = re.compile(r"\$(?!\w|\{)|`")  # what is left of a $(...) or a backtick once the gate has read the line
@@ -2280,6 +2290,20 @@ def could_name(word, whole, expanded=frozenset()):
         return whole.startswith(word[:first.start()].lower())
     pattern = ".*".join(re.escape(part) for part in RUNTIME_PART.split(word))
     return re.fullmatch(pattern, whole, re.IGNORECASE) is not None
+
+
+def standalone(token, text):
+    """Say whether a word is written in a command's text as a word of its own (not in an assignment or in quotes)."""
+    return re.search(rf"(?:^|(?<=[\s;|&(])){re.escape(token)}(?=$|[\s;|&)])", text) is not None
+
+
+def plain_config_read(args, text=None):
+    """Say whether a git config command only reads: --get*, --list, or one literal key with no value. With the text,
+    every word must be written out in it (a word that came out of an expansion may be several)."""
+    parsed = gate_config.parse(args)
+    return parsed.action in ("get", "list") or (
+        parsed.action is None and len(parsed.names) == 1 and not UNREAD_WORD.search(parsed.names[0])
+        and (text is None or all(standalone(token, text) for token in args)))
 
 
 def config_unread_word(args, expanded=frozenset()):
@@ -3547,12 +3571,21 @@ class Judge:
         target, resolved = git_folder(folder, options)
         if word is None:
             return []
+        expanded = unquoted_expansions(text)
+        if re.search(r"\s", word) and not re.search(rf"(?<![=\w])([\"']){re.escape(word)}\1", text):
+            if IFS_WORD.search(self.source or text):  # a variable of several words in the subcommand place
+                return [SUBCOMMAND_REFUSAL.format(word=word.split()[0])]
+            return self.git([*options, *word.split(), *args], folder, text, depth, hops, trail)
+        if (EXPANSION.search(word) or BRACES.search(word)) and could_name(word, "config", expanded) or (
+                expanded and IFS_WORD.search(self.source or text) and not standalone(word, text)):
+            return [SUBCOMMAND_REFUSAL.format(word=word)]  # a subcommand of an expansion, with IFS changed, is unknown
         if EXPANSION.search(word) or BRACES.search(word):
             return self.unreadable(target if resolved else folder, "git's subcommand is built at run time")
         sent = word if word in ("send-pack", "http-push") else None
         word = "push" if sent else word
-        expanded = unquoted_expansions(text) if word == "config" else frozenset()
         args = resplit(args, text) if word == "config" else args
+        if word == "config" and expanded and IFS_WORD.search(self.source or text) and not plain_config_read(args, text):
+            return [CONFIG_IFS_REFUSAL]
         if word in ("config", "remote") and (word == "remote" or writes_config(args)):
             self.addressed = self.addressed or gate_address.sets_address(word, args, config_pairs(args))
         if word in ("config", "remote") and judges_config(target if resolved else folder, item_branch_known):
