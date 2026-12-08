@@ -4030,6 +4030,8 @@
   "test_plan_pack_lines.PlanText.test_removed_md_has_a_template_with_the_four_columns": 0.0,
   "test_plan_pack_lines.PlanText.test_the_challenger_is_handed_removed_md_and_raises_a_finding_not_a_refusal": 0.001,
   "test_plan_pack_lines.PlanText.test_the_plan_skill_and_planner_name_the_rollback_line_and_the_pin_cases": 0.0,
-  "test_plan_pack_lines.PlanText.test_the_plan_template_has_the_rollback_line_for_a_data_or_migration_task": 0.0
+  "test_plan_pack_lines.PlanText.test_the_plan_template_has_the_rollback_line_for_a_data_or_migration_task": 0.0,
+  "test_check_coverage_rollback.RollbackLine.test_an_old_template_plan_with_a_data_task_and_no_marker_is_not_refused_on_a_re_check": 0.126,
+  "test_check_coverage_rollback.RollbackLine.test_the_plan_template_carries_the_marker": 0.0
  }
 }

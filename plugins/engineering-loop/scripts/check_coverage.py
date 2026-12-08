@@ -128,6 +128,7 @@ def span_finding(span):
     return f"Requirements names {span}, a range of more than {MAX_RANGE} IDs (name them, or split it)"
 
 
+ROLLBACK_MARKER = "<!-- template: rollback-line -->"  # the plan template writes it; an older plan has none
 FIELDS = ("Requirements", "Approach sections", "After", "Do", "Done when", "Test files", "Interfaces", "Sizing", "Risk",
           "Checks", "Rollback")
 TASK_REF = re.compile(r"\bT[0-9]+(?![0-9A-Za-z_])", re.IGNORECASE)
@@ -154,8 +155,12 @@ def rollback_finding(text):
     return None
 
 
-def task_findings(plan_text, repo):
-    """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks."""
+def task_findings(plan_text, repo, notes=None):
+    """Return (findings, the pack files of the planned areas) for the plan's tasks: the plan stage's own checks.
+
+    A plan without the template's rollback marker is not refused for a missing Rollback line; a note is appended to
+    notes.
+    """
     ids = [task for task in map(task_id, section(plan_text, "Tasks")) if task]
     if not ids:
         return ["plan.md has no tasks (### T01: ...)"], []
@@ -208,7 +213,11 @@ def task_findings(plan_text, repo):
         findings += [f"{task}: Checks lacks {name} ({why})" for name, why in sorted(found.items())
                      if name not in planned]
         if block["data_or_migration"] and (problem := rollback_finding(text)):
-            findings.append(f"{task}: {problem}")
+            if ROLLBACK_MARKER in plan_text:
+                findings.append(f"{task}: {problem}")
+            elif notes is not None:
+                notes.append(f"note: {task} is data or migration yes with no Rollback line; this plan has no "
+                             f"'{ROLLBACK_MARKER}' marker, so it is not refused")
         risk = (re.search(r"Risk:\s*(\w+)", text) or [None, ""])[1].lower()
         heavy = block["public_interface"] or bool({"security", "data", "infra"} & set(found))
         if heavy and risk != "high":
@@ -341,8 +350,11 @@ def main(argv=None):
     packs = []
     plan_path = os.path.join(args.spec_dir, "plan.md")
     if args.stage == "plan" and os.path.exists(plan_path):
-        more, packs = task_findings(read_text(plan_path), args.repo)
+        notes = []
+        more, packs = task_findings(read_text(plan_path), args.repo, notes)
         findings += more
+        for note in notes:
+            print(note)
     files = "plan.md" if args.stage == "plan" else "plan.md and verify.md"
     for warning in size_warnings(args.spec_dir) if args.stage == "plan" else []:
         print(warning)

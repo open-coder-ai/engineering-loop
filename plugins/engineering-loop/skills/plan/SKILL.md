@@ -35,7 +35,7 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    `python "${CLAUDE_SKILL_DIR}/../../scripts/check_coverage.py" [spec-folder] --stage plan` and read its output: a
    missing ID, an extra ID, changed wording, an incomplete sizing block, a task order with a cycle, a test file two
    tasks share, a missing Interfaces line, a task flagged data or migration with no `Rollback:` line (or `none` with
-   no reason), or a Checks line or risk that differs from what the files select is a
+   no reason; only a plan that carries the template's `template: rollback-line` marker is refused), or a Checks line or risk that differs from what the files select is a
    finding for the planner agent; a "warning:" about a file the spec's Size line names and the plan does not is not a
    refusal: the planner agent updates the Size line. It prints the packs the challenger gets. You repeat none of
    these checks by hand.
@@ -45,8 +45,8 @@ so it must leave nothing for build to guess. Finding `[spec-folder]` when this s
    [spec-folder]/plan.md --section Plan`, its output handed over). It attacks the approach, confirms each sizing block
    is not understated, checks each pack's Plan section is answered, and cold-reads each task: a guess is blocking.
    Save its reply (Saving a reply, `run-log.md`), then `end` with the same `--findings-file`.
-6. **Fix.** A finding that a task creates a path `removed.md` lists is cleared by dropping the task or by a person
-   superseding the row: ask the user, never edit `removed.md`. Other findings go to the same planner agent as a fix round, at most two; re-challenge only what changed. A PLAN
+6. **Fix.** A finding that a task creates a path `removed.md` lists is non-blocking: tell the user, who drops the task
+   or supersedes the row; never edit `removed.md`. Findings go to the same planner agent as a fix round, at most two; re-challenge only what changed. A PLAN
    GAP from build, or a failed requirement from verify, comes here too: the planner agent amends or adds only the
    tasks concerned, the challenger checks only those, and step 4 runs again.
 7. Run `python "${CLAUDE_SKILL_DIR}/../../scripts/collect_run_summary.py" progress [spec-folder] --stage plan`: it

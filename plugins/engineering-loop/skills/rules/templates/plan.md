@@ -1,4 +1,5 @@
 # Plan [feature]: [title]
+<!-- template: rollback-line -->
 
 ## How it works today
 [Short: the parts of the code this touches, with file paths.]

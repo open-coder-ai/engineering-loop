@@ -1,9 +1,12 @@
 """check_coverage.py --stage plan against a task flagged data or migration, with and without a Rollback line."""
+import os
 import tempfile
 import unittest
 
 from helpers import write
 from test_check_coverage import PLAN, SPEC, TASKS, cover
+
+MARK = "<!-- template: rollback-line -->\n"
 
 DATA = TASKS.replace("data or migration [no]", "data or migration [yes]").replace(
     "→ [small]\n- Risk: normal · Checks: none", "→ [full]\n- Risk: high · Checks: data")
@@ -12,18 +15,32 @@ DATA = TASKS.replace("data or migration [no]", "data or migration [yes]").replac
 class RollbackLine(unittest.TestCase):
     """A task flagged data or migration says how it is undone; a plain task is left alone."""
 
-    def check(self, tasks):
+    def check(self, tasks, marked=True):
         """Return (exit code, output) of the plan-stage check on a plan with the given Tasks section."""
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         write(folder.name, "spec.md", SPEC)
-        write(folder.name, "plan.md", PLAN + tasks)
+        write(folder.name, "plan.md", (MARK if marked else "") + PLAN + tasks)
         code, out, err = cover(folder.name, "--stage", "plan")
         return code, out + err
 
     def test_a_plain_task_with_no_rollback_line_passes(self):
         code, out = self.check(TASKS)
         self.assertEqual(code, 0, out)
+
+    def test_an_old_template_plan_with_a_data_task_and_no_marker_is_not_refused_on_a_re_check(self):
+        code, out = self.check(DATA, marked=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("note: T01 is data or migration yes with no Rollback line", out)
+        self.assertIn("plan tasks: ok", out)
+        code, out = self.check(DATA + "Rollback: none\n", marked=False)
+        self.assertEqual(code, 0, out)
+
+    def test_the_plan_template_carries_the_marker(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins",
+                            "engineering-loop", "skills", "rules", "templates", "plan.md")
+        with open(path, encoding="utf-8") as handle:
+            self.assertIn(MARK.strip(), handle.read())
 
     def test_a_data_task_with_no_rollback_line_is_a_finding(self):
         code, out = self.check(DATA)
@@ -60,6 +77,8 @@ class RollbackLine(unittest.TestCase):
 
     def test_a_plan_from_the_old_template_with_data_no_passes_and_one_with_data_yes_names_the_missing_line(self):
         code, out = self.check(TASKS)
+        self.assertEqual(code, 0, out)
+        code, out = self.check(DATA, marked=False)
         self.assertEqual(code, 0, out)
         code, out = self.check(DATA)
         self.assertEqual(code, 1, out)
