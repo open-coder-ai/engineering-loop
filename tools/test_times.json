@@ -4086,6 +4086,9 @@
   "test_verify_box.PathFolders.test_a_path_folder_that_holds_something_secret_like_is_not_granted_and_the_line_says_so": 0.7,
   "test_verify_box.PathFolders.test_a_path_folder_with_too_many_entries_to_look_through_is_not_granted": 0.0,
   "test_verify_box.PathFolders.test_programs_with_secret_like_names_and_ordinary_data_files_do_not_stop_the_grant": 0.1,
-  "test_verify_box.Cleanup.test_twelve_runs_leave_no_folder_behind": 0.8
+  "test_verify_box.Cleanup.test_twelve_runs_leave_no_folder_behind": 0.8,
+  "test_verify_box.HardCodedTmp.test_dev_shm_is_the_boxs_own_and_the_real_one_is_out_of_reach": 0.1,
+  "test_verify_box.HardCodedTmp.test_python_shared_memory_works_in_the_box": 0.3,
+  "test_verify_box.HardCodedTmp.test_where_no_folder_can_be_shown_the_line_names_the_real_dev_shm": 0.0
  }
 }

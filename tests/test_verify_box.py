@@ -81,12 +81,12 @@ class Layout(unittest.TestCase):
         for name in ("PYTHONPATH", "GIT_CONFIG_GLOBAL"):
             self.env.pop(name, None)
 
-    def tmp_shown(self, namespace):
-        """Say whether the box shows its own folder at /tmp here: not when the checkout is under /tmp (it would vanish)."""
-        system = os.path.realpath("/tmp")
-        if verify_box.inside(self.base, system):
-            return False
-        return verify_box.private_network_works() if namespace else verify_box.private_tmp_works(system)
+    def shown(self, namespace):
+        """Return (tmp, shm): whether the box shows its own folders at /tmp and /dev/shm here. Not at /tmp when the
+        checkout is under it (it would vanish); not at all without a mount namespace."""
+        system, shared = os.path.realpath("/tmp"), os.path.realpath("/dev/shm")
+        works = verify_box.private_network_works() if namespace else verify_box.private_tmp_works(system)
+        return works and not verify_box.inside(self.base, system), works and os.path.isdir(shared)
 
     def run_command(self, words, boxed=True, patch=None, cwd=None, checkout=None, options=()):
         """Run words in the checkout, in the box (through a patch when given) or not; return the result."""
@@ -292,7 +292,41 @@ class HardCodedTmp(Layout):
         self.assertEqual(result.stdout.split("\n")[0], "refused", result.stderr)
         self.assertTrue(result.stdout.split("\n")[1].startswith("-Djava.io.tmpdir="), result.stdout)
         self.assertEqual(result.stderr.splitlines()[0],
-                         verify_box.line(False, verify_box.abi(), True, git=[], tmp=False))
+                         verify_box.line(False, verify_box.abi(), True, git=[], tmp=False, shm=False))
+
+    def test_dev_shm_is_the_boxs_own_and_the_real_one_is_out_of_reach(self):
+        forms = self.forms()
+        if not forms or not os.path.isdir("/dev/shm"):
+            self.skipTest("no mount namespace here, or no /dev/shm")
+        real = f"/dev/shm/{self.marker}"
+        with open(real, "w", encoding="utf-8") as handle:
+            handle.write("real")
+        self.addCleanup(lambda: os.path.exists(real) and os.remove(real))
+        script = f"echo x > /dev/shm/{self.marker}-new && echo wrote; ls /dev/shm; cat {real} 2>&1"
+        for patch in forms:
+            result = self.run_command(["sh", "-c", script], patch=patch)
+            self.assertEqual(result.stdout.split("\n")[0], "wrote", (patch, result.stderr))
+            self.assertNotIn(self.marker + "\n", result.stdout.replace(self.marker + "-new", ""), patch)
+            self.assertNotIn("real", result.stdout, patch)
+            self.assertFalse(os.path.exists(f"/dev/shm/{self.marker}-new"), patch)
+            self.assertNotIn("no private /dev/shm", result.stderr, patch)
+
+    def test_python_shared_memory_works_in_the_box(self):
+        forms = self.forms()
+        if not forms:
+            self.skipTest("no mount namespace here")
+        code = ("from multiprocessing import shared_memory as s; m = s.SharedMemory(create=True, size=8); "
+                "m.close(); m.unlink(); print('ok')")
+        for patch in forms:
+            result = self.run_command([sys.executable, "-c", code], patch=patch)
+            self.assertEqual(result.stdout, "ok\n", (patch, result.stderr))
+
+    def test_where_no_folder_can_be_shown_the_line_names_the_real_dev_shm(self):
+        patch = LANDLOCK_TCP + "; verify_box.private_tmp_works = lambda target: False"
+        result = self.run_command(["true"], patch=patch)
+        self.assertEqual(result.stderr.splitlines()[0], verify_box.line(False, verify_box.abi(), True, git=[], tmp=False,
+                                                                        shm=False))
+        self.assertIn("no private /dev/shm here: the command reads and writes the real, shared one", result.stderr)
 
     def test_a_checkout_under_tmp_is_left_visible_and_the_line_says_tmp_is_not_private(self):
         under = os.path.realpath(tempfile.mkdtemp(dir="/tmp"))
@@ -489,13 +523,15 @@ class Network(Layout):
             self.skipTest("a private network namespace is refused here; the Landlock form is tested below")
         result = self.run_command([sys.executable, "probe.py", "own_server:"])
         self.assertEqual(json.loads(result.stdout), {"own_server:": "done"})
-        self.assertEqual(result.stderr, verify_box.line(True, verify_box.abi(), True, git=[], tmp=self.tmp_shown(True)) + "\n")
+        tmp, shm = self.shown(True)
+        self.assertEqual(result.stderr, verify_box.line(True, verify_box.abi(), True, git=[], tmp=tmp, shm=shm) + "\n")
 
     def test_without_it_every_ip_socket_is_refused_loopback_too_and_the_line_says_so(self):
         result = self.run_command([sys.executable, "probe.py", "own_server:"], patch=LANDLOCK_TCP)
         self.assertIn("PermissionError", json.loads(result.stdout)["own_server:"])
+        tmp, shm = self.shown(False)
         self.assertEqual(result.stderr,
-                         verify_box.line(False, verify_box.abi(), True, git=[], tmp=self.tmp_shown(False)) + "\n")
+                         verify_box.line(False, verify_box.abi(), True, git=[], tmp=tmp, shm=shm) + "\n")
 
     def forms(self):
         """Return the patches for the forms this machine can run: the Landlock one always, the namespace one if made."""

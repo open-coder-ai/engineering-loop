@@ -4,6 +4,10 @@ The box stops network to anything outside the machine, writes outside the checko
 of the home folder except the tool caches verify_box.json lists, and signals to processes outside it (Landlock ABI 6
 and later). One line on stderr names what it does not stop, for the form and ABI in use. The policy is in
 verify_box.json.
+
+Limits not on that line: for a caller that is root, capabilities are not dropped and Landlock is the only guard; on
+Landlock ABI below 6 a boxed command can signal the process that removes the temp folder afterwards, so the folder
+may stay; a daemon that outlives the command loses its temp folder (and its /tmp) when the command ends.
 """
 import argparse
 import ctypes
@@ -34,7 +38,7 @@ FILE_ONLY = EXECUTE | WRITE_FILE | READ_FILE | TRUNCATE | IOCTL_DEV  # the right
 BIND_TCP, CONNECT_TCP = 1, 2
 SCOPE_ABSTRACT_UNIX, SCOPE_SIGNAL = 1, 2
 CLONE_NEWUSER, CLONE_NEWNET, CLONE_NEWNS = 0x10000000, 0x40000000, 0x00020000
-MS_BIND, MS_REC, MS_PRIVATE = 4096, 16384, 1 << 18
+MS_NOSUID, MS_NODEV, MS_BIND, MS_REC, MS_PRIVATE = 2, 4, 4096, 16384, 1 << 18
 PR_SET_NO_NEW_PRIVS, PR_SET_SECCOMP, SECCOMP_MODE_FILTER = 38, 22, 2
 SIOCGIFFLAGS, SIOCSIFFLAGS, IFF_UP = 0x8913, 0x8914, 1
 # For each machine, the system call conventions a program on it may use: seccomp's arch value, socket()'s number and
@@ -309,18 +313,29 @@ def enter_private_network():
         fcntl.ioctl(probe, SIOCSIFFLAGS, struct.pack("16sh22x", b"lo", flags | IFF_UP))
 
 
+def mount(source, target, kind, flags, data=None):
+    """Call mount(2); raise OSError when it is refused."""
+    given = [item and item.encode() for item in (source, target, kind)]
+    if libc().mount(*given, ctypes.c_ulong(flags), data and data.encode()) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
 def bind_over(folder, target):
-    """Make folder appear at target, in this mount namespace only; raise OSError when refused."""
-    for source, where, flags in ((None, "/", MS_REC | MS_PRIVATE), (folder, target, MS_BIND)):
-        if libc().mount(source and source.encode(), where.encode(), None, ctypes.c_ulong(flags), None) != 0:
-            code = ctypes.get_errno()
-            raise OSError(code, os.strerror(code))
+    """Make folder appear at target, in this mount namespace only (its mounts stay out of the host's)."""
+    mount(None, "/", None, MS_REC | MS_PRIVATE)
+    mount(folder, target, None, MS_BIND)
 
 
-def enter_mount_namespace(folder, target):
-    """Move into a new user and mount namespace (the network stays) and show folder at target."""
+def mount_tmpfs(target):
+    """Show a new, empty tmpfs at target, in this mount namespace only; raise OSError when refused."""
+    mount(None, "/", None, MS_REC | MS_PRIVATE)
+    mount("tmpfs", target, "tmpfs", MS_NOSUID | MS_NODEV, "mode=1777")
+
+
+def enter_mount_namespace():
+    """Move into a new user and mount namespace (the network stays)."""
     unshare(CLONE_NEWUSER | CLONE_NEWNS)
-    bind_over(folder, target)
 
 
 def in_child(work):
@@ -341,7 +356,7 @@ def in_child(work):
 
 def private_tmp_works(target):
     """Say whether this process may show a folder at target in a mount namespace of its own."""
-    return in_child(lambda: enter_mount_namespace(target, target))
+    return in_child(lambda: (enter_mount_namespace(), bind_over(target, target)))
 
 
 def private_network_works():
@@ -503,7 +518,7 @@ def not_stopped(namespace, version, filtered, unix=False, git=("~/.gitconfig",),
     return found
 
 
-def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refused=(), tmp=True):
+def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refused=(), tmp=True, shm=True):
     """Return the one line the box prints when it is on."""
     if namespace:
         form = "private network, loopback works"
@@ -515,6 +530,7 @@ def line(namespace, version, filtered, unix=False, git=("~/.gitconfig",), refuse
                if filtered and not unix else "")
     missing = "; ".join(not_stopped(namespace, version, filtered, unix, git, refused))
     temp = "" if tmp else "; no private /tmp here: writes to /tmp itself are refused, TMPDIR names the box's folder"
+    temp += "" if shm else "; no private /dev/shm here: the command reads and writes the real, shared one"
     return f"{PREFIX}on ({form}{sockets}{temp}; Landlock ABI {version}); not stopped: {missing}"
 
 
@@ -564,20 +580,24 @@ def enter(checkout, policy=None, unix=False):
     namespace = private_network_works()
     if namespace:
         enter_private_network()
-    system = os.path.realpath("/tmp")
-    mounted = False
+    system, shared = os.path.realpath("/tmp"), os.path.realpath("/dev/shm")
     needed = [path for path, _ in rules if path != private] + [os.path.realpath(os.getcwd())]
-    if os.path.isdir(system) and not any(inside(path, system) for path in needed):  # else they would vanish
+    # a folder is shown over only if nothing the command needs is under it (it would vanish)
+    want_tmp = os.path.isdir(system) and not any(inside(path, system) for path in needed)
+    want_shm = os.path.isdir(shared) and not any(inside(path, shared) for path in needed)
+    mounted = shm = False
+    if namespace or ((want_tmp or want_shm) and private_tmp_works(system if want_tmp else shared)):
         try:
-            if namespace:
+            if not namespace:
+                enter_mount_namespace()
+            if want_tmp:
                 bind_over(private, system)
-            elif private_tmp_works(system):
-                enter_mount_namespace(private, system)
-            else:
-                raise OSError(errno.EPERM, "no mount namespace")
-            mounted = True
+                mounted = True
+            if want_shm:
+                mount_tmpfs(shared)
+                shm = True
         except OSError:
-            mounted = False
+            pass
     folder = system if mounted and parent == system else private  # the path the command can still reach it at
     rules = [(folder if path == private else path, rights) for path, rights in rules]
     private_temp(folder, java=not mounted)
@@ -588,7 +608,7 @@ def enter(checkout, policy=None, unix=False):
     except OSError:
         filtered = False
     return [line(namespace, version, filtered, unix, [shown(path, home) for path in git],
-                 [shown(path, home) for path in refused], mounted)] + notes
+                 [shown(path, home) for path in refused], mounted, shm)] + notes
 
 
 def main(argv=None):
