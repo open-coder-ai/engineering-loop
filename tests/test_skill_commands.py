@@ -23,7 +23,7 @@ HELPERS = {
     "run_trace.py",  # TEMPORARY: no skill runs it until the retro section of SP4 lands; remove this entry with that section
     "deferral_ledger.py",  # TEMPORARY: removed by the SM4 skills item (after the P6 redo and SM1) once the skills invoke it (W2-37 added the script)
     "verify_statement.py",  # TEMPORARY until wave 3 wires it into verify step 6
-    "pr_text_check.py",  # TEMPORARY until EC-12 wires it into the ship step
+    "pr_text_check.py",  # TEMPORARY until W3-12 wires it into the ship step
 }
 PLACEHOLDER = "§"
 SPAN = re.compile(r"`([^`]+)`", re.DOTALL)

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from helpers import SCRIPTS, run_script, write
 
@@ -125,15 +126,22 @@ class PrTextCheck(unittest.TestCase):
 
     def test_hostile_input_at_the_size_cap_ends_inside_the_time_limit(self):
         seed = "api_" + "key="
-        code, out, err = self.check((seed * (MAX_BYTES // len(seed)))[:MAX_BYTES - 1])
-        self.assertEqual((code, err), (0, ""))
-        self.assertIn("no secret-shaped value", out)
+        text = (seed * (MAX_BYTES // len(seed)))[:MAX_BYTES - 1]
+        ticks = iter(range(0, 1000, 4))  # a clock that moves 4 s per reading: the deadline passes at the 4th piece
+        scanned = mock.patch.object(pr_text_check, "secret_lines", wraps=secrets.secret_lines)
+        with scanned as counted, self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()):
+            pr_text_check.hits(text, pr_text_check.MAX_SECONDS, clock=lambda: next(ticks))
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertEqual(counted.call_count, 3)  # read before each piece: never a piece after the deadline
+        self.assertEqual(pr_text_check.hits(text[:65536], 0, clock=lambda: 0), [])
 
     def test_a_home_folder_in_an_ordinary_form_is_reported(self):
         for path in ("file:///home/alice/x", "file:///Users/alice/x", "/mnt/c/Users/alice/x", "/mnt/c/users/alice/x",
                      "\\\\wsl$\\Ubuntu\\home\\alice\\x", "\\\\wsl.localhost\\Ubuntu\\home\\alice\\x",
                      "gcc -I/home/alice/include", "ld -L/home/alice/lib", "/home/\u00e9lodie/x", "/var/home/alice/x",
-                     "file:///C:/Users/alice/x", "PATH=/usr/bin:/home/alice/bin"):
+                     "file:///C:/Users/alice/x", "PATH=/usr/bin:/home/alice/bin", "/home/alice", "cd /home/alice",
+                     "HOME=/home/alice", "ls /Users/alice", "C:\\Users\\alice", "/home/alice/",
+                     "/Users/alice smith/Documents", "x \u200b/home/alice/x", "/home/al\u200bice/x"):
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Built it.\n{path}\n")
                 self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {HOME}"))
@@ -145,7 +153,7 @@ class PrTextCheck(unittest.TestCase):
                      "/root/app", "/root/.cache/pip", "/home/user/project", "/home/username/.config", "/home/you/bin",
                      "/home/xxx/x", "/home/USER/x", "/home/NAME", "/Users/Shared/tools", "C:\\Users\\Public\\Desktop",
                      "C:\\Users\\Default\\AppData", "GET /home/dashboard", "/home/index", "PATCH /Users/2819c223",
-                     "GET /home/alice/settings", "/home/alice", "/home/${USER}/x", "/home/{user}/x",
+                     "GET /home/alice/settings", "curl -X POST /Users/alice/x", "/home/${USER}/x", "/home/{user}/x",
                      "C:\\Users\\%USERNAME%\\x", "/home/*/x", "/Users/[name]/x", "src/home/alice/x"):
             with self.subTest(path=path):
                 code, out, _ = self.check(f"Built it.\n{path}\n")
@@ -154,19 +162,35 @@ class PrTextCheck(unittest.TestCase):
     def test_a_key_name_and_a_long_run_of_spaces_ends_inside_the_time_limit(self):
         names = ("passwd", "password", "passphrase", "api_key", "secret_key", "access_token", "auth_token", "db_passwd")
         text = "".join(f"{name}:" + " " * 8000 + "\n" for name in names)
-        started = time.monotonic()
-        code, _, err = self.check(text)
-        self.assertEqual((code, err), (0, ""))
-        self.assertLess(time.monotonic() - started, pr_text_check.MAX_SECONDS)
+        limit = secrets.data("secret_patterns.json")["max_line"]
+        got = list(pr_text_check.pieces(text.split("\n"), limit))
+        self.assertEqual(len(got), 8)  # one line per piece: the shared pattern never runs on more than max_line
+        self.assertTrue(all(len(piece) <= limit for _, piece in got))
+        ticks = iter(range(0, 1000, 6))
+        with mock.patch.object(pr_text_check, "secret_lines", return_value=[]) as counted, \
+                self.assertRaises(SystemExit) as stopped, contextlib.redirect_stderr(io.StringIO()) as err:
+            pr_text_check.hits(text, pr_text_check.MAX_SECONDS, clock=lambda: next(ticks))
+        self.assertEqual((stopped.exception.code, counted.call_count), (2, 2))
+        self.assertIn("cannot check", err.getvalue())
 
     def test_pieces_are_bounded_and_a_value_across_a_window_edge_of_a_long_line_is_found(self):
-        lines = ["x" * 5000, "short", "y" * 100]
-        got = list(pr_text_check.pieces(lines))
-        self.assertTrue(all(len(piece) <= pr_text_check.PIECE for _, piece in got))
+        limit = secrets.data("secret_patterns.json")["max_line"]
+        lines = ["x" * 20000, "short", "y" * 100]
+        got = list(pr_text_check.pieces(lines, limit))
+        self.assertTrue(all(len(piece) <= limit for _, piece in got))
         self.assertEqual([first for first, _ in got], [1, 1, 1, 2])
-        line = "a " * ((pr_text_check.PIECE - 20) // 2) + token() + " b" * 3000  # across the first window's end
+        line = "a " * ((limit - 20) // 2) + token() + " b" * 3000  # across the first window's end
         code, out, _ = self.check(f"intro\n{line}\n")
         self.assertEqual((code, out.splitlines()[0]), (1, f"line 2: {SECRET}"))
+
+    def test_what_the_guard_finds_on_a_long_line_is_found_here(self):
+        value = "Qz7" + "kLm9" * 4
+        for name, line in (("key, 2100 spaces, value", "pass" + "wd:" + " " * 2100 + value),
+                           ("token with a 2030-character payload",
+                            "ey" + "J" + "hbGciOiJIUzI1NiJ9." + "eyJzdWIiOi" + "A" * 2020 + ".sig_" + "x" * 20)):
+            with self.subTest(case=name):
+                self.assertTrue(secrets.secret_lines(pr_text_check.ChangedFile("b", None, line, "added")))
+                self.assertEqual(pr_text_check.hits(f"intro\n{line}\n", 0, clock=lambda: 0), [(2, SECRET)])
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes on this platform")
     def test_a_named_pipe_or_another_non_regular_file_is_not_checked(self):
