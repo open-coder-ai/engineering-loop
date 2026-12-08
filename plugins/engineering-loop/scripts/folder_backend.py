@@ -40,7 +40,13 @@ MAX_FILE_BYTES = 1 << 30
 MAX_DIFF_BYTES = 1 << 20
 DEADLINE_SECONDS = 600
 CHUNK = 1 << 20
-READ = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
+READ = os.O_RDONLY  # plus these where the platform has them
+if hasattr(os, "O_NONBLOCK"):
+    READ |= os.O_NONBLOCK
+if hasattr(os, "O_NOFOLLOW"):
+    READ |= os.O_NOFOLLOW
+if hasattr(os, "O_CLOEXEC"):
+    READ |= os.O_CLOEXEC
 
 
 class Stop(Exception):
