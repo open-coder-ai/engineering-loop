@@ -2026,9 +2026,20 @@ def hold_signals():
 
 
 def release_signals(noted, act=True):
-    """Put the handlers back; act now on the first signal that came meanwhile, as if it had just arrived."""
-    for number, handler in noted["handlers"].items():
-        signal.signal(number, signal.SIG_DFL if handler is None else handler)
+    """Put the handlers back; act now on the first signal that came meanwhile, as if it had just arrived.
+
+    The signals are blocked while the handlers go back (where the platform can block them), so one that comes then
+    reaches a handler only once all of them are back: never one put back while the others still only note.
+    """
+    numbers = set(noted["handlers"])
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, numbers) if numbers and hasattr(signal, "pthread_sigmask") \
+        else None
+    try:
+        for number, handler in noted["handlers"].items():
+            signal.signal(number, signal.SIG_DFL if handler is None else handler)
+    finally:
+        if blocked is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
     if act and noted["came"]:
         signal.raise_signal(noted["came"][0])
 

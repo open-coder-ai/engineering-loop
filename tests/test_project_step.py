@@ -979,6 +979,27 @@ class SignalWindows(unittest.TestCase):
         self.assertFalse(os.path.exists(ctx["lock"]))
         self.assertEqual(signal.getsignal(signal.SIGTERM), project_step.interrupted)  # the step's handler is back
 
+    def test_a_signal_while_the_handlers_go_back_finds_every_handler_back(self):
+        def stop(number, frame):
+            raise KeyboardInterrupt
+        for number in project_step.SIGNALS:
+            signal.signal(number, stop)
+        noted, real, sent = project_run.hold_signals(), signal.signal, []
+
+        def put_back(number, handler):
+            """Put one handler back, then send SIGINT the moment its own handler is back, the others not yet."""
+            old = real(number, handler)
+            if number == signal.SIGINT and not sent:
+                sent.append(number)
+                os.kill(os.getpid(), signal.SIGINT)
+            return old
+
+        with mock.patch.object(signal, "signal", put_back), self.assertRaises(KeyboardInterrupt):
+            project_run.release_signals(noted)
+        self.assertEqual(sent, [signal.SIGINT])
+        self.assertEqual({number: signal.getsignal(number) for number in project_step.SIGNALS},
+                         dict.fromkeys(project_step.SIGNALS, stop))  # none is left on the handler that only notes
+
     def test_a_lock_naming_this_process_is_its_own_and_a_lock_of_another_live_one_is_waited_on(self):
         ctx = {"lock": os.path.join(self.folder, "p.lock")}
         project_run.take_lock(ctx)  # left by a write of this process that a signal cut off before it let go
