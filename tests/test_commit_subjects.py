@@ -10,11 +10,13 @@ import time
 import unittest
 from unittest import mock
 
-from helpers import GIT_IDENTITY, SCRIPTS, run_script
+from helpers import GIT_IDENTITY, SCRIPTS, run_script, stand_in
 
 sys.path.insert(0, SCRIPTS)
 import commit_subjects  # noqa: E402
 import loop_md  # noqa: E402
+
+POSIX_SHELL = unittest.skipIf(os.name == "nt", "needs a POSIX shell and a stand-in git found by its bare name")
 
 CONVENTIONAL = [
     "feat: add tag management",
@@ -139,7 +141,8 @@ class Subjects(Repo):
         line = out.splitlines()[0]
         escape = "\\u001b"
         shown = 200 // len(escape)
-        self.assertEqual(line, f"{self.rev()[:12]} {escape * shown}...(+{10 * 1024 * 1024 - shown} bytes)")
+        self.assertEqual(line, f"{self.rev()[:12]} {escape * shown}...(+{10 * 1024 * 1024 - shown} bytes)"
+                               f" [too long to classify: over {commit_subjects.HELD_BYTES} bytes]")
 
     def test_line_and_paragraph_separators_and_bad_bytes_print_escaped(self):
         code, out, _ = self.report("a\u2028b\u2029c")
@@ -152,6 +155,28 @@ class Subjects(Repo):
         code, out, _ = run_script("commit_subjects.py", self.repo, "--range", f"{self.base}..HEAD")
         self.assertEqual((code, self.listed(out)), (0, ["006 T05: two"]))
         self.assertIn("1 of 2 subjects", out)
+
+    def test_a_subject_over_the_held_bytes_is_listed_as_too_long_to_classify(self):
+        held = commit_subjects.HELD_BYTES
+        long_scope = "feat(" + "s" * (held - 41 - 8) + "): x"
+        wide_space = "feat(" + "s" * (held - 41 - 9) + "): \u3000"
+        code, out, _ = self.report(long_scope, wide_space, "feat(" + "s" * (held - 41 - 11) + "): x")
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 3, out)
+        for line in lines[:2]:
+            self.assertTrue(line.endswith(f" [too long to classify: over {held} bytes]"), line)
+        self.assertIn("2 of 3 subjects", lines[-1])
+
+    def test_a_cut_never_ends_inside_a_multibyte_character(self):
+        for data, kept in ((b"ab\xe2\x82", b"ab"), (b"ab\xe2\x82\xac", b"ab\xe2\x82\xac"), (b"a\xc3", b"a"),
+                           (b"a\xf0\x9f\x98", b"a"), (b"a\xf0\x9f\x98\x80", b"a\xf0\x9f\x98\x80"), (b"abc", b"abc")):
+            with self.subTest(data=data):
+                self.assertEqual(commit_subjects.whole_characters(data), kept)
+
+    def test_a_literal_backslash_prints_doubled_so_it_is_not_read_as_an_escape(self):
+        code, out, _ = self.report("a\\u001b b")
+        self.assertEqual((code, self.listed(out)), (0, ["a\\\\u001b b"]))
 
     def test_a_control_character_in_a_subject_prints_escaped(self):
         code, out, _ = self.report("bad\x1b[31m red")
@@ -205,6 +230,27 @@ class NeverRefuses(Repo):
     def test_a_missing_range_option_is_a_usage_line_not_an_error_exit(self):
         self.assert_cannot_check(run_script("commit_subjects.py", self.repo), "--range")
 
+    def test_an_abbreviated_option_is_not_taken_for_range(self):
+        self.assert_cannot_check(run_script("commit_subjects.py", self.repo, "--ran", f"{self.base}..HEAD"), "--range")
+
+    @POSIX_SHELL
+    def test_a_closed_stdout_is_a_silent_exit_0(self):
+        script = os.path.join(SCRIPTS, "commit_subjects.py")
+        for args in ([self.repo, "--range", f"{self.base}..HEAD"], []):
+            with self.subTest(args=args):
+                result = subprocess.run(["sh", "-c", '"$@" >&-', "sh", sys.executable, script, *args],
+                                        capture_output=False, stderr=subprocess.PIPE, check=False)
+                self.assertEqual((result.returncode, result.stderr), (0, b""))
+
+    @POSIX_SHELL
+    @unittest.skipUnless(os.path.exists("/dev/full"), "no /dev/full on this system")
+    def test_a_full_device_with_stderr_closed_is_exit_0(self):
+        self.commit("006 T05: two")
+        script = os.path.join(SCRIPTS, "commit_subjects.py")
+        result = subprocess.run(["sh", "-c", '"$@" >/dev/full 2>&-', "sh", sys.executable, script, self.repo,
+                                 "--range", f"{self.base}..HEAD"], check=False)
+        self.assertEqual(result.returncode, 0)
+
     def test_a_usage_error_echoes_an_argument_escaped(self):
         self.assert_cannot_check(run_script("commit_subjects.py", self.repo, "--range", "a..b", "--x\x1b\ny"),
                                  "--x\\u001b\\u000ay")
@@ -244,6 +290,73 @@ class NeverRefuses(Repo):
     def test_the_cap_and_deadline_are_the_shared_ones(self):
         self.assertIs(commit_subjects.loop_md, loop_md)
         self.assertEqual((loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS), (256 * 1024 * 1024, 120))
+
+
+FAKE_GIT = """#!{python}
+import os, sys, time
+mode = os.environ["FAKE_GIT_MODE"]
+if mode == "stdin":
+    sys.stdout.write("1" * 40 + "\\t" + sys.stdin.read() + "\\0")
+elif mode == "flood":
+    sys.stdout.write("1" * 40 + "\\tx" * 50 + "\\0")
+    sys.stdout.flush()
+    time.sleep(60)
+else:
+    time.sleep(60)
+"""
+LIMITED = """import os, sys
+sys.path.insert(0, sys.argv[1])
+import loop_md
+loop_md.MAX_GIT_BYTES, loop_md.GIT_SECONDS = int(os.environ["CAP"]), float(os.environ["SECONDS"])
+import commit_subjects
+sys.exit(commit_subjects.main(sys.argv[2:]))
+"""
+
+
+@POSIX_SHELL
+class Child(Repo):
+    """How git is run: its environment, its stdin, its deadline, and an end when the output passes the cap."""
+
+    def setUp(self):
+        """Put a stand-in git in a folder that can go first on PATH."""
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        stand_in(folder.name, "git", FAKE_GIT)
+        self.path = folder.name + os.pathsep + os.environ["PATH"]
+
+    def limited(self, mode, cap, seconds):
+        """Run main with the stand-in git, a cap and a deadline; return (exit code, stdout, seconds taken)."""
+        env = {**os.environ, "PATH": self.path, "FAKE_GIT_MODE": mode, "CAP": str(cap), "SECONDS": str(seconds)}
+        started = time.monotonic()
+        result = subprocess.run([sys.executable, "-c", LIMITED, SCRIPTS, self.repo, "--range", "a..b"], env=env,
+                                capture_output=True, text=True, timeout=60, check=False)
+        return result.returncode, result.stdout, time.monotonic() - started
+
+    def test_git_variables_of_the_caller_do_not_redirect_the_read(self):
+        self.commit("006 T05: mine")
+        with tempfile.TemporaryDirectory() as other:
+            subprocess.run(["git", "init", "-q", other], check=True, capture_output=True)
+            code, out, _ = run_script("commit_subjects.py", self.repo, "--range", f"{self.base}..HEAD",
+                                      env={"GIT_DIR": os.path.join(other, ".git")})
+        self.assertEqual((code, self.listed(out)), (0, ["006 T05: mine"]))
+
+    def test_git_gets_no_stdin_of_the_caller(self):
+        code, out, _ = run_script("commit_subjects.py", self.repo, "--range", "a..b", stdin="feat: from stdin",
+                                  env={"PATH": self.path, "FAKE_GIT_MODE": "stdin"})
+        self.assertEqual((code, out), (0, "1" * 12 + " \n1 of 1 subjects in a..b are not Conventional Commits headers\n"))
+
+    def test_output_over_the_cap_ends_git_at_once(self):
+        code, out, took = self.limited("flood", 10, 30)
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"^cannot check: .*over 0 MB\n$")
+        self.assertLess(took, 10)
+
+    def test_a_git_that_never_ends_is_ended_at_the_deadline(self):
+        code, out, took = self.limited("silent", 1024, 1)
+        self.assertEqual(code, 0)
+        self.assertRegex(out, r"^cannot check: .*took over 1.0 s\n$")
+        self.assertLess(took, 10)
 
 
 class Types(Repo):

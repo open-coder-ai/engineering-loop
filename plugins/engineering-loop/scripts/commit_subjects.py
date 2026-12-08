@@ -36,14 +36,16 @@ class Parser(argparse.ArgumentParser):
 
 
 def shown(text, limit=None):
-    """Return (text with control, format, separator and undecodable characters escaped, raw characters used).
+    """Return (text with backslash, control, format, separator and undecodable characters escaped, characters used).
 
     With a limit, stop before the escaped text would pass it.
     """
     pieces, size, used = [], 0, 0
     for char in text:
         code = ord(char)
-        if 0xDC80 <= code <= 0xDCFF:
+        if char == "\\":
+            piece = "\\\\"
+        elif 0xDC80 <= code <= 0xDCFF:
             piece = f"\\x{code - 0xDC00:02x}"
         elif char == "\n" or unicodedata.category(char) in ESCAPED:
             piece = f"\\u{code:04x}"
@@ -65,6 +67,8 @@ def one_line(message):
 def report(lines):
     """Write the lines to stdout unbuffered; a closed reader or a write error ends the run with exit 0."""
     data = "".join(line + "\n" for line in lines)
+    if sys.stdout is None:
+        return
     try:
         descriptor = sys.stdout.fileno()
     except (AttributeError, OSError, ValueError):
@@ -82,7 +86,7 @@ def report(lines):
         try:
             sys.stderr.write(f"cannot check: cannot write the report: {error.strerror or error}\n")
             sys.stderr.flush()
-        except (OSError, ValueError):
+        except (AttributeError, OSError, ValueError):
             pass
         raise SystemExit(0) from None
 
@@ -187,6 +191,20 @@ def scan(repo, argv, each):
         raise ValueError(f"{command}: {message}")
 
 
+def whole_characters(data):
+    """Return the bytes without a UTF-8 character cut off at their end."""
+    end = len(data)
+    start = end
+    while start > 0 and end - start < 3 and data[start - 1] & 0xC0 == 0x80:
+        start -= 1
+    if start > 0 and data[start - 1] >= 0xC0:
+        lead = data[start - 1]
+        need = 2 if lead < 0xE0 else 3 if lead < 0xF0 else 4
+        if end - (start - 1) < need:
+            return data[:start - 1]
+    return data
+
+
 def run(repo, span):
     """Print each non-conforming subject in the range as it is read, then a count or `cannot check` line."""
     try:
@@ -198,16 +216,19 @@ def run(repo, span):
     counts, batch = [0, 0], []
 
     def each(held, size):
-        """Classify one record and queue its line when it is listed."""
-        sha, _, subject = held.decode("utf-8", errors="surrogateescape").partition("\t")
+        """Classify one record and queue its line when it is listed; a record over HELD_BYTES is not classified."""
+        whole = size <= len(held)
+        sha, _, subject = (held if whole else whole_characters(held)).decode(
+            "utf-8", errors="surrogateescape").partition("\t")
         counts[0] += 1
-        if pattern.match(subject):
+        if whole and pattern.match(subject):
             return
         counts[1] += 1
         text, used = shown(subject, SHOWN_CHARS)
         rest = size - len(sha.encode("utf-8", errors="surrogateescape")) - 1
         rest -= len(subject[:used].encode("utf-8", errors="surrogateescape"))
-        batch.append(f"{shown(sha)[0][:12]} {text}" + (f"...(+{rest} bytes)" if rest > 0 else ""))
+        line = f"{shown(sha)[0][:12]} {text}" + (f"...(+{rest} bytes)" if rest > 0 else "")
+        batch.append(line if whole else f"{line} [too long to classify: over {HELD_BYTES} bytes]")
         if len(batch) >= 256:
             report(batch)
             batch.clear()
@@ -225,7 +246,7 @@ def run(repo, span):
 def main(argv=None):
     """Report the range's non-conforming subjects; return 0."""
     console_replace()
-    parser = Parser(description=__doc__.splitlines()[0])
+    parser = Parser(description=__doc__.splitlines()[0], allow_abbrev=False)
     parser.add_argument("repo", help="the git repository to read")
     parser.add_argument("--range", required=True, dest="span", metavar="BASE..HEAD", help="the commits to read")
     args = parser.parse_args(argv)
