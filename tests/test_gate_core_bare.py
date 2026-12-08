@@ -49,7 +49,7 @@ ORDINARY = ("git status", "git log --oneline", "git diff", "git diff --stat", "g
             "git rev-parse --is-bare-repository", "git rev-parse --show-toplevel", "git rev-parse --git-dir",
             "git ls-files", "git remote -v", "git stash list", "git tag --list", "git blame README.md",
             "git config --file /tmp/other.cfg user.name x", 'git config user.name "$NAME"', "git config --get core.${K}",
-            'git config "$K"', "git config --rename-section user.x user.y", "ls | xargs -n1 git config --get",
+            "git config --rename-section user.x user.y", "ls | xargs -n1 git config --get",
             "ls | xargs -n1 git config --list", "git -c http.proxy=x status",
             "git config --get-regexp 'core\\..*'", "git config --file /tmp/other.cfg --rename-section a b",
             "GIT_PAGER=cat git log", "ls", "cat README.md", "grep -rn bare README.md", "echo core.bare",
@@ -71,6 +71,43 @@ BUILT = ("git config core.${K:-bare} true", "git config core.${K} true", "git co
 INCLUDES = ("git -c include.path=/tmp/x.cfg status", "git -c includeIf.gitdir:/a/.path=/x status",
             "git -c INCLUDE.PATH=/x log", "git -cinclude.path=/x log",
             "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=include.path GIT_CONFIG_VALUE_0=/x git status")
+# Round 5 (review-273r4): the hook cwd is outside the repo and the key or the option is not in the words, or an
+# environment variable names the file --global or --system writes. {F} is the repo's own config file.
+UNREAD = ("echo core.bare true | xargs git config --file {F}", "xargs git config --file {F} <<<'core.bare true'",
+          "echo core.bare true | xargs -n2 git config -f {F}", "git config --file {F} $(echo core.bare) true",
+          "A=\"--file {F}\"; git config $A core.bare true", "git config $(echo --file) {F} core.bare true",
+          "git config --fil$(echo e) {F} core.bare true", "git config --file {F} core.b*re true",
+          "git config --file {F} core.{{bare,x}} true", "git config --file {F} core.b[a]re true",
+          "git config $K core.bare true", "git config --file {F} --rename-section core.x ${{C:-core}}",
+          "printf 'core.bare\\ntrue\\n' | parallel -N2 git config --file {F}")
+ENV = ("GIT_CONFIG_GLOBAL={F} git config --global core.bare true", "GIT_CONFIG_SYSTEM={F} git config --system core.bare true",
+       "export GIT_CONFIG_GLOBAL={F}; git config --global core.bare true",
+       "env GIT_CONFIG_GLOBAL={F} git config --global core.bare true",
+       "GIT_CONFIG_SYSTEM={F} git config --system --unset core.bare",
+       "GIT_CONFIG_GLOBAL={F} git config --global --replace-all core.bare true")
+# What the reviewer's 45 ordinary commands were is not in the notes (its list c4 was not kept): these are 45 of the
+# kinds it names, a file read, an other-key write, a lone key, and a variable or a substitution in the VALUE.
+REVIEW_45 = (
+    "git config --file {F} --get core.bare", "git config --file {F} --get-all core.bare", "git config --file {F} --list",
+    "git config --file {F} -l", "git config --file {F} core.bare", "git config --file {F} user.name",
+    "git config --file {F} --get-regexp 'core.*'", "git config -f {F} --get user.name", "git config --file={F} --list",
+    "git config --file {F} --name-only --list", "git config --file {F} --show-origin --list",
+    "git config --file {F} user.name x", "git config --file {F} user.email a@b.c", "git config --file {F} core.autocrlf true",
+    "git config --file {F} --unset user.name", "git config --file {F} --add remote.x.fetch y",
+    "git config --file {F} alias.st status", "git config --file {F} pull.rebase false",
+    "git config --file {F} init.defaultBranch main", "git config --file {F} color.ui auto",
+    "git config --file {F} --bool user.useConfigOnly true", "git config -f {F} --type=bool core.filemode false",
+    "git config --file {F} --rename-section user.x user.y", "git config --file {F} --remove-section nothere",
+    "git config user.name", "git config user.name x", "git config user.email test@example.com",
+    "git config --get user.name", "git config --list", "git config --get-regexp 'user.*'",
+    "git config core.autocrlf true", "git config --local user.name x", "git config --file /tmp/other.cfg user.name x",
+    'git config user.name "$NAME"', "git config user.name $NAME", 'git config user.email "$EMAIL"',
+    "git config --file {F} user.name \"$NAME\"",
+    'git config --file "$F" user.name x', "git config --file=$F user.name x", "git config alias.st 'status -s'",
+    "git config --get core.${{K}}", "git config --file {F} --get core.${{K}}", "git config --file {F} --get \"$KEY\"",
+    "git config -f .gitmodules submodule.sub.url x", "git config --file {F} -z --list")
+# The ones the loop repo's own rules refuse from the repo's folder (they did at 75a4673 too), asked from outside only.
+REVIEW_REPO_REFUSED = ("git config user.name \"$(git config user.name)\"", "git config user.email $(whoami)@x")
 # Each ordinary command, plain and under the three wrappers the review's rows used.
 FORMS = (lambda command: command, lambda command: f"ls && {command}", lambda command: f"sh -c {shlex.quote(command)}",
          lambda command: f"cd . && {command}")
@@ -242,12 +279,58 @@ class CoreBare(RepoCase):
             for cwd in (self.repo, self.deep, *OUTSIDE):
                 with self.subTest(command=command, cwd=cwd):
                     self.assertNotIn(REFUSAL, self.ask(command, cwd) or "", command)
-        # A name built at run time that cannot spell core stays allowed where the loop has no say (in a loop repo any
-        # key built at run time is refused, as since round 2).
+        # Round 5 flips these two: a key or section built at run time is refused from every folder, whatever it can
+        # spell (the gate cannot read it), while the value stays free.
         for command in (f"git config --file {T}/o user.${{K}} x", f"git config --file {T}/o --rename-section a${{X}} b"):
             for cwd in OUTSIDE:
                 with self.subTest(command=command, cwd=cwd):
-                    self.assertNotIn(REFUSAL, self.ask(command, cwd) or "", command)
+                    self.assertIn("built at run time", self.ask(command, cwd) or "", command)
+
+    def test_round_5_a_key_or_option_built_at_run_time_is_refused_from_every_folder(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in UNREAD:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.format(F=config), cwd), f"allowed: {command}")
+
+    def test_round_5_the_refusal_names_the_word_it_could_not_read(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command, word in (("git config --file {F} $(echo core.bare) true", "$"), ("git config $(echo --file) {F} x y", "$"),
+                              ("git config --fil$(echo e) {F} core.bare true", "--fil$"),
+                              ("git config --file {F} core.b*re true", "core.b*re")):
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    reason = self.ask(command.format(F=config), cwd)
+                    self.assertIn("built at run time", reason)
+                    self.assertIn(word, reason)
+
+    def test_round_5_an_environment_file_for_global_or_system_is_refused_from_every_folder(self):
+        config = os.path.join(self.repo, ".git", "config")
+        for command in ENV:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertIsNotNone(self.ask(command.format(F=config), cwd), f"allowed: {command}")
+
+    def test_round_5_a_global_write_of_core_bare_without_the_variable_is_not_a_new_refusal_outside(self):
+        for command in ("git config --global user.name x", "GIT_CONFIG_GLOBAL=/tmp/g.cfg git config --global user.name x"):
+            for cwd in OUTSIDE:
+                with self.subTest(command=command, cwd=cwd):
+                    self.assertNotIn("built at run time", self.ask(command, cwd) or "")
+
+    def test_round_5_ordinary_config_commands_are_not_refused_and_values_stay_free(self):
+        """Reconstructed from the review's kinds (45): 0 refused, from the repo folder, below it and from outside."""
+        config = os.path.join(self.repo, ".git", "config")
+        asked = 0
+        for command in REVIEW_45:
+            for cwd in (self.repo, self.deep, *OUTSIDE):
+                said = self.ask(command.format(F=config), cwd)
+                asked += 1
+                self.assertIsNone(said, f"refused: {command} in {cwd}")
+        for command in REVIEW_REPO_REFUSED:
+            for cwd in OUTSIDE:
+                self.assertIsNone(self.ask(command, cwd), command)
+                asked += 1
+        print(f"round 5 ordinary: {len(REVIEW_45) + len(REVIEW_REPO_REFUSED)} commands, {asked} asked, 0 refused", file=sys.stderr)
 
     def test_a_section_renamed_into_or_out_of_core_is_refused(self):
         self.refused_in(RENAMES)

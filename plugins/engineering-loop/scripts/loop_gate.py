@@ -208,6 +208,13 @@ BARE_REFUSAL = ("setting core.bare makes git judge a loop repo's folder as a bar
                 "no repo of the loop: only a person sets it.")
 INCLUDE_REFUSAL = ("git -c include.path (or includeIf) reads settings from a file the gate does not read, which can "
                    "set core.bare: in a loop repo only a person includes a file.")
+CONFIG_UNREAD_REFUSAL = ("git config: the word {word} of its options or key is built at run time (a variable, a "
+                         "substitution, a glob or a brace), so the gate cannot tell which setting it writes, core.bare "
+                         "among them. Write the option and the key out; a variable in the value is fine.")
+CONFIG_ENV_REFUSAL = ("git config {scope} core.bare with {name} set in the same command writes a file the gate does "
+                      "not read, and may set core.bare in a loop repo: only a person sets it.")
+CONFIG_SCOPE_ENV = {"global": "GIT_CONFIG_GLOBAL", "system": "GIT_CONFIG_SYSTEM"}
+UNREAD_WORD = re.compile(r"[$`{*?\[]")  # a run-time part or a glob in an option or a key
 STDIN_CONFIG_REFUSAL = ("git config run by xargs or parallel takes its key and value from stdin, where the gate cannot "
                         "read them (core.bare is one a loop repo's agent does not set): write the command out.")
 OUTPUT_WORDS = ("diff", "log", "show")
@@ -2206,6 +2213,26 @@ def writes_config(args):
     return gate_config.writes(gate_config.parse(args))
 
 
+def config_unread_word(args):
+    """Return the first word of a git config command's options or key (or sections) that is built at run time, else
+    ''; none for a plain read (--get*, --list, or one key with no value), whose words may be anything.
+
+    The value of the key is free: `git config user.name "$NAME"` passes. An option's value is free too (--file "$F").
+    """
+    parsed = gate_config.parse(args)
+    if parsed.action in ("get", "list") or parsed.action is None and len(parsed.names) == 1 \
+            and not UNREAD_WORD.search(parsed.names[0]):
+        return ""
+    for token in args:
+        if token == "--":
+            break
+        if token.startswith("-") and UNREAD_WORD.search(token.partition("=")[0]):
+            return token
+    odd = next(iter(parsed.unreadable), "")
+    keys = parsed.names[:2] if parsed.action == "rename-section" else parsed.names[:1]
+    return odd or next((name for name in keys if UNREAD_WORD.search(name)), "")
+
+
 def could_be_core(name, whole):
     """Say whether a name that holds a run-time part (a variable, a substitution, a brace) can spell `whole`: the
     literal text before the first such part must begin it (core.${K} can be core.bare, user.${K} cannot)."""
@@ -3101,7 +3128,7 @@ class Judge:
             elif tokens[0] == STDIN_PUSH:
                 found += [gate_push.STDIN] if known(folder) else []
             elif tokens[0] == STDIN_CONFIG:
-                found += [STDIN_CONFIG_REFUSAL] if judges_config(folder) else []
+                found += [STDIN_CONFIG_REFUSAL]
             elif tokens[0] == XARGS_SHELL:
                 found += [f"{UNREADABLE} (xargs runs a shell or eval on input the gate does not read)."] if judges(
                     folder) else []
@@ -3463,6 +3490,9 @@ class Judge:
                 return found
         bare = []
         if word == "config":
+            unread_word = config_unread_word(args)
+            if unread_word:
+                return [CONFIG_UNREAD_REFUSAL.format(word=unread_word)]
             keys = config_pairs(args)
             if writes_config(args) and keys and PUSH_CONFIG.match(keys[0]) \
                     and judges_config(target if resolved else folder):
@@ -3470,6 +3500,11 @@ class Judge:
             found_bare, sure_bare, filed_bare = bare_write(args)
             if found_bare and (judges_config(target if resolved else folder) or filed_bare and sure_bare):
                 bare = [BARE_REFUSAL]  # added to what the other rules find, so the project rule still answers too
+            set_here = {setting.partition("=")[2] for flag, setting in option_pairs(options)
+                        if flag == "-c" and setting.startswith("engineeringloop.envset=")}
+            for scope in gate_config.parse(args).scopes:  # GIT_CONFIG_GLOBAL=f git config --global core.bare true
+                if found_bare and sure_bare and CONFIG_SCOPE_ENV.get(scope) in set_here:
+                    return [CONFIG_ENV_REFUSAL.format(scope=f"--{scope}", name=CONFIG_SCOPE_ENV[scope])]
             defined = config_alias(args)
             if defined:
                 self.git_aliases[defined[0]] = defined[1]
