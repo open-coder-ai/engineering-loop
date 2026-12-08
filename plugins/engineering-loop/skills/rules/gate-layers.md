@@ -261,13 +261,16 @@ Each class of evasion found in the review rounds that is still open, once, with 
     writers wait; readers take none (`symbolic-ref` is a reader in its read form, one name and no `-d`/`-m`, and takes the lock when it writes HEAD). The wait counts against the
     caller's own time limit (a call with no timeout at all waits at most 900 s, and a line on stderr names the lock file
     after 2 s of waiting and every 30 s after) (the gate's clock, a preflight call's `timeout`, a git call's limit) and ends in a timeout, not
-    a hang. Caveats: with a relative `ENGINEERING_LOOP_HOME` there is one lock folder per working directory, so two
+    a hang; the earliest of the nested deadlines counts, and when the one that ran out is the gate's own, the hook
+    refuses the command (a question that swallows the timeout as "no answer" never reads as an allow). Caveats: with a relative `ENGINEERING_LOOP_HOME` there is one lock folder per working directory, so two
     sessions in different directories do not exclude each other; on Windows no lock is taken; lock files are never
     removed; a lock file that cannot be opened is a refusal naming it; `SQUASH_MSG` is not carried back from the private
     folder; a specs write by an agent session that does not go through the loop's own git (native git in a script)
     takes no lock. A real `index.lock` in the git folder refuses a command that changes the index, with
-    git's own message; `reset --soft` and `clean -n` are not refused, and a `merge` that turns out to change nothing is
-    (the limit: the loop cannot tell it from one that writes without running it). A work-tree file that was not 0644 or 0755 (a 0444 file) gets its mode back when a command is
+    git's own message; a `reset` whose mode (the last of `--soft`, `--mixed`, `--hard`, `--merge`, `--keep` before a `--`)
+    is `--soft` is not refused, `clean` never is (git's own `clean` takes no index lock), and a `merge` that turns out to
+    change nothing is (the limit: the loop cannot tell it from one that writes without running it). The read form of
+    `symbolic-ref` is one name (what follows a `--` is a name, never an option); any other form takes the lock. A work-tree file that was not 0644 or 0755 (a 0444 file) gets its mode back when a command is
     rolled back. Ref names are carried exactly as git's own ref-name rules accept them (`fix#123`, `a=b`, non-ASCII), never
     a name with `..`, a leading dot, `.lock`, a control character or a space; a name the loop cannot carry refuses before
     git runs. The repository format (version, `extensions.*`) is the one thing the private `config` file carries
@@ -315,7 +318,9 @@ Each class of evasion found in the review rounds that is still open, once, with 
     reported by git there; ACCEPTED EXPOSURE, not closed (owner decision): a filter planted in a nested repository's
     config inside a session's own work checkout runs through the loop's `status` and `diff` there, as it runs for the
     session's own commands; the refusal is for the specs repo and verify checkouts, where the loop does not trust the
-    checkout; the user's own linked worktree and `--separate-git-dir` checkout run like any other work checkout), an uninitialised one (a submodule never cloned) as well as one
+    checkout; the user's own linked worktree and `--separate-git-dir` checkout run like any other work checkout, unless their git
+    folder is, or is inside, a specs repo or a recorded verify checkout: then the loop refuses it, as it refuses a work
+    tree whose `.git` names one of those), an uninitialised one (a submodule never cloned) as well as one
     with a repository in it, because telling them apart means reading the work tree, which a writer can change, so a changed submodule is never
     reported clean (a refusal, not a wrong answer: a repository with a registered submodule gets no `status` from the
     loop's readers). A writer on the

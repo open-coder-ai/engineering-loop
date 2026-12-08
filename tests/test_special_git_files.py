@@ -1246,14 +1246,14 @@ class Regressions(Special):
         self.plain(work, "status", "--porcelain")  # native git runs it too: the premise of the line in the rules
         self.assertTrue(os.path.exists(marker), "native git did not run the nested filter: the test has no premise")
         os.remove(marker)
-        write(nested, "part.txt", "three\n")
+        write(nested, "part.txt", "tw1\n")  # the same length as the committed text: git hashes it, so the filter runs
         loop_git.git(work, "status", "--porcelain")
         self.assertTrue(os.path.exists(marker), "the user's own checkout reads a changed submodule as git does")
         os.remove(marker)
         untrusted = self.prepare()
         self.plant_filter(os.path.join(untrusted, "component"), marker)
         self.plain(untrusted, "add", "component")
-        write(os.path.join(untrusted, "component"), "part.txt", "two\n")
+        write(os.path.join(untrusted, "component"), "part.txt", "tw2\n")
         self.assertEqual(self.ask(untrusted, "status", "--porcelain"), "refused")
         self.assertFalse(os.path.exists(marker), "a planted nested config ran in an untrusted checkout")
 
@@ -1306,10 +1306,14 @@ class Regressions(Special):
         lock = os.path.join(checkout, ".git", "index.lock")
         write(os.path.join(checkout, ".git"), "index.lock", "")
         try:
-            for args in (("reset", "--soft", "HEAD"), ("clean", "-n"), ("clean", "--dry-run")):
+            for args in (("reset", "--soft", "HEAD"), ("reset", "--so", "HEAD"), ("clean", "-n"), ("clean", "-fd"),
+                         ("reset", "--hard", "--soft"), ("reset", "--mixed", "--soft", "HEAD")):
                 with self.subTest(runs=args):
                     self.assertEqual(self.ask(checkout, *args), 0)
-            for args in (("add", "-A"), ("reset", "--hard"), ("merge", "-q", "HEAD")):
+            for args in (("add", "-A"), ("reset", "--hard"), ("merge", "-q", "HEAD"), ("reset", "--soft", "--hard"),
+                         ("reset", "--soft", "--hard", "HEAD~1"), ("reset", "--soft", "--mixed"),
+                         ("reset", "--soft", "--merge"), ("reset", "--soft", "--keep"), ("reset", "--", "--soft"),
+                         ("reset", "-q", "--", "--soft"), ("reset", "HEAD", "--", "--soft")):
                 with self.subTest(refused=args):
                     self.assertEqual(self.ask(checkout, *args), "refused")
         finally:
@@ -1326,6 +1330,166 @@ class Regressions(Special):
             self.assertLess(time.monotonic() - began, 3)
         finally:
             os.close(descriptor)
+
+    def test_symbolic_ref_forms_that_write_are_never_taken_for_the_read_form(self):
+        reads = (("HEAD",), ("-q", "HEAD"), ("--short", "HEAD"), ("--", "HEAD"), ("-q", "--", "HEAD"))
+        writes = (("--", "--", "HEAD"), ("--", "--short", "HEAD"), ("--", "-q", "HEAD"),
+                  ("--", "--short", "refs/heads/other"), ("--short", "--", "--", "refs/heads/other"),
+                  ("--", "--quiet", "refs/heads/other"), ("--no-recurse", "--", "--recurse", "HEAD"),
+                  ("--", "--no-recurse", "refs/heads/other"), ("-q", "--", "--", "refs/heads/other"),
+                  ("--", "-q", "refs/heads/other"), ("--", "--", "refs/heads/other"), ("HEAD", "refs/heads/x"),
+                  ("-d", "HEAD"), ("-m", "x", "HEAD", "refs/heads/x"))
+        for args in reads:
+            with self.subTest(read=args):
+                self.assertTrue(loop_paths.is_read_form("symbolic-ref", ["git", "symbolic-ref", *args]))
+        for args in writes:
+            with self.subTest(write=args):
+                self.assertFalse(loop_paths.is_read_form("symbolic-ref", ["git", "symbolic-ref", *args]))
+        checkout = self.prepare()
+        descriptor = self.held_lock(checkout)
+        try:
+            code, text = preflight.run(["git", "symbolic-ref", "--", "--short", "refs/heads/other"], checkout, timeout=2)
+            self.assertIsNone(code, text)
+        finally:
+            os.close(descriptor)
+
+    def hook_answer_with_the_clock_spent_before_question(self, command, checkout, number):
+        """Return (the hook's refusal or "", the number of git questions) for a command when the gate's clock runs out
+        just before the `number`-th git question (0: it never does)."""
+        import contextlib
+        import io
+        import json
+        import loop_gate
+        calls, original = [0], loop_paths.run_in
+
+        def counting(*args, **kwargs):
+            calls[0] += 1
+            if calls[0] == number:
+                past = time.monotonic() - 1
+                loop_gate.CLOCK["deadline"] = past
+                loop_paths.DEADLINE[0] = past
+            return original(*args, **kwargs)
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": command},
+                   "cwd": checkout}
+        out = io.StringIO()
+        try:
+            with mock.patch.object(loop_paths, "run_in", counting), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                    contextlib.redirect_stdout(out):
+                loop_gate.hook()
+        finally:
+            loop_paths.DEADLINE.clear()
+        return (json.loads(out.getvalue())["permissionDecisionReason"] if out.getvalue().strip() else ""), calls[0]
+
+    def test_a_gate_whose_clock_runs_out_before_any_question_never_allows_what_it_denies_with_its_full_time(self):
+        checkout = self.prepare()
+        commands = (f"git -C {checkout} symbolic-ref HEAD refs/heads/x", f"git -C {checkout} symbolic-ref -- HEAD refs/heads/x",
+                    f"git -C {checkout} symbolic-ref -d -- HEAD", f"git -C {checkout} branch -f main HEAD~0",
+                    f"cd {checkout} && git symbolic-ref -- HEAD refs/heads/x")
+        for command in commands:
+            full, questions = self.hook_answer_with_the_clock_spent_before_question(command, checkout, 0)
+            self.assertTrue(full, f"the full budget must deny {command}")
+            for number in range(1, questions + 2):
+                with self.subTest(command=command, spent_before_question=number):
+                    answer, _ = self.hook_answer_with_the_clock_spent_before_question(command, checkout, number)
+                    self.assertTrue(answer, "a spent clock must never read as an allow")
+
+    def test_a_hook_whose_question_swallowed_the_spent_clock_denies_instead_of_allowing(self):
+        import contextlib
+        import io
+        import json
+        import loop_gate
+        checkout = self.prepare()
+
+        def judged(command, repo):
+            past = time.monotonic() - 1
+            loop_gate.CLOCK["deadline"] = past
+            loop_paths.DEADLINE[0] = past
+            try:  # as gate_trust, gate_project_state and the others do: no answer is no finding
+                loop_paths.run_in(checkout, ["status"], capture_output=True, check=False)
+            except subprocess.SubprocessError:
+                pass
+            return ""
+        payload = {"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                   "tool_input": {"command": f"git -C {checkout} symbolic-ref HEAD refs/heads/x"}, "cwd": checkout}
+        out = io.StringIO()
+        try:
+            with mock.patch.object(loop_gate, "judged", judged), mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), \
+                    contextlib.redirect_stdout(out):
+                loop_gate.hook()
+        finally:
+            loop_paths.DEADLINE.clear()
+        self.assertIn("ran out of time", json.loads(out.getvalue())["permissionDecisionReason"])
+
+    def test_a_deadline_that_ran_out_in_a_question_marks_the_gates_clock_whatever_swallows_the_exception(self):
+        import loop_gate
+        checkout = self.prepare()
+        with loop_gate.within(0.2) as clock:
+            time.sleep(0.4)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                loop_paths.run_in(checkout, ["status"], capture_output=True, check=False)
+            self.assertTrue(clock["expired"])
+        self.assertEqual(loop_paths.ON_EXPIRY, [])
+
+    def fingerprint(self, *folders):
+        """Return a digest of every file below the folders (names and bytes), to see whether anything was written."""
+        import hashlib
+        digest = hashlib.sha256()
+        for folder in folders:
+            for where, names, files in sorted(os.walk(folder)):
+                names.sort()
+                for name in sorted(files):
+                    path = os.path.join(where, name)
+                    digest.update(path.encode())
+                    if not os.path.islink(path):
+                        with open(path, "rb") as handle:
+                            digest.update(handle.read())
+        return digest.hexdigest()
+
+    def test_a_work_tree_outside_a_protected_repository_never_reaches_its_git_folder_through_the_lenient_runners(self):
+        specs, checkout = self.specs, self.prepare()
+        if self.plain(specs, "rev-parse", "--verify", "HEAD", check=False).returncode != 0:
+            write(specs, "status.json", "{}\n")
+            self.plain(specs, "add", "status.json")
+            self.plain(specs, "commit", "-qm", "s")
+        protected = (os.path.join(specs, ".git"), os.path.join(checkout, ".git"))
+        outside = []
+
+        def folder(name):
+            place = os.path.join(self.scratch, name)
+            os.makedirs(place)
+            return place
+        for number, (kind, target) in enumerate((("worktree", specs), ("worktree", checkout))):
+            place = os.path.join(self.scratch, f"linked-{number}")
+            self.plain(target, "worktree", "add", "-q", "-b", f"wt{number}", place)
+            outside.append((f"linked worktree of {os.path.basename(target)}", place))
+        for number, target in enumerate(protected):
+            place = folder(f"gitfile-{number}")
+            write(place, ".git", f"gitdir: {target}\n")
+            outside.append((f"gitfile naming {target}", place))
+        place = folder("commondir")
+        os.makedirs(os.path.join(place, ".git"))
+        write(os.path.join(place, ".git"), "HEAD", "ref: refs/heads/main\n")
+        write(os.path.join(place, ".git"), "commondir", os.path.join(specs, ".git") + "\n")
+        outside.append(("a .git folder with a commondir in the specs repo", place))
+        admin = os.path.join(specs, ".git", "worktrees", "hand")
+        os.makedirs(admin)
+        write(admin, "HEAD", "ref: refs/heads/main\n")
+        write(admin, "commondir", "../..\n")
+        write(admin, "gitdir", os.path.join(self.scratch, "hand", ".git") + "\n")
+        place = folder("hand")
+        write(place, ".git", f"gitdir: {admin}\n")
+        outside.append(("a hand-made worktree admin folder", place))
+        before = self.fingerprint(*protected)
+        argvs = (["status", "--short"], ["commit", "--allow-empty", "-qm", "x"], ["symbolic-ref", "HEAD", "refs/heads/planted"],
+                 ["branch", "-f", "planted2", "HEAD"], ["add", "-A"], ["reset", "--hard"], ["config", "core.x", "1"])
+        for label, place in outside:
+            for argv in argvs:
+                with self.subTest(presentation=label, argv=argv):
+                    code, text = preflight.run(["git", "-c", "user.name=T", "-c", "user.email=t@e.x", *argv], place, timeout=30)
+                    self.assertIsNone(code, text)
+                    with self.assertRaises(SystemExit):
+                        loop_git.git(place, *argv)
+        self.assertEqual(self.fingerprint(*protected), before)
 
     def test_two_hundred_calls_leave_the_process_with_the_same_open_files(self):
         checkout = self.prepare()

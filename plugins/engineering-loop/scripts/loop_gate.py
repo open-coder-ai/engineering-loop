@@ -311,12 +311,21 @@ class within:
         self.before = subprocess.run
         CLOCK.update(deadline=time.monotonic() + self.seconds, expired=False)
         loop_paths.DEADLINE.append(CLOCK["deadline"])  # the lock waits and snapshots of the questions count too
+        loop_paths.ON_EXPIRY.append(self.mark)
         subprocess.run = run_in_time
         return CLOCK
+
+    @staticmethod
+    def mark(until):
+        """Note that the hook's own time is spent when the deadline that ran out is the hook's (a question that swallows
+        the TimeoutExpired as "no answer" must not read as an answer)."""
+        if CLOCK["deadline"] is not None and until >= CLOCK["deadline"]:
+            CLOCK["expired"] = True
 
     def __exit__(self, *_):
         """Put subprocess.run back and stop the clock."""
         subprocess.run = self.before
+        loop_paths.ON_EXPIRY.remove(self.mark)
         loop_paths.DEADLINE.pop()
         CLOCK.update(deadline=None, expired=False)
 
@@ -4818,6 +4827,9 @@ def hook_event_judged():
                           "it refuses; run it again, or ask a person.")
             if not reason and tool in (None, "Bash"):
                 reason = person_step_answer(payload, command, repo)
+            if not reason and CLOCK["expired"]:  # a question that ran out of time is no answer to allow on
+                reason = ("Engineering loop: refused. The gate ran out of time while it checked this command. Where "
+                          "the loop judges commits, what it cannot check it refuses; run it again, or ask a person.")
     except Exception as error:  # noqa: BLE001 - the clock or the first look failed
         reason = f"Engineering loop: refused. The gate failed before it could look ({type(error).__name__}: {error})."
     if reason:

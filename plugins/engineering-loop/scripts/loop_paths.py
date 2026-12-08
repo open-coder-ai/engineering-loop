@@ -1005,9 +1005,16 @@ def time_left(default):
     return default if not DEADLINE else max(DEADLINE[-1] - time.monotonic(), 0.001)
 
 
+ON_EXPIRY = []  # callables told the deadline that ran out, before the TimeoutExpired is raised (the gate's clock)
+
+
 def check_deadline():
-    """Raise subprocess.TimeoutExpired when the call being run has used all its time (snapshot, git and sync-back)."""
-    if DEADLINE and time.monotonic() > DEADLINE[-1]:
+    """Raise subprocess.TimeoutExpired when the call being run has used all its time (snapshot, git and sync-back); the
+    earliest of the nested deadlines counts, and whoever set it is told first (a caller that swallows the exception
+    still knows its own time is spent)."""
+    if DEADLINE and time.monotonic() > min(DEADLINE):
+        for hook in list(ON_EXPIRY):
+            hook(min(DEADLINE))
         raise subprocess.TimeoutExpired("git", 0)
 
 
@@ -1121,39 +1128,47 @@ READERS = frozenset({"status", "diff", "log", "show", "rev-parse", "rev-list", "
 
 
 INDEX_WRITERS = frozenset({"add", "commit", "checkout", "switch", "restore", "reset", "rm", "mv", "merge", "pull",
-                           "rebase", "cherry-pick", "revert", "stash", "apply", "am", "clean", "read-tree",
-                           "update-index"})
+                           "rebase", "cherry-pick", "revert", "stash", "apply", "am", "read-tree", "update-index"})
 MOVERS = frozenset({"checkout", "switch", "restore", "reset", "merge", "pull", "rebase", "cherry-pick", "revert", "am"})
-SYMBOLIC_READ_OPTIONS = ("-q", "--quiet", "--short", "--recurse", "--no-recurse", "--")
+SYMBOLIC_READ_OPTIONS = ("-q", "--quiet", "--short", "--recurse", "--no-recurse")
 WAIT_NOTICE, WAIT_AGAIN = 2.0, 30.0  # seconds of waiting for the lock before one line says so, then how often
 
 
+RESET_MODES = ("--soft", "--mixed", "--hard", "--merge", "--keep")
+
+
 def writes_index(word, argv):
-    """Return whether a command may take git's `index.lock`: the index-changing ones, less the forms that never write it
-    (`reset --soft`, `clean -n`/`--dry-run`). A `merge` that turns out to be a no-op is not told apart from one that
-    writes, so a real lock refuses it as well (the limit is in the rules)."""
+    """Return whether a command may take git's `index.lock`: the index-changing ones, less `reset --soft`, which never
+    writes the index. The mode is the one git takes: the last of --soft, --mixed, --hard, --merge, --keep before a `--`
+    (nothing after it is an option; `--so` is `--soft`). A `merge` that turns out to change nothing is not told apart
+    from one that writes, so a real lock refuses it as well (the limit is in the rules)."""
     if word not in INDEX_WRITERS:
         return False
-    rest = [str(item) for item in argv[argv.index(word) + 1:]] if word in argv else []
-    options = [item for item in rest if item.startswith("-")]
-    if word == "reset" and "--soft" in options:
-        return False
-    if word == "clean" and any(item in ("-n", "--dry-run") or (item.startswith("-") and not item.startswith("--")
-                                                                  and "n" in item) for item in options):
-        return False
-    return True
+    if word != "reset" or word not in argv:
+        return True
+    rest = [str(item) for item in argv[argv.index(word) + 1:]]
+    options = rest[:rest.index("--")] if "--" in rest else rest
+    mode = None
+    for item in options:
+        for name in RESET_MODES:
+            if item == name or (len(item) >= 4 and name.startswith(item) and item.startswith("--")):
+                mode = name
+    return mode != "--soft"
 
 
 def is_read_form(word, argv):
-    """Return whether this command is one that cannot write: a reader, or the read form of `symbolic-ref` (one name and
-    no -d or -m: `symbolic-ref HEAD`, `-q`, `--short`)."""
+    """Return whether this command cannot write: a reader, or the read form of `symbolic-ref` (one name and no -d or
+    -m: `symbolic-ref HEAD`, `-q`, `--short`; whatever follows a `--` is a name, never an option)."""
     if word in READERS:
         return True
     if word != "symbolic-ref" or word not in argv:
         return False
     rest = [str(item) for item in argv[argv.index(word) + 1:]]
-    names = [item for item in rest if item not in SYMBOLIC_READ_OPTIONS]
-    return len(names) == 1 and not names[0].startswith("-")
+    options, names = (rest[:rest.index("--")], rest[rest.index("--") + 1:]) if "--" in rest else (rest, [])
+    if any(item not in SYMBOLIC_READ_OPTIONS for item in options if item.startswith("-")):
+        return False
+    names = [item for item in options if not item.startswith("-")] + names
+    return len(names) == 1
 
 
 def take_lock(real, word, read_only=False):
@@ -1238,6 +1253,10 @@ class Snapshot:
         """Take the snapshot of the git folder of a repository (refusing any file that is not a regular file)."""
         folders = git_dirs(top, contained=strict)  # a user's own checkout (not strict) may keep its git dir elsewhere
         self.top, self.word, self.real, self.common = top, word, folders[0], folders[-1]
+        if not strict:  # the user's own checkout may keep its git folder elsewhere, but never in a protected repository
+            for place in folders:
+                if specs_top(place) is not None or driver_checkout(place) is not None:
+                    raise NotSet(OUTSIDE.format(top=top, where=place))
         self.writes = writes and word in INDEX_WRITERS  # whether a real index.lock refuses this command
         self.strict, self.raw = strict, raw  # raw: a diff that never looks into a work tree (see reads_no_work_tree)
         self.config = regular_bytes(os.path.join(self.common, "config"), top) or b""
