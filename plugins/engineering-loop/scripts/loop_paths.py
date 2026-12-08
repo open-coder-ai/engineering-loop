@@ -110,6 +110,7 @@ def is_home_or_records(path):
     return path == top or path == run or path.startswith(run + os.sep)
 
 
+REMOTE_VERBS = ("push", "fetch", "pull")  # what asked_git runs with its transport: they exist to reach the remote
 GIT_CACHE = None  # a dict while one gate hook call runs: git's answers do not change within it
 
 
@@ -117,8 +118,14 @@ def asked_git(repo, *args):
     """Run a git command and return its finished process; while the gate's hook runs, each question is asked once."""
     def ask():
         """Run git once."""
+        # a partial clone's promisor remote would run the command its own config names to fetch a missing object:
+        # GIT_NO_LAZY_FETCH stops the fetch on a git that knows it (2.45.0 on), an empty GIT_ALLOW_PROTOCOL allows no
+        # transport on older ones. A command that talks to the remote on purpose (the specs repo's push, fetch and
+        # pull) keeps its transport; callers that reach another repo's remote (preflight, dry_run) run their own git
+        safe = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+        env = safe if args and args[0] in REMOTE_VERBS else {**safe, "GIT_ALLOW_PROTOCOL": ""}
         return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, encoding="utf-8",
-                              errors="surrogateescape", check=False, timeout=120)
+                              errors="surrogateescape", check=False, timeout=120, env=env)
     if GIT_CACHE is None:
         return ask()
     key = (repo, args)
