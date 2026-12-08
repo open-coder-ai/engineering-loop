@@ -132,6 +132,14 @@ class Hostile(unittest.TestCase):
         self.assertIn(FETCH_LINE, err)
         self.assertEqual(len(err.strip().splitlines()), 1)
 
+    def test_a_git_that_names_only_the_missing_object_still_gets_the_reason(self):
+        # git on the CI image prints only this for ls-tree of the missing commit, without the lazy fetch warning
+        code, err = stopped(self, loop_md.git_failed, self.work, "git ls-tree X", "fatal: not a tree object")
+        self.assertEqual(code, 2)
+        self.assertIn(FETCH_LINE, err)
+        self.assertIn("fatal: not a tree object", err)
+        self.assertEqual(len(err.strip().splitlines()), 1)
+
     def test_an_ordinary_read_of_objects_the_clone_has_still_works(self):
         with mock.patch.dict(os.environ, plain_env(), clear=True):
             self.assertEqual(loop_md.git(self.work, "ls-files", "-z"), HEAD_FILES)

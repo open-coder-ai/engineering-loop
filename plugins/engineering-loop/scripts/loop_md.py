@@ -134,13 +134,24 @@ def read_env():
     return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
 
 
-def git_failed(command, message):
-    """Stop (cannot check) for a failed git read, naming the cause when it needed an object it may not fetch."""
-    if LAZY_FETCH_OFF in message:
-        stop(f"cannot check {command}: this partial clone lacks an object it needs, and the loop's git reads never "
+def git_failed(repo, command, message):
+    """Stop (cannot check) for a failed git read, naming the cause when it may need an object it may not fetch.
+
+    git says so ("lazy fetching disabled") on some versions; others print only the missing object, so any failure
+    in a partial clone (extensions.partialClone set) gets the same line, with git's own message at its end.
+    """
+    if LAZY_FETCH_OFF in message or partial_clone(repo):
+        stop(f"cannot check {command}: this partial clone may lack an object it needs, and the loop's git reads never "
              "fetch one (a repo's config can make that fetch run a command); fetch the history yourself, for example "
-             f"git fetch --refetch --no-filter origin, then run it again ({message.splitlines()[-1]})")
+             f"git fetch --refetch --no-filter origin, then run it again ({(message.splitlines() or [''])[-1]})")
     stop(f"{command}: {message}")
+
+
+def partial_clone(repo):
+    """Say whether a repo is a partial clone: its config names a promisor remote in extensions.partialClone."""
+    result = subprocess.run(["git", "-C", repo, "config", "--get", "extensions.partialClone"], capture_output=True,
+                            check=False, timeout=GIT_SECONDS, env=read_env())
+    return result.returncode == 0 and bool(result.stdout.strip())
 
 
 def git(repo, *args):
@@ -175,7 +186,7 @@ def git(repo, *args):
     if late.is_set():
         stop(f"cannot check {command}: it took over {GIT_SECONDS} s")
     if process.returncode != 0:
-        git_failed(command, message)
+        git_failed(repo, command, message)
     text = data.decode("utf-8", errors="replace")
     del data
     return [item for item in text.split("\0") if item]
@@ -297,7 +308,7 @@ def tracked_at(repo, revision="HEAD"):
                                capture_output=True, check=False, timeout=120, env=read_env())
         if named.returncode != 0:
             return set()
-        git_failed(f"git ls-tree {revision}", result.stderr.decode("utf-8", errors="replace").strip())
+        git_failed(repo, f"git ls-tree {revision}", result.stderr.decode("utf-8", errors="replace").strip())
     return {name for name in result.stdout.decode("utf-8", "surrogateescape").split("\0") if name}
 
 
