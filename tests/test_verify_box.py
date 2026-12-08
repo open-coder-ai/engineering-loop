@@ -402,7 +402,7 @@ class GitConfig(Layout):
                     os.symlink(os.path.join(self.home, text[2:]), os.path.join(self.home, path))
                 else:
                     self.write(path, text)
-                    os.chmod(os.path.join(self.home, path), 0o755)
+                    os.chmod(os.path.join(self.home, path), 0o700)
             self.env["HOME"] = self.home
             self.env.pop("XDG_CONFIG_HOME", None)
             self.env.pop("GIT_CONFIG_GLOBAL", None)
