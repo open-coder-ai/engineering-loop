@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,41 @@ DERIVED = {path: modules for path, modules in select_tests.derive().items()
            if not any(select_tests.matches(glob, path) for glob in MAPPING["whole"])}
 SCRIPT = "plugins/engineering-loop/scripts/check_task.py"
 SKILL = "plugins/engineering-loop/skills/build/SKILL.md"
+SKILLS = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
+# Modules the review of the first round traced reading skill text without the literal name (glob, walk, helper).
+SKILL_READERS_SEEN = ("test_gate_unread_item", "test_guard_index", "test_loop_md_bounded", "test_review3_driver",
+                      "test_state_integrity")
+WALKS = re.compile(r"\b(os\.walk|glob\.i?glob|\.r?glob|os\.scandir|os\.listdir)\(")
+SKILL_HELPERS = re.compile(r"^\s*(import|from)\s+(test_command_census|test_headless_rules)\b", re.M)
+
+
+def skill_files():
+    """Return the repository paths of every skills/<name>/SKILL.md."""
+    return sorted(f"plugins/engineering-loop/skills/{name}/SKILL.md" for name in os.listdir(SKILLS)
+                  if os.path.isfile(os.path.join(SKILLS, name, "SKILL.md")))
+
+
+def missing_key(path):
+    """Return the failure message for a skill file whose key in tools/test_map.json is missing or short."""
+    return f"add a key for {os.path.dirname(path)} ({path}) in tools/test_map.json, with every skill reader"
+
+
+def reads_skills(text):
+    """Say whether a test module's source reads skill files: it names SKILL.md, globs or walks a folder named
+    skills or plugins, or imports the census or headless-rules helpers that read every skill (best-effort)."""
+    walks = WALKS.search(text) and re.search(r"[\"'](skills|plugins)[\"']", text)
+    return bool("SKILL.md" in text or walks or SKILL_HELPERS.search(text))
+
+
+def skill_readers():
+    """Return the test modules whose source reads skill files, by reads_skills()."""
+    found = set()
+    for name in os.listdir(os.path.join(ROOT, "tests")):
+        if re.fullmatch(r"test_\w+\.py", name):
+            with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as handle:
+                if reads_skills(handle.read()):
+                    found.add(name[:-3])
+    return found
 
 
 def plan(event="pull_request", draft=True, changed=(), mapping=None):
@@ -434,29 +470,33 @@ class CommittedMapping(unittest.TestCase):
         self.assertEqual(after["paths"], {SCRIPT: ["test_check_task", "test_hand_added"], "tools/new.py": ["test_new"]})
 
     def test_every_skill_file_selects_the_frontmatter_check_and_the_docs_modules(self):
-        skills = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-        found = sorted(f"plugins/engineering-loop/skills/{name}/SKILL.md" for name in os.listdir(skills)
-                       if os.path.isfile(os.path.join(skills, name, "SKILL.md")))
+        found = skill_files()
         self.assertIn(SKILL, found)
         for path in found:
             result = plan(changed=[path])
-            self.assertEqual(result["tier"], "draft", path)
+            self.assertEqual(result["tier"], "draft", missing_key(path))
             wanted = {"test_check_skill_frontmatter"} | set(MAPPING["docs"]["modules"]) | set(MAPPING["core"])
             self.assertLessEqual(wanted, set(result["modules"]), path)
 
     def test_every_test_module_that_reads_a_skill_file_is_mapped_from_every_skill_file(self):
-        readers = set()
-        for name in os.listdir(os.path.join(ROOT, "tests")):
-            if name.startswith("test_") and name.endswith(".py"):
-                with open(os.path.join(ROOT, "tests", name), encoding="utf-8") as handle:
-                    if "SKILL.md" in handle.read():
-                        readers.add(name[:-3])
+        readers = skill_readers()
         self.assertIn("test_check_skill_frontmatter", readers)
-        skills = os.path.join(ROOT, "plugins", "engineering-loop", "skills")
-        for name in sorted(os.listdir(skills)):
-            path = f"plugins/engineering-loop/skills/{name}/SKILL.md"
-            if os.path.isfile(os.path.join(ROOT, path)):
-                self.assertEqual(sorted(readers - set(MAPPING["paths"].get(path, []))), [], path)
+        for name in SKILL_READERS_SEEN:
+            self.assertIn(name, readers)
+        for path in skill_files():
+            mapped = set(MAPPING["paths"].get(path, [])) | set(MAPPING["core"])
+            self.assertEqual(sorted(readers - mapped), [], missing_key(path))
+
+    def test_the_reader_scan_finds_a_glob_a_walk_and_a_shared_helper(self):
+        cases = {"x = glob.glob(os.path.join(PLUGIN, 'skills', '**', '*.md'))\n": True,
+                 "for top in ('plugins', 'tests'):\n    os.walk(top)\n": True,
+                 "from test_command_census import census\n": True,
+                 "import test_headless_rules as headless\n": True,
+                 "path = 'skills/build/SKILL.md'\n": True,
+                 "os.listdir(os.path.join(ROOT, 'tests'))\n": False,
+                 "name = 'skills'\n": False}
+        for text, expected in cases.items():
+            self.assertEqual(reads_skills(text), expected, text)
 
     def test_the_core_set_and_the_docs_set_are_lists_of_unique_modules(self):
         for names in (MAPPING["core"], MAPPING["docs"]["modules"]):
