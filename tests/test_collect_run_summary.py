@@ -8,6 +8,11 @@ import tempfile
 import time
 import unittest
 
+try:
+    import resource
+except ImportError:
+    resource = None
+
 from helpers import SCRIPTS, RepoCase, run_script, write
 from test_check_coverage import PLAN, SPEC
 
@@ -459,6 +464,50 @@ class CollectRunSummary(unittest.TestCase):
     def test_write_without_a_log_is_an_input_error(self):
         code, _, _ = run_script("collect_run_summary.py", "write", self.spec_dir)
         self.assertEqual(code, 2)
+
+    def written(self, *args, limit=None):
+        """Run write, optionally with a file-size limit on the process, and return (exit code, output)."""
+        def cap():
+            resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+        done = subprocess.run(
+            [sys.executable, os.path.join(SCRIPTS, "collect_run_summary.py"), "write", self.spec_dir, *args],
+            capture_output=True, text=True, check=False, preexec_fn=cap if limit else None)
+        return done.returncode, done.stdout + done.stderr
+
+    def old_summary(self):
+        """Write a first summary, return its path and bytes."""
+        self.ran("--stage", "build", "--agent", "builder-agent", "--task", "T01", "--model", "inherit")
+        self.record("task", "--task", "T01", "--path", "small", "--declared", "2", "--actual", "2")
+        self.assertEqual(self.written("--result", "merged #1")[0], 0)
+        path = os.path.join(self.spec_dir, "run-summary.md")
+        with open(path, "rb") as handle:
+            return path, handle.read()
+
+    @unittest.skipUnless(resource is not None, "needs POSIX file-size limits")
+    def test_a_write_cut_half_way_leaves_the_old_summary_whole(self):
+        path, old = self.old_summary()
+        new = "x" * 600
+        self.assertEqual(self.written("--result", new)[0], 0)
+        with open(path, "rb") as handle:
+            size = len(handle.read())
+        with open(path, "wb") as handle:
+            handle.write(old)
+        code, _ = self.written("--result", new, limit=size // 2)
+        self.assertNotEqual(code, 0)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), old)
+
+    def test_a_refused_write_leaves_the_old_summary_byte_equal(self):
+        path, old = self.old_summary()
+        os.remove(os.path.join(self.spec_dir, "spec.md"))
+        code, _ = self.written("--result", "merged #2")
+        self.assertNotEqual(code, 0)
+        with open(path, "rb") as handle:
+            self.assertEqual(handle.read(), old)
+
+    def test_a_good_write_leaves_no_temporary_file_beside_the_summary(self):
+        self.old_summary()
+        self.assertEqual([n for n in os.listdir(self.spec_dir) if n.endswith(".tmp")], [])
 
     def test_damaged_log_is_an_input_error(self):
         write(self.spec_dir, ".run/run-log.jsonl", "not json\n")
