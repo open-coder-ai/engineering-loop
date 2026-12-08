@@ -12,8 +12,9 @@ import tempfile
 import threading
 import time
 
-import loop_paths
+import check_dependencies
 import check_sizing
+import loop_paths
 from check_sizing import changed_files, parse_block, sizing_line, task_id
 from loop_md import console_replace, stop
 
@@ -29,6 +30,7 @@ ASSUMED = ("data", "security", "ai")
 SECTIONS = ("Plan", "Tests", "Code", "Review", "Verify")
 MAX_BYTES = 2 * 1024 * 1024
 READ_SECONDS = 5
+MAX_FINDINGS_SHOWN = 50
 
 
 class NotRead(Exception):
@@ -355,7 +357,7 @@ def diff_text(repo, base, head, unread):
     revisions = [base, head] if head else [base]
     output, cut = bounded_git(
         ["git", "-c", "core.quotepath=off", "-c", "core.bigFileThreshold=4m", "-C", repo, "diff", "--no-ext-diff",
-         "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", *revisions])
+         "--src-prefix=a/", "--dst-prefix=b/", "-U0", "--no-renames", "--end-of-options", *revisions])
     if cut:
         reason = f"git diff: {cut}"
         print(f"not read: {reason}; content signals assumed", file=sys.stderr)
@@ -494,12 +496,31 @@ def diff(args):
     report("checks (diff)", found, areas, args.section, chosen)
     if not (args.plan and args.task):
         return 0
-    declared = areas_of_plan(areas, read_text(args.plan, explicit=True), args.task, sensitive)
+    plan_text = read_text(args.plan, explicit=True)
+    declared = areas_of_plan(areas, plan_text, args.task, sensitive)
     undeclared = sorted(set(found) - set(declared))
+    files = changed_files(args.repo, args.base, args.head)
+    packages, cannot, checked, notes = check_dependencies.check_manifests(
+        args.repo, args.base, args.head, files, plan_text, args.task)
+    for note in notes[:MAX_FINDINGS_SHOWN]:
+        print(f"not checked: {note}")
+    if len(notes) > MAX_FINDINGS_SHOWN:
+        print(f"not checked: {len(notes) - MAX_FINDINGS_SHOWN} more notes not shown")
+    if checked and not packages and not cannot:
+        print(f"checked: {', '.join(checked)}: every added package is named in {args.task}")
+    for path, name in packages[:MAX_FINDINGS_SHOWN]:
+        print(f"UNDECLARED dependency in {path}: {name[:200]} is not named in the plan for {args.task}; "
+              f"write `{name[:200]}` exactly in the task line or its approach")
+    if len(packages) > MAX_FINDINGS_SHOWN:
+        print(f"UNDECLARED dependency: {len(packages) - MAX_FINDINGS_SHOWN} more packages not shown "
+              f"(first {MAX_FINDINGS_SHOWN} listed, {len(packages)} in all)")
+    for path, reason in cannot:
+        print(f"dependency check CANNOT CHECK {path}: {reason}")
     if undeclared:
         print(f"UNDECLARED by the plan for {args.task}: {', '.join(undeclared)}")
-        return 1
-    return 0
+    if cannot:
+        return 2
+    return 1 if undeclared or packages else 0
 
 
 def main(argv=None):
@@ -533,7 +554,11 @@ def main(argv=None):
                                                   "folder, when there is one)")
     args = parser.parse_args(argv)
     ROOTS.append(os.path.realpath(args.repo))
-    return args.run(args)
+    try:
+        return args.run(args)
+    except Exception as error:  # noqa: BLE001 - exit 1 is UNDECLARED, so a checker bug must exit 2
+        print(f"CANNOT CHECK: unexpected {type(error).__name__}: {error}")
+        return 2
 
 
 if __name__ == "__main__":

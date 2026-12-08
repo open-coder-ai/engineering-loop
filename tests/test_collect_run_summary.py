@@ -80,7 +80,7 @@ class CollectRunSummary(unittest.TestCase):
              "2,000 tokens (2 of 3 agent runs measured)"],
         )
         self.assertEqual(self.row(text, "plan")[2], "explorer-agent (quick work)")
-        self.assertEqual(self.row(text, "T01")[1:], ["small", "2 / 2", "1", "a1b2c3d, e4f5a6b"])
+        self.assertEqual(self.row(text, "T01")[1:], ["small", "2 / 2", "unmeasured", "unmeasured", "1", "a1b2c3d, e4f5a6b"])
         self.assertEqual(self.row(text, "scan-secrets")[1:], ["2", "implementer-agent", "commit", "2", "yes (1)"])
         self.assertIn("- Guardrails: scan-secrets (production), protect-main-branch (production)", text)
 

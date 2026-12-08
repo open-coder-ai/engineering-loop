@@ -427,9 +427,21 @@ class WholeRun(RepoCase):
                       "security-reviewer-agent ×1"):
             self.assertIn(agent, build)
         self.assertIn("| 1 | 3,500 tokens (2 of 8 agent runs measured) |", build)
-        self.assertRegex(summary, r"\| T01 \| small \| 2 / 2 \| 0 \| \w{7}, \w{7} \|")
-        self.assertRegex(summary, r"\| T02 \| full \| 2 / 2 \| 1 \| \w{7} \|")
-        self.assertRegex(summary, r"\| T03 \| small \| 1 / 1 \| 0 \| \w{7} \|")
+        self.assertRegex(
+            summary,
+            r"\| T01 \| small \| 2 / 2 \| \d+ / \d+ \| \d+ / \d+ \| 0 \| "
+            r"\w{7}, \w{7} \|",
+        )
+        self.assertRegex(
+            summary,
+            r"\| T02 \| full \| 2 / 2 \| \d+ / \d+ \| \d+ / \d+ \| 1 \| "
+            r"\w{7} \|",
+        )
+        self.assertRegex(
+            summary,
+            r"\| T03 \| small \| 1 / 1 \| \d+ / \d+ \| \d+ / \d+ \| 0 \| "
+            r"\w{7} \|",
+        )
         self.assertIn("| scan-secrets | 1 | implementer-agent | commit | 1 | no |", summary)
         self.assertIn("- Guardrails: none (instructions only)", summary)
         self.assertIn("budget: ok (12 of 80 agent runs", run.used)
