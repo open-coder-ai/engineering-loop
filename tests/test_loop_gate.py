@@ -1855,8 +1855,10 @@ class KnownFailsClosed(RepoCase):
             self.assert_names_the_stuck_repo(reason, config)
 
     def test_a_refusal_in_a_healthy_repo_does_not_mention_an_unreadable_repo(self):
-        reason = self.ask("rm -f .git/HEAD") or self.ask("eval \"$X\"")
-        self.assertNotIn("git cannot read this repository", reason or "")
+        for command in ("mv .git .git.bak", 'eval "$X"'):
+            reason = self.ask(command)
+            self.assertIsNotNone(reason, command)
+            self.assertNotIn("git cannot read this repository", reason, command)
 
     def test_a_bare_repo_beside_a_git_folder_is_not_stuck(self):
         self.git("config", "core.bare", "true")

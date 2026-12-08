@@ -1,4 +1,6 @@
 """The READMEs say what the code does: the preflight probe in the stage tables, and the merge policy's conditions."""
+import contextlib
+import io
 import os
 import re
 import sys
@@ -154,6 +156,56 @@ class DriverModeDocs(unittest.TestCase):
         self.assertNotIn("Leave the line out for strict", template)
         reference = re.sub(r"\s+", " ", read(os.path.join(ROOT, "docs", "reference.md")))
         self.assertIn("a strict run with this override is refused unless the command contains `__MODE__`", reference)
+
+
+class QuickStartHookLine(unittest.TestCase):
+    """W2-25: one sentence says only Claude Code (the one hook file) gets a pre-action hook; READMEs link to it."""
+
+    PAGE = os.path.join(ROOT, "docs", "getting-started.md")
+    OPENING = "Only Claude Code gets a pre-action hook"
+
+    def test_the_sentence_is_in_the_getting_started_page_once_and_claims_no_ci_check(self):
+        text = re.sub(r"\s+", " ", section(read(self.PAGE), "Which agents get a hook"))
+        sentence = re.search(re.escape(self.OPENING) + r".*?\.(?= |$)", text).group(0)
+        for needle in ("stops a command the loop's gate refuses before it runs", "every other agent has none",
+                       "after the fact", "loop's git hooks", "`loop_gate.py check pr`", "`check merge`",
+                       "no CI job runs them"):
+            self.assertIn(needle, sentence)
+        hooks = os.path.join(ROOT, "plugins", "engineering-loop", "hooks")
+        self.assertEqual(sorted(os.listdir(hooks)), ["claude-hooks.json"])
+
+    def test_one_copy_only_and_both_readmes_link_to_it(self):
+        pages = READMES + [os.path.join(ROOT, "docs", name) for name in sorted(os.listdir(os.path.join(ROOT, "docs")))
+                           if name.endswith(".md")]
+        copies = sum(re.sub(r"\s+", " ", read(path)).count(self.OPENING) for path in pages)
+        self.assertEqual(copies, 1)
+        self.assertIn("(docs/getting-started.md#which-agents-get-a-hook)", read(READMES[0]))
+        self.assertIn("(https://github.com/open-coder-ai/engineering-loop/blob/main/docs/getting-started.md"
+                      "#which-agents-get-a-hook)", read(READMES[1]))
+
+
+class RunInCheckoutRow(unittest.TestCase):
+    """W2-26: the run_in_checkout.py row states the script's deadline, what it ends and its exit codes."""
+
+    def row(self):
+        """Return the Check scripts row of run_in_checkout.py, whitespace folded."""
+        text = re.sub(r"[ \t]+", " ", read(READMES[1]))
+        return re.search(r"^\| `run_in_checkout\.py` \|.*$", text, re.M).group(0)
+
+    def test_the_row_gives_the_deadline_the_grace_and_the_exit_codes_the_code_uses(self):
+        import loop_md
+        import project_run
+        source = read(os.path.join(SCRIPTS, "run_in_checkout.py"))
+        self.assertIn("run_bounded(words, checkout, project_run.COMMAND_SECONDS)", source)
+        self.assertIn("project_run.end_group(process)\n        stop(", source)
+        row = self.row()
+        self.assertIn(f"It gives the command {project_run.COMMAND_SECONDS} s (`project_run.COMMAND_SECONDS`)", row)
+        self.assertIn(f"whole process group (its own session; TERM, then KILL after {project_run.GRACE} s)", row)
+        self.assertIn("and exits 2 (cannot check)", row)
+        self.assertIn("exits with the command's code", row)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            loop_md.stop("x")  # the stop the deadline takes
+        self.assertEqual(caught.exception.code, 2)
 
 
 if __name__ == "__main__":

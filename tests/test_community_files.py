@@ -21,6 +21,13 @@ PRIVATE = (
     re.compile(r"open-coder-ai/(?!(?:engineering-loop|chock)(?![\w-]))[\w.-]+"),
 )
 LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)\s]*)?\)")
+CATEGORIES = ("Added", "Changed", "Deprecated", "Removed", "Fixed", "Security")
+CATEGORY = re.compile(r"(?m)^### (.*)$")
+
+
+def unknown_categories(text):
+    """Return each `### ` heading of a changelog that is not one of the Keep a Changelog categories."""
+    return [heading for heading in CATEGORY.findall(text) if heading not in CATEGORIES]
 
 
 def read(name):
@@ -90,3 +97,8 @@ class CommunityFiles(unittest.TestCase):
         for number, rest in re.findall(r"(?m)^## (\d+\.\d+\.\d+)(.*)$", text):
             with self.subTest(version=number):
                 self.assertRegex(rest, r"^ - \d{4}-\d{2}-\d{2}")
+
+    def test_every_changelog_category_heading_is_a_keep_a_changelog_category(self):
+        text = read("CHANGELOG.md")
+        self.assertEqual(unknown_categories(text.replace("\n### Fixed\n", "\n### Misc\n", 1)), ["Misc"])
+        self.assertEqual(unknown_categories(text), [])
