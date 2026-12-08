@@ -1680,3 +1680,92 @@ class CutRecords(unittest.TestCase):
         code, out = self.script("end", "--stage", "build", "--agent", "reviewer-agent", "--task", "T01",
                                 "--findings-file", self.file("findings-review-round3.md"))
         self.assertEqual(code, 0, out)
+
+
+class DuplicatesAndRepairs(unittest.TestCase):
+    """run-summary.md shows two agents' findings on one line as one row, and shows each repair."""
+
+    CUT = '{"agent": "reviewer-agent", "kind": "sta'
+    SHA = "0" * 64
+
+    def setUp(self):
+        """Create a spec folder with a spec."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.spec_dir = os.path.join(folder.name, "001-export")
+        write(self.spec_dir, "spec.md", SPEC)
+        write(folder.name, "engineering-loop.md", NO_LIMIT)
+        self.log = os.path.join(self.spec_dir, ".run", "run-log.jsonl")
+
+    def script(self, *args):
+        """Run collect_run_summary.py on the spec folder; return (exit code, output)."""
+        code, out, err = run_script("collect_run_summary.py", args[0], self.spec_dir, *args[1:])
+        return code, out + err
+
+    def reviewed(self, agent, name, reply):
+        """Run one agent from begin to end, with the findings reply saved as the file begin named."""
+        path = os.path.join(self.spec_dir, ".run", "handoff", "T01", name)
+        flags = ("--stage", "build", "--agent", agent, "--task", "T01")
+        self.assertEqual(self.script("begin", *flags, "--findings-file", path)[0], 0)
+        write(os.path.dirname(path), name, reply)
+        code, out = self.script("end", *flags, "--findings-file", path)
+        self.assertEqual(code, 0, out)
+
+    def summary(self):
+        """Write the summary and return its text."""
+        code, out = self.script("write")
+        self.assertEqual(code, 0, out)
+        with open(os.path.join(self.spec_dir, "run-summary.md"), encoding="utf-8") as handle:
+            return handle.read()
+
+    def test_two_agents_findings_on_one_line_are_one_row_with_both_sources(self):
+        self.reviewed("reviewer-agent", "findings-review.md",
+                      "blocking: src/a.py:3 the loop never ends\nfindings: 1 blocking, 0 non-blocking\n")
+        self.reviewed("security-reviewer-agent", "findings-security.md",
+                      "blocking: ./src/a.py:3 the input is trusted\nnon-blocking: src/b.py:1 a name\n"
+                      "findings: 1 blocking, 1 non-blocking\n")
+        text = self.summary()
+        self.assertEqual([line for line in text.splitlines() if "src/a.py:3" in line],
+                         ["  - src/a.py:3: reviewer-agent + security-reviewer-agent"])
+        self.assertNotIn("src/b.py", text)
+        self.assertIn("reviewer-agent 1 / 0, security-reviewer-agent 1 / 1", text)
+
+    def test_findings_on_different_lines_or_from_one_agent_are_not_duplicates(self):
+        self.reviewed("reviewer-agent", "findings-review.md",
+                      "blocking: src/a.py:3 one\nnon-blocking: src/a.py:3 two\nfindings: 1 blocking, 1 non-blocking\n")
+        self.reviewed("security-reviewer-agent", "findings-security.md",
+                      "blocking: src/a.py:4 three\nfindings: 1 blocking, 0 non-blocking\n")
+        self.assertIn("- Duplicate findings: none", self.summary())
+
+    def test_a_repair_is_shown_in_the_summary_with_its_line_and_bytes(self):
+        self.assertEqual(self.script("begin", "--stage", "build", "--agent", "builder-agent")[0], 0)
+        with open(self.log, "a", encoding="utf-8") as handle:
+            handle.write(self.CUT)
+        self.assertEqual(self.script("repair")[0], 0)
+        self.assertEqual(self.script("end", "--stage", "build", "--agent", "builder-agent")[0], 0)
+        self.assertRegex(self.summary(), rf"- Run log repairs: line 2, {len(self.CUT)} bytes dropped \(sha256 \w{{12}}\)")
+
+    def test_a_summary_without_a_repair_says_none_recorded(self):
+        self.assertEqual(self.script("begin", "--stage", "build", "--agent", "builder-agent")[0], 0)
+        self.assertEqual(self.script("end", "--stage", "build", "--agent", "builder-agent")[0], 0)
+        self.assertIn("- Run log repairs: none recorded", self.summary())
+
+    def test_a_repair_event_with_wrong_field_types_is_refused(self):
+        good = {"kind": "repair", "line": 2, "dropped_bytes": 5, "dropped_sha256": self.SHA, "time": "t"}
+        forged = [{**good, "line": "a"}, {**good, "line": True}, {**good, "line": 0}, {**good, "dropped_bytes": -1},
+                  {**good, "dropped_bytes": 1.5}, {**good, "dropped_sha256": "x"}, {**good, "dropped_sha256": 7},
+                  {**good, "dropped_sha256": "G" * 64}, {k: v for k, v in good.items() if k != "line"}]
+        for event in forged:
+            with self.subTest(event=event):
+                write(self.spec_dir, ".run/run-log.jsonl", json.dumps({"kind": "stage", "stage": "build", "time": "t"}) + "\n"
+                      + json.dumps(event) + "\n" + json.dumps({"kind": "stage", "stage": "ship"}) + "\n")
+                code, out = self.script("write")
+                self.assertEqual(code, 2, out)
+                self.assertIn("line 2 is not an event", out)
+                self.assertFalse(os.path.exists(os.path.join(self.spec_dir, "run-summary.md")))
+
+    def test_a_repair_event_with_the_right_types_is_accepted(self):
+        good = {"kind": "repair", "line": 2, "dropped_bytes": 5, "dropped_sha256": self.SHA, "time": "t"}
+        write(self.spec_dir, ".run/run-log.jsonl", json.dumps({"kind": "stage", "stage": "build", "time": "t"}) + "\n"
+              + json.dumps(good) + "\n")
+        self.assertIn("line 2, 5 bytes dropped", self.summary())
